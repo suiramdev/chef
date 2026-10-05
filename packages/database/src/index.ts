@@ -45,6 +45,17 @@ export interface Database {
     create: boolean,
   ): Promise<ReadonlyArray<ConversationEvent>>;
   appendConversationEvent(event: ConversationEventInput): Promise<ConversationEvent>;
+  /**
+   * Records a child Run delegated by an active parent of the same Thread, with its `run-started`
+   * and `running` events. Fails without a row when the parent is no longer active.
+   */
+  beginChildRun(
+    threadId: string,
+    parentRunId: string,
+    runId: string,
+    task: string,
+    tools: ReadonlyArray<string>,
+  ): Promise<ReadonlyArray<ConversationEvent>>;
   conversationReplay(
     threadId: string,
     after: number,
@@ -177,8 +188,16 @@ export async function openDatabase(filename: string): Promise<Database> {
             id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES threads(id), status TEXT NOT NULL
           )`;
 
+            const runColumns = yield* sql<{ name: string }>`PRAGMA table_info(conversation_runs)`;
+
+            // Child Runs link to their parent; only top-level Runs are single-flight per Thread.
+            if (!runColumns.some((column) => column.name === "parent_run_id")) {
+              yield* sql`ALTER TABLE conversation_runs ADD COLUMN parent_run_id TEXT REFERENCES conversation_runs(id)`;
+              yield* sql`DROP INDEX IF EXISTS conversation_active_run`;
+            }
+
             yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS conversation_active_run ON conversation_runs(thread_id)
-            WHERE status IN ('preparing', 'running', 'awaiting-approval')`;
+            WHERE parent_run_id IS NULL AND status IN ('preparing', 'running', 'awaiting-approval')`;
 
             yield* sql`CREATE TABLE IF NOT EXISTS conversation_events (
             thread_id TEXT NOT NULL REFERENCES threads(id), run_id TEXT NOT NULL REFERENCES conversation_runs(id),
@@ -483,6 +502,43 @@ export async function openDatabase(filename: string): Promise<Database> {
           const sql = yield* SqlClient.SqlClient;
 
           return yield* sql.withTransaction(insertConversationEvent(input));
+        }),
+      ),
+    beginChildRun: (threadId, parentRunId, runId, task, tools) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const [parent] = yield* sql<{ status: string }>`SELECT status FROM conversation_runs
+              WHERE id = ${parentRunId} AND thread_id = ${threadId} AND parent_run_id IS NULL`;
+
+              if (!parent || !["running", "awaiting-approval"].includes(parent.status))
+                return yield* Effect.fail(new Error("The delegating run is no longer active"));
+
+              yield* sql`INSERT INTO conversation_runs (id, thread_id, status, parent_run_id)
+              VALUES (${runId}, ${threadId}, 'running', ${parentRunId})`;
+
+              return [
+                yield* insertConversationEvent({
+                  threadId,
+                  runId,
+                  type: "run-started",
+                  parentRunId,
+                  task,
+                  tools: [...tools],
+                }),
+                yield* insertConversationEvent({
+                  threadId,
+                  runId,
+                  type: "run-status",
+                  status: "running",
+                  message: null,
+                }),
+              ];
+            }),
+          );
         }),
       ),
     conversationReplay: (threadId, after) =>
