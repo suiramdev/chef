@@ -143,6 +143,7 @@ async function terminateTree(pty: IPty, rootIdentity: ProcessIdentity | undefine
   // Freeze it to a fixed point before killing: children cannot fork past cleanup.
   const owned = new Map<number, ProcessIdentity>();
   const deadline = Date.now() + 10_000;
+  const session = process.platform === "linux" ? String(pty.pid) : rootIdentity?.session;
   await runPromise(
     attempt(async () => {
       for (;;) {
@@ -160,9 +161,7 @@ async function terminateTree(pty: IPty, rootIdentity: ProcessIdentity | undefine
             if (
               !members.has(entry.pid) &&
               (members.has(entry.parent) ||
-                (rootIdentity &&
-                  rootIdentity.session !== "0" &&
-                  entry.session === rootIdentity.session))
+                (session && session !== "0" && entry.session === session))
             ) {
               members.add(entry.pid);
               expanded = true;
