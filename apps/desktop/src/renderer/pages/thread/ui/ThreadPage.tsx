@@ -1,19 +1,12 @@
 import type { Project, Session, Thread } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@chef/ui/components/select";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ThreadConversation } from "./ThreadConversation";
 import { ThreadPullRequests } from "./ThreadPullRequests";
-import { ThreadTerminal } from "./ThreadTerminal";
+import { ThreadTerminals } from "./ThreadTerminal";
 
 export function ThreadPage({ threadId }: { threadId: string }) {
   const { view } = useDesktopState();
@@ -35,15 +28,12 @@ export function ThreadPage({ threadId }: { threadId: string }) {
       </section>
     );
 
+  const sessions = view.snapshot.sessions.filter((session) => session.threadId === thread.id);
+
   return thread.harnessId ? (
-    <ThreadConversation key={thread.id} thread={thread} project={project} />
+    <ThreadConversation key={thread.id} thread={thread} project={project} sessions={sessions} />
   ) : (
-    <WorkspaceThread
-      key={thread.id}
-      thread={thread}
-      project={project}
-      sessions={view.snapshot.sessions.filter((session) => session.threadId === thread.id)}
-    />
+    <WorkspaceThread key={thread.id} thread={thread} project={project} sessions={sessions} />
   );
 }
 
@@ -56,20 +46,10 @@ function WorkspaceThread({
   project: Project;
   sessions: ReadonlyArray<Session>;
 }) {
-  const id = useId();
   const [refresh, setRefresh] = useState(0);
   const [inspection, setInspection] = useState<{ pending: boolean; error?: string }>({
     pending: true,
   });
-
-  const [repositoryId, setRepositoryId] = useState<string | null>(
-    thread.workspaces.length === 1 ? (thread.workspaces[0]?.repositoryId ?? null) : null,
-  );
-
-  const session = sessions.findLast(
-    (item) =>
-      item.repositoryId === repositoryId || (thread.workspaces.length === 1 && !item.repositoryId),
-  );
 
   useEffect(() => {
     let current = true;
@@ -157,48 +137,7 @@ function WorkspaceThread({
         })}
       </dl>
       <ThreadPullRequests thread={thread} project={project} />
-      {thread.workspaces.length > 1 && (
-        <div className="space-y-2">
-          <label htmlFor={`${id}-terminal-repository`} className="text-sm font-medium">
-            Terminal repository
-          </label>
-          <Select
-            value={repositoryId}
-            items={thread.workspaces.map((workspace) => ({
-              value: workspace.repositoryId,
-              label:
-                project.repositories.find((repository) => repository.id === workspace.repositoryId)
-                  ?.name ?? workspace.repositoryId,
-            }))}
-            onValueChange={setRepositoryId}
-          >
-            <SelectTrigger id={`${id}-terminal-repository`}>
-              <SelectValue placeholder="Choose a workspace" />
-            </SelectTrigger>
-            <SelectContent>
-              {thread.workspaces.map((workspace) => (
-                <SelectItem key={workspace.repositoryId} value={workspace.repositoryId}>
-                  {project.repositories.find(
-                    (repository) => repository.id === workspace.repositoryId,
-                  )?.name ?? workspace.repositoryId}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-      {repositoryId ? (
-        <ThreadTerminal
-          key={`${thread.id}:${repositoryId}`}
-          threadId={thread.id}
-          repositoryId={repositoryId}
-          session={session}
-        />
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          Choose an available workspace before opening a terminal.
-        </p>
-      )}
+      <ThreadTerminals thread={thread} project={project} sessions={sessions} />
     </section>
   );
 }
