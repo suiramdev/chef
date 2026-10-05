@@ -13,6 +13,7 @@ import {
   TerminalEvent,
   TerminalSession,
   Thread,
+  ThreadId,
   ThreadLayout,
   ThreadWorkspace,
 } from "@chef/domain";
@@ -31,6 +32,7 @@ export interface Database {
     threads: ReadonlyArray<Thread>;
     sessions: ReadonlyArray<Session>;
     lastProjectId: string | null;
+    lastThreadId: string | null;
     disabledForgeHosts: ReadonlyArray<ForgeHost>;
   }>;
   createProject(name: string, repositories: ReadonlyArray<RepositoryLocation>): Promise<string>;
@@ -39,7 +41,10 @@ export interface Database {
     projectId: string,
     repositories: ReadonlyArray<RepositoryLocation>,
   ): Promise<void>;
+  /** Records a Project as the last destination; it is no longer a Thread. */
   selectProject(projectId: string | null): Promise<void>;
+  /** Records a Thread, with its Project, as the last destination. */
+  selectThread(threadId: string): Promise<void>;
   /** Writes the name, harness and workspaces of a Thread; its layout is written only by `setThreadLayout`. */
   updateThread(thread: Thread): Promise<void>;
   setThreadLayout(threadId: string, layout: ThreadLayout): Promise<void>;
@@ -264,6 +269,12 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             yield* sql`CREATE TABLE IF NOT EXISTS navigation (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), project_id TEXT REFERENCES projects(id))`;
             yield* sql`INSERT OR IGNORE INTO navigation (singleton, project_id) VALUES (1, NULL)`;
+            const navigationColumns = yield* sql<{ name: string }>`PRAGMA table_info(navigation)`;
+
+            // A Thread can be the last destination; its Project stays recorded alongside it.
+            if (!navigationColumns.some((column) => column.name === "thread_id"))
+              yield* sql`ALTER TABLE navigation ADD COLUMN thread_id TEXT REFERENCES threads(id)`;
+
             // Hosts come from CLI sign-ins; manually added ones are retired.
             yield* sql`DROP TABLE IF EXISTS forge_hosts`;
             yield* sql`CREATE TABLE IF NOT EXISTS disabled_forge_hosts (
@@ -374,7 +385,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           }
 
           const [navigation] =
-            yield* sql`SELECT project_id AS lastProjectId FROM navigation WHERE singleton = 1`;
+            yield* sql`SELECT project_id AS lastProjectId, thread_id AS lastThreadId FROM navigation WHERE singleton = 1`;
 
           const disabledForgeHosts =
             yield* sql`SELECT provider, hostname FROM disabled_forge_hosts ORDER BY provider, hostname`;
@@ -446,9 +457,12 @@ export async function openDatabase(filename: string): Promise<Database> {
                 repositories: byProject.get(project.id) ?? [],
               })),
             ),
-            lastProjectId: Schema.decodeUnknownSync(
-              Schema.Struct({ lastProjectId: Schema.NullOr(ProjectId) }),
-            )(navigation).lastProjectId,
+            ...Schema.decodeUnknownSync(
+              Schema.Struct({
+                lastProjectId: Schema.NullOr(ProjectId),
+                lastThreadId: Schema.NullOr(ThreadId),
+              }),
+            )(navigation),
             disabledForgeHosts: Schema.decodeUnknownSync(Schema.Array(ForgeHost))(
               disabledForgeHosts,
             ),
@@ -853,7 +867,23 @@ export async function openDatabase(filename: string): Promise<Database> {
                   return yield* Effect.fail(new Error("Projet introuvable"));
               }
 
-              yield* sql`UPDATE navigation SET project_id = ${projectId} WHERE singleton = 1`;
+              yield* sql`UPDATE navigation SET project_id = ${projectId}, thread_id = NULL WHERE singleton = 1`;
+            }),
+          );
+        }),
+      ),
+    selectThread: (threadId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const [thread] = yield* sql<{
+                projectId: string;
+              }>`SELECT project_id AS projectId FROM threads WHERE id = ${threadId}`;
+
+              if (!thread) return yield* Effect.fail(new Error("Thread no longer exists"));
+              yield* sql`UPDATE navigation SET project_id = ${thread.projectId}, thread_id = ${threadId} WHERE singleton = 1`;
             }),
           );
         }),

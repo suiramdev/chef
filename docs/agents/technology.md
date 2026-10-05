@@ -83,7 +83,7 @@ La migration SQLite transforme les anciens Threads en conversations historiques 
 
 Une Session est un panneau restaurable d’un Thread : `Session` est l’union de `TerminalSession` (shell du daemon, table `sessions`, inchangée) et de `DiffSession` (revue des changements Git d’un workspace, table `diff_sessions`, une seule par Thread et Repository, avec le dernier fichier sélectionné, sans processus ni `executionId`). Le snapshot porte les deux ; les chemins terminal (`terminal-opened`, `TerminalReplay`, `TerminalManager`) restent typés `TerminalSession`. `open-diff` crée la Session diff à sa première ouverture puis renvoie la même ; `select-diff-file` y enregistre la sélection. Le contenu du diff est toujours relu dans Git, jamais conservé.
 
-Chaque Thread porte sa disposition (`ThreadLayout` : onglet `terminal`/`changes`, part du panneau en pourcentage entre 15 et 85, workspace choisi ou `null`), stockée dans `threads` par une migration idempotente avec des valeurs par défaut pour les Threads existants. `set-thread-layout` l’écrit et refuse un workspace qui n’appartient pas au Thread ; `updateThread` ne la touche jamais.
+Chaque Thread porte sa disposition (`ThreadLayout` : onglet `terminal`/`changes`, part du panneau en pourcentage entre 15 et 85, workspace choisi ou `null`), stockée dans `threads` par une migration idempotente avec des valeurs par défaut pour les Threads existants. `set-thread-layout` l’écrit et refuse un workspace qui n’appartient pas au Thread ; `updateThread` ne la touche jamais. La table `navigation` retient aussi `thread_id` : `select-thread` enregistre le Thread et son Project comme dernière destination, `select-project` l’efface.
 
 ## Sessions terminal
 

@@ -17,7 +17,7 @@ import type { ConversationEvent, DiffSession, Project, TerminalSession } from "@
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import { Schema } from "effect";
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
 
 import { installClaudeFixture } from "./claude-fixture";
 import { withDesktop } from "./desktop-fixture";
@@ -695,7 +695,7 @@ for (const repositoryCount of [1, 2]) {
   });
 }
 
-test("Thread panels keep each terminal and diff Session across tabs, resize and Threads", async () => {
+test("Thread panels keep each terminal and diff Session across tabs, resize and Threads, and reopening restores the last Thread and its layout once", async () => {
   test.skip(process.platform === "win32", "Uses a real POSIX shell and controlled Claude CLI");
   await withDesktop(async (desktop) => {
     const fixture = await installClaudeFixture(desktop.directory);
@@ -709,7 +709,7 @@ test("Thread panels keep each terminal and diff Session across tabs, resize and 
       ENV: "/dev/null",
     };
 
-    const window = await desktop.launch(environment);
+    let window = await desktop.launch(environment);
     const selected = await project(window, repositories);
     const engine = selected.repositories.find((item) => item.name === "engine")!;
     const docs = selected.repositories.find((item) => item.name === "docs")!;
@@ -721,13 +721,26 @@ test("Thread panels keep each terminal and diff Session across tabs, resize and 
     const second = await finished(window, await start(window, selected, "Only @docs", [docs.id]));
 
     const engineWorkspace = first.workspaces.find((item) => item.repositoryId === engine.id)!;
-    const terminalTab = window.getByRole("tab", { name: "Terminal", exact: true });
-    const changesTab = window.getByRole("tab", { name: "Changes", exact: true });
-    const workspace = window.getByRole("combobox", { name: "Panel workspace", exact: true });
-    const separator = window.getByRole("separator", { name: "Resize thread panels" });
-    const output = window.locator(".xterm-accessibility-tree");
-    const changes = window.getByRole("region", { name: "Git changes", exact: true });
-    const diff = changes.getByRole("region", { name: "File diff", exact: true });
+    // Locators belong to one window: bind them again after each relaunch.
+    let terminalTab!: Locator;
+    let changesTab!: Locator;
+    let workspace!: Locator;
+    let separator!: Locator;
+    let output!: Locator;
+    let changes!: Locator;
+    let diff!: Locator;
+
+    function bind() {
+      terminalTab = window.getByRole("tab", { name: "Terminal", exact: true });
+      changesTab = window.getByRole("tab", { name: "Changes", exact: true });
+      workspace = window.getByRole("combobox", { name: "Panel workspace", exact: true });
+      separator = window.getByRole("separator", { name: "Resize thread panels" });
+      output = window.locator(".xterm-accessibility-tree");
+      changes = window.getByRole("region", { name: "Git changes", exact: true });
+      diff = changes.getByRole("region", { name: "File diff", exact: true });
+    }
+
+    bind();
     const layoutOf = async (threadId: string) =>
       (await snapshot(window)).threads.find((item) => item.id === threadId)!.layout;
 
@@ -848,6 +861,78 @@ test("Thread panels keep each terminal and diff Session across tabs, resize and 
     await expect(diff).toContainText(/Panel\sedit/);
 
     await desktop.screenshot(test.info().outputPath("thread-panels-changes.png"));
+
+    // Reopening without a route restores the last Thread once, with its tab, split and workspace.
+    await desktop.close();
+    window = await desktop.launch(environment);
+    bind();
+
+    await expect(window).toHaveURL(new RegExp(`#/threads/${first.id}$`));
+    await expect(changesTab).toHaveAttribute("aria-selected", "true");
+    await expect(workspace).toHaveText("engine");
+    await expect(diff).toContainText(/Panel\sedit/);
+    await expect
+      .poll(async () => Math.round(Number(await separator.getAttribute("aria-valuenow"))))
+      .toBe(Math.round(resized));
+
+    expect((await snapshot(window)).sessions.filter((item) => item.threadId === first.id)).toEqual(
+      [terminal, review!].map((item) => expect.objectContaining({ id: item!.id })),
+    );
+
+    // The live shell reattaches to its Session: same process, same variables.
+    await terminalTab.click();
+    await input('printf \'reopened:%s:%s\\n\' "$$" "$CHEF_PANEL"');
+
+    await expect(output).toContainText(`reopened:${shell}:kept`);
+
+    // The restore happens once: going Home afterwards stays Home.
+    await window.getByRole("link", { name: "New thread", exact: true }).click();
+
+    await expect(window).toHaveURL(/#\/(\?.*)?$/);
+
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, first.id);
+
+    await expect(changesTab).toBeVisible();
+
+    // An explicit route wins over the saved destination.
+    await window.evaluate(() => {
+      location.hash = "/settings/general";
+    });
+
+    await window.reload();
+
+    await expect(window).toHaveURL(/#\/settings\/general$/);
+
+    // After a daemon stop the metadata stays; the shell is honestly gone and a new one starts.
+    await desktop.close();
+    await desktop.stopDaemon();
+    window = await desktop.launch(environment);
+    bind();
+
+    await expect(window).toHaveURL(new RegExp(`#/threads/${first.id}$`));
+
+    await terminalTab.click();
+
+    await expect(output).toContainText(`same:${shell}:kept`);
+    await expect(
+      window.getByRole("button", { name: "Open new terminal", exact: true }),
+    ).toBeEnabled();
+
+    expect(
+      (await snapshot(window)).sessions.find(
+        (item): item is TerminalSession => item.kind === "terminal" && item.id === terminal!.id,
+      )?.status,
+    ).toBe("interrupted");
+
+    await window.getByRole("button", { name: "Open new terminal", exact: true }).click();
+    await input('printf \'fresh:%s:%s\\n\' "$$" "${CHEF_PANEL:-unset}"');
+
+    await expect(output).toContainText(/fresh:\d+:unset/);
+    await expect(output).not.toContainText(`fresh:${shell}:`);
+
+    await window.getByRole("button", { name: "Stop terminal", exact: true }).click();
   });
 });
 

@@ -567,6 +567,8 @@ const serve = (
             );
           } else if (command.type === "select-project") {
             yield* attempt(() => store.selectProject(command.projectId));
+          } else if (command.type === "select-thread") {
+            yield* attempt(() => store.selectThread(command.threadId));
           } else if (command.type === "set-thread-layout") {
             yield* attempt(() => store.setThreadLayout(command.threadId, command.layout));
           } else if (command.type === "open-diff") {

@@ -31,7 +31,9 @@ export const Snapshot = Schema.Struct({
   projects: Schema.Array(Project),
   threads: Schema.Array(Thread),
   sessions: Schema.Array(Session),
+  /** The last destination: its Thread when one was opened last, else the Project, else none. */
   lastProjectId: Schema.NullOr(ProjectId),
+  lastThreadId: Schema.NullOr(ThreadId),
   /** Where Chef clones Repositories, abbreviated with `~` for display. */
   projectsDirectory: Schema.String,
   /** Signed-in hosts the user turned off; every other sign-in is browsed. */
@@ -66,6 +68,7 @@ export const SnapshotCommand = Schema.Union(
     sources: RepositorySources.pipe(Schema.minItems(1)),
   }),
   Schema.Struct({ type: Schema.Literal("select-project"), projectId: Schema.NullOr(ProjectId) }),
+  Schema.Struct({ type: Schema.Literal("select-thread"), threadId: ThreadId }),
   Schema.Struct({
     type: Schema.Literal("set-thread-layout"),
     threadId: ThreadId,

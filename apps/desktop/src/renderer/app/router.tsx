@@ -34,6 +34,17 @@ const rootRoute = createRootRoute({
     const snapshot = await desktop.request({ type: "snapshot" }).catch(() => undefined);
 
     if (
+      snapshot?.lastThreadId &&
+      snapshot.threads.some((thread) => thread.id === snapshot.lastThreadId)
+    ) {
+      throw redirect({
+        to: "/threads/$threadId",
+        params: { threadId: snapshot.lastThreadId },
+        replace: true,
+      });
+    }
+
+    if (
       snapshot?.lastProjectId &&
       snapshot.projects.some((project) => project.id === snapshot.lastProjectId)
     ) {

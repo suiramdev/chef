@@ -2,6 +2,7 @@ import type { Project, Thread } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ThreadConversation } from "./ThreadConversation";
@@ -10,6 +11,16 @@ import { ThreadWorkbench } from "./ThreadWorkbench";
 
 export function ThreadPage({ threadId }: { threadId: string }) {
   const { view } = useDesktopState();
+  const exists =
+    view.status === "ready" && view.snapshot.threads.some((item) => item.id === threadId);
+
+  // An opened Thread is the last destination that a launch without an explicit route restores.
+  useEffect(() => {
+    if (!exists) return;
+    void desktop
+      .request({ type: "select-thread", threadId })
+      .catch(() => toast.error("Couldn't save your last destination."));
+  }, [threadId, exists]);
 
   if (view.status !== "ready") return <p role="status">Loading thread…</p>;
   const thread = view.snapshot.threads.find((item) => item.id === threadId);
