@@ -169,7 +169,18 @@ async function workingContent(workspacePath: string, file: ChangedFile): Promise
   if (!location || location === ".." || location.startsWith(`..${sep}`) || isAbsolute(location))
     throw new Error("File path is outside the workspace");
 
-  const parent = relative(workspacePath, await realpath(dirname(filename)));
+  const directory = await runPromise(
+    attempt(() => realpath(dirname(filename))).pipe(Effect.either),
+  );
+
+  if (Either.isLeft(directory)) {
+    if (file.status === "conflicted" && hasErrorCode(directory.left, "ENOENT"))
+      return Buffer.alloc(0);
+
+    throw directory.left;
+  }
+
+  const parent = relative(workspacePath, directory.right);
 
   if (parent === ".." || parent.startsWith(`..${sep}`) || isAbsolute(parent))
     throw new RepositoryError(

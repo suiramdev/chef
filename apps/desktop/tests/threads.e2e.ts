@@ -1,7 +1,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, readFile, readdir, symlink, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rmdir, symlink, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { ConversationEvent, Project } from "@chef/domain";
@@ -389,16 +389,20 @@ test("Thread changes read external edits from the selected workspace and never r
       "Original line\nUnchanged line\n",
     );
 
+    await mkdir(path.join(backendWorkspace.workspacePath, "nested"));
+    git(backendWorkspace.workspacePath, "mv", "README.txt", "nested/README.txt");
+    commit(backendWorkspace.workspacePath, "Move the conflicted file into a directory");
+
     git(backendWorkspace.workspacePath, "checkout", "-b", "fixture-delete");
-    git(backendWorkspace.workspacePath, "rm", "README.txt");
+    git(backendWorkspace.workspacePath, "rm", "nested/README.txt");
     commit(backendWorkspace.workspacePath, "Delete on the other branch");
     git(backendWorkspace.workspacePath, "checkout", backendBranch);
     await writeFile(
-      path.join(backendWorkspace.workspacePath, "README.txt"),
+      path.join(backendWorkspace.workspacePath, "nested/README.txt"),
       "Ours survives in the index\n",
     );
 
-    git(backendWorkspace.workspacePath, "add", "README.txt");
+    git(backendWorkspace.workspacePath, "add", "nested/README.txt");
     commit(backendWorkspace.workspacePath, "Modify on the Thread branch");
     const merge = spawnSync(
       "git",
@@ -426,12 +430,13 @@ test("Thread changes read external edits from the selected workspace and never r
 
     expect(merge.status).toBe(1);
 
-    await unlink(path.join(backendWorkspace.workspacePath, "README.txt"));
+    await unlink(path.join(backendWorkspace.workspacePath, "nested/README.txt"));
+    await rmdir(path.join(backendWorkspace.workspacePath, "nested"));
     const conflict = await request(window, {
       type: "workspace-file-diff",
       threadId,
       repositoryId: backend.id,
-      path: "README.txt",
+      path: "nested/README.txt",
       staged: false,
     });
 
