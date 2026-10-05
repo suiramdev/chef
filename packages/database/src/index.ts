@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import {
   ConversationEvent,
+  DiffSession,
   ForgeHost,
   Machine,
   Project,
@@ -10,7 +11,9 @@ import {
   RepositoryLocation,
   Session,
   TerminalEvent,
+  TerminalSession,
   Thread,
+  ThreadLayout,
   ThreadWorkspace,
 } from "@chef/domain";
 import { SqlClient } from "@effect/sql";
@@ -37,7 +40,9 @@ export interface Database {
     repositories: ReadonlyArray<RepositoryLocation>,
   ): Promise<void>;
   selectProject(projectId: string | null): Promise<void>;
+  /** Writes the name, harness and workspaces of a Thread; its layout is written only by `setThreadLayout`. */
   updateThread(thread: Thread): Promise<void>;
+  setThreadLayout(threadId: string, layout: ThreadLayout): Promise<void>;
   beginConversationRun(
     thread: Thread,
     runId: string,
@@ -67,14 +72,17 @@ export interface Database {
   conversationSession(threadId: string): Promise<{ sessionId: string; cwd: string | null } | null>;
   setConversationSession(threadId: string, sessionId: string, cwd: string): Promise<void>;
   interruptConversationRuns(): Promise<void>;
-  createTerminalSession(session: Session): Promise<void>;
+  createTerminalSession(session: TerminalSession): Promise<void>;
+  /** The Thread workspace's Git changes review, created on first use and then kept. */
+  openDiffSession(threadId: string, repositoryId: string): Promise<DiffSession>;
+  selectDiffFile(sessionId: string, file: DiffSession["file"]): Promise<void>;
   appendTerminalEvent(event: TerminalEvent): Promise<void>;
   terminalReplay(
     sessionId: string,
     after: number,
     through?: number,
   ): Promise<{
-    session: Session;
+    session: TerminalSession;
     events: ReadonlyArray<TerminalEvent>;
     cursor: number;
     watermark: number;
@@ -218,6 +226,26 @@ export async function openDatabase(filename: string): Promise<Database> {
             if (!threadColumnsNow.some((column) => column.name === "harness_session_cwd"))
               yield* sql`ALTER TABLE threads ADD COLUMN harness_session_cwd TEXT`;
 
+            // Each Thread keeps its panel arrangement; existing Threads start with the default.
+            if (!threadColumnsNow.some((column) => column.name === "layout_panel")) {
+              yield* sql`ALTER TABLE threads ADD COLUMN layout_panel TEXT NOT NULL DEFAULT 'terminal'
+              CHECK (layout_panel IN ('terminal', 'changes'))`;
+
+              yield* sql`ALTER TABLE threads ADD COLUMN layout_size REAL NOT NULL DEFAULT 40
+              CHECK (layout_size BETWEEN 15 AND 85)`;
+
+              yield* sql`ALTER TABLE threads ADD COLUMN layout_repository_id TEXT REFERENCES repositories(id)`;
+            }
+
+            // One Git changes review per Thread workspace; terminal Sessions keep their own table.
+            yield* sql`CREATE TABLE IF NOT EXISTS diff_sessions (
+            id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, project_id TEXT NOT NULL,
+            repository_id TEXT NOT NULL, path TEXT, staged INTEGER NOT NULL DEFAULT 0,
+            UNIQUE (thread_id, repository_id),
+            FOREIGN KEY (thread_id, project_id) REFERENCES threads(id, project_id),
+            FOREIGN KEY (project_id, repository_id) REFERENCES repositories(project_id, id)
+          )`;
+
             const sessionColumns = yield* sql<{ name: string }>`PRAGMA table_info(sessions)`;
 
             if (!sessionColumns.some((column) => column.name === "repository_id")) {
@@ -357,8 +385,13 @@ export async function openDatabase(filename: string): Promise<Database> {
             name: string;
             mode: string;
             harnessId: string | null;
+            panel: string;
+            size: number;
+            layoutRepositoryId: string | null;
           }>`
-            SELECT id, project_id AS projectId, name, mode, harness_id AS harnessId FROM threads ORDER BY name, id`;
+            SELECT id, project_id AS projectId, name, mode, harness_id AS harnessId,
+              layout_panel AS panel, layout_size AS size, layout_repository_id AS layoutRepositoryId
+            FROM threads ORDER BY name, id`;
 
           const workspaces = yield* sql<{
             threadId: string;
@@ -381,12 +414,32 @@ export async function openDatabase(filename: string): Promise<Database> {
             yield* sql`SELECT id, thread_id AS threadId, repository_id AS repositoryId, kind,
             execution_id AS executionId, status, exit_code AS exitCode FROM sessions ORDER BY rowid`;
 
+          const diffSessions = yield* sql<{
+            id: string;
+            threadId: string;
+            repositoryId: string;
+            path: string | null;
+            staged: number;
+          }>`SELECT id, thread_id AS threadId, repository_id AS repositoryId, path, staged
+            FROM diff_sessions ORDER BY rowid`;
+
           return {
             machine: Schema.decodeUnknownSync(Machine)(machine),
             threads: Schema.decodeUnknownSync(Schema.Array(Thread))(
-              threads.map((thread) => ({ ...thread, workspaces: byThread.get(thread.id) ?? [] })),
+              threads.map(({ panel, size, layoutRepositoryId, ...thread }) => ({
+                ...thread,
+                workspaces: byThread.get(thread.id) ?? [],
+                layout: { panel, size, repositoryId: layoutRepositoryId },
+              })),
             ),
-            sessions: Schema.decodeUnknownSync(Schema.Array(Session))(sessions),
+            sessions: Schema.decodeUnknownSync(Schema.Array(Session))([
+              ...sessions,
+              ...diffSessions.map(({ path, staged, ...session }) => ({
+                ...session,
+                kind: "diff",
+                file: path === null ? null : { path, staged: staged === 1 },
+              })),
+            ]),
             projects: Schema.decodeUnknownSync(Schema.Array(Project))(
               projects.map((project) => ({
                 ...project,
@@ -471,8 +524,9 @@ export async function openDatabase(filename: string): Promise<Database> {
           return yield* sql.withTransaction(
             Effect.gen(function* () {
               if (create) {
-                yield* sql`INSERT INTO threads (id, project_id, name, mode, harness_id)
-              VALUES (${thread.id}, ${thread.projectId}, ${thread.name}, ${thread.mode}, ${thread.harnessId})`;
+                yield* sql`INSERT INTO threads (id, project_id, name, mode, harness_id, layout_panel, layout_size)
+              VALUES (${thread.id}, ${thread.projectId}, ${thread.name}, ${thread.mode}, ${thread.harnessId},
+                ${thread.layout.panel}, ${thread.layout.size})`;
 
                 yield* saveWorkspaces(thread);
               }
@@ -620,7 +674,7 @@ export async function openDatabase(filename: string): Promise<Database> {
     createTerminalSession: (input) =>
       runtime.runPromise(
         Effect.gen(function* () {
-          const session = Schema.decodeUnknownSync(Session)(input);
+          const session = Schema.decodeUnknownSync(TerminalSession)(input);
           const sql = yield* SqlClient.SqlClient;
           yield* sql.withTransaction(
             Effect.gen(function* () {
@@ -634,6 +688,50 @@ export async function openDatabase(filename: string): Promise<Database> {
                   ${session.status}, ${session.exitCode})`;
             }),
           );
+        }),
+      ),
+    openDiffSession: (threadId, repositoryId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const [workspace] = yield* sql<{ projectId: string }>`
+                SELECT project_id AS projectId FROM thread_workspaces
+                WHERE thread_id = ${threadId} AND repository_id = ${repositoryId}`;
+
+              if (!workspace)
+                return yield* Effect.fail(new Error("This Thread has no such workspace"));
+
+              yield* sql`INSERT INTO diff_sessions (id, thread_id, project_id, repository_id)
+                VALUES (${randomUUID()}, ${threadId}, ${workspace.projectId}, ${repositoryId})
+                ON CONFLICT (thread_id, repository_id) DO NOTHING`;
+
+              const [row] = yield* sql<{ id: string; path: string | null; staged: number }>`
+                SELECT id, path, staged FROM diff_sessions
+                WHERE thread_id = ${threadId} AND repository_id = ${repositoryId}`;
+
+              return Schema.decodeUnknownSync(DiffSession)({
+                id: row?.id,
+                threadId,
+                repositoryId,
+                kind: "diff",
+                file: row?.path == null ? null : { path: row.path, staged: row.staged === 1 },
+              });
+            }),
+          );
+        }),
+      ),
+    selectDiffFile: (sessionId, file) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const updated = yield* sql`UPDATE diff_sessions SET path = ${file?.path ?? null},
+            staged = ${file?.staged ? 1 : 0} WHERE id = ${sessionId} RETURNING id`;
+
+          if (updated.length === 0)
+            return yield* Effect.fail(new Error("This diff session no longer exists"));
         }),
       ),
     appendTerminalEvent: (input) =>
@@ -680,7 +778,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                 yield* sql`SELECT id, thread_id AS threadId, repository_id AS repositoryId, kind,
                 execution_id AS executionId, status, exit_code AS exitCode FROM sessions WHERE id = ${sessionId}`;
 
-              const session = Schema.decodeUnknownSync(Session)(row);
+              const session = Schema.decodeUnknownSync(TerminalSession)(row);
               const [last] = yield* sql<{
                 sequence: number;
               }>`SELECT COALESCE(MAX(sequence), 0) AS sequence
@@ -756,6 +854,32 @@ export async function openDatabase(filename: string): Promise<Database> {
               }
 
               yield* sql`UPDATE navigation SET project_id = ${projectId} WHERE singleton = 1`;
+            }),
+          );
+        }),
+      ),
+    setThreadLayout: (threadId, input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const layout = Schema.decodeUnknownSync(ThreadLayout)(input);
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              if (layout.repositoryId !== null) {
+                const workspaces = yield* sql`SELECT repository_id FROM thread_workspaces
+                  WHERE thread_id = ${threadId} AND repository_id = ${layout.repositoryId}`;
+
+                if (workspaces.length === 0)
+                  return yield* Effect.fail(new Error("This Thread has no such workspace"));
+              }
+
+              const updated = yield* sql`UPDATE threads SET layout_panel = ${layout.panel},
+                layout_size = ${layout.size}, layout_repository_id = ${layout.repositoryId}
+                WHERE id = ${threadId} RETURNING id`;
+
+              if (updated.length === 0)
+                return yield* Effect.fail(new Error("Thread no longer exists"));
             }),
           );
         }),

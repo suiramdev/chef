@@ -8,7 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import type { Database } from "@chef/database";
-import type { Session, TerminalEvent } from "@chef/domain";
+import type { TerminalEvent, TerminalSession } from "@chef/domain";
 import type { TerminalReplay } from "@chef/protocol";
 import { Effect, Either } from "effect";
 import { spawn, type IDisposable, type IPty } from "node-pty";
@@ -39,7 +39,7 @@ interface PtyErrorEvents {
 }
 
 interface LiveTerminal {
-  session: Session;
+  session: TerminalSession;
   pty: IPty;
   rootIdentity: ProcessIdentity | undefined;
   ownedProcesses: Map<number, ProcessIdentity>;
@@ -66,7 +66,7 @@ interface TerminalCallbacks {
 
 export class TerminalManager {
   private readonly terminals = new Map<string, LiveTerminal>();
-  private readonly opening = new Set<Promise<Session>>();
+  private readonly opening = new Set<Promise<TerminalSession>>();
   private readonly failedSessions = new Set<string>();
   private closing = false;
   private closed: Promise<void> | undefined;
@@ -76,7 +76,12 @@ export class TerminalManager {
     private readonly callbacks: TerminalCallbacks,
   ) {}
 
-  open(threadId: string, cols: number, rows: number, repositoryId?: string): Promise<Session> {
+  open(
+    threadId: string,
+    cols: number,
+    rows: number,
+    repositoryId?: string,
+  ): Promise<TerminalSession> {
     const operation = this.openTerminal(threadId, cols, rows, repositoryId);
     this.opening.add(operation);
     void operation.then(
@@ -92,7 +97,7 @@ export class TerminalManager {
     cols: number,
     rows: number,
     repositoryId?: string,
-  ): Promise<Session> {
+  ): Promise<TerminalSession> {
     this.ensureOpen();
     const thread = (await this.database.snapshot()).threads.find((item) => item.id === threadId);
 
@@ -490,7 +495,7 @@ export class TerminalManager {
     }
   }
 
-  projectSession(session: Session): Session {
+  projectSession(session: TerminalSession): TerminalSession {
     return this.failedSessions.has(session.id)
       ? { ...session, status: "interrupted", exitCode: null, failure: persistenceMessage }
       : session;

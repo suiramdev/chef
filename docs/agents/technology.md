@@ -79,6 +79,12 @@ Les événements conversation sont séquencés et écrits dans SQLite **avant** 
 
 La migration SQLite transforme les anciens Threads en conversations historiques sans harness (`harnessId: null`), avec un workspace, sans changer leurs UUID, Project, routes, Sessions ou historique terminal. Le contrat `create-thread`/`thread-created` et les champs singuliers de workspace ont été retirés, sans alias. Les tests de protocole CLI contrôlé sont des fixtures de régression explicitement nommées, **pas** une preuve de génération AI réelle ; le smoke CLI/auth installé est rapporté séparément.
 
+## Sessions et disposition du Thread
+
+Une Session est un panneau restaurable d’un Thread : `Session` est l’union de `TerminalSession` (shell du daemon, table `sessions`, inchangée) et de `DiffSession` (revue des changements Git d’un workspace, table `diff_sessions`, une seule par Thread et Repository, avec le dernier fichier sélectionné, sans processus ni `executionId`). Le snapshot porte les deux ; les chemins terminal (`terminal-opened`, `TerminalReplay`, `TerminalManager`) restent typés `TerminalSession`. `open-diff` crée la Session diff à sa première ouverture puis renvoie la même ; `select-diff-file` y enregistre la sélection. Le contenu du diff est toujours relu dans Git, jamais conservé.
+
+Chaque Thread porte sa disposition (`ThreadLayout` : onglet `terminal`/`changes`, part du panneau en pourcentage entre 15 et 85, workspace choisi ou `null`), stockée dans `threads` par une migration idempotente avec des valeurs par défaut pour les Threads existants. `set-thread-layout` l’écrit et refuse un workspace qui n’appartient pas au Thread ; `updateThread` ne la touche jamais.
+
 ## Sessions terminal
 
 `open-terminal` résout un workspace du Thread dans le daemon : `repositoryId` est obligatoire lorsqu’il en existe plusieurs, facultatif pour l’ancien singleton, et un Thread sans workspace est refusé. L’identité du Repository est conservée sur la Session, y compris par reprise des anciennes Sessions singleton. Le daemon refuse un chemin dont la résolution canonique a changé, lance le shell installé avec `node-pty`, puis enregistre la Session et son `executionId`. Rediriger un ancien worktree vers le checkout principal par lien symbolique ne doit jamais y ouvrir un shell. L’échec de lancement ou d’insertion arrête le processus acquis ; aucun shell n’est confié à la durée de vie d’une socket. Les variables Git locales au dépôt appelant sont retirées pour ne pas détourner les commandes du workspace ; les variables d’authentification restent héritées.

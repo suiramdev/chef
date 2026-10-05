@@ -93,6 +93,26 @@ export const ThreadWorkspace = Schema.Struct({
 
 export type ThreadWorkspace = typeof ThreadWorkspace.Type;
 
+/**
+ * How a Thread arranges its Sessions: the active panel tab, the panel's share of the Thread view in
+ * percent and the workspace its panels show. The daemon keeps it per Thread, so reopening restores
+ * it. `repositoryId` is null until a workspace is chosen; a single workspace needs no choice.
+ */
+export const ThreadLayout = Schema.Struct({
+  panel: Schema.Literal("terminal", "changes"),
+  size: Schema.Number.pipe(Schema.between(15, 85)),
+  repositoryId: Schema.NullOr(Schema.UUID),
+});
+
+export type ThreadLayout = typeof ThreadLayout.Type;
+
+/** A new Thread shows its terminal below the conversation; the database column defaults match. */
+export const defaultThreadLayout: ThreadLayout = {
+  panel: "terminal",
+  size: 40,
+  repositoryId: null,
+};
+
 export const Thread = Schema.Struct({
   id: ThreadId,
   projectId: ProjectId,
@@ -100,6 +120,7 @@ export const Thread = Schema.Struct({
   name: Schema.NonEmptyString,
   mode: Schema.Literal("worktree", "checkout"),
   workspaces: Schema.Array(ThreadWorkspace),
+  layout: ThreadLayout,
 });
 
 export type Thread = typeof Thread.Type;
@@ -267,7 +288,8 @@ export const ConversationEvent = Schema.Union(
 
 export type ConversationEvent = typeof ConversationEvent.Type;
 
-export const Session = Schema.Struct({
+/** A shell the daemon runs in a Thread workspace; its output is a durable, replayable history. */
+export const TerminalSession = Schema.Struct({
   id: Schema.UUID,
   threadId: ThreadId,
   repositoryId: Schema.optional(Schema.NullOr(Schema.UUID)),
@@ -278,6 +300,25 @@ export const Session = Schema.Struct({
   /** Runtime-only warning when a stopped shell's final history could not be saved. */
   failure: Schema.optional(Schema.String),
 });
+
+export type TerminalSession = typeof TerminalSession.Type;
+
+/**
+ * The review of one Thread workspace's Git changes: one per Thread and Repository, with the file
+ * last selected for its diff. It runs no process; its content is read from Git when shown.
+ */
+export const DiffSession = Schema.Struct({
+  id: Schema.UUID,
+  threadId: ThreadId,
+  repositoryId: Schema.UUID,
+  kind: Schema.Literal("diff"),
+  file: Schema.NullOr(Schema.Struct({ path: Schema.NonEmptyString, staged: Schema.Boolean })),
+});
+
+export type DiffSession = typeof DiffSession.Type;
+
+/** A restorable panel of a Thread. */
+export const Session = Schema.Union(TerminalSession, DiffSession);
 
 export type Session = typeof Session.Type;
 

@@ -12,9 +12,13 @@ import {
   Project,
   ProjectId,
   ProjectName,
+  DiffSession,
   Session,
   TerminalEvent,
+  TerminalSession,
   Thread,
+  ThreadId,
+  ThreadLayout,
   PullRequest,
   WorkspacePullRequest,
   WorkspaceChanges,
@@ -62,6 +66,21 @@ export const SnapshotCommand = Schema.Union(
     sources: RepositorySources.pipe(Schema.minItems(1)),
   }),
   Schema.Struct({ type: Schema.Literal("select-project"), projectId: Schema.NullOr(ProjectId) }),
+  Schema.Struct({
+    type: Schema.Literal("set-thread-layout"),
+    threadId: ThreadId,
+    layout: ThreadLayout,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("open-diff"),
+    threadId: ThreadId,
+    repositoryId: Schema.UUID,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("select-diff-file"),
+    sessionId: Schema.UUID,
+    file: DiffSession.fields.file,
+  }),
   Schema.Struct({
     type: Schema.Literal("set-forge-host-enabled"),
     host: ForgeHost,
@@ -181,7 +200,7 @@ export const TerminalCommand = Schema.Union(
 export type TerminalCommand = typeof TerminalCommand.Type;
 
 export const TerminalReplay = Schema.Struct({
-  session: Session,
+  session: TerminalSession,
   events: Schema.Array(TerminalEvent),
   cursor: TerminalCursor,
   watermark: TerminalCursor,
@@ -306,7 +325,11 @@ export const Response = Schema.Union(
     /** Index of the failing entry in the command's `sources`. */
     sourceIndex: Schema.optional(Schema.Int),
   }),
-  Schema.Struct({ id: Schema.String, type: Schema.Literal("terminal-opened"), session: Session }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("terminal-opened"),
+    session: TerminalSession,
+  }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("terminal-replay"),

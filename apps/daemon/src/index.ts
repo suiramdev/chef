@@ -230,7 +230,9 @@ const serve = (
 
       return {
         ...snapshot,
-        sessions: snapshot.sessions.map((session) => terminals.projectSession(session)),
+        sessions: snapshot.sessions.map((session) =>
+          session.kind === "terminal" ? terminals.projectSession(session) : session,
+        ),
         projectsDirectory,
       };
     }
@@ -565,6 +567,12 @@ const serve = (
             );
           } else if (command.type === "select-project") {
             yield* attempt(() => store.selectProject(command.projectId));
+          } else if (command.type === "set-thread-layout") {
+            yield* attempt(() => store.setThreadLayout(command.threadId, command.layout));
+          } else if (command.type === "open-diff") {
+            yield* attempt(() => store.openDiffSession(command.threadId, command.repositoryId));
+          } else if (command.type === "select-diff-file") {
+            yield* attempt(() => store.selectDiffFile(command.sessionId, command.file));
           } else if (command.type === "set-forge-host-enabled") {
             yield* attempt(() => store.setForgeHostEnabled(command.host, command.enabled));
           }

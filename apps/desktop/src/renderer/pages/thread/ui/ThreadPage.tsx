@@ -1,13 +1,12 @@
-import type { Project, Session, Thread } from "@chef/domain";
+import type { Project, Thread } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { ThreadChanges } from "./ThreadChanges";
 import { ThreadConversation } from "./ThreadConversation";
 import { ThreadPullRequests } from "./ThreadPullRequests";
-import { ThreadTerminals } from "./ThreadTerminal";
+import { ThreadWorkbench } from "./ThreadWorkbench";
 
 export function ThreadPage({ threadId }: { threadId: string }) {
   const { view } = useDesktopState();
@@ -31,24 +30,19 @@ export function ThreadPage({ threadId }: { threadId: string }) {
 
   const sessions = view.snapshot.sessions.filter((session) => session.threadId === thread.id);
 
-  return thread.harnessId ? (
-    <ThreadConversation key={thread.id} thread={thread} project={project} sessions={sessions} />
-  ) : (
-    <WorkspaceThread key={thread.id} thread={thread} project={project} sessions={sessions} />
+  return (
+    <ThreadWorkbench key={thread.id} thread={thread} project={project} sessions={sessions}>
+      {thread.harnessId ? (
+        <ThreadConversation thread={thread} project={project} />
+      ) : (
+        <WorkspaceThread thread={thread} project={project} />
+      )}
+    </ThreadWorkbench>
   );
 }
 
-function WorkspaceThread({
-  thread,
-  project,
-  sessions,
-}: {
-  thread: Thread;
-  project: Project;
-  sessions: ReadonlyArray<Session>;
-}) {
+function WorkspaceThread({ thread, project }: { thread: Thread; project: Project }) {
   const [refresh, setRefresh] = useState(0);
-  const [changesOpen, setChangesOpen] = useState(false);
   const [inspection, setInspection] = useState<{ pending: boolean; error?: string }>({
     pending: true,
   });
@@ -139,17 +133,6 @@ function WorkspaceThread({
         })}
       </dl>
       <ThreadPullRequests thread={thread} project={project} />
-      <details
-        open={changesOpen}
-        onToggle={(event) => setChangesOpen(event.currentTarget.open)}
-        className="space-y-3"
-      >
-        <summary className="cursor-pointer text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
-          Changes
-        </summary>
-        {changesOpen && <ThreadChanges thread={thread} project={project} />}
-      </details>
-      <ThreadTerminals thread={thread} project={project} sessions={sessions} />
     </section>
   );
 }

@@ -6,7 +6,7 @@ import {
   type ForgeStatus,
   type LocalTool,
   type PullRequest,
-  type Session,
+  type TerminalSession,
   type WorkspacePullRequest,
   type WorkspaceChanges,
   type WorkspaceFileDiff,
@@ -184,7 +184,7 @@ export const desktop = {
   },
   openTerminal: async (
     command: Extract<TerminalCommand, { type: "open-terminal" }>,
-  ): Promise<Session> => {
+  ): Promise<TerminalSession> => {
     const response = await send(command);
 
     if (response.type !== "terminal-opened")

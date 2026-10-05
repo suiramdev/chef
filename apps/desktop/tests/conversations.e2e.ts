@@ -363,10 +363,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     expect(thread.harnessId).toBe("claude");
     expect(thread.workspaces).toEqual([]);
 
-    await window
-      .locator("summary")
-      .filter({ hasText: /^Terminal$/ })
-      .click();
+    await window.getByRole("tab", { name: "Terminal", exact: true }).click();
 
     await expect(window.getByRole("button", { name: "Open terminal", exact: true })).toHaveCount(0);
     await expect(
@@ -375,11 +372,6 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
         { exact: true },
       ),
     ).toBeVisible();
-
-    await window
-      .locator("summary")
-      .filter({ hasText: /^Terminal$/ })
-      .click();
 
     await window.getByLabel("Message", { exact: true }).fill("fixture:many-deltas");
     await window.getByRole("button", { name: "Send message", exact: true }).click();

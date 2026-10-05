@@ -13,7 +13,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 
-import type { ConversationEvent, Project } from "@chef/domain";
+import type { ConversationEvent, DiffSession, Project, TerminalSession } from "@chef/domain";
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import { Schema } from "effect";
@@ -185,18 +185,18 @@ test("Thread changes read external edits from the selected workspace and never r
       location.hash = `/threads/${id}`;
     }, thread.id);
 
-    const disclosure = window.locator("summary").filter({ hasText: /^Changes$/ });
+    const changesTab = window.getByRole("tab", { name: "Changes", exact: true });
 
-    await expect(disclosure).toBeVisible();
+    await expect(changesTab).toBeVisible();
 
-    await disclosure.click();
+    await changesTab.click();
     const changes = window.getByRole("region", { name: "Git changes", exact: true });
 
     await expect(
       changes.getByText("Choose a workspace to review its changes.", { exact: true }),
     ).toBeVisible();
 
-    await changes.getByRole("combobox", { name: "Changes repository", exact: true }).click();
+    await window.getByRole("combobox", { name: "Panel workspace", exact: true }).click();
     await window.getByRole("option", { name: frontend.name, exact: true }).click();
 
     await expect(changes.getByText("No changes in this workspace.", { exact: true })).toBeVisible();
@@ -224,7 +224,7 @@ test("Thread changes read external edits from the selected workspace and never r
     await diff.scrollIntoViewIfNeeded();
     await desktop.screenshot(test.info().outputPath("thread-tracked-file-diff.png"));
 
-    await changes.getByRole("combobox", { name: "Changes repository", exact: true }).click();
+    await window.getByRole("combobox", { name: "Panel workspace", exact: true }).click();
     await window.getByRole("option", { name: backend.name, exact: true }).click();
 
     await expect(
@@ -336,7 +336,7 @@ test("Thread changes read external edits from the selected workspace and never r
       "Working-tree-only change\n",
     );
 
-    await changes.getByRole("combobox", { name: "Changes repository", exact: true }).click();
+    await window.getByRole("combobox", { name: "Panel workspace", exact: true }).click();
     await window.getByRole("option", { name: frontend.name, exact: true }).click();
 
     await expect(
@@ -471,10 +471,7 @@ test("Thread changes read external edits from the selected workspace and never r
       location.hash = `/threads/${id}`;
     }, clean.id);
 
-    await window
-      .locator("summary")
-      .filter({ hasText: /^Changes$/ })
-      .click();
+    await window.getByRole("tab", { name: "Changes", exact: true }).click();
 
     await expect(changes.getByText("No changes in this workspace.", { exact: true })).toBeVisible();
     await expect(diff).toHaveCount(0);
@@ -486,10 +483,7 @@ test("Thread changes read external edits from the selected workspace and never r
       location.hash = `/threads/${id}`;
     }, emptyId);
 
-    await window
-      .locator("summary")
-      .filter({ hasText: /^Changes$/ })
-      .click();
+    await window.getByRole("tab", { name: "Changes", exact: true }).click();
 
     await expect(
       changes.getByText(
@@ -538,17 +532,14 @@ for (const repositoryCount of [1, 2]) {
       await expect(window.getByRole("heading", { name: thread.name, exact: true })).toBeVisible();
 
       async function showTerminal() {
-        await window
-          .locator("summary")
-          .filter({ hasText: /^Terminal$/ })
-          .click();
+        await window.getByRole("tab", { name: "Terminal", exact: true }).click();
 
         if (repositoryCount > 1) {
           await expect(
             window.getByRole("button", { name: "Open terminal", exact: true }),
           ).toHaveCount(0);
 
-          await window.getByRole("combobox", { name: "Terminal repository", exact: true }).click();
+          await window.getByRole("combobox", { name: "Panel workspace", exact: true }).click();
           await window.getByRole("option", { name: repository.name, exact: true }).click();
         }
       }
@@ -575,33 +566,37 @@ for (const repositoryCount of [1, 2]) {
         `workspace:${workspace.workspacePath}`,
       );
 
-      const session = (await snapshot(window)).sessions.find(
-        (item) => item.threadId === thread.id,
-      )!;
+      const terminalSessions = async () =>
+        (await snapshot(window)).sessions.filter(
+          (item): item is TerminalSession =>
+            item.kind === "terminal" && item.threadId === thread.id,
+        );
 
-      expect(session.repositoryId).toBe(repository.id);
-      expect(session.status).toBe("running");
+      const [session] = await terminalSessions();
 
-      const disclosure = window.locator("summary").filter({ hasText: /^Terminal$/ });
-      await disclosure.focus();
-      await disclosure.press("Enter");
+      expect(session?.repositoryId).toBe(repository.id);
+      expect(session?.status).toBe("running");
 
+      // Another tab hides the terminal without disposing it or stopping its shell.
+      await window.getByRole("tab", { name: "Changes", exact: true }).click();
+
+      await expect(window.getByRole("region", { name: "Git changes", exact: true })).toBeVisible();
       await expect(
         window.getByRole("textbox", { name: "Terminal input", exact: true }),
       ).toHaveCount(0);
 
-      expect((await snapshot(window)).sessions.find((item) => item.id === session.id)?.status).toBe(
-        "running",
-      );
+      await expect(window.locator(".xterm")).toHaveCount(1);
+
+      expect(await terminalSessions()).toEqual([session]);
 
       await showTerminal();
 
       await expect(stop()).toBeEnabled();
 
-      await input("printf 'disclosure-restored:%s\\n' \"$CHEF_THREAD_STATE\"");
+      await input("printf 'tab-restored:%s\\n' \"$CHEF_THREAD_STATE\"");
 
       await expect(window.locator(".xterm-accessibility-tree")).toContainText(
-        "disclosure-restored:terminal-alive",
+        "tab-restored:terminal-alive",
       );
 
       await window.getByRole("link", { name: "New thread", exact: true }).click();
@@ -674,12 +669,11 @@ for (const repositoryCount of [1, 2]) {
         "desktop-restored:terminal-alive",
       );
 
-      expect(
-        (await snapshot(window)).sessions.find((item) => item.id === session.id),
-      ).toMatchObject({
-        executionId: session.executionId,
-        status: "running",
-      });
+      expect(await terminalSessions()).toEqual([
+        expect.objectContaining({ id: session!.id, executionId: session!.executionId }),
+      ]);
+
+      expect((await terminalSessions())[0]?.status).toBe("running");
 
       await stop().click();
 
@@ -691,17 +685,171 @@ for (const repositoryCount of [1, 2]) {
 
       await expect(stop()).toBeEnabled();
 
-      const replacement = (await snapshot(window)).sessions
-        .filter((item) => item.threadId === thread.id)
-        .at(-1)!;
+      const replacement = (await terminalSessions()).at(-1)!;
 
-      expect(replacement.id).not.toBe(session.id);
+      expect(replacement.id).not.toBe(session!.id);
       expect(replacement.repositoryId).toBe(repository.id);
 
       await stop().click();
     });
   });
 }
+
+test("Thread panels keep each terminal and diff Session across tabs, resize and Threads", async () => {
+  test.skip(process.platform === "win32", "Uses a real POSIX shell and controlled Claude CLI");
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repositories = ["engine", "docs"].map((name) => path.join(desktop.directory, name));
+
+    for (const repository of repositories) await commitFixture(repository);
+    const environment = {
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+      SHELL: "/bin/sh",
+      ENV: "/dev/null",
+    };
+
+    const window = await desktop.launch(environment);
+    const selected = await project(window, repositories);
+    const engine = selected.repositories.find((item) => item.name === "engine")!;
+    const docs = selected.repositories.find((item) => item.name === "docs")!;
+    const first = await finished(
+      window,
+      await start(window, selected, "Work in @engine and @docs", [engine.id, docs.id]),
+    );
+
+    const second = await finished(window, await start(window, selected, "Only @docs", [docs.id]));
+
+    const engineWorkspace = first.workspaces.find((item) => item.repositoryId === engine.id)!;
+    const terminalTab = window.getByRole("tab", { name: "Terminal", exact: true });
+    const changesTab = window.getByRole("tab", { name: "Changes", exact: true });
+    const workspace = window.getByRole("combobox", { name: "Panel workspace", exact: true });
+    const separator = window.getByRole("separator", { name: "Resize thread panels" });
+    const output = window.locator(".xterm-accessibility-tree");
+    const changes = window.getByRole("region", { name: "Git changes", exact: true });
+    const diff = changes.getByRole("region", { name: "File diff", exact: true });
+    const layoutOf = async (threadId: string) =>
+      (await snapshot(window)).threads.find((item) => item.id === threadId)!.layout;
+
+    async function input(command: string) {
+      const textbox = window.getByRole("textbox", { name: "Terminal input", exact: true });
+
+      await expect(textbox).toBeEnabled();
+
+      await textbox.focus();
+      await textbox.pressSequentially(command);
+      await textbox.press("Enter");
+    }
+
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, first.id);
+
+    await expect(terminalTab).toHaveAttribute("aria-selected", "true");
+
+    // Several workspaces: the panels wait for an explicit choice, then keep it for the Thread.
+    await expect(
+      window.getByText("Choose an available workspace before opening a terminal.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    await workspace.click();
+    await window.getByRole("option", { name: "engine", exact: true }).click();
+
+    await expect.poll(async () => (await layoutOf(first.id)).repositoryId).toBe(engine.id);
+
+    await window.getByRole("button", { name: "Open terminal", exact: true }).click();
+    await input("CHEF_PANEL=kept; printf 'shell:%s\\n' \"$$\"");
+
+    await expect(output).toContainText(/shell:\d+/);
+
+    const shell = /shell:(\d+)/.exec(await output.innerText())![1]!;
+    const [terminal] = (await snapshot(window)).sessions.filter(
+      (item): item is TerminalSession => item.kind === "terminal" && item.threadId === first.id,
+    );
+
+    await writeFile(path.join(engineWorkspace.workspacePath, "README.txt"), "Panel edit\n");
+
+    // Keyboard only: the tab list and the separator are reachable and operable.
+    await terminalTab.focus();
+    await window.keyboard.press("ArrowRight");
+    await window.keyboard.press("Enter");
+
+    await expect(changesTab).toHaveAttribute("aria-selected", "true");
+    await expect(changesTab).toBeFocused();
+
+    await changes.getByRole("button", { name: "README.txt — Working tree", exact: true }).click();
+
+    await expect(diff).toContainText(/Panel\sedit/);
+
+    const [review] = (await snapshot(window)).sessions.filter(
+      (item): item is DiffSession => item.kind === "diff" && item.threadId === first.id,
+    );
+
+    expect(review).toMatchObject({
+      repositoryId: engine.id,
+      file: { path: "README.txt", staged: false },
+    });
+
+    const before = Number(await separator.getAttribute("aria-valuenow"));
+
+    await separator.focus();
+
+    for (let step = 0; step < 3; step += 1) await window.keyboard.press("ArrowUp");
+
+    await expect
+      .poll(async () => Number(await separator.getAttribute("aria-valuenow")))
+      .not.toBe(before);
+
+    const resized = Number(await separator.getAttribute("aria-valuenow"));
+
+    await expect
+      .poll(async () => Math.round((await layoutOf(first.id)).size))
+      .toBe(Math.round(100 - resized));
+
+    // Hiding the terminal behind a tab neither disposes it nor stops its shell.
+    await terminalTab.click();
+    await input('printf \'same:%s:%s\\n\' "$$" "$CHEF_PANEL"');
+
+    await expect(output).toContainText(`same:${shell}:kept`);
+
+    expect(
+      (await snapshot(window)).sessions.filter(
+        (item) => item.kind === "terminal" && item.threadId === first.id,
+      ),
+    ).toEqual([terminal]);
+
+    // The diff Session kept its selection while hidden; leaving the Thread on this tab.
+    await changesTab.click();
+
+    await expect(diff).toContainText(/Panel\sedit/);
+
+    // Another Thread shows only its own panels.
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, second.id);
+
+    await expect(window.getByRole("heading", { name: second.name, exact: true })).toBeVisible();
+    await expect(window.locator(".xterm")).toHaveCount(0);
+    await expect(window.getByRole("button", { name: "Open terminal", exact: true })).toBeVisible();
+
+    await changesTab.click();
+
+    await expect(changes.getByText("No changes in this workspace.", { exact: true })).toBeVisible();
+    await expect(diff).toHaveCount(0);
+
+    // Back to the first Thread, its Sessions come back with their identity and selection.
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, first.id);
+
+    await expect(changesTab).toHaveAttribute("aria-selected", "true");
+    await expect(diff).toContainText(/Panel\sedit/);
+
+    await desktop.screenshot(test.info().outputPath("thread-panels-changes.png"));
+  });
+});
 
 test("controlled CLI: multiple mentions acquire distinct real worktrees, preserve dirty original checkouts and resume the same conversation", async () => {
   await withDesktop(async (desktop) => {
@@ -801,8 +949,10 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
         expect(stopped.type).toBe("terminal-ack");
 
         expect(
-          (await snapshot(window)).sessions.find((session) => session.id === opened.session.id)
-            ?.status,
+          (await snapshot(window)).sessions.find(
+            (session): session is TerminalSession =>
+              session.kind === "terminal" && session.id === opened.session.id,
+          )?.status,
         ).toBe("interrupted");
 
         expect(process.kill(unrelatedPid, 0)).toBe(true);
@@ -1898,14 +2048,14 @@ test("released historical Thread migration preserves Project, route, Session ide
     );
 
     expect(current.threads).toEqual([
-      {
+      expect.objectContaining({
         id: threadId,
         projectId: selected.id,
         name: "Historical terminal",
         mode: "worktree",
         harnessId: null,
         workspaces: [{ repositoryId: registered.id, branch: "legacy/work", workspacePath }],
-      },
+      }),
     ]);
 
     expect(current.sessions).toEqual([

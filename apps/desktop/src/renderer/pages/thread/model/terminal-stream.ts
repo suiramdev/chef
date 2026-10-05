@@ -1,4 +1,4 @@
-import type { Session, TerminalEvent } from "@chef/domain";
+import type { TerminalEvent, TerminalSession } from "@chef/domain";
 
 import { desktop } from "../../../shared/api";
 
@@ -9,10 +9,10 @@ export type TerminalConnection = "replaying" | "connected" | "disconnected" | "e
 const livePageSize = 256;
 
 export function connectTerminal(
-  initialSession: Session,
+  initialSession: TerminalSession,
   consumer: {
     write(data: string): Promise<void>;
-    session(session: Session): void;
+    session(session: TerminalSession): void;
     state(state: TerminalConnection): void;
     error(cause: unknown): void;
   },

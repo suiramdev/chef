@@ -5,7 +5,7 @@ import { mkdir, readFile, readdir, rename, symlink, unlink, writeFile } from "no
 import { createConnection } from "node:net";
 import path from "node:path";
 
-import type { Session, TerminalEvent, Thread } from "@chef/domain";
+import type { TerminalEvent, TerminalSession, Thread } from "@chef/domain";
 import { decodeResponse, type Command, type Reply, type TerminalReplay } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import { Schema } from "effect";
@@ -87,8 +87,10 @@ async function visibleOutput(window: Page, value: string): Promise<void> {
   await expect(window.locator(".xterm-accessibility-tree")).toContainText(value);
 }
 
-async function sessionFor(window: Page, threadId: string): Promise<Session> {
-  const sessions = (await snapshot(window)).sessions.filter((item) => item.threadId === threadId);
+async function sessionFor(window: Page, threadId: string): Promise<TerminalSession> {
+  const sessions = (await snapshot(window)).sessions.filter(
+    (item): item is TerminalSession => item.kind === "terminal" && item.threadId === threadId,
+  );
 
   expect(sessions).toHaveLength(1);
 
@@ -313,7 +315,7 @@ async function withTerminal(
   });
 }
 
-async function openTerminal(fixture: TerminalFixture): Promise<Session> {
+async function openTerminal(fixture: TerminalFixture): Promise<TerminalSession> {
   await fixture.window.getByRole("button", { name: "Open terminal", exact: true }).click();
 
   await expect(
@@ -593,7 +595,9 @@ test("daemon shutdown terminates the foreground tree and restart retains an inte
     );
 
     await visibleOutput(fixture.window, "CHEF_NEW_EXECUTION");
-    const sessions = (await snapshot(fixture.window)).sessions;
+    const sessions = (await snapshot(fixture.window)).sessions.filter(
+      (item): item is TerminalSession => item.kind === "terminal",
+    );
 
     expect(sessions).toHaveLength(2);
 

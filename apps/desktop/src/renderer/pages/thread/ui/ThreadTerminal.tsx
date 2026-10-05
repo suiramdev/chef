@@ -1,13 +1,6 @@
-import type { Project, Session, Thread } from "@chef/domain";
+import type { TerminalSession, Thread } from "@chef/domain";
 import { terminalInputLimit } from "@chef/protocol";
 import { Button } from "@chef/ui/components/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@chef/ui/components/select";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { useEffect, useId, useRef, useState } from "react";
@@ -17,75 +10,34 @@ import { connectTerminal, type TerminalConnection } from "../model/terminal-stre
 
 import "@xterm/xterm/css/xterm.css";
 
+/** The terminal of the workspace the Thread's panels show, with its latest Session if any. */
 export function ThreadTerminals({
   thread,
-  project,
+  repositoryId,
   sessions,
 }: {
   thread: Thread;
-  project: Project;
-  sessions: ReadonlyArray<Session>;
+  repositoryId: string | undefined;
+  sessions: ReadonlyArray<TerminalSession>;
 }) {
-  const id = useId();
-  const [selectedRepositoryId, setSelectedRepositoryId] = useState<string | null>(null);
-  const repositoryId =
-    thread.workspaces.length === 1
-      ? thread.workspaces[0]?.repositoryId
-      : thread.workspaces.find((workspace) => workspace.repositoryId === selectedRepositoryId)
-          ?.repositoryId;
-
   const session = sessions.findLast(
     (item) =>
       item.repositoryId === repositoryId || (thread.workspaces.length === 1 && !item.repositoryId),
   );
 
-  return (
-    <div className="space-y-3">
-      {thread.workspaces.length > 1 && (
-        <div className="space-y-2">
-          <label htmlFor={`${id}-terminal-repository`} className="text-sm font-medium">
-            Terminal repository
-          </label>
-          <Select
-            value={repositoryId ?? null}
-            items={thread.workspaces.map((workspace) => ({
-              value: workspace.repositoryId,
-              label:
-                project.repositories.find((repository) => repository.id === workspace.repositoryId)
-                  ?.name ?? workspace.repositoryId,
-            }))}
-            onValueChange={setSelectedRepositoryId}
-          >
-            <SelectTrigger id={`${id}-terminal-repository`}>
-              <SelectValue placeholder="Choose a workspace" />
-            </SelectTrigger>
-            <SelectContent>
-              {thread.workspaces.map((workspace) => (
-                <SelectItem key={workspace.repositoryId} value={workspace.repositoryId}>
-                  {project.repositories.find(
-                    (repository) => repository.id === workspace.repositoryId,
-                  )?.name ?? workspace.repositoryId}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-      {repositoryId ? (
-        <ThreadTerminal
-          key={`${thread.id}:${repositoryId}`}
-          threadId={thread.id}
-          repositoryId={repositoryId}
-          session={session}
-        />
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          {thread.workspaces.length === 0
-            ? "This thread has no prepared workspace. A terminal needs a Repository workspace."
-            : "Choose an available workspace before opening a terminal."}
-        </p>
-      )}
-    </div>
+  return repositoryId ? (
+    <ThreadTerminal
+      key={`${thread.id}:${repositoryId}`}
+      threadId={thread.id}
+      repositoryId={repositoryId}
+      session={session}
+    />
+  ) : (
+    <p className="text-sm text-muted-foreground">
+      {thread.workspaces.length === 0
+        ? "This thread has no prepared workspace. A terminal needs a Repository workspace."
+        : "Choose an available workspace before opening a terminal."}
+    </p>
   );
 }
 
@@ -96,7 +48,7 @@ function ThreadTerminal({
 }: {
   threadId: string;
   repositoryId: string;
-  session?: Session;
+  session?: TerminalSession;
 }) {
   const { refresh } = useDesktopState();
   const [opening, setOpening] = useState(false);
@@ -149,7 +101,7 @@ function ThreadTerminal({
         </p>
       )}
       {session ? (
-        <TerminalSession
+        <TerminalView
           key={`${session.id}:${session.executionId}`}
           session={session}
           opening={opening}
@@ -164,12 +116,12 @@ function ThreadTerminal({
   );
 }
 
-function TerminalSession({
+function TerminalView({
   session,
   opening,
   onOpen,
 }: {
-  session: Session;
+  session: TerminalSession;
   opening: boolean;
   onOpen(): void;
 }) {

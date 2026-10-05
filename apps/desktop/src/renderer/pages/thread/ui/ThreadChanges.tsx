@@ -1,14 +1,7 @@
-import type { ChangedFile, Project, Thread, WorkspaceFileDiff } from "@chef/domain";
+import type { ChangedFile, DiffSession, Thread, WorkspaceFileDiff } from "@chef/domain";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@chef/ui/components/select";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
 import { FileDiffEditor } from "./FileDiffEditor";
@@ -23,53 +16,25 @@ const statusLabels: Record<ChangedFile["status"], string> = {
   conflicted: "Conflicted",
 };
 
-export function ThreadChanges({ thread, project }: { thread: Thread; project: Project }) {
-  const id = useId();
-  const [selectedRepositoryId, setSelectedRepositoryId] = useState<string | null>(null);
-  const repositoryId =
-    thread.workspaces.length === 1
-      ? thread.workspaces[0]?.repositoryId
-      : thread.workspaces.find((workspace) => workspace.repositoryId === selectedRepositoryId)
-          ?.repositoryId;
-
+/** The Git changes of the workspace the Thread's panels show, through its diff Session. */
+export function ThreadChanges({
+  thread,
+  repositoryId,
+  sessions,
+}: {
+  thread: Thread;
+  repositoryId: string | undefined;
+  sessions: ReadonlyArray<DiffSession>;
+}) {
   return (
     <section aria-label="Git changes" className="min-w-0 space-y-3">
       <h2 className="text-base font-semibold">Git changes</h2>
-      {thread.workspaces.length > 1 && (
-        <div className="space-y-2">
-          <label htmlFor={`${id}-changes-repository`} className="text-sm font-medium">
-            Changes repository
-          </label>
-          <Select
-            value={repositoryId ?? null}
-            onValueChange={setSelectedRepositoryId}
-            items={thread.workspaces.map((workspace) => ({
-              value: workspace.repositoryId,
-              label:
-                project.repositories.find((repository) => repository.id === workspace.repositoryId)
-                  ?.name ?? workspace.repositoryId,
-            }))}
-          >
-            <SelectTrigger id={`${id}-changes-repository`}>
-              <SelectValue placeholder="Choose a workspace" />
-            </SelectTrigger>
-            <SelectContent>
-              {thread.workspaces.map((workspace) => (
-                <SelectItem key={workspace.repositoryId} value={workspace.repositoryId}>
-                  {project.repositories.find(
-                    (repository) => repository.id === workspace.repositoryId,
-                  )?.name ?? workspace.repositoryId}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
       {repositoryId ? (
-        <WorkspaceChangesView
+        <WorkspaceChanges
           key={`${thread.id}:${repositoryId}`}
           threadId={thread.id}
           repositoryId={repositoryId}
+          session={sessions.find((item) => item.repositoryId === repositoryId)}
         />
       ) : (
         <p className="text-sm text-muted-foreground">
@@ -82,15 +47,49 @@ export function ThreadChanges({ thread, project }: { thread: Thread; project: Pr
   );
 }
 
-function WorkspaceChangesView({
+/** Opens the workspace's diff Session once, then shows that same Session every time. */
+function WorkspaceChanges({
   threadId,
   repositoryId,
+  session,
 }: {
   threadId: string;
   repositoryId: string;
+  session?: DiffSession;
 }) {
+  const [error, setError] = useState<string>();
+  const exists = session !== undefined;
+
+  useEffect(() => {
+    if (exists) return;
+    let current = true;
+    void desktop.request({ type: "open-diff", threadId, repositoryId }).catch((cause) => {
+      if (current) setError(userMessage(cause));
+    });
+
+    return () => {
+      current = false;
+    };
+  }, [threadId, repositoryId, exists]);
+
+  if (session) return <WorkspaceChangesView key={session.id} session={session} />;
+
+  return error ? (
+    <p role="alert" className="text-sm text-destructive">
+      {error}
+    </p>
+  ) : (
+    <p role="status" className="text-sm text-muted-foreground">
+      Opening changes…
+    </p>
+  );
+}
+
+function WorkspaceChangesView({ session }: { session: DiffSession }) {
+  const { threadId, repositoryId } = session;
   const [refresh, setRefresh] = useState(0);
-  const [selection, setSelection] = useState<ChangedFile | null>(null);
+  // The Session keeps the last selected file; it shows only while Git still lists it as changed.
+  const [selected, setSelected] = useState(session.file);
   const [state, setState] = useState<
     | { status: "loading" }
     | { status: "ready"; files: ReadonlyArray<ChangedFile> }
@@ -100,7 +99,6 @@ function WorkspaceChangesView({
   useEffect(() => {
     let current = true;
     setState({ status: "loading" });
-    setSelection(null);
     void desktop.workspaceChanges(threadId, repositoryId).then(
       (changes) => {
         if (current) setState({ status: "ready", files: changes.files });
@@ -115,6 +113,22 @@ function WorkspaceChangesView({
     };
   }, [threadId, repositoryId, refresh]);
 
+  const selection =
+    state.status === "ready"
+      ? state.files.find((file) => file.path === selected?.path && file.staged === selected.staged)
+      : undefined;
+
+  function select(file: ChangedFile) {
+    setSelected({ path: file.path, staged: file.staged });
+    void desktop
+      .request({
+        type: "select-diff-file",
+        sessionId: session.id,
+        file: { path: file.path, staged: file.staged },
+      })
+      .catch((cause) => setState({ status: "error", message: userMessage(cause) }));
+  }
+
   return (
     <div className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -125,10 +139,7 @@ function WorkspaceChangesView({
           type="button"
           variant="outline"
           disabled={state.status === "loading"}
-          onClick={() => {
-            setSelection(null);
-            setRefresh((value) => value + 1);
-          }}
+          onClick={() => setRefresh((value) => value + 1)}
         >
           Refresh changes
         </Button>
@@ -162,7 +173,7 @@ function WorkspaceChangesView({
                       ? "secondary"
                       : "outline"
                   }
-                  onClick={() => setSelection(file)}
+                  onClick={() => select(file)}
                 >
                   <span className="break-all">{file.path}</span>
                 </Button>
@@ -176,7 +187,7 @@ function WorkspaceChangesView({
         ))}
       {selection && (
         <SelectedFileDiff
-          key={`${selection.staged}:${selection.path}`}
+          key={`${refresh}:${selection.staged}:${selection.path}`}
           threadId={threadId}
           repositoryId={repositoryId}
           file={selection}

@@ -1,4 +1,4 @@
-import type { ConversationEvent, Project, Session, Thread } from "@chef/domain";
+import type { ConversationEvent, Project, Thread } from "@chef/domain";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
@@ -14,9 +14,7 @@ import {
   StreamingResponse,
 } from "../../../shared/ui/conversation-transcript";
 import { useConversation, type Delegation } from "../model/use-conversation";
-import { ThreadChanges } from "./ThreadChanges";
 import { ThreadPullRequests } from "./ThreadPullRequests";
-import { ThreadTerminals } from "./ThreadTerminal";
 
 type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
 
@@ -77,21 +75,11 @@ function DelegatedRun({ delegation }: { delegation: Delegation }) {
   );
 }
 
-export function ThreadConversation({
-  thread,
-  project,
-  sessions,
-}: {
-  thread: Thread;
-  project: Project;
-  sessions: ReadonlyArray<Session>;
-}) {
+export function ThreadConversation({ thread, project }: { thread: Thread; project: Project }) {
   const conversation = useConversation(thread.id);
   const [prompt, setPrompt] = useState("");
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
-  const [terminalOpen, setTerminalOpen] = useState(false);
-  const [changesOpen, setChangesOpen] = useState(false);
   const [error, setError] = useState<string>();
   const mounted = useRef(true);
   const submitting = useRef(false);
@@ -288,26 +276,6 @@ export function ThreadConversation({
           }}
         />
       </div>
-      <details
-        open={changesOpen}
-        onToggle={(event) => setChangesOpen(event.currentTarget.open)}
-        className="shrink-0 space-y-3 border-t pt-3"
-      >
-        <summary className="cursor-pointer text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
-          Changes
-        </summary>
-        {changesOpen && <ThreadChanges thread={thread} project={project} />}
-      </details>
-      <details
-        open={terminalOpen}
-        onToggle={(event) => setTerminalOpen(event.currentTarget.open)}
-        className="shrink-0 space-y-3 border-t pt-3"
-      >
-        <summary className="cursor-pointer text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
-          Terminal
-        </summary>
-        {terminalOpen && <ThreadTerminals thread={thread} project={project} sessions={sessions} />}
-      </details>
     </section>
   );
 }

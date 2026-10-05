@@ -12,6 +12,7 @@ import type { ConversationEventInput, Database } from "@chef/database";
 import {
   ApprovalQuestion,
   type ConversationEvent,
+  defaultThreadLayout,
   type Project,
   type Thread,
   type ThreadWorkspace,
@@ -153,6 +154,7 @@ export class ConversationManager {
       mode: command.mode,
       harnessId: command.harnessId,
       workspaces: [],
+      layout: defaultThreadLayout,
     };
 
     await this.reserve(thread, project, harness, command.prompt, command.repositoryIds, true);
