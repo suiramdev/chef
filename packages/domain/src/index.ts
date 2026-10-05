@@ -155,6 +155,41 @@ export const WorkspacePullRequest = Schema.Struct({
 
 export type WorkspacePullRequest = typeof WorkspacePullRequest.Type;
 
+/** A path changed in the index, working tree, or untracked files of one workspace. */
+export const ChangedFile = Schema.Struct({
+  path: Schema.NonEmptyString,
+  originalPath: Schema.NullOr(Schema.NonEmptyString),
+  status: Schema.Literal(
+    "added",
+    "modified",
+    "deleted",
+    "renamed",
+    "copied",
+    "untracked",
+    "conflicted",
+  ),
+  staged: Schema.Boolean,
+});
+
+export type ChangedFile = typeof ChangedFile.Type;
+
+export const WorkspaceChanges = Schema.Struct({
+  repositoryId: Schema.UUID,
+  files: Schema.Array(ChangedFile),
+});
+
+export type WorkspaceChanges = typeof WorkspaceChanges.Type;
+
+/** Binary content has no text projection; it is never rendered as a fictitious empty diff. */
+export const WorkspaceFileDiff = Schema.Struct({
+  repositoryId: Schema.UUID,
+  file: ChangedFile,
+  original: Schema.NullOr(Schema.String),
+  modified: Schema.NullOr(Schema.String),
+});
+
+export type WorkspaceFileDiff = typeof WorkspaceFileDiff.Type;
+
 const ConversationIdentity = {
   threadId: ThreadId,
   runId: Schema.UUID,

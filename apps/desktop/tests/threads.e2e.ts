@@ -1,7 +1,7 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, symlink, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { ConversationEvent, Project } from "@chef/domain";
@@ -25,10 +25,7 @@ function git(repository: string, ...args: string[]) {
   }).trim();
 }
 
-async function commitFixture(repository: string) {
-  execFileSync("git", ["init", "--initial-branch=main", repository]);
-  await writeFile(path.join(repository, "README.txt"), "Committed content\n");
-  git(repository, "add", "README.txt");
+function commit(repository: string, message: string) {
   git(
     repository,
     "-c",
@@ -41,8 +38,15 @@ async function commitFixture(repository: string) {
     "core.hooksPath=/dev/null",
     "commit",
     "-m",
-    "Fixture",
+    message,
   );
+}
+
+async function commitFixture(repository: string, content = "Committed content\n") {
+  execFileSync("git", ["init", "--initial-branch=main", repository]);
+  await writeFile(path.join(repository, "README.txt"), content);
+  git(repository, "add", "README.txt");
+  commit(repository, "Fixture");
 }
 
 async function request(window: Page, command: Command): Promise<Reply> {
@@ -138,6 +142,351 @@ async function workspaceEntries(directory: string) {
     throw cause;
   }
 }
+
+test("Thread changes read external edits from the selected workspace and never retain another Thread's diff", async () => {
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repositories = ["frontend", "backend"].map((name) => path.join(desktop.directory, name));
+
+    for (const repository of repositories)
+      await commitFixture(
+        repository,
+        repository.endsWith("backend") ? "Original line\nUnchanged line\n" : undefined,
+      );
+
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+    });
+
+    const selected = await project(window, repositories);
+    const threadId = await start(
+      window,
+      selected,
+      "Review the mentioned Repository workspaces",
+      selected.repositories.map((item) => item.id),
+    );
+
+    const thread = await finished(window, threadId);
+    const frontend = selected.repositories.find((item) => item.name === "frontend")!;
+    const backend = selected.repositories.find((item) => item.name === "backend")!;
+    const frontendWorkspace = thread.workspaces.find((item) => item.repositoryId === frontend.id)!;
+    const backendWorkspace = thread.workspaces.find((item) => item.repositoryId === backend.id)!;
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, thread.id);
+
+    const disclosure = window.locator("summary").filter({ hasText: /^Changes$/ });
+
+    await expect(disclosure).toBeVisible();
+
+    await disclosure.click();
+    const changes = window.getByRole("region", { name: "Git changes", exact: true });
+
+    await expect(
+      changes.getByText("Choose a workspace to review its changes.", { exact: true }),
+    ).toBeVisible();
+
+    await changes.getByRole("combobox", { name: "Changes repository", exact: true }).click();
+    await window.getByRole("option", { name: frontend.name, exact: true }).click();
+
+    await expect(changes.getByText("No changes in this workspace.", { exact: true })).toBeVisible();
+
+    await writeFile(
+      path.join(frontendWorkspace.workspacePath, "README.txt"),
+      "Edited outside Chef\n",
+    );
+
+    await writeFile(
+      path.join(backendWorkspace.workspacePath, "backend.txt"),
+      "Backend-only change\n",
+    );
+
+    await changes.getByRole("button", { name: "Refresh changes", exact: true }).click();
+    await changes.getByRole("button", { name: /^README\.txt — (Staged|Working tree)$/ }).click();
+    const diff = changes.getByRole("region", { name: "File diff", exact: true });
+
+    await expect(diff).toContainText(/Committed\scontent/);
+    await expect(diff).toContainText(/Edited\soutside\sChef/);
+    await expect(
+      changes.getByRole("button", { name: "backend.txt — Working tree", exact: true }),
+    ).toHaveCount(0);
+
+    await diff.scrollIntoViewIfNeeded();
+    await desktop.screenshot(test.info().outputPath("thread-tracked-file-diff.png"));
+
+    await changes.getByRole("combobox", { name: "Changes repository", exact: true }).click();
+    await window.getByRole("option", { name: backend.name, exact: true }).click();
+
+    await expect(
+      changes.getByRole("button", { name: /^README\.txt — (Staged|Working tree)$/ }),
+    ).toHaveCount(0);
+
+    await expect(diff).toHaveCount(0);
+
+    await changes.getByRole("button", { name: "backend.txt — Working tree", exact: true }).click();
+
+    await expect(diff).toContainText(/Backend-only\schange/);
+    await expect(diff).not.toContainText(/Edited\soutside\sChef/);
+
+    await diff.scrollIntoViewIfNeeded();
+
+    await desktop.screenshot(test.info().outputPath("thread-workspace-diff.png"));
+
+    await writeFile(
+      path.join(backendWorkspace.workspacePath, "README.txt"),
+      "Edited line\r\nUnchanged line\r\n",
+    );
+
+    await changes.getByRole("button", { name: "Refresh changes", exact: true }).click();
+    await changes.getByRole("button", { name: "README.txt — Working tree", exact: true }).click();
+
+    await expect(diff).toContainText(/Original\sline/);
+    await expect(diff).toContainText(/Edited\sline/);
+    await expect(diff).toContainText(/Unchanged\sline/);
+
+    const crlfDiff = await request(window, {
+      type: "workspace-file-diff",
+      threadId,
+      repositoryId: backend.id,
+      path: "README.txt",
+      staged: false,
+    });
+
+    expect(crlfDiff).toMatchObject({
+      type: "workspace-file-diff",
+      diff: {
+        original: "Original line\nUnchanged line\n",
+        modified: "Edited line\r\nUnchanged line\r\n",
+      },
+    });
+
+    await diff.scrollIntoViewIfNeeded();
+    await desktop.screenshot(test.info().outputPath("thread-crlf-file-diff.png"));
+
+    const outside = path.join(desktop.directory, "outside.txt");
+    await writeFile(outside, "Outside contents must not be read\n");
+    await symlink(outside, path.join(backendWorkspace.workspacePath, "link.txt"));
+    await writeFile(
+      path.join(backendWorkspace.workspacePath, "binary.dat"),
+      Buffer.from([0, 1, 2]),
+    );
+
+    const linkDiff = await request(window, {
+      type: "workspace-file-diff",
+      threadId,
+      repositoryId: backend.id,
+      path: "link.txt",
+      staged: false,
+    });
+
+    expect(linkDiff).toMatchObject({
+      type: "workspace-file-diff",
+      diff: { original: "", modified: outside },
+    });
+
+    const forbidden = await request(window, {
+      type: "workspace-file-diff",
+      threadId,
+      repositoryId: backend.id,
+      path: "../outside.txt",
+      staged: false,
+    });
+
+    expect(forbidden).toMatchObject({ type: "error" });
+
+    await changes.getByRole("button", { name: "Refresh changes", exact: true }).click();
+    await changes.getByRole("button", { name: "binary.dat — Working tree", exact: true }).click();
+
+    await expect(diff).toContainText("This file contains binary or non-UTF-8 data.");
+
+    await writeFile(
+      path.join(backendWorkspace.workspacePath, "large.txt"),
+      Buffer.alloc(2 * 1024 * 1024 + 1, 65),
+    );
+
+    git(backendWorkspace.workspacePath, "add", "large.txt");
+    const largeDiff = await request(window, {
+      type: "workspace-file-diff",
+      threadId,
+      repositoryId: backend.id,
+      path: "large.txt",
+      staged: true,
+    });
+
+    expect(largeDiff).toMatchObject({
+      type: "error",
+      message: "This file is too large to display (maximum 2 MiB). Review it in your local editor.",
+    });
+
+    git(backendWorkspace.workspacePath, "rm", "--cached", "large.txt");
+
+    git(frontendWorkspace.workspacePath, "add", "README.txt");
+    await writeFile(
+      path.join(frontendWorkspace.workspacePath, "README.txt"),
+      "Working-tree-only change\n",
+    );
+
+    await changes.getByRole("combobox", { name: "Changes repository", exact: true }).click();
+    await window.getByRole("option", { name: frontend.name, exact: true }).click();
+
+    await expect(
+      changes.getByRole("button", { name: /^README\.txt — (Staged|Working tree)$/ }),
+    ).toHaveCount(2);
+
+    await changes.getByRole("button", { name: "README.txt — Staged", exact: true }).click();
+
+    await expect(diff).toContainText(/Committed\scontent/);
+    await expect(diff).toContainText(/Edited\soutside\sChef/);
+    await expect(diff).not.toContainText(/Working-tree-only\schange/);
+
+    await changes.getByRole("button", { name: "README.txt — Working tree", exact: true }).click();
+
+    await expect(diff).toContainText(/Edited\soutside\sChef/);
+    await expect(diff).toContainText(/Working-tree-only\schange/);
+
+    const stagedDiff = await request(window, {
+      type: "workspace-file-diff",
+      threadId,
+      repositoryId: frontend.id,
+      path: "README.txt",
+      staged: true,
+    });
+
+    expect(stagedDiff).toMatchObject({
+      type: "workspace-file-diff",
+      diff: { original: "Committed content\n", modified: "Edited outside Chef\n" },
+    });
+
+    await writeFile(
+      path.join(frontendWorkspace.workspacePath, "README.txt"),
+      "Committed content\n",
+    );
+
+    git(frontendWorkspace.workspacePath, "add", "README.txt");
+    git(frontendWorkspace.workspacePath, "mv", "README.txt", "renamed.txt");
+    const renamed = await request(window, {
+      type: "workspace-file-diff",
+      threadId,
+      repositoryId: frontend.id,
+      path: "renamed.txt",
+      staged: true,
+    });
+
+    expect(renamed).toMatchObject({
+      type: "workspace-file-diff",
+      diff: {
+        file: { path: "renamed.txt", originalPath: "README.txt", status: "renamed", staged: true },
+        original: "Committed content\n",
+        modified: "Committed content\n",
+      },
+    });
+
+    const backendBranch = git(backendWorkspace.workspacePath, "symbolic-ref", "--short", "HEAD");
+
+    await writeFile(
+      path.join(backendWorkspace.workspacePath, "README.txt"),
+      "Original line\nUnchanged line\n",
+    );
+
+    git(backendWorkspace.workspacePath, "checkout", "-b", "fixture-delete");
+    git(backendWorkspace.workspacePath, "rm", "README.txt");
+    commit(backendWorkspace.workspacePath, "Delete on the other branch");
+    git(backendWorkspace.workspacePath, "checkout", backendBranch);
+    await writeFile(
+      path.join(backendWorkspace.workspacePath, "README.txt"),
+      "Ours survives in the index\n",
+    );
+
+    git(backendWorkspace.workspacePath, "add", "README.txt");
+    commit(backendWorkspace.workspacePath, "Modify on the Thread branch");
+    const merge = spawnSync(
+      "git",
+      [
+        "-C",
+        backendWorkspace.workspacePath,
+        "-c",
+        "user.name=Chef test",
+        "-c",
+        "user.email=test@example.invalid",
+        "merge",
+        "--no-edit",
+        "fixture-delete",
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_CONFIG_SYSTEM: "/dev/null",
+          GIT_CONFIG_NOSYSTEM: "1",
+        },
+      },
+    );
+
+    expect(merge.status).toBe(1);
+
+    await unlink(path.join(backendWorkspace.workspacePath, "README.txt"));
+    const conflict = await request(window, {
+      type: "workspace-file-diff",
+      threadId,
+      repositoryId: backend.id,
+      path: "README.txt",
+      staged: false,
+    });
+
+    expect(conflict).toMatchObject({
+      type: "workspace-file-diff",
+      diff: {
+        file: { status: "conflicted", staged: false },
+        original: "Ours survives in the index\n",
+        modified: "",
+      },
+    });
+
+    const cleanId = await start(
+      window,
+      selected,
+      "Review the unchanged checkout",
+      [frontend.id],
+      "checkout",
+    );
+
+    const clean = await finished(window, cleanId);
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, clean.id);
+
+    await window
+      .locator("summary")
+      .filter({ hasText: /^Changes$/ })
+      .click();
+
+    await expect(changes.getByText("No changes in this workspace.", { exact: true })).toBeVisible();
+    await expect(diff).toHaveCount(0);
+
+    const empty = await project(window, []);
+    const emptyId = await start(window, empty, "fixture:no-repositories", []);
+    await finished(window, emptyId);
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, emptyId);
+
+    await window
+      .locator("summary")
+      .filter({ hasText: /^Changes$/ })
+      .click();
+
+    await expect(
+      changes.getByText(
+        "This thread has no prepared workspace. Git changes need a Repository workspace.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    await expect(diff).toHaveCount(0);
+  });
+});
 
 for (const repositoryCount of [1, 2]) {
   test(`conversation Threads expose terminal opening with ${repositoryCount} prepared workspaces`, async () => {

@@ -12,6 +12,7 @@ import {
   StreamingResponse,
 } from "../../../shared/ui/conversation-transcript";
 import { useConversation } from "../model/use-conversation";
+import { ThreadChanges } from "./ThreadChanges";
 import { ThreadPullRequests } from "./ThreadPullRequests";
 import { ThreadTerminals } from "./ThreadTerminal";
 
@@ -41,6 +42,7 @@ export function ThreadConversation({
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
+  const [changesOpen, setChangesOpen] = useState(false);
   const [error, setError] = useState<string>();
   const mounted = useRef(true);
   const submitting = useRef(false);
@@ -233,6 +235,16 @@ export function ThreadConversation({
           }}
         />
       </div>
+      <details
+        open={changesOpen}
+        onToggle={(event) => setChangesOpen(event.currentTarget.open)}
+        className="shrink-0 space-y-3 border-t pt-3"
+      >
+        <summary className="cursor-pointer text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
+          Changes
+        </summary>
+        {changesOpen && <ThreadChanges thread={thread} project={project} />}
+      </details>
       <details
         open={terminalOpen}
         onToggle={(event) => setTerminalOpen(event.currentTarget.open)}

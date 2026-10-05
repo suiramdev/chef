@@ -17,6 +17,8 @@ import {
   Thread,
   PullRequest,
   WorkspacePullRequest,
+  WorkspaceChanges,
+  WorkspaceFileDiff,
 } from "@chef/domain";
 import { Schema } from "effect";
 
@@ -200,6 +202,18 @@ export const Command = Schema.Union(
     title: Schema.String,
     body: Schema.String,
   }),
+  Schema.Struct({
+    type: Schema.Literal("workspace-changes"),
+    threadId: Schema.UUID,
+    repositoryId: Schema.UUID,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("workspace-file-diff"),
+    threadId: Schema.UUID,
+    repositoryId: Schema.UUID,
+    path: Schema.NonEmptyString,
+    staged: Schema.Boolean,
+  }),
   TerminalCommand,
   Schema.Struct({ type: Schema.Literal("tools") }),
   Schema.Struct({ type: Schema.Literal("forge-repositories"), query: ForgeQuery }),
@@ -273,6 +287,16 @@ export const Response = Schema.Union(
     type: Schema.Literal("pull-request-created"),
     repositoryId: Schema.UUID,
     pullRequest: PullRequest,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("workspace-changes"),
+    changes: WorkspaceChanges,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("workspace-file-diff"),
+    diff: WorkspaceFileDiff,
   }),
   Schema.Struct({
     id: Schema.String,

@@ -8,6 +8,8 @@ import {
   type PullRequest,
   type Session,
   type WorkspacePullRequest,
+  type WorkspaceChanges,
+  type WorkspaceFileDiff,
 } from "@chef/domain";
 import {
   decodeResponse,
@@ -152,6 +154,33 @@ export const desktop = {
       throw new Error("Unexpected response from the local service");
 
     return response.pullRequest;
+  },
+  workspaceChanges: async (threadId: string, repositoryId: string): Promise<WorkspaceChanges> => {
+    const response = await send({ type: "workspace-changes", threadId, repositoryId });
+
+    if (response.type !== "workspace-changes")
+      throw new Error("Unexpected response from the local service");
+
+    return response.changes;
+  },
+  workspaceFileDiff: async (
+    threadId: string,
+    repositoryId: string,
+    path: string,
+    staged: boolean,
+  ): Promise<WorkspaceFileDiff> => {
+    const response = await send({
+      type: "workspace-file-diff",
+      threadId,
+      repositoryId,
+      path,
+      staged,
+    });
+
+    if (response.type !== "workspace-file-diff")
+      throw new Error("Unexpected response from the local service");
+
+    return response.diff;
   },
   openTerminal: async (
     command: Extract<TerminalCommand, { type: "open-terminal" }>,

@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { ThreadChanges } from "./ThreadChanges";
 import { ThreadConversation } from "./ThreadConversation";
 import { ThreadPullRequests } from "./ThreadPullRequests";
 import { ThreadTerminals } from "./ThreadTerminal";
@@ -47,6 +48,7 @@ function WorkspaceThread({
   sessions: ReadonlyArray<Session>;
 }) {
   const [refresh, setRefresh] = useState(0);
+  const [changesOpen, setChangesOpen] = useState(false);
   const [inspection, setInspection] = useState<{ pending: boolean; error?: string }>({
     pending: true,
   });
@@ -137,6 +139,16 @@ function WorkspaceThread({
         })}
       </dl>
       <ThreadPullRequests thread={thread} project={project} />
+      <details
+        open={changesOpen}
+        onToggle={(event) => setChangesOpen(event.currentTarget.open)}
+        className="space-y-3"
+      >
+        <summary className="cursor-pointer text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
+          Changes
+        </summary>
+        {changesOpen && <ThreadChanges thread={thread} project={project} />}
+      </details>
       <ThreadTerminals thread={thread} project={project} sessions={sessions} />
     </section>
   );

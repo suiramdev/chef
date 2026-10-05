@@ -11,6 +11,7 @@ import { Cause, Effect, Either, Exit, Match, Option, Schema, Scope } from "effec
 import { initLogger, log } from "evlog";
 import { WebSocketServer, type RawData } from "ws";
 
+import { readWorkspaceChanges, readWorkspaceFileDiff } from "./changes";
 import { ConversationError, ConversationManager } from "./conversations";
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
 import { RepositoryError, withRepositories } from "./projects";
@@ -336,6 +337,42 @@ const serve = (
             );
 
             send({ id, type: "thread-pull-requests", threadId: thread.id, pullRequests });
+
+            return;
+          }
+
+          if (command.type === "workspace-changes" || command.type === "workspace-file-diff") {
+            const thread = (yield* attempt(() => store.snapshot())).threads.find(
+              (item) => item.id === command.threadId,
+            );
+
+            const workspace = thread?.workspaces.find(
+              (item) => item.repositoryId === command.repositoryId,
+            );
+
+            if (!workspace)
+              return yield* Effect.fail(
+                new RepositoryError("This Thread has no such Repository workspace."),
+              );
+
+            if (command.type === "workspace-changes") {
+              const changes = yield* attempt(() =>
+                readWorkspaceChanges(workspace, shutdownController.signal),
+              );
+
+              send({ id, type: "workspace-changes", changes });
+            } else {
+              const diff = yield* attempt(() =>
+                readWorkspaceFileDiff(
+                  workspace,
+                  command.path,
+                  command.staged,
+                  shutdownController.signal,
+                ),
+              );
+
+              send({ id, type: "workspace-file-diff", diff });
+            }
 
             return;
           }
