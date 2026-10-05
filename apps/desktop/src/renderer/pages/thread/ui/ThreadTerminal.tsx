@@ -44,17 +44,24 @@ export function ThreadTerminal({ threadId, session }: { threadId: string; sessio
     <section aria-label="Terminal" tabIndex={-1} className="min-w-0 space-y-3">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-base font-semibold">Terminal</h2>
-        {(!session || session.status !== "running") && (
+        {!session && (
           <Button type="button" variant="outline" disabled={opening} onClick={() => void open()}>
-            {opening ? "Opening terminal…" : session ? "Open new terminal" : "Open terminal"}
+            {opening ? "Opening terminal…" : "Open terminal"}
           </Button>
         )}
       </header>
-      <p role="alert" className="text-sm text-destructive">
-        {error}
-      </p>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
       {session ? (
-        <TerminalSession key={`${session.id}:${session.executionId}`} session={session} />
+        <TerminalSession
+          key={`${session.id}:${session.executionId}`}
+          session={session}
+          opening={opening}
+          onOpen={() => void open()}
+        />
       ) : (
         <p className="text-sm text-muted-foreground">
           Open a shell in this thread’s workspace. It keeps running when you leave this page.
@@ -64,7 +71,15 @@ export function ThreadTerminal({ threadId, session }: { threadId: string; sessio
   );
 }
 
-function TerminalSession({ session }: { session: Session }) {
+function TerminalSession({
+  session,
+  opening,
+  onOpen,
+}: {
+  session: Session;
+  opening: boolean;
+  onOpen(): void;
+}) {
   const keyboardHintId = useId();
   const host = useRef<HTMLDivElement>(null);
   const initialSession = useRef(session);
@@ -72,7 +87,7 @@ function TerminalSession({ session }: { session: Session }) {
   const reconnect = useRef<(() => void) | null>(null);
   const [connection, setConnection] = useState<TerminalConnection>("replaying");
   const [status, setStatus] = useState({ status: session.status, exitCode: session.exitCode });
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState(session.failure);
   const [stopping, setStopping] = useState(false);
   const mounted = useRef(true);
 
@@ -80,6 +95,8 @@ function TerminalSession({ session }: { session: Session }) {
     if (currentSession.current.status !== "running" && session.status === "running") return;
     currentSession.current = session;
     setStatus({ status: session.status, exitCode: session.exitCode });
+
+    if (session.failure) setError(session.failure);
   }, [session]);
 
   useEffect(() => {
@@ -187,6 +204,8 @@ function TerminalSession({ session }: { session: Session }) {
       session(next) {
         currentSession.current = next;
         setStatus({ status: next.status, exitCode: next.exitCode });
+
+        if (next.failure) setError(next.failure);
         terminal.options.disableStdin = !ready || next.status !== "running";
       },
       state(next) {
@@ -196,7 +215,7 @@ function TerminalSession({ session }: { session: Session }) {
         setConnection(next);
 
         if (becameReady) {
-          setError(undefined);
+          setError(currentSession.current.failure);
           lastSize = "";
           resize();
         }
@@ -284,15 +303,22 @@ function TerminalSession({ session }: { session: Session }) {
             {stopping ? "Stopping terminal…" : "Stop terminal"}
           </Button>
         )}
+        {status.status !== "running" && (
+          <Button type="button" variant="outline" disabled={opening} onClick={onOpen}>
+            {opening ? "Opening terminal…" : "Open new terminal"}
+          </Button>
+        )}
         {(connection === "error" || connection === "disconnected") && (
           <Button type="button" variant="outline" onClick={() => reconnect.current?.()}>
             Reconnect terminal
           </Button>
         )}
       </div>
-      <p role="alert" className="text-sm text-destructive">
-        {error}
-      </p>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
       <div
         ref={host}
         className="h-96 min-h-64 min-w-0 overflow-hidden rounded-md border bg-background p-2 text-foreground"

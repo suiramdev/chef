@@ -1,5 +1,6 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import path from "node:path";
@@ -444,13 +445,13 @@ test("terminal runs in its worktree, preserves shell state through navigation an
   );
 });
 
-async function foregroundTree(fixture: TerminalFixture): Promise<number[]> {
+async function foregroundTree(fixture: TerminalFixture, command = ""): Promise<number[]> {
   const filename = path.join(fixture.thread.workspacePath, ".chef-foreground.pids");
   const script = path.join(fixture.thread.workspacePath, "foreground.sh");
   fixture.pidFiles.add(filename);
   await writeFile(
     script,
-    `#!/bin/sh\nsleep 600 &\nchild=$!\nprintf '%s %s\\n' "$$" "$child" > ${quote(filename)}\nwait "$child"\n`,
+    `#!/bin/sh\nsleep 600 &\nchild=$!\nprintf '%s %s\\n' "$$" "$child" > ${quote(filename)}\n${command}\nwait "$child"\n`,
   );
 
   await input(fixture.window, `/bin/sh ${quote(script)}`);
@@ -728,6 +729,26 @@ test("resize changes the real PTY dimensions and a natural shell exit preserves 
         .toContain(`SIZE_${rows} ${cols}`);
     }
 
+    const backgroundPids = path.join(fixture.thread.workspacePath, ".chef-background.pids");
+    const backgroundScript = path.join(fixture.thread.workspacePath, "background.sh");
+    fixture.pidFiles.add(backgroundPids);
+    await writeFile(
+      backgroundScript,
+      `#!/bin/sh\ntrap '' HUP\nsleep 600 &\nchild=$!\nprintf '%s %s\\n' "$$" "$child" > ${quote(backgroundPids)}\nwait "$child"\n`,
+    );
+
+    await request(fixture.window, {
+      type: "terminal-input",
+      sessionId: session.id,
+      data: `/bin/sh ${quote(backgroundScript)} &\r`,
+    });
+
+    await expect.poll(() => recordedPids(backgroundPids)).toHaveLength(2);
+
+    const children = await recordedPids(backgroundPids);
+
+    expect(running(children).sort()).toEqual([...children].sort());
+
     await request(fixture.window, {
       type: "terminal-input",
       sessionId: session.id,
@@ -737,6 +758,12 @@ test("resize changes the real PTY dimensions and a natural shell exit preserves 
     await expect
       .poll(async () => (await replay(fixture.window, session.id)).session.status)
       .toBe("exited");
+
+    await expect
+      .poll(() => running(children), {
+        message: "Natural shell exit must also kill background descendants that ignore SIGHUP",
+      })
+      .toEqual([]);
 
     const events = await allEvents(fixture.window, session.id);
 
@@ -858,5 +885,163 @@ test("large real shell output replays completely across bounded pages with a sta
       ),
       contentType: "application/json",
     });
+  });
+});
+
+test("a large control-character paste preserves every PTY byte without disconnecting the terminal", async () => {
+  await withTerminal(async (fixture) => {
+    const session = await openTerminal(fixture);
+    const filename = path.join(fixture.thread.workspacePath, "pasted-control-bytes");
+    const byteCount = 20_000;
+    await input(
+      fixture.window,
+      `stty raw -echo; printf '\\033[?2004l%s%s\\n' 'CHEF_' 'PASTE_READY'; dd bs=1 count=${byteCount} of=${quote(filename)} 2>/dev/null; stty sane; printf '\\n%s%s\\n' 'CHEF_' 'PASTE_DONE'`,
+    );
+
+    await visibleOutput(fixture.window, "CHEF_PASTE_READY");
+    await fixture.window
+      .getByRole("textbox", { name: "Terminal input", exact: true })
+      .evaluate((element, count) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", "\u0001".repeat(count));
+        element.dispatchEvent(
+          new ClipboardEvent("paste", {
+            clipboardData,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      }, byteCount);
+
+    await visibleOutput(fixture.window, "CHEF_PASTE_DONE");
+
+    expect(await readFile(filename)).toEqual(Buffer.alloc(byteCount, 1));
+    expect(await sessionFor(fixture.window, fixture.thread.id)).toEqual(session);
+
+    await input(fixture.window, "printf '%s%s\\n' 'CHEF_' 'AFTER_PASTE'");
+    await visibleOutput(fixture.window, "CHEF_AFTER_PASTE");
+  });
+});
+
+test("a real SQLite write lock stops the terminal with an explicit history failure and restart repairs its durable status once", async () => {
+  test.setTimeout(90_000);
+  await withTerminal(async (fixture) => {
+    const session = await openTerminal(fixture);
+    const committed = await allEvents(fixture.window, session.id);
+    const lock = spawn(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+        import { DatabaseSync } from 'node:sqlite';
+        const db = new DatabaseSync(process.argv[1]);
+        db.exec('PRAGMA busy_timeout=10000');
+        db.exec('BEGIN IMMEDIATE');
+        process.once('message', () => {
+          db.exec('ROLLBACK');
+          db.close();
+          process.disconnect();
+        });
+        process.send('locked');
+      `,
+        path.join(fixture.dataDirectory, "chef.sqlite"),
+      ],
+      {
+        stdio: ["ignore", "ignore", "pipe", "ipc"],
+        // A failed test must never orphan the external writer and leave SQLite locked.
+        timeout: 45_000,
+        killSignal: "SIGKILL",
+      },
+    );
+
+    const locked = once(lock, "message");
+    const exited = once(lock, "exit");
+    const failure =
+      "The terminal has stopped, but its saved history may be incomplete. Check local storage before opening another terminal.";
+
+    let diagnostics = "";
+    lock.stderr?.on("data", (chunk: Buffer) => {
+      diagnostics += chunk.toString();
+    });
+
+    try {
+      const ready = await Promise.race([
+        locked.then(([message]) => message),
+        exited.then(([code, signal]) => {
+          throw new Error(
+            `SQLite lock fixture exited before acquiring its lock (${code}, ${signal}): ${diagnostics}`,
+          );
+        }),
+      ]);
+
+      expect(ready).toBe("locked");
+
+      const pids = await foregroundTree(fixture, "printf '%s%s\\n' 'CHEF_' 'UNSAVED_OUTPUT'");
+
+      await expect
+        .poll(() => running(pids), {
+          timeout: 30_000,
+          message: "A durable-write failure must terminate the actual shell and all descendants",
+        })
+        .toEqual([]);
+
+      const terminal = fixture.window.getByRole("region", { name: "Terminal", exact: true });
+
+      await expect(terminal.getByRole("alert")).toHaveText(failure, { timeout: 30_000 });
+      await expect(terminal.getByRole("status")).toContainText("Interrupted");
+
+      const stopped = { ...session, status: "interrupted", exitCode: null, failure };
+
+      expect(await sessionFor(fixture.window, fixture.thread.id)).toEqual(stopped);
+
+      const retained = await replay(fixture.window, session.id);
+      const events = await allEvents(fixture.window, session.id);
+
+      expect(retained.session).toEqual(stopped);
+      expect(events.slice(0, committed.length)).toEqual(committed);
+      expect(output(events)).not.toContain("CHEF_UNSAVED_OUTPUT");
+      expect(events.filter((event) => event.type === "exit")).toEqual([]);
+
+      await test.info().attach("terminal-persistence-failure", {
+        body: JSON.stringify({ session: retained.session, events }, null, 2),
+        contentType: "application/json",
+      });
+    } finally {
+      if (lock.connected) lock.send("release");
+      else if (lock.exitCode === null && lock.signalCode === null) lock.kill("SIGKILL");
+
+      await exited;
+    }
+
+    await fixture.close();
+    await fixture.stopDaemon();
+    fixture.window = await fixture.launch(fixture.environment);
+    const recovered = await allEvents(fixture.window, session.id);
+
+    expect(await sessionFor(fixture.window, fixture.thread.id)).toEqual({
+      ...session,
+      status: "interrupted",
+      exitCode: null,
+    });
+
+    expect(recovered.slice(0, committed.length)).toEqual(committed);
+    expect(output(recovered)).not.toContain("CHEF_UNSAVED_OUTPUT");
+    expect(recovered.filter((event) => event.type === "exit")).toEqual([
+      {
+        sessionId: session.id,
+        executionId: session.executionId,
+        sequence: recovered.length,
+        type: "exit",
+        status: "interrupted",
+        exitCode: null,
+      },
+    ]);
+
+    await fixture.close();
+    await fixture.stopDaemon();
+    fixture.window = await fixture.launch(fixture.environment);
+
+    expect(await allEvents(fixture.window, session.id)).toEqual(recovered);
   });
 });

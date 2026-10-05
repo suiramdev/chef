@@ -68,6 +68,10 @@ Le mode est durable. `branch` porte la branche symbolique actuelle, même avant 
 
 Chaque sortie et événement de fin reçoit une séquence et entre dans SQLite avant publication. `attach-terminal` lit des pages bornées à un watermark fixe ; le client s’abonne avant la première lecture, déduplique les séquences et reprend les trous dans l’historique durable. Le PTY suspend sa lecture lorsque la persistance prend du retard ; une socket trop lente est déconnectée plutôt que conserver une file sans borne. xterm consomme les pages progressivement et garde un scrollback borné, pas une copie React de toute la sortie.
 
+La limite d’entrée partagée réserve la pire expansion JSON des caractères de contrôle sous le plafond WebSocket de 64 Kio ; un collage est envoyé en morceaux ordonnés sans couper de paire UTF-16. Sous Unix, `EIO` à la fermeture du PTY est une fin de flux normale : le code de sortie vient de `onExit`, pas de cette notification.
+
+Si la persistance échoue, le daemon arrête réellement les processus avant de projeter la Session comme `interrupted` avec un avertissement d’historique potentiellement incomplet, dans le snapshot comme dans l’attachement. Cette exception conserve seulement les identifiants arrêtés en mémoire ; elle n’invente aucun événement durable ni seconde collection de Sessions. Le redémarrage répare les lignes restées actives lorsque SQLite est de nouveau disponible.
+
 Navigation et fermeture du desktop détachent seulement la vue. `terminate-terminal` et l’arrêt du daemon terminent le shell et ses descendants, y compris les jobs au premier plan, puis attendent la persistance de la fin avant de fermer SQLite. Une sortie naturelle conserve son code ; un arrêt explicite est `interrupted`. Au démarrage, les anciennes Sessions encore `running` deviennent `interrupted` une seule fois : leur historique reste lisible, sans prétendre rattacher un processus perdu. Ouvrir un nouveau terminal reste une action explicite.
 
 ## Contrats et effets

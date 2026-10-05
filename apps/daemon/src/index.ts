@@ -209,11 +209,20 @@ const serve = (
     const terminals = new TerminalManager(store, {
       publish: (event) => broadcast({ type: "terminal-event", event }),
       snapshotChanged: async () => {
-        const snapshot = { ...(await store.snapshot()), projectsDirectory };
-        broadcast({ type: "snapshot-changed", snapshot });
+        broadcast({ type: "snapshot-changed", snapshot: await readSnapshot() });
       },
       reportError: (cause) => reportError("terminal_failed", cause),
     });
+
+    async function readSnapshot() {
+      const snapshot = await store.snapshot();
+
+      return {
+        ...snapshot,
+        sessions: snapshot.sessions.map((session) => terminals.projectSession(session)),
+        projectsDirectory,
+      };
+    }
 
     yield* Scope.addFinalizer(
       scope,
@@ -438,7 +447,7 @@ const serve = (
             yield* attempt(() => store.setForgeHostEnabled(command.host, command.enabled));
           }
 
-          const snapshot = { ...(yield* attempt(() => store.snapshot())), projectsDirectory };
+          const snapshot = yield* attempt(readSnapshot);
           const response: Response = createdProjectId
             ? { id, type: "project-created", snapshot, projectId: createdProjectId }
             : createdThreadId

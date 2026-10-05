@@ -23,6 +23,9 @@ const lowWater = 64 * 1024;
 const launchMessage =
   "Couldn't start the terminal shell. Check your shell configuration and try again.";
 
+const persistenceMessage =
+  "The terminal has stopped, but its saved history may be incomplete. Check local storage before opening another terminal.";
+
 export class TerminalError extends Error {}
 
 interface ProcessIdentity {
@@ -252,6 +255,7 @@ interface TerminalCallbacks {
 export class TerminalManager {
   private readonly terminals = new Map<string, LiveTerminal>();
   private readonly opening = new Set<Promise<Session>>();
+  private readonly failedSessions = new Set<string>();
   private closing = false;
   private closed: Promise<void> | undefined;
 
@@ -402,6 +406,7 @@ export class TerminalManager {
 
       this.persistenceFailed(terminal, cause);
     };
+
     errorEvents.on("error", onError);
     terminal.listeners.push({ dispose: () => errorEvents.removeListener("error", onError) });
 
@@ -614,13 +619,24 @@ export class TerminalManager {
     for (const listener of terminal.listeners) listener.dispose();
     this.terminals.delete(terminal.session.id);
 
-    if (terminal.failure)
-      throw new TerminalError("Couldn't save all terminal output. The terminal has been stopped.");
+    if (terminal.failure) {
+      this.failedSessions.add(terminal.session.id);
+      await this.callbacks.snapshotChanged();
+
+      throw new TerminalError(persistenceMessage);
+    }
+  }
+
+  projectSession(session: Session): Session {
+    return this.failedSessions.has(session.id)
+      ? { ...session, status: "interrupted", exitCode: null, failure: persistenceMessage }
+      : session;
   }
 
   attach(sessionId: string, after: number, through?: number): Promise<TerminalReplay> {
     return runPromise(
       attempt(() => this.database.terminalReplay(sessionId, after, through)).pipe(
+        Effect.map((replay) => ({ ...replay, session: this.projectSession(replay.session) })),
         Effect.mapError(
           () => new TerminalError("Couldn't restore this terminal session. Refresh and try again."),
         ),

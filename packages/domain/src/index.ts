@@ -89,6 +89,8 @@ export const Session = Schema.Struct({
   executionId: Schema.UUID,
   status: Schema.Literal("running", "exited", "interrupted"),
   exitCode: Schema.NullOr(Schema.Int),
+  /** Runtime-only warning when a stopped shell's final history could not be saved. */
+  failure: Schema.optional(Schema.String),
 });
 
 export type Session = typeof Session.Type;
