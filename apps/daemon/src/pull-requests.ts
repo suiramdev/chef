@@ -52,20 +52,28 @@ const LastCommit = Schema.Struct({
   ),
 });
 
-const PullRequestNode = Schema.Struct({
+const PullRequestFields = {
   id: Schema.String,
   number: Schema.Int,
   title: Schema.String,
   url: Schema.String,
   state: Schema.Literal("OPEN", "CLOSED", "MERGED"),
   isDraft: Schema.Boolean,
-  commits: LastCommit,
-});
+};
+
+const PullRequestNode = Schema.Struct({ ...PullRequestFields, commits: LastCommit });
+
+const DefaultBranch = Schema.NullOr(Schema.Struct({ name: Schema.String }));
 
 const HeadPullRequests = Schema.parseJson(
   Schema.Struct({
     data: Schema.Struct({
       repository: Schema.Struct({
+        nameWithOwner: Schema.String,
+        defaultBranchRef: DefaultBranch,
+        parent: Schema.NullOr(
+          Schema.Struct({ nameWithOwner: Schema.String, defaultBranchRef: DefaultBranch }),
+        ),
         ref: Schema.NullOr(
           Schema.Struct({
             open: Schema.Struct({ nodes: Schema.Array(PullRequestNode) }),
@@ -118,6 +126,9 @@ const pullRequestFragment = `fragment pullRequest on PullRequest {
  */
 const headQuery = `query($owner: String!, $name: String!, $ref: String!) {
   repository(owner: $owner, name: $name) {
+    nameWithOwner
+    defaultBranchRef { name }
+    parent { nameWithOwner defaultBranchRef { name } }
     ref(qualifiedName: $ref) {
       open: associatedPullRequests(states: [OPEN], first: 1, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { ...pullRequest } }
       latest: associatedPullRequests(first: 1, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { ...pullRequest } }
@@ -330,11 +341,11 @@ function allChecks(
   });
 }
 
-/** Maps a GitHub pull request, with all its checks; only an https link is accepted. */
-function pullRequestFrom(
-  hostname: string,
-  node: typeof PullRequestNode.Type,
-): Effect.Effect<PullRequest, unknown> {
+/** Maps a pull request's own fields; only an https link is accepted. */
+function pullRequestMetadata(
+  node: Omit<typeof PullRequestNode.Type, "commits">,
+  checks: ReadonlyArray<PullRequestCheck>,
+): Effect.Effect<PullRequest, RepositoryError> {
   const url = httpsUrl(node.url);
 
   if (!url)
@@ -342,19 +353,17 @@ function pullRequestFrom(
       new RepositoryError("GitHub returned an invalid pull request link. Refresh to try again."),
     );
 
-  return allChecks(hostname, node).pipe(
-    Effect.map((checks) => ({
-      number: node.number,
-      title: node.title,
-      url,
-      state: Match.value(node.state).pipe(
-        Match.when("MERGED", () => "merged" as const),
-        Match.when("CLOSED", () => "closed" as const),
-        Match.orElse(() => (node.isDraft ? ("draft" as const) : ("open" as const))),
-      ),
-      checks,
-    })),
-  );
+  return Effect.succeed({
+    number: node.number,
+    title: node.title,
+    url,
+    state: Match.value(node.state).pipe(
+      Match.when("MERGED", () => "merged" as const),
+      Match.when("CLOSED", () => "closed" as const),
+      Match.orElse(() => (node.isDraft ? ("draft" as const) : ("open" as const))),
+    ),
+    checks,
+  });
 }
 
 /** Classifies a gh failure from its exit code and GitHub's typed errors, never its raw text. */
@@ -397,11 +406,26 @@ function lookup(head: Head): Effect.Effect<Result> {
     Effect.flatMap(({ data }) => {
       const found = data.repository.ref?.open.nodes[0] ?? data.repository.ref?.latest.nodes[0];
 
-      return found
-        ? pullRequestFrom(head.hostname, found).pipe(
-            Effect.map((pullRequest): Result => ({ status: "found", pullRequest })),
-          )
-        : Effect.succeed<Result>({ status: "none" });
+      if (found)
+        return allChecks(head.hostname, found).pipe(
+          Effect.flatMap((checks) => pullRequestMetadata(found, checks)),
+          Effect.map((pullRequest): Result => ({ status: "found", pullRequest })),
+        );
+
+      // A pull request would go to the fork's parent, else to this repository: the same rule
+      // `createPullRequest` applies.
+      const base = data.repository.parent ?? data.repository;
+
+      return Effect.succeed<Result>({
+        status: "none",
+        head: {
+          repository: data.repository.nameWithOwner,
+          branch: head.ref.replace(/^refs\/heads\//, ""),
+        },
+        base: base.defaultBranchRef
+          ? { repository: base.nameWithOwner, branch: base.defaultBranchRef.name }
+          : null,
+      });
     }),
     Effect.catchAll((cause) =>
       Effect.succeed(
@@ -546,7 +570,7 @@ const RepositoryTarget = Schema.parseJson(
 const CreatedPullRequest = Schema.parseJson(
   Schema.Struct({
     data: Schema.Struct({
-      createPullRequest: Schema.Struct({ pullRequest: PullRequestNode }),
+      createPullRequest: Schema.Struct({ pullRequest: Schema.Struct(PullRequestFields) }),
     }),
   }),
 );
@@ -559,12 +583,15 @@ const repositoryQuery = `query($owner: String!, $name: String!) {
   }
 }`;
 
+/**
+ * Returns the created pull request's own fields only: its checks load with the next lookup, so a
+ * failing checks request can never hide a pull request GitHub has already created.
+ */
 const createMutation = `mutation($repositoryId: ID!, $baseRefName: String!, $headRefName: String!, $headRepositoryId: ID, $title: String!, $body: String!) {
   createPullRequest(input: { repositoryId: $repositoryId, baseRefName: $baseRefName, headRefName: $headRefName, headRepositoryId: $headRepositoryId, title: $title, body: $body }) {
-    pullRequest { ...pullRequest }
+    pullRequest { id number title url state isDraft }
   }
-}
-${pullRequestFragment}`;
+}`;
 
 /** Workspaces with a creation in flight; a second request never creates a duplicate. */
 const creating = new Set<string>();
@@ -673,7 +700,7 @@ export function createPullRequest(
         `body=${command.body}`,
       ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknown(CreatedPullRequest)(stdout)));
 
-      return yield* pullRequestFrom(head.hostname, created.data.createPullRequest.pullRequest);
+      return yield* pullRequestMetadata(created.data.createPullRequest.pullRequest, []);
     }).pipe(
       Effect.catchAll((cause) =>
         Effect.fail(

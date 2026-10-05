@@ -123,16 +123,28 @@ export const PullRequest = Schema.Struct({
 
 export type PullRequest = typeof PullRequest.Type;
 
+/** A GitHub repository and branch, such as `octo/engine` and `trunk`. */
+export const GitHubBranch = Schema.Struct({ repository: Schema.String, branch: Schema.String });
+
+export type GitHubBranch = typeof GitHubBranch.Type;
+
 /**
- * What GitHub knows about a Thread workspace's branch. `unavailable` covers a missing gh, a missing
- * sign-in or a failed lookup; its message never contains CLI output.
+ * What GitHub knows about a Thread workspace's branch. `none` names where creating a pull request
+ * would publish the branch (`head`) and what it would target (`base`, absent without a default
+ * branch). `unavailable` covers a missing gh, a missing sign-in or a failed lookup; its message
+ * never contains CLI output.
  */
 export const WorkspacePullRequest = Schema.Struct({
   repositoryId: Schema.UUID,
   branch: Schema.NullOr(Schema.NonEmptyString),
   result: Schema.Union(
     Schema.Struct({ status: Schema.Literal("found"), pullRequest: PullRequest }),
-    Schema.Struct({ status: Schema.Literal("none", "detached", "not-github") }),
+    Schema.Struct({
+      status: Schema.Literal("none"),
+      head: GitHubBranch,
+      base: Schema.NullOr(GitHubBranch),
+    }),
+    Schema.Struct({ status: Schema.Literal("detached", "not-github") }),
     Schema.Struct({
       status: Schema.Literal("unavailable"),
       reason: Schema.Literal("missing-cli", "sign-in", "failed"),

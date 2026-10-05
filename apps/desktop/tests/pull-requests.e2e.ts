@@ -102,9 +102,20 @@ function pullRequest(
   };
 }
 
+/** The fork `ada/engine` and its parent `octo/engine`, as the head lookup reads them. */
+const forkFields = {
+  nameWithOwner: "ada/engine",
+  defaultBranchRef: { name: "main" },
+  parent: { nameWithOwner: "octo/engine", defaultBranchRef: { name: "trunk" } },
+};
+
 const headReply = (open: unknown[], latest: unknown[]) => ({
   status: 200,
-  body: { data: { repository: { ref: { open: { nodes: open }, latest: { nodes: latest } } } } },
+  body: {
+    data: {
+      repository: { ...forkFields, ref: { open: { nodes: open }, latest: { nodes: latest } } },
+    },
+  },
 });
 
 test("a Thread shows the GitHub pull request of its published branch and all its checks through the real gh, with explicit no-PR, sign-in, failure and missing-CLI states", async () => {
@@ -325,7 +336,11 @@ test("a Thread shows the GitHub pull request of its published branch and all its
       // name: its head is never `main`. An unpublished branch has no pull request, never a stale one.
       git(workspace.workspacePath, "config", `branch.${branch}.merge`, "refs/heads/main");
       git(workspace.workspacePath, "config", "push.default", "current");
-      respond = () => ({ status: 200, body: { data: { repository: { ref: null } } } });
+      respond = () => ({
+        status: 200,
+        body: { data: { repository: { ...forkFields, ref: null } } },
+      });
+
       await refresh.click();
 
       await expect(message(`No pull request for ${branch} on GitHub.`)).toBeVisible();

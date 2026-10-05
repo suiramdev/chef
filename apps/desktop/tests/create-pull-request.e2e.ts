@@ -64,26 +64,41 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
     response.setHeader("content-type", "application/json");
     const graphql = Schema.decodeUnknownSync(GraphQLRequest)(Buffer.concat(chunks).toString());
     requests.push(graphql);
+    // A checks request after creation would fail: creation must not depend on one.
     const reply = graphql.query.includes("createPullRequest")
       ? mutation()
-      : graphql.query.includes("parent")
-        ? {
-            status: 200,
-            body: {
-              data: {
-                repository: {
-                  id: "R_ada",
-                  defaultBranchRef: { name: "main" },
-                  parent: {
-                    id: "R_octo",
-                    nameWithOwner: "octo/engine",
-                    defaultBranchRef: { name: "trunk" },
+      : graphql.query.includes("node(id")
+        ? { status: 502, body: { message: "Bad gateway" } }
+        : graphql.query.includes("ref(qualifiedName")
+          ? {
+              status: 200,
+              body: {
+                data: {
+                  repository: {
+                    nameWithOwner: "ada/engine",
+                    defaultBranchRef: { name: "main" },
+                    parent: { nameWithOwner: "octo/engine", defaultBranchRef: { name: "trunk" } },
+                    ref: null,
                   },
                 },
               },
-            },
-          }
-        : { status: 200, body: { data: { repository: { ref: null } } } };
+            }
+          : {
+              status: 200,
+              body: {
+                data: {
+                  repository: {
+                    id: "R_ada",
+                    defaultBranchRef: { name: "main" },
+                    parent: {
+                      id: "R_octo",
+                      nameWithOwner: "octo/engine",
+                      defaultBranchRef: { name: "trunk" },
+                    },
+                  },
+                },
+              },
+            };
 
     response.statusCode = reply.status;
     response.end(JSON.stringify(reply.body));
@@ -186,6 +201,15 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
       const form = section.getByRole("form", { name: "Create pull request", exact: true });
       const title = form.getByLabel("Title", { exact: true });
       const submit = form.getByRole("button", { name: "Create pull request", exact: true });
+
+      // Before anything is sent, the form names where commits go and what the PR targets.
+      await expect(
+        form.getByText(
+          `Creating publishes this branch's current commits to ada/engine:${branch} with your Git credentials, then opens a pull request into octo/engine:trunk with gh.`,
+          { exact: true },
+        ),
+      ).toBeVisible();
+
       const publishedHead = () => {
         try {
           return git(published, "rev-parse", `refs/heads/${branch}`);
@@ -257,6 +281,7 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
 
       await expect(window.getByText("Pull request #21 created.", { exact: true })).toBeAttached();
       await expect(form).toHaveCount(0);
+      expect(requests.some((item) => item.query.includes("node(id"))).toBe(false);
 
       // The pull request targets the fork's parent on its default branch, headed by the fork.
       expect(

@@ -4,6 +4,7 @@ import { IconCircleDotted } from "@central-icons-react/round-outlined-radius-3-s
 import { IconCircleMinus } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleMinus";
 import { IconCircleX } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleX";
 import type {
+  GitHubBranch,
   Project,
   PullRequest,
   PullRequestCheck,
@@ -132,11 +133,15 @@ function FoundPullRequest({ pullRequest }: { pullRequest: PullRequest }) {
 function CreatePullRequest({
   threadId,
   repositoryId,
+  head,
+  base,
   defaultTitle,
   onCreated,
 }: {
   threadId: string;
   repositoryId: string;
+  head: GitHubBranch;
+  base: GitHubBranch;
   defaultTitle: string;
   onCreated(pullRequest: PullRequest): void;
 }) {
@@ -231,7 +236,7 @@ function CreatePullRequest({
         </p>
       )}
       <p className="text-xs text-muted-foreground">
-        Chef pushes this branch with your Git credentials, then creates the pull request with gh.
+        {`Creating publishes this branch's current commits to ${head.repository}:${head.branch} with your Git credentials, then opens a pull request into ${base.repository}:${base.branch} with gh.`}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" size="sm" disabled={busy}>
@@ -281,12 +286,20 @@ function WorkspaceResult({
         <p className="text-sm text-muted-foreground">
           {`No pull request for ${entry.branch ?? "this branch"} on GitHub.`}
         </p>
-        <CreatePullRequest
-          threadId={threadId}
-          repositoryId={entry.repositoryId}
-          defaultTitle={defaultTitle}
-          onCreated={onCreated}
-        />
+        {result.base ? (
+          <CreatePullRequest
+            threadId={threadId}
+            repositoryId={entry.repositoryId}
+            head={result.head}
+            base={result.base}
+            defaultTitle={defaultTitle}
+            onCreated={onCreated}
+          />
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {`${result.head.repository} has no default branch to target, so a pull request can't be created here.`}
+          </p>
+        )}
       </div>
     );
 
