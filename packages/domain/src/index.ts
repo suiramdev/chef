@@ -68,6 +68,19 @@ export const Project = Schema.Struct({
 
 export type Project = typeof Project.Type;
 
+export const ThreadId = Schema.UUID;
+
+export const Thread = Schema.Struct({
+  id: ThreadId,
+  projectId: ProjectId,
+  repositoryId: Schema.UUID,
+  name: Schema.NonEmptyString,
+  branch: Schema.NonEmptyString,
+  workspacePath: Schema.NonEmptyString,
+});
+
+export type Thread = typeof Thread.Type;
+
 function folderName(input: string, fallback: string): string {
   const name = input
     .normalize("NFKD")

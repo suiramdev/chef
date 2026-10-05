@@ -13,6 +13,7 @@ import { WebSocketServer, type RawData } from "ws";
 
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
 import { RepositoryError, withRepositories } from "./projects";
+import { withThread } from "./threads";
 import { forgeStatus, listForgeRepositories, listTools, ToolError } from "./tools";
 
 initLogger({ env: { service: "chef-daemon" } });
@@ -253,6 +254,7 @@ const serve = (
           }
 
           let createdProjectId: string | undefined;
+          let createdThreadId: string | undefined;
 
           if (command.type === "create-project") {
             const name = command.name;
@@ -269,6 +271,31 @@ const serve = (
                 ),
               );
             else createdProjectId = yield* attempt(() => store.createProject(name, []));
+          } else if (command.type === "create-thread") {
+            const project = (yield* attempt(() => store.snapshot())).projects.find(
+              (item) => item.id === command.projectId,
+            );
+
+            const repository = project?.repositories.find(
+              (item) => item.id === command.repositoryId,
+            );
+
+            if (!repository)
+              return yield* Effect.fail(
+                new RepositoryError("Choose a Repository belonging to this Project.", "repository"),
+              );
+
+            const thread = yield* attempt(() =>
+              withThread(
+                command,
+                repository,
+                join(dataDir, "worktrees"),
+                (prepared) => store.createThread(prepared),
+                shutdownController.signal,
+              ),
+            );
+
+            createdThreadId = thread.id;
           } else if (command.type === "rename-project") {
             yield* attempt(() => store.renameProject(command.projectId, command.name));
           } else if (command.type === "attach-repositories") {
@@ -296,7 +323,9 @@ const serve = (
           const snapshot = { ...(yield* attempt(() => store.snapshot())), projectsDirectory };
           const response: Response = createdProjectId
             ? { id, type: "project-created", snapshot, projectId: createdProjectId }
-            : { id, type: "snapshot", snapshot };
+            : createdThreadId
+              ? { id, type: "thread-created", snapshot, threadId: createdThreadId }
+              : { id, type: "snapshot", snapshot };
 
           send(response);
 

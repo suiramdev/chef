@@ -1,4 +1,4 @@
-import { ProjectId } from "@chef/domain";
+import { ProjectId, ThreadId } from "@chef/domain";
 import {
   createHashHistory,
   createRootRoute,
@@ -17,6 +17,7 @@ import {
   ProjectsSettings,
   ToolsSettings,
 } from "../pages/settings";
+import { ThreadPage } from "../pages/thread";
 import { desktop } from "../shared/api";
 import { Layout } from "./Layout";
 
@@ -85,6 +86,16 @@ const projectRoute = createRoute({
   errorComponent: () => <ProjectSettings projectId="" />,
 });
 
+const threadRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "threads/$threadId",
+  params: {
+    parse: (params) => ({ threadId: Schema.decodeUnknownSync(ThreadId)(params.threadId) }),
+  },
+  component: () => <ThreadPage threadId={threadRoute.useParams().threadId} />,
+  errorComponent: () => <ThreadPage threadId="" />,
+});
+
 const forgesRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "forges",
@@ -99,6 +110,7 @@ const toolsRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   homeRoute,
+  threadRoute,
   settingsRoute.addChildren([
     settingsIndexRoute,
     generalRoute,

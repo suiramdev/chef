@@ -183,7 +183,11 @@ function ProjectForm({
 
       setError({
         message: userMessage(failure),
-        field: failure instanceof RequestError ? failure.field : undefined,
+        field:
+          failure instanceof RequestError &&
+          (failure.field === "name" || failure.field === "source")
+            ? failure.field
+            : undefined,
         index: failure instanceof RequestError ? failure.sourceIndex : undefined,
       });
     } finally {

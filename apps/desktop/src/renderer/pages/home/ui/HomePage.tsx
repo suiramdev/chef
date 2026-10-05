@@ -7,6 +7,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
 import { toast } from "sonner";
 
+import { CreateThreadDrawer } from "../../../features/create-thread";
 import { ProjectDrawer } from "../../../features/manage-project";
 import { desktop, useDesktopState } from "../../../shared/api";
 
@@ -69,11 +70,15 @@ export function HomePage() {
     <EmptyState
       icon={<IconBubbles />}
       title="No thread open"
-      description="Threads aren’t available yet. Manage your projects and their repositories in Settings."
+      description="Choose a thread from the sidebar or create a new branch and worktree."
       action={
-        <Button variant="outline" size="sm" render={<Link to="/settings/projects" />}>
-          Open project settings
-        </Button>
+        <CreateThreadDrawer
+          trigger={
+            <Button type="button" size="sm">
+              New thread
+            </Button>
+          }
+        />
       }
     />
   );

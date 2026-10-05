@@ -7,6 +7,7 @@ import {
   ProjectId,
   Repository,
   RepositoryLocation,
+  Thread,
 } from "@chef/domain";
 import { SqlClient } from "@effect/sql";
 import { SqliteClient } from "@effect/sql-sqlite-node";
@@ -16,6 +17,7 @@ export interface Database {
   snapshot(): Promise<{
     machine: Machine;
     projects: ReadonlyArray<Project>;
+    threads: ReadonlyArray<Thread>;
     lastProjectId: string | null;
     disabledForgeHosts: ReadonlyArray<ForgeHost>;
   }>;
@@ -26,6 +28,7 @@ export interface Database {
     repositories: ReadonlyArray<RepositoryLocation>,
   ): Promise<void>;
   selectProject(projectId: string | null): Promise<void>;
+  createThread(thread: Thread): Promise<void>;
   setForgeHostEnabled(host: ForgeHost, enabled: boolean): Promise<void>;
   close(): Promise<void>;
 }
@@ -75,6 +78,17 @@ export async function openDatabase(filename: string): Promise<Database> {
             yield* sql`ALTER TABLE projects DROP COLUMN repository_path`;
             yield* sql`ALTER TABLE projects DROP COLUMN git_directory`;
           }
+
+          yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS repositories_project_identity ON repositories(project_id, id)`;
+          yield* sql`CREATE TABLE IF NOT EXISTS threads (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL,
+            repository_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            branch TEXT NOT NULL,
+            workspace_path TEXT NOT NULL UNIQUE,
+            FOREIGN KEY (project_id, repository_id) REFERENCES repositories(project_id, id)
+          )`;
 
           yield* sql`CREATE TABLE IF NOT EXISTS navigation (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), project_id TEXT REFERENCES projects(id))`;
           yield* sql`INSERT OR IGNORE INTO navigation (singleton, project_id) VALUES (1, NULL)`;
@@ -150,8 +164,13 @@ export async function openDatabase(filename: string): Promise<Database> {
           const disabledForgeHosts =
             yield* sql`SELECT provider, hostname FROM disabled_forge_hosts ORDER BY provider, hostname`;
 
+          const threads = yield* sql`SELECT id, project_id AS projectId,
+            repository_id AS repositoryId, name, branch, workspace_path AS workspacePath
+            FROM threads ORDER BY name, id`;
+
           return {
             machine: Schema.decodeUnknownSync(Machine)(machine),
+            threads: Schema.decodeUnknownSync(Schema.Array(Thread))(threads),
             projects: Schema.decodeUnknownSync(Schema.Array(Project))(
               projects.map((project) => ({
                 ...project,
@@ -203,6 +222,28 @@ export async function openDatabase(filename: string): Promise<Database> {
 
               if (projects.length === 0) return yield* Effect.fail(new Error("Projet introuvable"));
               for (const repository of repositories) yield* insertRepository(projectId, repository);
+            }),
+          );
+        }),
+      ),
+    createThread: (input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const thread = Schema.decodeUnknownSync(Thread)(input);
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const repositories = yield* sql`SELECT id FROM repositories
+                WHERE id = ${thread.repositoryId} AND project_id = ${thread.projectId}`;
+
+              if (repositories.length === 0)
+                return yield* Effect.fail(
+                  new Error("Repository no longer belongs to this Project"),
+                );
+
+              yield* sql`INSERT INTO threads (id, project_id, repository_id, name, branch, workspace_path)
+                VALUES (${thread.id}, ${thread.projectId}, ${thread.repositoryId},
+                  ${thread.name}, ${thread.branch}, ${thread.workspacePath})`;
             }),
           );
         }),

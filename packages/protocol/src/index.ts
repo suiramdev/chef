@@ -9,12 +9,14 @@ import {
   Project,
   ProjectId,
   ProjectName,
+  Thread,
 } from "@chef/domain";
 import { Schema } from "effect";
 
 export const Snapshot = Schema.Struct({
   machine: Machine,
   projects: Schema.Array(Project),
+  threads: Schema.Array(Thread),
   lastProjectId: Schema.NullOr(ProjectId),
   /** Where Chef clones Repositories, abbreviated with `~` for display. */
   projectsDirectory: Schema.String,
@@ -67,6 +69,16 @@ export const CreateProjectCommand = Schema.Struct({
 
 export type CreateProjectCommand = typeof CreateProjectCommand.Type;
 
+export const CreateThreadCommand = Schema.Struct({
+  type: Schema.Literal("create-thread"),
+  projectId: ProjectId,
+  repositoryId: Schema.UUID,
+  name: Schema.String,
+  branch: Schema.String,
+});
+
+export type CreateThreadCommand = typeof CreateThreadCommand.Type;
+
 export const ForgeQuery = Schema.Struct({
   provider: ForgeProvider,
   hostname: ForgeHostname,
@@ -86,6 +98,7 @@ export type ForgePage = typeof ForgePage.Type;
 export const Command = Schema.Union(
   SnapshotCommand,
   CreateProjectCommand,
+  CreateThreadCommand,
   Schema.Struct({ type: Schema.Literal("tools") }),
   Schema.Struct({ type: Schema.Literal("forge-repositories"), query: ForgeQuery }),
   Schema.Struct({ type: Schema.Literal("forge-status"), provider: ForgeProvider }),
@@ -97,7 +110,7 @@ export const Request = Schema.Struct({ id: Schema.String, command: Command });
 
 export type Request = typeof Request.Type;
 
-export const RequestField = Schema.Literal("name", "source");
+export const RequestField = Schema.Literal("name", "source", "branch", "repository");
 
 export type RequestField = typeof RequestField.Type;
 
@@ -108,6 +121,12 @@ export const Response = Schema.Union(
     type: Schema.Literal("project-created"),
     snapshot: Snapshot,
     projectId: ProjectId,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("thread-created"),
+    snapshot: Snapshot,
+    threadId: Schema.UUID,
   }),
   Schema.Struct({
     id: Schema.String,

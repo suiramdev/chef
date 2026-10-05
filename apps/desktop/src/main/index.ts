@@ -214,7 +214,7 @@ async function requestDaemon(command: Command): Promise<Reply> {
       ? command.sources.filter((source) => source.type === "clone").length
       : 0;
 
-  // The daemon clones three at a time, each bounded to 120 s; glab checks sign-ins for up to 45 s.
+  // Worktree creation and clones are bounded to 120 s; allow validation and cleanup too.
   const timeout =
     clones > 0
       ? 60000 + 120000 * Math.ceil(clones / 3)
@@ -222,12 +222,20 @@ async function requestDaemon(command: Command): Promise<Reply> {
         ? 30000
         : command.type === "forge-status"
           ? 50000
-          : 10000;
+          : command.type === "create-thread"
+            ? 180000
+            : 10000;
 
   const timer = setTimeout(() => {
     pending.delete(id);
     client.terminate();
-    reject(new Error("The local service isn't responding"));
+    reject(
+      new Error(
+        command.type === "create-thread"
+          ? "The local service isn't responding. Thread creation may still finish; check your threads before trying again."
+          : "The local service isn't responding",
+      ),
+    );
   }, timeout);
 
   pending.set(id, { resolve, reject, timer });

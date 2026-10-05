@@ -4,6 +4,7 @@ import {
   Snapshot,
   type Command,
   type CreateProjectCommand,
+  type CreateThreadCommand,
   type ForgePage,
   type ForgeQuery,
   type Reply,
@@ -62,6 +63,16 @@ export const desktop = {
     const response = await send(command);
 
     if (response.type !== "project-created")
+      throw new Error("Unexpected response from the local service");
+
+    return response;
+  },
+  createThread: async (
+    command: CreateThreadCommand,
+  ): Promise<{ threadId: string; snapshot: Snapshot }> => {
+    const response = await send(command);
+
+    if (response.type !== "thread-created")
       throw new Error("Unexpected response from the local service");
 
     return response;

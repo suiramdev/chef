@@ -243,10 +243,24 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
     await window.getByRole("link", { name: "Exit settings", exact: true }).click();
 
     await expect(window.getByRole("heading", { name: "No thread open" })).toBeVisible();
-    await expect(window.getByRole("button", { name: "New thread", exact: true })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
+
+    const newThread = window
+      .getByRole("navigation", { name: "Main", exact: true })
+      .getByRole("button", { name: "New thread", exact: true });
+
+    await newThread.click();
+    const threadDrawer = window.getByRole("dialog", { name: "New thread", exact: true });
+    await threadDrawer.getByRole("combobox", { name: "Project", exact: true }).click();
+    await window.getByRole("option", { name: "sample-project", exact: true }).click();
+
+    await expect(
+      threadDrawer.getByRole("button", { name: "Create thread", exact: true }),
+    ).toBeDisabled();
+
+    await window.keyboard.press("Escape");
+
+    await expect(threadDrawer).toBeHidden();
+    await expect(newThread).toBeFocused();
 
     const sampleProject = window.getByRole("button", { name: "sample-project", exact: true });
     const noThreads = window.getByText("No threads yet", { exact: true });

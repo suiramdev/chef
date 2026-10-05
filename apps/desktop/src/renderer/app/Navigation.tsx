@@ -4,7 +4,7 @@ import { IconEditSmall1 } from "@central-icons-react/round-outlined-radius-3-str
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import { IconSettingsSliderHor } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsSliderHor";
-import type { Project } from "@chef/domain";
+import type { Project, Thread } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
   Collapsible,
@@ -22,27 +22,33 @@ import {
   SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   useSidebar,
 } from "@chef/ui/components/sidebar";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { RepositoryIcon } from "../entities/repository";
+import { CreateThreadDrawer } from "../features/create-thread";
 import { ProjectDrawer } from "../features/manage-project";
 import { settingsSections } from "../pages/settings";
 import type { DesktopView } from "../shared/api";
 
 function ProjectEntry({
   project,
+  threads,
   open,
   onOpenChange,
 }: {
   project: Project;
+  threads: ReadonlyArray<Thread>;
   open: boolean;
   onOpenChange(open: boolean): void;
 }) {
   const { state, isMobile, setOpen: setSidebarOpen, setOpenMobile } = useSidebar();
+  const pathname = useLocation({ select: (location) => location.pathname });
 
   return (
     <Collapsible
@@ -81,35 +87,44 @@ function ProjectEntry({
         <IconSettingsSliderHor aria-hidden="true" />
       </SidebarMenuAction>
       <CollapsibleContent className="group-data-[collapsible=icon]:hidden">
-        <p className="py-1 pr-2 pl-7 text-xs text-sidebar-foreground/60">No threads yet</p>
+        {threads.length === 0 ? (
+          <p className="py-1 pr-2 pl-7 text-xs text-sidebar-foreground/60">No threads yet</p>
+        ) : (
+          <SidebarMenuSub>
+            {threads.map((thread) => (
+              <SidebarMenuSubItem key={thread.id}>
+                <SidebarMenuSubButton
+                  isActive={pathname === `/threads/${thread.id}`}
+                  render={
+                    <Link
+                      to="/threads/$threadId"
+                      params={{ threadId: thread.id }}
+                      aria-current={pathname === `/threads/${thread.id}` ? "page" : undefined}
+                      onClick={() => setOpenMobile(false)}
+                    />
+                  }
+                >
+                  <span>{thread.name}</span>
+                </SidebarMenuSubButton>
+              </SidebarMenuSubItem>
+            ))}
+          </SidebarMenuSub>
+        )}
       </CollapsibleContent>
     </Collapsible>
   );
 }
 
-function NewThread() {
-  const { state, isMobile } = useSidebar();
-
+function NewThread({ disabled }: { disabled: boolean }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <SidebarMenuButton
-            size="sm"
-            aria-disabled="true"
-            className="cursor-default aria-disabled:pointer-events-auto"
-          />
-        }
-      >
-        <IconEditSmall1 aria-hidden="true" />
-        <span>New thread</span>
-      </TooltipTrigger>
-      <TooltipContent side="right">
-        {state === "collapsed" && !isMobile
-          ? "New thread · not available yet"
-          : "Threads aren’t available yet"}
-      </TooltipContent>
-    </Tooltip>
+    <CreateThreadDrawer
+      trigger={
+        <SidebarMenuButton size="sm" tooltip="New thread" disabled={disabled}>
+          <IconEditSmall1 aria-hidden="true" />
+          <span>New thread</span>
+        </SidebarMenuButton>
+      }
+    />
   );
 }
 
@@ -153,7 +168,7 @@ function MainNavigation({
         <SidebarGroup>
           <SidebarMenu>
             <SidebarMenuItem>
-              <NewThread />
+              <NewThread disabled={view.status !== "ready"} />
             </SidebarMenuItem>
             <SidebarMenuItem>
               <SidebarMenuButton
@@ -191,6 +206,9 @@ function MainNavigation({
                   <ProjectEntry
                     key={project.id}
                     project={project}
+                    threads={view.snapshot.threads.filter(
+                      (thread) => thread.projectId === project.id,
+                    )}
                     open={openProjects.has(project.id)}
                     onOpenChange={(open) => onProjectOpenChange(project.id, open)}
                   />

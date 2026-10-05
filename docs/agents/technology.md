@@ -46,9 +46,17 @@ La fermeture du tiroir ou la déconnexion du desktop n’annule pas un clone. L�
 
 L’identité canonique repose sur le répertoire Git commun. Sous-dossiers, liens symboliques et autres worktrees du même dépôt sont dédupliqués **dans un Project** ; le même dépôt peut être rattaché à plusieurs Projects sans déplacement. La migration SQLite transforme chaque ancien Project avec chemin en Project avec un Repository, sans changer son UUID, son nom, son chemin ou la dernière destination conservée. Les noms historiques restent lisibles sans nouvelle contrainte rétroactive.
 
-Le protocole transporte `snapshot`, `create-project`, `rename-project`, `attach-repository` et `select-project` dans `{ id, command }`. Chaque mutation diffuse le snapshot autoritaire via `snapshot-changed`. La création répond `project-created` avec son propre `projectId` et le snapshot : ne jamais déduire l’identité créée de la préférence globale `lastProjectId`. Seule la sélection issue de la route actualise cette préférence ; fermer un tiroir pendant un clone ne permet pas à sa réponse tardive de changer l’écran ou la destination sauvegardée.
+Le protocole transporte `snapshot`, `create-project`, `rename-project`, `attach-repositories` et `select-project` dans `{ id, command }`. Chaque mutation diffuse le snapshot autoritaire via `snapshot-changed`. La création répond `project-created` avec son propre `projectId` et le snapshot : ne jamais déduire l’identité créée de la préférence globale `lastProjectId`. Seule la sélection issue de la route actualise cette préférence ; fermer un tiroir pendant un clone ne permet pas à sa réponse tardive de changer l’écran ou la destination sauvegardée.
 
-Les routes `#/`, `#/projects/<id>` et `#/settings` possèdent l’écran actif ; la préférence du daemon initialise seulement un lancement sans route explicite vers un Project ou la liste. Un identifiant invalide affiche un retour vers la liste sans interpréter l’URL comme un chemin. Réglages appelle `tools` pour afficher l’état et la version des CLI locaux ; cette disponibilité ne lance, n’installe et n’orchestre aucun harness.
+Les routes `#/`, `#/settings/projects/<id>`, `#/settings/*` et `#/threads/<id>` possèdent l’écran actif ; la préférence du daemon initialise seulement un lancement sans route explicite vers les réglages du dernier Project. Un identifiant invalide affiche un retour récupérable sans interpréter l’URL comme un chemin. Réglages appelle `tools` pour afficher l’état et la version des CLI locaux ; cette disponibilité ne lance, n’installe et n’orchestre aucun harness.
+
+## Threads dans un worktree
+
+`create-thread` reçoit les identifiants du Project et d’un de ses Repositories, un nom et une nouvelle branche. Le daemon part du `HEAD` commité du checkout choisi, sans changer sa branche ni ses fichiers. Il réserve un workspace canonique sous `CHEF_DATA_DIR/worktrees/<UUID>` et acquiert la branche exclusivement ; un dépôt sans commit ou une branche existante produit une erreur récupérable.
+
+Le Thread entre dans SQLite seulement après la réussite Git. Un échec retire le worktree et la branche acquis par cette opération, en préservant les ressources préexistantes ; les chemins passent par `realpath` pour que le nettoyage retrouve aussi les inscriptions Git lorsque le dossier de données est un lien symbolique. Les commandes Git et le nettoyage sont bornés ; un hook qui refuse le nettoyage ou une ressource modifiée concurremment demande une inspection explicite plutôt qu’une suppression non prouvée.
+
+`thread-created` répond avec son propre `threadId` et le snapshot autoritaire, qui contient `threads`. La fermeture du tiroir ne stoppe pas la création, mais sa réponse tardive ne change pas la navigation. `/threads/$threadId` ouvre le contexte persistant ; le redémarrage permet de le rouvrir depuis son Project. La dernière destination Thread n’est pas restaurée automatiquement.
 
 ## Contrats et effets
 
