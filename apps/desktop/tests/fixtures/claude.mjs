@@ -2,7 +2,7 @@
 // Controlled CLI protocol fixture for tests only. Never evidence of real AI success.
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFile } from "node:fs/promises";
+import { access, appendFile } from "node:fs/promises";
 import readline from "node:readline";
 
 const args = process.argv.slice(2);
@@ -253,6 +253,33 @@ async function user(message) {
         );
 
       return;
+    }
+
+    // A child whose CLI crashes (non-zero exit, no result) as soon as the test signals the stop.
+    if (prompt.includes("fixture:child-fail-on-stop=")) {
+      const trigger = prompt.split("fixture:child-fail-on-stop=")[1].split(/\s/)[0];
+      startMessage();
+      delta("Child working until the stop.");
+
+      if (process.env.CHEF_FIXTURE_PID_FILE)
+        await appendFile(
+          process.env.CHEF_FIXTURE_PID_FILE,
+          JSON.stringify({ root: process.pid, failing: true }) + "\n",
+        );
+
+      for (;;) {
+        if (
+          await access(trigger).then(
+            () => true,
+            () => false,
+          )
+        ) {
+          process.stderr.write("Controlled child crash during the stop.\n");
+          process.exit(3);
+        }
+
+        await pause(10);
+      }
     }
 
     if (prompt.includes("fixture:child-wait")) await pause(2500);

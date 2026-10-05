@@ -1565,13 +1565,13 @@ test("controlled CLI: stopping a parent stops its delegated children and every p
   });
 });
 
-test("controlled CLI: when saving a stopping tree fails, its processes still end, its slots free, and every Run is finally saved as stopped", async () => {
+test("controlled CLI: a child crashing while its tree stops never keeps its siblings, their processes or any Run alive", async () => {
   test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
-  test.setTimeout(120_000);
   await withDesktop(async (desktop) => {
     const fixture = await installClaudeFixture(desktop.directory);
     const repository = path.join(desktop.directory, "engine");
     await commitFixture(repository);
+    const trigger = path.join(desktop.directory, "crash-child-now");
     const window = await desktop.launch({
       PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
       CHEF_FIXTURE_LOG_FILE: fixture.logFile,
@@ -1579,10 +1579,15 @@ test("controlled CLI: when saving a stopping tree fails, its processes still end
     });
 
     const selected = await project(window, [repository]);
+    const delegations = [
+      { task: "Stuck sibling fixture:child-hang" },
+      { task: `Crashing child fixture:child-fail-on-stop=${trigger}` },
+    ];
+
     const threadId = await start(
       window,
       selected,
-      `fixture:delegate=${JSON.stringify([{ task: "Stuck child fixture:child-hang" }])}`,
+      `fixture:delegate=${JSON.stringify(delegations)}`,
       [selected.repositories[0]!.id],
     );
 
@@ -1593,111 +1598,150 @@ test("controlled CLI: when saving a stopping tree fails, its processes still end
             .length,
         { timeout: 20000 },
       )
-      .toBe(1);
+      .toBe(2);
 
-    const approval = (await events(window, threadId)).find(
-      (event) => event.type === "approval-requested",
-    );
+    for (const approval of await events(window, threadId))
+      if (approval.type === "approval-requested")
+        await request(window, {
+          type: "respond-approval",
+          threadId,
+          approvalId: approval.approvalId,
+          decision: "allow",
+        });
 
-    if (approval?.type !== "approval-requested") throw new Error("Expected the delegation");
-    await request(window, {
-      type: "respond-approval",
-      threadId,
-      approvalId: approval.approvalId,
-      decision: "allow",
-    });
-
-    const owned = async () =>
+    const recorded = async () =>
       (await readFile(fixture.pidFile, "utf8"))
         .trim()
         .split("\n")
         .filter(Boolean)
-        .map((line) => JSON.parse(line))
-        .filter((entry) => entry.delegated);
+        .map((line) => JSON.parse(line));
 
-    await expect.poll(async () => (await owned()).length, { timeout: 20000 }).toBe(1);
+    await expect
+      .poll(
+        async () => (await recorded()).filter((entry) => entry.delegated || entry.failing).length,
+        { timeout: 20000 },
+      )
+      .toBe(2);
 
-    const pids = (await owned()).flatMap((entry) => [entry.root, entry.child]);
-    const before = await events(window, threadId);
+    const sibling = (await recorded()).find((entry) => entry.delegated);
+    const crashing = (await recorded()).find((entry) => entry.failing).root;
+    const table = execFileSync("ps", ["-axo", "pid=,ppid="], { encoding: "utf8" })
+      .trim()
+      .split("\n")
+      .map((line) => line.trim().split(/\s+/).map(Number));
 
-    // An external writer holds SQLite: the stopping tree's final statuses cannot be saved yet.
-    const lock = spawn(
-      process.execPath,
-      [
-        "--input-type=module",
-        "-e",
-        `
-        import { DatabaseSync } from 'node:sqlite';
-        const db = new DatabaseSync(process.argv[1]);
-        db.exec('PRAGMA busy_timeout=10000');
-        db.exec('BEGIN IMMEDIATE');
-        process.once('message', () => {
-          db.exec('ROLLBACK');
-          db.close();
-          process.disconnect();
-        });
-        process.send('locked');
-      `,
-        path.join(desktop.dataDirectory, "chef.sqlite"),
-      ],
-      { stdio: ["ignore", "ignore", "pipe", "ipc"], timeout: 60_000, killSignal: "SIGKILL" },
-    );
+    const tree = new Set<number>([sibling.root, sibling.child]);
+    let grown = true;
 
-    try {
-      expect((await once(lock, "message"))[0]).toBe("locked");
+    while (grown) {
+      grown = false;
 
-      const cancellation = request(window, { type: "cancel-run", threadId });
-
-      // The processes end even though nothing can be saved.
-      await expect
-        .poll(
-          () =>
-            pids.filter((pid) => {
-              try {
-                process.kill(pid, 0);
-
-                return true;
-              } catch {
-                return false;
-              }
-            }),
-          { timeout: 30_000 },
-        )
-        .toEqual([]);
-
-      // Hold the lock past the first save attempt, then let storage recover.
-      const { promise, resolve } = Promise.withResolvers<void>();
-      setTimeout(resolve, 1500);
-      await promise;
-      lock.send("release");
-      await once(lock, "exit");
-
-      expect(await cancellation).toMatchObject({ type: "conversation-ack" });
-    } finally {
-      lock.kill("SIGKILL");
+      for (const [pid, parent] of table)
+        if (tree.has(parent!) && !tree.has(pid!)) {
+          tree.add(pid!);
+          grown = true;
+        }
     }
 
-    // Both Runs are finally saved as stopped, after what was already committed.
+    expect(tree.size).toBeGreaterThanOrEqual(3);
+
+    // The crashing child's CLI exits non-zero as the tree stops.
+    await writeFile(trigger, "");
+
+    expect(await request(window, { type: "cancel-run", threadId })).toMatchObject({
+      type: "conversation-ack",
+    });
+
+    // The sibling and all its descendants, including one ignoring SIGTERM and SIGHUP, are gone.
+    const survivors = execFileSync("ps", ["-axo", "pid=,stat="], { encoding: "utf8" })
+      .trim()
+      .split("\n")
+      .map((line) => line.trim().split(/\s+/))
+      .filter(
+        ([pid, state]) =>
+          (tree.has(Number(pid)) || Number(pid) === crashing) && !state?.startsWith("Z"),
+      );
+
+    expect(survivors).toEqual([]);
+
+    // Every Run reaches exactly one final status; the parent's comes last.
     const transcript = await events(window, threadId);
     const parentRunId = transcript[0]!.runId;
-    const childRunId = transcript.find((event) => event.type === "run-started")!.runId;
+    const final = (runId: string) =>
+      transcript.filter(
+        (event) =>
+          event.type === "run-status" &&
+          event.runId === runId &&
+          ["completed", "failed", "cancelled", "interrupted"].includes(event.status),
+      );
 
-    expect(transcript.slice(0, before.length)).toEqual(before);
+    const [stuck, crashed] = transcript
+      .filter((event) => event.type === "run-started")
+      .map((event) => event.runId);
 
-    for (const runId of [childRunId, parentRunId])
-      expect(
-        transcript.filter((event) => event.type === "run-status" && event.runId === runId).at(-1),
-      ).toMatchObject({ status: "cancelled" });
+    expect(final(stuck!)).toEqual([expect.objectContaining({ status: "cancelled" })]);
+    expect(final(crashed!)).toEqual([
+      expect.objectContaining({ status: expect.stringMatching(/^(failed|cancelled)$/) }),
+    ]);
 
-    // Nothing stays active: the same Thread starts and completes a new Run.
+    expect(final(parentRunId)).toEqual([expect.objectContaining({ status: "cancelled" })]);
+    expect(transcript.at(-1)).toMatchObject({ runId: parentRunId, status: "cancelled" });
+
+    await test.info().attach("crashing-child-final-status", {
+      body: JSON.stringify(final(crashed!)[0]),
+      contentType: "application/json",
+    });
+
+    // The tree, as shown, has nothing running and no approval left to answer.
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, threadId);
+
+    const delegated = window.getByRole("region", { name: "Delegated task" });
+
+    await expect(delegated).toHaveCount(2);
+    await expect(delegated.getByText("Running", { exact: true })).toHaveCount(0);
+    await expect(window.getByRole("region", { name: "Agent approval" })).toHaveCount(0);
+    await expect(window.getByText("Agent stopped", { exact: true })).toBeVisible();
+
+    // Nothing is left active: the same Thread runs a new delegation to completion.
     await request(window, {
       type: "send-message",
       threadId,
-      prompt: "Continue after the failed save",
+      prompt: `fixture:delegate=${JSON.stringify([{ task: "A fresh child" }])}`,
       repositoryIds: [],
     });
 
+    await expect
+      .poll(
+        async () =>
+          (await events(window, threadId)).filter(
+            (event) => event.type === "approval-requested" && event.input.includes("A fresh child"),
+          ).length,
+        { timeout: 20000 },
+      )
+      .toBe(1);
+
+    const fresh = (await events(window, threadId)).find(
+      (event) => event.type === "approval-requested" && event.input.includes("A fresh child"),
+    );
+
+    if (fresh?.type !== "approval-requested") throw new Error("Expected the new delegation");
+    await request(window, {
+      type: "respond-approval",
+      threadId,
+      approvalId: fresh.approvalId,
+      decision: "allow",
+    });
+
     await finished(window, threadId);
+
+    const after = await events(window, threadId);
+    const freshChild = after.filter((event) => event.type === "run-started").at(-1)!.runId;
+
+    expect(
+      after.filter((event) => event.type === "run-status" && event.runId === freshChild).at(-1),
+    ).toMatchObject({ status: "completed" });
   });
 });
 

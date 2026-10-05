@@ -97,10 +97,6 @@ const maxActiveChildren = 2;
 const delegationTaskLimit = 8000;
 const delegationResultLimit = 8000;
 
-/** A final status that cannot be saved (storage busy or failing) is retried, not abandoned. */
-const finalStatusAttempts = 120;
-const finalStatusRetryMs = 500;
-
 interface PendingApproval {
   toolName: string;
   input: ClaudeToolInput;
@@ -356,40 +352,20 @@ export class ConversationManager {
     void run.finished.catch((cause: unknown) => this.callbacks.reportError(cause));
   }
 
-  /** Runs `work` in the Thread's event order: parent and child events never interleave a sequence. */
+  /**
+   * Runs `work` in the Thread's event order: parent and child events never interleave a sequence.
+   * One Run's failed write never rejects the shared order, so a failing child cannot keep its
+   * siblings or its parent from recording their final status.
+   */
   private serialize<T>(run: LiveRun, work: () => Promise<T>): Promise<T> {
     const root = run.parent ?? run;
     const operation = root.events.then(work);
-    // A failed write must not block every later event of the Thread.
     root.events = operation.then(
       () => undefined,
       () => undefined,
     );
 
     return operation;
-  }
-
-  /**
-   * Saves a Run's final events even if storage fails while a tree stops: its processes are already
-   * gone, so the write is retried until it lands, the service closes, or the attempts run out.
-   * Startup then marks any Run still recorded as active as interrupted.
-   */
-  private async settle(run: LiveRun, events: readonly EventBody[]): Promise<void> {
-    for (let attempt = 1; ; attempt += 1) {
-      const saved = await this.emit(run, events).then(
-        () => true,
-        (cause: unknown) => {
-          if (attempt === 1) this.callbacks.reportError(cause);
-
-          return false;
-        },
-      );
-
-      if (saved || this.closing || attempt >= finalStatusAttempts) return;
-      const { promise, resolve } = Promise.withResolvers<void>();
-      setTimeout(resolve, finalStatusRetryMs);
-      await promise;
-    }
   }
 
   private emit(run: LiveRun, events: readonly EventBody[]): Promise<void> {
@@ -647,7 +623,7 @@ export class ConversationManager {
           attempt(async () => {
             await Promise.allSettled([...run.children.values()].map((child) => child.finished));
 
-            await this.settle(run, [
+            await this.emit(run, [
               ...(assistantStarted ? [{ type: "message-end" as const, messageId }] : []),
               {
                 type: "run-status",
@@ -823,7 +799,7 @@ export class ConversationManager {
             : "failed";
 
           return attempt(() =>
-            this.settle(child, [
+            this.emit(child, [
               ...(started ? [{ type: "message-end" as const, messageId }] : []),
               { type: "run-status", status, message },
             ]),
