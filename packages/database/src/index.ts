@@ -45,12 +45,27 @@ export interface Database {
     create: boolean,
   ): Promise<ReadonlyArray<ConversationEvent>>;
   appendConversationEvent(event: ConversationEventInput): Promise<ConversationEvent>;
+  /**
+   * Records a child Run delegated by an active parent of the same Thread, with its `run-started`
+   * and `running` events. Fails without a row when the parent is no longer active.
+   */
+  beginChildRun(
+    threadId: string,
+    parentRunId: string,
+    runId: string,
+    task: string,
+    tools: ReadonlyArray<string>,
+  ): Promise<ReadonlyArray<ConversationEvent>>;
   conversationReplay(
     threadId: string,
     after: number,
   ): Promise<{ events: ReadonlyArray<ConversationEvent>; cursor: number; watermark: number }>;
-  conversationSession(threadId: string): Promise<string | null>;
-  setConversationSession(threadId: string, sessionId: string): Promise<void>;
+  /**
+   * The harness's native session and the directory it was created in, which resuming must reuse.
+   * `cwd` is null for sessions created before it was recorded, in the Chef conversation directory.
+   */
+  conversationSession(threadId: string): Promise<{ sessionId: string; cwd: string | null } | null>;
+  setConversationSession(threadId: string, sessionId: string, cwd: string): Promise<void>;
   interruptConversationRuns(): Promise<void>;
   createTerminalSession(session: Session): Promise<void>;
   appendTerminalEvent(event: TerminalEvent): Promise<void>;
@@ -173,8 +188,16 @@ export async function openDatabase(filename: string): Promise<Database> {
             id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES threads(id), status TEXT NOT NULL
           )`;
 
+            const runColumns = yield* sql<{ name: string }>`PRAGMA table_info(conversation_runs)`;
+
+            // Child Runs link to their parent; only top-level Runs are single-flight per Thread.
+            if (!runColumns.some((column) => column.name === "parent_run_id")) {
+              yield* sql`ALTER TABLE conversation_runs ADD COLUMN parent_run_id TEXT REFERENCES conversation_runs(id)`;
+              yield* sql`DROP INDEX IF EXISTS conversation_active_run`;
+            }
+
             yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS conversation_active_run ON conversation_runs(thread_id)
-            WHERE status IN ('preparing', 'running', 'awaiting-approval')`;
+            WHERE parent_run_id IS NULL AND status IN ('preparing', 'running', 'awaiting-approval')`;
 
             yield* sql`CREATE TABLE IF NOT EXISTS conversation_events (
             thread_id TEXT NOT NULL REFERENCES threads(id), run_id TEXT NOT NULL REFERENCES conversation_runs(id),
@@ -189,6 +212,11 @@ export async function openDatabase(filename: string): Promise<Database> {
             status TEXT NOT NULL CHECK (status IN ('running', 'exited', 'interrupted')),
             exit_code INTEGER
           )`;
+
+            const threadColumnsNow = yield* sql<{ name: string }>`PRAGMA table_info(threads)`;
+
+            if (!threadColumnsNow.some((column) => column.name === "harness_session_cwd"))
+              yield* sql`ALTER TABLE threads ADD COLUMN harness_session_cwd TEXT`;
 
             const sessionColumns = yield* sql<{ name: string }>`PRAGMA table_info(sessions)`;
 
@@ -476,6 +504,43 @@ export async function openDatabase(filename: string): Promise<Database> {
           return yield* sql.withTransaction(insertConversationEvent(input));
         }),
       ),
+    beginChildRun: (threadId, parentRunId, runId, task, tools) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const [parent] = yield* sql<{ status: string }>`SELECT status FROM conversation_runs
+              WHERE id = ${parentRunId} AND thread_id = ${threadId} AND parent_run_id IS NULL`;
+
+              if (!parent || !["running", "awaiting-approval"].includes(parent.status))
+                return yield* Effect.fail(new Error("The delegating run is no longer active"));
+
+              yield* sql`INSERT INTO conversation_runs (id, thread_id, status, parent_run_id)
+              VALUES (${runId}, ${threadId}, 'running', ${parentRunId})`;
+
+              return [
+                yield* insertConversationEvent({
+                  threadId,
+                  runId,
+                  type: "run-started",
+                  parentRunId,
+                  task,
+                  tools: [...tools],
+                }),
+                yield* insertConversationEvent({
+                  threadId,
+                  runId,
+                  type: "run-status",
+                  status: "running",
+                  message: null,
+                }),
+              ];
+            }),
+          );
+        }),
+      ),
     conversationReplay: (threadId, after) =>
       runtime.runPromise(
         Effect.gen(function* () {
@@ -513,17 +578,18 @@ export async function openDatabase(filename: string): Promise<Database> {
           const sql = yield* SqlClient.SqlClient;
           const [thread] = yield* sql<{
             sessionId: string | null;
-          }>`SELECT harness_session_id AS sessionId FROM threads WHERE id = ${threadId}`;
+            cwd: string | null;
+          }>`SELECT harness_session_id AS sessionId, harness_session_cwd AS cwd FROM threads WHERE id = ${threadId}`;
 
           if (!thread) return yield* Effect.fail(new Error("Thread no longer exists"));
-          return thread.sessionId;
+          return thread.sessionId ? { sessionId: thread.sessionId, cwd: thread.cwd } : null;
         }),
       ),
-    setConversationSession: (threadId, sessionId) =>
+    setConversationSession: (threadId, sessionId, cwd) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE threads SET harness_session_id = ${sessionId} WHERE id = ${threadId}`;
+          yield* sql`UPDATE threads SET harness_session_id = ${sessionId}, harness_session_cwd = ${cwd} WHERE id = ${threadId}`;
         }),
       ),
     interruptConversationRuns: () =>

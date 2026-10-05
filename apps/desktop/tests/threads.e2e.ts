@@ -1,7 +1,16 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, readFile, readdir, rmdir, symlink, unlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rmdir,
+  symlink,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 
 import type { ConversationEvent, Project } from "@chef/domain";
@@ -546,6 +555,9 @@ for (const repositoryCount of [1, 2]) {
 
       async function input(command: string) {
         const textbox = window.getByRole("textbox", { name: "Terminal input", exact: true });
+
+        await expect(textbox).toBeEnabled();
+
         await textbox.focus();
         await textbox.pressSequentially(command);
         await textbox.press("Enter");
@@ -857,13 +869,30 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
       for (const original of originals)
         expect(settings.permissions.ask).toContain(`Read(/${original.repository}/**)`);
 
+      // The harness runs in the first prepared workspace (the plan follows the mention order),
+      // also when resuming; a shell there sees that worktree as its Git root. The other workspaces
+      // are additional directories only.
+      const first = thread.workspaces.find(
+        (workspace) => workspace.repositoryId === selected.repositories[0]!.id,
+      )!.workspacePath;
+
+      const others = thread.workspaces
+        .map((workspace) => workspace.workspacePath)
+        .filter((workspacePath) => workspacePath !== first);
+
+      for (const turn of turns)
+        expect({ cwd: turn.cwd, pwd: turn.pwd, gitRoot: turn.gitRoot }).toEqual({
+          cwd: first,
+          pwd: first,
+          gitRoot: first,
+        });
+
       const directoryArguments = execution.arguments.filter(
         (value: string, index: number) => execution.arguments[index - 1] === "--add-dir",
       );
 
-      expect(directoryArguments.sort()).toEqual(
-        thread.workspaces.map((workspace) => workspace.workspacePath).sort(),
-      );
+      expect(directoryArguments.sort()).toEqual(others.sort());
+      expect(turns[0].prompt).toContain(`"workingDirectory":{"path":${JSON.stringify(first)}`);
 
       for (const original of originals) {
         expect(git(original.repository, "rev-parse", "HEAD")).toBe(original.head);
@@ -945,6 +974,82 @@ test("controlled CLI: general unmentioned and empty-Project conversations provis
     );
 
     expect(metadata.prompt).toContain(populated.repositories[0]!.repositoryPath);
+
+    // Without any workspace, the harness keeps its own Chef conversation directory: no Git root.
+    const generalTurn = log.find(
+      (entry) =>
+        entry.kind === "prompt" && entry.prompt.includes("User prompt:\nfixture:no-repositories"),
+    );
+
+    const conversationDirectory = await realpath(
+      path.join(desktop.dataDirectory, "conversations", general),
+    );
+
+    expect({ cwd: generalTurn.cwd, pwd: generalTurn.pwd, gitRoot: generalTurn.gitRoot }).toEqual({
+      cwd: conversationDirectory,
+      pwd: conversationDirectory,
+      gitRoot: "none",
+    });
+  });
+});
+
+test("controlled CLI: a single-workspace conversation runs its harness in that worktree, including after a restart", async () => {
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repository = path.join(desktop.directory, "engine");
+    await commitFixture(repository);
+    const environment = {
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+    };
+
+    let window = await desktop.launch(environment);
+    const selected = await project(window, [repository]);
+    const threadId = await start(window, selected, "Work in @engine", [
+      selected.repositories[0]!.id,
+    ]);
+
+    const thread = await finished(window, threadId);
+    const [workspace] = thread.workspaces;
+
+    expect(thread.workspaces).toHaveLength(1);
+    expect(workspace!.workspacePath).not.toBe(await realpath(repository));
+
+    await desktop.close();
+    await desktop.stopDaemon();
+    window = await desktop.launch(environment);
+    await request(window, {
+      type: "send-message",
+      threadId,
+      prompt: "Continue in the same worktree",
+      repositoryIds: [],
+    });
+
+    await finished(window, threadId);
+    const log = (await readFile(fixture.logFile, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+
+    const turns = log.filter(
+      (entry) => entry.kind === "prompt" && !entry.prompt.includes("CHEF_METADATA_REQUEST"),
+    );
+
+    expect(turns).toHaveLength(2);
+    expect(turns[1].resumed).toBe(true);
+
+    for (const turn of turns)
+      expect({ cwd: turn.cwd, pwd: turn.pwd, gitRoot: turn.gitRoot }).toEqual({
+        cwd: workspace!.workspacePath,
+        pwd: workspace!.workspacePath,
+        gitRoot: workspace!.workspacePath,
+      });
+
+    // The only workspace is the working directory, so no additional directory is passed.
+    for (const spawned of log.filter(
+      (entry) => entry.kind === "spawn" && entry.arguments.includes("--add-dir"),
+    ))
+      expect(spawned.arguments).not.toContain(workspace!.workspacePath);
   });
 });
 
@@ -1158,6 +1263,165 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
         .map((event) => event.text)
         .join(""),
     ).toContain("Fixture resumed reply.");
+  });
+});
+
+test("controlled CLI: approved delegations through Chef create linked child Runs, and over-limit, forbidden-tool or denied ones never start a process", async () => {
+  test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repository = path.join(desktop.directory, "engine");
+    await commitFixture(repository);
+    const environment = {
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+    };
+
+    const window = await desktop.launch(environment);
+    const selected = await project(window, [repository]);
+    const delegations = [
+      { task: "First child fixture:child-wait" },
+      { task: "Second child fixture:child-wait", tools: ["Read", "Bash"] },
+      { task: "Third child over the limit" },
+      { task: "Fourth child with a forbidden tool", tools: ["WebFetch"] },
+      { task: "Fifth child the user denies" },
+    ];
+
+    const threadId = await start(
+      window,
+      selected,
+      `fixture:delegate=${JSON.stringify(delegations)}`,
+      [selected.repositories[0]!.id],
+    );
+
+    const log = async () =>
+      (await readFile(fixture.logFile, "utf8"))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+
+    const approvals = async () =>
+      (await events(window, threadId)).filter((event) => event.type === "approval-requested");
+
+    await expect.poll(async () => (await approvals()).length, { timeout: 20000 }).toBe(5);
+
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, threadId);
+
+    // The approval shows the delegated task and the tools it would grant before any decision.
+    const first = window.getByRole("region", { name: "Agent approval" }).first();
+
+    await expect(first.getByText("Approve a delegated task", { exact: true })).toBeVisible();
+    await expect(first.getByText("First child fixture:child-wait", { exact: true })).toBeVisible();
+    await expect(
+      first.getByText("Tools: Read, Grep, Glob (read-only, the default)", { exact: true }),
+    ).toBeVisible();
+
+    const pending = await approvals();
+    const spawnsBefore = (await log()).filter((entry) => entry.kind === "spawn").length;
+
+    for (const [index, approval] of pending.entries()) {
+      if (approval.type !== "approval-requested") throw new Error("Expected an approval");
+      const reply = await request(window, {
+        type: "respond-approval",
+        threadId,
+        approvalId: approval.approvalId,
+        decision: index === 4 ? "deny" : "allow",
+      });
+
+      expect(reply.type).toBe("conversation-ack");
+    }
+
+    // Both approved children are real processes while they work, besides their parent.
+    await expect
+      .poll(
+        async () =>
+          (await log()).filter(
+            (entry) => entry.kind === "prompt" && entry.prompt.includes("Delegated task:\n"),
+          ).length,
+      )
+      .toBe(2);
+
+    const childPids = (await log())
+      .filter((entry) => entry.kind === "prompt" && entry.prompt.includes("Delegated task:\n"))
+      .map((entry) => entry.pid);
+
+    for (const pid of childPids) expect(process.kill(pid, 0)).toBe(true);
+
+    const thread = await finished(window, threadId);
+    const transcript = await events(window, threadId);
+    const parentRunId = transcript.find(
+      (event) => event.type === "run-status" && event.status === "preparing",
+    )!.runId;
+
+    const started = transcript.filter((event) => event.type === "run-started");
+
+    expect(
+      started.map((event) =>
+        event.type === "run-started"
+          ? { parentRunId: event.parentRunId, task: event.task, tools: event.tools }
+          : null,
+      ),
+    ).toEqual([
+      { parentRunId, task: delegations[0]!.task, tools: ["Read", "Grep", "Glob"] },
+      { parentRunId, task: delegations[1]!.task, tools: ["Read", "Bash"] },
+    ]);
+
+    for (const child of started) {
+      const own = transcript.filter((event) => event.runId === child.runId);
+
+      expect(
+        own.filter((event) => event.type === "run-status").map((event) => event.status),
+      ).toEqual(["running", "completed"]);
+
+      expect(
+        own
+          .filter((event) => event.type === "message-delta")
+          .map((event) => event.text)
+          .join(""),
+      ).toContain("Child result for");
+    }
+
+    // Refusals reach the parent as tool errors, and no further harness process was spawned.
+    const results = (await log()).filter((entry) => entry.kind === "delegation-result");
+
+    expect(results.find((entry) => entry.index === 2).text).toContain(
+      "refused: At most 2 delegated runs can be active at once.",
+    );
+
+    expect(results.find((entry) => entry.index === 3).text).toContain(
+      "refused: Delegated runs may only use Read, Grep, Glob, Bash, Edit, Write, each once. Refused: WebFetch.",
+    );
+
+    expect(results.find((entry) => entry.index === 4).text).toBe("denied");
+    expect((await log()).filter((entry) => entry.kind === "spawn").length - spawnsBefore).toBe(2);
+
+    // The children worked in the parent's workspace, in fresh sessions of their own.
+    const parentTurn = (await log()).find(
+      (entry) => entry.kind === "prompt" && entry.prompt.includes("fixture:delegate="),
+    );
+
+    for (const entry of (await log()).filter(
+      (item) => item.kind === "prompt" && item.prompt.includes("Delegated task:\n"),
+    )) {
+      expect(entry.cwd).toBe(thread.workspaces[0]!.workspacePath);
+      expect(entry.resumed).toBe(false);
+      expect(entry.sessionId).not.toBe(parentTurn.sessionId);
+    }
+
+    // The tree stays visible and durable after a reload.
+    await window.reload();
+    const delegated = window.getByRole("region", { name: "Delegated task" });
+
+    await expect(delegated).toHaveCount(2);
+
+    for (const [index, region] of (await delegated.all()).entries()) {
+      await expect(region.getByText(delegations[index]!.task, { exact: true })).toBeVisible();
+      await expect(region.getByText("Completed", { exact: true })).toBeVisible();
+    }
+
+    expect(await events(window, threadId)).toEqual(transcript);
   });
 });
 

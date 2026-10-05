@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Controlled CLI protocol fixture for tests only. Never evidence of real AI success.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFile } from "node:fs/promises";
 import readline from "node:readline";
@@ -30,6 +30,7 @@ const record = async (value) => {
 await record({ kind: "spawn", arguments: args, pid: process.pid, sessionId });
 
 const pending = new Map();
+const delegation = { pending: new Map(), remaining: 0, results: [] };
 let currentMessage;
 
 function result(text, structured, error = false) {
@@ -125,7 +126,26 @@ async function user(message) {
         .join("\n")
     : content;
 
-  await record({ kind: "prompt", prompt, sessionId, resumed: Boolean(resume), cwd: process.cwd() });
+  // What a Bash tool would see from the harness's working directory, read by a real shell.
+  const [pwd, gitRoot] = execFileSync(
+    "/bin/sh",
+    ["-c", "pwd -P; git rev-parse --show-toplevel 2>/dev/null || echo none"],
+    { encoding: "utf8" },
+  )
+    .trim()
+    .split("\n");
+
+  await record({
+    kind: "prompt",
+    prompt,
+    sessionId,
+    resumed: Boolean(resume),
+    cwd: process.cwd(),
+    pwd,
+    gitRoot,
+    pid: process.pid,
+  });
+
   output({
     type: "system",
     subtype: "init",
@@ -214,6 +234,39 @@ async function user(message) {
     return;
   }
 
+  // A child run delegated by Chef: a short wait keeps it active for concurrency checks.
+  if (prompt.includes("Delegated task:\n")) {
+    if (prompt.includes("fixture:child-wait")) await pause(2500);
+    await complete("Child result for " + prompt.split("Delegated task:\n")[1]);
+
+    return;
+  }
+
+  // Delegations requested through Chef's MCP tool, each approved first like a real tool call.
+  if (prompt.includes("fixture:delegate=")) {
+    const requests = JSON.parse(prompt.split("fixture:delegate=")[1].split("\n")[0]);
+    delegation.remaining = requests.length;
+    delegation.results = [];
+
+    for (const [index, input] of requests.entries()) {
+      const requestId = randomUUID();
+      delegation.pending.set(requestId, { kind: "approval", index, input });
+      output({
+        type: "control_request",
+        request_id: requestId,
+        request: {
+          subtype: "can_use_tool",
+          tool_name: "mcp__chef__delegate",
+          tool_use_id: randomUUID(),
+          input,
+          permission_suggestions: [],
+        },
+      });
+    }
+
+    return;
+  }
+
   if (prompt.includes("fixture:approval") || prompt.includes("fixture:questions")) {
     const requestId = randomUUID();
     const questions = prompt.includes("fixture:questions");
@@ -295,6 +348,46 @@ for await (const line of input) {
   } else if (message.type === "user") await user(message);
   else if (message.type === "control_response") {
     const requestId = message.response.request_id;
+    const step = delegation.pending.get(requestId);
+
+    if (step) {
+      delegation.pending.delete(requestId);
+
+      if (step.kind === "approval") {
+        if (message.response.response?.behavior !== "allow") {
+          await delegated(step.index, "denied");
+
+          continue;
+        }
+
+        const callId = randomUUID();
+        delegation.pending.set(callId, { kind: "call", index: step.index });
+        output({
+          type: "control_request",
+          request_id: callId,
+          request: {
+            subtype: "mcp_message",
+            server_name: "chef",
+            message: {
+              jsonrpc: "2.0",
+              id: step.index + 1,
+              method: "tools/call",
+              params: { name: "delegate", arguments: step.input },
+            },
+          },
+        });
+      } else {
+        const reply = message.response.response?.mcp_response;
+        await delegated(
+          step.index,
+          (reply?.result?.isError ? "refused: " : "") +
+            (reply?.result?.content?.map((part) => part.text).join("") ??
+              "error: " + JSON.stringify(reply?.error ?? message.response)),
+        );
+      }
+
+      continue;
+    }
 
     if (!pending.has(requestId)) continue;
     const questions = pending.get(requestId);
@@ -309,4 +402,15 @@ for await (const line of input) {
         : "Fixture approval denied.",
     );
   }
+}
+
+async function delegated(index, text) {
+  delegation.results[index] = text;
+  await record({ kind: "delegation-result", index, text, sessionId });
+  delegation.remaining -= 1;
+
+  if (delegation.remaining === 0)
+    await complete(
+      "Delegations: " + delegation.results.map((item, at) => at + "=" + item).join(" | "),
+    );
 }

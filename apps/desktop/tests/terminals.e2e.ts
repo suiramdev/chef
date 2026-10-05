@@ -74,6 +74,9 @@ function output(events: readonly TerminalEvent[]): string {
 
 async function input(window: Page, command: string): Promise<void> {
   const textbox = window.getByRole("textbox", { name: "Terminal input", exact: true });
+
+  await expect(textbox).toBeEnabled();
+
   await textbox.focus();
   await textbox.pressSequentially(command);
   await window.keyboard.press("Enter");

@@ -26,6 +26,10 @@ interface ClaudeRequest {
   onSession?(sessionId: string): Promise<void>;
   onText?(text: string): Promise<void>;
   canUseTool: CanUseTool;
+  /** Restricts the built-in tools, for a delegated child Run. */
+  tools?: readonly string[];
+  /** In-process servers, such as the parent Run's Chef delegation tool. */
+  mcpServers?: Options["mcpServers"];
 }
 
 /** The SDK supplies Claude's real streaming/control protocol; Chef owns process lifetime. */
@@ -91,6 +95,11 @@ export function runClaude(request: ClaudeRequest): Promise<SDKResultSuccess> {
         resume: request.resume ?? undefined,
         abortController: controller,
         permissionMode: "default",
+        // Only the user's own settings load. A workspace's `.claude/settings*.json` could add hooks
+        // that run shell commands without Chef's approval, and headless mode has no trust prompt.
+        settingSources: ["user"],
+        // Delegation goes only through Chef's bounded `delegate` tool, never Claude's own subagents.
+        disallowedTools: ["Task", "Agent"],
         // Ask rules precede existing allow rules: no broad shell/edit grants and no
         // original-checkout read is silently preapproved in worktree mode.
         settings: {
@@ -120,6 +129,10 @@ export function runClaude(request: ClaudeRequest): Promise<SDKResultSuccess> {
             Object.entries(env).filter(([key]) => !key.startsWith("GIT_")),
           );
 
+          // A delegated child can work for long; its tool call must not time out underneath it.
+          // Cancellation still flows through the call's abort signal.
+          if (request.mcpServers) environment.MCP_TOOL_TIMEOUT ??= String(6 * 60 * 60 * 1000);
+
           const child = spawn(command, args, {
             cwd,
             env: environment,
@@ -144,6 +157,8 @@ export function runClaude(request: ClaudeRequest): Promise<SDKResultSuccess> {
         },
       };
 
+      if (request.mcpServers) options.mcpServers = request.mcpServers;
+      if (request.tools) options.tools = [...request.tools];
       if (request.schema) {
         options.tools = [];
         options.outputFormat = { type: "json_schema", schema: request.schema };

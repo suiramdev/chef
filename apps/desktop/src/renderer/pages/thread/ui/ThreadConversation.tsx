@@ -1,7 +1,9 @@
 import type { ConversationEvent, Project, Session, Thread } from "@chef/domain";
+import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
 import { Link } from "@tanstack/react-router";
+import { Option, Schema } from "effect";
 import { useEffect, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
@@ -11,7 +13,7 @@ import {
   MessageScroller,
   StreamingResponse,
 } from "../../../shared/ui/conversation-transcript";
-import { useConversation } from "../model/use-conversation";
+import { useConversation, type Delegation } from "../model/use-conversation";
 import { ThreadChanges } from "./ThreadChanges";
 import { ThreadPullRequests } from "./ThreadPullRequests";
 import { ThreadTerminals } from "./ThreadTerminal";
@@ -27,6 +29,53 @@ const statusLabels = {
   cancelled: "Agent stopped",
   interrupted: "Agent interrupted",
 };
+
+const DelegationInput = Schema.parseJson(
+  Schema.Struct({ task: Schema.String, tools: Schema.optional(Schema.Array(Schema.String)) }),
+);
+
+const delegationStatusLabels: Record<Delegation["status"], string> = {
+  preparing: "Starting",
+  running: "Running",
+  "awaiting-approval": "Waiting for your approval",
+  completed: "Completed",
+  failed: "Failed",
+  cancelled: "Stopped",
+  interrupted: "Interrupted",
+};
+
+/** A child Run the agent delegated through Chef: its task, granted tools, status and output. */
+function DelegatedRun({ delegation }: { delegation: Delegation }) {
+  return (
+    <section
+      aria-label="Delegated task"
+      className="space-y-2 rounded-xl border border-border bg-card p-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold">Delegated task</h2>
+        <Badge variant={delegation.status === "failed" ? "destructive" : "secondary"}>
+          {delegationStatusLabels[delegation.status]}
+        </Badge>
+      </div>
+      <p className="text-sm whitespace-pre-wrap break-words">{delegation.task}</p>
+      <p className="text-xs text-muted-foreground">{`Tools: ${delegation.tools.join(", ")}`}</p>
+      {delegation.text && (
+        <StreamingResponse
+          text={delegation.text}
+          streaming={delegation.status === "running" || delegation.status === "awaiting-approval"}
+        />
+      )}
+      {delegation.statusMessage && (
+        <p
+          role={delegation.status === "failed" ? "alert" : undefined}
+          className="text-sm break-words text-muted-foreground"
+        >
+          {delegation.statusMessage}
+        </p>
+      )}
+    </section>
+  );
+}
 
 export function ThreadConversation({
   thread,
@@ -163,25 +212,29 @@ export function ThreadConversation({
             conversation.status === "running"
           }
         >
-          {conversation.messages.map((message) => (
-            <Message
-              key={message.id}
-              from={message.role}
-              label={message.role === "user" ? "You" : (thread.harnessId ?? "Agent")}
-            >
-              {message.role === "assistant" ? (
-                <StreamingResponse text={message.text} streaming={active && !message.complete} />
-              ) : (
-                <p className="text-sm leading-6 whitespace-pre-wrap break-words">{message.text}</p>
-              )}
-            </Message>
-          ))}
+          {conversation.entries.map((entry) =>
+            entry.kind === "delegation" ? (
+              <DelegatedRun key={entry.id} delegation={entry} />
+            ) : (
+              <Message
+                key={entry.id}
+                from={entry.role}
+                label={entry.role === "user" ? "You" : (thread.harnessId ?? "Agent")}
+              >
+                {entry.role === "assistant" ? (
+                  <StreamingResponse text={entry.text} streaming={active && !entry.complete} />
+                ) : (
+                  <p className="text-sm leading-6 whitespace-pre-wrap break-words">{entry.text}</p>
+                )}
+              </Message>
+            ),
+          )}
           {conversation.loading && (
             <p role="status" className="text-sm text-muted-foreground">
               Restoring conversation…
             </p>
           )}
-          {!conversation.loading && conversation.messages.length === 0 && (
+          {!conversation.loading && conversation.entries.length === 0 && (
             <p className="text-sm text-muted-foreground">
               No messages yet. Send a message to continue this conversation.
             </p>
@@ -311,15 +364,36 @@ function ApprovalRequest({ threadId, approval }: { threadId: string; approval: A
     }
   }
 
+  // Delegation asks for the task and tools it would grant: both are shown before any decision.
+  const delegation =
+    approval.toolName === "mcp__chef__delegate"
+      ? Option.getOrUndefined(Schema.decodeUnknownOption(DelegationInput)(approval.input))
+      : undefined;
+
   return (
     <section
       aria-label="Agent approval"
       className="space-y-3 rounded-xl border border-border bg-card p-4"
     >
       <h2 className="text-sm font-semibold">
-        {approval.questions?.length ? "The agent has a question" : "Agent approval required"}
+        {approval.questions?.length
+          ? "The agent has a question"
+          : delegation
+            ? "Approve a delegated task"
+            : "Agent approval required"}
       </h2>
-      <p className="text-sm break-words">{approval.toolName}</p>
+      {delegation ? (
+        <div className="space-y-1">
+          <p className="text-sm whitespace-pre-wrap break-words">{delegation.task}</p>
+          <p className="text-xs text-muted-foreground">
+            {delegation.tools
+              ? `Tools: ${delegation.tools.join(", ") || "none"}`
+              : "Tools: Read, Grep, Glob (read-only, the default)"}
+          </p>
+        </div>
+      ) : (
+        <p className="text-sm break-words">{approval.toolName}</p>
+      )}
       <details>
         <summary className="cursor-pointer text-sm focus-visible:outline-2 focus-visible:outline-ring">
           Review request details

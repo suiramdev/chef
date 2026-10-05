@@ -2,7 +2,12 @@ import { randomUUID } from "node:crypto";
 import { mkdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
-import type { CanUseTool, PermissionResult } from "@anthropic-ai/claude-agent-sdk";
+import {
+  createSdkMcpServer,
+  tool,
+  type CanUseTool,
+  type PermissionResult,
+} from "@anthropic-ai/claude-agent-sdk";
 import type { ConversationEventInput, Database } from "@chef/database";
 import {
   ApprovalQuestion,
@@ -13,6 +18,7 @@ import {
 } from "@chef/domain";
 import type { SendMessageCommand, StartConversationCommand } from "@chef/protocol";
 import { Effect, Schema } from "effect";
+import { z } from "zod";
 
 import { runClaude, type ClaudeToolInput } from "./claude";
 import { attempt, runPromise } from "./errors";
@@ -57,6 +63,37 @@ type EventBody<T = ConversationEventInput> = T extends unknown
   ? Omit<T, "threadId" | "runId">
   : never;
 
+/** What an MCP tool handler returns, as the SDK's `tool` declares it. */
+type CallToolResult = Awaited<ReturnType<Parameters<typeof tool>[3]>>;
+
+/** Where and how a parent Run launches its delegated children: its own workspaces and rules. */
+interface ChildLaunch {
+  executable: string;
+  cwd: string;
+  directories: string[];
+  protectedDirectories: readonly string[];
+  context: string;
+}
+
+/** Built-in tools a delegation may grant; anything else is refused before a child exists. */
+const delegableTools: Record<string, true> = {
+  Read: true,
+  Grep: true,
+  Glob: true,
+  Bash: true,
+  Edit: true,
+  Write: true,
+};
+
+/** A delegation that names no tools gets read-only access, never every tool. */
+const readOnlyTools = ["Read", "Grep", "Glob"] as const;
+
+const maxActiveChildren = 2;
+
+/** Task and returned reply both stay well inside the 64 KiB protocol envelope. */
+const delegationTaskLimit = 8000;
+const delegationResultLimit = 8000;
+
 interface PendingApproval {
   toolName: string;
   input: ClaudeToolInput;
@@ -70,7 +107,12 @@ interface LiveRun {
   controller: AbortController;
   approvals: Map<string, PendingApproval>;
   finished: Promise<void>;
+  /** The Thread's event order, shared by a top-level Run and its children. */
   events: Promise<void>;
+  /** The delegating Run, for a child; children never delegate further. */
+  parent?: LiveRun;
+  children: Map<string, LiveRun>;
+  ended: boolean;
 }
 
 interface ConversationCallbacks {
@@ -175,10 +217,15 @@ export class ConversationManager {
     decision: "allow" | "deny",
     answers?: Readonly<Record<string, string>>,
   ): Promise<void> {
-    const run = this.runs.get(threadId);
+    const root = this.runs.get(threadId);
+    // An approval belongs to the Run whose id prefixes it: the top-level Run or one of its children.
+    const run =
+      root &&
+      [root, ...root.children.values()].find((item) => approvalId.startsWith(`${item.id}:`));
+
     const approval = run?.approvals.get(approvalId);
 
-    if (!run || run.controller.signal.aborted || !approval || !approvalId.startsWith(`${run.id}:`))
+    if (!run || run.ended || run.controller.signal.aborted || !approval)
       throw new ConversationError(
         "This approval belongs to a stopped or completed run and can no longer be answered.",
       );
@@ -283,6 +330,8 @@ export class ConversationManager {
       approvals: new Map(),
       finished: reservation.promise,
       events: Promise.resolve(),
+      children: new Map(),
+      ended: false,
     };
 
     const events = await this.database.beginConversationRun(thread, run.id, prompt, create);
@@ -292,14 +341,25 @@ export class ConversationManager {
     void this.execute(run, project, harness, prompt, repositoryIds)
       .then(reservation.resolve, reservation.reject)
       .finally(() => {
+        run.ended = true;
+
         if (this.runs.get(thread.id) === run) this.runs.delete(thread.id);
       });
 
     void run.finished.catch((cause: unknown) => this.callbacks.reportError(cause));
   }
 
+  /** Runs `work` in the Thread's event order: parent and child events never interleave a sequence. */
+  private serialize<T>(run: LiveRun, work: () => Promise<T>): Promise<T> {
+    const root = run.parent ?? run;
+    const operation = root.events.then(work);
+    root.events = operation.then(() => undefined);
+
+    return operation;
+  }
+
   private emit(run: LiveRun, events: readonly EventBody[]): Promise<void> {
-    const operation = run.events.then(async () => {
+    return this.serialize(run, async () => {
       const committed: ConversationEvent[] = [];
 
       for (const event of events)
@@ -313,10 +373,6 @@ export class ConversationManager {
 
       for (const event of committed) this.callbacks.publish(event);
     });
-
-    run.events = operation;
-
-    return operation;
   }
 
   private permission(run: LiveRun): CanUseTool {
@@ -486,21 +542,53 @@ export class ConversationManager {
           paths.push(workspace.workspacePath);
         }
 
+        // The harness starts in a Thread workspace: a native session resumes only in the directory
+        // it was created in, so a stored session keeps its own (sessions recorded before this had
+        // the Chef conversation directory). A new session starts in the first prepared workspace,
+        // else, without any workspace, in the conversation directory.
         const session = await this.database.conversationSession(run.thread.id);
+        const workingDirectory = session
+          ? (session.cwd ?? cwd)
+          : (run.thread.workspaces[0]?.workspacePath ?? cwd);
+
+        if (workingDirectory !== cwd && !paths.includes(workingDirectory))
+          throw new ConversationError(
+            "This conversation's working directory is no longer one of its workspaces. Restore it before continuing.",
+          );
+
+        const current = run.thread.workspaces.find(
+          (workspace) => workspace.workspacePath === workingDirectory,
+        );
+
+        const directories = paths.filter((path) => path !== workingDirectory);
+        const protectedDirectories =
+          run.thread.mode === "worktree"
+            ? project.repositories.map((repository) => repository.repositoryPath)
+            : [];
+
+        const context = `Project context supplied by Chef (authoritative registry; never invent repository paths):\n${JSON.stringify({ projectId: project.id, projectName: project.name, mode: run.thread.mode, workingDirectory: { path: workingDirectory, repositoryId: current?.repositoryId ?? null }, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, checkoutPath: repository.repositoryPath, workspacePath: run.thread.workspaces.find((workspace) => workspace.repositoryId === repository.id)?.workspacePath ?? null })), activeRepositoryIds: plannedIds })}\nYour current working directory is ${current ? "the workspace of the Repository with id workingDirectory.repositoryId" : "a Chef conversation directory, not a Repository"}; every other Repository is only at its listed workspacePath, so address it by that path. Only operate in the listed non-null workspace paths. In worktree mode never change a Repository's original checkout. Ask for normal tool approvals when required.`;
+
         await this.emit(run, [{ type: "run-status", status: "running", message: null }]);
         await runClaude({
           executable: harness.executable!,
-          cwd,
-          directories: paths,
-          resume: session,
+          cwd: workingDirectory,
+          directories,
+          resume: session?.sessionId ?? null,
           signal: run.controller.signal,
-          protectedDirectories:
-            run.thread.mode === "worktree"
-              ? project.repositories.map((repository) => repository.repositoryPath)
-              : [],
+          protectedDirectories,
           canUseTool: this.permission(run),
-          onSession: (id) => this.database.setConversationSession(run.thread.id, id),
-          prompt: `Project context supplied by Chef (authoritative registry; never invent repository paths):\n${JSON.stringify({ projectId: project.id, projectName: project.name, mode: run.thread.mode, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, checkoutPath: repository.repositoryPath, workspacePath: run.thread.workspaces.find((workspace) => workspace.repositoryId === repository.id)?.workspacePath ?? null })), activeRepositoryIds: plannedIds })}\nOnly operate in the listed non-null workspace paths. In worktree mode never change a Repository's original checkout. Ask for normal tool approvals when required.\n\nUser prompt:\n${prompt}`,
+          mcpServers: {
+            chef: this.delegation(run, {
+              executable: harness.executable!,
+              cwd: workingDirectory,
+              directories,
+              protectedDirectories,
+              context,
+            }),
+          },
+          onSession: (id) =>
+            this.database.setConversationSession(run.thread.id, id, workingDirectory),
+          prompt: `${context}\nTo hand a self-contained task to a supervised child run, use only Chef's delegate tool.\n\nUser prompt:\n${prompt}`,
           onText: async (text) => {
             if (!text) return;
             if (!assistantStarted) {
@@ -515,11 +603,16 @@ export class ConversationManager {
           },
         });
 
+        // A parent's turn ends only after its delegated children have ended.
+        await Promise.allSettled([...run.children.values()].map((child) => child.finished));
+
         if (assistantStarted) await this.emit(run, [{ type: "message-end", messageId }]);
         await this.emit(run, [{ type: "run-status", status: "completed", message: null }]);
       }).pipe(
         Effect.catchAll((cause) =>
           attempt(async () => {
+            await Promise.allSettled([...run.children.values()].map((child) => child.finished));
+
             if (assistantStarted) await this.emit(run, [{ type: "message-end", messageId }]);
             await this.emit(run, [
               {
@@ -535,6 +628,176 @@ export class ConversationManager {
                 ).slice(0, 4096),
               },
             ]);
+          }),
+        ),
+      ),
+    );
+  }
+
+  /** The parent Run's in-process Chef server; its only tool is the bounded `delegate`. */
+  private delegation(parent: LiveRun, launch: ChildLaunch) {
+    return createSdkMcpServer({
+      name: "chef",
+      version: "1.0.0",
+      tools: [
+        tool(
+          "delegate",
+          `Delegate a self-contained task to a child run that Chef supervises; the user approves each delegation. The child works in the same workspaces with the same approvals. tools defaults to read-only (${readOnlyTools.join(", ")}) and may only list ${Object.keys(delegableTools).join(", ")}. At most ${maxActiveChildren} children run at once, and children cannot delegate. Returns the child's final answer.`,
+          { task: z.string(), tools: z.array(z.string()).optional() },
+          (input, extra) =>
+            this.delegate(
+              parent,
+              launch,
+              input.task,
+              input.tools ?? readOnlyTools,
+              Schema.is(Schema.Struct({ signal: Schema.instanceOf(AbortSignal) }))(extra)
+                ? extra.signal
+                : undefined,
+            ),
+        ),
+      ],
+    });
+  }
+
+  /**
+   * Runs one delegated child through the same Run lifecycle as its parent. Refusals return before
+   * any row or process exists; the concurrency slot is taken before the first await, so parallel
+   * tool calls cannot exceed it.
+   */
+  private async delegate(
+    parent: LiveRun,
+    launch: ChildLaunch,
+    task: string,
+    tools: readonly string[],
+    signal: AbortSignal | undefined,
+  ): Promise<CallToolResult> {
+    const refuse = (text: string): CallToolResult => ({
+      content: [{ type: "text", text }],
+      isError: true,
+    });
+
+    if (parent.ended || parent.controller.signal.aborted)
+      return refuse("The delegating run has stopped.");
+
+    if (!task.trim() || task.length > delegationTaskLimit)
+      return refuse(`Describe the delegated task in 1 to ${delegationTaskLimit} characters.`);
+
+    const refusedTools = tools.filter((name) => !delegableTools[name]);
+
+    if (refusedTools.length || new Set(tools).size !== tools.length)
+      return refuse(
+        `Delegated runs may only use ${Object.keys(delegableTools).join(", ")}, each once. Refused: ${refusedTools.join(", ") || "duplicate tools"}.`,
+      );
+
+    if ([...parent.children.values()].filter((item) => !item.ended).length >= maxActiveChildren)
+      return refuse(
+        `At most ${maxActiveChildren} delegated runs can be active at once. Wait for one to finish, then delegate again.`,
+      );
+
+    const finished = Promise.withResolvers<void>();
+    const child: LiveRun = {
+      id: randomUUID(),
+      thread: parent.thread,
+      controller: new AbortController(),
+      approvals: new Map(),
+      finished: finished.promise,
+      events: Promise.resolve(),
+      parent,
+      children: new Map(),
+      ended: false,
+    };
+
+    parent.children.set(child.id, child);
+    // Stopping the parent, or the parent's tool call, stops the child.
+    const stop = () => child.controller.abort(new ConversationError("The delegating run stopped."));
+    parent.controller.signal.addEventListener("abort", stop, { once: true });
+    signal?.addEventListener("abort", stop, { once: true });
+    const messageId = randomUUID();
+    let recorded = false;
+    let started = false;
+    let reply = "";
+
+    return runPromise(
+      attempt(async (): Promise<CallToolResult> => {
+        await this.serialize(child, async () => {
+          const events = await this.database.beginChildRun(
+            child.thread.id,
+            parent.id,
+            child.id,
+            task,
+            tools,
+          );
+
+          recorded = true;
+
+          for (const event of events) this.callbacks.publish(event);
+        });
+
+        // A fresh native session: a child never resumes or records the Thread's session.
+        await runClaude({
+          executable: launch.executable,
+          cwd: launch.cwd,
+          directories: launch.directories,
+          protectedDirectories: launch.protectedDirectories,
+          resume: null,
+          signal: child.controller.signal,
+          canUseTool: this.permission(child),
+          tools,
+          prompt: `${launch.context}\nYou are a child run delegated by Chef. Complete only this task and reply with your result.\n\nDelegated task:\n${task}`,
+          onText: async (text) => {
+            if (!text) return;
+            if (!started) {
+              await this.emit(child, [{ type: "message-start", messageId, role: "assistant" }]);
+              started = true;
+            }
+
+            reply += text;
+
+            for (let offset = 0; offset < text.length; offset += 16384)
+              await this.emit(child, [
+                { type: "message-delta", messageId, text: text.slice(offset, offset + 16384) },
+              ]);
+          },
+        });
+
+        if (started) await this.emit(child, [{ type: "message-end", messageId }]);
+        await this.emit(child, [{ type: "run-status", status: "completed", message: null }]);
+
+        return {
+          content: [
+            {
+              type: "text",
+              text:
+                reply.slice(0, delegationResultLimit) ||
+                "The delegated run finished without a reply.",
+            },
+          ],
+        };
+      }).pipe(
+        Effect.catchAll((cause) => {
+          const message = (
+            cause instanceof Error ? cause.message : "The delegated run stopped unexpectedly."
+          ).slice(0, 4096);
+
+          if (!recorded) return Effect.succeed(refuse(message));
+          const status = child.controller.signal.aborted
+            ? this.closing
+              ? "interrupted"
+              : "cancelled"
+            : "failed";
+
+          return attempt(async () => {
+            if (started) await this.emit(child, [{ type: "message-end", messageId }]);
+            await this.emit(child, [{ type: "run-status", status, message }]);
+          }).pipe(Effect.ignore, Effect.as(refuse(`The delegated run ${status}: ${message}`)));
+        }),
+        Effect.ensuring(
+          Effect.sync(() => {
+            child.ended = true;
+            parent.controller.signal.removeEventListener("abort", stop);
+            signal?.removeEventListener("abort", stop);
+            parent.children.delete(child.id);
+            finished.resolve();
           }),
         ),
       ),

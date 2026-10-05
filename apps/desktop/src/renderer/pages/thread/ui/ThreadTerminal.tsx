@@ -178,6 +178,7 @@ function TerminalSession({
   const initialSession = useRef(session);
   const currentSession = useRef(session);
   const reconnect = useRef<(() => void) | null>(null);
+  const syncInputAvailability = useRef<(() => void) | null>(null);
   const [connection, setConnection] = useState<TerminalConnection>("replaying");
   const [status, setStatus] = useState({ status: session.status, exitCode: session.exitCode });
   const [error, setError] = useState(session.failure);
@@ -188,6 +189,7 @@ function TerminalSession({
     if (currentSession.current.status !== "running" && session.status === "running") return;
     currentSession.current = session;
     setStatus({ status: session.status, exitCode: session.exitCode });
+    syncInputAvailability.current?.();
 
     if (session.failure) setError(session.failure);
   }, [session]);
@@ -214,6 +216,17 @@ function TerminalSession({
     terminal.open(element);
     terminal.textarea?.setAttribute("aria-label", "Terminal input");
     terminal.textarea?.setAttribute("aria-describedby", keyboardHintId);
+
+    const updateInputAvailability = () => {
+      const disabled = !ready || currentSession.current.status !== "running";
+      terminal.options.disableStdin = disabled;
+
+      if (terminal.textarea) terminal.textarea.disabled = disabled;
+    };
+
+    syncInputAvailability.current = updateInputAvailability;
+    updateInputAvailability();
+
     terminal.attachCustomKeyEventHandler((event) => {
       if (
         event.key !== "Escape" ||
@@ -299,12 +312,12 @@ function TerminalSession({
         setStatus({ status: next.status, exitCode: next.exitCode });
 
         if (next.failure) setError(next.failure);
-        terminal.options.disableStdin = !ready || next.status !== "running";
+        updateInputAvailability();
       },
       state(next) {
         const becameReady = !ready && next === "connected";
         ready = next === "connected";
-        terminal.options.disableStdin = !ready || currentSession.current.status !== "running";
+        updateInputAvailability();
         setConnection(next);
 
         if (becameReady) {
@@ -348,6 +361,7 @@ function TerminalSession({
     return () => {
       active = false;
       mounted.current = false;
+      syncInputAvailability.current = null;
       stream.dispose();
       input.dispose();
       resizeObserver.disconnect();

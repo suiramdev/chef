@@ -4,34 +4,80 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { desktop, userMessage } from "../../../shared/api";
 
 type ConversationMessage = {
+  kind: "message";
   id: string;
   role: "user" | "assistant";
   text: string;
   complete: boolean;
 };
 
+/** A child Run delegated through Chef, shown where it started in the transcript. */
+export type Delegation = {
+  kind: "delegation";
+  id: string;
+  task: string;
+  tools: ReadonlyArray<string>;
+  status: ConversationStatus;
+  statusMessage: string | null;
+  text: string;
+};
+
 type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
 
+const terminal = (status: ConversationStatus) =>
+  ["completed", "failed", "cancelled", "interrupted"].includes(status);
+
 export function projectConversation(events: ReadonlyArray<ConversationEvent>) {
-  const messages: ConversationMessage[] = [];
+  const entries: Array<ConversationMessage | Delegation> = [];
   const byId = new Map<string, ConversationMessage>();
+  const delegations = new Map<string, Delegation>();
   const approvals = new Map<string, Approval>();
   let status: ConversationStatus = "preparing";
   let statusMessage: string | null = null;
 
   for (const event of events) {
+    const delegation = delegations.get(event.runId);
+
     switch (event.type) {
+      case "run-started": {
+        const started: Delegation = {
+          kind: "delegation",
+          id: event.runId,
+          task: event.task,
+          tools: event.tools,
+          status: "running",
+          statusMessage: null,
+          text: "",
+        };
+
+        entries.push(started);
+        delegations.set(started.id, started);
+
+        break;
+      }
       case "message-start": {
-        const message = { id: event.messageId, role: event.role, text: "", complete: false };
-        messages.push(message);
+        if (delegation) break;
+        const message: ConversationMessage = {
+          kind: "message",
+          id: event.messageId,
+          role: event.role,
+          text: "",
+          complete: false,
+        };
+
+        entries.push(message);
         byId.set(message.id, message);
 
         break;
       }
       case "message-delta": {
-        const message = byId.get(event.messageId);
+        if (delegation) delegation.text += event.text;
+        else {
+          const message = byId.get(event.messageId);
 
-        if (message) message.text += event.text;
+          if (message) message.text += event.text;
+        }
+
         break;
       }
       case "message-end": {
@@ -41,12 +87,23 @@ export function projectConversation(events: ReadonlyArray<ConversationEvent>) {
         break;
       }
       case "run-status":
+        if (delegation) {
+          delegation.status = event.status;
+          delegation.statusMessage = event.message;
+
+          if (terminal(event.status))
+            for (const [id, approval] of approvals)
+              if (approval.runId === delegation.id) approvals.delete(id);
+
+          break;
+        }
+
         status = event.status;
         statusMessage = event.message;
-        if (["completed", "failed", "cancelled", "interrupted"].includes(status)) {
+        if (terminal(status)) {
           approvals.clear();
 
-          for (const message of messages) message.complete = true;
+          for (const entry of entries) if (entry.kind === "message") entry.complete = true;
         }
         break;
       case "approval-requested":
@@ -58,7 +115,7 @@ export function projectConversation(events: ReadonlyArray<ConversationEvent>) {
     }
   }
 
-  return { messages, approvals: [...approvals.values()], status, statusMessage };
+  return { entries, approvals: [...approvals.values()], status, statusMessage };
 }
 
 export function useConversation(threadId: string) {

@@ -255,6 +255,14 @@ export const ConversationEvent = Schema.Union(
     approvalId: Schema.String,
     decision: Schema.Literal("allow", "deny"),
   }),
+  /** A child Run delegated by `parentRunId` through Chef; its own events carry its `runId`. */
+  Schema.Struct({
+    ...ConversationIdentity,
+    type: Schema.Literal("run-started"),
+    parentRunId: Schema.UUID,
+    task: Schema.String,
+    tools: Schema.Array(Schema.String),
+  }),
 );
 
 export type ConversationEvent = typeof ConversationEvent.Type;
