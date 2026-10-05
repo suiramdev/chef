@@ -282,16 +282,26 @@ async function user(message) {
       }
     }
 
-    // A child that keeps streaming for a few seconds, then completes: it outlives a closed window.
-    if (prompt.includes("fixture:child-slow")) {
+    // A child that streams in phases, each released by the test's sentinel file
+    // (`$CHEF_FIXTURE_GATE.<phase>`), never by elapsed time: it outlives a closed window.
+    if (prompt.includes("fixture:child-gated")) {
+      const released = async (phase) => {
+        for (;;) {
+          try {
+            return await access(`${process.env.CHEF_FIXTURE_GATE}.${phase}`);
+          } catch {
+            await pause(20);
+          }
+        }
+      };
+
       startMessage();
-
-      for (let index = 0; index < 10; index += 1) {
-        delta(`slow-${index} `);
-        await pause(400);
-      }
-
-      await complete("slow-done");
+      delta("before-close ");
+      await released("closed");
+      delta("while-closed ");
+      await released("reopened");
+      delta("after-reopen ");
+      await complete("gated-done");
 
       return;
     }

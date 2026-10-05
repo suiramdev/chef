@@ -2021,9 +2021,12 @@ test("controlled CLI: a Run tree keeps working with the window closed, and reope
     const fixture = await installClaudeFixture(desktop.directory);
     const repository = path.join(desktop.directory, "engine");
     await commitFixture(repository);
+    // The child streams each phase only once the test releases it (see `fixture:child-gated`).
+    const gate = path.join(desktop.directory, "child-gate");
     const environment = {
       PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
       CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+      CHEF_FIXTURE_GATE: gate,
     };
 
     let window = await desktop.launch(environment);
@@ -2031,7 +2034,7 @@ test("controlled CLI: a Run tree keeps working with the window closed, and reope
     const threadId = await start(
       window,
       selected,
-      `fixture:delegate=${JSON.stringify([{ task: "Slow child fixture:child-slow" }])}`,
+      `fixture:delegate=${JSON.stringify([{ task: "Gated child fixture:child-gated" }])}`,
       [selected.repositories[0]!.id],
     );
 
@@ -2042,7 +2045,7 @@ test("controlled CLI: a Run tree keeps working with the window closed, and reope
 
     const delegated = () => window.getByRole("region", { name: "Delegated task" });
 
-    await expect(delegated().getByText("slow-0", { exact: false })).toBeVisible();
+    await expect(delegated().getByText("before-close", { exact: false })).toBeVisible();
 
     const log = async () =>
       (await readFile(fixture.logFile, "utf8"))
@@ -2054,31 +2057,56 @@ test("controlled CLI: a Run tree keeps working with the window closed, and reope
       (entry) => entry.kind === "prompt" && entry.prompt.includes("Delegated task:\n"),
     ).pid;
 
-    // The window closes; the daemon and the tree keep running.
+    // The window closes; the daemon and the tree keep running. Only then does the child stream
+    // again, and the daemon records it with no window attached.
     await desktop.close();
-    const { promise, resolve } = Promise.withResolvers<void>();
-    setTimeout(resolve, 1500);
-    await promise;
+    await writeFile(`${gate}.closed`, "");
 
+    const recordedWhileClosed = () =>
+      Number(
+        execFileSync(
+          "node",
+          [
+            "--input-type=module",
+            "-e",
+            `
+            import { DatabaseSync } from 'node:sqlite';
+            const [filename, threadId] = process.argv.slice(1);
+            const db = new DatabaseSync(filename, { readOnly: true });
+            const row = db.prepare("SELECT count(*) AS count FROM conversation_events WHERE thread_id = ? AND event LIKE '%while-closed%'").get(threadId);
+            db.close();
+            process.stdout.write(String(row.count));
+          `,
+            path.join(desktop.dataDirectory, "chef.sqlite"),
+            threadId,
+          ],
+          { encoding: "utf8" },
+        ),
+      );
+
+    await expect.poll(recordedWhileClosed).toBe(1);
     expect(alive(childPid)).toBe(true);
 
-    // Reopen mid-run: recorded events first, then the live ones, in one ordered transcript.
+    // Reopen mid-run: the history recorded while closed first, then the live events.
     window = await desktop.launch(environment);
     await window.evaluate((id) => {
       location.hash = `/threads/${id}`;
     }, threadId);
 
-    await expect(delegated().getByText("Completed", { exact: true })).toBeVisible({
-      timeout: 20000,
-    });
+    await expect(delegated()).toContainText("before-close while-closed");
+    await expect(delegated().getByText("Completed", { exact: true })).toHaveCount(0);
+    expect(alive(childPid)).toBe(true);
+
+    await writeFile(`${gate}.reopened`, "");
+
+    await expect(delegated().getByText("Completed", { exact: true })).toBeVisible();
 
     await finished(window, threadId);
 
-    const expected =
-      Array.from({ length: 10 }, (_, index) => `slow-${index} `).join("") + "slow-done";
+    const expected = "before-close while-closed after-reopen gated-done";
 
     await expect(delegated()).toContainText(expected);
-    expect(await delegated().innerText()).not.toContain(`${expected}slow-0`);
+    expect(await delegated().innerText()).not.toContain(`${expected}before-close`);
     await expect(window.getByText("Response complete", { exact: true })).toBeVisible();
 
     const transcript = await events(window, threadId);
