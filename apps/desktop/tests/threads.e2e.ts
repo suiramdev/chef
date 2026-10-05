@@ -2015,6 +2015,52 @@ const alive = (pid: number) => {
   }
 };
 
+/**
+ * Process start times keyed by PID: the recorded fixture processes and every descendant at the time
+ * of the call. A cleanup signals a PID only while it still has the same start time, never a reused
+ * PID or a process this test did not start.
+ */
+function ownedTree(roots: readonly number[]): Map<number, string> {
+  const table = execFileSync("ps", ["-axo", "pid=,ppid=,lstart="], { encoding: "utf8" })
+    .trim()
+    .split("\n")
+    .map((line) => {
+      const [pid, parent, ...start] = line.trim().split(/\s+/);
+
+      return { pid: Number(pid), parent: Number(parent), start: start.join(" ") };
+    });
+
+  const tree = new Map<number, string>();
+
+  for (const row of table) if (roots.includes(row.pid)) tree.set(row.pid, row.start);
+  let grown = true;
+
+  while (grown) {
+    grown = false;
+
+    for (const row of table)
+      if (tree.has(row.parent) && !tree.has(row.pid)) {
+        tree.set(row.pid, row.start);
+        grown = true;
+      }
+  }
+
+  return tree;
+}
+
+/** The processes of an owned tree that still run as the same, non-zombie processes. */
+function survivors(tree: ReadonlyMap<number, string>): number[] {
+  return execFileSync("ps", ["-axo", "pid=,stat=,lstart="], { encoding: "utf8" })
+    .trim()
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/))
+    .filter(
+      ([pid, state, ...start]) =>
+        tree.get(Number(pid)) === start.join(" ") && !state?.startsWith("Z"),
+    )
+    .map(([pid]) => Number(pid));
+}
+
 test("controlled CLI: a Run tree keeps working with the window closed, and reopening shows its history then its live events without a gap or duplicate", async () => {
   test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
   await withDesktop(async (desktop) => {
@@ -2105,8 +2151,8 @@ test("controlled CLI: a Run tree keeps working with the window closed, and reope
 
     const expected = "before-close while-closed after-reopen gated-done";
 
-    await expect(delegated()).toContainText(expected);
-    expect(await delegated().innerText()).not.toContain(`${expected}before-close`);
+    // The child's rendered output is exactly its durable text: no replayed part shows twice.
+    await expect(delegated().locator("[data-state='complete']")).toHaveText(expected);
     await expect(window.getByText("Response complete", { exact: true })).toBeVisible();
 
     const transcript = await events(window, threadId);
@@ -2160,7 +2206,11 @@ for (const stop of ["SIGTERM", "SIGKILL"] as const) {
 
       await expect.poll(async () => (await owned()).length, { timeout: 20000 }).toBe(1);
 
-      const pids = (await owned()).flatMap((entry) => [entry.root, entry.child]);
+      // Captured while the tree runs, so cleanup reaches descendants re-parented after a SIGKILL.
+      const tree = ownedTree((await owned()).flatMap((entry) => [entry.root, entry.child]));
+
+      expect(tree.size).toBeGreaterThanOrEqual(3);
+
       await desktop.close();
 
       try {
@@ -2168,11 +2218,14 @@ for (const stop of ["SIGTERM", "SIGKILL"] as const) {
           // An orderly stop ends the tree's processes before the daemon exits.
           await desktop.stopDaemon();
 
-          expect(pids.filter(alive)).toEqual([]);
+          expect(survivors(tree)).toEqual([]);
         } else {
           const daemon = Number(
             await readFile(path.join(desktop.dataDirectory, "daemon.lock"), "utf8"),
           );
+
+          if (!Number.isSafeInteger(daemon) || daemon <= 1 || daemon === process.pid)
+            throw new Error("Invalid fixture daemon PID");
 
           process.kill(daemon, "SIGKILL");
 
@@ -2218,7 +2271,10 @@ for (const stop of ["SIGTERM", "SIGKILL"] as const) {
 
         await finished(window, threadId);
       } finally {
-        for (const pid of pids.filter(alive)) process.kill(pid, "SIGKILL");
+        // A SIGKILL leaves the tree to this test: stop only the processes it captured.
+        for (const pid of survivors(tree)) process.kill(pid, "SIGKILL");
+
+        await expect.poll(() => survivors(tree)).toEqual([]);
       }
     });
   });
