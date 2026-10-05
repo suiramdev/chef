@@ -180,6 +180,7 @@ const serve = (
     const sockets = new WebSocketServer({ server, maxPayload: 64 * 1024 });
     const shutdownController = new AbortController();
     const requests = new Set<Promise<void>>();
+    const threadRefreshes = new Map<string, { semaphore: Effect.Semaphore; pending: number }>();
     const closeConnections = Effect.gen(function* () {
       for (const client of sockets.clients) client.terminate();
       if (server.listening) yield* Effect.promise(() => closeServer(server));
@@ -311,18 +312,42 @@ const serve = (
             if (!thread)
               return yield* Effect.fail(new RepositoryError("This Thread no longer exists."));
 
-            const checkout = yield* attempt(() =>
-              inspectThreadCheckout(thread.workspacePath, shutdownController.signal),
-            );
+            let refresh = threadRefreshes.get(thread.id);
 
-            if (checkout.workspacePath !== thread.workspacePath)
-              return yield* Effect.fail(
-                new RepositoryError(
-                  "This Thread checkout has moved. Restore its original path, then refresh.",
+            if (!refresh) {
+              refresh = { semaphore: Effect.unsafeMakeSemaphore(1), pending: 0 };
+              threadRefreshes.set(thread.id, refresh);
+            }
+
+            refresh.pending += 1;
+            const operation = refresh;
+            yield* operation.semaphore
+              .withPermits(1)(
+                Effect.gen(function* () {
+                  const checkout = yield* attempt(() =>
+                    inspectThreadCheckout(thread.workspacePath, shutdownController.signal),
+                  );
+
+                  if (checkout.workspacePath !== thread.workspacePath)
+                    return yield* Effect.fail(
+                      new RepositoryError(
+                        "This Thread checkout has moved. Restore its original path, then refresh.",
+                      ),
+                    );
+
+                  yield* attempt(() => store.refreshThread(thread.id, checkout.branch));
+                }),
+              )
+              .pipe(
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    operation.pending -= 1;
+
+                    if (operation.pending === 0 && threadRefreshes.get(thread.id) === operation)
+                      threadRefreshes.delete(thread.id);
+                  }),
                 ),
               );
-
-            yield* attempt(() => store.refreshThread(thread.id, checkout.branch));
           } else if (command.type === "rename-project") {
             yield* attempt(() => store.renameProject(command.projectId, command.name));
           } else if (command.type === "attach-repositories") {

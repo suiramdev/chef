@@ -347,7 +347,11 @@ function ThreadForm({
           thread
         </Button>
         <p role="status" className="text-center text-xs text-muted-foreground">
-          {busy ? "Creating branch and worktree…" : ""}
+          {busy
+            ? mode === "checkout"
+              ? "Opening existing checkout…"
+              : "Creating branch and worktree…"
+            : ""}
         </p>
       </SheetFooter>
     </form>

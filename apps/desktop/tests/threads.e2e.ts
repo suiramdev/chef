@@ -516,7 +516,23 @@ test("existing checkout preserves dirty files and identity, refreshes real branc
     let window = await desktop.launch();
     await createProject(window, [alias]);
     const drawer = await fillThread(window, repository, "Existing work");
+    const busyAnnouncement = drawer.getByRole("status").evaluate(
+      (element) =>
+        new Promise<string>((resolve) => {
+          const observer = new MutationObserver(() => {
+            if (element.textContent) {
+              observer.disconnect();
+              resolve(element.textContent);
+            }
+          });
+
+          observer.observe(element, { childList: true, subtree: true, characterData: true });
+        }),
+    );
+
     await drawer.getByRole("button", { name: "Create thread", exact: true }).click();
+
+    expect(await busyAnnouncement).toBe("Opening existing checkout…");
 
     await expect(window.getByRole("heading", { name: "Existing work", exact: true })).toBeVisible();
 
@@ -591,6 +607,25 @@ test("existing checkout preserves dirty files and identity, refreshes real branc
 
     await expect(branch).toHaveText("external-branch");
 
+    const refreshed = await window.evaluate(
+      async (threadId) =>
+        Promise.all(
+          Array.from({ length: 12 }, () =>
+            globalThis.window.chef.request({ type: "refresh-thread", threadId }),
+          ),
+        ),
+      thread.id,
+    );
+
+    for (const response of refreshed) {
+      expect(response.type).toBe("snapshot");
+
+      if (response.type === "snapshot")
+        expect(response.snapshot.threads.find((item) => item.id === thread.id)?.branch).toBe(
+          "external-branch",
+        );
+    }
+
     await window.reload();
 
     await expect(window).toHaveURL(threadUrl);
@@ -658,6 +693,18 @@ test("existing checkout preserves dirty files and identity, refreshes real branc
     await expect(branch).toHaveText("external-branch");
 
     await rename(repository, `${repository}-moved`);
+    const unavailable = await window.evaluate(
+      async (threadId) =>
+        Promise.all(
+          Array.from({ length: 4 }, () =>
+            globalThis.window.chef.request({ type: "refresh-thread", threadId }),
+          ),
+        ),
+      thread.id,
+    );
+
+    expect(unavailable.every((response) => response.type === "error")).toBe(true);
+
     await window.getByRole("button", { name: "Refresh", exact: true }).click();
 
     await expect(window.getByRole("alert")).toContainText("checkout is unavailable");
