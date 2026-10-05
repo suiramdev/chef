@@ -91,6 +91,9 @@ export function runClaude(request: ClaudeRequest): Promise<SDKResultSuccess> {
         resume: request.resume ?? undefined,
         abortController: controller,
         permissionMode: "default",
+        // Only the user's own settings load. A workspace's `.claude/settings*.json` could add hooks
+        // that run shell commands without Chef's approval, and headless mode has no trust prompt.
+        settingSources: ["user"],
         // Ask rules precede existing allow rules: no broad shell/edit grants and no
         // original-checkout read is silently preapproved in worktree mode.
         settings: {
