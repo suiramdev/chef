@@ -125,7 +125,7 @@ const checksQuery = `query($id: ID!, $after: String!) {
   }
 }`;
 
-/** Bounds the pages read for one pull request; a rollup this large stays visibly incomplete. */
+/** Bounds the pages read for one pull request; beyond it the lookup fails rather than truncate. */
 const maxCheckPages = 20;
 
 const failedConclusions: Record<string, true> = {
@@ -216,9 +216,13 @@ const gitSetting = (workspacePath: string, key: string) =>
   );
 
 /**
- * Follows Git's own push target: the branch's push remote, else `remote.pushDefault` with the same
- * branch name, else its upstream remote and merge ref, else `origin`. A host other than github.com
- * counts only when the Repository was cloned from GitHub (an Enterprise host).
+ * Resolves where `git push` sends the branch, as Git does. The remote is Git's own push remote
+ * (`branch.<b>.pushRemote`, `remote.pushDefault`, the upstream remote, else `origin`), and the ref is
+ * an explicit `remote.<r>.push` refspec when one maps the branch. Otherwise only
+ * `push.default=upstream` pushes to the upstream merge ref, and only to the upstream remote; every
+ * other mode publishes the branch under its own name, so a branch tracking `main` never resolves to
+ * `main`. A host other than github.com counts only when the Repository was cloned from GitHub (an
+ * Enterprise host).
  */
 function branchHead(
   workspacePath: string,
@@ -226,22 +230,34 @@ function branchHead(
   repository: Repository | undefined,
 ): Effect.Effect<Option.Option<Head>> {
   return Effect.gen(function* () {
-    const pushRemote = yield* gitSetting(workspacePath, `branch.${branch}.pushRemote`);
-
-    const pushDefault = yield* gitSetting(workspacePath, "remote.pushDefault");
-    const upstream = yield* gitSetting(workspacePath, `branch.${branch}.remote`);
-    const merge = yield* gitSetting(workspacePath, `branch.${branch}.merge`);
-    const pushTarget = Option.orElse(pushRemote, () => pushDefault);
-    const remote = Option.getOrElse(
-      Option.orElse(pushTarget, () => upstream),
-      () => "origin",
+    const [pushRemote = "", pushRef = ""] = yield* attempt(() =>
+      execute(
+        "git",
+        [
+          "-C",
+          workspacePath,
+          "for-each-ref",
+          "--format=%(push:remotename)%00%(push:remoteref)",
+          `refs/heads/${branch}`,
+        ],
+        { encoding: "utf8", timeout: 5000 },
+      ),
+    ).pipe(
+      Effect.map(({ stdout }) => stdout.trim().split("\0")),
+      Effect.orElseSucceed(() => []),
     );
 
-    // Only an upstream push lands on the merge ref; push remotes receive the local branch name.
+    const remote = pushRemote || "origin";
+    const mode = Option.getOrElse(yield* gitSetting(workspacePath, "push.default"), () => "simple");
+    const upstream = yield* gitSetting(workspacePath, `branch.${branch}.remote`);
+    const merge = yield* gitSetting(workspacePath, `branch.${branch}.merge`);
     const ref =
-      Option.isNone(pushTarget) && Option.isSome(upstream)
-        ? Option.getOrElse(merge, () => `refs/heads/${branch}`)
-        : `refs/heads/${branch}`;
+      pushRef ||
+      ((mode === "upstream" || mode === "tracking") &&
+      Option.contains(upstream, remote) &&
+      Option.isSome(merge)
+        ? merge.value
+        : `refs/heads/${branch}`);
 
     const url = yield* attempt(() =>
       execute("git", ["-C", workspacePath, "remote", "get-url", remote], {
@@ -292,6 +308,14 @@ function allChecks(
 
       checks.push(...(contexts?.nodes ?? []));
     }
+
+    // A partial list could hide a failure and read as all passing: say so instead.
+    if (contexts?.pageInfo.hasNextPage)
+      return yield* Effect.fail(
+        new RepositoryError(
+          "This pull request has too many checks to show completely. Open it on GitHub to review them.",
+        ),
+      );
 
     return checks.map(checkFrom);
   });
@@ -347,6 +371,9 @@ function lookup(head: Head): Effect.Effect<Result> {
       const output = Schema.decodeUnknownOption(CommandOutput)(cause).pipe(
         Option.getOrElse(() => ({ stdout: undefined, stderr: undefined })),
       );
+
+      if (cause instanceof RepositoryError)
+        return Effect.succeed(unavailable("failed", cause.message));
 
       if (hasErrorCode(cause, "ENOENT"))
         return Effect.succeed(

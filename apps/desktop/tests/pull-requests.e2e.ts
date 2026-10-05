@@ -214,9 +214,11 @@ test("a Thread shows the GitHub pull request of its published branch and all its
 
       if (!workspace?.branch) throw new Error("Expected the engine worktree branch");
       const { branch } = workspace;
-      // The branch is published under another name; the lookup must follow its upstream ref.
+      // `push.default=upstream` publishes the branch under its upstream name; the lookup must
+      // follow that pushed ref, not the local name.
       git(workspace.workspacePath, "config", `branch.${branch}.remote`, "origin");
       git(workspace.workspacePath, "config", `branch.${branch}.merge`, "refs/heads/published");
+      git(workspace.workspacePath, "config", "push.default", "upstream");
 
       // The open pull request wins over a newer closed one; a failure on the second page of
       // checks must still show.
@@ -300,12 +302,35 @@ test("a Thread shows the GitHub pull request of its published branch and all its
       const refresh = section.getByRole("button", { name: "Refresh pull request", exact: true });
       const message = (text: string) => section.getByText(text, { exact: true });
 
-      // An unpublished branch has no ref on GitHub: no pull request, never a stale one.
+      // Checks beyond the bounded pages are never shown as a complete, possibly passing list.
+      const capped = lookups.length;
+      respond = (variables) =>
+        variables.id
+          ? { status: 200, body: { data: { node: contexts([], `page-${lookups.length}`) } } }
+          : headReply([pullRequest(12, "OPEN", [], "page-1")], []);
+
+      await refresh.click();
+
+      await expect(
+        message(
+          "This pull request has too many checks to show completely. Open it on GitHub to review them.",
+        ),
+      ).toBeVisible();
+
+      await expect(link).toHaveCount(0);
+      // One head lookup, then 19 further pages: 20 pages in all.
+      expect(lookups.length - capped).toBe(20);
+
+      // With `push.default=current`, a branch tracking `main` is still published under its own
+      // name: its head is never `main`. An unpublished branch has no pull request, never a stale one.
+      git(workspace.workspacePath, "config", `branch.${branch}.merge`, "refs/heads/main");
+      git(workspace.workspacePath, "config", "push.default", "current");
       respond = () => ({ status: 200, body: { data: { repository: { ref: null } } } });
       await refresh.click();
 
       await expect(message(`No pull request for ${branch} on GitHub.`)).toBeVisible();
       await expect(link).toHaveCount(0);
+      expect(lookups.at(-1)).toEqual({ owner: "ada", name: "engine", ref: `refs/heads/${branch}` });
 
       respond = () => ({
         status: 200,
