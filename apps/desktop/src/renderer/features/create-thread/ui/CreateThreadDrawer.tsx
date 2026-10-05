@@ -89,6 +89,7 @@ function ThreadForm({
   const [repositoryId, setRepositoryId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [branch, setBranch] = useState("");
+  const [mode, setMode] = useState<"worktree" | "checkout">("worktree");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; field?: RequestField | "project" }>();
   const project = projects.find((item) => item.id === projectId);
@@ -106,7 +107,7 @@ function ThreadForm({
     if (!project) return setError({ message: "Choose a project.", field: "project" });
     if (!repository) return setError({ message: "Choose a repository.", field: "repository" });
     if (!name.trim()) return setError({ message: "Give this thread a name.", field: "name" });
-    if (!branch.trim())
+    if (mode === "worktree" && !branch.trim())
       return setError({ message: "Give the new branch a name.", field: "branch" });
 
     setBusy(true);
@@ -118,7 +119,7 @@ function ThreadForm({
         projectId: project.id,
         repositoryId: repository.id,
         name,
-        branch,
+        ...(mode === "worktree" ? { mode, branch } : { mode }),
       });
 
       if (!isCurrent()) return;
@@ -140,7 +141,7 @@ function ThreadForm({
       <SheetHeader>
         <SheetTitle>New thread</SheetTitle>
         <SheetDescription>
-          Create a new branch and a separate worktree in one repository.
+          Choose a separate worktree or open the repository’s existing checkout.
         </SheetDescription>
       </SheetHeader>
       <fieldset
@@ -252,6 +253,38 @@ function ThreadForm({
               </div>
             )}
             <div className="space-y-2">
+              <label htmlFor={`${id}-mode`} className="text-sm font-medium">
+                Workspace
+              </label>
+              <Select
+                items={[
+                  { value: "worktree", label: "New worktree" },
+                  { value: "checkout", label: "Existing checkout" },
+                ]}
+                value={mode}
+                onValueChange={(value) => {
+                  if (value === "worktree" || value === "checkout") {
+                    setMode(value);
+                    setError(undefined);
+                  }
+                }}
+              >
+                <SelectTrigger id={`${id}-mode`} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="worktree">New worktree</SelectItem>
+                  <SelectItem value="checkout">Existing checkout</SelectItem>
+                </SelectContent>
+              </Select>
+              {mode === "checkout" && (
+                <p className="text-xs text-muted-foreground">
+                  Use this checkout as it is, including uncommitted changes. No branch or worktree
+                  is created. If it is already open in this project, its thread is reused.
+                </p>
+              )}
+            </div>
+            <div className="space-y-2">
               <label htmlFor={`${id}-name`} className="text-sm font-medium">
                 Thread name
               </label>
@@ -269,27 +302,29 @@ function ThreadForm({
                 aria-describedby={error?.field === "name" ? `${id}-error` : undefined}
               />
             </div>
-            <div className="space-y-2">
-              <label htmlFor={`${id}-branch`} className="text-sm font-medium">
-                Branch name
-              </label>
-              <Input
-                id={`${id}-branch`}
-                name="branch"
-                type="text"
-                autoComplete="off"
-                ref={(element) => {
-                  fields.current.branch = element;
-                }}
-                value={branch}
-                onChange={(event) => setBranch(event.target.value)}
-                aria-invalid={error?.field === "branch"}
-                aria-describedby={error?.field === "branch" ? `${id}-error` : `${id}-branch-help`}
-              />
-              <p id={`${id}-branch-help`} className="text-xs text-muted-foreground">
-                A new branch from the repository’s current HEAD. Existing branches are not reused.
-              </p>
-            </div>
+            {mode === "worktree" && (
+              <div className="space-y-2">
+                <label htmlFor={`${id}-branch`} className="text-sm font-medium">
+                  Branch name
+                </label>
+                <Input
+                  id={`${id}-branch`}
+                  name="branch"
+                  type="text"
+                  autoComplete="off"
+                  ref={(element) => {
+                    fields.current.branch = element;
+                  }}
+                  value={branch}
+                  onChange={(event) => setBranch(event.target.value)}
+                  aria-invalid={error?.field === "branch"}
+                  aria-describedby={error?.field === "branch" ? `${id}-error` : `${id}-branch-help`}
+                />
+                <p id={`${id}-branch-help`} className="text-xs text-muted-foreground">
+                  A new branch from the repository’s current HEAD. Existing branches are not reused.
+                </p>
+              </div>
+            )}
           </>
         )}
       </fieldset>

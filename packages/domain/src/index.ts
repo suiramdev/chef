@@ -75,7 +75,8 @@ export const Thread = Schema.Struct({
   projectId: ProjectId,
   repositoryId: Schema.UUID,
   name: Schema.NonEmptyString,
-  branch: Schema.NonEmptyString,
+  mode: Schema.Literal("worktree", "checkout"),
+  branch: Schema.NullOr(Schema.NonEmptyString),
   workspacePath: Schema.NonEmptyString,
 });
 

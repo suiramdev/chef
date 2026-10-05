@@ -77,6 +77,11 @@ export const desktop = {
 
     return response;
   },
+  refreshThread: async (threadId: string): Promise<void> => {
+    const response = await send({ type: "refresh-thread", threadId });
+
+    if (response.type !== "snapshot") throw new Error("Unexpected response from the local service");
+  },
   tools: async (): Promise<ReadonlyArray<LocalTool>> => {
     const response = await send({ type: "tools" });
 

@@ -1,6 +1,16 @@
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { chmod, mkdir, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rename,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 
@@ -56,7 +66,7 @@ async function createProject(window: Page, repositories: string[]): Promise<void
   ).toBeVisible();
 }
 
-async function fillThread(window: Page, repository: string, name: string, branch: string) {
+async function fillThread(window: Page, repository: string, name: string, branch?: string) {
   await window.getByRole("button", { name: "New thread", exact: true }).first().click();
   const drawer = window.getByRole("dialog", { name: "New thread", exact: true });
   await drawer.getByRole("combobox", { name: "Project", exact: true }).click();
@@ -64,7 +74,14 @@ async function fillThread(window: Page, repository: string, name: string, branch
   await drawer.getByRole("combobox", { name: "Repository", exact: true }).click();
   await window.getByRole("option", { name: path.basename(repository), exact: true }).click();
   await drawer.getByLabel("Thread name", { exact: true }).fill(name);
-  await drawer.getByLabel("Branch name", { exact: true }).fill(branch);
+
+  if (branch !== undefined) await drawer.getByLabel("Branch name", { exact: true }).fill(branch);
+  else {
+    await drawer.getByRole("combobox", { name: "Workspace", exact: true }).click();
+    await window.getByRole("option", { name: "Existing checkout", exact: true }).click();
+
+    await expect(drawer.getByLabel("Branch name", { exact: true })).toHaveCount(0);
+  }
 
   return drawer;
 }
@@ -139,6 +156,7 @@ test("Thread uses the selected Repository's real worktree without changing dirty
         projectId: project.id,
         repositoryId: repository.id,
         name,
+        mode: "worktree",
         branch,
         workspacePath: workspace,
       },
@@ -201,6 +219,27 @@ test("Thread uses the selected Repository's real worktree without changing dirty
     await expectAssociation();
     await desktop.close();
     await desktop.stopDaemon();
+    // Recreate the previous released Thread schema to exercise the atomic cutover.
+    execFileSync("node", [
+      "--input-type=module",
+      "-e",
+      `
+      import { DatabaseSync } from 'node:sqlite';
+      const db = new DatabaseSync(process.argv[1]);
+      db.exec(\`BEGIN;
+        CREATE TABLE legacy_threads (id TEXT PRIMARY KEY, project_id TEXT NOT NULL,
+          repository_id TEXT NOT NULL, name TEXT NOT NULL, branch TEXT NOT NULL,
+          workspace_path TEXT NOT NULL UNIQUE,
+          FOREIGN KEY (project_id, repository_id) REFERENCES repositories(project_id, id));
+        INSERT INTO legacy_threads SELECT id, project_id, repository_id, name, branch, workspace_path FROM threads;
+        DROP TABLE threads;
+        ALTER TABLE legacy_threads RENAME TO threads;
+        COMMIT;\`);
+      db.close();
+    `,
+      path.join(desktop.dataDirectory, "chef.sqlite"),
+    ]);
+
     window = await desktop.launch();
     await window.getByRole("link", { name: "Exit settings", exact: true }).click();
     const projectEntry = window
@@ -462,3 +501,249 @@ test("a dismissed Thread form's late Git completion cannot replace the user's ne
     }
   });
 });
+
+test("existing checkout preserves dirty files and identity, refreshes real branches and supports full hash history", async () => {
+  await withDesktop(async (desktop) => {
+    const repository = path.join(desktop.directory, "checkout");
+    await commitFixture(repository, "Committed content\n");
+    await writeFile(path.join(repository, "README.txt"), "Dirty checkout\n");
+    await writeFile(path.join(repository, "untracked.txt"), "Untracked checkout\n");
+    const originalStatus = git(repository, "status", "--porcelain=v1");
+    const originalRefs = git(repository, "for-each-ref", "--format=%(refname) %(objectname)");
+    const originalWorktrees = git(repository, "worktree", "list", "--porcelain");
+    const alias = path.join(desktop.directory, "checkout-link");
+    await symlink(repository, alias, "dir");
+    let window = await desktop.launch();
+    await createProject(window, [alias]);
+    const drawer = await fillThread(window, repository, "Existing work");
+    await drawer.getByRole("button", { name: "Create thread", exact: true }).click();
+
+    await expect(window.getByRole("heading", { name: "Existing work", exact: true })).toBeVisible();
+
+    const threadUrl = window.url();
+    const initial = await snapshot(window);
+    const thread = initial.threads[0];
+
+    if (!thread) throw new Error("Checkout Thread missing");
+
+    expect(thread).toMatchObject({ mode: "checkout", branch: "main", workspacePath: repository });
+
+    const branch = window
+      .getByRole("term")
+      .filter({ hasText: /^Branch$/ })
+      .locator("..")
+      .getByRole("definition");
+
+    await expect(branch).toHaveText("main");
+    await expect(window.getByText("Existing checkout", { exact: true })).toBeVisible();
+    expect(git(repository, "status", "--porcelain=v1")).toBe(originalStatus);
+    expect(git(repository, "for-each-ref", "--format=%(refname) %(objectname)")).toBe(originalRefs);
+    expect(git(repository, "worktree", "list", "--porcelain")).toBe(originalWorktrees);
+    expect(await workspaceEntries(desktop.dataDirectory)).toEqual([]);
+
+    await window.screenshot({
+      path: test.info().outputPath("existing-checkout.png"),
+      fullPage: true,
+    });
+
+    await window
+      .getByRole("definition")
+      .getByRole("link", { name: "Product", exact: true })
+      .click();
+
+    const projectUrl = window.url();
+    const reopened = await fillThread(window, repository, "Do not rename existing work");
+    await reopened.getByRole("button", { name: "Create thread", exact: true }).click();
+
+    await expect(window).toHaveURL(threadUrl);
+    await expect(window.getByRole("heading", { name: "Existing work", exact: true })).toBeVisible();
+    expect((await snapshot(window)).threads).toEqual(initial.threads);
+
+    const response = await window.evaluate(async (repositoryPath) => {
+      const project = await globalThis.window.chef.request({
+        type: "create-project",
+        name: "Other product",
+        sources: [{ type: "local", path: repositoryPath }],
+      });
+
+      if (project.type !== "project-created") throw new Error("Project creation failed");
+      const repository = project.snapshot.projects.find((item) => item.id === project.projectId)
+        ?.repositories[0];
+
+      if (!repository) throw new Error("Repository missing");
+      return globalThis.window.chef.request({
+        type: "create-thread",
+        mode: "checkout",
+        projectId: project.projectId,
+        repositoryId: repository.id,
+        name: "Other checkout",
+      });
+    }, repository);
+
+    expect(response.type).toBe("thread-created");
+    expect((await snapshot(window)).threads).toHaveLength(2);
+    expect((await snapshot(window)).threads.find((item) => item.id === thread.id)?.name).toBe(
+      "Existing work",
+    );
+
+    git(repository, "switch", "-c", "external-branch");
+    await window.getByRole("button", { name: "Refresh", exact: true }).click();
+
+    await expect(branch).toHaveText("external-branch");
+
+    await window.reload();
+
+    await expect(window).toHaveURL(threadUrl);
+    await expect(branch).toHaveText("external-branch");
+
+    // Exact #9 chain: list → Project → Thread, both directions, and explicit refresh.
+    await window.evaluate(() => {
+      globalThis.location.hash = "/settings/projects";
+    });
+
+    await expect(
+      window.getByRole("heading", { name: "Projects", exact: true, level: 1 }),
+    ).toBeVisible();
+
+    const listUrl = window.url();
+    await window
+      .getByRole("link", { name: /Product/ })
+      .filter({ hasText: /^Product/ })
+      .first()
+      .click();
+
+    await expect(window).toHaveURL(projectUrl);
+
+    const navigationDrawer = await fillThread(window, repository, "Existing work");
+    await navigationDrawer.getByRole("button", { name: "Create thread", exact: true }).click();
+
+    await expect(window).toHaveURL(threadUrl);
+
+    await window.goBack();
+
+    await expect(window).toHaveURL(projectUrl);
+
+    await window.goBack();
+
+    await expect(window).toHaveURL(listUrl);
+
+    await window.goForward();
+
+    await expect(window).toHaveURL(projectUrl);
+
+    await window.goForward();
+
+    await expect(window).toHaveURL(threadUrl);
+
+    await window.reload();
+
+    await expect(branch).toHaveText("external-branch");
+
+    await window.evaluate(() => {
+      globalThis.location.hash = "/threads/%2Fetc%2Fpasswd";
+    });
+
+    await expect(
+      window.getByRole("heading", { name: "Thread not found", exact: true }),
+    ).toBeVisible();
+
+    await window.getByRole("link", { name: "View projects", exact: true }).click();
+
+    await expect(window).toHaveURL(listUrl);
+
+    await window.evaluate((url) => {
+      globalThis.location.hash = new URL(url).hash;
+    }, threadUrl);
+
+    await expect(branch).toHaveText("external-branch");
+
+    await rename(repository, `${repository}-moved`);
+    await window.getByRole("button", { name: "Refresh", exact: true }).click();
+
+    await expect(window.getByRole("alert")).toContainText("checkout is unavailable");
+    await expect(branch).toHaveText("Unavailable");
+    expect((await snapshot(window)).threads.find((item) => item.id === thread.id)?.branch).toBe(
+      "external-branch",
+    );
+
+    await rename(`${repository}-moved`, repository);
+    await window.getByRole("button", { name: "Refresh", exact: true }).click();
+
+    await expect(branch).toHaveText("external-branch");
+
+    await desktop.close();
+    await desktop.stopDaemon();
+    window = await desktop.launch();
+    await window.evaluate((url) => {
+      globalThis.location.hash = new URL(url).hash;
+    }, threadUrl);
+
+    await expect(window.getByRole("heading", { name: "Existing work", exact: true })).toBeVisible();
+    await expect(window.getByText("Existing checkout", { exact: true })).toBeVisible();
+    expect((await snapshot(window)).threads.find((item) => item.id === thread.id)).toMatchObject({
+      mode: "checkout",
+      branch: "external-branch",
+      name: "Existing work",
+      workspacePath: repository,
+    });
+
+    expect(git(repository, "status", "--porcelain=v1")).toBe(originalStatus);
+    expect(await readFile(path.join(repository, "README.txt"), "utf8")).toBe("Dirty checkout\n");
+    expect(await readFile(path.join(repository, "untracked.txt"), "utf8")).toBe(
+      "Untracked checkout\n",
+    );
+  });
+});
+
+for (const state of ["detached", "unborn"] as const) {
+  test(`existing checkout opens honest ${state} HEAD without Git mutations`, async () => {
+    await withDesktop(async (desktop) => {
+      const repository = path.join(desktop.directory, state);
+
+      if (state === "detached") {
+        await commitFixture(repository, "Committed content\n");
+        git(repository, "checkout", "--detach");
+      } else execFileSync("git", ["init", "--initial-branch=unborn-work", repository]);
+
+      await writeFile(path.join(repository, "untracked.txt"), "Keep this\n");
+      const refs = git(repository, "for-each-ref", "--format=%(refname) %(objectname)");
+      const worktrees = git(repository, "worktree", "list", "--porcelain");
+      const status = git(repository, "status", "--porcelain=v1");
+      const window = await desktop.launch();
+      await createProject(window, [repository]);
+      const drawer = await fillThread(window, repository, `${state} work`);
+      await drawer.getByRole("button", { name: "Create thread", exact: true }).click();
+
+      await expect(
+        window.getByRole("heading", { name: `${state} work`, exact: true }),
+      ).toBeVisible();
+
+      const branch = window
+        .getByRole("term")
+        .filter({ hasText: /^Branch$/ })
+        .locator("..")
+        .getByRole("definition");
+
+      await expect(branch).toHaveText(state === "detached" ? "Detached HEAD" : "unborn-work");
+
+      await window.reload();
+
+      await expect(branch).toHaveText(state === "detached" ? "Detached HEAD" : "unborn-work");
+      expect((await snapshot(window)).threads[0]).toMatchObject({
+        mode: "checkout",
+        branch: state === "detached" ? null : "unborn-work",
+        workspacePath: repository,
+      });
+
+      expect(git(repository, "for-each-ref", "--format=%(refname) %(objectname)")).toBe(refs);
+      expect(git(repository, "worktree", "list", "--porcelain")).toBe(worktrees);
+      expect(git(repository, "status", "--porcelain=v1")).toBe(status);
+      expect(await workspaceEntries(desktop.dataDirectory)).toEqual([]);
+
+      await window.screenshot({
+        path: test.info().outputPath(`${state}-checkout.png`),
+        fullPage: true,
+      });
+    });
+  });
+}

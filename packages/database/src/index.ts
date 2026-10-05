@@ -28,7 +28,8 @@ export interface Database {
     repositories: ReadonlyArray<RepositoryLocation>,
   ): Promise<void>;
   selectProject(projectId: string | null): Promise<void>;
-  createThread(thread: Thread): Promise<void>;
+  createThread(thread: Thread): Promise<Thread>;
+  refreshThread(threadId: string, branch: string | null): Promise<void>;
   setForgeHostEnabled(host: ForgeHost, enabled: boolean): Promise<void>;
   close(): Promise<void>;
 }
@@ -89,6 +90,28 @@ export async function openDatabase(filename: string): Promise<Database> {
             workspace_path TEXT NOT NULL UNIQUE,
             FOREIGN KEY (project_id, repository_id) REFERENCES repositories(project_id, id)
           )`;
+
+          const threadColumns = yield* sql<{ name: string }>`PRAGMA table_info(threads)`;
+
+          if (!threadColumns.some((column) => column.name === "mode")) {
+            yield* sql`CREATE TABLE threads_next (
+              id TEXT PRIMARY KEY,
+              project_id TEXT NOT NULL,
+              repository_id TEXT NOT NULL,
+              name TEXT NOT NULL,
+              mode TEXT NOT NULL CHECK (mode IN ('worktree', 'checkout')),
+              branch TEXT,
+              workspace_path TEXT NOT NULL,
+              UNIQUE(project_id, workspace_path),
+              FOREIGN KEY (project_id, repository_id) REFERENCES repositories(project_id, id)
+            )`;
+
+            yield* sql`INSERT INTO threads_next
+              SELECT id, project_id, repository_id, name, 'worktree', branch, workspace_path FROM threads`;
+
+            yield* sql`DROP TABLE threads`;
+            yield* sql`ALTER TABLE threads_next RENAME TO threads`;
+          }
 
           yield* sql`CREATE TABLE IF NOT EXISTS navigation (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), project_id TEXT REFERENCES projects(id))`;
           yield* sql`INSERT OR IGNORE INTO navigation (singleton, project_id) VALUES (1, NULL)`;
@@ -165,7 +188,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             yield* sql`SELECT provider, hostname FROM disabled_forge_hosts ORDER BY provider, hostname`;
 
           const threads = yield* sql`SELECT id, project_id AS projectId,
-            repository_id AS repositoryId, name, branch, workspace_path AS workspacePath
+            repository_id AS repositoryId, name, mode, branch, workspace_path AS workspacePath
             FROM threads ORDER BY name, id`;
 
           return {
@@ -231,7 +254,8 @@ export async function openDatabase(filename: string): Promise<Database> {
         Effect.gen(function* () {
           const thread = Schema.decodeUnknownSync(Thread)(input);
           const sql = yield* SqlClient.SqlClient;
-          yield* sql.withTransaction(
+
+          return yield* sql.withTransaction(
             Effect.gen(function* () {
               const repositories = yield* sql`SELECT id FROM repositories
                 WHERE id = ${thread.repositoryId} AND project_id = ${thread.projectId}`;
@@ -241,11 +265,32 @@ export async function openDatabase(filename: string): Promise<Database> {
                   new Error("Repository no longer belongs to this Project"),
                 );
 
-              yield* sql`INSERT INTO threads (id, project_id, repository_id, name, branch, workspace_path)
+              if (thread.mode === "checkout") {
+                const [existing] = yield* sql`SELECT id, project_id AS projectId,
+                  repository_id AS repositoryId, name, mode, branch, workspace_path AS workspacePath
+                  FROM threads WHERE project_id = ${thread.projectId} AND workspace_path = ${thread.workspacePath}`;
+
+                if (existing) {
+                  yield* sql`UPDATE threads SET branch = ${thread.branch} WHERE id = ${existing.id}`;
+
+                  return Schema.decodeUnknownSync(Thread)({ ...existing, branch: thread.branch });
+                }
+              }
+
+              yield* sql`INSERT INTO threads (id, project_id, repository_id, name, mode, branch, workspace_path)
                 VALUES (${thread.id}, ${thread.projectId}, ${thread.repositoryId},
-                  ${thread.name}, ${thread.branch}, ${thread.workspacePath})`;
+                  ${thread.name}, ${thread.mode}, ${thread.branch}, ${thread.workspacePath})`;
+
+              return thread;
             }),
           );
+        }),
+      ),
+    refreshThread: (threadId, branch) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`UPDATE threads SET branch = ${branch} WHERE id = ${threadId}`;
         }),
       ),
     selectProject: (projectId) =>

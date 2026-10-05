@@ -50,11 +50,15 @@ Le protocole transporte `snapshot`, `create-project`, `rename-project`, `attach-
 
 Les routes `#/`, `#/settings/projects/<id>`, `#/settings/*` et `#/threads/<id>` possèdent l’écran actif ; la préférence du daemon initialise seulement un lancement sans route explicite vers les réglages du dernier Project. Un identifiant invalide affiche un retour récupérable sans interpréter l’URL comme un chemin. Réglages appelle `tools` pour afficher l’état et la version des CLI locaux ; cette disponibilité ne lance, n’installe et n’orchestre aucun harness.
 
-## Threads dans un worktree
+## Threads dans un checkout ou worktree
 
-`create-thread` reçoit les identifiants du Project et d’un de ses Repositories, un nom et une nouvelle branche. Le daemon part du `HEAD` commité du checkout choisi, sans changer sa branche ni ses fichiers. Il réserve un workspace canonique sous `CHEF_DATA_DIR/worktrees/<UUID>` et acquiert la branche exclusivement ; un dépôt sans commit ou une branche existante produit une erreur récupérable.
+`create-thread` reçoit les identifiants du Project et d’un de ses Repositories, un nom et un mode explicite. En mode `worktree`, une nouvelle branche est obligatoire : le daemon part du `HEAD` commité du checkout choisi, sans changer sa branche ni ses fichiers. Il réserve un workspace canonique sous `CHEF_DATA_DIR/worktrees/<UUID>` et acquiert la branche exclusivement ; un dépôt sans commit ou une branche existante produit une erreur récupérable.
 
 Le Thread entre dans SQLite seulement après la réussite Git. Un échec retire le worktree et la branche acquis par cette opération, en préservant les ressources préexistantes ; les chemins passent par `realpath` pour que le nettoyage retrouve aussi les inscriptions Git lorsque le dossier de données est un lien symbolique. Les commandes Git et le nettoyage sont bornés ; un hook qui refuse le nettoyage ou une ressource modifiée concurremment demande une inspection explicite plutôt qu’une suppression non prouvée.
+
+En mode `checkout`, le daemon inspecte la racine canonique du checkout existant sans créer de branche, worktree ou dossier. Les fichiers modifiés et non suivis restent en place. Ouvrir à nouveau le même workspace dans un Project conserve l’identité et le nom du Thread ; le même checkout peut appartenir à un Thread distinct dans un autre Project. La migration atomique conserve les anciens Threads comme `worktree` et rend l’unicité du workspace propre au Project.
+
+Le mode est durable. `branch` porte la branche symbolique actuelle, même avant le premier commit, ou `null` pour un HEAD détaché réel. `refresh-thread`, demandé à l’entrée de l’écran et par Refresh, relit Git puis publie le snapshot. Un checkout indisponible affiche une erreur récupérable plutôt qu’une branche inventée ; la dernière valeur stockée reste intacte.
 
 `thread-created` répond avec son propre `threadId` et le snapshot autoritaire, qui contient `threads`. La fermeture du tiroir ne stoppe pas la création, mais sa réponse tardive ne change pas la navigation. `/threads/$threadId` ouvre le contexte persistant ; le redémarrage permet de le rouvrir depuis son Project. La dernière destination Thread n’est pas restaurée automatiquement.
 

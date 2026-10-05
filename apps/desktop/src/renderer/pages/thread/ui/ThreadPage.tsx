@@ -1,16 +1,50 @@
 import { Button } from "@chef/ui/components/button";
 import { Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 
-import { useDesktopState } from "../../../shared/api";
+import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 
 export function ThreadPage({ threadId }: { threadId: string }) {
   const { view } = useDesktopState();
+  const thread =
+    view.status === "ready"
+      ? view.snapshot.threads.find((item) => item.id === threadId)
+      : undefined;
+
+  const project =
+    view.status === "ready"
+      ? view.snapshot.projects.find((item) => item.id === thread?.projectId)
+      : undefined;
+
+  const repository = project?.repositories.find((item) => item.id === thread?.repositoryId);
+  const [refresh, setRefresh] = useState(0);
+  const [inspection, setInspection] = useState<{
+    threadId: string;
+    pending: boolean;
+    error?: string;
+  }>();
+
+  const available = !!thread;
+
+  useEffect(() => {
+    if (!available) return;
+    let current = true;
+    setInspection({ threadId, pending: true });
+    void desktop.refreshThread(threadId).then(
+      () => {
+        if (current) setInspection({ threadId, pending: false });
+      },
+      (failure: Error) => {
+        if (current) setInspection({ threadId, pending: false, error: userMessage(failure) });
+      },
+    );
+
+    return () => {
+      current = false;
+    };
+  }, [threadId, available, refresh]);
 
   if (view.status !== "ready") return <p role="status">Loading thread…</p>;
-
-  const thread = view.snapshot.threads.find((item) => item.id === threadId);
-  const project = view.snapshot.projects.find((item) => item.id === thread?.projectId);
-  const repository = project?.repositories.find((item) => item.id === thread?.repositoryId);
 
   if (!thread || !project || !repository)
     return (
@@ -29,7 +63,23 @@ export function ThreadPage({ threadId }: { threadId: string }) {
     <section className="mx-auto w-full max-w-3xl space-y-8 px-6 py-10">
       <header className="space-y-2">
         <h1 className="text-xl font-semibold break-words">{thread.name}</h1>
-        <p className="text-sm text-muted-foreground">A separate Git worktree for this thread.</p>
+        <p className="text-sm text-muted-foreground">
+          {thread.mode === "checkout"
+            ? "The repository’s existing checkout. Changes here affect that checkout directly."
+            : "A separate Git worktree for this thread."}
+        </p>
+        <Button
+          variant="outline"
+          disabled={inspection?.threadId === threadId && inspection.pending}
+          onClick={() => setRefresh((value) => value + 1)}
+        >
+          Refresh
+        </Button>
+        {inspection?.threadId === threadId && inspection.error && (
+          <p role="alert" className="text-sm text-destructive">
+            {inspection.error}
+          </p>
+        )}
       </header>
       <dl className="space-y-6">
         <div className="space-y-1">
@@ -50,7 +100,17 @@ export function ThreadPage({ threadId }: { threadId: string }) {
         </div>
         <div className="space-y-1">
           <dt className="text-sm text-muted-foreground">Branch</dt>
-          <dd className="font-mono text-sm break-all">{thread.branch}</dd>
+          <dd className="font-mono text-sm break-all">
+            {inspection?.threadId !== threadId || inspection.pending
+              ? "Checking checkout…"
+              : inspection.error
+                ? "Unavailable"
+                : (thread.branch ?? "Detached HEAD")}
+          </dd>
+        </div>
+        <div className="space-y-1">
+          <dt className="text-sm text-muted-foreground">Mode</dt>
+          <dd>{thread.mode === "checkout" ? "Existing checkout" : "New worktree"}</dd>
         </div>
         <div className="space-y-1">
           <dt className="text-sm text-muted-foreground">Workspace</dt>

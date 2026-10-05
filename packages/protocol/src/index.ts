@@ -69,13 +69,21 @@ export const CreateProjectCommand = Schema.Struct({
 
 export type CreateProjectCommand = typeof CreateProjectCommand.Type;
 
-export const CreateThreadCommand = Schema.Struct({
+const ThreadCreationFields = {
   type: Schema.Literal("create-thread"),
   projectId: ProjectId,
   repositoryId: Schema.UUID,
   name: Schema.String,
-  branch: Schema.String,
-});
+};
+
+export const CreateThreadCommand = Schema.Union(
+  Schema.Struct({
+    ...ThreadCreationFields,
+    mode: Schema.Literal("worktree"),
+    branch: Schema.String,
+  }),
+  Schema.Struct({ ...ThreadCreationFields, mode: Schema.Literal("checkout") }),
+);
 
 export type CreateThreadCommand = typeof CreateThreadCommand.Type;
 
@@ -99,6 +107,7 @@ export const Command = Schema.Union(
   SnapshotCommand,
   CreateProjectCommand,
   CreateThreadCommand,
+  Schema.Struct({ type: Schema.Literal("refresh-thread"), threadId: Schema.UUID }),
   Schema.Struct({ type: Schema.Literal("tools") }),
   Schema.Struct({ type: Schema.Literal("forge-repositories"), query: ForgeQuery }),
   Schema.Struct({ type: Schema.Literal("forge-status"), provider: ForgeProvider }),

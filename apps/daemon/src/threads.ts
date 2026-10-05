@@ -66,12 +66,80 @@ function git(directory: string, args: string[], signal?: AbortSignal): Promise<s
   return promise;
 }
 
+/** Inspect only: opening a checkout never acquires Git resources. */
+export function inspectThreadCheckout(
+  directory: string,
+  signal: AbortSignal,
+): Promise<{ workspacePath: string; branch: string | null }> {
+  return runPromise(
+    Effect.gen(function* () {
+      const inside = yield* attempt(() =>
+        git(directory, ["rev-parse", "--is-inside-work-tree"], signal),
+      );
+
+      if (inside !== "true") return yield* Effect.fail(new Error("Not a checkout"));
+      const root = yield* attempt(() => git(directory, ["rev-parse", "--show-toplevel"], signal));
+      const workspacePath = yield* attempt(() => realpath(root));
+      const branch = yield* attempt(() => git(workspacePath, ["branch", "--show-current"], signal));
+
+      // A symbolic branch can be unborn; an empty branch must be a real detached HEAD.
+      if (!branch)
+        yield* attempt(() =>
+          git(workspacePath, ["rev-parse", "--verify", "HEAD^{commit}"], signal),
+        );
+
+      return { workspacePath, branch: branch || null };
+    }).pipe(
+      Effect.mapError(
+        () =>
+          new RepositoryError(
+            "This Thread checkout is unavailable. Check its path, permissions and Git installation, then refresh.",
+            "repository",
+          ),
+      ),
+    ),
+  );
+}
+
+export function openCheckoutThread(
+  command: Extract<CreateThreadCommand, { mode: "checkout" }>,
+  repository: Repository,
+  save: (thread: Thread) => Promise<Thread>,
+  signal: AbortSignal,
+): Promise<Thread> {
+  return runPromise(
+    Effect.gen(function* () {
+      const name = command.name.trim();
+
+      if (!name)
+        return yield* Effect.fail(new RepositoryError("Enter a name for this Thread.", "name"));
+
+      const checkout = yield* attempt(() =>
+        inspectThreadCheckout(repository.repositoryPath, signal),
+      );
+
+      yield* Effect.try({ try: () => signal.throwIfAborted(), catch: (cause) => cause });
+
+      return yield* attempt(() =>
+        save({
+          id: randomUUID(),
+          projectId: command.projectId,
+          repositoryId: repository.id,
+          name,
+          mode: "checkout",
+          ...checkout,
+        }),
+      );
+    }),
+  );
+}
+
 /** Resources remain owned until the durable insert succeeds, including during shutdown. */
 export function withThread(
-  command: CreateThreadCommand,
+  command: Extract<CreateThreadCommand, { mode: "worktree" }>,
   repository: Repository,
   worktreesDirectory: string,
-  save: (thread: Thread) => Promise<void>,
+  save: (thread: Thread) => Promise<Thread>,
   signal: AbortSignal,
 ): Promise<Thread> {
   const active = Effect.try({ try: () => signal.throwIfAborted(), catch: (cause) => cause });
@@ -153,6 +221,7 @@ export function withThread(
         projectId: command.projectId,
         repositoryId: repository.id,
         name,
+        mode: "worktree",
         branch,
         workspacePath,
       };

@@ -13,7 +13,7 @@ import { WebSocketServer, type RawData } from "ws";
 
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
 import { RepositoryError, withRepositories } from "./projects";
-import { withThread } from "./threads";
+import { inspectThreadCheckout, openCheckoutThread, withThread } from "./threads";
 import { forgeStatus, listForgeRepositories, listTools, ToolError } from "./tools";
 
 initLogger({ env: { service: "chef-daemon" } });
@@ -286,16 +286,43 @@ const serve = (
               );
 
             const thread = yield* attempt(() =>
-              withThread(
-                command,
-                repository,
-                join(dataDir, "worktrees"),
-                (prepared) => store.createThread(prepared),
-                shutdownController.signal,
-              ),
+              command.mode === "checkout"
+                ? openCheckoutThread(
+                    command,
+                    repository,
+                    (prepared) => store.createThread(prepared),
+                    shutdownController.signal,
+                  )
+                : withThread(
+                    command,
+                    repository,
+                    join(dataDir, "worktrees"),
+                    (prepared) => store.createThread(prepared),
+                    shutdownController.signal,
+                  ),
             );
 
             createdThreadId = thread.id;
+          } else if (command.type === "refresh-thread") {
+            const thread = (yield* attempt(() => store.snapshot())).threads.find(
+              (item) => item.id === command.threadId,
+            );
+
+            if (!thread)
+              return yield* Effect.fail(new RepositoryError("This Thread no longer exists."));
+
+            const checkout = yield* attempt(() =>
+              inspectThreadCheckout(thread.workspacePath, shutdownController.signal),
+            );
+
+            if (checkout.workspacePath !== thread.workspacePath)
+              return yield* Effect.fail(
+                new RepositoryError(
+                  "This Thread checkout has moved. Restore its original path, then refresh.",
+                ),
+              );
+
+            yield* attempt(() => store.refreshThread(thread.id, checkout.branch));
           } else if (command.type === "rename-project") {
             yield* attempt(() => store.renameProject(command.projectId, command.name));
           } else if (command.type === "attach-repositories") {
