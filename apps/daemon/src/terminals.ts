@@ -31,7 +31,7 @@ export class TerminalError extends Error {}
 interface ProcessIdentity {
   pid: number;
   parent: number;
-  session: number;
+  session: string;
   identity: string;
   state: string;
 }
@@ -48,7 +48,7 @@ function linuxProcess(pid: number): Promise<ProcessIdentity | undefined> {
         return {
           pid,
           parent: Number(fields[1]),
-          session: Number(fields[3]),
+          session: fields[3]!,
           identity: fields[19]!,
           state: fields[0]!,
         };
@@ -70,7 +70,7 @@ async function processTable(): Promise<ProcessIdentity[]> {
     return processes.filter((entry): entry is ProcessIdentity => entry !== undefined);
   }
 
-  const { stdout } = await execute("/bin/ps", ["-axo", "pid=,ppid=,stat=,lstart="], {
+  const { stdout } = await execute("/bin/ps", ["-axo", "pid=,ppid=,sess=,stat=,lstart="], {
     timeout: 5000,
     maxBuffer: 8 * 1024 * 1024,
     env: { ...process.env, LC_ALL: "C" },
@@ -80,16 +80,16 @@ async function processTable(): Promise<ProcessIdentity[]> {
     .trim()
     .split("\n")
     .flatMap((line) => {
-      const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/.exec(line);
+      const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(.+)$/.exec(line);
 
       return match
         ? [
             {
               pid: Number(match[1]),
               parent: Number(match[2]),
-              session: 0,
-              state: match[3]!,
-              identity: match[4]!,
+              session: match[3]!,
+              state: match[4]!,
+              identity: match[5]!,
             },
           ]
         : [];
@@ -139,7 +139,7 @@ async function terminateTree(pty: IPty, rootIdentity: ProcessIdentity | undefine
   }
 
   // node-pty.kill() only signals the shell PID on Unix. Job-control foreground jobs
-  // have their own process groups, so enumerate the entire tree (and Linux session).
+  // have their own process groups; the observed session token also finds reparented jobs.
   // Freeze it to a fixed point before killing: children cannot fork past cleanup.
   const owned = new Map<number, ProcessIdentity>();
   const deadline = Date.now() + 10_000;
@@ -159,7 +159,10 @@ async function terminateTree(pty: IPty, rootIdentity: ProcessIdentity | undefine
           for (const entry of table) {
             if (
               !members.has(entry.pid) &&
-              (members.has(entry.parent) || entry.session === pty.pid)
+              (members.has(entry.parent) ||
+                (rootIdentity &&
+                  rootIdentity.session !== "0" &&
+                  entry.session === rootIdentity.session))
             ) {
               members.add(entry.pid);
               expanded = true;
@@ -282,6 +285,9 @@ export class TerminalManager {
     if (!thread) throw new TerminalError("This Thread no longer exists.");
     await runPromise(
       attempt(async () => {
+        if ((await realpath(thread.workspacePath)) !== thread.workspacePath)
+          throw new Error("Workspace path was redirected");
+
         if (!(await stat(thread.workspacePath)).isDirectory()) throw new Error("Not a directory");
         await access(thread.workspacePath, constants.X_OK);
       }).pipe(
@@ -462,10 +468,15 @@ export class TerminalManager {
     while (!terminal.exit && Date.now() < deadline) {
       const launched = await runPromise(
         attempt(async () => {
-          terminal.rootIdentity ??=
-            process.platform === "linux"
-              ? await linuxProcess(terminal.pty.pid)
-              : (await processTable()).find((entry) => entry.pid === terminal.pty.pid);
+          if (!terminal.rootIdentity) {
+            terminal.rootIdentity =
+              process.platform === "linux"
+                ? await linuxProcess(terminal.pty.pid)
+                : (await processTable()).find((entry) => entry.pid === terminal.pty.pid);
+
+            // Before exec, forkpty's child may still report its caller's session.
+            if (terminal.rootIdentity) terminal.rootIdentity.session = "0";
+          }
 
           if (process.platform === "linux")
             return (await realpath(`/proc/${terminal.pty.pid}/exe`)) === executable;
@@ -488,7 +499,24 @@ export class TerminalManager {
         ),
       );
 
-      if (launched) return;
+      if (launched) {
+        const current =
+          process.platform === "linux"
+            ? await linuxProcess(terminal.pty.pid)
+            : (await processTable()).find((entry) => entry.pid === terminal.pty.pid);
+
+        if (
+          !current ||
+          current.session === "0" ||
+          (terminal.rootIdentity && terminal.rootIdentity.identity !== current.identity)
+        )
+          throw new TerminalError(launchMessage);
+
+        terminal.rootIdentity = current;
+
+        return;
+      }
+
       await Promise.race([terminal.exited, delay(10)]);
     }
 

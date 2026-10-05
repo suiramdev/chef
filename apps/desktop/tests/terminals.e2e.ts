@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, symlink, unlink, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import path from "node:path";
 
@@ -693,6 +693,44 @@ for (const failure of [
   });
 }
 
+test("a stored worktree redirected to the primary checkout is rejected without a Session or primary-checkout writes", async () => {
+  await withTerminal(async (fixture) => {
+    const moved = path.join(fixture.directory, "original-thread-workspace");
+    const originalContent = await readFile(path.join(fixture.repository, "README.txt"));
+    const originalEntries = (await readdir(fixture.repository)).sort();
+    await rename(fixture.thread.workspacePath, moved);
+    let linked = false;
+
+    try {
+      await symlink(fixture.repository, fixture.thread.workspacePath, "dir");
+      linked = true;
+      await fixture.window.getByRole("button", { name: "Open terminal", exact: true }).click();
+
+      await expect(fixture.window.getByRole("alert")).toHaveText(
+        "This Thread's workspace is unavailable. Restore it before opening a terminal.",
+      );
+
+      expect((await snapshot(fixture.window)).sessions).toEqual([]);
+      expect(await readFile(path.join(fixture.repository, "README.txt"))).toEqual(originalContent);
+      expect((await readdir(fixture.repository)).sort()).toEqual(originalEntries);
+
+      await fixture.window.reload();
+
+      await expect(
+        fixture.window.getByRole("button", { name: "Open terminal", exact: true }),
+      ).toBeEnabled();
+
+      expect((await snapshot(fixture.window)).sessions).toEqual([]);
+    } finally {
+      try {
+        if (linked) await unlink(fixture.thread.workspacePath);
+      } finally {
+        await rename(moved, fixture.thread.workspacePath);
+      }
+    }
+  });
+});
+
 test("resize changes the real PTY dimensions and a natural shell exit preserves its exit code and final output", async () => {
   await withTerminal(async (fixture) => {
     const session = await openTerminal(fixture);
@@ -927,6 +965,11 @@ test("a real SQLite write lock stops the terminal with an explicit history failu
   test.setTimeout(90_000);
   await withTerminal(async (fixture) => {
     const session = await openTerminal(fixture);
+    const pids = await foregroundTree(
+      fixture,
+      "read -r trigger; printf '%s%s\\n' 'CHEF_' 'UNSAVED_OUTPUT'",
+    );
+
     const committed = await allEvents(fixture.window, session.id);
     const lock = spawn(
       process.execPath,
@@ -977,7 +1020,11 @@ test("a real SQLite write lock stops the terminal with an explicit history failu
 
       expect(ready).toBe("locked");
 
-      const pids = await foregroundTree(fixture, "printf '%s%s\\n' 'CHEF_' 'UNSAVED_OUTPUT'");
+      await request(fixture.window, {
+        type: "terminal-input",
+        sessionId: session.id,
+        data: "\r",
+      });
 
       await expect
         .poll(() => running(pids), {
