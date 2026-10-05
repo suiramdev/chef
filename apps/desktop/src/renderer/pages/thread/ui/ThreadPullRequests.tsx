@@ -162,7 +162,8 @@ export function ThreadPullRequests({ thread, project }: { thread: Thread; projec
   useEffect(() => {
     if (!workspaces) return;
     let current = true;
-    setState((previous) => ({ ...previous, loading: true, error: undefined }));
+    // A previous branch's pull request must never show while the current one loads.
+    setState({ loading: true });
     void desktop.threadPullRequests(thread.id).then(
       (pullRequests) => {
         if (current) setState({ loading: false, pullRequests });

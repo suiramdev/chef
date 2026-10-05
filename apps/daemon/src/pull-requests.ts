@@ -14,8 +14,12 @@ import { execute } from "./tools";
 
 type Result = WorkspacePullRequest["result"];
 
-/** A GitHub repository named by a checkout remote: the explicit target of every lookup. */
-type GitHubRemote = { hostname: string; owner: string; name: string };
+/**
+ * Where the branch is published: a GitHub repository named by a checkout remote and the ref the
+ * branch is pushed to there. Pull requests are found from this head, so a pull request into the
+ * fork's parent counts and a fork's unrelated branch of the same name never does.
+ */
+type Head = { hostname: string; owner: string; name: string; ref: string };
 
 const CheckRun = Schema.Struct({
   __typename: Schema.Literal("CheckRun"),
@@ -32,39 +36,50 @@ const StatusContext = Schema.Struct({
   targetUrl: Schema.NullOr(Schema.String),
 });
 
-const PullRequestNodes = Schema.parseJson(
+const Contexts = Schema.Struct({
+  pageInfo: Schema.Struct({ hasNextPage: Schema.Boolean, endCursor: Schema.NullOr(Schema.String) }),
+  nodes: Schema.Array(Schema.Union(CheckRun, StatusContext)),
+});
+
+/** The head commit's checks; GitHub reports a pull request's checks on its last commit. */
+const LastCommit = Schema.Struct({
+  nodes: Schema.Array(
+    Schema.Struct({
+      commit: Schema.Struct({
+        statusCheckRollup: Schema.NullOr(Schema.Struct({ contexts: Contexts })),
+      }),
+    }),
+  ),
+});
+
+const PullRequestNode = Schema.Struct({
+  id: Schema.String,
+  number: Schema.Int,
+  title: Schema.String,
+  url: Schema.String,
+  state: Schema.Literal("OPEN", "CLOSED", "MERGED"),
+  isDraft: Schema.Boolean,
+  commits: LastCommit,
+});
+
+const HeadPullRequests = Schema.parseJson(
   Schema.Struct({
     data: Schema.Struct({
       repository: Schema.Struct({
-        pullRequests: Schema.Struct({
-          nodes: Schema.Array(
-            Schema.Struct({
-              number: Schema.Int,
-              title: Schema.String,
-              url: Schema.String,
-              state: Schema.Literal("OPEN", "CLOSED", "MERGED"),
-              isDraft: Schema.Boolean,
-              headRepositoryOwner: Schema.NullOr(Schema.Struct({ login: Schema.String })),
-              commits: Schema.Struct({
-                nodes: Schema.Array(
-                  Schema.Struct({
-                    commit: Schema.Struct({
-                      statusCheckRollup: Schema.NullOr(
-                        Schema.Struct({
-                          contexts: Schema.Struct({
-                            nodes: Schema.Array(Schema.Union(CheckRun, StatusContext)),
-                          }),
-                        }),
-                      ),
-                    }),
-                  }),
-                ),
-              }),
-            }),
-          ),
-        }),
+        ref: Schema.NullOr(
+          Schema.Struct({
+            open: Schema.Struct({ nodes: Schema.Array(PullRequestNode) }),
+            latest: Schema.Struct({ nodes: Schema.Array(PullRequestNode) }),
+          }),
+        ),
       }),
     }),
+  }),
+);
+
+const ChecksPage = Schema.parseJson(
+  Schema.Struct({
+    data: Schema.Struct({ node: Schema.Struct({ commits: LastCommit }) }),
   }),
 );
 
@@ -78,25 +93,40 @@ const CommandOutput = Schema.Struct({
   stderr: Schema.optional(Schema.String),
 });
 
+const contextFields = `nodes {
+  __typename
+  ... on CheckRun { name status conclusion detailsUrl }
+  ... on StatusContext { context state targetUrl }
+}
+pageInfo { hasNextPage endCursor }`;
+
 /**
- * Pull requests whose head is the branch, newest first. Commits are the head's last one, where
- * GitHub reports the checks of the pull request.
+ * Pull requests whose head is this ref, in any repository (a fork's parent included): an open one
+ * first, else the newest whatever its state.
  */
-const query = `query($owner: String!, $name: String!, $branch: String!) {
+const headQuery = `query($owner: String!, $name: String!, $ref: String!) {
   repository(owner: $owner, name: $name) {
-    pullRequests(headRefName: $branch, states: [OPEN, CLOSED, MERGED], first: 50, orderBy: { field: CREATED_AT, direction: DESC }) {
-      nodes {
-        number title url state isDraft
-        headRepositoryOwner { login }
-        commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
-          __typename
-          ... on CheckRun { name status conclusion detailsUrl }
-          ... on StatusContext { context state targetUrl }
-        } } } } } }
-      }
+    ref(qualifiedName: $ref) {
+      open: associatedPullRequests(states: [OPEN], first: 1, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { ...pullRequest } }
+      latest: associatedPullRequests(first: 1, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { ...pullRequest } }
+    }
+  }
+}
+fragment pullRequest on PullRequest {
+  id number title url state isDraft
+  commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { ${contextFields} } } } } }
+}`;
+
+const checksQuery = `query($id: ID!, $after: String!) {
+  node(id: $id) {
+    ... on PullRequest {
+      commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100, after: $after) { ${contextFields} } } } } }
     }
   }
 }`;
+
+/** Bounds the pages read for one pull request; a rollup this large stays visibly incomplete. */
+const maxCheckPages = 20;
 
 const failedConclusions: Record<string, true> = {
   FAILURE: true,
@@ -138,14 +168,19 @@ function checkFrom(check: typeof CheckRun.Type | typeof StatusContext.Type): Pul
   };
 }
 
-const unavailable = (reason: "missing-cli" | "sign-in" | "failed", message: string): Result => ({
+const unavailable = (
+  reason: Extract<Result, { status: "unavailable" }>["reason"],
+  message: string,
+): Result => ({
   status: "unavailable",
   reason,
   message,
 });
 
 /** Reads `owner/name` from an https, ssh or scp-like remote; credentials in the URL are ignored. */
-function parseGitHubRemote(remote: string): Option.Option<GitHubRemote> {
+function parseGitHubRemote(
+  remote: string,
+): Option.Option<{ hostname: string; owner: string; name: string }> {
   const scp = /^(?:[^@/\s]+@)?([^:/\s]+):(?!\/)(.+)$/.exec(remote);
   const location = scp
     ? { hostname: scp[1] ?? "", path: scp[2] ?? "" }
@@ -167,110 +202,148 @@ function parseGitHubRemote(remote: string): Option.Option<GitHubRemote> {
     : Option.none();
 }
 
-/**
- * The branch's own remote, else `origin`. A remote on another host than github.com counts only when
- * the Repository was cloned from GitHub (an Enterprise host).
- */
-function branchRemote(
-  workspacePath: string,
-  branch: string,
-  repository: Repository | undefined,
-): Effect.Effect<Option.Option<GitHubRemote>> {
-  return attempt(() =>
-    execute("git", ["-C", workspacePath, "config", "--get", `branch.${branch}.remote`], {
+/** One Git setting of the checkout; unset, `.` (the local repository) and failures read as none. */
+const gitSetting = (workspacePath: string, key: string) =>
+  attempt(() =>
+    execute("git", ["-C", workspacePath, "config", "--get", key], {
       encoding: "utf8",
       timeout: 5000,
     }),
   ).pipe(
     Effect.map(({ stdout }) => stdout.trim()),
-    Effect.filterOrFail((remote) => remote !== "" && remote !== "."),
-    Effect.orElseSucceed(() => "origin"),
-    Effect.flatMap((remote) =>
-      attempt(() =>
-        execute("git", ["-C", workspacePath, "remote", "get-url", remote], {
-          encoding: "utf8",
-          timeout: 5000,
-        }),
-      ),
-    ),
-    Effect.map(({ stdout }) =>
-      parseGitHubRemote(stdout.trim()).pipe(
-        Option.filter(
-          (remote) => remote.hostname === "github.com" || repository?.provider === "github",
-        ),
-      ),
-    ),
-    Effect.orElseSucceed(() => Option.none()),
+    Effect.option,
+    Effect.map(Option.filter((value) => value !== "" && value !== ".")),
   );
+
+/**
+ * Follows Git's own push target: the branch's push remote, else `remote.pushDefault` with the same
+ * branch name, else its upstream remote and merge ref, else `origin`. A host other than github.com
+ * counts only when the Repository was cloned from GitHub (an Enterprise host).
+ */
+function branchHead(
+  workspacePath: string,
+  branch: string,
+  repository: Repository | undefined,
+): Effect.Effect<Option.Option<Head>> {
+  return Effect.gen(function* () {
+    const pushRemote = yield* gitSetting(workspacePath, `branch.${branch}.pushRemote`);
+
+    const pushDefault = yield* gitSetting(workspacePath, "remote.pushDefault");
+    const upstream = yield* gitSetting(workspacePath, `branch.${branch}.remote`);
+    const merge = yield* gitSetting(workspacePath, `branch.${branch}.merge`);
+    const pushTarget = Option.orElse(pushRemote, () => pushDefault);
+    const remote = Option.getOrElse(
+      Option.orElse(pushTarget, () => upstream),
+      () => "origin",
+    );
+
+    // Only an upstream push lands on the merge ref; push remotes receive the local branch name.
+    const ref =
+      Option.isNone(pushTarget) && Option.isSome(upstream)
+        ? Option.getOrElse(merge, () => `refs/heads/${branch}`)
+        : `refs/heads/${branch}`;
+
+    const url = yield* attempt(() =>
+      execute("git", ["-C", workspacePath, "remote", "get-url", remote], {
+        encoding: "utf8",
+        timeout: 5000,
+      }),
+    ).pipe(Effect.option);
+
+    return Option.flatMap(url, ({ stdout }) => parseGitHubRemote(stdout.trim())).pipe(
+      Option.filter(
+        (target) => target.hostname === "github.com" || repository?.provider === "github",
+      ),
+      Option.map((target) => ({ ...target, ref })),
+    );
+  });
+}
+
+/** Runs one GraphQL query through the installed, already authenticated gh. */
+const graphql = (hostname: string, fields: ReadonlyArray<string>) =>
+  attempt(() =>
+    execute("gh", ["api", "graphql", "--hostname", hostname, ...fields.flatMap((f) => ["-f", f])], {
+      encoding: "utf8",
+      timeout: 20000,
+      maxBuffer: 8 * 1024 * 1024,
+      env: { ...process.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1" },
+    }),
+  ).pipe(Effect.map(({ stdout }) => stdout));
+
+/** Reads every page of the head commit's checks, so a failure past the first page still shows. */
+function allChecks(
+  hostname: string,
+  node: typeof PullRequestNode.Type,
+): Effect.Effect<ReadonlyArray<PullRequestCheck>, unknown> {
+  return Effect.gen(function* () {
+    let contexts = node.commits.nodes[0]?.commit.statusCheckRollup?.contexts;
+    const checks = [...(contexts?.nodes ?? [])];
+
+    for (let page = 1; contexts?.pageInfo.hasNextPage && page < maxCheckPages; page += 1) {
+      const after = contexts.pageInfo.endCursor ?? "";
+      const stdout = yield* graphql(hostname, [
+        `query=${checksQuery}`,
+        `id=${node.id}`,
+        `after=${after}`,
+      ]);
+
+      contexts = (yield* Schema.decodeUnknown(ChecksPage)(stdout)).data.node.commits.nodes[0]
+        ?.commit.statusCheckRollup?.contexts;
+
+      checks.push(...(contexts?.nodes ?? []));
+    }
+
+    return checks.map(checkFrom);
+  });
 }
 
 /**
- * Asks the installed, already authenticated gh for the branch's pull request in the remote's
- * repository: an open one first, else the newest. Only pull requests whose head lives in that
- * owner's repository match, so a fork's branch of the same name never does. Chef never reads or
- * stores gh credentials, and its raw output never reaches the interface.
+ * Asks gh for the pull request of the published head. Chef never reads or stores gh credentials,
+ * and gh's raw output never reaches the interface.
  */
-function lookup(remote: GitHubRemote, branch: string): Effect.Effect<Result> {
-  return attempt(() =>
-    execute(
-      "gh",
-      [
-        "api",
-        "graphql",
-        "--hostname",
-        remote.hostname,
-        "-f",
-        `query=${query}`,
-        "-f",
-        `owner=${remote.owner}`,
-        "-f",
-        `name=${remote.name}`,
-        "-f",
-        `branch=${branch}`,
-      ],
-      {
-        encoding: "utf8",
-        timeout: 20000,
-        maxBuffer: 4 * 1024 * 1024,
-        env: { ...process.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1" },
-      },
-    ),
-  ).pipe(
-    Effect.flatMap(({ stdout }) => Schema.decodeUnknown(PullRequestNodes)(stdout)),
-    Effect.map((response): Result => {
-      const candidates = response.data.repository.pullRequests.nodes.filter(
-        (node) => node.headRepositoryOwner?.login.toLowerCase() === remote.owner.toLowerCase(),
-      );
+function lookup(head: Head): Effect.Effect<Result> {
+  const repository = `${head.owner}/${head.name}`;
 
-      const found = candidates.find((node) => node.state === "OPEN") ?? candidates[0];
+  return graphql(head.hostname, [
+    `query=${headQuery}`,
+    `owner=${head.owner}`,
+    `name=${head.name}`,
+    `ref=${head.ref}`,
+  ]).pipe(
+    Effect.flatMap((stdout) => Schema.decodeUnknown(HeadPullRequests)(stdout)),
+    Effect.flatMap(({ data }) => {
+      const found = data.repository.ref?.open.nodes[0] ?? data.repository.ref?.latest.nodes[0];
 
-      if (!found) return { status: "none" };
+      if (!found) return Effect.succeed<Result>({ status: "none" });
       const url = httpsUrl(found.url);
 
       if (!url)
-        return unavailable(
-          "failed",
-          "GitHub returned an invalid pull request link. Refresh to try again.",
+        return Effect.succeed(
+          unavailable(
+            "failed",
+            "GitHub returned an invalid pull request link. Refresh to try again.",
+          ),
         );
 
-      const pullRequest: PullRequest = {
-        number: found.number,
-        title: found.title,
-        url,
-        state: Match.value(found.state).pipe(
-          Match.when("MERGED", () => "merged" as const),
-          Match.when("CLOSED", () => "closed" as const),
-          Match.orElse(() => (found.isDraft ? ("draft" as const) : ("open" as const))),
-        ),
-        checks: (found.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? []).map(
-          checkFrom,
-        ),
-      };
+      return allChecks(head.hostname, found).pipe(
+        Effect.map((checks): Result => {
+          const pullRequest: PullRequest = {
+            number: found.number,
+            title: found.title,
+            url,
+            state: Match.value(found.state).pipe(
+              Match.when("MERGED", () => "merged" as const),
+              Match.when("CLOSED", () => "closed" as const),
+              Match.orElse(() => (found.isDraft ? ("draft" as const) : ("open" as const))),
+            ),
+            checks,
+          };
 
-      return { status: "found", pullRequest };
+          return { status: "found", pullRequest };
+        }),
+      );
     }),
     Effect.catchAll((cause) => {
-      const repository = `${remote.owner}/${remote.name}`;
       const output = Schema.decodeUnknownOption(CommandOutput)(cause).pipe(
         Option.getOrElse(() => ({ stdout: undefined, stderr: undefined })),
       );
@@ -284,7 +357,7 @@ function lookup(remote: GitHubRemote, branch: string): Effect.Effect<Result> {
         return Effect.succeed(
           unavailable(
             "sign-in",
-            `Sign in with gh auth login --hostname ${remote.hostname} to see pull requests.`,
+            `Sign in with gh auth login --hostname ${head.hostname} to see pull requests.`,
           ),
         );
 
@@ -332,16 +405,28 @@ export function threadPullRequests(
               ),
             };
 
+          // A redirected workspace (moved, or a symlink to another checkout) must never be read
+          // as this Thread's branch, as `refresh-thread` and terminals already refuse.
+          if (checkout.right.workspacePath !== workspacePath)
+            return {
+              repositoryId,
+              branch: storedBranch,
+              result: unavailable(
+                "failed",
+                "This Thread checkout has moved. Restore its original path, then refresh.",
+              ),
+            };
+
           const { branch } = checkout.right;
 
           if (!branch) return { repositoryId, branch, result: { status: "detached" } as const };
-          const remote = yield* branchRemote(workspacePath, branch, repository);
+          const head = yield* branchHead(workspacePath, branch, repository);
 
           return {
             repositoryId,
             branch,
-            result: Option.isSome(remote)
-              ? yield* lookup(remote.value, branch)
+            result: Option.isSome(head)
+              ? yield* lookup(head.value)
               : ({ status: "not-github" } as const),
           };
         }),

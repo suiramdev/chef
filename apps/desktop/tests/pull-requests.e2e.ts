@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -13,11 +13,18 @@ import type { Page } from "playwright";
 import { installClaudeFixture } from "./claude-fixture";
 import { withDesktop } from "./desktop-fixture";
 
+const Variables = Schema.Struct({
+  owner: Schema.optional(Schema.String),
+  name: Schema.optional(Schema.String),
+  ref: Schema.optional(Schema.String),
+  id: Schema.optional(Schema.String),
+  after: Schema.optional(Schema.String),
+});
+
+type Variables = typeof Variables.Type;
+
 const GraphQLRequest = Schema.parseJson(
-  Schema.Struct({
-    query: Schema.String,
-    variables: Schema.Struct({ owner: Schema.String, name: Schema.String, branch: Schema.String }),
-  }),
+  Schema.Struct({ query: Schema.String, variables: Variables }),
 );
 
 function git(repository: string, ...args: string[]) {
@@ -53,24 +60,54 @@ async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
 
-function pullRequest(
-  number: number,
-  state: "OPEN" | "CLOSED" | "MERGED",
-  owner: string,
-  contexts: unknown[] = [],
-) {
+const check = (name: string, conclusion: string | null, detailsUrl: string) => ({
+  __typename: "CheckRun",
+  name,
+  status: conclusion ? "COMPLETED" : "IN_PROGRESS",
+  conclusion,
+  detailsUrl,
+});
+
+function contexts(nodes: unknown[], endCursor: string | null) {
   return {
-    number,
-    title: `Fixture change ${number}`,
-    url: `https://github.com/ada/engine/pull/${number}`,
-    state,
-    isDraft: false,
-    headRepositoryOwner: { login: owner },
-    commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: contexts } } } }] },
+    commits: {
+      nodes: [
+        {
+          commit: {
+            statusCheckRollup: {
+              contexts: { nodes, pageInfo: { hasNextPage: endCursor !== null, endCursor } },
+            },
+          },
+        },
+      ],
+    },
   };
 }
 
-test("a Thread shows its branch's GitHub pull request and checks through the real gh, with explicit no-PR, sign-in and failure states", async () => {
+/** A pull request into the fork's parent `octo/engine`, headed by `ada/engine`. */
+function pullRequest(
+  number: number,
+  state: "OPEN" | "CLOSED" | "MERGED",
+  checks: unknown[],
+  endCursor: string | null,
+) {
+  return {
+    id: `PR_${number}`,
+    number,
+    title: `Fixture change ${number}`,
+    url: `https://github.com/octo/engine/pull/${number}`,
+    state,
+    isDraft: false,
+    ...contexts(checks, endCursor),
+  };
+}
+
+const headReply = (open: unknown[], latest: unknown[]) => ({
+  status: 200,
+  body: { data: { repository: { ref: { open: { nodes: open }, latest: { nodes: latest } } } } },
+});
+
+test("a Thread shows the GitHub pull request of its published branch and all its checks through the real gh, with explicit no-PR, sign-in, failure and missing-CLI states", async () => {
   try {
     execFileSync("gh", ["--version"]);
   } catch {
@@ -80,13 +117,16 @@ test("a Thread shows its branch's GitHub pull request and checks through the rea
   // gh sends its GitHub API requests over this socket as plain HTTP: no network, no real account.
   const socketDirectory = await mkdtemp(path.join(tmpdir(), "chef-gh-"));
   const socket = path.join(socketDirectory, "api.sock");
-  const lookups: Array<typeof GraphQLRequest.Type.variables> = [];
-  let reply: { status: number; body: unknown } = { status: 200, body: {} };
+  const lookups: Variables[] = [];
+  let respond: (variables: Variables) => { status: number; body: unknown } = () => ({
+    status: 500,
+    body: {},
+  });
+
   const api = createServer(async (incoming, response) => {
     const chunks: Buffer[] = [];
 
     for await (const chunk of incoming) chunks.push(Buffer.from(chunk));
-    const body = Buffer.concat(chunks).toString();
     response.setHeader("content-type", "application/json");
 
     if (incoming.url !== "/graphql") {
@@ -96,7 +136,12 @@ test("a Thread shows its branch's GitHub pull request and checks through the rea
       return;
     }
 
-    lookups.push(Schema.decodeUnknownSync(GraphQLRequest)(body).variables);
+    const { variables } = Schema.decodeUnknownSync(GraphQLRequest)(
+      Buffer.concat(chunks).toString(),
+    );
+
+    lookups.push(variables);
+    const reply = respond(variables);
     response.statusCode = reply.status;
     response.end(JSON.stringify(reply.body));
   });
@@ -111,16 +156,15 @@ test("a Thread shows its branch's GitHub pull request and checks through the rea
       await repository(engine, "git@github.com:ada/engine.git");
       await repository(web, "https://gitlab.example.test/ada/web.git");
       const ghConfig = path.join(desktop.directory, "gh");
-      execFileSync("mkdir", ["-p", ghConfig]);
+      await mkdir(ghConfig, { recursive: true });
       await writeFile(path.join(ghConfig, "config.yml"), `http_unix_socket: ${socket}\n`);
       const hosts = path.join(ghConfig, "hosts.yml");
-      await writeFile(
-        hosts,
-        "github.com:\n  users:\n    ada:\n      oauth_token: gho_fixture\n  oauth_token: gho_fixture\n  user: ada\n",
-      );
+      const signIn =
+        "github.com:\n  users:\n    ada:\n      oauth_token: gho_fixture\n  oauth_token: gho_fixture\n  user: ada\n";
 
+      await writeFile(hosts, signIn);
       const fixture = await installClaudeFixture(desktop.directory);
-      const window = await desktop.launch({
+      let window = await desktop.launch({
         PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
         CHEF_FIXTURE_LOG_FILE: fixture.logFile,
       });
@@ -135,7 +179,6 @@ test("a Thread shows its branch's GitHub pull request and checks through the rea
       const project = created.snapshot.projects.find((item) => item.id === created.projectId);
 
       if (!project) throw new Error("Expected the registered Project");
-
       const started = await request(window, {
         type: "start-conversation",
         projectId: project.id,
@@ -146,7 +189,11 @@ test("a Thread shows its branch's GitHub pull request and checks through the rea
       });
 
       if (started.type !== "conversation-started") throw new Error("Expected a conversation");
-      let workspaces: ReadonlyArray<{ repositoryId: string; branch: string | null }> = [];
+      let workspaces: ReadonlyArray<{
+        repositoryId: string;
+        branch: string | null;
+        workspacePath: string;
+      }> = [];
 
       await expect
         .poll(async () => {
@@ -163,48 +210,49 @@ test("a Thread shows its branch's GitHub pull request and checks through the rea
         .toBe(2);
 
       const engineId = project.repositories.find((item) => item.name === "engine")?.id;
-      const branch = workspaces.find((item) => item.repositoryId === engineId)?.branch;
+      const workspace = workspaces.find((item) => item.repositoryId === engineId);
 
-      if (!branch) throw new Error("Expected the engine worktree branch");
+      if (!workspace?.branch) throw new Error("Expected the engine worktree branch");
+      const { branch } = workspace;
+      // The branch is published under another name; the lookup must follow its upstream ref.
+      git(workspace.workspacePath, "config", `branch.${branch}.remote`, "origin");
+      git(workspace.workspacePath, "config", `branch.${branch}.merge`, "refs/heads/published");
 
-      // A newer closed pull request and a fork's open one with the same branch name must not win.
-      reply = {
-        status: 200,
-        body: {
-          data: {
-            repository: {
-              pullRequests: {
-                nodes: [
-                  pullRequest(14, "OPEN", "mallory"),
-                  pullRequest(13, "CLOSED", "ada"),
-                  pullRequest(12, "OPEN", "ada", [
-                    {
-                      __typename: "CheckRun",
-                      name: "build",
-                      status: "COMPLETED",
-                      conclusion: "SUCCESS",
-                      detailsUrl: "https://github.com/ada/engine/actions/runs/1",
-                    },
+      // The open pull request wins over a newer closed one; a failure on the second page of
+      // checks must still show.
+      respond = (variables) =>
+        variables.id === "PR_12"
+          ? {
+              status: 200,
+              body: {
+                data: {
+                  node: contexts(
+                    [check("e2e", "FAILURE", "https://github.com/octo/engine/actions/runs/3")],
+                    null,
+                  ),
+                },
+              },
+            }
+          : headReply(
+              [
+                pullRequest(
+                  12,
+                  "OPEN",
+                  [
+                    check("build", "SUCCESS", "https://github.com/octo/engine/actions/runs/1"),
                     {
                       __typename: "StatusContext",
                       context: "lint",
-                      state: "FAILURE",
+                      state: "SUCCESS",
                       targetUrl: "https://ci.example.test/lint",
                     },
-                    {
-                      __typename: "CheckRun",
-                      name: "deploy",
-                      status: "IN_PROGRESS",
-                      conclusion: null,
-                      detailsUrl: "javascript:alert(1)",
-                    },
-                  ]),
-                ],
-              },
-            },
-          },
-        },
-      };
+                    check("deploy", null, "javascript:alert(1)"),
+                  ],
+                  "page-2",
+                ),
+              ],
+              [pullRequest(13, "CLOSED", [], null)],
+            );
 
       await window.evaluate((id) => {
         location.hash = `/threads/${id}`;
@@ -213,31 +261,33 @@ test("a Thread shows its branch's GitHub pull request and checks through the rea
       const section = window.getByRole("region", { name: "Pull requests", exact: true });
       const link = section.getByRole("link", { name: "#12 Fixture change 12", exact: true });
 
-      await expect(link).toHaveAttribute("href", "https://github.com/ada/engine/pull/12");
+      await expect(link).toHaveAttribute("href", "https://github.com/octo/engine/pull/12");
       await expect(section.getByText("Open", { exact: true })).toBeVisible();
       await expect(
         section.getByText(
           "This branch has no GitHub remote, so Chef can't look up its pull request.",
-          {
-            exact: true,
-          },
+          { exact: true },
         ),
       ).toBeVisible();
 
-      // The target repository and head come from the worktree's remote and branch, not gh's guess.
-      expect(lookups.at(-1)).toEqual({ owner: "ada", name: "engine", branch });
-      expect(lookups).toHaveLength(1);
+      // The head comes from the worktree's remote and published ref, not gh's guess or the
+      // local name; the second request reads the next page of the same pull request's checks.
+      expect(lookups).toEqual([
+        { owner: "ada", name: "engine", ref: "refs/heads/published" },
+        { id: "PR_12", after: "page-2" },
+      ]);
 
       await section
-        .getByRole("button", { name: "Checks: 1 failed · 1 pending · 1 passed", exact: true })
+        .getByRole("button", { name: "Checks: 1 failed · 1 pending · 2 passed", exact: true })
         .click();
 
       const checks = section.getByRole("list", { name: "Checks for #12", exact: true });
 
       await expect(checks.getByRole("listitem")).toHaveText([
         /^build\s*Passed$/,
-        /^lint\s*Failed$/,
+        /^lint\s*Passed$/,
         /^deploy\s*Pending$/,
+        /^e2e\s*Failed$/,
       ]);
 
       await expect(checks.getByRole("link", { name: "lint", exact: true })).toHaveAttribute(
@@ -248,21 +298,36 @@ test("a Thread shows its branch's GitHub pull request and checks through the rea
       await expect(checks.getByRole("link", { name: "deploy" })).toHaveCount(0);
 
       const refresh = section.getByRole("button", { name: "Refresh pull request", exact: true });
-      reply = { status: 200, body: { data: { repository: { pullRequests: { nodes: [] } } } } };
+      const message = (text: string) => section.getByText(text, { exact: true });
+
+      // An unpublished branch has no ref on GitHub: no pull request, never a stale one.
+      respond = () => ({ status: 200, body: { data: { repository: { ref: null } } } });
+      await refresh.click();
+
+      await expect(message(`No pull request for ${branch} on GitHub.`)).toBeVisible();
+      await expect(link).toHaveCount(0);
+
+      respond = () => ({
+        status: 200,
+        body: {
+          data: { repository: null },
+          errors: [{ type: "NOT_FOUND", message: "Could not resolve to a Repository" }],
+        },
+      });
+
       await refresh.click();
 
       await expect(
-        section.getByText(`No pull request for ${branch} on GitHub.`, { exact: true }),
+        message(
+          "GitHub can't find ada/engine with your gh sign-in. Check the remote and your access, then refresh.",
+        ),
       ).toBeVisible();
 
-      reply = { status: 502, body: { message: "Bad gateway" } };
+      respond = () => ({ status: 502, body: { message: "Bad gateway" } });
       await refresh.click();
 
       await expect(
-        section.getByText(
-          "Couldn't load pull requests for ada/engine. Check your connection, then refresh.",
-          { exact: true },
-        ),
+        message("Couldn't load pull requests for ada/engine. Check your connection, then refresh."),
       ).toBeVisible();
 
       await rm(hosts);
@@ -270,15 +335,47 @@ test("a Thread shows its branch's GitHub pull request and checks through the rea
       await refresh.click();
 
       await expect(
-        section.getByText(
-          "Sign in with gh auth login --hostname github.com to see pull requests.",
-          { exact: true },
-        ),
+        message("Sign in with gh auth login --hostname github.com to see pull requests."),
       ).toBeVisible();
 
       // Without a sign-in, gh stops before any request: Chef never supplies credentials itself.
       expect(lookups).toHaveLength(before);
-      await expect(link).toHaveCount(0);
+
+      // A workspace redirected to another checkout is refused before gh is asked anything.
+      await writeFile(hosts, signIn);
+      const moved = `${workspace.workspacePath}-moved`;
+      await rename(workspace.workspacePath, moved);
+      await symlink(engine, workspace.workspacePath, "dir");
+      await refresh.click();
+
+      await expect(
+        message("This Thread checkout has moved. Restore its original path, then refresh."),
+      ).toBeVisible();
+
+      expect(lookups).toHaveLength(before);
+
+      await rm(workspace.workspacePath);
+      await rename(moved, workspace.workspacePath);
+
+      // Without gh on PATH, the same Thread says what to install instead of failing vaguely.
+      await desktop.close();
+      await desktop.stopDaemon();
+      window = await desktop.launch({
+        PATH: "/usr/bin:/bin",
+        CHEF_NODE_EXECUTABLE: process.execPath,
+      });
+
+      await window.evaluate((id) => {
+        location.hash = `/threads/${id}`;
+      }, started.threadId);
+
+      await expect(
+        window
+          .getByRole("region", { name: "Pull requests", exact: true })
+          .getByText("Install GitHub CLI (gh) to see pull requests.", { exact: true }),
+      ).toBeVisible();
+
+      expect(lookups).toHaveLength(before);
     });
   } finally {
     api.closeAllConnections();
