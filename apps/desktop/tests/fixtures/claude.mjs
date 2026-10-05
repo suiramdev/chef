@@ -236,6 +236,25 @@ async function user(message) {
 
   // A child run delegated by Chef: a short wait keeps it active for concurrency checks.
   if (prompt.includes("Delegated task:\n")) {
+    // A working child that never finishes on its own: it streams, then holds a descendant in its
+    // own process group that ignores SIGTERM and SIGHUP, as a stuck tool would.
+    if (prompt.includes("fixture:child-hang")) {
+      startMessage();
+      delta("Child working until stopped.");
+      const stubborn = spawn("/bin/sh", ["-c", "trap '' TERM HUP; sleep 3600 & wait"], {
+        detached: true,
+        stdio: "ignore",
+      });
+
+      if (process.env.CHEF_FIXTURE_PID_FILE)
+        await appendFile(
+          process.env.CHEF_FIXTURE_PID_FILE,
+          JSON.stringify({ root: process.pid, child: stubborn.pid, delegated: true }) + "\n",
+        );
+
+      return;
+    }
+
     if (prompt.includes("fixture:child-wait")) await pause(2500);
     await complete("Child result for " + prompt.split("Delegated task:\n")[1]);
 

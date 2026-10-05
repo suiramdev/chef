@@ -75,15 +75,18 @@ interface ChildLaunch {
   context: string;
 }
 
-/** Built-in tools a delegation may grant; anything else is refused before a child exists. */
-const delegableTools: Record<string, true> = {
-  Read: true,
-  Grep: true,
-  Glob: true,
-  Bash: true,
-  Edit: true,
-  Write: true,
-};
+/**
+ * Built-in tools a delegation may grant; anything else is refused before a child exists. A Set,
+ * not an object: inherited keys such as `constructor` must never read as granted.
+ */
+const delegableTools: ReadonlySet<string> = new Set([
+  "Read",
+  "Grep",
+  "Glob",
+  "Bash",
+  "Edit",
+  "Write",
+]);
 
 /** A delegation that names no tools gets read-only access, never every tool. */
 const readOnlyTools = ["Read", "Grep", "Glob"] as const;
@@ -93,6 +96,10 @@ const maxActiveChildren = 2;
 /** Task and returned reply both stay well inside the 64 KiB protocol envelope. */
 const delegationTaskLimit = 8000;
 const delegationResultLimit = 8000;
+
+/** A final status that cannot be saved (storage busy or failing) is retried, not abandoned. */
+const finalStatusAttempts = 120;
+const finalStatusRetryMs = 500;
 
 interface PendingApproval {
   toolName: string;
@@ -353,9 +360,36 @@ export class ConversationManager {
   private serialize<T>(run: LiveRun, work: () => Promise<T>): Promise<T> {
     const root = run.parent ?? run;
     const operation = root.events.then(work);
-    root.events = operation.then(() => undefined);
+    // A failed write must not block every later event of the Thread.
+    root.events = operation.then(
+      () => undefined,
+      () => undefined,
+    );
 
     return operation;
+  }
+
+  /**
+   * Saves a Run's final events even if storage fails while a tree stops: its processes are already
+   * gone, so the write is retried until it lands, the service closes, or the attempts run out.
+   * Startup then marks any Run still recorded as active as interrupted.
+   */
+  private async settle(run: LiveRun, events: readonly EventBody[]): Promise<void> {
+    for (let attempt = 1; ; attempt += 1) {
+      const saved = await this.emit(run, events).then(
+        () => true,
+        (cause: unknown) => {
+          if (attempt === 1) this.callbacks.reportError(cause);
+
+          return false;
+        },
+      );
+
+      if (saved || this.closing || attempt >= finalStatusAttempts) return;
+      const { promise, resolve } = Promise.withResolvers<void>();
+      setTimeout(resolve, finalStatusRetryMs);
+      await promise;
+    }
   }
 
   private emit(run: LiveRun, events: readonly EventBody[]): Promise<void> {
@@ -613,8 +647,8 @@ export class ConversationManager {
           attempt(async () => {
             await Promise.allSettled([...run.children.values()].map((child) => child.finished));
 
-            if (assistantStarted) await this.emit(run, [{ type: "message-end", messageId }]);
-            await this.emit(run, [
+            await this.settle(run, [
+              ...(assistantStarted ? [{ type: "message-end" as const, messageId }] : []),
               {
                 type: "run-status",
                 status: run.controller.signal.aborted
@@ -642,7 +676,7 @@ export class ConversationManager {
       tools: [
         tool(
           "delegate",
-          `Delegate a self-contained task to a child run that Chef supervises; the user approves each delegation. The child works in the same workspaces with the same approvals. tools defaults to read-only (${readOnlyTools.join(", ")}) and may only list ${Object.keys(delegableTools).join(", ")}. At most ${maxActiveChildren} children run at once, and children cannot delegate. Returns the child's final answer.`,
+          `Delegate a self-contained task to a child run that Chef supervises; the user approves each delegation. The child works in the same workspaces with the same approvals. tools defaults to read-only (${readOnlyTools.join(", ")}) and may only list ${[...delegableTools].join(", ")}. At most ${maxActiveChildren} children run at once, and children cannot delegate. Returns the child's final answer.`,
           { task: z.string(), tools: z.array(z.string()).optional() },
           (input, extra) =>
             this.delegate(
@@ -682,11 +716,11 @@ export class ConversationManager {
     if (!task.trim() || task.length > delegationTaskLimit)
       return refuse(`Describe the delegated task in 1 to ${delegationTaskLimit} characters.`);
 
-    const refusedTools = tools.filter((name) => !delegableTools[name]);
+    const refusedTools = tools.filter((name) => !delegableTools.has(name));
 
     if (refusedTools.length || new Set(tools).size !== tools.length)
       return refuse(
-        `Delegated runs may only use ${Object.keys(delegableTools).join(", ")}, each once. Refused: ${refusedTools.join(", ") || "duplicate tools"}.`,
+        `Delegated runs may only use ${[...delegableTools].join(", ")}, each once. Refused: ${refusedTools.join(", ") || "duplicate tools"}.`,
       );
 
     if ([...parent.children.values()].filter((item) => !item.ended).length >= maxActiveChildren)
@@ -751,7 +785,9 @@ export class ConversationManager {
               started = true;
             }
 
-            reply += text;
+            // Only the returned part stays in memory; the durable stream keeps the whole reply.
+            if (reply.length < delegationResultLimit)
+              reply += text.slice(0, delegationResultLimit - reply.length);
 
             for (let offset = 0; offset < text.length; offset += 16384)
               await this.emit(child, [
@@ -786,10 +822,12 @@ export class ConversationManager {
               : "cancelled"
             : "failed";
 
-          return attempt(async () => {
-            if (started) await this.emit(child, [{ type: "message-end", messageId }]);
-            await this.emit(child, [{ type: "run-status", status, message }]);
-          }).pipe(Effect.ignore, Effect.as(refuse(`The delegated run ${status}: ${message}`)));
+          return attempt(() =>
+            this.settle(child, [
+              ...(started ? [{ type: "message-end" as const, messageId }] : []),
+              { type: "run-status", status, message },
+            ]),
+          ).pipe(Effect.ignore, Effect.as(refuse(`The delegated run ${status}: ${message}`)));
         }),
         Effect.ensuring(
           Effect.sync(() => {
