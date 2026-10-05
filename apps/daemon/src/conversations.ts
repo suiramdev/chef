@@ -486,21 +486,39 @@ export class ConversationManager {
           paths.push(workspace.workspacePath);
         }
 
+        // The harness starts in a Thread workspace: a native session resumes only in the directory
+        // it was created in, so a stored session keeps its own (sessions recorded before this had
+        // the Chef conversation directory). A new session starts in the first prepared workspace,
+        // else, without any workspace, in the conversation directory.
         const session = await this.database.conversationSession(run.thread.id);
+        const workingDirectory = session
+          ? (session.cwd ?? cwd)
+          : (run.thread.workspaces[0]?.workspacePath ?? cwd);
+
+        if (workingDirectory !== cwd && !paths.includes(workingDirectory))
+          throw new ConversationError(
+            "This conversation's working directory is no longer one of its workspaces. Restore it before continuing.",
+          );
+
+        const current = run.thread.workspaces.find(
+          (workspace) => workspace.workspacePath === workingDirectory,
+        );
+
         await this.emit(run, [{ type: "run-status", status: "running", message: null }]);
         await runClaude({
           executable: harness.executable!,
-          cwd,
-          directories: paths,
-          resume: session,
+          cwd: workingDirectory,
+          directories: paths.filter((path) => path !== workingDirectory),
+          resume: session?.sessionId ?? null,
           signal: run.controller.signal,
           protectedDirectories:
             run.thread.mode === "worktree"
               ? project.repositories.map((repository) => repository.repositoryPath)
               : [],
           canUseTool: this.permission(run),
-          onSession: (id) => this.database.setConversationSession(run.thread.id, id),
-          prompt: `Project context supplied by Chef (authoritative registry; never invent repository paths):\n${JSON.stringify({ projectId: project.id, projectName: project.name, mode: run.thread.mode, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, checkoutPath: repository.repositoryPath, workspacePath: run.thread.workspaces.find((workspace) => workspace.repositoryId === repository.id)?.workspacePath ?? null })), activeRepositoryIds: plannedIds })}\nOnly operate in the listed non-null workspace paths. In worktree mode never change a Repository's original checkout. Ask for normal tool approvals when required.\n\nUser prompt:\n${prompt}`,
+          onSession: (id) =>
+            this.database.setConversationSession(run.thread.id, id, workingDirectory),
+          prompt: `Project context supplied by Chef (authoritative registry; never invent repository paths):\n${JSON.stringify({ projectId: project.id, projectName: project.name, mode: run.thread.mode, workingDirectory: { path: workingDirectory, repositoryId: current?.repositoryId ?? null }, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, checkoutPath: repository.repositoryPath, workspacePath: run.thread.workspaces.find((workspace) => workspace.repositoryId === repository.id)?.workspacePath ?? null })), activeRepositoryIds: plannedIds })}\nYour current working directory is ${current ? "the workspace of the Repository with id workingDirectory.repositoryId" : "a Chef conversation directory, not a Repository"}; every other Repository is only at its listed workspacePath, so address it by that path. Only operate in the listed non-null workspace paths. In worktree mode never change a Repository's original checkout. Ask for normal tool approvals when required.\n\nUser prompt:\n${prompt}`,
           onText: async (text) => {
             if (!text) return;
             if (!assistantStarted) {

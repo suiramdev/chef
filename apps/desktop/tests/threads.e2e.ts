@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { ConversationEvent, Project } from "@chef/domain";
@@ -503,13 +503,30 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
       for (const original of originals)
         expect(settings.permissions.ask).toContain(`Read(/${original.repository}/**)`);
 
+      // The harness runs in the first prepared workspace (the plan follows the mention order),
+      // also when resuming; a shell there sees that worktree as its Git root. The other workspaces
+      // are additional directories only.
+      const first = thread.workspaces.find(
+        (workspace) => workspace.repositoryId === selected.repositories[0]!.id,
+      )!.workspacePath;
+
+      const others = thread.workspaces
+        .map((workspace) => workspace.workspacePath)
+        .filter((workspacePath) => workspacePath !== first);
+
+      for (const turn of turns)
+        expect({ cwd: turn.cwd, pwd: turn.pwd, gitRoot: turn.gitRoot }).toEqual({
+          cwd: first,
+          pwd: first,
+          gitRoot: first,
+        });
+
       const directoryArguments = execution.arguments.filter(
         (value: string, index: number) => execution.arguments[index - 1] === "--add-dir",
       );
 
-      expect(directoryArguments.sort()).toEqual(
-        thread.workspaces.map((workspace) => workspace.workspacePath).sort(),
-      );
+      expect(directoryArguments.sort()).toEqual(others.sort());
+      expect(turns[0].prompt).toContain(`"workingDirectory":{"path":${JSON.stringify(first)}`);
 
       for (const original of originals) {
         expect(git(original.repository, "rev-parse", "HEAD")).toBe(original.head);
@@ -591,6 +608,82 @@ test("controlled CLI: general unmentioned and empty-Project conversations provis
     );
 
     expect(metadata.prompt).toContain(populated.repositories[0]!.repositoryPath);
+
+    // Without any workspace, the harness keeps its own Chef conversation directory: no Git root.
+    const generalTurn = log.find(
+      (entry) =>
+        entry.kind === "prompt" && entry.prompt.includes("User prompt:\nfixture:no-repositories"),
+    );
+
+    const conversationDirectory = await realpath(
+      path.join(desktop.dataDirectory, "conversations", general),
+    );
+
+    expect({ cwd: generalTurn.cwd, pwd: generalTurn.pwd, gitRoot: generalTurn.gitRoot }).toEqual({
+      cwd: conversationDirectory,
+      pwd: conversationDirectory,
+      gitRoot: "none",
+    });
+  });
+});
+
+test("controlled CLI: a single-workspace conversation runs its harness in that worktree, including after a restart", async () => {
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repository = path.join(desktop.directory, "engine");
+    await commitFixture(repository);
+    const environment = {
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+    };
+
+    let window = await desktop.launch(environment);
+    const selected = await project(window, [repository]);
+    const threadId = await start(window, selected, "Work in @engine", [
+      selected.repositories[0]!.id,
+    ]);
+
+    const thread = await finished(window, threadId);
+    const [workspace] = thread.workspaces;
+
+    expect(thread.workspaces).toHaveLength(1);
+    expect(workspace!.workspacePath).not.toBe(await realpath(repository));
+
+    await desktop.close();
+    await desktop.stopDaemon();
+    window = await desktop.launch(environment);
+    await request(window, {
+      type: "send-message",
+      threadId,
+      prompt: "Continue in the same worktree",
+      repositoryIds: [],
+    });
+
+    await finished(window, threadId);
+    const log = (await readFile(fixture.logFile, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+
+    const turns = log.filter(
+      (entry) => entry.kind === "prompt" && !entry.prompt.includes("CHEF_METADATA_REQUEST"),
+    );
+
+    expect(turns).toHaveLength(2);
+    expect(turns[1].resumed).toBe(true);
+
+    for (const turn of turns)
+      expect({ cwd: turn.cwd, pwd: turn.pwd, gitRoot: turn.gitRoot }).toEqual({
+        cwd: workspace!.workspacePath,
+        pwd: workspace!.workspacePath,
+        gitRoot: workspace!.workspacePath,
+      });
+
+    // The only workspace is the working directory, so no additional directory is passed.
+    for (const spawned of log.filter(
+      (entry) => entry.kind === "spawn" && entry.arguments.includes("--add-dir"),
+    ))
+      expect(spawned.arguments).not.toContain(workspace!.workspacePath);
   });
 });
 

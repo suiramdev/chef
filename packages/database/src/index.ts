@@ -49,8 +49,12 @@ export interface Database {
     threadId: string,
     after: number,
   ): Promise<{ events: ReadonlyArray<ConversationEvent>; cursor: number; watermark: number }>;
-  conversationSession(threadId: string): Promise<string | null>;
-  setConversationSession(threadId: string, sessionId: string): Promise<void>;
+  /**
+   * The harness's native session and the directory it was created in, which resuming must reuse.
+   * `cwd` is null for sessions created before it was recorded, in the Chef conversation directory.
+   */
+  conversationSession(threadId: string): Promise<{ sessionId: string; cwd: string | null } | null>;
+  setConversationSession(threadId: string, sessionId: string, cwd: string): Promise<void>;
   interruptConversationRuns(): Promise<void>;
   createTerminalSession(session: Session): Promise<void>;
   appendTerminalEvent(event: TerminalEvent): Promise<void>;
@@ -189,6 +193,11 @@ export async function openDatabase(filename: string): Promise<Database> {
             status TEXT NOT NULL CHECK (status IN ('running', 'exited', 'interrupted')),
             exit_code INTEGER
           )`;
+
+            const threadColumnsNow = yield* sql<{ name: string }>`PRAGMA table_info(threads)`;
+
+            if (!threadColumnsNow.some((column) => column.name === "harness_session_cwd"))
+              yield* sql`ALTER TABLE threads ADD COLUMN harness_session_cwd TEXT`;
 
             const sessionColumns = yield* sql<{ name: string }>`PRAGMA table_info(sessions)`;
 
@@ -513,17 +522,18 @@ export async function openDatabase(filename: string): Promise<Database> {
           const sql = yield* SqlClient.SqlClient;
           const [thread] = yield* sql<{
             sessionId: string | null;
-          }>`SELECT harness_session_id AS sessionId FROM threads WHERE id = ${threadId}`;
+            cwd: string | null;
+          }>`SELECT harness_session_id AS sessionId, harness_session_cwd AS cwd FROM threads WHERE id = ${threadId}`;
 
           if (!thread) return yield* Effect.fail(new Error("Thread no longer exists"));
-          return thread.sessionId;
+          return thread.sessionId ? { sessionId: thread.sessionId, cwd: thread.cwd } : null;
         }),
       ),
-    setConversationSession: (threadId, sessionId) =>
+    setConversationSession: (threadId, sessionId, cwd) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE threads SET harness_session_id = ${sessionId} WHERE id = ${threadId}`;
+          yield* sql`UPDATE threads SET harness_session_id = ${sessionId}, harness_session_cwd = ${cwd} WHERE id = ${threadId}`;
         }),
       ),
     interruptConversationRuns: () =>

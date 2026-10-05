@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Controlled CLI protocol fixture for tests only. Never evidence of real AI success.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFile } from "node:fs/promises";
 import readline from "node:readline";
@@ -125,7 +125,25 @@ async function user(message) {
         .join("\n")
     : content;
 
-  await record({ kind: "prompt", prompt, sessionId, resumed: Boolean(resume), cwd: process.cwd() });
+  // What a Bash tool would see from the harness's working directory, read by a real shell.
+  const [pwd, gitRoot] = execFileSync(
+    "/bin/sh",
+    ["-c", "pwd -P; git rev-parse --show-toplevel 2>/dev/null || echo none"],
+    { encoding: "utf8" },
+  )
+    .trim()
+    .split("\n");
+
+  await record({
+    kind: "prompt",
+    prompt,
+    sessionId,
+    resumed: Boolean(resume),
+    cwd: process.cwd(),
+    pwd,
+    gitRoot,
+  });
+
   output({
     type: "system",
     subtype: "init",
