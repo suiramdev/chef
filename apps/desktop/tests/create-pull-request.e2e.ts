@@ -57,6 +57,8 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
   const socket = path.join(socketDirectory, "api.sock");
   const requests: GraphQLRequest[] = [];
   let mutation: () => { status: number; body: unknown } = () => ({ status: 500, body: {} });
+  // When set, `ada/engine` is no fork and its default branch is this one: main → main.
+  let defaultBranch: string | null = null;
   const api = createServer(async (incoming, response) => {
     const chunks: Buffer[] = [];
 
@@ -76,8 +78,10 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
                 data: {
                   repository: {
                     nameWithOwner: "ada/engine",
-                    defaultBranchRef: { name: "main" },
-                    parent: { nameWithOwner: "octo/engine", defaultBranchRef: { name: "trunk" } },
+                    defaultBranchRef: { name: defaultBranch ?? "main" },
+                    parent: defaultBranch
+                      ? null
+                      : { nameWithOwner: "octo/engine", defaultBranchRef: { name: "trunk" } },
                     ref: null,
                   },
                 },
@@ -89,12 +93,14 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
                 data: {
                   repository: {
                     id: "R_ada",
-                    defaultBranchRef: { name: "main" },
-                    parent: {
-                      id: "R_octo",
-                      nameWithOwner: "octo/engine",
-                      defaultBranchRef: { name: "trunk" },
-                    },
+                    defaultBranchRef: { name: defaultBranch ?? "main" },
+                    parent: defaultBranch
+                      ? null
+                      : {
+                          id: "R_octo",
+                          nameWithOwner: "octo/engine",
+                          defaultBranchRef: { name: "trunk" },
+                        },
                   },
                 },
               },
@@ -187,11 +193,43 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
         })
         .toBeTruthy();
 
+      // A non-fork whose default branch is this very branch: creating would publish onto the
+      // default branch. The form is not offered, and the daemon refuses before any push or mutation.
+      defaultBranch = branch ?? null;
+
       await window.evaluate((id) => {
         location.hash = `/threads/${id}`;
       }, started.threadId);
 
       const section = window.getByRole("region", { name: "Pull request", exact: true });
+
+      await expect(
+        section.getByText(
+          `This branch is published as ada/engine's default branch ${branch}. Create a separate branch for this work, then create its pull request.`,
+          { exact: true },
+        ),
+      ).toBeVisible();
+
+      await expect(section.getByRole("button", { name: "Create pull request" })).toHaveCount(0);
+
+      const refused = await request(window, {
+        type: "create-pull-request",
+        threadId: started.threadId,
+        repositoryId,
+        title: "Ship engine",
+        body: "",
+      });
+
+      expect(refused).toMatchObject({
+        type: "error",
+        message: `${branch} is published to ada/engine's default branch ${branch}. Create a separate branch for this work, then create its pull request.`,
+      });
+
+      expect(requests.some((item) => item.query.includes("createPullRequest"))).toBe(false);
+      expect(() => git(published, "rev-parse", "--verify", `refs/heads/${branch}`)).toThrow();
+
+      defaultBranch = null;
+      await section.getByRole("button", { name: "Refresh pull request", exact: true }).click();
 
       await expect(
         section.getByText(`No pull request for ${branch} on GitHub.`, { exact: true }),
@@ -232,14 +270,45 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
       await expect(title).toBeFocused();
 
       await title.fill("Ship engine");
-      await form.getByLabel("Description", { exact: true }).fill("Adds the engine.");
+      const description = form.getByLabel("Description", { exact: true });
+      // An oversized description is refused against its own field.
+      await description.fill("x".repeat(8001));
+      await submit.click();
+
+      await expect(
+        form.getByText("Shorten the description to 8,000 characters or fewer.", { exact: true }),
+      ).toBeVisible();
+
+      await expect(description).toBeFocused();
+
+      // The daemon applies the same bound to a request sent around the form.
+      expect(
+        await request(window, {
+          type: "create-pull-request",
+          threadId: started.threadId,
+          repositoryId,
+          title: "Ship engine",
+          body: "x".repeat(8001),
+        }),
+      ).toMatchObject({
+        type: "error",
+        field: "body",
+        message: "Shorten the description to 8,000 characters or fewer.",
+      });
+
+      await description.fill("Adds the engine.");
       const asked = requests.length;
       // Signed out, gh stops before any request and nothing is pushed.
       await rm(hosts);
       await submit.click();
 
       await expect(
-        form.getByText("Sign in with gh auth login to create pull requests.", { exact: true }),
+        form.getByText(
+          "Sign in with gh auth login --hostname github.com to create pull requests.",
+          {
+            exact: true,
+          },
+        ),
       ).toBeVisible();
 
       expect(requests).toHaveLength(asked);
@@ -281,6 +350,11 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
 
       await expect(window.getByText("Pull request #21 created.", { exact: true })).toBeAttached();
       await expect(form).toHaveCount(0);
+      // Checks are not fetched with the creation: the result says when they load.
+      await expect(
+        section.getByText("Checks load when you refresh the pull request.", { exact: true }),
+      ).toBeVisible();
+
       expect(requests.some((item) => item.query.includes("node(id"))).toBe(false);
 
       // The pull request targets the fork's parent on its default branch, headed by the fork.

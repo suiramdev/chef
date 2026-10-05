@@ -11,6 +11,7 @@ import type {
   Thread,
   WorkspacePullRequest,
 } from "@chef/domain";
+import { pullRequestDescriptionLimit } from "@chef/protocol";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -22,7 +23,7 @@ import { Input } from "@chef/ui/components/input";
 import { Textarea } from "@chef/ui/components/textarea";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
-import { desktop, userMessage } from "../../../shared/api";
+import { desktop, RequestError, userMessage } from "../../../shared/api";
 
 const stateLabels: Record<PullRequest["state"], string> = {
   open: "Open",
@@ -60,7 +61,14 @@ function checksSummary(checks: ReadonlyArray<PullRequestCheck>): string {
     .join(" · ");
 }
 
-function FoundPullRequest({ pullRequest }: { pullRequest: PullRequest }) {
+/** `checksLoaded` is false for a just-created pull request: GitHub reports its checks later. */
+function FoundPullRequest({
+  pullRequest,
+  checksLoaded,
+}: {
+  pullRequest: PullRequest;
+  checksLoaded: boolean;
+}) {
   return (
     <div className="min-w-0 space-y-1.5">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -77,7 +85,11 @@ function FoundPullRequest({ pullRequest }: { pullRequest: PullRequest }) {
           {stateLabels[pullRequest.state]}
         </Badge>
       </div>
-      {pullRequest.checks.length === 0 ? (
+      {!checksLoaded ? (
+        <p className="text-xs text-muted-foreground">
+          Checks load when you refresh the pull request.
+        </p>
+      ) : pullRequest.checks.length === 0 ? (
         <p className="text-xs text-muted-foreground">{checksSummary(pullRequest.checks)}</p>
       ) : (
         <Collapsible>
@@ -150,8 +162,9 @@ function CreatePullRequest({
   const [title, setTitle] = useState(defaultTitle);
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<{ message: string; field: "title" | "body" }>();
   const titleField = useRef<HTMLInputElement>(null);
+  const bodyField = useRef<HTMLTextAreaElement>(null);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -162,15 +175,23 @@ function CreatePullRequest({
     };
   }, []);
 
-  // The title is disabled while sending; focus it once it is editable again.
+  // The fields are disabled while sending; focus the one at fault once it is editable again.
   useEffect(() => {
-    if (error && !busy) titleField.current?.focus();
+    if (error && !busy) (error.field === "body" ? bodyField : titleField).current?.focus();
   }, [error, busy]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
 
     if (busy) return;
+
+    // Checked before sending: a longer request would not fit the local service's envelope.
+    if (body.length > pullRequestDescriptionLimit)
+      return setError({
+        message: `Shorten the description to ${pullRequestDescriptionLimit.toLocaleString("en-US")} characters or fewer.`,
+        field: "body",
+      });
+
     setBusy(true);
     setError(undefined);
 
@@ -187,7 +208,10 @@ function CreatePullRequest({
     } catch (failure) {
       if (!mounted.current) return;
       setBusy(false);
-      setError(userMessage(failure));
+      setError({
+        message: userMessage(failure),
+        field: failure instanceof RequestError && failure.field === "body" ? "body" : "title",
+      });
     }
   }
 
@@ -213,8 +237,8 @@ function CreatePullRequest({
           ref={titleField}
           value={title}
           disabled={busy}
-          aria-invalid={!!error}
-          aria-describedby={error ? `${id}-error` : undefined}
+          aria-invalid={error?.field === "title"}
+          aria-describedby={error?.field === "title" ? `${id}-error` : undefined}
           onChange={(event) => setTitle(event.target.value)}
           autoFocus
         />
@@ -225,14 +249,17 @@ function CreatePullRequest({
         </label>
         <Textarea
           id={`${id}-body`}
+          ref={bodyField}
           value={body}
           disabled={busy}
+          aria-invalid={error?.field === "body"}
+          aria-describedby={error?.field === "body" ? `${id}-error` : undefined}
           onChange={(event) => setBody(event.target.value)}
         />
       </div>
       {error && (
         <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
-          {error}
+          {error.message}
         </p>
       )}
       <p className="text-xs text-muted-foreground">
@@ -263,16 +290,20 @@ function WorkspaceResult({
   entry,
   threadId,
   defaultTitle,
+  justCreated,
   onCreated,
 }: {
   entry: WorkspacePullRequest;
   threadId: string;
   defaultTitle: string;
+  justCreated: boolean;
   onCreated(pullRequest: PullRequest): void;
 }) {
   const { result } = entry;
 
-  if (result.status === "found") return <FoundPullRequest pullRequest={result.pullRequest} />;
+  if (result.status === "found")
+    return <FoundPullRequest pullRequest={result.pullRequest} checksLoaded={!justCreated} />;
+
   if (result.status === "unavailable")
     return (
       <p role="alert" className="text-sm text-destructive">
@@ -286,7 +317,13 @@ function WorkspaceResult({
         <p className="text-sm text-muted-foreground">
           {`No pull request for ${entry.branch ?? "this branch"} on GitHub.`}
         </p>
-        {result.base ? (
+        {result.base &&
+        result.base.repository === result.head.repository &&
+        result.base.branch === result.head.branch ? (
+          <p className="text-sm text-muted-foreground">
+            {`This branch is published as ${result.head.repository}'s default branch ${result.base.branch}. Create a separate branch for this work, then create its pull request.`}
+          </p>
+        ) : result.base ? (
           <CreatePullRequest
             threadId={threadId}
             repositoryId={entry.repositoryId}
@@ -397,6 +434,10 @@ export function ThreadPullRequests({ thread, project }: { thread: Thread; projec
                   entry={entry}
                   threadId={thread.id}
                   defaultTitle={thread.name}
+                  justCreated={
+                    entry.result.status === "found" &&
+                    entry.result.pullRequest.number === created?.number
+                  }
                   onCreated={(pullRequest) => {
                     setCreated(pullRequest);
                     setState((current) => ({

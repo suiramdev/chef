@@ -140,6 +140,9 @@ export type ForgePage = typeof ForgePage.Type;
 // JSON can encode one UTF-16 code unit as six bytes; leave room for the 64 KiB envelope.
 export const terminalInputLimit = 8192;
 
+/** A pull request description, bounded like terminal input so the request fits the envelope. */
+export const pullRequestDescriptionLimit = 8000;
+
 const TerminalCursor = Schema.Int.pipe(Schema.greaterThanOrEqualTo(0));
 
 const TerminalSize = {
@@ -218,6 +221,7 @@ export const RequestField = Schema.Literal(
   "harness",
   "project",
   "title",
+  "body",
 );
 
 export type RequestField = typeof RequestField.Type;

@@ -5,6 +5,7 @@ import type {
   Thread,
   WorkspacePullRequest,
 } from "@chef/domain";
+import { pullRequestDescriptionLimit } from "@chef/protocol";
 import { Effect, Either, Match, Option, Schema } from "effect";
 
 import { attempt, hasErrorCode, isSystemError, runPromise } from "./errors";
@@ -618,8 +619,11 @@ export function createPullRequest(
   if (!title || title.length > 256)
     throw new RepositoryError("Enter a pull request title of 256 characters or fewer.", "title");
 
-  if (command.body.length > 65536)
-    throw new RepositoryError("Shorten the description to 65,536 characters or fewer.", "title");
+  if (command.body.length > pullRequestDescriptionLimit)
+    throw new RepositoryError(
+      `Shorten the description to ${pullRequestDescriptionLimit.toLocaleString("en-US")} characters or fewer.`,
+      "body",
+    );
 
   const key = `${thread.id}:${workspace.repositoryId}`;
 
@@ -627,6 +631,8 @@ export function createPullRequest(
     throw new RepositoryError("This pull request is already being created.", "repository");
 
   creating.add(key);
+  // Named in the sign-in recovery once the published head is known.
+  let hostname = "github.com";
 
   return runPromise(
     Effect.gen(function* () {
@@ -654,6 +660,7 @@ export function createPullRequest(
         );
 
       const { head, branch } = resolved;
+      hostname = head.hostname;
       const target = yield* graphql(head.hostname, [
         `query=${repositoryQuery}`,
         `owner=${head.owner}`,
@@ -667,6 +674,15 @@ export function createPullRequest(
       if (!baseRefName)
         return yield* Effect.fail(
           new RepositoryError("The base repository has no default branch to target.", "repository"),
+        );
+
+      // Publishing the default branch onto itself would update it, then fail as a pull request.
+      if (!repository.parent && head.ref === `refs/heads/${baseRefName}`)
+        return yield* Effect.fail(
+          new RepositoryError(
+            `${branch} is published to ${head.owner}/${head.name}'s default branch ${baseRefName}. Create a separate branch for this work, then create its pull request.`,
+            "repository",
+          ),
         );
 
       yield* attempt(() =>
@@ -714,7 +730,8 @@ export function createPullRequest(
                   ),
                   Match.when(
                     "sign-in",
-                    () => "Sign in with gh auth login to create pull requests.",
+                    () =>
+                      `Sign in with gh auth login --hostname ${hostname} to create pull requests.`,
                   ),
                   Match.when(
                     "exists",
