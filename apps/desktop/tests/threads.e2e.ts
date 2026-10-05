@@ -1680,8 +1680,12 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
       .map((event) => event.runId);
 
     expect(final(stuck!)).toEqual([expect.objectContaining({ status: "cancelled" })]);
+    // A child that crashes while its tree stops still ends cancelled, keeping its error.
     expect(final(crashed!)).toEqual([
-      expect.objectContaining({ status: expect.stringMatching(/^(failed|cancelled)$/) }),
+      expect.objectContaining({
+        status: "cancelled",
+        message: expect.stringContaining("exited with code 3"),
+      }),
     ]);
 
     expect(final(parentRunId)).toEqual([expect.objectContaining({ status: "cancelled" })]);
