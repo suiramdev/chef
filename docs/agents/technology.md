@@ -64,7 +64,7 @@ Le mode est durable. `branch` porte la branche symbolique actuelle, même avant 
 
 ## Sessions terminal
 
-`open-terminal` résout le `workspacePath` du Thread dans le daemon, lance le shell installé avec `node-pty`, puis enregistre une Session terminal et son `executionId`. L’échec de lancement ou d’insertion arrête le processus acquis ; aucun shell n’est confié à la durée de vie d’une socket. Les variables Git locales au dépôt appelant sont retirées pour ne pas détourner les commandes du workspace ; les variables d’authentification restent héritées.
+`open-terminal` résout le `workspacePath` du Thread dans le daemon, refuse un chemin dont la résolution canonique a changé, lance le shell installé avec `node-pty`, puis enregistre une Session terminal et son `executionId`. Rediriger un ancien worktree vers le checkout principal par lien symbolique ne doit jamais y ouvrir un shell. L’échec de lancement ou d’insertion arrête le processus acquis ; aucun shell n’est confié à la durée de vie d’une socket. Les variables Git locales au dépôt appelant sont retirées pour ne pas détourner les commandes du workspace ; les variables d’authentification restent héritées.
 
 Chaque sortie et événement de fin reçoit une séquence et entre dans SQLite avant publication. `attach-terminal` lit des pages bornées à un watermark fixe ; le client s’abonne avant la première lecture, déduplique les séquences et reprend les trous dans l’historique durable. Le PTY suspend sa lecture lorsque la persistance prend du retard ; une socket trop lente est déconnectée plutôt que conserver une file sans borne. xterm consomme les pages progressivement et garde un scrollback borné, pas une copie React de toute la sortie.
 
@@ -73,6 +73,8 @@ La limite d’entrée partagée réserve la pire expansion JSON des caractères 
 Si la persistance échoue, le daemon arrête réellement les processus avant de projeter la Session comme `interrupted` avec un avertissement d’historique potentiellement incomplet, dans le snapshot comme dans l’attachement. Cette exception conserve seulement les identifiants arrêtés en mémoire ; elle n’invente aucun événement durable ni seconde collection de Sessions. Le redémarrage répare les lignes restées actives lorsque SQLite est de nouveau disponible.
 
 Navigation et fermeture du desktop détachent seulement la vue. `terminate-terminal` et l’arrêt du daemon terminent le shell et ses descendants, y compris les jobs au premier plan, puis attendent la persistance de la fin avant de fermer SQLite. Une sortie naturelle conserve son code ; un arrêt explicite est `interrupted`. Au démarrage, les anciennes Sessions encore `running` deviennent `interrupted` une seule fois : leur historique reste lisible, sans prétendre rattacher un processus perdu. Ouvrir un nouveau terminal reste une action explicite.
+
+Sous Linux, le SID créé par `forkpty` permet aussi de retrouver les descendants réadoptés si le shell sort avant la confirmation de lancement. Sous macOS, utiliser le jeton `sess` observé sur le shell après `exec`, pas son PID : [la source Apple de `ps`](https://github.com/apple-oss-distributions/adv_cmds/blob/main/ps/keyword.c) expose `e_sess` comme un pointeur formaté en hexadécimal. Les identités de processus sont revérifiées avant chaque signal ; ce choix fondé sur la source ne remplace pas une preuve d’exécution sur macOS.
 
 ## Contrats et effets
 

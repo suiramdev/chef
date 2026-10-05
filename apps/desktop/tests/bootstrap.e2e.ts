@@ -358,12 +358,22 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
 
     await stopDaemon(dataDir);
 
-    await expect(window.getByRole("heading", { name: "Connection lost" })).toBeVisible();
-    await expect(window.getByText("Connection to the local service lost")).toBeVisible();
+    const serviceConnection = window.getByRole("region", {
+      name: "Service connection",
+      exact: true,
+    });
 
-    await window.getByRole("button", { name: "Retry" }).click();
+    await expect(serviceConnection.getByRole("status")).toHaveText(
+      "Connection lost. Reconnect to refresh your workspace and terminal status.",
+    );
+
+    await expect(window.getByText("Connection to the local service lost")).toBeVisible();
+    await expect(window.getByTestId("machine-id")).toHaveText(machineId);
+
+    await serviceConnection.getByRole("button", { name: "Reconnect", exact: true }).click();
 
     await expect(window.getByText("Local service reconnected")).toBeVisible();
+    await expect(serviceConnection).toBeHidden();
     await expect(window.getByTestId("machine-id")).toHaveText(machineId);
 
     await window.getByRole("link", { name: "Projects", exact: true }).click();
