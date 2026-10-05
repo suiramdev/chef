@@ -26,7 +26,7 @@ Plusieurs `bun run start` peuvent tourner en même temps, y compris depuis d'aut
 
 Le script de développement transmet `--ozone-platform-hint=auto` avant le démarrage d'Electron 37 : la session Linux choisit Wayland ou X11, au lieu d'exiger XWayland sur une session Wayland native. Une session graphique valide reste nécessaire (`XDG_SESSION_TYPE`, socket Wayland ou serveur X11) ; définir artificiellement `DISPLAY=:0` ne crée pas de serveur. Cette option sera à réévaluer lors d'une mise à jour : [Electron 38 sélectionne Wayland automatiquement](https://www.electronjs.org/blog/electron-38-0#removed-electron_ozone_platform_hint-environment-variable).
 
-Le packaging appelle directement `@electron/packager` depuis `apps/desktop/tooling/package.mjs` et produit une application pour la plateforme et l'architecture hôtes. Seuls les bundles desktop entrent dans l'ASAR ; le daemon ESM et ses dépendances natives restent dans les ressources, hors ASAR. Le daemon utilise toujours Node système : `better-sqlite3` doit correspondre à son ABI, pas à celle d'Electron. Le script vérifie le chargement du binding avec Node avant de le copier. Une distribution vers une autre version majeure de Node exige un binding compatible.
+Le packaging appelle directement `@electron/packager` depuis `apps/desktop/tooling/package.mjs` et produit une application pour la plateforme et l'architecture hôtes. Seuls les bundles desktop entrent dans l'ASAR ; le daemon ESM et ses dépendances natives restent dans les ressources, hors ASAR. Le daemon utilise toujours Node système : `better-sqlite3` et `node-pty` doivent correspondre à son ABI, pas à celle d'Electron. Le script charge les bindings avec Node avant de les copier ; le répertoire natif de `node-pty` conserve aussi ses exécutables auxiliaires adjacents. Une distribution vers une autre version majeure de Node exige des bindings compatibles.
 
 Les tests Electron lancent le paquet copié dans un répertoire temporaire hors du dépôt : aucun accès implicite au `node_modules` du workspace ne doit masquer une dépendance manquante.
 
@@ -61,6 +61,14 @@ En mode `checkout`, le daemon inspecte la racine canonique du checkout existant 
 Le mode est durable. `branch` porte la branche symbolique actuelle, même avant le premier commit, ou `null` pour un HEAD détaché réel. `refresh-thread`, demandé à l’entrée de l’écran et par Refresh, relit Git puis publie le snapshot. Le daemon sérialise inspection et persistance par Thread pour qu’une réponse concurrente ancienne n’écrase pas une branche plus récente ; les entrées de file disparaissent après leur dernière opération, même en échec. Un checkout indisponible affiche une erreur récupérable plutôt qu’une branche inventée ; la dernière valeur stockée reste intacte.
 
 `thread-created` répond avec son propre `threadId` et le snapshot autoritaire, qui contient `threads`. La fermeture du tiroir ne stoppe pas la création, mais sa réponse tardive ne change pas la navigation. `/threads/$threadId` ouvre le contexte persistant ; le redémarrage permet de le rouvrir depuis son Project. La dernière destination Thread n’est pas restaurée automatiquement.
+
+## Sessions terminal
+
+`open-terminal` résout le `workspacePath` du Thread dans le daemon, lance le shell installé avec `node-pty`, puis enregistre une Session terminal et son `executionId`. L’échec de lancement ou d’insertion arrête le processus acquis ; aucun shell n’est confié à la durée de vie d’une socket. Les variables Git locales au dépôt appelant sont retirées pour ne pas détourner les commandes du workspace ; les variables d’authentification restent héritées.
+
+Chaque sortie et événement de fin reçoit une séquence et entre dans SQLite avant publication. `attach-terminal` lit des pages bornées à un watermark fixe ; le client s’abonne avant la première lecture, déduplique les séquences et reprend les trous dans l’historique durable. Le PTY suspend sa lecture lorsque la persistance prend du retard ; une socket trop lente est déconnectée plutôt que conserver une file sans borne. xterm consomme les pages progressivement et garde un scrollback borné, pas une copie React de toute la sortie.
+
+Navigation et fermeture du desktop détachent seulement la vue. `terminate-terminal` et l’arrêt du daemon terminent le shell et ses descendants, y compris les jobs au premier plan, puis attendent la persistance de la fin avant de fermer SQLite. Une sortie naturelle conserve son code ; un arrêt explicite est `interrupted`. Au démarrage, les anciennes Sessions encore `running` deviennent `interrupted` une seule fois : leur historique reste lisible, sans prétendre rattacher un processus perdu. Ouvrir un nouveau terminal reste une action explicite.
 
 ## Contrats et effets
 

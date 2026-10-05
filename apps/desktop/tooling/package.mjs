@@ -75,6 +75,29 @@ try {
   await mkdir(nativeDir, { recursive: true });
   await cp(nativeBinding.path, path.join(nativeDir, "better_sqlite3.node"), { dereference: true });
 
+  // node-pty's platform loader also resolves the adjacent spawn helper / ConPTY
+  // resources. Preserve that directory outside ASAR and load its addon with Node,
+  // not Electron, before copying it.
+  const pty = await copyRuntimePackage(daemonRequire, "node-pty", ["lib", "LICENSE"]);
+  const ptyLoader = pty.require("./lib/utils.js");
+  const nativeNames =
+    process.platform === "win32" ? ["pty", "conpty", "conpty_console_list"] : ["pty"];
+
+  const nativeDirectories = new Set();
+
+  for (const name of nativeNames) {
+    const native = ptyLoader.loadNativeModule(name);
+    nativeDirectories.add(path.resolve(pty.sourceDir, "lib", native.dir));
+  }
+
+  for (const directory of nativeDirectories) {
+    await cp(directory, path.join(pty.destinationDir, path.relative(pty.sourceDir, directory)), {
+      recursive: true,
+      dereference: true,
+      filter: (source) => !["obj.target", ".deps"].includes(path.basename(source)),
+    });
+  }
+
   const outputPaths = await packager({
     dir: appDir,
     name: "Chef",

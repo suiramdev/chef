@@ -10,21 +10,26 @@ import { Navigation } from "./Navigation";
 
 export function Layout() {
   const [view, setView] = useState<DesktopView>({ status: "loading" });
+  const [connectionLost, setConnectionLost] = useState(false);
   const hadConnected = useRef(false);
   const disconnected = useRef(false);
   const generation = useRef(0);
   const refresh = useCallback(async () => {
     const request = ++generation.current;
-    setView({ status: "loading" });
+    setView((current) => (current.status === "ready" ? current : { status: "loading" }));
 
     try {
       const snapshot = await desktop.request({ type: "snapshot" });
 
       if (request !== generation.current) return;
       hadConnected.current = true;
+      setConnectionLost(false);
       setView({ status: "ready", snapshot });
     } catch {
-      if (request === generation.current) setView({ status: "error" });
+      if (request === generation.current) {
+        setConnectionLost(true);
+        setView((current) => (current.status === "ready" ? current : { status: "error" }));
+      }
     }
   }, []);
 
@@ -32,6 +37,7 @@ export function Layout() {
     const unsubscribeSnapshot = desktop.onSnapshotChange((snapshot) => {
       generation.current++;
       hadConnected.current = true;
+      setConnectionLost(false);
       setView({ status: "ready", snapshot });
     });
 
@@ -43,7 +49,8 @@ export function Layout() {
         }
 
         generation.current++;
-        setView({ status: "error" });
+        setConnectionLost(true);
+        setView((current) => (current.status === "ready" ? current : { status: "error" }));
       } else if (disconnected.current) {
         disconnected.current = false;
         toast.success("Local service reconnected", { id: "service-connection" });
@@ -82,6 +89,19 @@ export function Layout() {
             aria-busy={view.status === "loading"}
             className="mx-2 mb-2 flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border bg-muted/50 outline-none md:ml-0"
           >
+            {view.status === "ready" && connectionLost && (
+              <section
+                aria-label="Service connection"
+                className="flex flex-wrap items-center gap-3 border-b p-3"
+              >
+                <p role="status" className="text-sm">
+                  Connection lost. Reconnect to refresh your workspace and terminal status.
+                </p>
+                <Button type="button" size="sm" variant="outline" onClick={() => void refresh()}>
+                  Reconnect
+                </Button>
+              </section>
+            )}
             {view.status === "loading" ? (
               <p
                 role="status"

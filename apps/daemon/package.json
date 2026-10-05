@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bun build src/index.ts --target=node --outfile=dist/index.js --external better-sqlite3",
+    "build": "bun build src/index.ts --target=node --outfile=dist/index.js --external better-sqlite3 --external node-pty",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
@@ -13,6 +13,7 @@
     "better-sqlite3": "^12.6.2",
     "effect": "^3.22.2",
     "evlog": "^2.29.0",
+    "node-pty": "^1.1.0",
     "ws": "^8.18.3"
   },
   "devDependencies": {

@@ -1,3 +1,4 @@
+import type { TerminalEvent } from "@chef/domain";
 import type { Command, Reply, Snapshot } from "@chef/protocol";
 import { contextBridge, ipcRenderer } from "electron";
 
@@ -11,6 +12,12 @@ contextBridge.exposeInMainWorld("chef", {
     ipcRenderer.on("chef:snapshot-changed", handler);
 
     return () => ipcRenderer.removeListener("chef:snapshot-changed", handler);
+  },
+  onTerminalEvent: (listener: (event: TerminalEvent) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, event: TerminalEvent) => listener(event);
+    ipcRenderer.on("chef:terminal-event", handler);
+
+    return () => ipcRenderer.removeListener("chef:terminal-event", handler);
   },
   onConnectionChange: (listener: (state: ConnectionState) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, state: ConnectionState) => listener(state);

@@ -13,6 +13,7 @@ import { WebSocketServer, type RawData } from "ws";
 
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
 import { RepositoryError, withRepositories } from "./projects";
+import { TerminalError, TerminalManager } from "./terminals";
 import { inspectThreadCheckout, openCheckoutThread, withThread } from "./threads";
 import { forgeStatus, listForgeRepositories, listTools, ToolError } from "./tools";
 
@@ -176,6 +177,7 @@ const serve = (
     );
 
     yield* attempt(() => chmod(join(dataDir, "chef.sqlite"), 0o600));
+    yield* attempt(() => database.interruptTerminalSessions());
     const server = createServer();
     const sockets = new WebSocketServer({ server, maxPayload: 64 * 1024 });
     const shutdownController = new AbortController();
@@ -186,6 +188,39 @@ const serve = (
       if (server.listening) yield* Effect.promise(() => closeServer(server));
     });
 
+    const store = database;
+    const home = process.env.HOME;
+    const projectsDirectory =
+      home && (projectsDir === home || projectsDir.startsWith(home + sep))
+        ? `~${projectsDir.slice(home.length)}`
+        : projectsDir;
+
+    const broadcast = (response: Response) => {
+      const message = JSON.stringify(Schema.encodeSync(Response)(response));
+
+      for (const client of sockets.clients) {
+        if (client.readyState !== client.OPEN) continue;
+        // A detached/slow renderer can replay from SQLite; it must not grow daemon memory.
+        if (client.bufferedAmount > 8 * 1024 * 1024) client.terminate();
+        else client.send(message);
+      }
+    };
+
+    const terminals = new TerminalManager(store, {
+      publish: (event) => broadcast({ type: "terminal-event", event }),
+      snapshotChanged: async () => {
+        const snapshot = { ...(await store.snapshot()), projectsDirectory };
+        broadcast({ type: "snapshot-changed", snapshot });
+      },
+      reportError: (cause) => reportError("terminal_failed", cause),
+    });
+
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.promise(() => terminals.close()),
+    );
+
+    // Scope's LIFO order keeps SQLite alive through PTY event flush.
     yield* Scope.addFinalizer(
       scope,
       Effect.sync(() =>
@@ -198,13 +233,6 @@ const serve = (
         ),
       ),
     );
-
-    const store = database;
-    const home = process.env.HOME;
-    const projectsDirectory =
-      home && (projectsDir === home || projectsDir.startsWith(home + sep))
-        ? `~${projectsDir.slice(home.length)}`
-        : projectsDir;
 
     sockets.on("connection", (socket) => {
       const send = (response: Response) => {
@@ -250,6 +278,44 @@ const serve = (
             );
 
             send(response);
+
+            return;
+          }
+
+          if (command.type === "open-terminal") {
+            const session = yield* attempt(() =>
+              terminals.open(command.threadId, command.cols, command.rows),
+            );
+
+            send({ id, type: "terminal-opened", session });
+
+            return;
+          }
+
+          if (command.type === "attach-terminal") {
+            const replay = yield* attempt(() =>
+              terminals.attach(command.sessionId, command.after, command.through),
+            );
+
+            send({ id, type: "terminal-replay", replay });
+
+            return;
+          }
+
+          if (
+            command.type === "terminal-input" ||
+            command.type === "terminal-resize" ||
+            command.type === "terminate-terminal"
+          ) {
+            yield* attempt(async () => {
+              if (command.type === "terminal-input")
+                terminals.input(command.sessionId, command.data);
+              else if (command.type === "terminal-resize")
+                terminals.resize(command.sessionId, command.cols, command.rows);
+              else await terminals.terminate(command.sessionId);
+            });
+
+            send({ id, type: "terminal-ack" });
 
             return;
           }
@@ -381,14 +447,7 @@ const serve = (
 
           send(response);
 
-          if (command.type !== "snapshot") {
-            const changed: Response = { type: "snapshot-changed", snapshot };
-            const message = JSON.stringify(Schema.encodeSync(Response)(changed));
-
-            for (const client of sockets.clients) {
-              if (client.readyState === client.OPEN) client.send(message);
-            }
-          }
+          if (command.type !== "snapshot") broadcast({ type: "snapshot-changed", snapshot });
         });
 
         return runPromise(
@@ -397,14 +456,22 @@ const serve = (
               Effect.sync(() => {
                 const cause = Cause.squash(failure);
 
-                if (!(cause instanceof RepositoryError || cause instanceof ToolError))
+                if (
+                  !(
+                    cause instanceof RepositoryError ||
+                    cause instanceof ToolError ||
+                    cause instanceof TerminalError
+                  )
+                )
                   reportError("request_failed", cause);
 
                 send({
                   id,
                   type: "error",
                   message:
-                    cause instanceof RepositoryError || cause instanceof ToolError
+                    cause instanceof RepositoryError ||
+                    cause instanceof ToolError ||
+                    cause instanceof TerminalError
                       ? cause.message
                       : "Couldn't process the request. Check the fields and try again.",
                   field: cause instanceof RepositoryError ? cause.field : undefined,

@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { ThreadTerminal } from "./ThreadTerminal";
 
 export function ThreadPage({ threadId }: { threadId: string }) {
   const { view } = useDesktopState();
@@ -60,7 +61,7 @@ export function ThreadPage({ threadId }: { threadId: string }) {
     );
 
   return (
-    <section className="mx-auto w-full max-w-3xl space-y-8 px-6 py-10">
+    <section className="mx-auto w-full max-w-6xl space-y-8 px-6 py-6">
       <header className="space-y-2">
         <h1 className="text-xl font-semibold break-words">{thread.name}</h1>
         <p className="text-sm text-muted-foreground">
@@ -81,7 +82,7 @@ export function ThreadPage({ threadId }: { threadId: string }) {
           </p>
         )}
       </header>
-      <dl className="space-y-6">
+      <dl aria-label="Thread details" className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1">
           <dt className="text-sm text-muted-foreground">Project</dt>
           <dd className="break-words">
@@ -117,6 +118,11 @@ export function ThreadPage({ threadId }: { threadId: string }) {
           <dd className="font-mono text-sm break-all">{thread.workspacePath}</dd>
         </div>
       </dl>
+      <ThreadTerminal
+        key={thread.id}
+        threadId={thread.id}
+        session={view.snapshot.sessions.findLast((session) => session.threadId === thread.id)}
+      />
     </section>
   );
 }

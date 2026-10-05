@@ -96,6 +96,15 @@ function connectOnce(): Promise<WebSocket> {
         return;
       }
 
+      if (response.type === "terminal-event") {
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!window.webContents.isDestroyed())
+            window.webContents.send("chef:terminal-event", response.event);
+        }
+
+        return;
+      }
+
       const request = pending.get(response.id);
 
       if (!request) return;

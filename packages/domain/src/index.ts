@@ -82,6 +82,39 @@ export const Thread = Schema.Struct({
 
 export type Thread = typeof Thread.Type;
 
+export const Session = Schema.Struct({
+  id: Schema.UUID,
+  threadId: ThreadId,
+  kind: Schema.Literal("terminal"),
+  executionId: Schema.UUID,
+  status: Schema.Literal("running", "exited", "interrupted"),
+  exitCode: Schema.NullOr(Schema.Int),
+});
+
+export type Session = typeof Session.Type;
+
+const TerminalEventIdentity = {
+  sessionId: Schema.UUID,
+  executionId: Schema.UUID,
+  sequence: Schema.Int.pipe(Schema.greaterThanOrEqualTo(1)),
+};
+
+export const TerminalEvent = Schema.Union(
+  Schema.Struct({
+    ...TerminalEventIdentity,
+    type: Schema.Literal("data"),
+    data: Schema.String.pipe(Schema.maxLength(16384)),
+  }),
+  Schema.Struct({
+    ...TerminalEventIdentity,
+    type: Schema.Literal("exit"),
+    status: Schema.Literal("exited", "interrupted"),
+    exitCode: Schema.NullOr(Schema.Int),
+  }),
+);
+
+export type TerminalEvent = typeof TerminalEvent.Type;
+
 function folderName(input: string, fallback: string): string {
   const name = input
     .normalize("NFKD")

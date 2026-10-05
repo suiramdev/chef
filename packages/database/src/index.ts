@@ -7,6 +7,8 @@ import {
   ProjectId,
   Repository,
   RepositoryLocation,
+  Session,
+  TerminalEvent,
   Thread,
 } from "@chef/domain";
 import { SqlClient } from "@effect/sql";
@@ -18,6 +20,7 @@ export interface Database {
     machine: Machine;
     projects: ReadonlyArray<Project>;
     threads: ReadonlyArray<Thread>;
+    sessions: ReadonlyArray<Session>;
     lastProjectId: string | null;
     disabledForgeHosts: ReadonlyArray<ForgeHost>;
   }>;
@@ -30,6 +33,19 @@ export interface Database {
   selectProject(projectId: string | null): Promise<void>;
   createThread(thread: Thread): Promise<Thread>;
   refreshThread(threadId: string, branch: string | null): Promise<void>;
+  createTerminalSession(session: Session): Promise<void>;
+  appendTerminalEvent(event: TerminalEvent): Promise<void>;
+  terminalReplay(
+    sessionId: string,
+    after: number,
+    through?: number,
+  ): Promise<{
+    session: Session;
+    events: ReadonlyArray<TerminalEvent>;
+    cursor: number;
+    watermark: number;
+  }>;
+  interruptTerminalSessions(): Promise<void>;
   setForgeHostEnabled(host: ForgeHost, enabled: boolean): Promise<void>;
   close(): Promise<void>;
 }
@@ -112,6 +128,21 @@ export async function openDatabase(filename: string): Promise<Database> {
             yield* sql`DROP TABLE threads`;
             yield* sql`ALTER TABLE threads_next RENAME TO threads`;
           }
+          yield* sql`CREATE TABLE IF NOT EXISTS sessions (
+            id TEXT PRIMARY KEY,
+            thread_id TEXT NOT NULL REFERENCES threads(id),
+            kind TEXT NOT NULL CHECK (kind = 'terminal'),
+            execution_id TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('running', 'exited', 'interrupted')),
+            exit_code INTEGER
+          )`;
+
+          yield* sql`CREATE TABLE IF NOT EXISTS terminal_events (
+            session_id TEXT NOT NULL REFERENCES sessions(id),
+            sequence INTEGER NOT NULL,
+            event TEXT NOT NULL,
+            PRIMARY KEY (session_id, sequence)
+          )`;
 
           yield* sql`CREATE TABLE IF NOT EXISTS navigation (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), project_id TEXT REFERENCES projects(id))`;
           yield* sql`INSERT OR IGNORE INTO navigation (singleton, project_id) VALUES (1, NULL)`;
@@ -191,9 +222,13 @@ export async function openDatabase(filename: string): Promise<Database> {
             repository_id AS repositoryId, name, mode, branch, workspace_path AS workspacePath
             FROM threads ORDER BY name, id`;
 
+          const sessions = yield* sql`SELECT id, thread_id AS threadId, kind,
+            execution_id AS executionId, status, exit_code AS exitCode FROM sessions ORDER BY rowid`;
+
           return {
             machine: Schema.decodeUnknownSync(Machine)(machine),
             threads: Schema.decodeUnknownSync(Schema.Array(Thread))(threads),
+            sessions: Schema.decodeUnknownSync(Schema.Array(Session))(sessions),
             projects: Schema.decodeUnknownSync(Schema.Array(Project))(
               projects.map((project) => ({
                 ...project,
@@ -291,6 +326,130 @@ export async function openDatabase(filename: string): Promise<Database> {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* sql`UPDATE threads SET branch = ${branch} WHERE id = ${threadId}`;
+        }),
+      ),
+    createTerminalSession: (input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const session = Schema.decodeUnknownSync(Session)(input);
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const threads = yield* sql`SELECT id FROM threads WHERE id = ${session.threadId}`;
+
+              if (threads.length === 0)
+                return yield* Effect.fail(new Error("Thread no longer exists"));
+
+              yield* sql`INSERT INTO sessions (id, thread_id, kind, execution_id, status, exit_code)
+                VALUES (${session.id}, ${session.threadId}, ${session.kind}, ${session.executionId},
+                  ${session.status}, ${session.exitCode})`;
+            }),
+          );
+        }),
+      ),
+    appendTerminalEvent: (input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const event = Schema.decodeUnknownSync(TerminalEvent)(input);
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const [session] = yield* sql<{ executionId: string; status: string }>`
+                SELECT execution_id AS executionId, status FROM sessions WHERE id = ${event.sessionId}`;
+
+              const [last] = yield* sql<{
+                sequence: number;
+              }>`SELECT COALESCE(MAX(sequence), 0) AS sequence
+                FROM terminal_events WHERE session_id = ${event.sessionId}`;
+
+              if (
+                !session ||
+                session.executionId !== event.executionId ||
+                session.status !== "running" ||
+                event.sequence !== (last?.sequence ?? 0) + 1
+              )
+                return yield* Effect.fail(new Error("Invalid terminal event transition"));
+
+              yield* sql`INSERT INTO terminal_events (session_id, sequence, event)
+                VALUES (${event.sessionId}, ${event.sequence}, ${JSON.stringify(event)})`;
+
+              if (event.type === "exit")
+                yield* sql`UPDATE sessions SET status = ${event.status}, exit_code = ${event.exitCode}
+                  WHERE id = ${event.sessionId}`;
+            }),
+          );
+        }),
+      ),
+    terminalReplay: (sessionId, after, through) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const [row] = yield* sql`SELECT id, thread_id AS threadId, kind,
+                execution_id AS executionId, status, exit_code AS exitCode FROM sessions WHERE id = ${sessionId}`;
+
+              const session = Schema.decodeUnknownSync(Session)(row);
+              const [last] = yield* sql<{
+                sequence: number;
+              }>`SELECT COALESCE(MAX(sequence), 0) AS sequence
+                FROM terminal_events WHERE session_id = ${sessionId}`;
+
+              const watermark = Math.min(through ?? Infinity, last?.sequence ?? 0);
+
+              if (
+                !Number.isSafeInteger(after) ||
+                after < 0 ||
+                after > watermark ||
+                !Number.isSafeInteger(watermark)
+              )
+                return yield* Effect.fail(new Error("Invalid terminal replay cursor"));
+
+              const rows = yield* sql<{ event: string }>`SELECT event FROM terminal_events
+                WHERE session_id = ${sessionId} AND sequence > ${after} AND sequence <= ${watermark}
+                ORDER BY sequence LIMIT 256`;
+
+              const events = rows.map((item) =>
+                Schema.decodeUnknownSync(Schema.parseJson(TerminalEvent))(item.event),
+              );
+
+              return { session, events, cursor: events.at(-1)?.sequence ?? after, watermark };
+            }),
+          );
+        }),
+      ),
+    interruptTerminalSessions: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const sessions = yield* sql<{ id: string; executionId: string }>`
+                SELECT id, execution_id AS executionId FROM sessions WHERE status = 'running'`;
+
+              for (const session of sessions) {
+                const [last] = yield* sql<{
+                  sequence: number;
+                }>`SELECT COALESCE(MAX(sequence), 0) AS sequence
+                  FROM terminal_events WHERE session_id = ${session.id}`;
+
+                const event: TerminalEvent = {
+                  sessionId: session.id,
+                  executionId: session.executionId,
+                  sequence: (last?.sequence ?? 0) + 1,
+                  type: "exit",
+                  status: "interrupted",
+                  exitCode: null,
+                };
+
+                yield* sql`INSERT INTO terminal_events (session_id, sequence, event)
+                  VALUES (${session.id}, ${event.sequence}, ${JSON.stringify(event)})`;
+              }
+
+              yield* sql`UPDATE sessions SET status = 'interrupted', exit_code = NULL WHERE status = 'running'`;
+            }),
+          );
         }),
       ),
     selectProject: (projectId) =>

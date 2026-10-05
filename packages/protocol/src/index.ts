@@ -9,6 +9,8 @@ import {
   Project,
   ProjectId,
   ProjectName,
+  Session,
+  TerminalEvent,
   Thread,
 } from "@chef/domain";
 import { Schema } from "effect";
@@ -17,6 +19,7 @@ export const Snapshot = Schema.Struct({
   machine: Machine,
   projects: Schema.Array(Project),
   threads: Schema.Array(Thread),
+  sessions: Schema.Array(Session),
   lastProjectId: Schema.NullOr(ProjectId),
   /** Where Chef clones Repositories, abbreviated with `~` for display. */
   projectsDirectory: Schema.String,
@@ -103,11 +106,58 @@ export const ForgePage = Schema.Struct({
 
 export type ForgePage = typeof ForgePage.Type;
 
+// JSON can encode one UTF-16 code unit as six bytes; leave room for the 64 KiB envelope.
+export const terminalInputLimit = 8192;
+
+const TerminalCursor = Schema.Int.pipe(Schema.greaterThanOrEqualTo(0));
+
+const TerminalSize = {
+  cols: Schema.Int.pipe(Schema.between(2, 500)),
+  rows: Schema.Int.pipe(Schema.between(1, 300)),
+};
+
+export const TerminalCommand = Schema.Union(
+  Schema.Struct({
+    type: Schema.Literal("open-terminal"),
+    threadId: Schema.UUID,
+    ...TerminalSize,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("attach-terminal"),
+    sessionId: Schema.UUID,
+    after: TerminalCursor,
+    through: Schema.optional(TerminalCursor),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("terminal-input"),
+    sessionId: Schema.UUID,
+    data: Schema.String.pipe(Schema.maxLength(terminalInputLimit)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("terminal-resize"),
+    sessionId: Schema.UUID,
+    ...TerminalSize,
+  }),
+  Schema.Struct({ type: Schema.Literal("terminate-terminal"), sessionId: Schema.UUID }),
+);
+
+export type TerminalCommand = typeof TerminalCommand.Type;
+
+export const TerminalReplay = Schema.Struct({
+  session: Session,
+  events: Schema.Array(TerminalEvent),
+  cursor: TerminalCursor,
+  watermark: TerminalCursor,
+});
+
+export type TerminalReplay = typeof TerminalReplay.Type;
+
 export const Command = Schema.Union(
   SnapshotCommand,
   CreateProjectCommand,
   CreateThreadCommand,
   Schema.Struct({ type: Schema.Literal("refresh-thread"), threadId: Schema.UUID }),
+  TerminalCommand,
   Schema.Struct({ type: Schema.Literal("tools") }),
   Schema.Struct({ type: Schema.Literal("forge-repositories"), query: ForgeQuery }),
   Schema.Struct({ type: Schema.Literal("forge-status"), provider: ForgeProvider }),
@@ -152,12 +202,20 @@ export const Response = Schema.Union(
     /** Index of the failing entry in the command's `sources`. */
     sourceIndex: Schema.optional(Schema.Int),
   }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("terminal-opened"), session: Session }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("terminal-replay"),
+    replay: TerminalReplay,
+  }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("terminal-ack") }),
+  Schema.Struct({ type: Schema.Literal("terminal-event"), event: TerminalEvent }),
   Schema.Struct({ type: Schema.Literal("snapshot-changed"), snapshot: Snapshot }),
 );
 
 export type Response = typeof Response.Type;
 
-export type Reply = Exclude<Response, { type: "snapshot-changed" }>;
+export type Reply = Exclude<Response, { type: "snapshot-changed" | "terminal-event" }>;
 
 export const decodeRequest = Schema.decodeUnknownSync(Request);
 export const decodeResponse = Schema.decodeUnknownSync(Response);

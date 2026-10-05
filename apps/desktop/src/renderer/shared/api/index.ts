@@ -1,4 +1,10 @@
-import type { ForgeProvider, ForgeStatus, LocalTool } from "@chef/domain";
+import {
+  TerminalEvent,
+  type ForgeProvider,
+  type ForgeStatus,
+  type LocalTool,
+  type Session,
+} from "@chef/domain";
 import {
   decodeResponse,
   Snapshot,
@@ -10,6 +16,8 @@ import {
   type Reply,
   type RequestField,
   type SnapshotCommand,
+  type TerminalCommand,
+  type TerminalReplay,
 } from "@chef/protocol";
 import { Schema } from "effect";
 
@@ -33,6 +41,7 @@ declare global {
       request(command: Command): Promise<Reply>;
       chooseDirectory(): Promise<string | null>;
       onSnapshotChange(listener: (snapshot: Snapshot) => void): () => void;
+      onTerminalEvent(listener: (event: TerminalEvent) => void): () => void;
       onConnectionChange(listener: (state: ConnectionState) => void): () => void;
     };
   }
@@ -44,7 +53,7 @@ async function send(command: Command): Promise<Reply> {
   if (response.type === "error")
     throw new RequestError(response.message, response.field, response.sourceIndex);
 
-  if (response.type === "snapshot-changed")
+  if (response.type === "snapshot-changed" || response.type === "terminal-event")
     throw new Error("Unexpected response from the local service");
 
   return response;
@@ -82,6 +91,38 @@ export const desktop = {
 
     if (response.type !== "snapshot") throw new Error("Unexpected response from the local service");
   },
+  openTerminal: async (
+    command: Extract<TerminalCommand, { type: "open-terminal" }>,
+  ): Promise<Session> => {
+    const response = await send(command);
+
+    if (response.type !== "terminal-opened")
+      throw new Error("Unexpected response from the local service");
+
+    return response.session;
+  },
+  attachTerminal: async (
+    command: Extract<TerminalCommand, { type: "attach-terminal" }>,
+  ): Promise<TerminalReplay> => {
+    const response = await send(command);
+
+    if (response.type !== "terminal-replay")
+      throw new Error("Unexpected response from the local service");
+
+    return response.replay;
+  },
+  terminalCommand: async (
+    command: Exclude<TerminalCommand, { type: "open-terminal" | "attach-terminal" }>,
+  ): Promise<void> => {
+    const response = await send(command);
+
+    if (response.type !== "terminal-ack")
+      throw new Error("Unexpected response from the local service");
+  },
+  onTerminalEvent: (listener: (event: TerminalEvent) => void): (() => void) =>
+    window.chef.onTerminalEvent((event) =>
+      listener(Schema.decodeUnknownSync(TerminalEvent)(event)),
+    ),
   tools: async (): Promise<ReadonlyArray<LocalTool>> => {
     const response = await send({ type: "tools" });
 
