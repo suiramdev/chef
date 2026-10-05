@@ -157,6 +157,11 @@ function CreatePullRequest({
     };
   }, []);
 
+  // The title is disabled while sending; focus it once it is editable again.
+  useEffect(() => {
+    if (error && !busy) titleField.current?.focus();
+  }, [error, busy]);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
 
@@ -178,7 +183,6 @@ function CreatePullRequest({
       if (!mounted.current) return;
       setBusy(false);
       setError(userMessage(failure));
-      titleField.current?.focus();
     }
   }
 
