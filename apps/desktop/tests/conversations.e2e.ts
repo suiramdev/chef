@@ -363,6 +363,24 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     expect(thread.harnessId).toBe("claude");
     expect(thread.workspaces).toEqual([]);
 
+    await window
+      .locator("summary")
+      .filter({ hasText: /^Terminal$/ })
+      .click();
+
+    await expect(window.getByRole("button", { name: "Open terminal", exact: true })).toHaveCount(0);
+    await expect(
+      window.getByText(
+        "This thread has no prepared workspace. A terminal needs a Repository workspace.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    await window
+      .locator("summary")
+      .filter({ hasText: /^Terminal$/ })
+      .click();
+
     await window.getByLabel("Message", { exact: true }).fill("fixture:many-deltas");
     await window.getByRole("button", { name: "Send message", exact: true }).click();
     const reply = window.getByRole("article", { name: "claude message", exact: true }).last();

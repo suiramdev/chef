@@ -1,4 +1,4 @@
-import type { ConversationEvent, Project, Thread } from "@chef/domain";
+import type { ConversationEvent, Project, Session, Thread } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
 import { Link } from "@tanstack/react-router";
@@ -12,6 +12,7 @@ import {
   StreamingResponse,
 } from "../../../shared/ui/conversation-transcript";
 import { useConversation } from "../model/use-conversation";
+import { ThreadTerminals } from "./ThreadTerminal";
 
 type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
 
@@ -25,11 +26,20 @@ const statusLabels = {
   interrupted: "Agent interrupted",
 };
 
-export function ThreadConversation({ thread, project }: { thread: Thread; project: Project }) {
+export function ThreadConversation({
+  thread,
+  project,
+  sessions,
+}: {
+  thread: Thread;
+  project: Project;
+  sessions: ReadonlyArray<Session>;
+}) {
   const conversation = useConversation(thread.id);
   const [prompt, setPrompt] = useState("");
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const [terminalOpen, setTerminalOpen] = useState(false);
   const [error, setError] = useState<string>();
   const mounted = useRef(true);
   const submitting = useRef(false);
@@ -108,7 +118,7 @@ export function ThreadConversation({ thread, project }: { thread: Thread; projec
 
   return (
     <section
-      className="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-col px-6 py-4"
+      className="mx-auto flex h-full min-h-0 w-full max-w-4xl shrink-0 flex-col px-6 py-4"
       aria-label="Thread conversation"
     >
       <header className="flex flex-wrap items-start justify-between gap-3 border-b pb-3">
@@ -137,40 +147,42 @@ export function ThreadConversation({ thread, project }: { thread: Thread; projec
           </Button>
         )}
       </header>
-      <MessageScroller
-        busy={
-          conversation.loading ||
-          conversation.status === "preparing" ||
-          conversation.status === "running"
-        }
-      >
-        {conversation.messages.map((message) => (
-          <Message
-            key={message.id}
-            from={message.role}
-            label={message.role === "user" ? "You" : (thread.harnessId ?? "Agent")}
-          >
-            {message.role === "assistant" ? (
-              <StreamingResponse text={message.text} streaming={active && !message.complete} />
-            ) : (
-              <p className="text-sm leading-6 whitespace-pre-wrap break-words">{message.text}</p>
-            )}
-          </Message>
-        ))}
-        {conversation.loading && (
-          <p role="status" className="text-sm text-muted-foreground">
-            Restoring conversation…
-          </p>
-        )}
-        {!conversation.loading && conversation.messages.length === 0 && (
-          <p className="text-sm text-muted-foreground">
-            No messages yet. Send a message to continue this conversation.
-          </p>
-        )}
-        {conversation.approvals.map((approval) => (
-          <ApprovalRequest key={approval.approvalId} threadId={thread.id} approval={approval} />
-        ))}
-      </MessageScroller>
+      <div className="flex min-h-48 flex-1 flex-col">
+        <MessageScroller
+          busy={
+            conversation.loading ||
+            conversation.status === "preparing" ||
+            conversation.status === "running"
+          }
+        >
+          {conversation.messages.map((message) => (
+            <Message
+              key={message.id}
+              from={message.role}
+              label={message.role === "user" ? "You" : (thread.harnessId ?? "Agent")}
+            >
+              {message.role === "assistant" ? (
+                <StreamingResponse text={message.text} streaming={active && !message.complete} />
+              ) : (
+                <p className="text-sm leading-6 whitespace-pre-wrap break-words">{message.text}</p>
+              )}
+            </Message>
+          ))}
+          {conversation.loading && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Restoring conversation…
+            </p>
+          )}
+          {!conversation.loading && conversation.messages.length === 0 && (
+            <p className="text-sm text-muted-foreground">
+              No messages yet. Send a message to continue this conversation.
+            </p>
+          )}
+          {conversation.approvals.map((approval) => (
+            <ApprovalRequest key={approval.approvalId} threadId={thread.id} approval={approval} />
+          ))}
+        </MessageScroller>
+      </div>
       <div className="shrink-0 space-y-3 border-t pt-3">
         <p role="status" className="text-xs text-muted-foreground">
           {conversation.loading
@@ -215,6 +227,16 @@ export function ThreadConversation({ thread, project }: { thread: Thread; projec
           }}
         />
       </div>
+      <details
+        open={terminalOpen}
+        onToggle={(event) => setTerminalOpen(event.currentTarget.open)}
+        className="shrink-0 space-y-3 border-t pt-3"
+      >
+        <summary className="cursor-pointer text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
+          Terminal
+        </summary>
+        {terminalOpen && <ThreadTerminals thread={thread} project={project} sessions={sessions} />}
+      </details>
     </section>
   );
 }

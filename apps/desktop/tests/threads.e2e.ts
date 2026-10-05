@@ -139,6 +139,204 @@ async function workspaceEntries(directory: string) {
   }
 }
 
+for (const repositoryCount of [1, 2]) {
+  test(`conversation Threads expose terminal opening with ${repositoryCount} prepared workspaces`, async () => {
+    test.skip(process.platform === "win32", "Uses a real POSIX shell and controlled Claude CLI");
+    await withDesktop(async (desktop) => {
+      const fixture = await installClaudeFixture(desktop.directory);
+      const repositories = Array.from({ length: repositoryCount }, (_, index) =>
+        path.join(desktop.directory, `terminal-repository-${index}`),
+      );
+
+      for (const repository of repositories) await commitFixture(repository);
+      const environment = {
+        PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+        CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+        SHELL: "/bin/sh",
+        ENV: "/dev/null",
+      };
+
+      let window = await desktop.launch(environment);
+      const selected = await project(window, repositories);
+      const threadId = await start(
+        window,
+        selected,
+        "Open a shell in the mentioned Repositories",
+        selected.repositories.map((item) => item.id),
+      );
+
+      const thread = await finished(window, threadId);
+      const workspace = thread.workspaces.at(-1)!;
+      const repository = selected.repositories.find((item) => item.id === workspace.repositoryId)!;
+      await window.evaluate((id) => {
+        location.hash = `/threads/${id}`;
+      }, thread.id);
+
+      await expect(window.getByRole("heading", { name: thread.name, exact: true })).toBeVisible();
+
+      async function showTerminal() {
+        await window
+          .locator("summary")
+          .filter({ hasText: /^Terminal$/ })
+          .click();
+
+        if (repositoryCount > 1) {
+          await expect(
+            window.getByRole("button", { name: "Open terminal", exact: true }),
+          ).toHaveCount(0);
+
+          await window.getByRole("combobox", { name: "Terminal repository", exact: true }).click();
+          await window.getByRole("option", { name: repository.name, exact: true }).click();
+        }
+      }
+
+      async function input(command: string) {
+        const textbox = window.getByRole("textbox", { name: "Terminal input", exact: true });
+        await textbox.focus();
+        await textbox.pressSequentially(command);
+        await textbox.press("Enter");
+      }
+
+      await showTerminal();
+      await window.getByRole("button", { name: "Open terminal", exact: true }).click();
+      const stop = () => window.getByRole("button", { name: "Stop terminal", exact: true });
+
+      await expect(stop()).toBeEnabled();
+
+      await input("CHEF_THREAD_STATE=terminal-alive; printf 'workspace:%s\\n' \"$PWD\"");
+
+      await expect(window.locator(".xterm-accessibility-tree")).toContainText(
+        `workspace:${workspace.workspacePath}`,
+      );
+
+      const session = (await snapshot(window)).sessions.find(
+        (item) => item.threadId === thread.id,
+      )!;
+
+      expect(session.repositoryId).toBe(repository.id);
+      expect(session.status).toBe("running");
+
+      const disclosure = window.locator("summary").filter({ hasText: /^Terminal$/ });
+      await disclosure.focus();
+      await disclosure.press("Enter");
+
+      await expect(
+        window.getByRole("textbox", { name: "Terminal input", exact: true }),
+      ).toHaveCount(0);
+
+      expect((await snapshot(window)).sessions.find((item) => item.id === session.id)?.status).toBe(
+        "running",
+      );
+
+      await showTerminal();
+
+      await expect(stop()).toBeEnabled();
+
+      await input("printf 'disclosure-restored:%s\\n' \"$CHEF_THREAD_STATE\"");
+
+      await expect(window.locator(".xterm-accessibility-tree")).toContainText(
+        "disclosure-restored:terminal-alive",
+      );
+
+      await window.getByRole("link", { name: "New thread", exact: true }).click();
+      await window.getByRole("link", { name: thread.name, exact: true }).click();
+      await showTerminal();
+
+      await expect(stop()).toBeEnabled();
+      await expect(window.locator(".xterm-accessibility-tree")).toContainText(
+        `workspace:${workspace.workspacePath}`,
+      );
+
+      await window.reload();
+      await showTerminal();
+
+      await expect(stop()).toBeEnabled();
+
+      await input("printf 'restored:%s\\n' \"$CHEF_THREAD_STATE\"");
+
+      await expect(window.locator(".xterm-accessibility-tree")).toContainText(
+        "restored:terminal-alive",
+      );
+
+      if (repositoryCount === 1) {
+        await desktop.resize(720, 600);
+        await window.getByLabel("Message", { exact: true }).scrollIntoViewIfNeeded();
+
+        await expect(window.getByLabel("Message", { exact: true })).toBeInViewport();
+        await expect
+          .poll(() =>
+            window
+              .getByRole("region", { name: "Conversation transcript", exact: true })
+              .evaluate((element) => element.clientHeight),
+          )
+          .toBeGreaterThan(0);
+
+        await window
+          .getByRole("textbox", { name: "Terminal input", exact: true })
+          .scrollIntoViewIfNeeded();
+
+        await expect(
+          window.getByRole("textbox", { name: "Terminal input", exact: true }),
+        ).toBeInViewport();
+
+        await desktop.screenshot(test.info().outputPath("conversation-terminal-narrow.png"));
+        await desktop.resize(1280, 900, 2);
+        await stop().scrollIntoViewIfNeeded();
+
+        await expect(stop()).toBeInViewport();
+        await expect
+          .poll(() => window.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+          .toBe(true);
+
+        await desktop.screenshot(test.info().outputPath("conversation-terminal-zoom.png"));
+        await desktop.resize(1280, 900);
+      }
+
+      await desktop.close();
+      window = await desktop.launch(environment);
+      await window.evaluate((id) => {
+        location.hash = `/threads/${id}`;
+      }, thread.id);
+
+      await showTerminal();
+
+      await expect(stop()).toBeEnabled();
+
+      await input("printf 'desktop-restored:%s\\n' \"$CHEF_THREAD_STATE\"");
+
+      await expect(window.locator(".xterm-accessibility-tree")).toContainText(
+        "desktop-restored:terminal-alive",
+      );
+
+      expect(
+        (await snapshot(window)).sessions.find((item) => item.id === session.id),
+      ).toMatchObject({
+        executionId: session.executionId,
+        status: "running",
+      });
+
+      await stop().click();
+
+      await expect(
+        window.getByRole("button", { name: "Open new terminal", exact: true }),
+      ).toBeEnabled();
+
+      await window.getByRole("button", { name: "Open new terminal", exact: true }).click();
+
+      await expect(stop()).toBeEnabled();
+
+      const replacement = (await snapshot(window)).sessions
+        .filter((item) => item.threadId === thread.id)
+        .at(-1)!;
+
+      expect(replacement.id).not.toBe(session.id);
+      expect(replacement.repositoryId).toBe(repository.id);
+
+      await stop().click();
+    });
+  });
+}
+
 test("controlled CLI: multiple mentions acquire distinct real worktrees, preserve dirty original checkouts and resume the same conversation", async () => {
   await withDesktop(async (desktop) => {
     const unrelated = spawn("/bin/sleep", ["3600"], { detached: true, stdio: "ignore" });
