@@ -12,6 +12,7 @@ import { useEffect, useId, useState } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ThreadConversation } from "./ThreadConversation";
+import { ThreadPullRequests } from "./ThreadPullRequests";
 import { ThreadTerminal } from "./ThreadTerminal";
 
 export function ThreadPage({ threadId }: { threadId: string }) {
@@ -155,6 +156,7 @@ function WorkspaceThread({
           );
         })}
       </dl>
+      <ThreadPullRequests thread={thread} project={project} />
       {thread.workspaces.length > 1 && (
         <div className="space-y-2">
           <label htmlFor={`${id}-terminal-repository`} className="text-sm font-medium">

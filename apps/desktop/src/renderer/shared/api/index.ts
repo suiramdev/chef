@@ -6,6 +6,7 @@ import {
   type ForgeStatus,
   type LocalTool,
   type Session,
+  type WorkspacePullRequest,
 } from "@chef/domain";
 import {
   decodeResponse,
@@ -132,6 +133,14 @@ export const desktop = {
     const response = await send({ type: "refresh-thread", threadId });
 
     if (response.type !== "snapshot") throw new Error("Unexpected response from the local service");
+  },
+  threadPullRequests: async (threadId: string): Promise<ReadonlyArray<WorkspacePullRequest>> => {
+    const response = await send({ type: "thread-pull-requests", threadId });
+
+    if (response.type !== "thread-pull-requests")
+      throw new Error("Unexpected response from the local service");
+
+    return response.pullRequests;
   },
   openTerminal: async (
     command: Extract<TerminalCommand, { type: "open-terminal" }>,

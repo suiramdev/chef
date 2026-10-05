@@ -14,6 +14,7 @@ import { WebSocketServer, type RawData } from "ws";
 import { ConversationError, ConversationManager } from "./conversations";
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
 import { RepositoryError, withRepositories } from "./projects";
+import { threadPullRequests } from "./pull-requests";
 import { TerminalError, TerminalManager } from "./terminals";
 import { inspectThreadCheckout } from "./threads";
 import { forgeStatus, listForgeRepositories, listTools, ToolError } from "./tools";
@@ -301,6 +302,23 @@ const serve = (
             );
 
             send(response);
+
+            return;
+          }
+
+          if (command.type === "thread-pull-requests") {
+            const snapshot = yield* attempt(() => store.snapshot());
+            const thread = snapshot.threads.find((item) => item.id === command.threadId);
+
+            if (!thread)
+              return yield* Effect.fail(new RepositoryError("This Thread no longer exists."));
+
+            const project = snapshot.projects.find((item) => item.id === thread.projectId);
+            const pullRequests = yield* attempt(() =>
+              threadPullRequests(thread, project?.repositories ?? [], shutdownController.signal),
+            );
+
+            send({ id, type: "thread-pull-requests", threadId: thread.id, pullRequests });
 
             return;
           }

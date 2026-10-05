@@ -104,6 +104,45 @@ export const Thread = Schema.Struct({
 
 export type Thread = typeof Thread.Type;
 
+/** One CI check of a pull request, normalized from GitHub check runs and commit statuses. */
+export const PullRequestCheck = Schema.Struct({
+  name: Schema.String,
+  state: Schema.Literal("pending", "success", "failure", "skipped"),
+  url: Schema.NullOr(Schema.String),
+});
+
+export type PullRequestCheck = typeof PullRequestCheck.Type;
+
+export const PullRequest = Schema.Struct({
+  number: Schema.Int,
+  title: Schema.String,
+  url: Schema.String,
+  state: Schema.Literal("open", "draft", "merged", "closed"),
+  checks: Schema.Array(PullRequestCheck),
+});
+
+export type PullRequest = typeof PullRequest.Type;
+
+/**
+ * What GitHub knows about a Thread workspace's branch. `unavailable` covers a missing gh, a missing
+ * sign-in or a failed lookup; its message never contains CLI output.
+ */
+export const WorkspacePullRequest = Schema.Struct({
+  repositoryId: Schema.UUID,
+  branch: Schema.NullOr(Schema.NonEmptyString),
+  result: Schema.Union(
+    Schema.Struct({ status: Schema.Literal("found"), pullRequest: PullRequest }),
+    Schema.Struct({ status: Schema.Literal("none", "detached", "not-github") }),
+    Schema.Struct({
+      status: Schema.Literal("unavailable"),
+      reason: Schema.Literal("missing-cli", "sign-in", "failed"),
+      message: Schema.String,
+    }),
+  ),
+});
+
+export type WorkspacePullRequest = typeof WorkspacePullRequest.Type;
+
 const ConversationIdentity = {
   threadId: ThreadId,
   runId: Schema.UUID,

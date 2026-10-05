@@ -6,7 +6,7 @@ import { createConnection } from "node:net";
 import path from "node:path";
 
 import { Command, decodeCommand, decodeResponse, type Reply, type Request } from "@chef/protocol";
-import { app, BrowserWindow, dialog, ipcMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import WebSocket from "ws";
 
 const pending = new Map<
@@ -295,7 +295,13 @@ function createWindow(): void {
   if (hidden) app.dock?.hide();
   else window.once("ready-to-show", () => window.show());
 
-  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  // Links such as a pull request open in the user's browser; Chef itself never navigates away.
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (URL.canParse(url) && new URL(url).protocol === "https:") void shell.openExternal(url);
+
+    return { action: "deny" };
+  });
+
   window.webContents.on("will-navigate", (event) => event.preventDefault());
 
   if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
