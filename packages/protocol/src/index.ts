@@ -15,6 +15,7 @@ import {
   Session,
   TerminalEvent,
   Thread,
+  PullRequest,
   WorkspacePullRequest,
 } from "@chef/domain";
 import { Schema } from "effect";
@@ -189,6 +190,13 @@ export const Command = Schema.Union(
   ConversationCommand,
   Schema.Struct({ type: Schema.Literal("refresh-thread"), threadId: Schema.UUID }),
   Schema.Struct({ type: Schema.Literal("thread-pull-requests"), threadId: Schema.UUID }),
+  Schema.Struct({
+    type: Schema.Literal("create-pull-request"),
+    threadId: Schema.UUID,
+    repositoryId: Schema.UUID,
+    title: Schema.String,
+    body: Schema.String,
+  }),
   TerminalCommand,
   Schema.Struct({ type: Schema.Literal("tools") }),
   Schema.Struct({ type: Schema.Literal("forge-repositories"), query: ForgeQuery }),
@@ -209,6 +217,7 @@ export const RequestField = Schema.Literal(
   "prompt",
   "harness",
   "project",
+  "title",
 );
 
 export type RequestField = typeof RequestField.Type;
@@ -254,6 +263,12 @@ export const Response = Schema.Union(
     type: Schema.Literal("thread-pull-requests"),
     threadId: Schema.UUID,
     pullRequests: Schema.Array(WorkspacePullRequest),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("pull-request-created"),
+    repositoryId: Schema.UUID,
+    pullRequest: PullRequest,
   }),
   Schema.Struct({
     id: Schema.String,

@@ -17,7 +17,9 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@chef/ui/components/collapsible";
-import { useEffect, useId, useState } from "react";
+import { Input } from "@chef/ui/components/input";
+import { Textarea } from "@chef/ui/components/textarea";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
 
@@ -123,7 +125,142 @@ function FoundPullRequest({ pullRequest }: { pullRequest: PullRequest }) {
   );
 }
 
-function WorkspaceResult({ entry }: { entry: WorkspacePullRequest }) {
+/**
+ * Creates the branch's pull request. Nothing is shown as created until GitHub returns the pull
+ * request; a failure keeps the draft and returns focus to the title.
+ */
+function CreatePullRequest({
+  threadId,
+  repositoryId,
+  defaultTitle,
+  onCreated,
+}: {
+  threadId: string;
+  repositoryId: string;
+  defaultTitle: string;
+  onCreated(pullRequest: PullRequest): void;
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState(defaultTitle);
+  const [body, setBody] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const titleField = useRef<HTMLInputElement>(null);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+
+    try {
+      const pullRequest = await desktop.createPullRequest({
+        type: "create-pull-request",
+        threadId,
+        repositoryId,
+        title,
+        body,
+      });
+
+      if (mounted.current) onCreated(pullRequest);
+    } catch (failure) {
+      if (!mounted.current) return;
+      setBusy(false);
+      setError(userMessage(failure));
+      titleField.current?.focus();
+    }
+  }
+
+  if (!open)
+    return (
+      <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
+        Create pull request
+      </Button>
+    );
+
+  return (
+    <form
+      aria-label="Create pull request"
+      className="space-y-2"
+      onSubmit={(event) => void submit(event)}
+    >
+      <div className="space-y-1">
+        <label htmlFor={`${id}-title`} className="text-sm font-medium">
+          Title
+        </label>
+        <Input
+          id={`${id}-title`}
+          ref={titleField}
+          value={title}
+          disabled={busy}
+          aria-invalid={!!error}
+          aria-describedby={error ? `${id}-error` : undefined}
+          onChange={(event) => setTitle(event.target.value)}
+          autoFocus
+        />
+      </div>
+      <div className="space-y-1">
+        <label htmlFor={`${id}-body`} className="text-sm font-medium">
+          Description
+        </label>
+        <Textarea
+          id={`${id}-body`}
+          value={body}
+          disabled={busy}
+          onChange={(event) => setBody(event.target.value)}
+        />
+      </div>
+      {error && (
+        <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      <p className="text-xs text-muted-foreground">
+        Chef pushes this branch with your Git credentials, then creates the pull request with gh.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" size="sm" disabled={busy}>
+          {busy ? "Creating pull request…" : "Create pull request"}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          onClick={() => {
+            setOpen(false);
+            setError(undefined);
+          }}
+        >
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function WorkspaceResult({
+  entry,
+  threadId,
+  defaultTitle,
+  onCreated,
+}: {
+  entry: WorkspacePullRequest;
+  threadId: string;
+  defaultTitle: string;
+  onCreated(pullRequest: PullRequest): void;
+}) {
   const { result } = entry;
 
   if (result.status === "found") return <FoundPullRequest pullRequest={result.pullRequest} />;
@@ -134,13 +271,26 @@ function WorkspaceResult({ entry }: { entry: WorkspacePullRequest }) {
       </p>
     );
 
+  if (result.status === "none")
+    return (
+      <div className="space-y-2">
+        <p className="text-sm text-muted-foreground">
+          {`No pull request for ${entry.branch ?? "this branch"} on GitHub.`}
+        </p>
+        <CreatePullRequest
+          threadId={threadId}
+          repositoryId={entry.repositoryId}
+          defaultTitle={defaultTitle}
+          onCreated={onCreated}
+        />
+      </div>
+    );
+
   return (
     <p className="text-sm text-muted-foreground">
-      {result.status === "none"
-        ? `No pull request for ${entry.branch ?? "this branch"} on GitHub.`
-        : result.status === "detached"
-          ? "This checkout has no branch (detached HEAD), so no pull request can match it."
-          : "This branch has no GitHub remote, so Chef can't look up its pull request."}
+      {result.status === "detached"
+        ? "This checkout has no branch (detached HEAD), so no pull request can match it."
+        : "This branch has no GitHub remote, so Chef can't look up its pull request."}
     </p>
   );
 }
@@ -155,6 +305,8 @@ export function ThreadPullRequests({ thread, project }: { thread: Thread; projec
     error?: string;
   }>({ loading: true });
 
+  const [created, setCreated] = useState<PullRequest>();
+
   const workspaces = thread.workspaces
     .map((workspace) => `${workspace.repositoryId}:${workspace.branch ?? ""}`)
     .join(",");
@@ -164,6 +316,7 @@ export function ThreadPullRequests({ thread, project }: { thread: Thread; projec
     let current = true;
     // A previous branch's pull request must never show while the current one loads.
     setState({ loading: true });
+    setCreated(undefined);
     void desktop.threadPullRequests(thread.id).then(
       (pullRequests) => {
         if (current) setState({ loading: false, pullRequests });
@@ -200,6 +353,9 @@ export function ThreadPullRequests({ thread, project }: { thread: Thread; projec
           Checking GitHub…
         </p>
       )}
+      <p role="status" className="sr-only">
+        {created ? `Pull request #${created.number} created.` : ""}
+      </p>
       {state.error && (
         <p role="alert" className="text-sm text-destructive">
           {state.error} Refresh to try again.
@@ -220,7 +376,22 @@ export function ThreadPullRequests({ thread, project }: { thread: Thread; projec
                     {entry.branch && <span className="font-mono">{` · ${entry.branch}`}</span>}
                   </p>
                 )}
-                <WorkspaceResult entry={entry} />
+                <WorkspaceResult
+                  entry={entry}
+                  threadId={thread.id}
+                  defaultTitle={thread.name}
+                  onCreated={(pullRequest) => {
+                    setCreated(pullRequest);
+                    setState((current) => ({
+                      ...current,
+                      pullRequests: current.pullRequests?.map((item) =>
+                        item.repositoryId === entry.repositoryId
+                          ? { ...item, result: { status: "found", pullRequest } }
+                          : item,
+                      ),
+                    }));
+                  }}
+                />
               </li>
             );
           })}

@@ -14,7 +14,7 @@ import { WebSocketServer, type RawData } from "ws";
 import { ConversationError, ConversationManager } from "./conversations";
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
 import { RepositoryError, withRepositories } from "./projects";
-import { threadPullRequests } from "./pull-requests";
+import { createPullRequest, threadPullRequests } from "./pull-requests";
 import { TerminalError, TerminalManager } from "./terminals";
 import { inspectThreadCheckout } from "./threads";
 import { forgeStatus, listForgeRepositories, listTools, ToolError } from "./tools";
@@ -306,16 +306,33 @@ const serve = (
             return;
           }
 
-          if (command.type === "thread-pull-requests") {
+          if (command.type === "thread-pull-requests" || command.type === "create-pull-request") {
             const snapshot = yield* attempt(() => store.snapshot());
             const thread = snapshot.threads.find((item) => item.id === command.threadId);
 
             if (!thread)
               return yield* Effect.fail(new RepositoryError("This Thread no longer exists."));
 
-            const project = snapshot.projects.find((item) => item.id === thread.projectId);
+            const repositories =
+              snapshot.projects.find((item) => item.id === thread.projectId)?.repositories ?? [];
+
+            if (command.type === "create-pull-request") {
+              const pullRequest = yield* attempt(() =>
+                createPullRequest(thread, repositories, command, shutdownController.signal),
+              );
+
+              send({
+                id,
+                type: "pull-request-created",
+                repositoryId: command.repositoryId,
+                pullRequest,
+              });
+
+              return;
+            }
+
             const pullRequests = yield* attempt(() =>
-              threadPullRequests(thread, project?.repositories ?? [], shutdownController.signal),
+              threadPullRequests(thread, repositories, shutdownController.signal),
             );
 
             send({ id, type: "thread-pull-requests", threadId: thread.id, pullRequests });

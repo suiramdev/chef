@@ -19,7 +19,7 @@ type Result = WorkspacePullRequest["result"];
  * branch is pushed to there. Pull requests are found from this head, so a pull request into the
  * fork's parent counts and a fork's unrelated branch of the same name never does.
  */
-type Head = { hostname: string; owner: string; name: string; ref: string };
+type Head = { hostname: string; owner: string; name: string; remote: string; ref: string };
 
 const CheckRun = Schema.Struct({
   __typename: Schema.Literal("CheckRun"),
@@ -84,7 +84,14 @@ const ChecksPage = Schema.parseJson(
 );
 
 const GraphQLErrors = Schema.parseJson(
-  Schema.Struct({ errors: Schema.Array(Schema.Struct({ type: Schema.optional(Schema.String) })) }),
+  Schema.Struct({
+    errors: Schema.Array(
+      Schema.Struct({
+        type: Schema.optional(Schema.String),
+        message: Schema.optional(Schema.String),
+      }),
+    ),
+  }),
 );
 
 /** What a failed `execFile` carries besides its exit code. */
@@ -100,6 +107,11 @@ const contextFields = `nodes {
 }
 pageInfo { hasNextPage endCursor }`;
 
+const pullRequestFragment = `fragment pullRequest on PullRequest {
+  id number title url state isDraft
+  commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { ${contextFields} } } } } }
+}`;
+
 /**
  * Pull requests whose head is this ref, in any repository (a fork's parent included): an open one
  * first, else the newest whatever its state.
@@ -112,10 +124,7 @@ const headQuery = `query($owner: String!, $name: String!, $ref: String!) {
     }
   }
 }
-fragment pullRequest on PullRequest {
-  id number title url state isDraft
-  commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { ${contextFields} } } } } }
-}`;
+${pullRequestFragment}`;
 
 const checksQuery = `query($id: ID!, $after: String!) {
   node(id: $id) {
@@ -270,7 +279,7 @@ function branchHead(
       Option.filter(
         (target) => target.hostname === "github.com" || repository?.provider === "github",
       ),
-      Option.map((target) => ({ ...target, ref })),
+      Option.map((target) => ({ ...target, remote, ref })),
     );
   });
 }
@@ -321,6 +330,56 @@ function allChecks(
   });
 }
 
+/** Maps a GitHub pull request, with all its checks; only an https link is accepted. */
+function pullRequestFrom(
+  hostname: string,
+  node: typeof PullRequestNode.Type,
+): Effect.Effect<PullRequest, unknown> {
+  const url = httpsUrl(node.url);
+
+  if (!url)
+    return Effect.fail(
+      new RepositoryError("GitHub returned an invalid pull request link. Refresh to try again."),
+    );
+
+  return allChecks(hostname, node).pipe(
+    Effect.map((checks) => ({
+      number: node.number,
+      title: node.title,
+      url,
+      state: Match.value(node.state).pipe(
+        Match.when("MERGED", () => "merged" as const),
+        Match.when("CLOSED", () => "closed" as const),
+        Match.orElse(() => (node.isDraft ? ("draft" as const) : ("open" as const))),
+      ),
+      checks,
+    })),
+  );
+}
+
+/** Classifies a gh failure from its exit code and GitHub's typed errors, never its raw text. */
+function failureKind(
+  cause: unknown,
+): "missing-cli" | "sign-in" | "not-found" | "exists" | "failed" {
+  const output = Schema.decodeUnknownOption(CommandOutput)(cause).pipe(
+    Option.getOrElse(() => ({ stdout: undefined, stderr: undefined })),
+  );
+
+  const errors = Schema.decodeUnknownOption(GraphQLErrors)(output.stdout ?? "").pipe(
+    Option.match({ onNone: () => [], onSome: ({ errors }) => errors }),
+  );
+
+  if (hasErrorCode(cause, "ENOENT")) return "missing-cli";
+  if ((isSystemError(cause) && cause.code === 4) || /HTTP 401/.test(output.stderr ?? ""))
+    return "sign-in";
+
+  if (errors.some((error) => error.type === "NOT_FOUND")) return "not-found";
+
+  return errors.some((error) => /pull request already exists/i.test(error.message ?? ""))
+    ? "exists"
+    : "failed";
+}
+
 /**
  * Asks gh for the pull request of the published head. Chef never reads or stores gh credentials,
  * and gh's raw output never reaches the interface.
@@ -338,70 +397,96 @@ function lookup(head: Head): Effect.Effect<Result> {
     Effect.flatMap(({ data }) => {
       const found = data.repository.ref?.open.nodes[0] ?? data.repository.ref?.latest.nodes[0];
 
-      if (!found) return Effect.succeed<Result>({ status: "none" });
-      const url = httpsUrl(found.url);
-
-      if (!url)
-        return Effect.succeed(
-          unavailable(
-            "failed",
-            "GitHub returned an invalid pull request link. Refresh to try again.",
-          ),
-        );
-
-      return allChecks(head.hostname, found).pipe(
-        Effect.map((checks): Result => {
-          const pullRequest: PullRequest = {
-            number: found.number,
-            title: found.title,
-            url,
-            state: Match.value(found.state).pipe(
-              Match.when("MERGED", () => "merged" as const),
-              Match.when("CLOSED", () => "closed" as const),
-              Match.orElse(() => (found.isDraft ? ("draft" as const) : ("open" as const))),
+      return found
+        ? pullRequestFrom(head.hostname, found).pipe(
+            Effect.map((pullRequest): Result => ({ status: "found", pullRequest })),
+          )
+        : Effect.succeed<Result>({ status: "none" });
+    }),
+    Effect.catchAll((cause) =>
+      Effect.succeed(
+        cause instanceof RepositoryError
+          ? unavailable("failed", cause.message)
+          : Match.value(failureKind(cause)).pipe(
+              Match.when("missing-cli", () =>
+                unavailable("missing-cli", "Install GitHub CLI (gh) to see pull requests."),
+              ),
+              Match.when("sign-in", () =>
+                unavailable(
+                  "sign-in",
+                  `Sign in with gh auth login --hostname ${head.hostname} to see pull requests.`,
+                ),
+              ),
+              Match.when("not-found", () =>
+                unavailable(
+                  "failed",
+                  `GitHub can't find ${repository} with your gh sign-in. Check the remote and your access, then refresh.`,
+                ),
+              ),
+              Match.orElse(() =>
+                unavailable(
+                  "failed",
+                  `Couldn't load pull requests for ${repository}. Check your connection, then refresh.`,
+                ),
+              ),
             ),
-            checks,
-          };
-
-          return { status: "found", pullRequest };
-        }),
-      );
-    }),
-    Effect.catchAll((cause) => {
-      const output = Schema.decodeUnknownOption(CommandOutput)(cause).pipe(
-        Option.getOrElse(() => ({ stdout: undefined, stderr: undefined })),
-      );
-
-      if (cause instanceof RepositoryError)
-        return Effect.succeed(unavailable("failed", cause.message));
-
-      if (hasErrorCode(cause, "ENOENT"))
-        return Effect.succeed(
-          unavailable("missing-cli", "Install GitHub CLI (gh) to see pull requests."),
-        );
-
-      if ((isSystemError(cause) && cause.code === 4) || /HTTP 401/.test(output.stderr ?? ""))
-        return Effect.succeed(
-          unavailable(
-            "sign-in",
-            `Sign in with gh auth login --hostname ${head.hostname} to see pull requests.`,
-          ),
-        );
-
-      const notFound = Schema.decodeUnknownOption(GraphQLErrors)(output.stdout ?? "").pipe(
-        Option.exists(({ errors }) => errors.some((error) => error.type === "NOT_FOUND")),
-      );
-
-      return Effect.succeed(
-        unavailable(
-          "failed",
-          notFound
-            ? `GitHub can't find ${repository} with your gh sign-in. Check the remote and your access, then refresh.`
-            : `Couldn't load pull requests for ${repository}. Check your connection, then refresh.`,
-        ),
-      );
-    }),
+      ),
+    ),
   );
+}
+
+/** A workspace's live branch and where it is published, or the state that stops a lookup. */
+type ResolvedWorkspace =
+  | { kind: "published"; branch: string; head: Head }
+  | { kind: "stopped"; branch: string | null; result: Result };
+
+/**
+ * Reads the workspace's current branch and its published head. A redirected workspace (moved, or a
+ * symlink to another checkout) is never read as this Thread's branch, as `refresh-thread` and
+ * terminals already refuse.
+ */
+function resolveWorkspace(
+  { workspacePath, branch: storedBranch }: Thread["workspaces"][number],
+  repository: Repository | undefined,
+  signal: AbortSignal,
+): Effect.Effect<ResolvedWorkspace> {
+  return Effect.gen(function* () {
+    const checkout = yield* attempt(() => inspectThreadCheckout(workspacePath, signal)).pipe(
+      Effect.either,
+    );
+
+    if (Either.isLeft(checkout))
+      return {
+        kind: "stopped",
+        branch: storedBranch,
+        result: unavailable(
+          "failed",
+          checkout.left instanceof RepositoryError
+            ? checkout.left.message
+            : "This Thread checkout is unavailable. Refresh to try again.",
+        ),
+      } as const;
+
+    if (checkout.right.workspacePath !== workspacePath)
+      return {
+        kind: "stopped",
+        branch: storedBranch,
+        result: unavailable(
+          "failed",
+          "This Thread checkout has moved. Restore its original path, then refresh.",
+        ),
+      } as const;
+
+    const { branch } = checkout.right;
+
+    if (!branch) return { kind: "stopped", branch, result: { status: "detached" } } as const;
+    const head = yield* branchHead(workspacePath, branch, repository);
+
+    return Option.match(head, {
+      onNone: () => ({ kind: "stopped", branch, result: { status: "not-github" } }) as const,
+      onSome: (value) => ({ kind: "published", branch, head: value }) as const,
+    });
+  });
 }
 
 /** Reads each workspace's current branch, then its pull request; one failure never hides the others. */
@@ -413,51 +498,216 @@ export function threadPullRequests(
   return runPromise(
     Effect.forEach(
       thread.workspaces,
-      ({ repositoryId, workspacePath, branch: storedBranch }) =>
-        Effect.gen(function* () {
-          const repository = repositories.find((item) => item.id === repositoryId);
-          const checkout = yield* attempt(() => inspectThreadCheckout(workspacePath, signal)).pipe(
-            Effect.either,
-          );
-
-          if (Either.isLeft(checkout))
-            return {
-              repositoryId,
-              branch: storedBranch,
-              result: unavailable(
-                "failed",
-                checkout.left instanceof RepositoryError
-                  ? checkout.left.message
-                  : "This Thread checkout is unavailable. Refresh to try again.",
-              ),
-            };
-
-          // A redirected workspace (moved, or a symlink to another checkout) must never be read
-          // as this Thread's branch, as `refresh-thread` and terminals already refuse.
-          if (checkout.right.workspacePath !== workspacePath)
-            return {
-              repositoryId,
-              branch: storedBranch,
-              result: unavailable(
-                "failed",
-                "This Thread checkout has moved. Restore its original path, then refresh.",
-              ),
-            };
-
-          const { branch } = checkout.right;
-
-          if (!branch) return { repositoryId, branch, result: { status: "detached" } as const };
-          const head = yield* branchHead(workspacePath, branch, repository);
-
-          return {
-            repositoryId,
-            branch,
-            result: Option.isSome(head)
-              ? yield* lookup(head.value)
-              : ({ status: "not-github" } as const),
-          };
-        }),
+      (workspace) =>
+        resolveWorkspace(
+          workspace,
+          repositories.find((item) => item.id === workspace.repositoryId),
+          signal,
+        ).pipe(
+          Effect.flatMap((resolved) =>
+            resolved.kind === "published"
+              ? lookup(resolved.head).pipe(
+                  Effect.map((result) => ({
+                    repositoryId: workspace.repositoryId,
+                    branch: resolved.branch,
+                    result,
+                  })),
+                )
+              : Effect.succeed({
+                  repositoryId: workspace.repositoryId,
+                  branch: resolved.branch,
+                  result: resolved.result,
+                }),
+          ),
+        ),
       { concurrency: "unbounded" },
+    ),
+  );
+}
+
+const RepositoryTarget = Schema.parseJson(
+  Schema.Struct({
+    data: Schema.Struct({
+      repository: Schema.Struct({
+        id: Schema.String,
+        defaultBranchRef: Schema.NullOr(Schema.Struct({ name: Schema.String })),
+        parent: Schema.NullOr(
+          Schema.Struct({
+            id: Schema.String,
+            nameWithOwner: Schema.String,
+            defaultBranchRef: Schema.NullOr(Schema.Struct({ name: Schema.String })),
+          }),
+        ),
+      }),
+    }),
+  }),
+);
+
+const CreatedPullRequest = Schema.parseJson(
+  Schema.Struct({
+    data: Schema.Struct({
+      createPullRequest: Schema.Struct({ pullRequest: PullRequestNode }),
+    }),
+  }),
+);
+
+const repositoryQuery = `query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    id
+    defaultBranchRef { name }
+    parent { id nameWithOwner defaultBranchRef { name } }
+  }
+}`;
+
+const createMutation = `mutation($repositoryId: ID!, $baseRefName: String!, $headRefName: String!, $headRepositoryId: ID, $title: String!, $body: String!) {
+  createPullRequest(input: { repositoryId: $repositoryId, baseRefName: $baseRefName, headRefName: $headRefName, headRepositoryId: $headRepositoryId, title: $title, body: $body }) {
+    pullRequest { ...pullRequest }
+  }
+}
+${pullRequestFragment}`;
+
+/** Workspaces with a creation in flight; a second request never creates a duplicate. */
+const creating = new Set<string>();
+
+/**
+ * Creates the pull request of a Thread workspace's branch. The base is the head repository's parent
+ * when it is a fork, else the head repository itself, on its default branch. gh is asked first, so
+ * a missing sign-in fails before anything is pushed; the branch is then pushed to its published
+ * head with the user's own Git credentials, without force and without changing Git settings.
+ */
+export function createPullRequest(
+  thread: Thread,
+  repositories: ReadonlyArray<Repository>,
+  command: { repositoryId: string; title: string; body: string },
+  signal: AbortSignal,
+): Promise<PullRequest> {
+  const workspace = thread.workspaces.find((item) => item.repositoryId === command.repositoryId);
+
+  if (!workspace)
+    throw new RepositoryError("This Repository isn't part of the Thread.", "repository");
+
+  const title = command.title.trim();
+
+  if (!title || title.length > 256)
+    throw new RepositoryError("Enter a pull request title of 256 characters or fewer.", "title");
+
+  if (command.body.length > 65536)
+    throw new RepositoryError("Shorten the description to 65,536 characters or fewer.", "title");
+
+  const key = `${thread.id}:${workspace.repositoryId}`;
+
+  if (creating.has(key))
+    throw new RepositoryError("This pull request is already being created.", "repository");
+
+  creating.add(key);
+
+  return runPromise(
+    Effect.gen(function* () {
+      const resolved = yield* resolveWorkspace(
+        workspace,
+        repositories.find((item) => item.id === workspace.repositoryId),
+        signal,
+      );
+
+      if (resolved.kind === "stopped")
+        return yield* Effect.fail(
+          new RepositoryError(
+            Match.value(resolved.result).pipe(
+              Match.when({ status: "unavailable" }, ({ message }) => message),
+              Match.when(
+                { status: "detached" },
+                () => "Check out a branch before creating a pull request.",
+              ),
+              Match.orElse(
+                () => "This branch has no GitHub remote, so Chef can't create its pull request.",
+              ),
+            ),
+            "repository",
+          ),
+        );
+
+      const { head, branch } = resolved;
+      const target = yield* graphql(head.hostname, [
+        `query=${repositoryQuery}`,
+        `owner=${head.owner}`,
+        `name=${head.name}`,
+      ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknown(RepositoryTarget)(stdout)));
+
+      const { repository } = target.data;
+      const base = repository.parent ?? repository;
+      const baseRefName = base.defaultBranchRef?.name;
+
+      if (!baseRefName)
+        return yield* Effect.fail(
+          new RepositoryError("The base repository has no default branch to target.", "repository"),
+        );
+
+      yield* attempt(() =>
+        execute(
+          "git",
+          ["-C", workspace.workspacePath, "push", head.remote, `refs/heads/${branch}:${head.ref}`],
+          {
+            encoding: "utf8",
+            timeout: 120000,
+            signal,
+            env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+          },
+        ),
+      ).pipe(
+        Effect.mapError(
+          () =>
+            new RepositoryError(
+              `Couldn't push ${branch} to ${head.owner}/${head.name}. Check your Git access to this remote, then try again.`,
+              "repository",
+            ),
+        ),
+      );
+
+      const created = yield* graphql(head.hostname, [
+        `query=${createMutation}`,
+        `repositoryId=${base.id}`,
+        `baseRefName=${baseRefName}`,
+        `headRefName=${head.ref.replace(/^refs\/heads\//, "")}`,
+        ...(repository.parent ? [`headRepositoryId=${repository.id}`] : []),
+        `title=${title}`,
+        `body=${command.body}`,
+      ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknown(CreatedPullRequest)(stdout)));
+
+      return yield* pullRequestFrom(head.hostname, created.data.createPullRequest.pullRequest);
+    }).pipe(
+      Effect.catchAll((cause) =>
+        Effect.fail(
+          cause instanceof RepositoryError
+            ? cause
+            : new RepositoryError(
+                Match.value(failureKind(cause)).pipe(
+                  Match.when(
+                    "missing-cli",
+                    () => "Install GitHub CLI (gh) to create pull requests.",
+                  ),
+                  Match.when(
+                    "sign-in",
+                    () => "Sign in with gh auth login to create pull requests.",
+                  ),
+                  Match.when(
+                    "exists",
+                    () => "A pull request already exists for this branch. Refresh to see it.",
+                  ),
+                  Match.when(
+                    "not-found",
+                    () =>
+                      "GitHub can't find this repository with your gh sign-in. Check the remote and your access.",
+                  ),
+                  Match.orElse(
+                    () =>
+                      "GitHub couldn't create the pull request. Check that the branch has commits to propose, then try again.",
+                  ),
+                ),
+                "repository",
+              ),
+        ),
+      ),
+      Effect.ensuring(Effect.sync(() => creating.delete(key))),
     ),
   );
 }

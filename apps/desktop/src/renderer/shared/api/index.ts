@@ -5,6 +5,7 @@ import {
   type ForgeProvider,
   type ForgeStatus,
   type LocalTool,
+  type PullRequest,
   type Session,
   type WorkspacePullRequest,
 } from "@chef/domain";
@@ -141,6 +142,16 @@ export const desktop = {
       throw new Error("Unexpected response from the local service");
 
     return response.pullRequests;
+  },
+  createPullRequest: async (
+    command: Extract<Command, { type: "create-pull-request" }>,
+  ): Promise<PullRequest> => {
+    const response = await send(command);
+
+    if (response.type !== "pull-request-created")
+      throw new Error("Unexpected response from the local service");
+
+    return response.pullRequest;
   },
   openTerminal: async (
     command: Extract<TerminalCommand, { type: "open-terminal" }>,
