@@ -706,7 +706,13 @@ for (const failure of [
         try {
           await fixture.window.getByRole("button", { name: "Open terminal", exact: true }).click();
 
-          await expect(fixture.window.getByRole("alert")).toHaveText(failure.message);
+          // Other panels may also report the moved checkout; the terminal's own error is checked.
+          await expect(
+            fixture.window
+              .getByRole("region", { name: "Terminal", exact: true })
+              .getByRole("alert"),
+          ).toHaveText(failure.message);
+
           expect((await snapshot(fixture.window)).sessions).toEqual([]);
           await expect(
             fixture.window.getByRole("button", { name: "Open terminal", exact: true }),
@@ -741,9 +747,9 @@ test("a stored worktree redirected to the primary checkout is rejected without a
       linked = true;
       await fixture.window.getByRole("button", { name: "Open terminal", exact: true }).click();
 
-      await expect(fixture.window.getByRole("alert")).toHaveText(
-        "This Thread's workspace is unavailable. Restore it before opening a terminal.",
-      );
+      await expect(
+        fixture.window.getByRole("region", { name: "Terminal", exact: true }).getByRole("alert"),
+      ).toHaveText("This Thread's workspace is unavailable. Restore it before opening a terminal.");
 
       expect((await snapshot(fixture.window)).sessions).toEqual([]);
       expect(await readFile(path.join(fixture.repository, "README.txt"))).toEqual(originalContent);
