@@ -282,6 +282,20 @@ async function user(message) {
       }
     }
 
+    // A child that keeps streaming for a few seconds, then completes: it outlives a closed window.
+    if (prompt.includes("fixture:child-slow")) {
+      startMessage();
+
+      for (let index = 0; index < 10; index += 1) {
+        delta(`slow-${index} `);
+        await pause(400);
+      }
+
+      await complete("slow-done");
+
+      return;
+    }
+
     if (prompt.includes("fixture:child-wait")) await pause(2500);
     await complete("Child result for " + prompt.split("Delegated task:\n")[1]);
 
