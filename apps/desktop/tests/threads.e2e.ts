@@ -135,10 +135,15 @@ async function start(
   repositoryIds: string[],
   mode: "worktree" | "checkout" = "worktree",
 ) {
+  const account = (await snapshot(window)).agentAccounts.find(
+    (item) => item.harnessId === "claude" && item.configDirectory === null,
+  );
+
+  if (!account) throw new Error("Expected native default Claude account");
   const reply = await request(window, {
     type: "start-conversation",
     projectId: selected.id,
-    harnessId: "claude",
+    agentAccountId: account.id,
     mode,
     prompt,
     repositoryIds,
@@ -4076,6 +4081,7 @@ test("released historical Thread migration preserves Project, route, Session ide
         name: "Historical terminal",
         mode: "worktree",
         harnessId: null,
+        agentAccountId: null,
         workspaces: [{ repositoryId: registered.id, branch: "legacy/work", workspacePath }],
       }),
     ]);

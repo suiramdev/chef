@@ -39,17 +39,17 @@ function readNodeReplay(): Promise<typeof ReplayProof.Type> {
             new URL("./fixtures/durable-tool-activity.ts", import.meta.url),
           );
 
-          const build = await Bun.build({
-            entrypoints: [entrypoint],
-            target: "node",
-            format: "esm",
-            outdir: directory,
-            naming: "durable-replay.mjs",
-            external: ["better-sqlite3", "@anthropic-ai/claude-agent-sdk"],
-          });
-
-          if (!build.success)
-            throw new AggregateError(build.logs, "Could not bundle the Node SQLite test entry.");
+          await promisify(execFile)(process.execPath, [
+            "build",
+            entrypoint,
+            "--target=node",
+            "--format=esm",
+            `--outfile=${path.join(directory, "durable-replay.mjs")}`,
+            "--external",
+            "better-sqlite3",
+            "--external",
+            "@anthropic-ai/claude-agent-sdk",
+          ]);
 
           await symlink(
             fileURLToPath(new URL("../../../node_modules", import.meta.url)),

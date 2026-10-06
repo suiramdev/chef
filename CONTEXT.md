@@ -16,8 +16,12 @@ _Avoid_ : Project, dossier de projet
 L’identité d’un propriétaire de Repository sur une forge, lorsqu’elle est connue. Les Repositories d’un Project peuvent appartenir à des comptes ou forges différents.
 _Avoid_ : compte du Project
 
+**Agent account** :
+Un profil local nommé ou une connexion d’un moteur d’agent. Le profil par défaut utilise la configuration native héritée ; les Threads agents conservent l’identité de leur compte, distincte de leur session native.
+_Avoid_ : compte du Project, moteur sélectionné comme identité de compte
+
 **Thread** :
-Une conversation de travail appartenant à un Project, menée avec un harness d’agent et pouvant utiliser zéro, un ou plusieurs Repositories dans leurs checkouts locaux ou worktrees.
+Une conversation de travail appartenant à un Project, menée avec un Agent account et pouvant utiliser zéro, un ou plusieurs Repositories dans leurs checkouts locaux ou worktrees. Son compte ne change pas lors d’une modification ordinaire ; les Threads terminaux historiques n’ont pas de compte.
 _Avoid_ : trade, checkout, worktree, Repository
 
 **Session** :

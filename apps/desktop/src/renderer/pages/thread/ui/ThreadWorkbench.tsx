@@ -78,12 +78,14 @@ export function ThreadWorkbench({
   project,
   sessions,
   children,
+  accountDetails,
   costDetails,
 }: {
   thread: Thread;
   project: Project;
   sessions: ReadonlyArray<Session>;
   children: ReactNode;
+  accountDetails?: ReactNode;
   costDetails?: ReactNode;
 }) {
   const { refresh } = useDesktopState();
@@ -430,6 +432,7 @@ export function ThreadWorkbench({
             </span>
           </div>
         </div>
+        {accountDetails}
         {costDetails}
         <Button
           ref={addButton}

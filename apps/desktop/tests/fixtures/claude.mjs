@@ -1,19 +1,42 @@
 #!/usr/bin/env node
 // Controlled CLI protocol fixture for tests only. Never evidence of real AI success.
 import { execFileSync, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { access, appendFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, watch } from "node:fs";
+import { access, appendFile, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import path from "node:path";
 import readline from "node:readline";
 
 const args = process.argv.slice(2);
 
 if (args.includes("--version")) {
-  console.log("2.1.228 (Claude Code controlled test fixture)");
-  process.exit(0);
-}
+  if (path.basename(process.argv[1]) === "codex" && process.env.CHEF_FIXTURE_CODEX_GATE) {
+    const gate = process.env.CHEF_FIXTURE_CODEX_GATE;
+    const released = new Promise((resolve, reject) => {
+      const watcher = watch(path.dirname(gate), () => {
+        if (!existsSync(gate)) return;
+        watcher.close();
+        resolve();
+      });
 
-if (args[0] === "auth" && args[1] === "status") {
-  console.log(JSON.stringify({ loggedIn: true, authMethod: "controlled-test-fixture" }));
+      watcher.on("error", reject);
+
+      if (existsSync(gate)) {
+        watcher.close();
+        resolve();
+      }
+    });
+
+    await writeFile(`${gate}.waiting`, String(process.pid));
+    await released;
+  }
+
+  console.log(
+    path.basename(process.argv[1]) === "codex"
+      ? "codex-cli (controlled version fixture only)"
+      : "2.1.228 (Claude Code controlled test fixture)",
+  );
+
   process.exit(0);
 }
 
@@ -37,6 +60,133 @@ const record = async (value) => {
   if (process.env.CHEF_FIXTURE_LOG_FILE)
     await appendFile(process.env.CHEF_FIXTURE_LOG_FILE, JSON.stringify(value) + "\n");
 };
+
+const selectors = Object.fromEntries(
+  ["CLAUDE_CONFIG_DIR", "ANTHROPIC_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR"].map((key) => [
+    key,
+    process.env[key] ?? null,
+  ]),
+);
+
+// Controlled profiles own durable connection/session state. The selector tuple distinguishes
+// absent, empty and set values without pretending to read a real Claude credential store.
+const stateDirectory =
+  process.env.CHEF_FIXTURE_NATIVE_STATE_DIR ??
+  path.join(path.dirname(process.argv[1]), "native-state");
+
+const profileDirectory = path.join(
+  stateDirectory,
+  createHash("sha256").update(JSON.stringify(selectors)).digest("hex"),
+);
+
+await mkdir(path.join(profileDirectory, "sessions"), { recursive: true, mode: 0o700 });
+
+const connectionFile = path.join(profileDirectory, "connection.json");
+let connection;
+
+try {
+  connection = JSON.parse(await readFile(connectionFile, "utf8"));
+} catch (cause) {
+  if (cause.code !== "ENOENT") throw cause;
+  // Existing controlled protocol scenarios start connected; a test can explicitly disconnect
+  // its profile. This is fixture state, never a claim about real authentication.
+  connection = { loggedIn: true, authMethod: "controlled-test-fixture" };
+}
+
+if (args[0] === "--fixture-disconnect") {
+  await writeFile(connectionFile, JSON.stringify({ loggedIn: false, authMethod: null }), {
+    mode: 0o600,
+  });
+
+  process.exit(0);
+}
+
+if (args[0] === "--fixture-seed-session") {
+  const [, id, cwd, marker] = args;
+
+  if (!id || !cwd || !marker)
+    throw new Error("Native fixture session seed needs identity, cwd and marker");
+
+  await writeFile(
+    path.join(
+      profileDirectory,
+      "sessions",
+      createHash("sha256").update(id).digest("hex") + ".json",
+    ),
+    JSON.stringify({ sessionId: id, cwd: await realpath(cwd), marker }),
+    { mode: 0o600 },
+  );
+
+  await writeFile(
+    connectionFile,
+    JSON.stringify({
+      loggedIn: true,
+      authMethod: "claude.ai",
+      email: "fixture-native@example.invalid",
+    }),
+    { mode: 0o600 },
+  );
+
+  process.exit(0);
+}
+
+if (args[0] === "auth" && args[1] === "status") {
+  process.stdout.write(
+    process.env.CHEF_FIXTURE_AUTH_FILE
+      ? await readFile(process.env.CHEF_FIXTURE_AUTH_FILE, "utf8")
+      : JSON.stringify(connection),
+  );
+
+  process.exit(0);
+}
+
+if (args[0] === "auth" && args[1] === "login") {
+  await writeFile(
+    connectionFile,
+    JSON.stringify({
+      loggedIn: true,
+      authMethod: "claude.ai",
+      email: "fixture-native@example.invalid",
+    }),
+    { mode: 0o600 },
+  );
+
+  console.log("Controlled fixture profile connected; no real authentication occurred.");
+  process.exit(0);
+}
+
+const nativeCwd = await realpath(process.cwd());
+
+const sessionFile = path.join(
+  profileDirectory,
+  "sessions",
+  createHash("sha256").update(sessionId).digest("hex") + ".json",
+);
+
+let nativeSession;
+
+if (resume) {
+  try {
+    nativeSession = JSON.parse(await readFile(sessionFile, "utf8"));
+  } catch (cause) {
+    if (cause.code !== "ENOENT") throw cause;
+    console.error("Controlled native session is unavailable in this profile.");
+    process.exit(1);
+  }
+
+  if (nativeSession.sessionId !== sessionId || nativeSession.cwd !== nativeCwd) {
+    console.error("Controlled native session does not belong to this working directory.");
+    process.exit(1);
+  }
+} else {
+  nativeSession = { sessionId, cwd: nativeCwd, marker: null };
+  await writeFile(sessionFile, JSON.stringify(nativeSession), { mode: 0o600 });
+}
+
+if (!connection.loggedIn) {
+  console.error("Controlled native profile requires authentication.");
+  process.exit(1);
+}
 
 await record({ kind: "spawn", arguments: args, pid: process.pid, sessionId });
 
@@ -313,6 +463,28 @@ async function user(message) {
   }
 
   startMessage();
+
+  const requestPrompt = prompt.split("\n\nUser prompt:\n").at(-1);
+
+  if (requestPrompt === "Repeat marker") {
+    if (!nativeSession.marker) {
+      result("This native session has no stored marker.", undefined, true);
+
+      return;
+    }
+
+    await complete(`Native stored marker: ${nativeSession.marker}`);
+
+    return;
+  }
+
+  if (requestPrompt.startsWith("Remember marker: ")) {
+    nativeSession.marker = requestPrompt.slice("Remember marker: ".length);
+    await writeFile(sessionFile, JSON.stringify(nativeSession), { mode: 0o600 });
+    await complete(`Native stored marker: ${nativeSession.marker}`);
+
+    return;
+  }
 
   if (
     process.env.CHEF_FIXTURE_FAILURE &&

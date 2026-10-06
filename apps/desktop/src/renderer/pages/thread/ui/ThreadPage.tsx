@@ -62,12 +62,33 @@ function ConversationWorkspace({
   sessions: ReadonlyArray<Session>;
 }) {
   const conversation = useConversation(thread.id);
+  const { view } = useDesktopState();
+  const account =
+    view.status === "ready"
+      ? view.snapshot.agentAccounts.find((item) => item.id === thread.agentAccountId)
+      : undefined;
+
+  const accountLabel = account
+    ? `${account.name} · ${account.harnessId === "claude" ? "Claude Code" : "Codex"}`
+    : "Account unavailable";
 
   return (
     <ThreadWorkbench
       thread={thread}
       project={project}
       sessions={sessions}
+      accountDetails={
+        <Button
+          variant="ghost"
+          size="sm"
+          className="min-w-0 max-w-64 shrink"
+          render={<Link to="/settings/accounts" />}
+          aria-label={`Agent account: ${accountLabel}`}
+          title={accountLabel}
+        >
+          <span className="truncate">{accountLabel}</span>
+        </Button>
+      }
       costDetails={
         <ThreadUsage
           usage={conversation.usage}

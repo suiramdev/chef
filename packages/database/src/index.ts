@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  AgentAccount,
   ConversationEvent,
   defaultThreadLayout,
   DiffSession,
@@ -32,6 +33,7 @@ export interface Database {
   snapshot(): Promise<{
     machine: Machine;
     projects: ReadonlyArray<Project>;
+    agentAccounts: ReadonlyArray<AgentAccount>;
     threads: ReadonlyArray<Thread>;
     sessions: ReadonlyArray<Session>;
     lastProjectId: string | null;
@@ -48,7 +50,7 @@ export interface Database {
   selectProject(projectId: string | null): Promise<void>;
   /** Records a Thread, with its Project, as the last destination. */
   selectThread(threadId: string): Promise<void>;
-  /** Writes the name, harness and workspaces of a Thread; its layout is written only by `setThreadLayout`. */
+  /** Writes only the name and workspaces; harness/account ownership is immutable and layout belongs to `setThreadLayout`. */
   updateThread(thread: Thread): Promise<void>;
   setThreadLayout(threadId: string, layout: ThreadLayout): Promise<void>;
   beginConversationRun(
@@ -234,6 +236,20 @@ export async function openDatabase(filename: string): Promise<Database> {
             if (!threadColumnsNow.some((column) => column.name === "harness_session_cwd"))
               yield* sql`ALTER TABLE threads ADD COLUMN harness_session_cwd TEXT`;
 
+            yield* sql`CREATE TABLE IF NOT EXISTS agent_accounts (
+            id TEXT PRIMARY KEY,
+            harness_id TEXT NOT NULL CHECK (harness_id IN ('claude', 'codex')),
+            name TEXT NOT NULL,
+            config_directory TEXT,
+            UNIQUE (harness_id, name)
+          )`;
+
+            yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS agent_accounts_default ON agent_accounts(harness_id)
+            WHERE config_directory IS NULL`;
+
+            if (!threadColumnsNow.some((column) => column.name === "agent_account_id"))
+              yield* sql`ALTER TABLE threads ADD COLUMN agent_account_id TEXT REFERENCES agent_accounts(id)`;
+
             // The old fixed panel columns are migrated below, after Session repository repair.
 
             // One Git changes review per Thread workspace; terminal Sessions keep their own table.
@@ -411,6 +427,19 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`PRAGMA user_version = 1`;
             }
 
+            if ((version?.user_version ?? 0) < 2) {
+              yield* sql`INSERT INTO agent_accounts (id, harness_id, name, config_directory)
+              VALUES (${randomUUID()}, 'claude', 'Claude Code default', NULL),
+                (${randomUUID()}, 'codex', 'Codex default', NULL)`;
+
+              yield* sql`UPDATE threads SET agent_account_id = (
+              SELECT id FROM agent_accounts
+              WHERE harness_id = threads.harness_id AND config_directory IS NULL
+            ) WHERE harness_id IN ('claude', 'codex') AND agent_account_id IS NULL`;
+
+              yield* sql`PRAGMA user_version = 2`;
+            }
+
             yield* sql`DROP TABLE IF EXISTS forge_preferences`;
 
             yield* sql`INSERT OR IGNORE INTO machine (singleton, id) VALUES (1, ${randomUUID()})`;
@@ -508,15 +537,23 @@ export async function openDatabase(filename: string): Promise<Database> {
           const disabledForgeHosts =
             yield* sql`SELECT provider, hostname FROM disabled_forge_hosts ORDER BY provider, hostname`;
 
+          const agentAccounts =
+            yield* sql`SELECT id, harness_id AS harnessId, name, config_directory AS configDirectory
+            FROM agent_accounts
+            ORDER BY CASE harness_id WHEN 'claude' THEN 0 ELSE 1 END,
+              config_directory IS NOT NULL, name, id`;
+
           const threads = yield* sql<{
             id: string;
             projectId: string;
             name: string;
             mode: string;
             harnessId: string | null;
+            agentAccountId: string | null;
             layout: string;
           }>`
-            SELECT id, project_id AS projectId, name, mode, harness_id AS harnessId, layout_json AS layout
+            SELECT id, project_id AS projectId, name, mode, harness_id AS harnessId,
+              agent_account_id AS agentAccountId, layout_json AS layout
             FROM threads ORDER BY name, id`;
 
           const workspaces = yield* sql<{
@@ -551,6 +588,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           return {
             machine: Schema.decodeUnknownSync(Machine)(machine),
+            agentAccounts: Schema.decodeUnknownSync(Schema.Array(AgentAccount))(agentAccounts),
             threads: Schema.decodeUnknownSync(Schema.Array(Thread))(
               threads.map(({ layout, ...thread }) => ({
                 ...thread,
@@ -637,7 +675,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               if (!existing)
                 return yield* Effect.fail(new Error("Thread no longer belongs to this Project"));
 
-              yield* sql`UPDATE threads SET name = ${thread.name}, harness_id = ${thread.harnessId} WHERE id = ${thread.id}`;
+              yield* sql`UPDATE threads SET name = ${thread.name} WHERE id = ${thread.id}`;
               yield* sql`DELETE FROM thread_workspaces WHERE thread_id = ${thread.id}`;
               yield* saveWorkspaces(thread);
             }),
@@ -652,12 +690,37 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
+              const [account] = yield* sql`SELECT id FROM agent_accounts
+              WHERE id = ${thread.agentAccountId} AND harness_id = ${thread.harnessId}`;
+
+              if (!account)
+                return yield* Effect.fail(
+                  new Error("The Thread's account is missing or belongs to another harness"),
+                );
+
               if (create) {
-                yield* sql`INSERT INTO threads (id, project_id, name, mode, harness_id, layout_json)
+                yield* sql`INSERT INTO threads (id, project_id, name, mode, harness_id, agent_account_id, layout_json)
               VALUES (${thread.id}, ${thread.projectId}, ${thread.name}, ${thread.mode}, ${thread.harnessId},
-                ${JSON.stringify(thread.layout)})`;
+                ${thread.agentAccountId}, ${JSON.stringify(thread.layout)})`;
 
                 yield* saveWorkspaces(thread);
+              } else {
+                const [existing] = yield* sql<{
+                  projectId: string;
+                  harnessId: string | null;
+                  agentAccountId: string | null;
+                }>`SELECT project_id AS projectId, harness_id AS harnessId, agent_account_id AS agentAccountId
+                FROM threads WHERE id = ${thread.id}`;
+
+                if (
+                  !existing ||
+                  existing.projectId !== thread.projectId ||
+                  existing.harnessId !== thread.harnessId ||
+                  existing.agentAccountId !== thread.agentAccountId
+                )
+                  return yield* Effect.fail(
+                    new Error("Thread no longer belongs to this Project, harness or account"),
+                  );
               }
 
               yield* sql`INSERT INTO conversation_runs (id, thread_id, status) VALUES (${runId}, ${thread.id}, 'preparing')`;

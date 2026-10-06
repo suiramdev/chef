@@ -115,6 +115,7 @@ export function withControlledClaude<T>(
             runClaude({
               harnessId: "claude",
               executable,
+              environment: process.env,
               prompt: JSON.stringify(scenario),
               cwd: directory,
               directories: [],

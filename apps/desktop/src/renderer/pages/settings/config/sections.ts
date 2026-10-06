@@ -8,6 +8,7 @@ export const settingsSections = [
   { to: "/settings/general", label: "General", icon: IconSettingsGear2 },
   { to: "/settings/appearance", label: "Appearance", icon: IconCircleHalfFill },
   { to: "/settings/projects", label: "Projects", icon: IconFolders },
+  { to: "/settings/accounts", label: "Agent accounts", icon: IconServer },
   { to: "/settings/forges", label: "Forges", icon: IconServer },
   { to: "/settings/tools", label: "Tools", icon: IconToolbox },
 ] as const;

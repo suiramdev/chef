@@ -25,6 +25,10 @@ export function Layout() {
       if (request !== generation.current) return;
       hadConnected.current = true;
       setConnectionLost(false);
+      useEnvironmentStore
+        .getState()
+        .syncAccounts(snapshot.agentAccounts.map((account) => account.id));
+
       setView({ status: "ready", snapshot });
     } catch {
       if (request === generation.current) {
@@ -39,6 +43,10 @@ export function Layout() {
       generation.current++;
       hadConnected.current = true;
       setConnectionLost(false);
+      useEnvironmentStore
+        .getState()
+        .syncAccounts(snapshot.agentAccounts.map((account) => account.id));
+
       setView({ status: "ready", snapshot });
     });
 

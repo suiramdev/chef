@@ -1,10 +1,16 @@
-import type { ForgeProvider, ForgeStatus, HarnessStatus, LocalTool } from "@chef/domain";
+import type { AgentAccountStatus, ForgeProvider, ForgeStatus, LocalTool } from "@chef/domain";
 import { create } from "zustand";
 
 import { desktop, userMessage } from "../api";
 
 /** A forge CLI's report, or why it couldn't be asked. */
 export type ForgeStatusLoad = ForgeStatus | { cli: "failed"; message: string };
+
+export interface AgentAccountStatusLoad {
+  status?: AgentAccountStatus;
+  loading: boolean;
+  error?: string;
+}
 
 export const forgeProviders = ["github", "gitlab", "gitea", "forgejo"] as const;
 
@@ -16,11 +22,10 @@ type EnvironmentState = {
   tools: ReadonlyArray<LocalTool> | undefined;
   toolsLoading: boolean;
   toolsError: string | undefined;
-  harnesses: ReadonlyArray<HarnessStatus> | undefined;
-  harnessesLoading: boolean;
-  harnessesError: string | undefined;
-  loadHarnesses(): void;
-  refreshHarnesses(): void;
+  accountStatuses: Partial<Record<string, AgentAccountStatusLoad>>;
+  syncAccounts(ids: readonly string[]): void;
+  loadAccounts(): void;
+  refreshAccounts(): void;
   /** Undefined entry means "never read" or "being read again on request". */
   forgeStatuses: Partial<Record<ForgeProvider, ForgeStatusLoad>>;
   loadTools(): void;
@@ -32,11 +37,14 @@ type EnvironmentState = {
   revalidate(): void;
 };
 
-// Bookkeeping that never renders: request generations, read times and in-flight forges.
+// Bookkeeping that never renders: request generations, read times and single-flight probes.
 let toolsRun = 0;
 let toolsReadAt: number | undefined;
-let harnessesRun = 0;
-let harnessesReadAt: number | undefined;
+let accountRun = 0;
+const accountIds = new Set<string>();
+const accountGeneration = new Map<string, number>();
+const accountReadAt = new Map<string, number>();
+const accountPending = new Set<string>();
 const forgeRun: Record<ForgeProvider, number> = { github: 0, gitlab: 0, gitea: 0, forgejo: 0 };
 const forgeReadAt: Partial<Record<ForgeProvider, number>> = {};
 const forgePending = new Set<ForgeProvider>();
@@ -62,20 +70,45 @@ export const useEnvironmentStore = create<EnvironmentState>()((set, get) => {
     );
   }
 
-  function readHarnesses(force: boolean) {
-    if (get().harnessesLoading) return;
-    if (!force && harnessesReadAt !== undefined && Date.now() - harnessesReadAt < freshFor) return;
-    const run = ++harnessesRun;
-    set({ harnessesLoading: true, harnessesError: undefined });
-    void desktop.harnesses().then(
-      (harnesses) => {
-        if (run !== harnessesRun) return;
-        harnessesReadAt = Date.now();
-        set({ harnesses, harnessesLoading: false, harnessesError: undefined });
+  function readAccount(id: string, force: boolean) {
+    if (!accountIds.has(id) || accountPending.has(id)) return;
+    const readAt = accountReadAt.get(id);
+
+    if (!force && readAt !== undefined && Date.now() - readAt < freshFor) return;
+    const run = ++accountRun;
+
+    accountGeneration.set(id, run);
+    accountPending.add(id);
+    set((state) => ({
+      accountStatuses: {
+        ...state.accountStatuses,
+        [id]: { status: state.accountStatuses[id]?.status, loading: true },
+      },
+    }));
+
+    void desktop.agentAccountStatus(id).then(
+      (status) => {
+        if (accountGeneration.get(id) !== run || !accountIds.has(id)) return;
+        accountPending.delete(id);
+        accountReadAt.set(id, Date.now());
+        set((state) => ({
+          accountStatuses: { ...state.accountStatuses, [id]: { status, loading: false } },
+        }));
       },
       (failure) => {
-        if (run === harnessesRun)
-          set({ harnessesLoading: false, harnessesError: userMessage(failure) });
+        if (accountGeneration.get(id) !== run || !accountIds.has(id)) return;
+        accountPending.delete(id);
+        accountReadAt.delete(id);
+        set((state) => ({
+          accountStatuses: {
+            ...state.accountStatuses,
+            [id]: {
+              status: state.accountStatuses[id]?.status,
+              loading: false,
+              error: userMessage(failure),
+            },
+          },
+        }));
       },
     );
   }
@@ -111,11 +144,33 @@ export const useEnvironmentStore = create<EnvironmentState>()((set, get) => {
     tools: undefined,
     toolsLoading: false,
     toolsError: undefined,
-    harnesses: undefined,
-    harnessesLoading: false,
-    harnessesError: undefined,
-    loadHarnesses: () => readHarnesses(false),
-    refreshHarnesses: () => readHarnesses(true),
+    accountStatuses: {},
+    syncAccounts: (ids) => {
+      if (ids.length === accountIds.size && ids.every((id) => accountIds.has(id))) return;
+      const next = new Set(ids);
+
+      for (const id of accountIds) {
+        if (next.has(id)) continue;
+        accountGeneration.delete(id);
+        accountReadAt.delete(id);
+        accountPending.delete(id);
+      }
+
+      accountIds.clear();
+
+      for (const id of next) accountIds.add(id);
+      set((state) => ({
+        accountStatuses: Object.fromEntries(
+          Object.entries(state.accountStatuses).filter(([id]) => next.has(id)),
+        ),
+      }));
+    },
+    loadAccounts: () => {
+      for (const id of accountIds) readAccount(id, false);
+    },
+    refreshAccounts: () => {
+      for (const id of accountIds) readAccount(id, true);
+    },
     forgeStatuses: {},
     loadTools: () => readTools(false),
     refreshTools: () => readTools(true),
@@ -130,8 +185,9 @@ export const useEnvironmentStore = create<EnvironmentState>()((set, get) => {
     revalidate: () => {
       toolsRun++;
       toolsReadAt = undefined;
-      harnessesRun++;
-      harnessesReadAt = undefined;
+      accountGeneration.clear();
+      accountReadAt.clear();
+      accountPending.clear();
 
       for (const provider of forgeProviders) {
         forgeRun[provider]++;
@@ -139,11 +195,13 @@ export const useEnvironmentStore = create<EnvironmentState>()((set, get) => {
       }
 
       forgePending.clear();
-      set({ toolsLoading: false, harnessesLoading: false });
+      set({ toolsLoading: false });
 
       // Only what a screen already loaded is read again.
       if (get().tools !== undefined) readTools(true);
-      if (get().harnesses !== undefined) readHarnesses(true);
+      for (const id of accountIds)
+        if (get().accountStatuses[id] !== undefined) readAccount(id, true);
+
       for (const provider of forgeProviders)
         if (get().forgeStatuses[provider] !== undefined) readForge(provider, true);
     },

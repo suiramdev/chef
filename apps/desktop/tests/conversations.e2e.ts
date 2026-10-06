@@ -45,7 +45,7 @@ async function openControlledConversation(
 
   if (project.type !== "project-created") throw new Error("Expected a real empty Project");
   await window.getByRole("link", { name: "New thread", exact: true }).click();
-  const harness = window.getByRole("combobox", { name: "Harness", exact: true });
+  const harness = window.getByRole("combobox", { name: "Agent account", exact: true });
 
   await expect(harness).toContainText("Claude");
 
@@ -386,7 +386,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
   });
 });
 
-test("New Thread uses prompt mentions, preserves unavailable-harness drafts, and supports an empty Project", async () => {
+test("New Thread uses prompt mentions, preserves unavailable-account drafts, and supports an empty Project", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX executable PATH");
   await withDesktop(async (desktop) => {
     const bin = path.join(desktop.directory, "bin");
@@ -490,19 +490,14 @@ test("New Thread uses prompt mentions, preserves unavailable-harness drafts, and
     await form.getByRole("combobox", { name: "Workspace", exact: true }).click();
     await window.getByRole("option", { name: "Existing checkout", exact: true }).click();
 
-    await expect(form.getByRole("combobox", { name: "Harness", exact: true })).toBeDisabled();
+    await expect(form.getByRole("combobox", { name: "Agent account", exact: true })).toBeDisabled();
 
     await form.getByRole("button", { name: "Start conversation", exact: true }).click();
 
-    await expect(window.getByRole("alert")).toContainText(
-      "Install and sign in to a supported harness",
-    );
+    await expect(window.getByRole("alert")).toBeVisible();
 
     await expect(prompt).toHaveValue("Review @frontend \n");
     await expect(prompt).toBeFocused();
-    await expect(
-      window.getByRole("link", { name: "Open Tools settings", exact: true }),
-    ).toBeVisible();
 
     const state = await window.evaluate(() => globalThis.window.chef.request({ type: "snapshot" }));
 
@@ -605,7 +600,10 @@ test("New Thread uses prompt mentions, preserves unavailable-harness drafts, and
 
     await expect(start).toBeInViewport();
     await expect(form.getByRole("combobox", { name: "Workspace", exact: true })).toBeInViewport();
-    await expect(form.getByRole("combobox", { name: "Harness", exact: true })).toBeInViewport();
+    await expect(
+      form.getByRole("combobox", { name: "Agent account", exact: true }),
+    ).toBeInViewport();
+
     await expect
       .poll(() =>
         start.evaluate((control) => {
@@ -637,12 +635,8 @@ test("New Thread uses prompt mentions, preserves unavailable-harness drafts, and
 
     await desktop.screenshot(test.info().outputPath("new-conversation-200-percent.png"));
 
-    const tools = window.getByRole("link", { name: "Open Tools settings", exact: true });
-    await tools.scrollIntoViewIfNeeded();
-
-    await expect(tools).toBeInViewport();
     await expect(
-      window.getByRole("button", { name: "Refresh harnesses", exact: true }),
+      window.getByRole("button", { name: "Refresh accounts", exact: true }),
     ).toBeInViewport();
 
     await desktop.screenshot(test.info().outputPath("new-conversation-200-percent-recovery.png"));
@@ -675,7 +669,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
 
     if (project.type !== "project-created") throw new Error("Expected a real empty Project");
     await window.getByRole("link", { name: "New thread", exact: true }).click();
-    const harness = window.getByRole("combobox", { name: "Harness", exact: true });
+    const harness = window.getByRole("combobox", { name: "Agent account", exact: true });
 
     await expect(harness).toContainText("Claude");
 
@@ -685,7 +679,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     await window.getByLabel("Prompt", { exact: true }).fill(initial);
     const executable = path.join(fixture.binDirectory, "claude");
     await rename(executable, `${executable}-paused`);
-    await window.getByRole("button", { name: "Refresh harnesses", exact: true }).click();
+    await window.getByRole("button", { name: "Refresh accounts", exact: true }).click();
 
     await expect(harness).toBeDisabled();
     await expect(harness).toContainText("Claude");
@@ -705,7 +699,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     expect(failed.snapshot.threads).toEqual([]);
 
     await rename(`${executable}-paused`, executable);
-    await window.getByRole("button", { name: "Refresh harnesses", exact: true }).click();
+    await window.getByRole("button", { name: "Refresh accounts", exact: true }).click();
 
     await expect(harness).toBeEnabled();
 

@@ -1,7 +1,7 @@
 import {
   TerminalEvent,
   ConversationEvent,
-  type HarnessStatus,
+  type AgentAccountStatus,
   type ForgeProvider,
   type ForgeStatus,
   type LocalTool,
@@ -124,13 +124,13 @@ export const desktop = {
     if (response.type !== "conversation-ack")
       throw new Error("Unexpected response from the local service");
   },
-  harnesses: async (): Promise<ReadonlyArray<HarnessStatus>> => {
-    const response = await send({ type: "harnesses" });
+  agentAccountStatus: async (agentAccountId: string): Promise<AgentAccountStatus> => {
+    const response = await send({ type: "agent-account-status", agentAccountId });
 
-    if (response.type !== "harnesses")
+    if (response.type !== "agent-account-status")
       throw new Error("Unexpected response from the local service");
 
-    return response.harnesses;
+    return response.status;
   },
   refreshThread: async (threadId: string): Promise<void> => {
     const response = await send({ type: "refresh-thread", threadId });

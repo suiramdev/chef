@@ -190,10 +190,15 @@ test("a Thread shows the GitHub pull request of its published branch and all its
       const project = created.snapshot.projects.find((item) => item.id === created.projectId);
 
       if (!project) throw new Error("Expected the registered Project");
+      const account = created.snapshot.agentAccounts.find(
+        (item) => item.harnessId === "claude" && item.configDirectory === null,
+      );
+
+      if (!account) throw new Error("Expected native default Claude account");
       const started = await request(window, {
         type: "start-conversation",
         projectId: project.id,
-        harnessId: "claude",
+        agentAccountId: account.id,
         mode: "worktree",
         prompt: "Work in @engine and @web",
         repositoryIds: project.repositories.map((item) => item.id),

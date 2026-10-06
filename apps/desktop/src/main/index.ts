@@ -241,7 +241,7 @@ async function requestDaemon(command: Command): Promise<Reply> {
   else if (command.type === "forge-repositories") timeout = 30000;
   else if (command.type === "forge-status") timeout = 50000;
   else if (
-    command.type === "harnesses" ||
+    command.type === "agent-account-status" ||
     command.type === "start-conversation" ||
     command.type === "send-message" ||
     command.type === "cancel-run"

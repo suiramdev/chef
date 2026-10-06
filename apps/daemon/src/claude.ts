@@ -189,6 +189,7 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
     attempt(async () => {
       const options: Options = {
         pathToClaudeCodeExecutable: request.executable,
+        env: { ...request.environment },
         cwd: request.cwd,
         additionalDirectories: request.directories,
         resume: request.resume ?? undefined,

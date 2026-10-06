@@ -36,6 +36,8 @@ export interface AgentDelegate {
 export interface AgentRequest {
   harnessId: HarnessId;
   executable: string;
+  /** Full native profile environment, including deliberately absent or empty selectors. */
+  environment: Readonly<Record<string, string | undefined>>;
   prompt: string;
   cwd: string;
   directories: string[];

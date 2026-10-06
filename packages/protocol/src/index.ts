@@ -1,7 +1,7 @@
 import {
   ConversationEvent,
-  HarnessId,
-  HarnessStatus,
+  AgentAccount,
+  AgentAccountStatus,
   ForgeHost,
   ForgeHostname,
   ForgeProvider,
@@ -29,6 +29,7 @@ import { Schema } from "effect";
 export const Snapshot = Schema.Struct({
   machine: Machine,
   projects: Schema.Array(Project),
+  agentAccounts: Schema.Array(AgentAccount),
   threads: Schema.Array(Thread),
   sessions: Schema.Array(Session),
   /** The last destination: its Thread when one was opened last, else the Project, else none. */
@@ -107,7 +108,7 @@ const RepositoryIds = Schema.Array(Schema.UUID).pipe(Schema.maxItems(20));
 export const StartConversationCommand = Schema.Struct({
   type: Schema.Literal("start-conversation"),
   projectId: ProjectId,
-  harnessId: HarnessId,
+  agentAccountId: Schema.UUID,
   mode: Schema.Literal("worktree", "checkout"),
   prompt: ConversationPrompt,
   repositoryIds: RepositoryIds,
@@ -140,7 +141,7 @@ export const ConversationCommand = Schema.Union(
     decision: Schema.Literal("allow", "deny"),
     answers: Schema.optional(Schema.Record({ key: Schema.String, value: Schema.String })),
   }),
-  Schema.Struct({ type: Schema.Literal("harnesses") }),
+  Schema.Struct({ type: Schema.Literal("agent-account-status"), agentAccountId: Schema.UUID }),
 );
 
 export type ConversationCommand = typeof ConversationCommand.Type;
@@ -254,7 +255,7 @@ export const RequestField = Schema.Literal(
   "branch",
   "repository",
   "prompt",
-  "harness",
+  "account",
   "project",
   "title",
   "body",
@@ -279,8 +280,8 @@ export const Response = Schema.Union(
   Schema.Struct({ id: Schema.String, type: Schema.Literal("conversation-ack") }),
   Schema.Struct({
     id: Schema.String,
-    type: Schema.Literal("harnesses"),
-    harnesses: Schema.Array(HarnessStatus),
+    type: Schema.Literal("agent-account-status"),
+    status: AgentAccountStatus,
   }),
   Schema.Struct({
     id: Schema.String,

@@ -1,4 +1,3 @@
-import type { HarnessId } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
   Select,
@@ -24,23 +23,44 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   const navigate = useNavigate();
   const id = useId();
   const projects = view.status === "ready" ? view.snapshot.projects : [];
+  const agentAccounts = view.status === "ready" ? view.snapshot.agentAccounts : [];
   const initialProject =
     projects.find((item) => item.id === initialProjectId) ??
     (initialProjectId === undefined && projects.length === 1 ? projects[0] : undefined);
 
   const [projectId, setProjectId] = useState<string | null>(initialProject?.id ?? null);
-  const [harnessId, setHarnessId] = useState<HarnessId | null>(null);
+  const [agentAccountId, setAgentAccountId] = useState<string | null>(null);
   const [prompt, setPrompt] = useState("");
   const [staleMentions, setStaleMentions] = useState<string[]>([]);
   const [mode, setMode] = useState<"worktree" | "checkout">("worktree");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; field: string }>();
   const project = projects.find((item) => item.id === projectId);
-  const { harnesses, harnessesLoading, harnessesError, loadHarnesses, refreshHarnesses } =
-    useEnvironmentStore();
+  const { accountStatuses, loadAccounts, refreshAccounts } = useEnvironmentStore();
+  const accountsLoading = agentAccounts.some(
+    (account) => !accountStatuses[account.id] || accountStatuses[account.id]?.loading,
+  );
 
-  const available = (harnesses ?? []).filter((item) => item.available);
-  const selectedHarness = harnesses?.find((item) => item.id === harnessId);
+  const available = agentAccounts.filter((account) => {
+    const load = accountStatuses[account.id];
+
+    return !load?.loading && !load?.error && load?.status?.available;
+  });
+
+  const selectedAccount = agentAccounts.find((account) => account.id === agentAccountId);
+  const selectedLoad = agentAccountId ? accountStatuses[agentAccountId] : undefined;
+  const selectedStatus = selectedLoad?.status;
+  const selectedLoading =
+    agentAccountId === null ? accountsLoading : (selectedLoad?.loading ?? false);
+
+  const accountItems = agentAccounts.map((account) => ({
+    value: account.id,
+    label: `${account.name} · ${account.harnessId === "claude" ? "Claude Code" : "Codex"}`,
+  }));
+
+  if (agentAccountId && !selectedAccount)
+    accountItems.push({ value: agentAccountId, label: "Account unavailable" });
+
   const mentionWarning =
     "Repository mentions came from another Project. Remove them and reselect the repositories before starting.";
 
@@ -51,20 +71,25 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
 
   useEffect(() => {
     current.current = true;
-    loadHarnesses();
 
     return () => {
       current.current = false;
     };
-  }, [loadHarnesses]);
+  }, []);
 
   useEffect(() => {
-    if (harnessId === null) {
-      const initial = harnesses?.find((item) => item.available);
+    loadAccounts();
+  }, [agentAccounts, loadAccounts]);
 
-      if (initial) setHarnessId(initial.id);
-    }
-  }, [harnesses, harnessId]);
+  useEffect(() => {
+    if (agentAccountId !== null) return;
+    const initial =
+      available.find(
+        (account) => accountStatuses[account.id]?.status?.authentication === "ready",
+      ) ?? (accountsLoading ? undefined : available[0]);
+
+    if (initial) setAgentAccountId(initial.id);
+  }, [agentAccountId, accountsLoading, available, accountStatuses]);
 
   useEffect(() => {
     if (!busy && restoreField.current) {
@@ -103,7 +128,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   }
 
   function fail(message: string, field = "prompt") {
-    const input = field === "project" || field === "harness" ? field : "prompt";
+    const input = field === "project" || field === "account" ? field : "prompt";
     setError({ message, field: input });
 
     if (submitting.current) restoreField.current = input;
@@ -114,20 +139,18 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
     if (submitting.current) return;
     if (!project) return fail("Choose a Project before starting a conversation.", "project");
     if (staleMentions.length > 0) return fail(mentionWarning);
-    if (!selectedHarness?.available)
+    if (!selectedAccount || !selectedStatus?.available || selectedLoad?.error || selectedLoading)
       return fail(
-        selectedHarness?.message ??
-          (harnessId
-            ? "The selected harness is unavailable. Refresh harnesses or choose another harness."
-            : "Install and sign in to a supported harness, then refresh harnesses."),
-        "harness",
+        selectedLoad?.error ??
+          selectedStatus?.message ??
+          "Choose an available agent account. Refresh accounts or open Agent accounts settings.",
+        "account",
       );
 
-    if (selectedHarness.authentication === "required")
+    if (selectedStatus.authentication === "required")
       return fail(
-        selectedHarness.message ??
-          "Sign in with the selected harness's CLI, then refresh harnesses.",
-        "harness",
+        selectedStatus.message ?? "Use this account's native login command, then refresh accounts.",
+        "account",
       );
 
     if (!prompt.trim()) return fail("Describe what you would like the agent to work on.");
@@ -140,7 +163,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
       const response = await desktop.startConversation({
         type: "start-conversation",
         projectId: project.id,
-        harnessId: selectedHarness.id,
+        agentAccountId: selectedAccount.id,
         mode,
         prompt,
         repositoryIds: mentionedRepositoryIds(prompt, project.repositories),
@@ -208,7 +231,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
           onValueChange={changePrompt}
           repositories={project?.repositories ?? []}
           onSubmit={() => void submit()}
-          busy={busy || harnessesLoading}
+          busy={busy || selectedLoading}
           disabled={busy || view.status !== "ready"}
           label="Prompt"
           submitLabel="Start conversation"
@@ -246,43 +269,60 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
               <SelectItem value="checkout">Existing checkout</SelectItem>
             </SelectContent>
           </Select>
-          <label htmlFor={`${id}-harness`} className="sr-only">
-            Harness
+          <label htmlFor={`${id}-account`} className="sr-only">
+            Agent account
           </label>
           <Select
-            items={(harnesses ?? []).map((item) => ({ value: item.id, label: item.name }))}
-            value={harnessId}
-            disabled={busy || harnessesLoading || available.length === 0}
+            items={accountItems}
+            value={agentAccountId}
+            disabled={busy || available.length === 0}
             onValueChange={(value) => {
-              const selected = available.find((item) => item.id === value);
+              const selected = available.find((account) => account.id === value);
 
-              if (selected) setHarnessId(selected.id);
+              if (selected) setAgentAccountId(selected.id);
               setError(undefined);
             }}
           >
             <SelectTrigger
-              id={`${id}-harness`}
+              id={`${id}-account`}
               ref={(element) => {
-                fields.current.harness = element;
+                fields.current.account = element;
               }}
-              aria-invalid={error?.field === "harness"}
-              aria-describedby={error?.field === "harness" ? `${id}-error` : undefined}
+              aria-invalid={error?.field === "account"}
+              aria-describedby={error?.field === "account" ? `${id}-error` : undefined}
             >
               <SelectValue
-                placeholder={harnessesLoading ? "Checking harnesses…" : "No available harness"}
+                placeholder={accountsLoading ? "Checking accounts…" : "No available account"}
               />
             </SelectTrigger>
             <SelectContent>
-              {(harnesses ?? []).map((item) => (
-                <SelectItem key={item.id} value={item.id} disabled={!item.available}>
-                  {item.name}
-                  {!item.available
-                    ? " · Unavailable"
-                    : item.authentication === "required"
-                      ? " · Sign-in required"
-                      : ""}
-                </SelectItem>
-              ))}
+              {accountItems.map((item) => {
+                const load = accountStatuses[item.value];
+                const status = load?.status;
+
+                return (
+                  <SelectItem
+                    key={item.value}
+                    value={item.value}
+                    disabled={load?.loading || Boolean(load?.error) || !status?.available}
+                  >
+                    {item.label}
+                    {load?.loading
+                      ? " · Checking"
+                      : load?.error
+                        ? " · Status unavailable"
+                        : !status?.available
+                          ? " · Unavailable"
+                          : status.authentication === "required"
+                            ? " · Sign-in required"
+                            : status.authKind === "api-key"
+                              ? " · API billing"
+                              : status.authKind === "subscription"
+                                ? ""
+                                : " · Billing unverified"}
+                  </SelectItem>
+                );
+              })}
             </SelectContent>
           </Select>
         </ConversationPrompt>
@@ -306,39 +346,35 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
           </p>
         )}
         <p role="status">
-          {busy
-            ? "Starting conversation…"
-            : harnessesLoading
-              ? "Checking installed harnesses…"
-              : ""}
+          {busy ? "Starting conversation…" : accountsLoading ? "Checking agent accounts…" : ""}
         </p>
-        {harnessesError && <p role="alert">{harnessesError} Refresh harnesses to try again.</p>}
-        {selectedHarness &&
-          (!selectedHarness.available || selectedHarness.authentication !== "ready") && (
-            <p>
-              {selectedHarness.name}:{" "}
-              {selectedHarness.message ??
-                (!selectedHarness.available
-                  ? "This harness is unavailable. Refresh or choose another harness."
-                  : selectedHarness.authentication === "required"
-                    ? "Sign in with this harness's CLI, then refresh."
-                    : "Sign-in will be checked when the conversation starts.")}
-            </p>
-          )}
+        {selectedLoad?.error && <p role="alert">{selectedLoad.error}</p>}
+        {selectedStatus && (
+          <p>
+            {selectedAccount?.name ?? "Account unavailable"}:{" "}
+            {selectedStatus.message ??
+              (selectedStatus.authKind === "subscription"
+                ? "Native subscription."
+                : selectedStatus.authKind === "api-key"
+                  ? "API billing applies."
+                  : "Billing unverified.")}
+          </p>
+        )}
         <details>
           <summary className="cursor-pointer focus-visible:outline-2 focus-visible:outline-ring">
-            Harness availability
+            Account availability
           </summary>
           <ul className="mt-2 space-y-1">
-            {(harnesses ?? []).map((item) => (
-              <li key={item.id}>
-                {item.name}:{" "}
-                {item.message ??
-                  (item.available
-                    ? item.authentication === "ready"
-                      ? "Ready."
-                      : "Sign-in will be checked when starting."
-                    : "Unavailable.")}
+            {agentAccounts.map((account) => (
+              <li key={account.id}>
+                {account.name}:{" "}
+                {accountStatuses[account.id]?.error ??
+                  accountStatuses[account.id]?.status?.message ??
+                  (accountStatuses[account.id]?.loading
+                    ? "Checking…"
+                    : accountStatuses[account.id]?.status?.available
+                      ? "Available."
+                      : "Unavailable.")}
               </li>
             ))}
           </ul>
@@ -347,16 +383,16 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
           type="button"
           variant="ghost"
           size="sm"
-          disabled={busy || harnessesLoading}
+          disabled={busy || selectedLoading}
           onClick={() => {
-            setError((current) => (current?.field === "harness" ? undefined : current));
-            refreshHarnesses();
+            setError((current) => (current?.field === "account" ? undefined : current));
+            refreshAccounts();
           }}
         >
-          Refresh harnesses
+          Refresh accounts
         </Button>
-        <Button variant="outline" size="sm" render={<Link to="/settings/tools" />}>
-          Open Tools settings
+        <Button variant="outline" size="sm" render={<Link to="/settings/accounts" />}>
+          Open Agent accounts settings
         </Button>
       </div>
     </section>

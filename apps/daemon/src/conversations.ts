@@ -14,15 +14,15 @@ import {
 import type { SendMessageCommand, StartConversationCommand } from "@chef/protocol";
 import { Effect, Schema } from "effect";
 
+import { AgentAccountManager, type ResolvedAgentAccount } from "./agent-accounts";
 import { runAgent, type AgentApprovalDecision, type AgentRequest } from "./agents";
 import { attempt, runPromise } from "./errors";
-import { discoverHarnesses, harnessStatus, type DiscoveredHarness } from "./harnesses";
 import { inspectThreadCheckout, withWorktree } from "./threads";
 
 export class ConversationError extends Error {
   constructor(
     message: string,
-    readonly field?: "prompt" | "harness" | "project" | "repository",
+    readonly field?: "prompt" | "account" | "project" | "repository",
   ) {
     super(message);
   }
@@ -60,6 +60,7 @@ type EventBody<T = ConversationEventInput> = T extends unknown
 /** Where and how a parent Run launches its delegated children: its own workspaces and rules. */
 interface ChildLaunch {
   executable: string;
+  environment: ResolvedAgentAccount["environment"];
   cwd: string;
   directories: string[];
   protectedDirectories: readonly string[];
@@ -122,30 +123,28 @@ export class ConversationManager {
   constructor(
     private readonly database: Database,
     private readonly dataDirectory: string,
+    private readonly accounts: AgentAccountManager,
     private readonly callbacks: ConversationCallbacks,
   ) {}
-
-  async harnesses() {
-    return Promise.all((await discoverHarnesses()).map(harnessStatus));
-  }
 
   async start(command: StartConversationCommand): Promise<Thread> {
     const snapshot = await this.database.snapshot();
     const project = snapshot.projects.find((item) => item.id === command.projectId);
 
     if (!project) throw new ConversationError("This Project no longer exists.", "project");
-    const harness = await this.harness(command.harnessId);
+    const agent = await this.accounts.resolve(command.agentAccountId);
     const thread: Thread = {
       id: randomUUID(),
       projectId: project.id,
       name: "New thread",
       mode: command.mode,
-      harnessId: command.harnessId,
+      harnessId: agent.account.harnessId,
+      agentAccountId: agent.account.id,
       workspaces: [],
       layout: defaultThreadLayout,
     };
 
-    await this.reserve(thread, project, harness, command.prompt, command.repositoryIds, true);
+    await this.reserve(thread, project, agent, command.prompt, command.repositoryIds, true);
 
     return thread;
   }
@@ -168,11 +167,21 @@ export class ConversationManager {
         if (!thread.harnessId)
           throw new ConversationError(
             "This historical Thread contains terminal Sessions, not an agent conversation. Start a new conversation in its Project.",
-            "harness",
+            "account",
           );
 
-        const harness = await this.harness(thread.harnessId);
-        await this.reserve(thread, project, harness, command.prompt, command.repositoryIds, false);
+        if (!thread.agentAccountId)
+          throw new ConversationError("This Thread's agent account is unavailable.", "account");
+
+        const agent = await this.accounts.resolve(thread.agentAccountId);
+
+        if (agent.account.harnessId !== thread.harnessId)
+          throw new ConversationError(
+            "This Thread's agent account association is invalid.",
+            "account",
+          );
+
+        await this.reserve(thread, project, agent, command.prompt, command.repositoryIds, false);
       }).pipe(
         Effect.ensuring(
           Effect.sync(() => {
@@ -281,20 +290,10 @@ export class ConversationManager {
     );
   }
 
-  private async harness(id: string): Promise<DiscoveredHarness> {
-    if (this.closing) throw new ConversationError("The local service is shutting down.");
-    const harness = (await discoverHarnesses()).find((item) => item.id === id);
-
-    if (!harness?.available || !harness.executable)
-      throw new ConversationError(harness?.message ?? "Choose an available harness.", "harness");
-
-    return harness;
-  }
-
   private async reserve(
     thread: Thread,
     project: Project,
-    harness: DiscoveredHarness,
+    agent: ResolvedAgentAccount,
     prompt: string,
     repositoryIds: readonly string[],
     create: boolean,
@@ -325,7 +324,7 @@ export class ConversationManager {
     this.runs.set(thread.id, run);
 
     for (const event of events) this.callbacks.publish(event);
-    void this.execute(run, project, harness, prompt, repositoryIds)
+    void this.execute(run, project, agent, prompt, repositoryIds)
       .then(reservation.resolve, reservation.reject)
       .finally(() => {
         run.ended = true;
@@ -424,7 +423,7 @@ export class ConversationManager {
   private async execute(
     run: LiveRun,
     project: Project,
-    harness: DiscoveredHarness,
+    agent: ResolvedAgentAccount,
     prompt: string,
     repositoryIds: readonly string[],
   ): Promise<void> {
@@ -437,8 +436,9 @@ export class ConversationManager {
         await mkdir(directory, { recursive: true, mode: 0o700 });
         const cwd = await realpath(directory);
         const metadata = await runAgent({
-          harnessId: harness.id,
-          executable: harness.executable!,
+          harnessId: agent.account.harnessId,
+          executable: agent.executable,
+          environment: agent.environment,
           cwd,
           directories: [],
           resume: null,
@@ -564,8 +564,9 @@ export class ConversationManager {
 
         await this.emit(run, [{ type: "run-status", status: "running", message: null }]);
         await runAgent({
-          harnessId: harness.id,
-          executable: harness.executable!,
+          harnessId: agent.account.harnessId,
+          executable: agent.executable,
+          environment: agent.environment,
           cwd: workingDirectory,
           directories,
           resume: session?.sessionId ?? null,
@@ -576,7 +577,8 @@ export class ConversationManager {
           onToolActivity: (activity) => this.emit(run, [{ type: "tool-activity", ...activity }]),
           onApproval: this.permission(run),
           delegate: this.delegation(run, {
-            executable: harness.executable!,
+            executable: agent.executable,
+            environment: agent.environment,
             cwd: workingDirectory,
             directories,
             protectedDirectories,
@@ -714,6 +716,7 @@ export class ConversationManager {
         await runAgent({
           harnessId: parent.thread.harnessId!,
           executable: launch.executable,
+          environment: launch.environment,
           cwd: launch.cwd,
           directories: launch.directories,
           protectedDirectories: launch.protectedDirectories,

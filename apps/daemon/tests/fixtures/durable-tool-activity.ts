@@ -31,10 +31,18 @@ function replay() {
             (initial) =>
               attempt(async () => {
                 const projectId = await initial.createProject("Tool activity replay", []);
+                const account = (await initial.snapshot()).agentAccounts.find(
+                  (item) => item.harnessId === "claude" && item.configDirectory === null,
+                );
+
+                if (!account)
+                  throw new Error("Expected the persisted Claude Code default account.");
+
                 const thread = {
                   id: randomUUID(),
                   projectId,
                   harnessId: "claude",
+                  agentAccountId: account.id,
                   name: "Replay actual tools",
                   mode: "checkout",
                   workspaces: [],

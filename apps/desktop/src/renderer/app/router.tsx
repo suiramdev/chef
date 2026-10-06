@@ -10,6 +10,7 @@ import { Schema } from "effect";
 
 import { HomePage, NotFoundPage } from "../pages/home";
 import {
+  AgentAccountsSettings,
   AppearanceSettings,
   ForgesSettings,
   GeneralSettings,
@@ -122,6 +123,12 @@ const forgesRoute = createRoute({
   component: ForgesSettings,
 });
 
+const accountsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "accounts",
+  component: AgentAccountsSettings,
+});
+
 const toolsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "tools",
@@ -137,6 +144,7 @@ const routeTree = rootRoute.addChildren([
     appearanceRoute,
     projectsRoute,
     projectRoute,
+    accountsRoute,
     forgesRoute,
     toolsRoute,
   ]),

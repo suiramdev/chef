@@ -74,16 +74,36 @@ export const HarnessId = Schema.Literal("claude", "codex", "opencode", "amp");
 
 export type HarnessId = typeof HarnessId.Type;
 
-export const HarnessStatus = Schema.Struct({
-  id: HarnessId,
-  name: Schema.String,
-  available: Schema.Boolean,
-  version: Schema.NullOr(Schema.String),
-  authentication: Schema.Literal("ready", "required", "unknown"),
-  message: Schema.NullOr(Schema.String),
+export const AgentHarnessId = Schema.Literal("claude", "codex");
+
+export type AgentHarnessId = typeof AgentHarnessId.Type;
+
+export const AgentAccountName = Schema.String.pipe(Schema.pattern(/\S/), Schema.maxLength(64));
+
+export type AgentAccountName = typeof AgentAccountName.Type;
+
+/** Null configuration directory means the native default profile, with its inherited environment. */
+export const AgentAccount = Schema.Struct({
+  id: Schema.UUID,
+  harnessId: AgentHarnessId,
+  name: AgentAccountName,
+  configDirectory: Schema.NullOr(Schema.String),
 });
 
-export type HarnessStatus = typeof HarnessStatus.Type;
+export type AgentAccount = typeof AgentAccount.Type;
+
+export const AgentAccountStatus = Schema.Struct({
+  agentAccountId: Schema.UUID,
+  available: Schema.Boolean,
+  authentication: Schema.Literal("ready", "required", "unknown"),
+  authKind: Schema.Literal("subscription", "api-key", "other", "unknown"),
+  identity: Schema.NullOr(Schema.String),
+  version: Schema.NullOr(Schema.String),
+  message: Schema.NullOr(Schema.String),
+  loginCommand: Schema.NullOr(Schema.String),
+});
+
+export type AgentAccountStatus = typeof AgentAccountStatus.Type;
 
 export const ThreadWorkspace = Schema.Struct({
   repositoryId: Schema.UUID,
@@ -199,6 +219,7 @@ export const Thread = Schema.Struct({
   id: ThreadId,
   projectId: ProjectId,
   harnessId: Schema.NullOr(HarnessId),
+  agentAccountId: Schema.NullOr(Schema.UUID),
   name: Schema.NonEmptyString,
   mode: Schema.Literal("worktree", "checkout"),
   workspaces: Schema.Array(ThreadWorkspace),

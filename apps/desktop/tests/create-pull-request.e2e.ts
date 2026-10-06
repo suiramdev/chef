@@ -164,10 +164,15 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
         ?.repositories[0]?.id;
 
       if (!repositoryId) throw new Error("Expected the registered Repository");
+      const account = created.snapshot.agentAccounts.find(
+        (item) => item.harnessId === "claude" && item.configDirectory === null,
+      );
+
+      if (!account) throw new Error("Expected native default Claude account");
       const started = await request(window, {
         type: "start-conversation",
         projectId: created.projectId,
-        harnessId: "claude",
+        agentAccountId: account.id,
         mode: "worktree",
         prompt: "Work in @engine",
         repositoryIds: [repositoryId],

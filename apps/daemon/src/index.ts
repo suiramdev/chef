@@ -11,6 +11,7 @@ import { Cause, Effect, Either, Exit, Match, Option, Schema, Scope } from "effec
 import { initLogger, log } from "evlog";
 import { WebSocketServer, type RawData } from "ws";
 
+import { AgentAccountError, AgentAccountManager } from "./agent-accounts";
 import { readWorkspaceChanges, readWorkspaceFileDiff } from "./changes";
 import { ConversationError, ConversationManager } from "./conversations";
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
@@ -218,7 +219,8 @@ const serve = (
       reportError: (cause) => reportError("terminal_failed", cause),
     });
 
-    const conversations = new ConversationManager(store, dataDir, {
+    const accounts = new AgentAccountManager(store);
+    const conversations = new ConversationManager(store, dataDir, accounts, {
       publish: (event) => broadcast({ type: "conversation-event", event }),
       snapshotChanged: async () =>
         broadcast({ type: "snapshot-changed", snapshot: await readSnapshot() }),
@@ -379,9 +381,9 @@ const serve = (
             return;
           }
 
-          if (command.type === "harnesses") {
-            const harnesses = yield* attempt(() => conversations.harnesses());
-            send({ id, type: "harnesses", harnesses });
+          if (command.type === "agent-account-status") {
+            const status = yield* attempt(() => accounts.status(command.agentAccountId));
+            send({ id, type: "agent-account-status", status });
 
             return;
           }
@@ -600,7 +602,8 @@ const serve = (
                     cause instanceof RepositoryError ||
                     cause instanceof ToolError ||
                     cause instanceof TerminalError ||
-                    cause instanceof ConversationError
+                    cause instanceof ConversationError ||
+                    cause instanceof AgentAccountError
                   )
                 )
                   reportError("request_failed", cause);
@@ -612,11 +615,14 @@ const serve = (
                     cause instanceof RepositoryError ||
                     cause instanceof ToolError ||
                     cause instanceof TerminalError ||
-                    cause instanceof ConversationError
+                    cause instanceof ConversationError ||
+                    cause instanceof AgentAccountError
                       ? cause.message
                       : "Couldn't process the request. Check the fields and try again.",
                   field:
-                    cause instanceof RepositoryError || cause instanceof ConversationError
+                    cause instanceof RepositoryError ||
+                    cause instanceof ConversationError ||
+                    cause instanceof AgentAccountError
                       ? cause.field
                       : undefined,
                   sourceIndex: cause instanceof RepositoryError ? cause.sourceIndex : undefined,

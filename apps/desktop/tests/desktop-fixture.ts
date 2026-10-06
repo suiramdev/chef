@@ -15,7 +15,7 @@ interface DesktopFixture {
   directory: string;
   dataDirectory: string;
   projectsDirectory: string;
-  launch(environment?: Record<string, string>): Promise<Page>;
+  launch(environment?: Record<string, string | undefined>): Promise<Page>;
   resize(width: number, height: number, zoomFactor?: number): Promise<void>;
   screenshot(destination: string, clip?: Locator): Promise<void>;
   captureExternalLinks(run: (opened: () => Promise<string[]>) => Promise<void>): Promise<string[]>;
@@ -155,8 +155,13 @@ export async function withDesktop(
       launch: async (environment = {}) => {
         const env: Record<string, string> = {};
 
-        for (const [key, value] of Object.entries({ ...process.env, ...environment })) {
-          if (value !== undefined) env[key] = value;
+        // Native statuses must never inspect the test runner's credentials or profile routing.
+        for (const [key, value] of Object.entries(process.env)) {
+          if (
+            value !== undefined &&
+            !/^(ANTHROPIC_|CLAUDE_|AWS_|GOOGLE_|GCLOUD_|CLOUDSDK_|AZURE_|OPENAI_|CODEX_)/.test(key)
+          )
+            env[key] = value;
         }
 
         env.CHEF_DATA_DIR = dataDirectory;
@@ -171,6 +176,16 @@ export async function withDesktop(
         env.APPDATA = env.XDG_CONFIG_HOME;
         env.XDG_DATA_HOME = path.join(directory, "share");
         env.LOCALAPPDATA = env.XDG_DATA_HOME;
+        env.CLAUDE_CONFIG_DIR = path.join(directory, "claude");
+        env.ANTHROPIC_CONFIG_DIR = path.join(directory, "anthropic");
+        env.CLAUDE_SECURESTORAGE_CONFIG_DIR = path.join(directory, "claude-secure-storage");
+        env.CODEX_HOME = path.join(directory, "codex");
+
+        // Explicit synthetic overrides can exercise absent and empty native selectors too.
+        for (const [key, value] of Object.entries(environment)) {
+          if (value === undefined) delete env[key];
+          else env[key] = value;
+        }
 
         for (const key of [
           "GH_TOKEN",
