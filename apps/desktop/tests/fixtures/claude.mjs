@@ -10,6 +10,32 @@ import readline from "node:readline";
 const args = process.argv.slice(2);
 
 if (args.includes("--version")) {
+  const claudeGate = process.env.CHEF_FIXTURE_CLAUDE_VERSION_GATE;
+
+  if (
+    path.basename(process.argv[1]) !== "codex" &&
+    claudeGate &&
+    existsSync(`${claudeGate}.armed`)
+  ) {
+    const released = new Promise((resolve, reject) => {
+      const watcher = watch(path.dirname(claudeGate), () => {
+        if (!existsSync(`${claudeGate}.released`)) return;
+        watcher.close();
+        resolve();
+      });
+
+      watcher.on("error", reject);
+
+      if (existsSync(`${claudeGate}.released`)) {
+        watcher.close();
+        resolve();
+      }
+    });
+
+    await writeFile(`${claudeGate}.waiting`, String(process.pid));
+    await released;
+  }
+
   if (path.basename(process.argv[1]) === "codex" && process.env.CHEF_FIXTURE_CODEX_GATE) {
     const gate = process.env.CHEF_FIXTURE_CODEX_GATE;
     const released = new Promise((resolve, reject) => {
