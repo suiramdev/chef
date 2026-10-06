@@ -1,19 +1,20 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 
 import {
+  createSdkMcpServer,
+  tool,
   query,
-  type CanUseTool,
   type Options,
   type Query,
   type SDKResultSuccess,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { RunUsage, ToolActivity, ToolOperation } from "@chef/domain";
+import { ApprovalQuestion, type ToolActivity, type ToolOperation } from "@chef/domain";
 import { Effect, Option, Schema } from "effect";
+import { z } from "zod";
 
+import type { AgentRequest, AgentResult } from "./agents";
 import { attempt, runPromise } from "./errors";
 import { processTable, terminateTree, type ProcessIdentity } from "./processes";
-
-export type ClaudeToolInput = Parameters<CanUseTool>[1];
 
 /** Parse the SDK boundary without carrying arbitrary input fields into the activity projection. */
 const ActivityInput = Schema.Struct({
@@ -29,28 +30,8 @@ const decodeStreamActivityInput = Schema.decodeUnknownOption(Schema.parseJson(Ac
 const isReplayedUserMessage = Schema.is(Schema.Struct({ isReplay: Schema.Literal(true) }));
 const isDetachedToolResult = Schema.is(Schema.Struct({ detachedToolCall: Schema.Literal(true) }));
 
-interface ClaudeRequest {
-  executable: string;
-  prompt: string;
-  cwd: string;
-  directories: string[];
-  protectedDirectories?: readonly string[];
-  resume: string | null;
-  signal: AbortSignal;
-  schema?: NonNullable<Options["outputFormat"]>["schema"];
-  onSession?(sessionId: string): Promise<void>;
-  onText?(text: string): Promise<void>;
-  onToolActivity?(activity: ToolActivity): Promise<void>;
-  onUsage?(report: RunUsage | null, sessionId: string | null): Promise<void>;
-  canUseTool: CanUseTool;
-  /** Restricts the built-in tools, for a delegated child Run. */
-  tools?: readonly string[];
-  /** In-process servers, such as the parent Run's Chef delegation tool. */
-  mcpServers?: Options["mcpServers"];
-}
-
 /** The SDK supplies Claude's real streaming/control protocol; Chef owns process lifetime. */
-export function runClaude(request: ClaudeRequest): Promise<SDKResultSuccess> {
+export function runClaude(request: AgentRequest): Promise<AgentResult> {
   request.signal.throwIfAborted();
 
   const controller = new AbortController();
@@ -247,7 +228,28 @@ export function runClaude(request: ClaudeRequest): Promise<SDKResultSuccess> {
               operation(toolName, decodeActivityInput(input)),
             );
 
-          return request.canUseTool(toolName, input, permission);
+          const decision = await request.onApproval({
+            toolName,
+            input: JSON.stringify(input),
+            callId: permission.toolUseID,
+            signal: permission.signal,
+            questions:
+              toolName === "AskUserQuestion"
+                ? Schema.decodeUnknownSync(Schema.Array(ApprovalQuestion))(input.questions)
+                : undefined,
+          });
+
+          return decision.decision === "allow"
+            ? {
+                behavior: "allow",
+                updatedInput:
+                  toolName === "AskUserQuestion" ? { ...input, answers: decision.answers } : input,
+              }
+            : {
+                behavior: "deny",
+                message: decision.message ?? "The user denied this request.",
+                interrupt: decision.interrupt,
+              };
         },
         includePartialMessages: true,
         systemPrompt: { type: "preset", preset: "claude_code" },
@@ -259,7 +261,7 @@ export function runClaude(request: ClaudeRequest): Promise<SDKResultSuccess> {
 
           // A delegated child can work for long; its tool call must not time out underneath it.
           // Cancellation still flows through the call's abort signal.
-          if (request.mcpServers) environment.MCP_TOOL_TIMEOUT ??= String(6 * 60 * 60 * 1000);
+          if (request.delegate) environment.MCP_TOOL_TIMEOUT ??= String(6 * 60 * 60 * 1000);
 
           const child = spawn(command, args, {
             cwd,
@@ -285,7 +287,38 @@ export function runClaude(request: ClaudeRequest): Promise<SDKResultSuccess> {
         },
       };
 
-      if (request.mcpServers) options.mcpServers = request.mcpServers;
+      if (request.delegate) {
+        const delegate = request.delegate;
+
+        options.mcpServers = {
+          chef: createSdkMcpServer({
+            name: "chef",
+            version: "1.0.0",
+            tools: [
+              tool(
+                "delegate",
+                delegate.description,
+                { task: z.string(), tools: z.array(z.string()).optional() },
+                async (input, extra) => {
+                  const result = await delegate.run(
+                    input.task,
+                    input.tools,
+                    Schema.is(Schema.Struct({ signal: Schema.instanceOf(AbortSignal) }))(extra)
+                      ? extra.signal
+                      : undefined,
+                  );
+
+                  return {
+                    content: [{ type: "text", text: result.text }],
+                    isError: result.isError,
+                  };
+                },
+              ),
+            ],
+          }),
+        };
+      }
+
       if (request.tools) options.tools = [...request.tools];
       if (request.schema) {
         options.tools = [];
@@ -442,7 +475,7 @@ export function runClaude(request: ClaudeRequest): Promise<SDKResultSuccess> {
             "Claude Code ended without completing this turn. Check authentication and try again.",
         );
 
-      return result;
+      return { structuredOutput: result.structured_output };
     }).pipe(
       Effect.ensuring(
         Effect.gen(function* () {

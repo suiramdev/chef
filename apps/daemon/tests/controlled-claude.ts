@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { SDKResultSuccess } from "@anthropic-ai/claude-agent-sdk";
 import { Effect } from "effect";
 
+import type { AgentResult } from "../src/agents";
 import { runClaude } from "../src/claude";
 import { attempt, runPromise } from "../src/errors";
 
@@ -82,15 +82,12 @@ export interface ControlledScenario {
 
 type Request = Parameters<typeof runClaude>[0];
 
-type Callbacks = Pick<Request, "onToolActivity" | "onText" | "onSession" | "canUseTool" | "signal">;
+type Callbacks = Pick<Request, "onToolActivity" | "onText" | "onSession" | "onApproval" | "signal">;
 
 /** Uses the real official SDK and a fresh executable, without touching PATH, accounts or globals. */
 export function withControlledClaude<T>(
   use: (
-    run: (
-      scenario: ControlledScenario,
-      callbacks?: Partial<Callbacks>,
-    ) => Promise<SDKResultSuccess>,
+    run: (scenario: ControlledScenario, callbacks?: Partial<Callbacks>) => Promise<AgentResult>,
   ) => Promise<T>,
 ): Promise<T> {
   return runPromise(
@@ -116,14 +113,15 @@ export function withControlledClaude<T>(
 
           return use((scenario, callbacks = {}) =>
             runClaude({
+              harnessId: "claude",
               executable,
               prompt: JSON.stringify(scenario),
               cwd: directory,
               directories: [],
               resume: null,
               signal: controller.signal,
-              canUseTool: async () => ({
-                behavior: "deny",
+              onApproval: async () => ({
+                decision: "deny",
                 message: "Unexpected permission request.",
               }),
               ...callbacks,

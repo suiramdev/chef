@@ -2,15 +2,9 @@ import { randomUUID } from "node:crypto";
 import { mkdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
-import {
-  createSdkMcpServer,
-  tool,
-  type CanUseTool,
-  type PermissionResult,
-} from "@anthropic-ai/claude-agent-sdk";
 import type { ConversationEventInput, Database } from "@chef/database";
 import {
-  ApprovalQuestion,
+  type ApprovalQuestion,
   type ConversationEvent,
   defaultThreadLayout,
   type Project,
@@ -19,9 +13,8 @@ import {
 } from "@chef/domain";
 import type { SendMessageCommand, StartConversationCommand } from "@chef/protocol";
 import { Effect, Schema } from "effect";
-import { z } from "zod";
 
-import { runClaude, type ClaudeToolInput } from "./claude";
+import { runAgent, type AgentApprovalDecision, type AgentRequest } from "./agents";
 import { attempt, runPromise } from "./errors";
 import { discoverHarnesses, harnessStatus, type DiscoveredHarness } from "./harnesses";
 import { inspectThreadCheckout, withWorktree } from "./threads";
@@ -64,9 +57,6 @@ type EventBody<T = ConversationEventInput> = T extends unknown
   ? Omit<T, "threadId" | "runId">
   : never;
 
-/** What an MCP tool handler returns, as the SDK's `tool` declares it. */
-type CallToolResult = Awaited<ReturnType<Parameters<typeof tool>[3]>>;
-
 /** Where and how a parent Run launches its delegated children: its own workspaces and rules. */
 interface ChildLaunch {
   executable: string;
@@ -99,10 +89,8 @@ const delegationTaskLimit = 8000;
 const delegationResultLimit = 8000;
 
 interface PendingApproval {
-  toolName: string;
-  input: ClaudeToolInput;
   questions?: readonly ApprovalQuestion[];
-  resolve(result: PermissionResult): void;
+  resolve(result: AgentApprovalDecision): void;
 }
 
 interface LiveRun {
@@ -138,7 +126,7 @@ export class ConversationManager {
   ) {}
 
   async harnesses() {
-    return (await discoverHarnesses()).map(harnessStatus);
+    return Promise.all((await discoverHarnesses()).map(harnessStatus));
   }
 
   async start(command: StartConversationCommand): Promise<Thread> {
@@ -211,7 +199,7 @@ export class ConversationManager {
     run.controller.abort(new ConversationError("Run stopped by you."));
 
     for (const approval of run.approvals.values())
-      approval.resolve({ behavior: "deny", message: "The run was stopped.", interrupt: true });
+      approval.resolve({ decision: "deny", message: "The run was stopped.", interrupt: true });
 
     await run.finished;
   }
@@ -256,20 +244,14 @@ export class ConversationManager {
 
         approval.resolve(
           decision === "allow"
-            ? {
-                behavior: "allow",
-                updatedInput:
-                  approval.toolName === "AskUserQuestion"
-                    ? { ...approval.input, answers }
-                    : approval.input,
-              }
-            : { behavior: "deny", message: "The user denied this request." },
+            ? { decision: "allow", answers }
+            : { decision: "deny", message: "The user denied this request." },
         );
       }).pipe(
         Effect.tapError((cause) =>
           Effect.sync(() => {
             approval.resolve({
-              behavior: "deny",
+              decision: "deny",
               message: "Chef could not save this approval.",
               interrupt: true,
             });
@@ -289,7 +271,7 @@ export class ConversationManager {
 
         for (const approval of run.approvals.values())
           approval.resolve({
-            behavior: "deny",
+            decision: "deny",
             message: "The local service is shutting down.",
             interrupt: true,
           });
@@ -387,28 +369,24 @@ export class ConversationManager {
     });
   }
 
-  private permission(run: LiveRun): CanUseTool {
-    return async (toolName, input, options) => {
-      if (run.controller.signal.aborted || options.signal.aborted)
-        return { behavior: "deny", message: "This run has stopped.", interrupt: true };
+  private permission(run: LiveRun): AgentRequest["onApproval"] {
+    return async ({ toolName, input, signal, callId, questions }) => {
+      if (run.controller.signal.aborted || signal.aborted)
+        return { decision: "deny", message: "This run has stopped.", interrupt: true };
 
       const approvalId = `${run.id}:${randomUUID()}`;
-      const pending = Promise.withResolvers<PermissionResult>();
-      const questions =
-        toolName === "AskUserQuestion"
-          ? Schema.decodeUnknownSync(Schema.Array(ApprovalQuestion))(input.questions)
-          : undefined;
+      const pending = Promise.withResolvers<AgentApprovalDecision>();
 
-      const approval: PendingApproval = { toolName, input, questions, resolve: pending.resolve };
+      const approval: PendingApproval = { questions, resolve: pending.resolve };
       run.approvals.set(approvalId, approval);
       const abort = () =>
         pending.resolve({
-          behavior: "deny",
+          decision: "deny",
           message: "This request was interrupted.",
           interrupt: true,
         });
 
-      options.signal.addEventListener("abort", abort, { once: true });
+      signal.addEventListener("abort", abort, { once: true });
       run.controller.signal.addEventListener("abort", abort, { once: true });
 
       return runPromise(
@@ -418,11 +396,8 @@ export class ConversationManager {
               type: "approval-requested",
               approvalId,
               toolName,
-              callId:
-                options.toolUseID && options.toolUseID.length <= 256
-                  ? options.toolUseID
-                  : undefined,
-              input: JSON.stringify(input),
+              callId: callId && callId.length <= 256 ? callId : undefined,
+              input,
               questions,
             },
             {
@@ -436,7 +411,7 @@ export class ConversationManager {
         }).pipe(
           Effect.ensuring(
             Effect.sync(() => {
-              options.signal.removeEventListener("abort", abort);
+              signal.removeEventListener("abort", abort);
               run.controller.signal.removeEventListener("abort", abort);
               run.approvals.delete(approvalId);
             }),
@@ -461,7 +436,8 @@ export class ConversationManager {
         const directory = join(this.dataDirectory, "conversations", run.thread.id);
         await mkdir(directory, { recursive: true, mode: 0o700 });
         const cwd = await realpath(directory);
-        const metadata = await runClaude({
+        const metadata = await runAgent({
+          harnessId: harness.id,
           executable: harness.executable!,
           cwd,
           directories: [],
@@ -470,11 +446,11 @@ export class ConversationManager {
           schema: metadataSchema,
           onUsage: (report, sessionId) =>
             this.emit(run, [{ type: "run-usage", phase: "metadata", sessionId, report }]),
-          canUseTool: this.permission(run),
+          onApproval: this.permission(run),
           prompt: `Generate a short descriptive conversation name and a repository plan for the user's request. Select only genuinely implicated Repository IDs from the Project registry. Explicit selectedRepositoryIds must all be included and no others. With no mentions, inspect the Project context in this JSON and select only repositories the request needs; a general conversation can need none. For worktree mode, propose a meaningful new valid Git branch per newly implicated repository (never HEAD or an existing branch). Existing workspaces keep their branch. Return only the structured result; do not execute tools or modify files.\nCHEF_METADATA_REQUEST\n${JSON.stringify({ project: { id: project.id, name: project.name, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, repositoryPath: repository.repositoryPath })) }, selectedRepositoryIds: repositoryIds, mode: run.thread.mode, existingWorkspaces: run.thread.workspaces, prompt })}`,
         });
 
-        const plan = Schema.decodeUnknownSync(Metadata)(metadata.structured_output);
+        const plan = Schema.decodeUnknownSync(Metadata)(metadata.structuredOutput);
         const plannedIds = plan.repositories.map((repository) => repository.repositoryId);
 
         if (
@@ -587,7 +563,8 @@ export class ConversationManager {
         const context = `Project context supplied by Chef (authoritative registry; never invent repository paths):\n${JSON.stringify({ projectId: project.id, projectName: project.name, mode: run.thread.mode, workingDirectory: { path: workingDirectory, repositoryId: current?.repositoryId ?? null }, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, checkoutPath: repository.repositoryPath, workspacePath: run.thread.workspaces.find((workspace) => workspace.repositoryId === repository.id)?.workspacePath ?? null })), activeRepositoryIds: plannedIds })}\nYour current working directory is ${current ? "the workspace of the Repository with id workingDirectory.repositoryId" : "a Chef conversation directory, not a Repository"}; every other Repository is only at its listed workspacePath, so address it by that path. Only operate in the listed non-null workspace paths. In worktree mode never change a Repository's original checkout. Ask for normal tool approvals when required.`;
 
         await this.emit(run, [{ type: "run-status", status: "running", message: null }]);
-        await runClaude({
+        await runAgent({
+          harnessId: harness.id,
           executable: harness.executable!,
           cwd: workingDirectory,
           directories,
@@ -597,16 +574,14 @@ export class ConversationManager {
           onUsage: (report, sessionId) =>
             this.emit(run, [{ type: "run-usage", phase: "response", sessionId, report }]),
           onToolActivity: (activity) => this.emit(run, [{ type: "tool-activity", ...activity }]),
-          canUseTool: this.permission(run),
-          mcpServers: {
-            chef: this.delegation(run, {
-              executable: harness.executable!,
-              cwd: workingDirectory,
-              directories,
-              protectedDirectories,
-              context,
-            }),
-          },
+          onApproval: this.permission(run),
+          delegate: this.delegation(run, {
+            executable: harness.executable!,
+            cwd: workingDirectory,
+            directories,
+            protectedDirectories,
+            context,
+          }),
           onSession: (id) =>
             this.database.setConversationSession(run.thread.id, id, workingDirectory),
           prompt: `${context}\nTo hand a self-contained task to a supervised child run, use only Chef's delegate tool.\n\nUser prompt:\n${prompt}`,
@@ -655,29 +630,13 @@ export class ConversationManager {
     );
   }
 
-  /** The parent Run's in-process Chef server; its only tool is the bounded `delegate`. */
-  private delegation(parent: LiveRun, launch: ChildLaunch) {
-    return createSdkMcpServer({
-      name: "chef",
-      version: "1.0.0",
-      tools: [
-        tool(
-          "delegate",
-          `Delegate a self-contained task to a child run that Chef supervises; the user approves each delegation. The child works in the same workspaces with the same approvals. tools defaults to read-only (${readOnlyTools.join(", ")}) and may only list ${[...delegableTools].join(", ")}. At most ${maxActiveChildren} children run at once, and children cannot delegate. Returns the child's final answer.`,
-          { task: z.string(), tools: z.array(z.string()).optional() },
-          (input, extra) =>
-            this.delegate(
-              parent,
-              launch,
-              input.task,
-              input.tools ?? readOnlyTools,
-              Schema.is(Schema.Struct({ signal: Schema.instanceOf(AbortSignal) }))(extra)
-                ? extra.signal
-                : undefined,
-            ),
-        ),
-      ],
-    });
+  /** Describe delegation neutrally; only the adapter owns its native tool registration. */
+  private delegation(parent: LiveRun, launch: ChildLaunch): NonNullable<AgentRequest["delegate"]> {
+    return {
+      description: `Delegate a self-contained task to a child run that Chef supervises; the user approves each delegation. The child works in the same workspaces with the same approvals. tools defaults to read-only (${readOnlyTools.join(", ")}) and may only list ${[...delegableTools].join(", ")}. At most ${maxActiveChildren} children run at once, and children cannot delegate. Returns the child's final answer.`,
+      run: (task, tools, signal) =>
+        this.delegate(parent, launch, task, tools ?? readOnlyTools, signal),
+    };
   }
 
   /**
@@ -691,11 +650,8 @@ export class ConversationManager {
     task: string,
     tools: readonly string[],
     signal: AbortSignal | undefined,
-  ): Promise<CallToolResult> {
-    const refuse = (text: string): CallToolResult => ({
-      content: [{ type: "text", text }],
-      isError: true,
-    });
+  ): Promise<{ text: string; isError: boolean }> {
+    const refuse = (text: string) => ({ text, isError: true });
 
     if (parent.ended || parent.controller.signal.aborted)
       return refuse("The delegating run has stopped.");
@@ -739,7 +695,7 @@ export class ConversationManager {
     let reply = "";
 
     return runPromise(
-      attempt(async (): Promise<CallToolResult> => {
+      attempt(async () => {
         await this.serialize(child, async () => {
           const events = await this.database.beginChildRun(
             child.thread.id,
@@ -755,7 +711,8 @@ export class ConversationManager {
         });
 
         // A fresh native session: a child never resumes or records the Thread's session.
-        await runClaude({
+        await runAgent({
+          harnessId: parent.thread.harnessId!,
           executable: launch.executable,
           cwd: launch.cwd,
           directories: launch.directories,
@@ -765,7 +722,7 @@ export class ConversationManager {
           onUsage: (report, sessionId) =>
             this.emit(child, [{ type: "run-usage", phase: "delegation", sessionId, report }]),
           onToolActivity: (activity) => this.emit(child, [{ type: "tool-activity", ...activity }]),
-          canUseTool: this.permission(child),
+          onApproval: this.permission(child),
           tools,
           prompt: `${launch.context}\nYou are a child run delegated by Chef. Complete only this task and reply with your result.\n\nDelegated task:\n${task}`,
           onText: async (text) => {
@@ -790,14 +747,9 @@ export class ConversationManager {
         await this.emit(child, [{ type: "run-status", status: "completed", message: null }]);
 
         return {
-          content: [
-            {
-              type: "text",
-              text:
-                reply.slice(0, delegationResultLimit) ||
-                "The delegated run finished without a reply.",
-            },
-          ],
+          text:
+            reply.slice(0, delegationResultLimit) || "The delegated run finished without a reply.",
+          isError: false,
         };
       }).pipe(
         Effect.catchAll((cause) => {

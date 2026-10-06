@@ -598,8 +598,8 @@ describe("Claude tool activity through the official SDK and controlled CLI", () 
           },
           {
             ...observed,
-            canUseTool: async (_name, input, options) => {
-              approvedCall = options.toolUseID;
+            onApproval: async ({ callId }) => {
+              approvedCall = callId;
 
               expect(observed.activities.at(-1)).toEqual({
                 callId: "call-approved",
@@ -609,8 +609,8 @@ describe("Claude tool activity through the official SDK and controlled CLI", () 
               });
 
               return decision === "allow"
-                ? { behavior: "allow", updatedInput: input }
-                : { behavior: "deny", message: "User denied this call." };
+                ? { decision: "allow" }
+                : { decision: "deny", message: "User denied this call." };
             },
           },
         );

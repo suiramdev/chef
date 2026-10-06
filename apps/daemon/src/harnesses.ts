@@ -22,12 +22,15 @@ const harnesses = [
 const Authentication = Schema.Struct({ loggedIn: Schema.Boolean });
 const AuthFailureOutput = Schema.Struct({ stdout: Schema.String });
 
-export type DiscoveredHarness = HarnessStatus & { executable: string | null };
+export type DiscoveredHarness = Omit<HarnessStatus, "authentication"> & {
+  executable: string | null;
+};
 
-/** cmux wrappers are launch helpers, not evidence of an installed harness. */
-export function discoverHarnesses(): Promise<DiscoveredHarness[]> {
+/** The same executable search path is used for discovery and the separate status probe. */
+function installationDirectories(): string[] {
   const home = homedir();
-  const directories = [
+
+  return [
     ...new Set([
       ...(process.env.PATH ?? "")
         .split(delimiter)
@@ -44,8 +47,16 @@ export function discoverHarnesses(): Promise<DiscoveredHarness[]> {
       "/Applications/Codex.app/Contents/Resources/bin",
     ]),
   ];
+}
 
-  const environment = { ...process.env, PATH: directories.join(delimiter), NO_COLOR: "1" };
+/** Discovers actual installations without reading any account's authentication state. */
+export function discoverHarnesses(): Promise<DiscoveredHarness[]> {
+  const directories = installationDirectories();
+  const environment = {
+    ...process.env,
+    PATH: directories.join(delimiter),
+    NO_COLOR: "1",
+  };
 
   return runPromise(
     Effect.forEach(
@@ -79,37 +90,9 @@ export function discoverHarnesses(): Promise<DiscoveredHarness[]> {
             break;
           }
 
-          let authentication: HarnessStatus["authentication"] = "unknown";
           let message: string | null = executable
             ? null
             : `${name} is not installed in PATH or its usual local installation directories.`;
-
-          if (id === "claude" && executable) {
-            const output = yield* attempt(() =>
-              execute(executable, ["auth", "status"], {
-                env: environment,
-                timeout: 10000,
-                maxBuffer: 64 * 1024,
-              }),
-            ).pipe(
-              Effect.map((result) => result.stdout),
-              Effect.catchAll((cause) => {
-                const failure = Schema.decodeUnknownOption(AuthFailureOutput)(cause);
-
-                return Effect.succeed(Option.isSome(failure) ? failure.value.stdout : "");
-              }),
-            );
-
-            const status = Schema.decodeUnknownOption(Schema.parseJson(Authentication))(output);
-
-            if (Option.isSome(status)) {
-              authentication = status.value.loggedIn ? "ready" : "required";
-
-              if (!status.value.loggedIn)
-                message =
-                  "Claude Code is installed but not signed in. Run claude auth login in a terminal, then refresh harnesses.";
-            }
-          }
 
           // Availability describes an executable integration, not just an icon.
           if (executable && id !== "claude")
@@ -120,7 +103,6 @@ export function discoverHarnesses(): Promise<DiscoveredHarness[]> {
             name,
             available: executable !== null && id === "claude",
             version,
-            authentication,
             message,
             executable,
           };
@@ -130,8 +112,46 @@ export function discoverHarnesses(): Promise<DiscoveredHarness[]> {
   );
 }
 
-export function harnessStatus(harness: DiscoveredHarness): HarnessStatus {
-  const { executable: _executable, ...status } = harness;
+/** Authentication belongs to an explicit status request, never executable discovery. */
+export function harnessStatus(harness: DiscoveredHarness): Promise<HarnessStatus> {
+  return runPromise(
+    Effect.gen(function* () {
+      const { executable, ...status } = harness;
+      let authentication: HarnessStatus["authentication"] = "unknown";
+      let message = status.message;
 
-  return status;
+      if (harness.id === "claude" && executable) {
+        const output = yield* attempt(() =>
+          execute(executable, ["auth", "status"], {
+            env: {
+              ...process.env,
+              PATH: installationDirectories().join(delimiter),
+              NO_COLOR: "1",
+            },
+            timeout: 10000,
+            maxBuffer: 64 * 1024,
+          }),
+        ).pipe(
+          Effect.map((result) => result.stdout),
+          Effect.catchAll((cause) => {
+            const failure = Schema.decodeUnknownOption(AuthFailureOutput)(cause);
+
+            return Effect.succeed(Option.isSome(failure) ? failure.value.stdout : "");
+          }),
+        );
+
+        const result = Schema.decodeUnknownOption(Schema.parseJson(Authentication))(output);
+
+        if (Option.isSome(result)) {
+          authentication = result.value.loggedIn ? "ready" : "required";
+
+          if (!result.value.loggedIn)
+            message =
+              "Claude Code is installed but not signed in. Run claude auth login in a terminal, then refresh harnesses.";
+        }
+      }
+
+      return { ...status, authentication, message };
+    }),
+  );
 }
