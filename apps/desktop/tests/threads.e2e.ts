@@ -1916,16 +1916,18 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
 
     expect(final(stuck!)).toEqual([expect.objectContaining({ status: "cancelled" })]);
 
-    // The crash and the stop race: the child's CLI either exits with code 3 just before the stop
-    // reaches it, or the stop kills it first. Either way it ends exactly once, with the error that
-    // ended its CLI, and never blocks its sibling or the parent.
-    const [crashedFinal] = final(crashed!);
+    // The crash and the stop race. If the CLI's exit with code 3 lands before the stop, the child
+    // may end failed with that error; once the stop is requested it ends cancelled, whether the
+    // crash or the stop's kill ended its CLI. A kill is never a failure. Either way it ends exactly
+    // once and never blocks its sibling or the parent.
+    const crashedFinal = final(crashed!);
+    const ended = crashedFinal[0]?.type === "run-status" ? crashedFinal[0] : undefined;
 
-    expect(final(crashed!)).toHaveLength(1);
-    expect(crashedFinal).toMatchObject({
-      status: expect.stringMatching(/^(cancelled|failed)$/),
-      message: expect.stringMatching(/exited with code 3|terminated by signal/),
-    });
+    expect(crashedFinal).toHaveLength(1);
+    expect(ended?.status).toMatch(/^(cancelled|failed)$/);
+    expect(ended?.message).toMatch(
+      ended?.status === "failed" ? /exited with code 3/ : /exited with code 3|terminated by signal/,
+    );
 
     expect(final(parentRunId)).toEqual([expect.objectContaining({ status: "cancelled" })]);
     expect(transcript.at(-1)).toMatchObject({ runId: parentRunId, status: "cancelled" });
