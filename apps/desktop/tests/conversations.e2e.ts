@@ -1084,6 +1084,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
     await expect(code).toHaveCount(1);
     await expect(code).toHaveText('const release = "safe";\n');
     await expect(window.getByRole("button", { name: "Stop agent", exact: true })).toBeEnabled();
+    await desktop.screenshot(test.info().outputPath("conversation-markdown-partial-fence.png"));
 
     await writeFile(`${gate}.markdown`, "");
 
@@ -1992,6 +1993,9 @@ for (const scenario of [
       expect(await window.evaluate(() => globalThis.window.getSelection()?.toString())).toBe(
         "Read the guide",
       );
+      await desktop.screenshot(
+        test.info().outputPath(`conversation-streamed-partial-${scenario.motion}.png`),
+      );
 
       await writeFile(`${gate}.reveal-finish`, "");
 
@@ -2022,6 +2026,11 @@ for (const scenario of [
       );
 
       await expect(stop).toHaveCount(0);
+      await desktop.screenshot(
+        test
+          .info()
+          .outputPath(`conversation-streamed-final-${scenario.motion}-${scenario.outcome}.png`),
+      );
 
       await window.reload();
 
