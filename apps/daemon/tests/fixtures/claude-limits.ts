@@ -120,6 +120,7 @@ await runPromise(
 
           if (!limit)
             throw new Error("The native limit must be durable before terminal completion.");
+
           assert.equal(replay.thread.agentAccountId, accountId);
           assert.equal(terminal.type, "run-status");
           assert.equal(

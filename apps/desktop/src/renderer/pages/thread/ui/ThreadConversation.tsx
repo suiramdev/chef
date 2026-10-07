@@ -240,23 +240,28 @@ function UsageLimitNotice({
   onPrefill: () => void;
 }) {
   const { report, phase } = limit;
+  const visible =
+    report.state !== "within-limit" ||
+    (report.extraUsageState !== null && report.extraUsageState !== "within-limit");
+
   const resetLabel = useMemo(
-    () => (report.resetsAt ? limitDateTimeFormatter.format(new Date(report.resetsAt)) : null),
-    [report.resetsAt],
+    () =>
+      visible && report.resetsAt ? limitDateTimeFormatter.format(new Date(report.resetsAt)) : null,
+    [visible, report.resetsAt],
   );
+
   const extraResetLabel = useMemo(
     () =>
-      report.extraUsageResetsAt
+      visible && report.extraUsageResetsAt
         ? limitDateTimeFormatter.format(new Date(report.extraUsageResetsAt))
         : null,
-    [report.extraUsageResetsAt],
+    [visible, report.extraUsageResetsAt],
   );
+
   const reached = report.state === "reached" || report.extraUsageState === "reached";
-  if (
-    report.state === "within-limit" &&
-    (report.extraUsageState === null || report.extraUsageState === "within-limit")
-  )
-    return null;
+
+  if (!visible) return null;
+
   const window = report.window ? limitWindows[report.window] : "Claude Code";
 
   return (
@@ -360,6 +365,7 @@ export function ThreadConversation({
   useEffect(() => {
     if (hasLimit) loadAccounts();
   }, [hasLimit, agentAccounts, loadAccounts]);
+
   const [prompt, setPrompt] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
