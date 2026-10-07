@@ -229,6 +229,7 @@ export async function withDesktop(
           cwd: packageDirectory,
           env,
         });
+
         app.process().stderr?.on("data", (chunk: Buffer | string) => {
           mainStderr += chunk.toString();
         });

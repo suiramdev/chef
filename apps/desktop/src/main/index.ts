@@ -318,8 +318,10 @@ const decodeIPCCommand = Schema.decodeUnknownOption(Schema.parseJson(Command));
 
 ipcMain.handle("chef:command", (_event, command: string) => {
   const decoded = decodeIPCCommand(command);
+
   if (Option.isNone(decoded))
     return {
+      id: "",
       type: "error",
       message: "Couldn't process the request. Check the fields and try again.",
     } satisfies Reply;

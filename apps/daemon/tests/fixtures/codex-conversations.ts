@@ -444,6 +444,7 @@ async function productRegression() {
     GIT_CONFIG_GLOBAL: "/dev/null",
     LC_ALL: "C",
   };
+
   await mkdir(checkout, { mode: 0o700 });
   const git = (...args: string[]) =>
     execute(

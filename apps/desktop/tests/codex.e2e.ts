@@ -487,6 +487,7 @@ test("native question IDs distinguish identical labels while password answers au
               answers: { constructor: 17, ["__proto__"]: secret },
             }),
           );
+
           return { reply, leakedSecret: JSON.stringify(reply).includes(secret) };
         } catch (error) {
           return {
@@ -497,6 +498,7 @@ test("native question IDs distinguish identical labels while password answers au
       },
       { threadId, approvalId: pending.approvalId, secret },
     );
+
     expect(invalid.leakedSecret).toBe(false);
     expect(desktop.mainStderr().includes(secret)).toBe(false);
     expect(invalid.reply?.type).toBe("error");
@@ -506,6 +508,7 @@ test("native question IDs distinguish identical labels while password answers au
     const client = new WebSocket("ws://localhost/", {
       createConnection: () => createConnection(path.join(desktop.dataDirectory, "daemon.sock")),
     });
+
     try {
       await once(client, "open");
       const received = once(client, "message");
@@ -521,8 +524,10 @@ test("native question IDs distinguish identical labels while password answers au
           },
         }),
       );
+
       const [payload] = await received;
       const rejected = Schema.decodeUnknownSync(Schema.parseJson(Response))(payload.toString());
+
       expect(rejected.type).toBe("error");
       expect(JSON.stringify(rejected)).not.toContain(secret);
       expect(await replay(window, threadId)).toEqual(requested);
@@ -566,12 +571,14 @@ test("native question IDs distinguish identical labels while password answers au
     await desktop.close();
     await desktop.stopDaemon();
     const reopened = await desktop.launch(environment);
+
     await expect(reopened).toHaveURL(new RegExp(`/threads/${threadId}$`));
 
     expect(await replay(reopened, threadId)).toEqual(completed);
     await expect(reopened.getByRole("region", { name: "Agent approval", exact: true })).toHaveCount(
       0,
     );
+
     await expect(reopened.locator("body")).not.toContainText(secret);
 
     const stale = await reopened.evaluate(
@@ -602,16 +609,22 @@ test("native question IDs distinguish identical labels while password answers au
       .first()
       .getByRole("radio", { name: /^blue\b/ })
       .check();
+
     await emptyGroups.nth(1).getByLabel("Other answer", { exact: true }).fill(secret);
     const submitEmpty = emptyApproval.getByRole("button", { name: "Send answers", exact: true });
+
     await expect(submitEmpty).toBeEnabled();
+
     await submitEmpty.press("Enter");
     const emptyCompleted = await settled(reopened, threadId, completed.watermark);
+
     expect(await readFile(authorizedFile, "utf8")).toBe("Blue route authorized.\n");
     expect(JSON.stringify(emptyCompleted)).not.toContain(secret);
     await expect(emptyApproval).toHaveCount(0);
     await expect(reopened.locator("body")).not.toContainText(secret);
+
     await desktop.close();
+
     expect(desktop.mainStderr().includes(secret)).toBe(false);
   });
 });

@@ -279,6 +279,7 @@ const serve = (
           Option.flatMap(Schema.decodeUnknownOption(RequestId)),
           Option.match({ onNone: () => "", onSome: (request) => request.id }),
         );
+
         const decoded = Either.getRight(payload).pipe(Option.flatMap(decodeIncomingRequest));
 
         const reply = Effect.gen(function* () {
@@ -288,8 +289,10 @@ const serve = (
               type: "error",
               message: "Couldn't process the request. Check the fields and try again.",
             });
+
             return;
           }
+
           const command = decoded.value.command;
 
           if (
