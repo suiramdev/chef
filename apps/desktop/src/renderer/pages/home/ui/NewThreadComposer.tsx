@@ -87,6 +87,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
                 : !selectedAccount && !accountsLoading
                   ? "Choose an available agent account. Install or connect its native CLI, then refresh accounts."
                   : undefined))));
+
   const accountItems = agentAccounts.map((account) => ({
     value: account.id,
     label: `${account.name} · ${account.harnessId === "claude" ? "Claude Code" : "Codex"}`,
@@ -467,7 +468,6 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
           </details>
         </div>
       )}
-
     </section>
   );
 }
