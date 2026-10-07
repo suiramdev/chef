@@ -431,200 +431,214 @@ test("native default Codex keeps its durable session through approvals, restart,
 test("native question IDs distinguish identical labels while password answers authorize an owned effect without public or durable disclosure", async () => {
   test.skip(process.platform === "win32", "Owned external CLI fixture uses POSIX executables.");
   test.setTimeout(120000);
-  await withDesktop(async (desktop) => {
-    const { window, threadId, environment } = await openCodex(desktop, "questions");
-    const approval = window.getByRole("region", { name: "Agent approval", exact: true });
-    const groups = approval.getByRole("group", { name: "Which value?", exact: true });
+  await withDesktop(
+    async (desktop) => {
+      const { window, threadId, environment } = await openCodex(desktop, "questions");
+      const approval = window.getByRole("region", { name: "Agent approval", exact: true });
+      const groups = approval.getByRole("group", { name: "Which value?", exact: true });
 
-    await expect(groups).toHaveCount(2);
+      await expect(groups).toHaveCount(2);
 
-    const requested = await replay(window, threadId);
-    const workspace = requested.thread.workspaces[0];
-    const pending = requested.events.findLast((event) => event.type === "approval-requested");
+      const requested = await replay(window, threadId);
+      const workspace = requested.thread.workspaces[0];
+      const pending = requested.events.findLast((event) => event.type === "approval-requested");
 
-    if (!workspace || !pending || pending.type !== "approval-requested") {
-      throw new Error(
-        "The native questions must await approval in the prepared Repository workspace.",
+      if (!workspace || !pending || pending.type !== "approval-requested") {
+        throw new Error(
+          "The native questions must await approval in the prepared Repository workspace.",
+        );
+      }
+
+      const authorizedFile = path.join(
+        workspace.workspacePath,
+        "writes",
+        "question-authorized.txt",
       );
-    }
 
-    const authorizedFile = path.join(workspace.workspacePath, "writes", "question-authorized.txt");
-    const incompleteAnswers: Record<string, string>[] = [
-      { ["__proto__"]: secret },
-      { constructor: "blue", toString: secret },
-    ];
+      const incompleteAnswers: Record<string, string>[] = [
+        { ["__proto__"]: secret },
+        { constructor: "blue", toString: secret },
+      ];
 
-    for (const answers of incompleteAnswers) {
-      const rejected = await window.evaluate(
-        ({ threadId, approvalId, answers }) =>
+      for (const answers of incompleteAnswers) {
+        const rejected = await window.evaluate(
+          ({ threadId, approvalId, answers }) =>
+            globalThis.window.chef.request(
+              JSON.stringify({
+                type: "respond-approval",
+                threadId,
+                approvalId,
+                decision: "allow",
+                answers,
+              }),
+            ),
+          { threadId, approvalId: pending.approvalId, answers },
+        );
+
+        expect(rejected.type).toBe("error");
+        expect(JSON.stringify(rejected)).not.toContain(secret);
+        expect(await replay(window, threadId)).toEqual(requested);
+        await expect(readFile(authorizedFile, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+      }
+
+      const invalid = await window.evaluate(
+        async ({ threadId, approvalId, secret }) => {
+          try {
+            const reply = await globalThis.window.chef.request(
+              JSON.stringify({
+                type: "respond-approval",
+                threadId,
+                approvalId,
+                decision: "allow",
+                answers: { constructor: 17, ["__proto__"]: secret },
+              }),
+            );
+
+            return { reply, leakedSecret: JSON.stringify(reply).includes(secret) };
+          } catch (error) {
+            return {
+              reply: null,
+              leakedSecret: error instanceof Error && error.message.includes(secret),
+            };
+          }
+        },
+        { threadId, approvalId: pending.approvalId, secret },
+      );
+
+      expect(invalid.leakedSecret).toBe(false);
+      expect(desktop.mainStderr().includes(secret)).toBe(false);
+      expect(invalid.reply?.type).toBe("error");
+      expect(await replay(window, threadId)).toEqual(requested);
+      await expect(readFile(authorizedFile, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+
+      const client = new WebSocket("ws://localhost/", {
+        createConnection: () => createConnection(path.join(desktop.dataDirectory, "daemon.sock")),
+      });
+
+      try {
+        await once(client, "open");
+        const received = once(client, "message");
+        client.send(
+          JSON.stringify({
+            id: "owned-invalid-private-answer",
+            command: {
+              type: "respond-approval",
+              threadId,
+              approvalId: pending.approvalId,
+              decision: "allow",
+              answers: { constructor: 17, ["__proto__"]: secret },
+            },
+          }),
+        );
+
+        const [payload] = await received;
+        const rejected = Schema.decodeUnknownSync(Schema.parseJson(Response))(payload.toString());
+
+        expect(rejected.type).toBe("error");
+        expect(JSON.stringify(rejected)).not.toContain(secret);
+        expect(await replay(window, threadId)).toEqual(requested);
+        await expect(readFile(authorizedFile, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+      } finally {
+        const closed = once(client, "close");
+        client.close();
+        await closed;
+      }
+
+      await groups
+        .first()
+        .getByRole("radio", { name: /^blue\b/ })
+        .check();
+
+      const password = groups.nth(1).getByLabel("Other answer", { exact: true });
+
+      await expect(password).toHaveAttribute("type", "password");
+
+      await password.fill(secret);
+      const answers = approval.getByRole("button", { name: "Send answers", exact: true });
+      await desktop.resize(720, 600, 2);
+      await answers.focus();
+      await expectReachableWithoutScrolling(answers);
+      await desktop.screenshot(proof("codex-native-secret-question-200-percent.png"));
+      await answers.press("Enter");
+      const completed = await settled(window, threadId);
+
+      expect(await readFile(authorizedFile, "utf8")).toBe("Blue route authorized.\n");
+
+      expect(JSON.stringify(completed)).not.toContain(secret);
+      await expect(approval).toHaveCount(0);
+      await expect(window.locator("body")).not.toContainText(secret);
+
+      await window.reload();
+
+      expect(await replay(window, threadId)).toEqual(completed);
+      await expect(approval).toHaveCount(0);
+      await expect(window.locator("body")).not.toContainText(secret);
+
+      await desktop.close();
+      await desktop.stopDaemon();
+      const reopened = await desktop.launch(environment);
+
+      await expect(reopened).toHaveURL(new RegExp(`/threads/${threadId}$`));
+
+      expect(await replay(reopened, threadId)).toEqual(completed);
+      await expect(
+        reopened.getByRole("region", { name: "Agent approval", exact: true }),
+      ).toHaveCount(0);
+
+      await expect(reopened.locator("body")).not.toContainText(secret);
+
+      const stale = await reopened.evaluate(
+        ({ threadId, approvalId, secret }) =>
           globalThis.window.chef.request(
             JSON.stringify({
               type: "respond-approval",
               threadId,
               approvalId,
               decision: "allow",
-              answers,
+              answers: { constructor: "blue", ["__proto__"]: secret },
             }),
           ),
-        { threadId, approvalId: pending.approvalId, answers },
+        { threadId, approvalId: pending.approvalId, secret },
       );
 
-      expect(rejected.type).toBe("error");
-      expect(JSON.stringify(rejected)).not.toContain(secret);
-      expect(await replay(window, threadId)).toEqual(requested);
-      await expect(readFile(authorizedFile, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
-    }
+      expect(stale.type).toBe("error");
+      expect(JSON.stringify(stale)).not.toContain(secret);
+      expect(await replay(reopened, threadId)).toEqual(completed);
+      expect(await readFile(authorizedFile, "utf8")).toBe("Blue route authorized.\n");
 
-    const invalid = await window.evaluate(
-      async ({ threadId, approvalId, secret }) => {
-        try {
-          const reply = await globalThis.window.chef.request(
-            JSON.stringify({
-              type: "respond-approval",
-              threadId,
-              approvalId,
-              decision: "allow",
-              answers: { constructor: 17, ["__proto__"]: secret },
-            }),
-          );
-
-          return { reply, leakedSecret: JSON.stringify(reply).includes(secret) };
-        } catch (error) {
-          return {
-            reply: null,
-            leakedSecret: error instanceof Error && error.message.includes(secret),
-          };
-        }
-      },
-      { threadId, approvalId: pending.approvalId, secret },
-    );
-
-    expect(invalid.leakedSecret).toBe(false);
-    expect(desktop.mainStderr().includes(secret)).toBe(false);
-    expect(invalid.reply?.type).toBe("error");
-    expect(await replay(window, threadId)).toEqual(requested);
-    await expect(readFile(authorizedFile, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
-
-    const client = new WebSocket("ws://localhost/", {
-      createConnection: () => createConnection(path.join(desktop.dataDirectory, "daemon.sock")),
-    });
-
-    try {
-      await once(client, "open");
-      const received = once(client, "message");
-      client.send(
-        JSON.stringify({
-          id: "owned-invalid-private-answer",
-          command: {
-            type: "respond-approval",
-            threadId,
-            approvalId: pending.approvalId,
-            decision: "allow",
-            answers: { constructor: 17, ["__proto__"]: secret },
-          },
-        }),
+      await desktop.resize(1280, 900);
+      await rm(authorizedFile);
+      await send(
+        reopened,
+        desktop.directory,
+        "questions-empty",
+        "Answer the next native question.",
       );
 
-      const [payload] = await received;
-      const rejected = Schema.decodeUnknownSync(Schema.parseJson(Response))(payload.toString());
+      const emptyApproval = reopened.getByRole("region", { name: "Agent approval", exact: true });
+      const emptyGroups = emptyApproval.getByRole("group", { name: "Which value?", exact: true });
+      await emptyGroups
+        .first()
+        .getByRole("radio", { name: /^blue\b/ })
+        .check();
 
-      expect(rejected.type).toBe("error");
-      expect(JSON.stringify(rejected)).not.toContain(secret);
-      expect(await replay(window, threadId)).toEqual(requested);
-      await expect(readFile(authorizedFile, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
-    } finally {
-      const closed = once(client, "close");
-      client.close();
-      await closed;
-    }
+      await emptyGroups.nth(1).getByLabel("Other answer", { exact: true }).fill(secret);
+      const submitEmpty = emptyApproval.getByRole("button", { name: "Send answers", exact: true });
 
-    await groups
-      .first()
-      .getByRole("radio", { name: /^blue\b/ })
-      .check();
+      await expect(submitEmpty).toBeEnabled();
 
-    const password = groups.nth(1).getByLabel("Other answer", { exact: true });
+      await submitEmpty.press("Enter");
+      const emptyCompleted = await settled(reopened, threadId, completed.watermark);
 
-    await expect(password).toHaveAttribute("type", "password");
+      expect(await readFile(authorizedFile, "utf8")).toBe("Blue route authorized.\n");
+      expect(JSON.stringify(emptyCompleted)).not.toContain(secret);
+      await expect(emptyApproval).toHaveCount(0);
+      await expect(reopened.locator("body")).not.toContainText(secret);
 
-    await password.fill(secret);
-    const answers = approval.getByRole("button", { name: "Send answers", exact: true });
-    await desktop.resize(720, 600, 2);
-    await answers.focus();
-    await expectReachableWithoutScrolling(answers);
-    await desktop.screenshot(proof("codex-native-secret-question-200-percent.png"));
-    await answers.press("Enter");
-    const completed = await settled(window, threadId);
+      await desktop.close();
 
-    expect(await readFile(authorizedFile, "utf8")).toBe("Blue route authorized.\n");
-
-    expect(JSON.stringify(completed)).not.toContain(secret);
-    await expect(approval).toHaveCount(0);
-    await expect(window.locator("body")).not.toContainText(secret);
-
-    await window.reload();
-
-    expect(await replay(window, threadId)).toEqual(completed);
-    await expect(approval).toHaveCount(0);
-    await expect(window.locator("body")).not.toContainText(secret);
-
-    await desktop.close();
-    await desktop.stopDaemon();
-    const reopened = await desktop.launch(environment);
-
-    await expect(reopened).toHaveURL(new RegExp(`/threads/${threadId}$`));
-
-    expect(await replay(reopened, threadId)).toEqual(completed);
-    await expect(reopened.getByRole("region", { name: "Agent approval", exact: true })).toHaveCount(
-      0,
-    );
-
-    await expect(reopened.locator("body")).not.toContainText(secret);
-
-    const stale = await reopened.evaluate(
-      ({ threadId, approvalId, secret }) =>
-        globalThis.window.chef.request(
-          JSON.stringify({
-            type: "respond-approval",
-            threadId,
-            approvalId,
-            decision: "allow",
-            answers: { constructor: "blue", ["__proto__"]: secret },
-          }),
-        ),
-      { threadId, approvalId: pending.approvalId, secret },
-    );
-
-    expect(stale.type).toBe("error");
-    expect(JSON.stringify(stale)).not.toContain(secret);
-    expect(await replay(reopened, threadId)).toEqual(completed);
-    expect(await readFile(authorizedFile, "utf8")).toBe("Blue route authorized.\n");
-
-    await desktop.resize(1280, 900);
-    await rm(authorizedFile);
-    await send(reopened, desktop.directory, "questions-empty", "Answer the next native question.");
-    const emptyApproval = reopened.getByRole("region", { name: "Agent approval", exact: true });
-    const emptyGroups = emptyApproval.getByRole("group", { name: "Which value?", exact: true });
-    await emptyGroups
-      .first()
-      .getByRole("radio", { name: /^blue\b/ })
-      .check();
-
-    await emptyGroups.nth(1).getByLabel("Other answer", { exact: true }).fill(secret);
-    const submitEmpty = emptyApproval.getByRole("button", { name: "Send answers", exact: true });
-
-    await expect(submitEmpty).toBeEnabled();
-
-    await submitEmpty.press("Enter");
-    const emptyCompleted = await settled(reopened, threadId, completed.watermark);
-
-    expect(await readFile(authorizedFile, "utf8")).toBe("Blue route authorized.\n");
-    expect(JSON.stringify(emptyCompleted)).not.toContain(secret);
-    await expect(emptyApproval).toHaveCount(0);
-    await expect(reopened.locator("body")).not.toContainText(secret);
-
-    await desktop.close();
-
-    expect(desktop.mainStderr().includes(secret)).toBe(false);
-  });
+      expect(desktop.mainStderr().includes(secret)).toBe(false);
+    },
+    { captureMainStderr: true },
+  );
 });

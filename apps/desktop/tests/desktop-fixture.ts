@@ -83,7 +83,7 @@ export async function expectReachableWithoutScrolling(control: Locator) {
 
 export async function withDesktop(
   run: (fixture: DesktopFixture) => Promise<void>,
-  options: { symlinkDataDirectory?: boolean } = {},
+  options: { symlinkDataDirectory?: boolean; captureMainStderr?: boolean } = {},
 ): Promise<void> {
   // Chef reports canonical paths; macOS tmpdir is a symlink into /private.
   const directory = await realpath(await mkdtemp(path.join(tmpdir(), "chef-projects-e2e-")));
@@ -103,7 +103,7 @@ export async function withDesktop(
         : "Chef";
 
   let app: ElectronApplication | undefined;
-  let mainStderr = "";
+  const mainStderrChunks: string[] | undefined = options.captureMainStderr ? [] : undefined;
   const stopDaemon = async () => {
     const lock = await readFile(path.join(dataDirectory, "daemon.lock"), "utf8").catch(
       (error: NodeJS.ErrnoException) => {
@@ -230,9 +230,10 @@ export async function withDesktop(
           env,
         });
 
-        app.process().stderr?.on("data", (chunk: Buffer | string) => {
-          mainStderr += chunk.toString();
-        });
+        if (mainStderrChunks)
+          app.process().stderr?.on("data", (chunk: Buffer | string) => {
+            mainStderrChunks.push(chunk.toString());
+          });
 
         const window = await app.firstWindow();
 
@@ -371,7 +372,12 @@ export async function withDesktop(
         app = undefined;
       },
       stopDaemon,
-      mainStderr: () => mainStderr,
+      mainStderr: () => {
+        if (!mainStderrChunks)
+          throw new Error("Enable main stderr capture for this owned journey.");
+
+        return mainStderrChunks.join("");
+      },
     });
   } finally {
     try {
