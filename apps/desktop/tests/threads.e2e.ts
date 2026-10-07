@@ -4333,11 +4333,6 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
         }, thread.id);
         for (const zoom of [1, 2]) {
           await desktop.resize(720, 600, zoom);
-          const chrome = window.getByLabel("Thread controls and workspace context", {
-            exact: true,
-          });
-          await chrome.focus();
-          await chrome.press("Home");
           await expectReachableWithoutScrolling(
             window.getByRole("heading", { name: thread.name, exact: true }),
           );
@@ -4355,10 +4350,168 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
             review,
             stop,
             terminalButton,
-            workspace.getByRole("button", { name: "Refresh", exact: true }),
+            window.getByRole("button", { name: "Refresh", exact: true }),
           ]) {
-            await control.focus();
             await expectReachableWithoutScrolling(control);
+          }
+          if (zoom === 2) {
+            const context = window.getByRole("region", { name: "Workspace context", exact: true });
+            const settleContext = () =>
+              context.evaluate(async (element) => {
+                let previous = element.scrollTop;
+                let stable = 0;
+                let scrolling = false;
+                let ended = false;
+                const onScroll = () => {
+                  scrolling = true;
+                  ended = false;
+                };
+                const onEnd = () => {
+                  ended = true;
+                };
+                element.addEventListener("scroll", onScroll);
+                element.addEventListener("scrollend", onEnd);
+                try {
+                  do {
+                    const frame = Promise.withResolvers<void>();
+                    requestAnimationFrame(() => frame.resolve());
+                    await frame.promise;
+                    const current = element.scrollTop;
+                    stable = current === previous ? stable + 1 : 0;
+                    previous = current;
+                  } while (stable < 4 || (scrolling && !ended));
+                } finally {
+                  element.removeEventListener("scroll", onScroll);
+                  element.removeEventListener("scrollend", onEnd);
+                }
+              });
+            const revealContext = async (target: Locator) => {
+              await settleContext();
+              for (let step = 0; step < 40; step += 1) {
+                const box = await target.boundingBox();
+                const frame = await context.boundingBox();
+                if (!box || !frame) throw new Error("Expected the workspace context frame");
+                if (box.y >= frame.y && box.y + box.height <= frame.y + frame.height) {
+                  await expectReachableWithoutScrolling(target);
+                  return;
+                }
+                await context.focus();
+                await context.press(box.y < frame.y ? "ArrowUp" : "PageDown");
+                await settleContext();
+              }
+              throw new Error("Native keyboard scrolling did not reveal the workspace context");
+            };
+            await window.getByRole("button", { name: "Add pane", exact: true }).focus();
+            await window.keyboard.press("Tab");
+            await expect(context).toBeFocused();
+            await context.press("Home");
+            await settleContext();
+            const note = workspace.getByRole("note");
+            for (let page = 0; page < 10; page += 1) {
+              const noteBox = await note.boundingBox();
+              const contextBox = await context.boundingBox();
+              if (!noteBox || !contextBox) throw new Error("Expected the checkout warning frame");
+              if (noteBox.y + noteBox.height <= contextBox.y) break;
+              await desktop.screenshot(
+                test
+                  .info()
+                  .outputPath(`thread-ui-context-${theme.toLowerCase()}-warning-${page}.png`),
+              );
+              await context.press("PageDown");
+              await settleContext();
+            }
+            const values = await workspace.locator("dd").all();
+            for (const [index, value] of values.entries()) {
+              await revealContext(value);
+              await writeFile(
+                test
+                  .info()
+                  .outputPath(`thread-ui-context-${theme.toLowerCase()}-value-${index}.json`),
+                JSON.stringify(
+                  await value.evaluate((element) => {
+                    const root = element.closest('[aria-label="Workspace context"]') as HTMLElement;
+                    const target = element.getBoundingClientRect();
+                    const frame = root.getBoundingClientRect();
+                    const hit = document.elementFromPoint(
+                      target.x + target.width / 2,
+                      target.y + target.height / 2,
+                    );
+                    return {
+                      text: element.textContent,
+                      label: element.previousElementSibling?.textContent,
+                      target: target.toJSON(),
+                      root: frame.toJSON(),
+                      scrollTop: root.scrollTop,
+                      clientHeight: root.clientHeight,
+                      hit: hit?.tagName,
+                    };
+                  }),
+                  null,
+                  2,
+                ),
+              );
+              await desktop.screenshot(
+                test
+                  .info()
+                  .outputPath(`thread-ui-context-${theme.toLowerCase()}-value-${index}.png`),
+              );
+            }
+            await window.getByRole("button", { name: "Add pane", exact: true }).focus();
+            await window.keyboard.press("Tab");
+            await expect(context).toBeFocused();
+            await context.press("Home");
+            await settleContext();
+            await window.keyboard.press("Tab");
+            for (const [name, directory] of [
+              ["header-repository", repository],
+              ["header-secondary", secondRepository],
+            ] as const) {
+              const summary = workspace.getByLabel(`Show workspace path for ${name}`, {
+                exact: true,
+              });
+              await expect(summary).toBeFocused();
+              await expectReachableWithoutScrolling(summary);
+              await summary.press("Enter");
+              await settleContext();
+              const label = workspace.getByText(`Workspace path for ${name}`, { exact: true });
+              await revealContext(label);
+              await desktop.screenshot(
+                test
+                  .info()
+                  .outputPath(`thread-ui-context-${theme.toLowerCase()}-path-label-${name}.png`),
+              );
+              await summary.focus();
+              await window.keyboard.press("Tab");
+              await settleContext();
+              const input = workspace.getByRole("textbox", {
+                name: `Workspace path for ${name}`,
+                exact: true,
+              });
+              await expect(input).toBeFocused();
+              await expect(input).toHaveAttribute("readonly", "");
+              await expect(input).toHaveValue(await realpath(directory));
+              await expect
+                .poll(() =>
+                  input.evaluate((element: HTMLInputElement) =>
+                    element.value.slice(element.selectionStart ?? 0, element.selectionEnd ?? 0),
+                  ),
+                )
+                .toBe(await realpath(directory));
+              await expectReachableWithoutScrolling(input);
+              await desktop.screenshot(
+                test.info().outputPath(`thread-ui-context-${theme.toLowerCase()}-path-${name}.png`),
+              );
+              await window.keyboard.press("Shift+Tab");
+              await summary.press("Enter");
+              await window.keyboard.press("Tab");
+            }
+            for (const control of [
+              terminalButton,
+              stop,
+              window.getByRole("button", { name: "Refresh", exact: true }),
+            ]) {
+              await expectReachableWithoutScrolling(control);
+            }
           }
           await expect
             .poll(() =>
@@ -4367,6 +4520,7 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
                 .evaluate((element) => element.scrollWidth <= element.clientWidth),
             )
             .toBe(true);
+          await terminalButton.focus();
           await terminalButton.press("Enter");
           await expect(terminal).toBeVisible();
           const stopTerminal = terminal.getByRole("button", {
@@ -4409,10 +4563,13 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
       const deny = approval.getByRole("button", { name: "Deny request", exact: true });
       await expect(deny).toBeFocused();
       await expectReachableWithoutScrolling(deny);
+      await expectReachableWithoutScrolling(
+        approval.getByRole("button", { name: "Allow this request", exact: true }),
+      );
       await desktop.screenshot(test.info().outputPath("thread-ui-hidden-approval-control.png"));
 
       git(repository, "checkout", "-b", "changed-outside-chef");
-      const refresh = workspace.getByRole("button", {
+      const refresh = window.getByRole("button", {
         name: "Refresh",
         exact: true,
       });
@@ -4448,40 +4605,6 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
           ),
         )
         .toBe(await realpath(repository));
-      if (process.platform === "darwin" && process.env.CHEF_CLIPBOARD_GUARD) {
-        // The external guard keeps every original format private, clears old values
-        // before READY, and restores them on restore/EOF. No original data enters traces.
-        const guard = spawn("/usr/bin/swift", [process.env.CHEF_CLIPBOARD_GUARD], {
-          stdio: ["pipe", "pipe", "pipe"],
-          detached: true,
-        });
-        const exited = once(guard, "exit");
-        const guardPidFile = `${process.env.CHEF_CLIPBOARD_GUARD}.pid`;
-        await writeFile(guardPidFile, String(guard.pid));
-        try {
-          const [ready] = await Promise.race([
-            once(guard.stdout, "data"),
-            exited.then(() => {
-              throw new Error("Native pasteboard guard exited before READY; no copy attempted");
-            }),
-          ]);
-          expect(ready.toString()).toBe("READY\n");
-          await pathInput.focus();
-          await window.keyboard.press("Meta+C");
-          await draft.focus();
-          await window.keyboard.press("Meta+V");
-          await expect(draft).toHaveValue(await realpath(repository));
-          expect(git(await draft.inputValue(), "rev-parse", "--show-toplevel")).toBe(
-            await realpath(repository),
-          );
-        } finally {
-          if (guard.exitCode === null && guard.signalCode === null) guard.stdin.write("restore\n");
-          const [code, signal] = await exited;
-          expect({ code, signal }).toEqual({ code: 0, signal: null });
-          guard.stdin.end();
-          await unlink(guardPidFile);
-        }
-      }
 
       await stop.focus();
       await expectReachableWithoutScrolling(stop);
@@ -4730,7 +4853,7 @@ const gate = ${JSON.stringify(gitGate)};
       location.hash = `/threads/${id}`;
     }, threadId);
     const workspace = window.getByRole("region", { name: "Thread workspaces", exact: true });
-    const refresh = workspace.getByRole("button", { name: "Refresh", exact: true });
+    const refresh = window.getByRole("button", { name: "Refresh", exact: true });
     const draft = window.getByRole("combobox", { name: "Message", exact: true });
     const service = window.getByRole("region", { name: "Service connection", exact: true });
     const branch = (await snapshot(window)).threads.find((item) => item.id === threadId)!

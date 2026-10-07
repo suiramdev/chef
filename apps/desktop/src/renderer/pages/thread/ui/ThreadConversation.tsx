@@ -290,14 +290,14 @@ export function ThreadConversation({
 
   return (
     <section
-      className="flex min-h-0 min-w-0 w-full flex-1 flex-col px-4 py-1"
+      className="flex min-h-0 min-w-0 w-full flex-1 flex-col px-4"
       aria-label="Thread conversation"
     >
       <div className="relative min-h-0 flex-1">
         <MessageScroller
           className="h-full"
           navigation="rail"
-          contentClassName="mx-auto w-full max-w-3xl space-y-7 py-6"
+          contentClassName="mx-auto w-full max-w-3xl space-y-7 py-1"
           smooth={false}
           onFollowChange={setFollowing}
           viewportRef={viewport}
@@ -375,16 +375,19 @@ export function ThreadConversation({
               Restoring conversation…
             </div>
           )}
-          {!conversation.loading && !conversation.error && conversation.entries.length === 0 && (
-            <Empty>
-              <EmptyHeader>
-                <EmptyTitle>
-                  <h2>No messages yet</h2>
-                </EmptyTitle>
-                <EmptyDescription>Send a message to continue this conversation.</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          )}
+          {!conversation.loading &&
+            !conversation.error &&
+            !active &&
+            conversation.entries.length === 0 && (
+              <Empty>
+                <EmptyHeader>
+                  <EmptyTitle>
+                    <h2>No messages yet</h2>
+                  </EmptyTitle>
+                  <EmptyDescription>Send a message to continue this conversation.</EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            )}
           {conversation.statusMessage && !responseIssue && !conversation.error && (
             <p className="text-sm break-words">{conversation.statusMessage}</p>
           )}
@@ -439,7 +442,7 @@ export function ThreadConversation({
           ))}
         </MessageScroller>
       </div>
-      <div className="mx-auto w-full max-w-3xl shrink-0 pt-2">
+      <div className="mx-auto w-full max-w-3xl shrink-0 pt-0.5">
         <ConversationPrompt
           value={prompt}
           onValueChange={setPrompt}
@@ -453,13 +456,6 @@ export function ThreadConversation({
           }}
           submitLabel="Send message"
         >
-          <p role="status" className="min-w-0 flex-1 text-xs text-muted-foreground">
-            {conversation.loading
-              ? ""
-              : conversation.status === "awaiting-approval"
-                ? ""
-                : statusLabels[conversation.status]}
-          </p>
           {!following && (
             <Button
               type="button"

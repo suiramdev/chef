@@ -392,12 +392,10 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
               This Project has no repositories. Start without repository context.
             </p>
           )}
-          {projects.length > 0 && (
-            <p className="text-xs text-muted-foreground">
-              <Kbd>@</Kbd> Add repository context near the Prompt. Enter to send; Shift+Enter for a
-              new line.
-            </p>
-          )}
+          <p className="text-xs text-muted-foreground">
+            <Kbd>@</Kbd> Add repository context near the Prompt. Enter to send; Shift+Enter for a
+            new line.
+          </p>
           {prerequisite && (
             <Alert id={`${id}-account-error`}>
               <AlertTitle>Agent account needs attention</AlertTitle>

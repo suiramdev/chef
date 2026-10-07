@@ -12,7 +12,7 @@ import {
 import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
@@ -72,17 +72,21 @@ export function ThreadPage({ threadId }: { threadId: string }) {
   return thread.harnessId ? (
     <ConversationWorkspace key={thread.id} thread={thread} project={project} sessions={sessions} />
   ) : (
-    <ThreadWorkbench
-      key={thread.id}
-      thread={thread}
-      project={project}
-      sessions={sessions}
-      workspaceDetails={<WorkspaceDetails thread={thread} project={project} />}
-    >
-      <section className="mx-auto w-full max-w-6xl px-6 py-6">
-        <ThreadPullRequests thread={thread} project={project} />
-      </section>
-    </ThreadWorkbench>
+    <WorkspaceDetails key={thread.id} thread={thread} project={project}>
+      {(workspaceActions, workspaceDetails) => (
+        <ThreadWorkbench
+          thread={thread}
+          project={project}
+          sessions={sessions}
+          workspaceActions={workspaceActions}
+          workspaceDetails={workspaceDetails}
+        >
+          <section className="mx-auto w-full max-w-6xl px-6 py-6">
+            <ThreadPullRequests thread={thread} project={project} />
+          </section>
+        </ThreadWorkbench>
+      )}
+    </WorkspaceDetails>
   );
 }
 
@@ -163,91 +167,104 @@ function ConversationWorkspace({
   }
 
   return (
-    <ThreadWorkbench
-      thread={thread}
-      project={project}
-      sessions={sessions}
-      terminalReason={
-        conversation.status === "preparing"
-          ? "Workspaces are still being prepared."
-          : project.repositories.length === 0
-            ? "This Project has no repositories."
-            : "This Thread has no prepared repository workspace."
-      }
-      accountDetails={
-        <Button
-          variant="ghost"
-          size="sm"
-          className="min-w-0 max-w-64 shrink"
-          render={<Link to="/settings/accounts" />}
-          aria-label={`Agent account: ${accountLabel}`}
-          title={accountLabel}
-        >
-          <span className="truncate">{accountLabel}</span>
-        </Button>
-      }
-      costDetails={
-        <ThreadUsage
-          usage={conversation.usage}
-          loading={conversation.loading}
-          error={conversation.error}
-        />
-      }
-      workspaceDetails={<WorkspaceDetails thread={thread} project={project} />}
-      runDetails={(showChat) => (
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Badge variant="secondary">
-            {conversation.loading ? "Restoring conversation…" : statusLabels[conversation.status]}
-          </Badge>
-          <span role="status" className="sr-only">
-            {approval && !connectionLost ? "Waiting for your approval" : ""}
-          </span>
-          {approval && (
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={connectionLost || conversation.loading || Boolean(conversation.error)}
-              onClick={() => showChat(`approval-${approval.approvalId}`)}
+    <WorkspaceDetails thread={thread} project={project}>
+      {(workspaceActions, workspaceDetails) => (
+        <ThreadWorkbench
+          thread={thread}
+          project={project}
+          sessions={sessions}
+          terminalReason={
+            conversation.status === "preparing"
+              ? "Workspaces are still being prepared."
+              : project.repositories.length === 0
+                ? "This Project has no repositories."
+                : "This Thread has no prepared repository workspace."
+          }
+          accountDetails={
+            <Link
+              to="/settings/accounts"
+              className="min-w-0 truncate text-sm underline underline-offset-4"
+              aria-label={`Agent account: ${accountLabel}`}
+              title={accountLabel}
             >
-              Review pending approval
+              {accountLabel}
+            </Link>
+          }
+          costDetails={
+            <ThreadUsage
+              usage={conversation.usage}
+              loading={conversation.loading}
+              error={conversation.error}
+            />
+          }
+          workspaceActions={workspaceActions}
+          workspaceDetails={workspaceDetails}
+          runStatus={(showChat) =>
+            approval ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-label="Review pending approval"
+                disabled={connectionLost || conversation.loading || Boolean(conversation.error)}
+                onClick={() => showChat(`approval-${approval.approvalId}`)}
+              >
+                Review approval
+              </Button>
+            ) : (
+              <Badge variant="secondary" role={conversation.loading ? undefined : "status"}>
+                {conversation.loading
+                  ? "Restoring conversation…"
+                  : statusLabels[conversation.status]}
+              </Badge>
+            )
+          }
+          runControl={
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label="Stop agent"
+              aria-busy={stopping}
+              disabled={Boolean(stopReason)}
+              aria-describedby={stopReason ? `stop-reason-${thread.id}` : undefined}
+              onClick={() => void stop()}
+            >
+              {stopping ? "Stopping…" : "Stop agent"}
             </Button>
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={Boolean(stopReason)}
-            aria-describedby={stopReason ? `stop-reason-${thread.id}` : undefined}
-            onClick={() => void stop()}
-          >
-            {stopping && (
-              <span className="motion-reduce:hidden">
-                <Spinner aria-hidden="true" />
-              </span>
-            )}
-            Stop agent
-          </Button>
-          {stopReason && (
-            <p id={`stop-reason-${thread.id}`} className="text-xs text-muted-foreground">
-              {stopReason}
-            </p>
-          )}
-          {stopError && !connectionLost && (
-            <Alert variant="destructive">
-              <AlertTitle>Unable to stop the agent</AlertTitle>
-              <AlertDescription>
-                {stopError} Reconnect if needed, then try Stop agent again.
-              </AlertDescription>
-            </Alert>
-          )}
-        </div>
+          }
+          runDetails={
+            <>
+              {stopReason && (
+                <p id={`stop-reason-${thread.id}`} className="text-xs text-muted-foreground">
+                  {stopReason}
+                </p>
+              )}
+              {stopError && !connectionLost && (
+                <Alert variant="destructive">
+                  <AlertTitle>Unable to stop the agent</AlertTitle>
+                  <AlertDescription>
+                    {stopError} Reconnect if needed, then try Stop agent again.
+                  </AlertDescription>
+                </Alert>
+              )}
+            </>
+          }
+        >
+          <ThreadConversation thread={thread} project={project} conversation={conversation} />
+        </ThreadWorkbench>
       )}
-    >
-      <ThreadConversation thread={thread} project={project} conversation={conversation} />
-    </ThreadWorkbench>
+    </WorkspaceDetails>
   );
 }
 
-function WorkspaceDetails({ thread, project }: { thread: Thread; project: Project }) {
+function WorkspaceDetails({
+  thread,
+  project,
+  children,
+}: {
+  thread: Thread;
+  project: Project;
+  children(actions: ReactNode, summary: ReactNode): ReactNode;
+}) {
   const { connectionLost } = useDesktopState();
   const [refresh, setRefresh] = useState(0);
   const [inspection, setInspection] = useState<{
@@ -283,21 +300,18 @@ function WorkspaceDetails({ thread, project }: { thread: Thread; project: Projec
     };
   }, [thread.id, refresh]);
 
-  return (
+  return children(
+    <Button
+      variant="outline"
+      size="sm"
+      aria-label="Refresh"
+      aria-busy={inspection.pending}
+      disabled={inspection.pending || connectionLost}
+      onClick={() => setRefresh((value) => value + 1)}
+    >
+      {inspection.pending ? "Refreshing…" : "Refresh"}
+    </Button>,
     <section aria-label="Thread workspaces" className="w-full min-w-0 space-y-3">
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={inspection.pending || connectionLost}
-        onClick={() => setRefresh((value) => value + 1)}
-      >
-        {inspection.pending && (
-          <span className="motion-reduce:hidden">
-            <Spinner aria-hidden="true" />
-          </span>
-        )}
-        Refresh
-      </Button>
       {thread.mode === "checkout" && thread.workspaces.length > 0 && (
         <Alert role="note">
           <AlertTitle>Existing checkout</AlertTitle>
@@ -326,7 +340,7 @@ function WorkspaceDetails({ thread, project }: { thread: Thread; project: Projec
         </Alert>
       )}
       {thread.workspaces.length > 0 && (
-        <dl aria-label="Repository workspaces" className="grid min-w-0 gap-3">
+        <dl aria-label="Repository workspaces" className="grid min-w-0 gap-3 text-sm">
           {thread.workspaces.map((workspace) => {
             const repository = project.repositories.find(
               (item) => item.id === workspace.repositoryId,
@@ -336,7 +350,7 @@ function WorkspaceDetails({ thread, project }: { thread: Thread; project: Projec
 
             return (
               <div key={workspace.repositoryId} className="min-w-0 space-y-2">
-                <div className="flex flex-wrap gap-x-3 gap-y-1">
+                <div className="grid grid-cols-2 items-center gap-x-3 gap-y-1">
                   <dt>Repository</dt>
                   <dd className="break-words">{repository?.name ?? "Repository unavailable"}</dd>
                   <dt>Branch</dt>
@@ -371,6 +385,6 @@ function WorkspaceDetails({ thread, project }: { thread: Thread; project: Projec
           })}
         </dl>
       )}
-    </section>
+    </section>,
   );
 }

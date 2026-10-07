@@ -80,7 +80,10 @@ export function ThreadWorkbench({
   children,
   accountDetails,
   costDetails,
+  runStatus,
+  runControl,
   runDetails,
+  workspaceActions,
   workspaceDetails,
   terminalReason,
 }: {
@@ -90,7 +93,10 @@ export function ThreadWorkbench({
   children: ReactNode;
   accountDetails?: ReactNode;
   costDetails?: ReactNode;
-  runDetails?: (showChat: (targetId?: string) => void) => ReactNode;
+  runStatus?: (showChat: (targetId?: string) => void) => ReactNode;
+  runControl?: ReactNode;
+  runDetails?: ReactNode;
+  workspaceActions?: ReactNode;
   workspaceDetails?: ReactNode;
   terminalReason?: string;
 }) {
@@ -443,40 +449,38 @@ export function ThreadWorkbench({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <header
-        tabIndex={0}
-        aria-label="Thread controls and workspace context"
-        className="flex max-h-1/5 min-w-0 shrink-0 flex-wrap items-center gap-3 overflow-y-auto border-b px-4 py-0.5"
-      >
-        <div className="min-w-0 basis-full sm:flex-1 sm:basis-auto">
-          <h1 className="break-words text-sm font-semibold">{thread.name}</h1>
-          <Link
-            to="/settings/projects/$projectId"
-            params={{ projectId: project.id }}
-            className="text-sm underline underline-offset-4"
-          >
-            {project.name}
-          </Link>
-        </div>
-        {accountDetails}
-        {costDetails}
-        <div className="flex w-full flex-wrap items-center gap-3">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={thread.workspaces.length === 0}
-            aria-describedby={
-              thread.workspaces.length === 0 ? `terminal-reason-${thread.id}` : undefined
-            }
-            onClick={() => openHeaderTab("terminal")}
-          >
-            <IconConsole aria-hidden="true" />
-            Terminal
-          </Button>
-          {runDetails ? (
-            runDetails((targetId) => openHeaderTab("chat", targetId))
-          ) : (
-            <div className="flex flex-wrap items-center gap-2">
+      <header className="min-w-0 shrink-0 border-b">
+        <div className="flex min-w-0 flex-col px-4 py-0.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <h1 className="min-w-0 flex-1 break-words text-sm font-semibold">{thread.name}</h1>
+            {runStatus?.((targetId) => openHeaderTab("chat", targetId))}
+          </div>
+          <div className="flex min-w-0 items-center gap-2">
+            <Link
+              to="/settings/projects/$projectId"
+              params={{ projectId: project.id }}
+              title={project.name}
+              className="min-w-0 truncate text-sm underline underline-offset-4"
+            >
+              {project.name}
+            </Link>
+            {accountDetails}
+          </div>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={thread.workspaces.length === 0}
+              aria-describedby={
+                thread.workspaces.length === 0 ? `terminal-reason-${thread.id}` : undefined
+              }
+              onClick={() => openHeaderTab("terminal")}
+            >
+              <IconConsole aria-hidden="true" />
+              Terminal
+            </Button>
+            {workspaceActions}
+            {runControl ?? (
               <Button
                 variant="outline"
                 size="sm"
@@ -485,29 +489,41 @@ export function ThreadWorkbench({
               >
                 Stop agent
               </Button>
+            )}
+            <Button
+              ref={addButton}
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Add pane"
+              title="Add pane"
+              disabled={visible.size >= 32}
+              onClick={() => addPane()}
+            >
+              <IconPlusMedium aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+        <div
+          role="region"
+          tabIndex={0}
+          aria-label="Workspace context"
+          className="h-10 min-h-0 overflow-y-auto overscroll-contain px-4 sm:h-20"
+        >
+          <div className="space-y-2 py-1">
+            {runDetails ?? (
               <p id={`stop-reason-${thread.id}`} className="text-xs text-muted-foreground">
                 This historical Thread has no agent Run.
               </p>
-            </div>
-          )}
-          <Button
-            ref={addButton}
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Add pane"
-            title="Add pane"
-            disabled={visible.size >= 32}
-            onClick={() => addPane()}
-          >
-            <IconPlusMedium aria-hidden="true" />
-          </Button>
+            )}
+            {thread.workspaces.length === 0 && (
+              <p id={`terminal-reason-${thread.id}`} className="text-xs text-muted-foreground">
+                {terminalReason ?? "This Thread has no repository workspace."}
+              </p>
+            )}
+            {workspaceDetails}
+            {costDetails}
+          </div>
         </div>
-        {thread.workspaces.length === 0 && (
-          <p id={`terminal-reason-${thread.id}`} className="text-xs text-muted-foreground">
-            {terminalReason ?? "This Thread has no repository workspace."}
-          </p>
-        )}
-        {workspaceDetails}
       </header>
       <div>
         {saveError && (

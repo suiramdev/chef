@@ -752,8 +752,8 @@ for (const cli of ["tea", "fj"] as const) {
         LANG: "en_US.UTF-8",
         LC_ALL: "en_US.UTF-8",
         LANGUAGE: "en_US",
-        NO_PROXY: "127.0.0.1,127.0.0.2",
-        no_proxy: "127.0.0.1,127.0.0.2",
+        NO_PROXY: "127.0.0.1,localhost",
+        no_proxy: "127.0.0.1,localhost",
       };
 
       const scheme = cli === "fj" ? "https" : "http";
@@ -801,7 +801,7 @@ for (const cli of ["tea", "fj"] as const) {
           "-subj",
           "/CN=Chef loopback fixture",
           "-addext",
-          "subjectAltName=IP:127.0.0.1,IP:127.0.0.2",
+          "subjectAltName=IP:127.0.0.1,DNS:localhost",
           "-addext",
           "basicConstraints=critical,CA:FALSE",
           "-addext",
@@ -838,7 +838,7 @@ for (const cli of ["tea", "fj"] as const) {
       let repositoryReply: "valid" | "malformed" | "empty" = "valid";
       const accounts = [
         { hostname: "127.0.0.1", login: "ada", token: "fixture-ada" },
-        { hostname: "127.0.0.2", login: "grace", token: "fixture-grace" },
+        { hostname: "localhost", login: "grace", token: "fixture-grace" },
       ] as const;
 
       for (const account of accounts) {
@@ -984,8 +984,8 @@ for (const cli of ["tea", "fj"] as const) {
       });
 
       try {
-        for (const [index, api] of apis.entries()) {
-          api.listen(0, accounts[index]?.hostname);
+        for (const api of apis) {
+          api.listen(0, "127.0.0.1");
           await once(api, "listening");
         }
 
@@ -1035,7 +1035,7 @@ for (const cli of ["tea", "fj"] as const) {
             `
             import { DatabaseSync } from 'node:sqlite';
             const db = new DatabaseSync(process.argv[1]);
-            db.exec("CREATE TABLE disabled_forge_hosts (provider TEXT NOT NULL, hostname TEXT NOT NULL, PRIMARY KEY (provider, hostname)); INSERT INTO disabled_forge_hosts VALUES ('gitea', '127.0.0.2');");
+            db.exec("CREATE TABLE disabled_forge_hosts (provider TEXT NOT NULL, hostname TEXT NOT NULL, PRIMARY KEY (provider, hostname)); INSERT INTO disabled_forge_hosts VALUES ('gitea', 'localhost');");
             db.close();
           `,
             path.join(desktop.dataDirectory, "chef.sqlite"),
@@ -1097,8 +1097,8 @@ for (const cli of ["tea", "fj"] as const) {
           expect(snapshot).toMatchObject({
             snapshot: {
               disabledForgeHosts: [
-                { provider: "forgejo", hostname: "127.0.0.2" },
-                { provider: "gitea", hostname: "127.0.0.2" },
+                { provider: "forgejo", hostname: "localhost" },
+                { provider: "gitea", hostname: "localhost" },
               ],
             },
           });
@@ -1134,7 +1134,7 @@ for (const cli of ["tea", "fj"] as const) {
 
         expect(second.nextPage).toBeNull();
 
-        const otherHost = await repositories("127.0.0.2", 1);
+        const otherHost = await repositories("localhost", 1);
 
         expect(otherHost.account).toBe("grace");
         expect(otherHost.repositories.map((repository) => repository.fullName)).toEqual([
@@ -1170,7 +1170,7 @@ for (const cli of ["tea", "fj"] as const) {
 
         await expect(hosts).toHaveCount(2);
         await expect(hosts.filter({ hasText: "127.0.0.1" })).toContainText("ada");
-        await expect(hosts.filter({ hasText: "127.0.0.2" })).toContainText("grace");
+        await expect(hosts.filter({ hasText: "localhost" })).toContainText("grace");
         await expect(window.getByRole("region", { name: otherTitle, exact: true })).toContainText(
           /isn.t installed/,
         );
@@ -1197,12 +1197,12 @@ for (const cli of ["tea", "fj"] as const) {
           });
 
           const teaBrowse = teaHost.getByRole("switch", {
-            name: "Browse 127.0.0.2",
+            name: "Browse localhost",
             exact: true,
           });
 
           const fjBrowse = hosts.getByRole("switch", {
-            name: "Browse 127.0.0.2",
+            name: "Browse localhost",
             exact: true,
           });
 
@@ -1230,7 +1230,7 @@ for (const cli of ["tea", "fj"] as const) {
           ] as const) {
             const browse = window
               .getByRole("list", { name: `${forge} hosts`, exact: true })
-              .getByRole("switch", { name: "Browse 127.0.0.2", exact: true });
+              .getByRole("switch", { name: "Browse localhost", exact: true });
 
             if (enabled) await expect(browse).toBeChecked();
             else await expect(browse).not.toBeChecked();
@@ -1308,6 +1308,7 @@ for (const cli of ["tea", "fj"] as const) {
         expect(methods.every((method) => method === "GET")).toBe(true);
       } finally {
         for (const api of apis) {
+          if (!api.listening) continue;
           api.closeAllConnections();
           await new Promise<void>((resolve, reject) =>
             api.close((error) => (error ? reject(error) : resolve())),

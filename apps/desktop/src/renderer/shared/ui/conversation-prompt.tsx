@@ -113,7 +113,9 @@ export function ConversationPrompt({
       }}
       className="w-full"
     >
-      <div className="relative rounded-2xl border border-border bg-card p-3 has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring">
+      <div
+        className={`relative rounded-2xl border border-border bg-card has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring ${label === "Prompt" ? "p-3" : "flex flex-wrap items-start gap-2 p-1"}`}
+      >
         <label htmlFor={`${id}-prompt`} className="sr-only">
           {label}
         </label>
@@ -212,14 +214,14 @@ export function ConversationPrompt({
               event.currentTarget.form?.requestSubmit();
             }
           }}
-          className="block max-h-48 w-full resize-none field-sizing-content overflow-y-auto bg-transparent px-1 py-2 text-base leading-6 break-words text-foreground outline-none placeholder:text-muted-foreground forced-colors:focus-visible:outline forced-colors:focus-visible:outline-2 md:text-sm"
+          className={`block resize-none field-sizing-content overflow-y-auto bg-transparent px-1 py-2 text-base leading-6 break-words text-foreground outline-none placeholder:text-muted-foreground forced-colors:focus-visible:outline forced-colors:focus-visible:outline-2 md:text-sm ${label === "Prompt" ? "max-h-48 w-full" : "max-h-10 min-w-0 flex-1 sm:max-h-24"}`}
         />
         {mention && matches.length > 0 && (
           <div
             id={`${id}-repositories`}
             role="listbox"
             aria-label="Repositories"
-            className="max-h-48 overflow-y-auto rounded-lg border bg-popover p-1"
+            className={`max-h-48 overflow-y-auto rounded-lg border bg-popover p-1 ${label === "Prompt" ? "" : "order-last basis-full"}`}
           >
             {matches.map((repository, index) => (
               <button
@@ -241,7 +243,13 @@ export function ConversationPrompt({
             ))}
           </div>
         )}
-        <div className="mt-2 flex flex-wrap items-center gap-2">
+        <div
+          className={
+            label === "Prompt"
+              ? "mt-2 flex flex-wrap items-center gap-2"
+              : "flex shrink-0 items-center gap-2"
+          }
+        >
           {children}
           <Tooltip>
             <TooltipTrigger
