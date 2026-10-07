@@ -97,7 +97,7 @@ const decodeQuestions = Schema.decodeUnknownOption(
     itemId: Schema.String,
     questions: Schema.Array(
       Schema.Struct({
-        id: Schema.NonEmptyString,
+        id: Schema.String,
         question: Schema.String,
         isSecret: Schema.Boolean,
         options: Schema.NullOr(
