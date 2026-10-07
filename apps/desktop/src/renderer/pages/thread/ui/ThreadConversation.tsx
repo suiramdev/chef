@@ -368,7 +368,7 @@ export function ThreadConversation({
             ),
           )}
           {conversation.loading && (
-            <div role="status" className="flex items-center justify-center gap-2">
+            <div className="flex items-center justify-center gap-2">
               <span className="motion-reduce:hidden">
                 <Spinner aria-hidden="true" />
               </span>

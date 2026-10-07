@@ -4202,7 +4202,7 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
     await window.keyboard.press("Tab");
     await expect(prompt).toBeFocused();
     await prompt.fill(
-      "fixture:implicit:header-repository fixture:implicit:header-secondary fixture:approval",
+      "fixture:implicit:header-repository fixture:implicit:header-secondary fixture:approval-gated",
     );
     await window.keyboard.press("Tab");
     await expect(workspaceChoice).toBeFocused();
@@ -4224,7 +4224,7 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
       await expect(startButton).toHaveAttribute("aria-busy", "true");
       await expect(startButton).toContainText("Starting conversation");
       await expect(prompt).toHaveValue(
-        "fixture:implicit:header-repository fixture:implicit:header-secondary fixture:approval",
+        "fixture:implicit:header-repository fixture:implicit:header-secondary fixture:approval-gated",
       );
       expect((await snapshot(window)).threads).toHaveLength(0);
       await desktop.screenshot(test.info().outputPath("thread-ui-native-start-pending.png"));
@@ -4246,16 +4246,43 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
           exact: true,
         }),
       ).toBeVisible();
+      const liveStatus = window.locator("header").getByRole("status");
+      await expect(liveStatus).toHaveCount(1);
+      const liveOwner = await liveStatus.elementHandle();
+      if (!liveOwner) throw new Error("Expected the native header live status before approval");
+      const draft = window.getByRole("combobox", {
+        name: "Message",
+        exact: true,
+      });
       await desktop.screenshot(test.info().outputPath("thread-ui-preparing-workspace.png"));
       await expect(
         window.getByRole("button", { name: "Send message", exact: true }),
       ).toBeDisabled();
       await writeFile(`${gate}.metadata`, "");
+      await expect(liveStatus).toHaveText("Agent responding…");
+      await draft.fill("Preserve my hidden Chat draft");
+      await window.getByRole("button", { name: "Pane actions for Chat", exact: true }).click();
+      await window.getByRole("menuitem", { name: "Close pane", exact: true }).click();
+      await expect(
+        window.getByRole("region", { name: "Thread conversation", exact: true }),
+      ).toHaveCount(0);
+      const parkedChat = window.getByRole("region", {
+        name: "Thread conversation",
+        exact: true,
+        includeHidden: true,
+      });
+      await expect(parkedChat).toHaveCount(1);
+      expect(await parkedChat.evaluate((node) => Boolean(node.closest("[hidden][inert]")))).toBe(
+        true,
+      );
+      await writeFile(`${gate}.approval`, "");
+      await expect(liveStatus).toHaveText("Waiting for your approval");
+      expect(await liveOwner.evaluate((node) => node.isConnected)).toBe(true);
       const approval = window.getByRole("region", {
         name: "Agent approval",
         exact: true,
       });
-      await expect(approval).toBeVisible();
+      await expect(approval).toHaveCount(0);
       await expect(terminalButton).toBeEnabled();
       const thread = (await snapshot(window)).threads[0]!;
       const workspace = window.getByRole("region", {
@@ -4266,19 +4293,6 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
         workspace.getByRole("note").getByText("Existing checkout", { exact: true }),
       ).toBeVisible();
       expect(git(repository, "status", "--porcelain")).toBe(dirty);
-      const draft = window.getByRole("combobox", {
-        name: "Message",
-        exact: true,
-      });
-      await draft.fill("Preserve my hidden Chat draft");
-      await window.getByRole("button", { name: "Pane actions for Chat", exact: true }).click();
-      await window.getByRole("menuitem", { name: "Close pane", exact: true }).click();
-      await expect(
-        window.getByRole("region", {
-          name: "Thread conversation",
-          exact: true,
-        }),
-      ).toHaveCount(0);
 
       await terminalButton.click();
       expect(
@@ -4314,6 +4328,7 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
         name: "Review pending approval",
         exact: true,
       });
+      await expectReachableWithoutScrolling(review);
       await review.focus();
       await review.press("Enter");
       await expect(approval).toBeFocused();
@@ -4469,6 +4484,11 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
               const summary = workspace.getByLabel(`Show workspace path for ${name}`, {
                 exact: true,
               });
+              for (let attempt = 0; attempt < 16; attempt += 1) {
+                if (await summary.evaluate((node) => node.matches(":focus"))) break;
+                await window.keyboard.press("Tab");
+                await settleContext();
+              }
               await expect(summary).toBeFocused();
               await expectReachableWithoutScrolling(summary);
               await summary.press("Enter");
@@ -4628,12 +4648,57 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
           .map((session) => session.id),
       ).toEqual([shell.id]);
       expect(git(repository, "status", "--porcelain")).toBe(dirty);
+      await window.getByRole("tab", { name: "Chat", exact: true }).click();
+      await unlink(`${gate}.approval`);
+      const followupLiveOwner = await liveStatus.elementHandle();
+      if (!followupLiveOwner)
+        throw new Error("Expected the returned Thread view live status before followup");
+      await draft.fill("fixture:approval-gated");
+      await draft.press("Enter");
+      await finished(window, thread.id, "running");
+      await expect(liveStatus).toHaveText("Agent responding…");
+      await window.getByRole("button", { name: "Pane actions for Chat", exact: true }).click();
+      await window.getByRole("menuitem", { name: "Close pane", exact: true }).click();
+      await expect(
+        window.getByRole("region", { name: "Thread conversation", exact: true }),
+      ).toHaveCount(0);
+      await expect(parkedChat).toHaveCount(1);
+      expect(await parkedChat.evaluate((node) => Boolean(node.closest("[hidden][inert]")))).toBe(
+        true,
+      );
+      await writeFile(`${gate}.approval`, "");
+      await expect(liveStatus).toHaveText("Waiting for your approval");
+      expect(await followupLiveOwner.evaluate((node) => node.isConnected)).toBe(true);
+      await desktop.screenshot(test.info().outputPath("thread-ui-parked-approval-live.png"));
+      await expectReachableWithoutScrolling(review);
+      await review.focus();
+      await review.press("Enter");
+      await expect(approval).toBeFocused();
+      await deny.focus();
+      await expectReachableWithoutScrolling(deny);
+      await deny.press("Enter");
+      await finished(window, thread.id);
+      await expect(approval).toHaveCount(0);
+      await expect(liveStatus).toHaveText("Response complete");
+      expect(await followupLiveOwner.evaluate((node) => node.isConnected)).toBe(true);
+      await desktop.screenshot(test.info().outputPath("thread-ui-denied-approval-complete.png"));
+      const resolved = (await events(window, thread.id)).filter(
+        (event) => event.type === "approval-resolved",
+      );
+      expect(resolved.at(-1)?.decision).toBe("deny");
       await desktop.resize(1280, 900);
-      await window.getByRole("button", { name: "Stop terminal", exact: true }).click();
+      await terminalButton.focus();
+      await expectReachableWithoutScrolling(terminalButton);
+      await terminalButton.press("Enter");
+      const stopTerminal = window.getByRole("button", { name: "Stop terminal", exact: true });
+      await stopTerminal.focus();
+      await expectReachableWithoutScrolling(stopTerminal);
+      await stopTerminal.press("Enter");
     } finally {
       // Release actual native processes before withDesktop attempts daemon cleanup.
       await writeFile(`${versionGate}.released`, "");
       await writeFile(`${gate}.metadata`, "");
+      await writeFile(`${gate}.approval`, "");
     }
   });
 });

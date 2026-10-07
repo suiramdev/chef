@@ -855,6 +855,26 @@ for (const cli of ["tea", "fj"] as const) {
       const apis = accounts.map((account) => {
         const cloneName = account.login === "grace" ? "compiler" : "engine-1";
         const gitPath = `/${account.login}/${cloneName}`;
+        const user = {
+          id: 1,
+          login: account.login,
+          avatar_url: null,
+          created: null,
+          html_url: null,
+          last_login: null,
+        };
+        const repositoryMetadata = {
+          archived_at: null,
+          avatar_url: null,
+          created_at: null,
+          languages_url: null,
+          mirror_updated: null,
+          original_url: null,
+          owner: user,
+          ssh_url: null,
+          updated_at: null,
+          url: null,
+        };
 
         const respond: RequestListener = (request, response) => {
           methods.push(request.method ?? "");
@@ -917,7 +937,7 @@ for (const cli of ["tea", "fj"] as const) {
           }
 
           if (url.pathname === "/api/v1/user") {
-            response.end(JSON.stringify({ id: 1, login: account.login }));
+            response.end(JSON.stringify(user));
           } else if (url.pathname === "/api/v1/user/repos") {
             if (repositoryReply === "malformed") {
               response.end(`{"message":"${account.token}",`);
@@ -947,12 +967,12 @@ for (const cli of ["tea", "fj"] as const) {
             response.end(
               JSON.stringify(
                 names.map((name, index) => ({
+                  ...repositoryMetadata,
                   id: index + 1,
                   name,
                   full_name: `${account.login}/${name}`,
                   html_url: `${url.origin}/${account.login}/${name}`,
                   clone_url: `${url.origin}/${account.login}/${name}.git`,
-                  owner: { login: account.login, avatar_url: null },
                 })),
               ),
             );
@@ -963,6 +983,7 @@ for (const cli of ["tea", "fj"] as const) {
             const name = account.login === "grace" ? "compiler" : "engine-1";
             response.end(
               JSON.stringify({
+                ...repositoryMetadata,
                 id: 1,
                 name,
                 full_name: `${account.login}/${name}`,
@@ -971,7 +992,6 @@ for (const cli of ["tea", "fj"] as const) {
                   cli === "tea"
                     ? `${url.origin}${gitPath}.git`
                     : pathToFileURL(path.join(desktop.directory, account.login)).href,
-                owner: { login: account.login, avatar_url: null },
               }),
             );
           } else {

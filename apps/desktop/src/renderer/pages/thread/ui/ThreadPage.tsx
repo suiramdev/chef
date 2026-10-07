@@ -199,25 +199,32 @@ function ConversationWorkspace({
           }
           workspaceActions={workspaceActions}
           workspaceDetails={workspaceDetails}
-          runStatus={(showChat) =>
-            approval ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                aria-label="Review pending approval"
-                disabled={connectionLost || conversation.loading || Boolean(conversation.error)}
-                onClick={() => showChat(`approval-${approval.approvalId}`)}
-              >
-                Review approval
-              </Button>
-            ) : (
-              <Badge variant="secondary" role={conversation.loading ? undefined : "status"}>
+          runStatus={(showChat) => (
+            <>
+              <span role="status" className="sr-only">
                 {conversation.loading
                   ? "Restoring conversation…"
                   : statusLabels[conversation.status]}
-              </Badge>
-            )
-          }
+              </span>
+              {approval ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  aria-label="Review pending approval"
+                  disabled={connectionLost || conversation.loading || Boolean(conversation.error)}
+                  onClick={() => showChat(`approval-${approval.approvalId}`)}
+                >
+                  Review approval
+                </Button>
+              ) : (
+                <Badge variant="secondary">
+                  {conversation.loading
+                    ? "Restoring conversation…"
+                    : statusLabels[conversation.status]}
+                </Badge>
+              )}
+            </>
+          )}
           runControl={
             <Button
               variant="outline"

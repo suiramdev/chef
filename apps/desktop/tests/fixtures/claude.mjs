@@ -1142,6 +1142,7 @@ async function user(message) {
   }
 
   if (prompt.includes("fixture:approval") || prompt.includes("fixture:questions")) {
+    if (prompt.includes("fixture:approval-gated")) await released("approval");
     const requestId = randomUUID();
     const questions = prompt.includes("fixture:questions");
     pending.set(requestId, questions);
