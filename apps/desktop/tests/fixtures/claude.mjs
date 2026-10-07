@@ -2,7 +2,7 @@
 // Controlled CLI protocol fixture for tests only. Never evidence of real AI success.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, watch } from "node:fs";
+import { existsSync, readFileSync, watch } from "node:fs";
 import { access, appendFile, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import readline from "node:readline";
@@ -94,6 +94,29 @@ const selectors = Object.fromEntries(
   ]),
 );
 
+const lexicalFixtureRoot = path.resolve(path.dirname(path.dirname(process.argv[1])));
+const fixtureRoot = await realpath(lexicalFixtureRoot);
+const ownsPath = (candidate) => candidate.startsWith(`${fixtureRoot}${path.sep}`);
+
+async function ownedSourceText(filename) {
+  const candidate = path.resolve(filename);
+
+  // Reject foreign selectors before opening or even resolving their target.
+  if (!ownsPath(candidate) && !candidate.startsWith(`${lexicalFixtureRoot}${path.sep}`))
+    return null;
+
+  try {
+    const canonical = await realpath(candidate);
+
+    if (!ownsPath(canonical)) return null;
+
+    return await readFile(canonical, "utf8");
+  } catch (cause) {
+    if (cause.code === "ENOENT" || cause.code === "EACCES" || cause.code === "EPERM") return null;
+    throw cause;
+  }
+}
+
 // Controlled profiles own durable connection/session state. The selector tuple distinguishes
 // absent, empty and set values without pretending to read a real Claude credential store.
 const stateDirectory =
@@ -114,9 +137,13 @@ try {
   connection = JSON.parse(await readFile(connectionFile, "utf8"));
 } catch (cause) {
   if (cause.code !== "ENOENT") throw cause;
-  // Existing controlled protocol scenarios start connected; a test can explicitly disconnect
-  // its profile. This is fixture state, never a claim about real authentication.
-  connection = { loggedIn: true, authMethod: "controlled-test-fixture" };
+  // Existing scenarios keep their controlled default. A newly acquired private profile owns
+  // no sign-in until its copied native login command changes this profile's durable state.
+  connection =
+    process.env.CLAUDE_CONFIG_DIR &&
+    existsSync(path.join(process.env.CLAUDE_CONFIG_DIR, "anthropic"))
+      ? { loggedIn: false, authMethod: null }
+      : { loggedIn: true, authMethod: "controlled-test-fixture" };
 }
 
 if (args[0] === "--fixture-disconnect") {
@@ -124,6 +151,21 @@ if (args[0] === "--fixture-disconnect") {
     mode: 0o600,
   });
 
+  process.exit(0);
+}
+
+if (args[0] === "--fixture-connect-api") {
+  await writeFile(connectionFile, JSON.stringify({ loggedIn: true, authMethod: "api_key" }), {
+    mode: 0o600,
+  });
+
+  process.exit(0);
+}
+
+const providerFile = path.join(profileDirectory, "provider.json");
+
+if (args[0] === "--fixture-provider") {
+  await writeFile(providerFile, JSON.stringify({ provider: args[1] }), { mode: 0o600 });
   process.exit(0);
 }
 
@@ -156,11 +198,182 @@ if (args[0] === "--fixture-seed-session") {
   process.exit(0);
 }
 
+// Resolve actual controlled auth sources, not an environment echo. Each input can select a
+// different billing/authentication mode before the profile's saved subscription connection.
+// This file is fixture-owned federation state, never a real provider credential file.
+const federationDirectory =
+  process.env.ANTHROPIC_CONFIG_DIR ?? path.join(stateDirectory, "default-anthropic");
+
+let federation = null;
+
+const federationSource = await ownedSourceText(
+  path.join(federationDirectory, "fixture-federation.json"),
+);
+
+if (federationSource !== null) federation = JSON.parse(federationSource);
+
+const nativeBoolean = (value) =>
+  ["1", "true", "yes", "on"].includes(value?.trim().toLowerCase() ?? "");
+
+const selectedProvider = [
+  ["CLAUDE_CODE_USE_BEDROCK", "bedrock"],
+  ["CLAUDE_CODE_USE_FOUNDRY", "foundry"],
+  ["CLAUDE_CODE_USE_ANTHROPIC_AWS", "anthropicAws"],
+  ["CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "anthropicGoogleCloud"],
+  ["CLAUDE_CODE_USE_MANTLE", "mantle"],
+  ["CLAUDE_CODE_USE_VERTEX", "vertex"],
+].find(([key]) => nativeBoolean(process.env[key]))?.[1];
+
+let profileProvider = "firstParty";
+
+try {
+  profileProvider = JSON.parse(await readFile(providerFile, "utf8")).provider;
+} catch (cause) {
+  if (cause.code !== "ENOENT") throw cause;
+}
+
+const effectiveProvider = selectedProvider ?? profileProvider;
+const cloud = effectiveProvider !== "firstParty";
+
+const headerPairs = (process.env.ANTHROPIC_CUSTOM_HEADERS ?? "").split(/\r?\n/).map((line) => {
+  const colon = line.indexOf(":");
+
+  return [line.slice(0, colon).trim().toLowerCase(), line.slice(colon + 1).trim()];
+});
+
+const headers = Object.fromEntries(headerPairs);
+
+const descriptorToken = (key) => {
+  if (!process.env[key]) return null;
+  if (
+    process.env[key] !== "0" ||
+    process.env.CHEF_FIXTURE_AUTH_FD !== "0" ||
+    path.resolve(process.env.CHEF_FIXTURE_AUTH_SOURCE_ROOT ?? "") !== fixtureRoot
+  )
+    return "";
+
+  try {
+    return readFileSync(Number.parseInt(process.env[key], 10), "utf8").trim();
+  } catch {
+    return "";
+  }
+};
+
+const fileToken = async (key) => {
+  if (!process.env[key]) return null;
+
+  try {
+    const source = await ownedSourceText(process.env[key]);
+
+    if (source === null) return "";
+
+    const contents = source.trim();
+
+    return contents.startsWith("{") ? (JSON.parse(contents).accessToken ?? "") : contents;
+  } catch {
+    return "";
+  }
+};
+
+const apiDescriptor = descriptorToken("CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR");
+const oauthDescriptor = descriptorToken("CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR");
+const gatewayDescriptor = descriptorToken("CLAUDE_CODE_GATEWAY_TOKEN_FILE_DESCRIPTOR");
+
+const oauthFile =
+  (await fileToken("CCR_OAUTH_TOKEN_FILE")) ?? (await fileToken("CLAUDE_BG_AUTH_SNAPSHOT_PATH"));
+
+const hostFile = await fileToken("CLAUDE_CODE_HOST_CREDS_FILE");
+
+const hostToken = process.env.CLAUDE_CODE_HOST_AUTH_ENV_VAR
+  ? process.env[process.env.CLAUDE_CODE_HOST_AUTH_ENV_VAR]
+  : null;
+
+const federationProfileName = process.env.ANTHROPIC_PROFILE ?? federation?.active_profile;
+
+const federationProfile = federationProfileName
+  ? federation?.profiles?.[federationProfileName]
+  : undefined;
+
+const federationRule = federationProfileName
+  ? federationProfile?.authentication?.federation_rule_id
+  : process.env.ANTHROPIC_FEDERATION_RULE_ID;
+
+const federationOrganization = federationProfileName
+  ? federationProfile?.organization_id
+  : process.env.ANTHROPIC_ORGANIZATION_ID;
+
+const federationIdentity = federationProfileName
+  ? federationProfile?.authentication?.identity_token
+  : (process.env.ANTHROPIC_IDENTITY_TOKEN ?? (await fileToken("ANTHROPIC_IDENTITY_TOKEN_FILE")));
+
+const federationSelected = Boolean(
+  federationProfileName || (federationRule && federationOrganization),
+);
+
+const federationReady =
+  (!federationProfileName || federationProfile?.authentication?.type === "oidc_federation") &&
+  federationRule === "fixture-rule" &&
+  federationOrganization === "fixture-organization" &&
+  federationIdentity === "fixture-federation-token";
+
+const savedConnection = connection;
+
+if (cloud) connection = { loggedIn: true, authMethod: "third_party" };
+else if (process.env.ANTHROPIC_AUTH_TOKEN)
+  connection = {
+    loggedIn: process.env.ANTHROPIC_AUTH_TOKEN === "fixture-bearer-token",
+    authMethod: "controlled-bearer",
+  };
+else if (process.env.ANTHROPIC_API_KEY)
+  connection = {
+    loggedIn: process.env.ANTHROPIC_API_KEY === "fixture-api-key",
+    authMethod: "api_key",
+  };
+else if (apiDescriptor !== null)
+  connection = { loggedIn: apiDescriptor === "fixture-api-key", authMethod: "api_key" };
+else if (
+  gatewayDescriptor !== null ||
+  hostFile !== null ||
+  hostToken !== null ||
+  nativeBoolean(process.env.CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST)
+)
+  connection = {
+    loggedIn: [gatewayDescriptor, hostFile, hostToken].includes("fixture-host-token"),
+    authMethod: "third_party",
+  };
+else if (
+  headers.authorization ||
+  headers["x-api-key"] ||
+  headers.host ||
+  headers["anthropic-workspace-id"]
+)
+  connection = {
+    loggedIn:
+      headers.authorization === "Bearer fixture-header-token" ||
+      headers["x-api-key"] === "fixture-api-key" ||
+      Boolean(headers.host || headers["anthropic-workspace-id"]),
+    authMethod: "third_party",
+  };
+else if (nativeBoolean(process.env.CLAUDE_CODE_SIMPLE))
+  connection = { loggedIn: false, authMethod: null };
+else if (process.env.CLAUDE_CODE_OAUTH_TOKEN)
+  connection = {
+    loggedIn: process.env.CLAUDE_CODE_OAUTH_TOKEN === "fixture-oauth-token",
+    authMethod: "oauth_token",
+  };
+else if (oauthDescriptor !== null || oauthFile !== null)
+  connection = {
+    loggedIn: (oauthDescriptor ?? oauthFile) === "fixture-oauth-token",
+    authMethod: "oauth_token",
+  };
+else if (federationSelected)
+  connection = { loggedIn: federationReady, authMethod: "controlled-federation" };
+
 if (args[0] === "auth" && args[1] === "status") {
   process.stdout.write(
     process.env.CHEF_FIXTURE_AUTH_FILE
-      ? await readFile(process.env.CHEF_FIXTURE_AUTH_FILE, "utf8")
-      : JSON.stringify(connection),
+      ? ((await ownedSourceText(process.env.CHEF_FIXTURE_AUTH_FILE)) ?? "unowned fixture source")
+      : JSON.stringify({ ...connection, apiProvider: effectiveProvider }),
   );
 
   process.exit(0);
@@ -169,16 +382,29 @@ if (args[0] === "auth" && args[1] === "status") {
 if (args[0] === "auth" && args[1] === "login") {
   await writeFile(
     connectionFile,
-    JSON.stringify({
-      loggedIn: true,
-      authMethod: "claude.ai",
-      email: "fixture-native@example.invalid",
-    }),
-    { mode: 0o600 },
+    JSON.stringify(
+      connection !== savedConnection
+        ? connection
+        : {
+            loggedIn: true,
+            authMethod: "claude.ai",
+            email: "fixture-native@example.invalid",
+          },
+    ),
   );
 
   console.log("Controlled fixture profile connected; no real authentication occurred.");
   process.exit(0);
+}
+
+if (!connection.loggedIn) {
+  console.error("The selected controlled native profile has no usable authentication source.");
+  process.exit(1);
+}
+
+if (process.env.ANTHROPIC_BASE_URL) {
+  console.error("This controlled native transport cannot run through an inherited API route.");
+  process.exit(1);
 }
 
 const nativeCwd = await realpath(process.cwd());
@@ -507,6 +733,28 @@ async function user(message) {
   if (requestPrompt.startsWith("Remember marker: ")) {
     nativeSession.marker = requestPrompt.slice("Remember marker: ".length);
     await writeFile(sessionFile, JSON.stringify(nativeSession), { mode: 0o600 });
+    const markerGate = process.env.CHEF_FIXTURE_MARKER_GATE;
+
+    if (markerGate) {
+      const released = new Promise((resolve, reject) => {
+        const watcher = watch(path.dirname(markerGate), () => {
+          if (!existsSync(`${markerGate}.released`)) return;
+          watcher.close();
+          resolve();
+        });
+
+        watcher.on("error", reject);
+
+        if (existsSync(`${markerGate}.released`)) {
+          watcher.close();
+          resolve();
+        }
+      });
+
+      await writeFile(`${markerGate}.${sessionId}.waiting`, String(process.pid));
+      await released;
+    }
+
     await complete(`Native stored marker: ${nativeSession.marker}`);
 
     return;

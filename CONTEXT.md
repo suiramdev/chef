@@ -17,7 +17,7 @@ L’identité d’un propriétaire de Repository sur une forge, lorsqu’elle es
 _Avoid_ : compte du Project
 
 **Agent account** :
-Un profil local nommé ou une connexion d’un moteur d’agent. Le profil par défaut utilise la configuration native héritée ; les Threads agents conservent l’identité de leur compte, distincte de leur session native.
+Un profil local nommé ou une connexion d’un moteur d’agent. Le profil par défaut utilise la configuration native héritée ; un profil Claude additionnel possède un répertoire natif canonique et immuable, sans copier les identifiants du parent. Renommer un compte conserve son identité ; retirer un profil inutilisé du registre conserve ses fichiers natifs. Les Threads agents conservent l’identité de leur compte, distincte de leur session native.
 _Avoid_ : compte du Project, moteur sélectionné comme identité de compte
 
 **Thread** :

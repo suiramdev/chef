@@ -53,6 +53,14 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   const selectedLoading =
     agentAccountId === null ? accountsLoading : (selectedLoad?.loading ?? false);
 
+  const subscriptionRequirement =
+    selectedAccount &&
+    selectedAccount.configDirectory !== null &&
+    selectedStatus?.available &&
+    (selectedStatus.authentication !== "ready" || selectedStatus.authKind !== "subscription")
+      ? "Additional agent accounts require a confirmed subscription. Use the native login command in Agent accounts settings, then refresh accounts."
+      : undefined;
+
   const accountItems = agentAccounts.map((account) => ({
     value: account.id,
     label: `${account.name} · ${account.harnessId === "claude" ? "Claude Code" : "Codex"}`,
@@ -85,8 +93,12 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
     if (agentAccountId !== null) return;
     const initial =
       available.find(
-        (account) => accountStatuses[account.id]?.status?.authentication === "ready",
-      ) ?? (accountsLoading ? undefined : available[0]);
+        (account) =>
+          accountStatuses[account.id]?.status?.authentication === "ready" &&
+          (account.configDirectory === null ||
+            accountStatuses[account.id]?.status?.authKind === "subscription"),
+      ) ??
+      (accountsLoading ? undefined : available.find((account) => account.configDirectory === null));
 
     if (initial) setAgentAccountId(initial.id);
   }, [agentAccountId, accountsLoading, available, accountStatuses]);
@@ -146,6 +158,8 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
           "Choose an available agent account. Refresh accounts or open Agent accounts settings.",
         "account",
       );
+
+    if (subscriptionRequirement) return fail(subscriptionRequirement, "account");
 
     if (selectedStatus.authentication === "required")
       return fail(
@@ -233,6 +247,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
           onSubmit={() => void submit()}
           busy={busy || selectedLoading}
           disabled={busy || view.status !== "ready"}
+          submitDisabled={subscriptionRequirement !== undefined}
           label="Prompt"
           submitLabel="Start conversation"
           error={
@@ -352,7 +367,8 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
         {selectedStatus && (
           <p>
             {selectedAccount?.name ?? "Account unavailable"}:{" "}
-            {selectedStatus.message ??
+            {subscriptionRequirement ??
+              selectedStatus.message ??
               (selectedStatus.authKind === "subscription"
                 ? "Native subscription."
                 : selectedStatus.authKind === "api-key"

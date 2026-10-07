@@ -257,7 +257,10 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
         spawnClaudeCodeProcess: ({ command, args, cwd, env }) => {
           // Keep normal harness protections; remove only inherited Git target overrides.
           const environment = Object.fromEntries(
-            Object.entries(env).filter(([key]) => !key.startsWith("GIT_")),
+            Object.entries(env).filter(
+              ([key]) =>
+                !(process.platform === "win32" ? key.toUpperCase() : key).startsWith("GIT_"),
+            ),
           );
 
           // A delegated child can work for long; its tool call must not time out underneath it.

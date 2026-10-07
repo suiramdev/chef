@@ -36,6 +36,7 @@ export function ConversationPrompt({
   onSubmit,
   busy = false,
   disabled = false,
+  submitDisabled = false,
   submitLabel = "Send message",
   label = "Message",
   error,
@@ -49,6 +50,7 @@ export function ConversationPrompt({
   onSubmit(): void;
   busy?: boolean;
   disabled?: boolean;
+  submitDisabled?: boolean;
   submitLabel?: string;
   label?: string;
   error?: string;
@@ -104,7 +106,7 @@ export function ConversationPrompt({
       onSubmit={(event) => {
         event.preventDefault();
 
-        if (!busy && !disabled) onSubmit();
+        if (!busy && !disabled && !submitDisabled) onSubmit();
       }}
       className="w-full"
     >
@@ -242,7 +244,7 @@ export function ConversationPrompt({
             type="submit"
             size={label === "Prompt" ? "default" : "icon"}
             aria-label={submitLabel}
-            disabled={busy || disabled}
+            disabled={busy || disabled || submitDisabled}
             className="ms-auto"
           >
             {label === "Prompt" ? (

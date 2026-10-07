@@ -59,6 +59,20 @@ const RepositorySources = Schema.Array(RepositorySource).pipe(Schema.maxItems(20
 export const SnapshotCommand = Schema.Union(
   Schema.Struct({ type: Schema.Literal("snapshot") }),
   Schema.Struct({
+    type: Schema.Literal("create-agent-account"),
+    harnessId: AgentAccount.fields.harnessId,
+    name: AgentAccount.fields.name,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("rename-agent-account"),
+    agentAccountId: Schema.UUID,
+    name: AgentAccount.fields.name,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("remove-agent-account"),
+    agentAccountId: Schema.UUID,
+  }),
+  Schema.Struct({
     type: Schema.Literal("rename-project"),
     projectId: ProjectId,
     name: ProjectName,
@@ -265,6 +279,12 @@ export type RequestField = typeof RequestField.Type;
 
 export const Response = Schema.Union(
   Schema.Struct({ id: Schema.String, type: Schema.Literal("snapshot"), snapshot: Snapshot }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("agent-account-created"),
+    agentAccountId: Schema.UUID,
+    snapshot: Snapshot,
+  }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("project-created"),

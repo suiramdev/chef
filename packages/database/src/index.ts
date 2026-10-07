@@ -40,6 +40,12 @@ export interface Database {
     lastThreadId: string | null;
     disabledForgeHosts: ReadonlyArray<ForgeHost>;
   }>;
+  /** Registers a private Claude profile; false means its per-harness name is already taken. */
+  createAgentAccount(account: AgentAccount): Promise<boolean>;
+  /** Renames any account; false means it is missing or its per-harness name is already taken. */
+  renameAgentAccount(id: string, name: string): Promise<boolean>;
+  /** Removes only an unreferenced private profile row, never files; false means absent, default or in use. */
+  removeAgentAccount(id: string): Promise<boolean>;
   createProject(name: string, repositories: ReadonlyArray<RepositoryLocation>): Promise<string>;
   renameProject(projectId: string, name: string): Promise<void>;
   attachRepositories(
@@ -620,6 +626,65 @@ export async function openDatabase(filename: string): Promise<Database> {
               disabledForgeHosts,
             ),
           };
+        }),
+      ),
+    createAgentAccount: (input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const account = yield* Effect.try({
+            try: () =>
+              Schema.decodeUnknownSync(AgentAccount)({ ...input, name: input.name.trim() }),
+            catch: () =>
+              new Error(
+                "Agent account requires a valid identity and a nonblank name of at most 64 characters",
+              ),
+          });
+
+          if (account.harnessId !== "claude" || account.configDirectory === null)
+            return yield* Effect.fail(
+              new Error(
+                "Only additional Claude accounts with a private configuration directory can be created",
+              ),
+            );
+
+          const sql = yield* SqlClient.SqlClient;
+          const rows =
+            yield* sql`INSERT INTO agent_accounts (id, harness_id, name, config_directory)
+            VALUES (${account.id}, ${account.harnessId}, ${account.name}, ${account.configDirectory})
+            ON CONFLICT(harness_id, name) DO NOTHING RETURNING id`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    renameAgentAccount: (id, input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const name = yield* Effect.try({
+            try: () => Schema.decodeUnknownSync(AgentAccount.fields.name)(input.trim()),
+            catch: () => new Error("Agent account name must be nonblank and at most 64 characters"),
+          });
+
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql`UPDATE agent_accounts SET name = ${name}
+            WHERE id = ${id} AND NOT EXISTS (
+              SELECT 1 FROM agent_accounts AS other
+              WHERE other.harness_id = agent_accounts.harness_id AND other.name = ${name}
+                AND other.id <> ${id}
+            ) RETURNING id`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    removeAgentAccount: (id) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql`DELETE FROM agent_accounts
+            WHERE id = ${id} AND config_directory IS NOT NULL AND NOT EXISTS (
+              SELECT 1 FROM threads WHERE agent_account_id = agent_accounts.id
+            ) RETURNING id`;
+
+          return rows.length !== 0;
         }),
       ),
     createProject: (name, repositories) =>

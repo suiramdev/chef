@@ -35,7 +35,9 @@ async function git(
       killSignal: "SIGKILL",
       env: {
         ...Object.fromEntries(
-          Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
+          Object.entries(process.env).filter(
+            ([key]) => !(process.platform === "win32" ? key.toUpperCase() : key).startsWith("GIT_"),
+          ),
         ),
         GIT_OPTIONAL_LOCKS: "0",
         GIT_TERMINAL_PROMPT: "0",

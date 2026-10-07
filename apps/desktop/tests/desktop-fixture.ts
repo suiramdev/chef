@@ -159,7 +159,9 @@ export async function withDesktop(
         for (const [key, value] of Object.entries(process.env)) {
           if (
             value !== undefined &&
-            !/^(ANTHROPIC_|CLAUDE_|AWS_|GOOGLE_|GCLOUD_|CLOUDSDK_|AZURE_|OPENAI_|CODEX_)/.test(key)
+            !/^(ANTHROPIC_|CLAUDE_|AWS_|GOOGLE_|GCLOUD_|CLOUDSDK_|AZURE_|OPENAI_|CODEX_|CCR_)/i.test(
+              key,
+            )
           )
             env[key] = value;
         }

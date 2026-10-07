@@ -15,7 +15,11 @@ function git(directory: string, args: string[], signal?: AbortSignal): Promise<s
   const { promise, resolve, reject } = Promise.withResolvers<string>();
   const child = spawn("git", ["-C", directory, ...args], {
     env: {
-      ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_"))),
+      ...Object.fromEntries(
+        Object.entries(process.env).filter(
+          ([key]) => !(process.platform === "win32" ? key.toUpperCase() : key).startsWith("GIT_"),
+        ),
+      ),
       GIT_TERMINAL_PROMPT: "0",
     },
     stdio: ["ignore", "pipe", "ignore"],

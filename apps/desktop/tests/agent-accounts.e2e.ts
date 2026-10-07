@@ -1,5 +1,15 @@
 import { execFileSync } from "node:child_process";
-import { copyFile, readFile, symlink, unlink, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import {
+  copyFile,
+  mkdir,
+  readFile,
+  readdir,
+  stat,
+  symlink,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 
 import { ConversationEvent, ThreadLayout } from "@chef/domain";
@@ -22,6 +32,10 @@ const LegacySeed = Schema.Struct({
   events: Schema.Array(ConversationEvent),
   layout: ThreadLayout,
 });
+
+const NativeSessions = Schema.Array(
+  Schema.Struct({ threadId: Schema.UUID, sessionId: Schema.String, cwd: Schema.String }),
+);
 
 const MissingFile = Schema.Struct({ code: Schema.Literal("ENOENT") });
 
@@ -75,9 +89,20 @@ async function controlledEnvironment(directory: string) {
     path.join(fixture.binDirectory, "git"),
   );
 
+  const inheritedSources = Object.fromEntries(
+    Object.keys(process.env)
+      .filter((key) =>
+        /^(ANTHROPIC_|CLAUDE_|AWS_|GOOGLE_|GCLOUD_|CLOUDSDK_|AZURE_|OPENAI_|CODEX_|CCR_)/i.test(
+          key,
+        ),
+      )
+      .map((key) => [key, undefined]),
+  );
+
   return {
     fixture,
     environment: {
+      ...inheritedSources,
       PATH: fixture.binDirectory,
       CHEF_NODE_EXECUTABLE: process.execPath,
       CHEF_FIXTURE_LOG_FILE: fixture.logFile,
@@ -463,7 +488,10 @@ test("migrated Claude Thread recalls old native memory only in its original prof
 
       const previousCount = new Set(
         previous.events
-          .filter((event) => event.type === "message-start" && event.role === "assistant")
+          .filter(
+            (event): event is Extract<ConversationEvent, { type: "message-start" }> =>
+              event.type === "message-start" && event.role === "assistant",
+          )
           .map((event) => event.messageId),
       ).size;
 
@@ -728,5 +756,669 @@ test("a ready default Claude account starts while another native account probe i
       // Release owned CLI watchers before withDesktop stops the daemon, even on failure.
       await writeFile(gate, "");
     }
+  });
+});
+
+test("keyboard-managed private Claude accounts retain concurrent native sessions across a daemon restart", async () => {
+  test.skip(process.platform === "win32", "Controlled native Claude transport uses POSIX");
+  test.setTimeout(120_000);
+  await withDesktop(async (desktop) => {
+    const { fixture, environment } = await controlledEnvironment(desktop.directory);
+    const inheritedAnthropic = path.join(desktop.directory, "inherited-anthropic");
+    await mkdir(inheritedAnthropic);
+    const federationProfile = {
+      active_profile: "fixture-profile",
+      profiles: {
+        "fixture-profile": {
+          organization_id: "fixture-organization",
+          authentication: {
+            type: "oidc_federation",
+            federation_rule_id: "fixture-rule",
+            identity_token: "fixture-federation-token",
+          },
+        },
+      },
+    };
+
+    await writeFile(
+      path.join(inheritedAnthropic, "fixture-federation.json"),
+      JSON.stringify(federationProfile),
+    );
+
+    const markerGate = path.join(desktop.directory, "parallel-markers");
+    const launchEnvironment = {
+      ...environment,
+      ANTHROPIC_API_KEY: "fixture-api-key",
+      ANTHROPIC_CONFIG_DIR: inheritedAnthropic,
+      CLAUDE_SECURESTORAGE_CONFIG_DIR: path.join(desktop.directory, "inherited-secure-storage"),
+      CHEF_FIXTURE_MARKER_GATE: markerGate,
+    };
+
+    let window = await desktop.launch(launchEnvironment);
+    await window.evaluate(() => {
+      location.hash = "/settings/accounts";
+    });
+
+    const createName = window.getByRole("textbox", { name: "Account name", exact: true });
+    const create = async (name: string) => {
+      await createName.fill(name);
+      await createName.press("Enter");
+
+      await expect
+        .poll(
+          async () =>
+            (await snapshot(window)).agentAccounts.find((account) => account.name === name)?.id,
+        )
+        .toBeTruthy();
+
+      await expect(createName).toBeEnabled();
+      await expect(createName).toHaveValue("");
+      await expect(createName).toBeFocused();
+
+      return (await snapshot(window)).agentAccounts.find((account) => account.name === name)!;
+    };
+
+    const a = await create("Claude A");
+    const b = await create("Claude B");
+
+    expect(await accountStatus(window, a.id)).toMatchObject({
+      available: true,
+      authentication: "required",
+    });
+
+    expect(await accountStatus(window, b.id)).toMatchObject({
+      available: true,
+      authentication: "required",
+    });
+
+    const nativeDefault = (await snapshot(window)).agentAccounts.find(
+      (account) => account.harnessId === "claude" && account.configDirectory === null,
+    )!;
+
+    expect(await accountStatus(window, nativeDefault.id)).toMatchObject({
+      authentication: "ready",
+      authKind: "api-key",
+    });
+
+    await createName.fill(a.name);
+    await createName.press("Enter");
+
+    await expect(window.getByRole("alert")).toBeVisible();
+    await expect(createName).toHaveValue(a.name);
+    await expect(createName).toBeFocused();
+
+    const unused = await create("Unused profile");
+
+    await expect(
+      window.getByRole("button", { name: `Rename ${unused.name}`, exact: true }),
+    ).toBeEnabled();
+
+    await window.getByRole("button", { name: `Rename ${unused.name}`, exact: true }).focus();
+    await window.keyboard.press("Enter");
+    const renameName = window.getByRole("textbox", {
+      name: `Account name for ${unused.name}`,
+      exact: true,
+    });
+
+    await expect(renameName).toBeFocused();
+
+    await renameName.fill("Discarded rename");
+    await renameName.press("Escape");
+
+    await expect(
+      window.getByRole("button", { name: `Rename ${unused.name}`, exact: true }),
+    ).toBeFocused();
+
+    expect(
+      (await snapshot(window)).agentAccounts.find((account) => account.id === unused.id)?.name,
+    ).toBe(unused.name);
+
+    await window.keyboard.press("Enter");
+
+    await expect(renameName).toBeFocused();
+
+    await renameName.fill("Unused renamed");
+    await renameName.press("Enter");
+
+    await expect
+      .poll(
+        async () =>
+          (await snapshot(window)).agentAccounts.find((account) => account.id === unused.id)?.name,
+      )
+      .toBe("Unused renamed");
+
+    expect(
+      (await snapshot(window)).agentAccounts.find((account) => account.id === unused.id)
+        ?.configDirectory,
+    ).toBe(unused.configDirectory);
+
+    const preservedNativeFile = path.join(unused.configDirectory!, "owned-native-state.txt");
+    const preservedNativeContents = `NATIVE_${randomUUID()}`;
+    await writeFile(preservedNativeFile, preservedNativeContents);
+    await window.getByRole("button", { name: "Remove Unused renamed", exact: true }).focus();
+    await window.keyboard.press("Enter");
+    await window.getByRole("button", { name: "Confirm removal", exact: true }).focus();
+    await window.keyboard.press("Enter");
+
+    await expect
+      .poll(async () =>
+        (await snapshot(window)).agentAccounts.some((account) => account.id === unused.id),
+      )
+      .toBe(false);
+
+    expect(await readFile(preservedNativeFile, "utf8")).toBe(preservedNativeContents);
+    await expect(createName).toBeFocused();
+
+    const refusedDefault = await request(window, {
+      type: "remove-agent-account",
+      agentAccountId: nativeDefault.id,
+    });
+
+    expect(refusedDefault).toMatchObject({ type: "error", field: "account" });
+    expect(
+      (await snapshot(window)).agentAccounts.some((account) => account.id === nativeDefault.id),
+    ).toBe(true);
+
+    const parentB = {
+      ...process.env,
+      ...launchEnvironment,
+      CLAUDE_CONFIG_DIR: b.configDirectory!,
+      ANTHROPIC_CONFIG_DIR: path.join(b.configDirectory!, "anthropic"),
+    };
+
+    const loginA = window.getByRole("textbox", {
+      name: `Login command for ${a.name}`,
+      exact: true,
+    });
+
+    await loginA.focus();
+    const commandA = await loginA.inputValue();
+
+    expect(
+      await loginA.evaluate((element: HTMLInputElement) =>
+        element.value.slice(element.selectionStart ?? 0, element.selectionEnd ?? 0),
+      ),
+    ).toBe(commandA);
+
+    execFileSync("/bin/sh", ["-c", commandA], { env: parentB });
+
+    expect(await accountStatus(window, a.id)).toMatchObject({
+      authentication: "ready",
+      authKind: "subscription",
+      identity: "fixture-native@example.invalid",
+    });
+
+    expect(await accountStatus(window, b.id)).toMatchObject({ authentication: "required" });
+
+    const commandB = await window
+      .getByRole("textbox", { name: `Login command for ${b.name}`, exact: true })
+      .inputValue();
+
+    execFileSync("/bin/sh", ["-c", commandB], { env: parentB });
+
+    expect(await accountStatus(window, b.id)).toMatchObject({
+      authentication: "ready",
+      authKind: "subscription",
+    });
+
+    expect(await accountStatus(window, nativeDefault.id)).toMatchObject({ authKind: "api-key" });
+
+    await window.getByRole("button", { name: "Refresh accounts", exact: true }).focus();
+    await window.keyboard.press("Enter");
+
+    const createdProject = await request(window, {
+      type: "create-project",
+      name: "Parallel private profiles",
+      sources: [],
+    });
+
+    if (createdProject.type !== "project-created") throw new Error("Expected real account Project");
+    await window.getByRole("link", { name: "Exit settings", exact: true }).focus();
+    await window.keyboard.press("Enter");
+    const selector = window.getByRole("combobox", { name: "Agent account", exact: true });
+
+    await expect(selector).toBeEnabled();
+
+    await selector.focus();
+
+    await expect(selector).toBeFocused();
+
+    await window.keyboard.press("Space");
+
+    await expect(selector).toHaveAttribute("aria-expanded", "true");
+
+    await window.getByRole("option", { name: `${a.name} · Claude Code`, exact: true }).focus();
+    await window.keyboard.press("Enter");
+    const nativeEnvironmentA = {
+      ...environment,
+      CLAUDE_CONFIG_DIR: a.configDirectory!,
+      ANTHROPIC_CONFIG_DIR: path.join(a.configDirectory!, "anthropic"),
+    };
+
+    execFileSync(path.join(fixture.binDirectory, "claude"), ["--fixture-connect-api"], {
+      env: nativeEnvironmentA,
+    });
+
+    expect(await accountStatus(window, a.id)).toMatchObject({
+      authentication: "ready",
+      authKind: "api-key",
+    });
+
+    await window
+      .getByLabel("Prompt", { exact: true })
+      .fill("Keep this draft until subscription sign-in");
+
+    await window.getByRole("button", { name: "Start conversation", exact: true }).focus();
+    await window.keyboard.press("Enter");
+
+    await expect(window.getByRole("alert")).toBeVisible();
+    expect((await snapshot(window)).threads).toEqual([]);
+    await expect(window.getByLabel("Prompt", { exact: true })).toHaveValue(
+      "Keep this draft until subscription sign-in",
+    );
+
+    await expect(selector).toContainText(a.name);
+    await expect(selector).toBeFocused();
+
+    await window.getByRole("button", { name: "Refresh accounts", exact: true }).focus();
+    await window.keyboard.press("Enter");
+    const draft = window.getByLabel("Prompt", { exact: true });
+    const startButton = window.getByRole("button", { name: "Start conversation", exact: true });
+
+    await expect(startButton).toBeDisabled();
+    await expect(draft).toBeEnabled();
+    await expect(draft).toHaveValue("Keep this draft until subscription sign-in");
+    await expect(selector).toContainText(a.name);
+
+    await draft.fill("Edited draft while this profile uses API billing");
+    await draft.press("Enter");
+
+    await expect(draft).toBeFocused();
+    await expect(draft).toHaveValue("Edited draft while this profile uses API billing");
+    expect((await snapshot(window)).threads).toEqual([]);
+
+    const disabledStart = await startButton.boundingBox();
+
+    if (!disabledStart) throw new Error("Expected a visible disabled start action");
+    await window.mouse.click(
+      disabledStart.x + disabledStart.width / 2,
+      disabledStart.y + disabledStart.height / 2,
+    );
+
+    expect((await snapshot(window)).threads).toEqual([]);
+    await expect(selector).toContainText(a.name);
+
+    execFileSync("/bin/sh", ["-c", commandA], { env: parentB });
+    await window.getByRole("button", { name: "Refresh accounts", exact: true }).focus();
+    await window.keyboard.press("Enter");
+
+    expect(await accountStatus(window, a.id)).toMatchObject({
+      authentication: "ready",
+      authKind: "subscription",
+    });
+
+    await expect(selector).toContainText(a.name);
+    await expect(draft).toHaveValue("Edited draft while this profile uses API billing");
+    await expect(startButton).toBeEnabled();
+
+    const markerA = `A_${randomUUID()}`;
+    const markerB = `B_${randomUUID()}`;
+    const start = async (accountId: string, marker: string) => {
+      const reply = await request(window, {
+        type: "start-conversation",
+        projectId: createdProject.projectId,
+        agentAccountId: accountId,
+        mode: "checkout",
+        prompt: `Remember marker: ${marker}`,
+        repositoryIds: [],
+      });
+
+      if (reply.type !== "conversation-started")
+        throw new Error("Expected real native account Thread");
+
+      return reply.threadId;
+    };
+
+    let threadA: string;
+    let threadB: string;
+
+    try {
+      await draft.fill(`Remember marker: ${markerA}`);
+      await startButton.focus();
+      await window.keyboard.press("Enter");
+
+      await expect
+        .poll(
+          async () =>
+            (await snapshot(window)).threads.filter((thread) => thread.agentAccountId === a.id)
+              .length,
+        )
+        .toBe(1);
+
+      const startedA = (await snapshot(window)).threads.find(
+        (thread) => thread.agentAccountId === a.id,
+      );
+
+      if (!startedA) throw new Error("Expected the selected account's native UI-started Thread");
+      threadA = startedA.id;
+      threadB = await start(b.id, markerB);
+
+      await expect
+        .poll(
+          async () =>
+            (await readdir(desktop.directory)).filter(
+              (file) => file.startsWith("parallel-markers.") && file.endsWith(".waiting"),
+            ).length,
+        )
+        .toBe(2);
+
+      for (const id of [threadA, threadB]) {
+        const history = await request(window, { type: "conversation", threadId: id, after: 0 });
+
+        if (history.type !== "conversation-state")
+          throw new Error("Expected concurrently running durable Thread");
+
+        expect(history.events.filter((event) => event.type === "run-status").at(-1)?.status).toBe(
+          "running",
+        );
+      }
+    } finally {
+      // Native fixture watchers are released before owned daemon cleanup, including failures.
+      await writeFile(`${markerGate}.released`, "");
+    }
+
+    await Promise.all([settledHistory(window, threadA), settledHistory(window, threadB)]);
+    const owns = (await snapshot(window)).threads;
+
+    expect(owns.find((thread) => thread.id === threadA)?.agentAccountId).toBe(a.id);
+    expect(owns.find((thread) => thread.id === threadB)?.agentAccountId).toBe(b.id);
+
+    await openThread(window, threadA);
+
+    await expect(
+      window.getByRole("article", { name: "claude message", exact: true }),
+    ).toContainText(markerA);
+
+    await openThread(window, threadB);
+
+    await expect(
+      window.getByRole("article", { name: "claude message", exact: true }),
+    ).toContainText(markerB);
+
+    await closeChat(window);
+
+    await expect(
+      window.getByRole("link", { name: `Agent account: ${b.name} · Claude Code`, exact: true }),
+    ).toBeVisible();
+
+    await window
+      .getByRole("link", { name: `Agent account: ${b.name} · Claude Code`, exact: true })
+      .focus();
+
+    await window.keyboard.press("Enter");
+
+    await expect(
+      window.getByRole("button", { name: `Remove ${b.name}`, exact: true }),
+    ).toBeDisabled();
+
+    expect(
+      await request(window, { type: "remove-agent-account", agentAccountId: b.id }),
+    ).toMatchObject({ type: "error", field: "account" });
+
+    expect(
+      (await snapshot(window)).threads.find((thread) => thread.id === threadB)?.agentAccountId,
+    ).toBe(b.id);
+
+    const nativeSessions = () =>
+      Schema.decodeUnknownSync(Schema.parseJson(NativeSessions))(
+        execFileSync(
+          "node",
+          [
+            "-e",
+            `const Sqlite = require("better-sqlite3"); const db = new Sqlite(process.argv[1]); try { console.log(JSON.stringify(db.prepare("SELECT id AS threadId, harness_session_id AS sessionId, harness_session_cwd AS cwd FROM threads WHERE id IN (?, ?) ORDER BY id").all(process.argv[2], process.argv[3]))); } finally { db.close(); }`,
+            path.join(desktop.dataDirectory, "chef.sqlite"),
+            threadA,
+            threadB,
+          ],
+          { encoding: "utf8", cwd: process.cwd() },
+        ),
+      );
+
+    const changeNativeSession = (id: string, session: string) => {
+      execFileSync(
+        "node",
+        [
+          "-e",
+          `const Sqlite = require("better-sqlite3"); const db = new Sqlite(process.argv[1]); try { db.prepare("UPDATE threads SET harness_session_id = ? WHERE id = ?").run(process.argv[3], process.argv[2]); } finally { db.close(); }`,
+          path.join(desktop.dataDirectory, "chef.sqlite"),
+          id,
+          session,
+        ],
+        { cwd: process.cwd() },
+      );
+    };
+
+    const previousNativeSessions = nativeSessions();
+    await desktop.close();
+    await desktop.stopDaemon();
+    window = await desktop.launch(launchEnvironment);
+    const recall = async (id: string, marker: string) => {
+      const previous = await request(window, { type: "conversation", threadId: id, after: 0 });
+
+      if (previous.type !== "conversation-state")
+        throw new Error("Expected durable recall baseline");
+
+      expect(
+        await request(window, {
+          type: "send-message",
+          threadId: id,
+          prompt: "Repeat marker",
+          repositoryIds: [],
+        }),
+      ).toMatchObject({ type: "conversation-ack" });
+
+      const history = await settledHistory(window, id);
+      const resumedText = history.events
+        .filter(
+          (event): event is Extract<ConversationEvent, { type: "message-delta" }> =>
+            event.sequence > previous.cursor && event.type === "message-delta",
+        )
+        .map((event) => event.text)
+        .join("");
+
+      expect(resumedText).toContain(marker);
+      expect(resumedText).not.toContain(marker === markerA ? markerB : markerA);
+
+      return history;
+    };
+
+    await Promise.all([recall(threadA, markerA), recall(threadB, markerB)]);
+
+    expect(nativeSessions()).toEqual(previousNativeSessions);
+
+    const nativeA = previousNativeSessions.find((session) => session.threadId === threadA)!;
+    const nativeB = previousNativeSessions.find((session) => session.threadId === threadB)!;
+    await desktop.close();
+    await desktop.stopDaemon();
+    changeNativeSession(threadB, nativeA.sessionId);
+    window = await desktop.launch(launchEnvironment);
+
+    expect(await accountStatus(window, b.id)).toMatchObject({
+      authentication: "ready",
+      authKind: "subscription",
+    });
+
+    const beforeMismatch = await request(window, {
+      type: "conversation",
+      threadId: threadB,
+      after: 0,
+    });
+
+    if (beforeMismatch.type !== "conversation-state")
+      throw new Error("Expected native mismatch baseline");
+
+    expect(
+      await request(window, {
+        type: "send-message",
+        threadId: threadB,
+        prompt: "Repeat marker",
+        repositoryIds: [],
+      }),
+    ).toMatchObject({ type: "conversation-ack" });
+
+    const mismatch = await settledHistory(window, threadB, "failed");
+
+    expect(mismatch.events.filter((event) => event.sequence <= beforeMismatch.cursor)).toEqual(
+      beforeMismatch.events,
+    );
+
+    expect(
+      mismatch.events.filter(
+        (event) =>
+          event.sequence > beforeMismatch.cursor &&
+          event.type === "message-delta" &&
+          (event.text.includes(markerA) || event.text.includes(markerB)),
+      ),
+    ).toEqual([]);
+
+    expect(mismatch.thread.agentAccountId).toBe(b.id);
+
+    await desktop.close();
+    await desktop.stopDaemon();
+    changeNativeSession(threadB, nativeB.sessionId);
+    window = await desktop.launch(launchEnvironment);
+    const recoveredB = await recall(threadB, markerB);
+
+    expect(recoveredB.events.filter((event) => event.sequence <= mismatch.cursor)).toEqual(
+      mismatch.events,
+    );
+
+    expect(nativeSessions()).toEqual(previousNativeSessions);
+    expect(
+      (await snapshot(window)).threads.find((thread) => thread.id === threadA)?.agentAccountId,
+    ).toBe(a.id);
+
+    expect(
+      (await snapshot(window)).threads.find((thread) => thread.id === threadB)?.agentAccountId,
+    ).toBe(b.id);
+
+    expect((await stat(a.configDirectory!)).isDirectory()).toBe(true);
+    expect((await stat(path.join(a.configDirectory!, "anthropic"))).isDirectory()).toBe(true);
+
+    await openThread(window, threadA);
+
+    await expect(
+      window.getByRole("article", { name: "claude message", exact: true }).last(),
+    ).toContainText(markerA);
+
+    await openThread(window, threadB);
+    await window.getByRole("button", { name: "Add pane", exact: true }).click();
+    await window.getByRole("button", { name: "Reopen closed tab", exact: true }).click();
+    await window.getByRole("menuitem", { name: "Reopen Chat", exact: true }).click();
+
+    await expect(
+      window.getByRole("article", { name: "claude message", exact: true }).last(),
+    ).toContainText(markerB);
+
+    for (const theme of ["Light", "Dark"]) {
+      await desktop.resize(1280, 900);
+      await window.getByRole("link", { name: "Settings", exact: true }).click();
+      await window.getByRole("link", { name: "Appearance", exact: true }).click();
+      await window
+        .getByRole("group", { name: "Color theme" })
+        .getByRole("button", { name: theme, exact: true })
+        .click();
+
+      await window.getByRole("link", { name: "Agent accounts", exact: true }).click();
+      await desktop.resize(720, 600, 2);
+      await window.getByRole("button", { name: "Refresh accounts", exact: true }).focus();
+      await desktop.screenshot(
+        test.info().outputPath(`private-accounts-${theme.toLowerCase()}-720-200-percent.png`),
+      );
+
+      const createName = window.getByRole("textbox", { name: "Account name", exact: true });
+      const createButton = window.getByRole("button", {
+        name: "Create Claude account",
+        exact: true,
+      });
+
+      await expect(createName).toBeEnabled();
+
+      await createName.focus();
+      await expectReachableWithoutScrolling(createName);
+      await createName.press("Tab");
+
+      await expect(createButton).toBeFocused();
+
+      await expectReachableWithoutScrolling(createButton);
+      await desktop.screenshot(
+        test.info().outputPath(`private-account-create-${theme.toLowerCase()}-720-200-percent.png`),
+      );
+
+      const renameButton = window.getByRole("button", { name: `Rename ${a.name}`, exact: true });
+      await renameButton.focus();
+      await expectReachableWithoutScrolling(renameButton);
+      await renameButton.press("Enter");
+
+      const renameName = window.getByRole("textbox", {
+        name: `Account name for ${a.name}`,
+        exact: true,
+      });
+
+      await expect(renameName).toBeFocused();
+
+      await expectReachableWithoutScrolling(renameName);
+      await renameName.press("Tab");
+
+      const saveName = window.getByRole("button", { name: "Save name", exact: true });
+
+      await expect(saveName).toBeFocused();
+
+      await expectReachableWithoutScrolling(saveName);
+      await saveName.press("Tab");
+
+      const cancelRename = window.getByRole("button", { name: "Cancel rename", exact: true });
+
+      await expect(cancelRename).toBeFocused();
+
+      await expectReachableWithoutScrolling(cancelRename);
+      await desktop.screenshot(
+        test.info().outputPath(`private-account-rename-${theme.toLowerCase()}-720-200-percent.png`),
+      );
+
+      await cancelRename.press("Enter");
+
+      await expect(renameButton).toBeFocused();
+
+      await expectReachableWithoutScrolling(renameButton);
+
+      const removeButton = window.getByRole("button", { name: `Remove ${a.name}`, exact: true });
+
+      await expect(removeButton).toBeDisabled();
+      await expect(removeButton).toBeInViewport();
+
+      await desktop.screenshot(
+        test
+          .info()
+          .outputPath(`private-account-actions-${theme.toLowerCase()}-720-200-percent.png`),
+      );
+
+      await window
+        .getByRole("textbox", { name: `Login command for ${a.name}`, exact: true })
+        .focus();
+
+      await desktop.screenshot(
+        test
+          .info()
+          .outputPath(`private-account-command-${theme.toLowerCase()}-720-200-percent.png`),
+      );
+
+      await desktop.resize(1280, 900);
+      await window.getByRole("link", { name: "Exit settings", exact: true }).click();
+    }
+
+    expect(await readFile(path.join(inheritedAnthropic, "fixture-federation.json"), "utf8")).toBe(
+      JSON.stringify(federationProfile),
+    );
   });
 });

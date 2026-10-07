@@ -108,6 +108,7 @@ function connectOnce(): Promise<WebSocket> {
       if (
         response.type === "snapshot" ||
         response.type === "project-created" ||
+        response.type === "agent-account-created" ||
         response.type === "conversation-started"
       ) {
         for (const window of BrowserWindow.getAllWindows()) {

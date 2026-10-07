@@ -21,7 +21,11 @@ export class RepositoryError extends Error {
 
 function gitEnvironment(): NodeJS.ProcessEnv {
   return {
-    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_"))),
+    ...Object.fromEntries(
+      Object.entries(process.env).filter(
+        ([key]) => !(process.platform === "win32" ? key.toUpperCase() : key).startsWith("GIT_"),
+      ),
+    ),
     GIT_TERMINAL_PROMPT: "0",
     GH_PROMPT_DISABLED: "1",
     GCM_INTERACTIVE: "never",

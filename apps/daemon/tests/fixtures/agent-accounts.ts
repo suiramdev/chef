@@ -1,11 +1,16 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase } from "@chef/database";
-import { defaultThreadLayout, type ConversationEvent } from "@chef/domain";
+import {
+  defaultThreadLayout,
+  type AgentAccount,
+  type ConversationEvent,
+  type Thread,
+} from "@chef/domain";
 import Sqlite from "better-sqlite3";
 import { Effect } from "effect";
 
@@ -383,6 +388,378 @@ async function migrationProof() {
   );
 }
 
+async function accountCrudProof() {
+  return runPromise(
+    Effect.acquireUseRelease(
+      attempt(() => mkdtemp(path.join(tmpdir(), "chef-account-crud-"))),
+      (directory) =>
+        attempt(async () => {
+          const filename = path.join(directory, "chef.sqlite");
+          const seeded = await seedLegacy(filename, path.join(directory, "workspace"));
+          const profile: AgentAccount = {
+            id: randomUUID(),
+            harnessId: "claude",
+            name: "  Work profile  ",
+            configDirectory: path.join(directory, "profiles", randomUUID()),
+          };
+
+          const unused: AgentAccount = {
+            id: randomUUID(),
+            harnessId: "claude",
+            name: "Unused profile",
+            configDirectory: path.join(directory, "profiles", randomUUID()),
+          };
+
+          const profileFile = path.join(unused.configDirectory!, "profile-state.json");
+          const profileContents = `Private fixture state ${randomUUID()}\n`;
+          await mkdir(unused.configDirectory!, { recursive: true });
+          await writeFile(profileFile, profileContents);
+
+          const before = await runPromise(
+            Effect.acquireUseRelease(
+              attempt(() => openDatabase(filename)),
+              (database) =>
+                attempt(async () => {
+                  const initial = await database.snapshot();
+                  const claude = initial.agentAccounts.find(
+                    (account) => account.harnessId === "claude",
+                  );
+
+                  const codex = initial.agentAccounts.find(
+                    (account) => account.harnessId === "codex",
+                  );
+
+                  if (!claude || !codex) throw new Error("Expected native default accounts");
+
+                  const sameName: AgentAccount = {
+                    id: randomUUID(),
+                    harnessId: "claude",
+                    name: codex.name,
+                    configDirectory: path.join(directory, "profiles", randomUUID()),
+                  };
+
+                  const nativeSession = await database.conversationSession(seeded.claudeThreadId);
+                  const history = await database.conversationReplay(seeded.claudeThreadId, 0);
+                  const terminal = await database.terminalReplay(seeded.terminalSessionId, 0);
+                  const creations = [
+                    await database.createAgentAccount(profile),
+                    await database.createAgentAccount(unused),
+                    await database.createAgentAccount(sameName),
+                  ];
+
+                  const created = await database.snapshot();
+                  const renames = [
+                    await database.renameAgentAccount(claude.id, "  Personal Claude  "),
+                    await database.renameAgentAccount(codex.id, "  Personal Codex  "),
+                    await database.renameAgentAccount(profile.id, "  Renamed work profile  "),
+                  ];
+
+                  const renamed = await database.snapshot();
+                  const associatedThread: Thread = {
+                    id: randomUUID(),
+                    projectId: seeded.projectId,
+                    name: "Persistent profile conversation",
+                    mode: "checkout",
+                    harnessId: "claude",
+                    agentAccountId: profile.id,
+                    workspaces: [],
+                    layout: defaultThreadLayout,
+                  };
+
+                  const associatedRunId = randomUUID();
+                  await database.beginConversationRun(
+                    associatedThread,
+                    associatedRunId,
+                    "Persist this profile association",
+                    true,
+                  );
+
+                  const activeRemoval = await database.removeAgentAccount(profile.id);
+                  await database.setConversationSession(
+                    associatedThread.id,
+                    randomUUID(),
+                    seeded.cwd,
+                  );
+
+                  await database.appendConversationEvent({
+                    type: "run-status",
+                    threadId: associatedThread.id,
+                    runId: associatedRunId,
+                    status: "completed",
+                    message: null,
+                  });
+
+                  const beforeGuards = await database.snapshot();
+                  const associatedSession = await database.conversationSession(associatedThread.id);
+                  const associatedHistory = await database.conversationReplay(
+                    associatedThread.id,
+                    0,
+                  );
+
+                  const guards = {
+                    duplicateCreate: await database.createAgentAccount({
+                      ...profile,
+                      id: randomUUID(),
+                      name: "  Renamed work profile  ",
+                    }),
+                    duplicateDefaultName: await database.createAgentAccount({
+                      ...profile,
+                      id: randomUUID(),
+                      name: "  Personal Claude  ",
+                    }),
+                    duplicateRename: await database.renameAgentAccount(
+                      unused.id,
+                      "  Renamed work profile  ",
+                    ),
+                    duplicateDefaultRename: await database.renameAgentAccount(
+                      claude.id,
+                      "Renamed work profile",
+                    ),
+                    unknownRename: await database.renameAgentAccount(randomUUID(), "Unknown"),
+                    sameRename: await database.renameAgentAccount(
+                      profile.id,
+                      "  Renamed work profile  ",
+                    ),
+                    defaultRemovals: [
+                      await database.removeAgentAccount(claude.id),
+                      await database.removeAgentAccount(codex.id),
+                    ],
+                    unknownRemoval: await database.removeAgentAccount(randomUUID()),
+                    activeRemoval,
+                    completedRemoval: await database.removeAgentAccount(profile.id),
+                  };
+
+                  const validations = [
+                    {
+                      operation: "create-native-default",
+                      run: () =>
+                        database.createAgentAccount({
+                          ...profile,
+                          id: randomUUID(),
+                          configDirectory: null,
+                        }),
+                    },
+                    {
+                      operation: "create-codex-profile",
+                      run: () =>
+                        database.createAgentAccount({
+                          ...profile,
+                          id: randomUUID(),
+                          harnessId: "codex",
+                        }),
+                    },
+                    {
+                      operation: "create-blank-name",
+                      run: () =>
+                        database.createAgentAccount({ ...profile, id: randomUUID(), name: "   " }),
+                    },
+                    {
+                      operation: "create-long-name",
+                      run: () =>
+                        database.createAgentAccount({
+                          ...profile,
+                          id: randomUUID(),
+                          name: "x".repeat(65),
+                        }),
+                    },
+                    {
+                      operation: "create-invalid-id",
+                      run: () =>
+                        database.createAgentAccount({
+                          ...profile,
+                          id: "not-a-uuid",
+                          name: "Invalid identity",
+                        }),
+                    },
+                    {
+                      operation: "rename-blank-name",
+                      run: () => database.renameAgentAccount(profile.id, "   "),
+                    },
+                    {
+                      operation: "rename-long-name",
+                      run: () => database.renameAgentAccount(profile.id, "x".repeat(65)),
+                    },
+                  ];
+
+                  const validationFailures = await Promise.all(
+                    validations.map(async ({ operation, run }) => {
+                      const result = (await Promise.allSettled([run()]))[0]!;
+
+                      return {
+                        operation,
+                        status: result.status,
+                        message:
+                          result.status === "rejected"
+                            ? String(
+                                result.reason instanceof Error
+                                  ? result.reason.message
+                                  : result.reason,
+                              )
+                            : null,
+                      };
+                    }),
+                  );
+
+                  const [storageFailure] = await Promise.allSettled([
+                    database.createAgentAccount({ ...profile, name: "Duplicate identity" }),
+                  ]);
+
+                  const afterGuards = await database.snapshot();
+                  const unusedRemoval = await database.removeAgentAccount(unused.id);
+                  const removedFileContents = await readFile(profileFile, "utf8");
+                  const afterRemoval = await database.snapshot();
+                  const races = [];
+
+                  for (const order of ["reservation-first", "removal-first"] as const) {
+                    const account: AgentAccount = {
+                      id: randomUUID(),
+                      harnessId: "claude",
+                      name: order,
+                      configDirectory: path.join(directory, "profiles", randomUUID()),
+                    };
+
+                    await database.createAgentAccount(account);
+                    const thread: Thread = {
+                      ...associatedThread,
+                      id: randomUUID(),
+                      name: order,
+                      agentAccountId: account.id,
+                    };
+
+                    const runId = randomUUID();
+                    let reservation: PromiseSettledResult<ReadonlyArray<ConversationEvent>>;
+                    let removal: PromiseSettledResult<boolean>;
+
+                    if (order === "reservation-first")
+                      [reservation, removal] = await Promise.allSettled([
+                        database.beginConversationRun(thread, runId, order, true),
+                        database.removeAgentAccount(account.id),
+                      ]);
+                    else
+                      [removal, reservation] = await Promise.allSettled([
+                        database.removeAgentAccount(account.id),
+                        database.beginConversationRun(thread, runId, order, true),
+                      ]);
+
+                    if (removal.status === "rejected") throw removal.reason;
+                    if (reservation.status === "fulfilled")
+                      await database.appendConversationEvent({
+                        type: "run-status",
+                        threadId: thread.id,
+                        runId,
+                        status: "completed",
+                        message: null,
+                      });
+
+                    const snapshot = await database.snapshot();
+                    const [replay] = await Promise.allSettled([
+                      database.conversationReplay(thread.id, 0),
+                    ]);
+
+                    races.push({
+                      order,
+                      account,
+                      thread,
+                      reservation: reservation.status,
+                      removed: removal.value,
+                      accountPresent: snapshot.agentAccounts.some((item) => item.id === account.id),
+                      storedThread: snapshot.threads.find((item) => item.id === thread.id) ?? null,
+                      replay: replay!.status,
+                      history: replay!.status === "fulfilled" ? replay!.value : null,
+                    });
+                  }
+
+                  return {
+                    initial,
+                    nativeSession,
+                    history,
+                    terminal,
+                    profile,
+                    unused,
+                    sameName,
+                    creations,
+                    created,
+                    renames,
+                    renamed,
+                    associatedThread,
+                    associatedSession,
+                    associatedHistory,
+                    beforeGuards,
+                    guards,
+                    validationFailures,
+                    storageFailure: storageFailure!.status,
+                    afterGuards,
+                    unusedRemoval,
+                    profileContents,
+                    removedFileContents,
+                    afterRemoval,
+                    races,
+                    final: await database.snapshot(),
+                    unchangedNativeSession: await database.conversationSession(
+                      seeded.claudeThreadId,
+                    ),
+                    unchangedHistory: await database.conversationReplay(seeded.claudeThreadId, 0),
+                    unchangedTerminal: await database.terminalReplay(seeded.terminalSessionId, 0),
+                    unchangedAssociatedSession: await database.conversationSession(
+                      associatedThread.id,
+                    ),
+                    unchangedAssociatedHistory: await database.conversationReplay(
+                      associatedThread.id,
+                      0,
+                    ),
+                  };
+                }),
+              (database) => attempt(() => database.close()).pipe(Effect.orDie),
+            ),
+          );
+
+          const after = await runPromise(
+            Effect.acquireUseRelease(
+              attempt(() => openDatabase(filename)),
+              (database) =>
+                attempt(async () => {
+                  const integrity = Effect.runSync(
+                    Effect.acquireUseRelease(
+                      Effect.sync(() => new Sqlite(filename)),
+                      (raw) =>
+                        Effect.sync(() => ({
+                          userVersion: raw.pragma("user_version", { simple: true }),
+                          foreignKeyViolations: raw.pragma("foreign_key_check"),
+                        })),
+                      (raw) => Effect.sync(() => raw.close()),
+                    ),
+                  );
+
+                  return {
+                    reopened: await database.snapshot(),
+                    reopenedNativeSession: await database.conversationSession(
+                      seeded.claudeThreadId,
+                    ),
+                    reopenedHistory: await database.conversationReplay(seeded.claudeThreadId, 0),
+                    reopenedTerminal: await database.terminalReplay(seeded.terminalSessionId, 0),
+                    reopenedAssociatedSession: await database.conversationSession(
+                      before.associatedThread.id,
+                    ),
+                    reopenedAssociatedHistory: await database.conversationReplay(
+                      before.associatedThread.id,
+                      0,
+                    ),
+                    reopenedFileContents: await readFile(profileFile, "utf8"),
+                    ...integrity,
+                  };
+                }),
+              (database) => attempt(() => database.close()).pipe(Effect.orDie),
+            ),
+          );
+
+          return { ...before, ...after };
+        }),
+      (directory) =>
+        attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),
+    ),
+  );
+}
+
 if (process.argv[2] === "--seed") {
   const filename = process.argv[3];
   const workspace = process.argv[4];
@@ -392,5 +769,5 @@ if (process.argv[2] === "--seed") {
 
   console.log(JSON.stringify(await seedLegacy(filename, workspace)));
 } else {
-  console.log(JSON.stringify(await migrationProof()));
+  console.log(JSON.stringify({ ...(await migrationProof()), crud: await accountCrudProof() }));
 }

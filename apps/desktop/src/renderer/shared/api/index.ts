@@ -78,6 +78,16 @@ export const desktop = {
     if (response.type !== "snapshot") throw new Error("Unexpected response from the local service");
     return response.snapshot;
   },
+  createAgentAccount: async (
+    command: Extract<SnapshotCommand, { type: "create-agent-account" }>,
+  ): Promise<{ agentAccountId: string; snapshot: Snapshot }> => {
+    const response = await send(command);
+
+    if (response.type !== "agent-account-created")
+      throw new Error("Unexpected response from the local service");
+
+    return response;
+  },
   createProject: async (
     command: CreateProjectCommand,
   ): Promise<{ projectId: string; snapshot: Snapshot }> => {

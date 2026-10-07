@@ -219,7 +219,7 @@ const serve = (
       reportError: (cause) => reportError("terminal_failed", cause),
     });
 
-    const accounts = new AgentAccountManager(store);
+    const accounts = new AgentAccountManager(store, dataDir);
     const conversations = new ConversationManager(store, dataDir, accounts, {
       publish: (event) => broadcast({ type: "conversation-event", event }),
       snapshotChanged: async () =>
@@ -476,8 +476,17 @@ const serve = (
           }
 
           let createdProjectId: string | undefined;
+          let createdAgentAccountId: string | undefined;
 
-          if (command.type === "create-project") {
+          if (command.type === "create-agent-account") {
+            createdAgentAccountId = yield* attempt(() =>
+              accounts.create(command.harnessId, command.name),
+            );
+          } else if (command.type === "rename-agent-account") {
+            yield* attempt(() => accounts.rename(command.agentAccountId, command.name));
+          } else if (command.type === "remove-agent-account") {
+            yield* attempt(() => accounts.remove(command.agentAccountId));
+          } else if (command.type === "create-project") {
             const name = command.name;
 
             if (command.sources.length > 0)
@@ -582,9 +591,16 @@ const serve = (
           }
 
           const snapshot = yield* attempt(readSnapshot);
-          const response: Response = createdProjectId
-            ? { id, type: "project-created", snapshot, projectId: createdProjectId }
-            : { id, type: "snapshot", snapshot };
+          const response: Response = createdAgentAccountId
+            ? {
+                id,
+                type: "agent-account-created",
+                agentAccountId: createdAgentAccountId,
+                snapshot,
+              }
+            : createdProjectId
+              ? { id, type: "project-created", snapshot, projectId: createdProjectId }
+              : { id, type: "snapshot", snapshot };
 
           send(response);
 
