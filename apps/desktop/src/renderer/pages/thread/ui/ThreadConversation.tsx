@@ -11,7 +11,7 @@ import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
 import { useNavigate } from "@tanstack/react-router";
 import { Option, Schema } from "effect";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
@@ -220,6 +220,16 @@ const limitWindows = {
   "extra-usage": "Extra usage",
 };
 
+const limitDateTimeFormatter = new Intl.DateTimeFormat(undefined, {
+  year: "numeric",
+  month: "numeric",
+  day: "numeric",
+  hour: "numeric",
+  minute: "numeric",
+  second: "numeric",
+  timeZoneName: "short",
+});
+
 function UsageLimitNotice({
   limit,
   canPrefill,
@@ -230,6 +240,17 @@ function UsageLimitNotice({
   onPrefill: () => void;
 }) {
   const { report, phase } = limit;
+  const resetLabel = useMemo(
+    () => (report.resetsAt ? limitDateTimeFormatter.format(new Date(report.resetsAt)) : null),
+    [report.resetsAt],
+  );
+  const extraResetLabel = useMemo(
+    () =>
+      report.extraUsageResetsAt
+        ? limitDateTimeFormatter.format(new Date(report.extraUsageResetsAt))
+        : null,
+    [report.extraUsageResetsAt],
+  );
   const reached = report.state === "reached" || report.extraUsageState === "reached";
   if (
     report.state === "within-limit" &&
@@ -257,40 +278,43 @@ function UsageLimitNotice({
         {" · "}
         {report.resetsAt ? (
           <>
-            Resets{" "}
-            <time dateTime={report.resetsAt}>
-              {new Date(report.resetsAt).toLocaleString(undefined, { timeZoneName: "short" })}
-            </time>
+            Resets <time dateTime={report.resetsAt}>{resetLabel}</time>
           </>
         ) : (
           "Reset time not reported."
         )}
       </p>
-      {report.extraUsageState !== null && (
+      {(report.extraUsageState !== null || report.extraUsageResetsAt !== null) && (
         <p>
-          Extra usage:{" "}
-          {report.extraUsageState === "reached"
-            ? "limit reached"
-            : report.extraUsageState === "approaching"
-              ? "approaching its limit"
-              : "within limit"}
+          Extra usage
+          {report.extraUsageState !== null && (
+            <>
+              :{" "}
+              {report.extraUsageState === "reached"
+                ? "limit reached"
+                : report.extraUsageState === "approaching"
+                  ? "approaching its limit"
+                  : "within limit"}
+            </>
+          )}
           .
           {report.extraUsageResetsAt && (
             <>
-              {" "}Resets{" "}
-              <time dateTime={report.extraUsageResetsAt}>
-                {new Date(report.extraUsageResetsAt).toLocaleString(undefined, {
-                  timeZoneName: "short",
-                })}
-              </time>
-              .
+              {" "}
+              Resets <time dateTime={report.extraUsageResetsAt}>{extraResetLabel}</time>.
             </>
           )}
         </p>
       )}
       {reached && (
         <>
-          <Button type="button" variant="outline" size="sm" disabled={!canPrefill} onClick={onPrefill}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!canPrefill}
+            onClick={onPrefill}
+          >
             New thread on another account
           </Button>
           <p className="text-xs text-muted-foreground">

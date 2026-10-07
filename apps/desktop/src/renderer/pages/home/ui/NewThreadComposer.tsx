@@ -44,7 +44,9 @@ export function NewThreadComposer({
     (initialProjectId === undefined && projects.length === 1 ? projects[0] : undefined);
 
   const [projectId, setProjectId] = useState<string | null>(initialProject?.id ?? null);
-  const [agentAccountId, setAgentAccountId] = useState<string | null>(initialAgentAccountId ?? null);
+  const [agentAccountId, setAgentAccountId] = useState<string | null>(
+    initialAgentAccountId ?? null,
+  );
   const [prompt, setPrompt] = useState("");
   const [staleMentions, setStaleMentions] = useState<string[]>([]);
   const [mode, setMode] = useState<"worktree" | "checkout">("worktree");

@@ -61,9 +61,10 @@ const rootRoute = createRootRoute({
 const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  validateSearch: (
-    search: { projectId?: unknown; agentAccountId?: unknown },
-  ): { projectId?: string; agentAccountId?: string } => {
+  validateSearch: (search: {
+    projectId?: unknown;
+    agentAccountId?: unknown;
+  }): { projectId?: string; agentAccountId?: string } => {
     const projectId = Schema.decodeUnknownOption(ProjectId)(search.projectId);
     const agentAccountId = Schema.decodeUnknownOption(Schema.UUID)(search.agentAccountId);
 

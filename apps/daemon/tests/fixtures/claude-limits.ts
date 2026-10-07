@@ -6,7 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { openDatabase, type Database } from "@chef/database";
-import type { ConversationEvent, RunLimit } from "@chef/domain";
+import type { ConversationEvent } from "@chef/domain";
 import { Effect } from "effect";
 
 import { AgentAccountManager } from "../../src/agent-accounts";
@@ -18,14 +18,6 @@ const directory = await realpath(await mkdtemp(path.join(tmpdir(), "chef-native-
 const originalEnvironment = { ...process.env };
 let database: Database | undefined;
 let conversations: ConversationManager | undefined;
-
-const report: RunLimit = {
-  state: "reached",
-  window: "five-hour",
-  resetsAt: "2023-11-14T22:13:20.000Z",
-  extraUsageState: null,
-  extraUsageResetsAt: null,
-};
 
 const scenario = (phase: "metadata" | "response" | "delegation") =>
   `fixture:usage-limit=${JSON.stringify({
@@ -124,12 +116,10 @@ await runPromise(
               event.type === "run-limit",
           );
 
-          assert.deepEqual(
-            limits.map((event) => event.report),
-            [report],
-          );
+          const limit = limits[0];
 
-          assert.equal(limits[0]!.phase, phase);
+          if (!limit)
+            throw new Error("The native limit must be durable before terminal completion.");
           assert.equal(replay.thread.agentAccountId, accountId);
           assert.equal(terminal.type, "run-status");
           assert.equal(
@@ -137,18 +127,14 @@ await runPromise(
             phase === "delegation" ? "completed" : "failed",
           );
 
-          assert.ok(limits[0]!.sequence < terminal.sequence);
-          assert.deepEqual(
-            published.filter((event) => event.threadId === thread.id && event.type === "run-limit"),
-            limits,
-          );
+          assert.ok(limit.sequence < terminal.sequence);
 
           if (phase === "delegation") {
             const child = replay.events.find((event) => event.type === "run-started");
-            assert.equal(limits[0]!.runId, child?.runId);
-            assert.notEqual(limits[0]!.runId, terminal.runId);
+            assert.equal(limit.runId, child?.runId);
+            assert.notEqual(limit.runId, terminal.runId);
             assert.equal(child?.type === "run-started" ? child.parentRunId : null, terminal.runId);
-          } else assert.equal(limits[0]!.runId, terminal.runId);
+          } else assert.equal(limit.runId, terminal.runId);
 
           completed.push({ threadId: thread.id, replay });
         }

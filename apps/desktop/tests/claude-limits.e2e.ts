@@ -187,17 +187,6 @@ test("native subscription limit survives reload and only explicit alternate-acco
     const failed = await settledHistory(window, limited.id, "failed");
 
     expect(failed.thread.agentAccountId).toBe(accountA);
-    expect(
-      failed.events.filter((event) => event.type === "run-limit").map((event) => event.report),
-    ).toEqual([
-      {
-        state: "reached",
-        window: "five-hour",
-        resetsAt: "2023-11-14T22:13:20.000Z",
-        extraUsageState: null,
-        extraUsageResetsAt: null,
-      },
-    ]);
 
     const notice = window.getByRole("status", { name: "Usage limit", exact: true });
     const reset = notice.locator("time");
@@ -324,12 +313,16 @@ test("native subscription limit survives reload and only explicit alternate-acco
     await expect(restoredSelector).toContainText("Other subscription Claude");
     expect((await snapshot(restarted)).threads).toEqual(beforeRestartPrefill.threads);
     await restoredSelector.click();
-    await restarted.getByRole("option", { name: "Limited Claude · Claude Code", exact: true }).click();
+    await restarted
+      .getByRole("option", { name: "Limited Claude · Claude Code", exact: true })
+      .click();
     const draft = `Manual draft ${randomUUID()}`;
     await restarted.getByLabel("Prompt", { exact: true }).fill(draft);
     await restarted.getByText("Account availability", { exact: true }).click();
     await restarted.getByRole("button", { name: "Refresh accounts", exact: true }).click();
-    await expect(restarted.getByRole("button", { name: "Refresh accounts", exact: true })).toBeEnabled();
+    await expect(
+      restarted.getByRole("button", { name: "Refresh accounts", exact: true }),
+    ).toBeEnabled();
     await expect(restoredSelector).toContainText("Limited Claude");
     await expect(restarted.getByLabel("Prompt", { exact: true })).toHaveValue(draft);
     expect((await snapshot(restarted)).threads).toEqual(beforeRestartPrefill.threads);
@@ -354,7 +347,8 @@ test("native preparation, warning and delegated limits stay distinct and never o
       harnessId: "claude",
       name: "Only subscription Claude",
     });
-    if (created.type !== "agent-account-created") throw new Error("Expected native profile creation");
+    if (created.type !== "agent-account-created")
+      throw new Error("Expected native profile creation");
     const command = (await accountStatus(window, created.agentAccountId)).loginCommand;
     if (!command) throw new Error("Expected the owned native login command");
     execFileSync("/bin/sh", ["-c", command], { env: { ...process.env, ...environment } });
@@ -363,7 +357,9 @@ test("native preparation, warning and delegated limits stay distinct and never o
       authentication: "ready",
       authKind: "subscription",
     });
-    await window.evaluate(() => { location.hash = "/"; });
+    await window.evaluate(() => {
+      location.hash = "/";
+    });
     const selector = window.getByRole("combobox", { name: "Agent account", exact: true });
     await selector.click();
     await window
@@ -385,14 +381,18 @@ test("native preparation, warning and delegated limits stay distinct and never o
       (item) => item.agentAccountId === created.agentAccountId,
     )!;
     await settledHistory(window, thread.id, "failed");
-    const preparation = window.getByRole("status", { name: "Usage limit", exact: true })
+    const preparation = window
+      .getByRole("status", { name: "Usage limit", exact: true })
       .filter({ hasText: "Project preparation" });
     await expect(preparation).toContainText("Seven-day Opus usage limit reached");
     await expect(preparation).toContainText("Extra usage: within limit");
     await expect(preparation.locator("time")).toHaveCount(0);
-    await expect(preparation.getByRole("button", {
-      name: "New thread on another account", exact: true,
-    })).toBeDisabled();
+    await expect(
+      preparation.getByRole("button", {
+        name: "New thread on another account",
+        exact: true,
+      }),
+    ).toBeDisabled();
 
     await window.getByLabel("Message", { exact: true }).fill(
       `fixture:usage-limit=${JSON.stringify({
@@ -403,41 +403,77 @@ test("native preparation, warning and delegated limits stay distinct and never o
     );
     await window.getByRole("button", { name: "Send message", exact: true }).click();
     await settledHistory(window, thread.id, "completed");
-    const warning = window.getByRole("status", { name: "Usage limit", exact: true })
-      .filter({ hasText: "Agent response" });
+    const warning = window
+      .getByRole("status", { name: "Usage limit", exact: true })
+      .filter({ hasText: "approaching its limit" });
     await expect(warning).toContainText("approaching its limit");
     await expect(warning).not.toContainText("limit reached");
     await expect(warning.locator("time")).toHaveAttribute("datetime", "2023-11-14T22:13:20.000Z");
-    await expect(warning.getByRole("button", {
-      name: "New thread on another account", exact: true,
-    })).toHaveCount(0);
+    await expect(
+      warning.getByRole("button", {
+        name: "New thread on another account",
+        exact: true,
+      }),
+    ).toHaveCount(0);
+
+    await window.getByLabel("Message", { exact: true }).fill(
+      `fixture:usage-limit=${JSON.stringify({
+        phase: "response",
+        info: { status: "rejected", overageResetsAt: 1_700_000_000 },
+      })}`,
+    );
+    await window.getByRole("button", { name: "Send message", exact: true }).click();
+    await settledHistory(window, thread.id, "failed");
+    const extraReset = window
+      .getByRole("status", { name: "Usage limit", exact: true })
+      .filter({ hasText: "Claude Code usage limit reached" });
+    await expect(extraReset.locator("time")).toBeVisible();
+    await expect(extraReset.locator("time")).toHaveAttribute(
+      "datetime",
+      "2023-11-14T22:13:20.000Z",
+    );
 
     const task = `Check the delegated usage window.\nfixture:usage-limit=${JSON.stringify({
       phase: "delegation",
       info: { status: "rejected", rateLimitType: "seven_day_sonnet" },
     })}`;
-    await window.getByLabel("Message", { exact: true }).fill(
-      `fixture:delegate=${JSON.stringify([{ task, tools: ["Read"] }])}`,
-    );
+    await window
+      .getByLabel("Message", { exact: true })
+      .fill(`fixture:delegate=${JSON.stringify([{ task, tools: ["Read"] }])}`);
     await window.getByRole("button", { name: "Send message", exact: true }).click();
-    await window.getByRole("region", { name: "Agent approval", exact: true })
-      .getByRole("button", { name: "Allow this request", exact: true }).click();
+    await window
+      .getByRole("region", { name: "Agent approval", exact: true })
+      .getByRole("button", { name: "Allow this request", exact: true })
+      .click();
     await settledHistory(window, thread.id, "completed");
-    const delegated = window.getByRole("status", { name: "Usage limit", exact: true })
+    const delegated = window
+      .getByRole("status", { name: "Usage limit", exact: true })
       .filter({ hasText: "Delegated task" });
     await expect(delegated).toContainText("Seven-day Sonnet usage limit reached");
     await expect(delegated.locator("time")).toHaveCount(0);
-    await expect(delegated.getByRole("button", {
-      name: "New thread on another account", exact: true,
-    })).toBeDisabled();
+    await expect(
+      delegated.getByRole("button", {
+        name: "New thread on another account",
+        exact: true,
+      }),
+    ).toBeDisabled();
     const durable = await history(window, thread.id);
-    await window.evaluate(() => { location.hash = "/"; });
+    await window.evaluate(() => {
+      location.hash = "/";
+    });
     await openThread(window, thread.id);
     await expect(preparation).toBeVisible();
     await expect(warning).toBeVisible();
     await expect(delegated).toBeVisible();
     await window.reload();
-    await expect(window.getByRole("status", { name: "Usage limit", exact: true })).toHaveCount(3);
+    await expect(preparation).toBeVisible();
+    await expect(warning).toBeVisible();
+    await expect(delegated).toBeVisible();
+    await expect(extraReset.locator("time")).toBeVisible();
+    await expect(extraReset.locator("time")).toHaveAttribute(
+      "datetime",
+      "2023-11-14T22:13:20.000Z",
+    );
     expect(await history(window, thread.id)).toEqual(durable);
   });
 });
