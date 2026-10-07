@@ -30,6 +30,10 @@ Un panneau de travail restaurable dans un Thread.
 **Run** :
 Une exécution d’agent ; un sous-agent est un Run lié à un Run parent.
 
+**Usage limit** :
+Un état d’usage rapporté par un Agent account pour une fenêtre donnée, distinct du coût d’un Run et de sa connexion. Une limite atteinte peut fournir une heure de reprise ; une connexion prête ne garantit pas un usage encore disponible.
+_Avoid_ : quota déduit d’une erreur API, coût comme limite d’usage
+
 **Tool activity** :
 L’activité observée d’un appel d’outil appartenant à un Run, de sa préparation à son résultat lorsqu’il est connu. Elle décrit une opération réelle, distincte d’une tâche déléguée, de la préparation du Run et du raisonnement privé de l’agent.
 

@@ -30,6 +30,28 @@ const decodeStreamActivityInput = Schema.decodeUnknownOption(Schema.parseJson(Ac
 const isReplayedUserMessage = Schema.is(Schema.Struct({ isReplay: Schema.Literal(true) }));
 const isDetachedToolResult = Schema.is(Schema.Struct({ detachedToolCall: Schema.Literal(true) }));
 
+const limitStates = {
+  allowed: "within-limit",
+  allowed_warning: "approaching",
+  rejected: "reached",
+} as const;
+
+const limitWindows = {
+  five_hour: "five-hour",
+  seven_day: "seven-day",
+  seven_day_opus: "seven-day-opus",
+  seven_day_sonnet: "seven-day-sonnet",
+  seven_day_overage_included: "seven-day-included-extra-usage",
+  overage: "extra-usage",
+} as const;
+
+function limitReset(seconds: number | undefined): string | null {
+  if (seconds === undefined || !Number.isFinite(seconds)) return null;
+  const date = new Date(seconds * 1000);
+
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
+
 /** The SDK supplies Claude's real streaming/control protocol; Chef owns process lifetime. */
 export function runClaude(request: AgentRequest): Promise<AgentResult> {
   request.signal.throwIfAborted();
@@ -437,6 +459,19 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
                 block.is_error ? "failed" : "completed",
               );
           }
+        } else if (message.type === "rate_limit_event" && request.onLimit) {
+          const info = message.rate_limit_info;
+          await request.onLimit({
+            state: limitStates[info.status],
+            window:
+              info.rateLimitType !== undefined && Object.hasOwn(limitWindows, info.rateLimitType)
+                ? limitWindows[info.rateLimitType]
+                : null,
+            resetsAt: limitReset(info.resetsAt),
+            extraUsageState:
+              info.overageStatus === undefined ? null : limitStates[info.overageStatus],
+            extraUsageResetsAt: limitReset(info.overageResetsAt),
+          });
         } else if (message.type === "result") {
           const amount = (value: number | undefined): number | null =>
             value !== undefined && Number.isFinite(value) && value >= 0 ? value : null;

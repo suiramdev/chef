@@ -536,6 +536,31 @@ function result(text, structured, error = false, usageReport) {
   });
 }
 
+function fixtureUsageLimit(prompt, phase) {
+  const line = prompt.split("\n").find((part) => part.startsWith("fixture:usage-limit="));
+
+  if (!line) return false;
+  const scenario = JSON.parse(line.slice("fixture:usage-limit=".length));
+
+  if (scenario.phase !== phase) return false;
+
+  if (scenario.info)
+    output({
+      type: "rate_limit_event",
+      uuid: randomUUID(),
+      session_id: sessionId,
+      rate_limit_info: scenario.info,
+    });
+
+  if (scenario.failure !== false) {
+    result("Controlled native usage-limit failure.", undefined, true);
+
+    return true;
+  }
+
+  return false;
+}
+
 function delta(text, parentToolUseId = null) {
   output({
     type: "stream_event",
@@ -653,6 +678,8 @@ async function user(message) {
   if (prompt.includes("CHEF_METADATA_REQUEST\n")) {
     const context = JSON.parse(prompt.split("CHEF_METADATA_REQUEST\n")[1]);
 
+    if (fixtureUsageLimit(context.prompt, "metadata")) return;
+
     if (process.env.CHEF_FIXTURE_METADATA_GATE === "1") await released("metadata");
 
     if (context.prompt.includes("fixture:metadata-failure")) {
@@ -713,6 +740,9 @@ async function user(message) {
 
     return;
   }
+
+  if (fixtureUsageLimit(prompt, prompt.includes("Delegated task:\n") ? "delegation" : "response"))
+    return;
 
   startMessage();
 

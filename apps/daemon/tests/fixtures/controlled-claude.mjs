@@ -25,7 +25,7 @@ const WireStep = Schema.Union(
     request: JsonObject,
   }),
   Schema.Struct({
-    type: Schema.Literal("stream_event", "assistant", "user", "tool_progress"),
+    type: Schema.Literal("stream_event", "assistant", "user", "tool_progress", "rate_limit_event"),
   }).pipe(Schema.extend(JsonObject)),
 );
 
@@ -33,6 +33,7 @@ const Scenario = Schema.Struct({
   steps: Schema.Array(WireStep),
   holdOpen: Schema.optional(Schema.Boolean),
   decision: Schema.optional(Schema.Literal("allow", "deny")),
+  failure: Schema.optional(Schema.NonEmptyString),
 });
 
 const Prompt = Schema.Struct({ prompt: Schema.String });
@@ -86,12 +87,12 @@ const output = (message) =>
     JSON.stringify({ uuid: randomUUID(), session_id: sessionId, ...message }) + "\n",
   );
 
-function complete() {
+function complete(failure) {
   output({
     type: "result",
-    subtype: "success",
-    is_error: false,
-    result: "Controlled CLI turn finished.",
+    subtype: failure ? "error_during_execution" : "success",
+    is_error: Boolean(failure),
+    ...(failure ? { errors: [failure] } : { result: "Controlled CLI turn finished." }),
     duration_ms: 1,
     duration_api_ms: 0,
     num_turns: 1,
@@ -139,7 +140,7 @@ async function run(message) {
     } else output(step);
   }
 
-  if (!scenario.holdOpen) complete();
+  if (!scenario.holdOpen) complete(scenario.failure);
 }
 
 const input = readline.createInterface({ input: process.stdin });

@@ -373,6 +373,28 @@ export const RunUsage = Schema.Struct({
 
 export type RunUsage = typeof RunUsage.Type;
 
+const LimitState = Schema.Literal("within-limit", "approaching", "reached");
+
+/** Native usage-window facts, not authentication or a guarantee of remaining usage. */
+export const RunLimit = Schema.Struct({
+  state: LimitState,
+  window: Schema.NullOr(
+    Schema.Literal(
+      "five-hour",
+      "seven-day",
+      "seven-day-opus",
+      "seven-day-sonnet",
+      "seven-day-included-extra-usage",
+      "extra-usage",
+    ),
+  ),
+  resetsAt: Schema.NullOr(Schema.String),
+  extraUsageState: Schema.NullOr(LimitState),
+  extraUsageResetsAt: Schema.NullOr(Schema.String),
+});
+
+export type RunLimit = typeof RunLimit.Type;
+
 /** Descriptive tool input only: never tool output, file content, or partial JSON tokens. */
 export const ToolOperation = Schema.Struct({
   command: Schema.optional(Schema.String.pipe(Schema.maxLength(1024))),
@@ -404,6 +426,12 @@ export const ConversationEvent = Schema.Union(
     phase: Schema.Literal("metadata", "response", "delegation"),
     sessionId: Schema.NullOr(Schema.String),
     report: Schema.NullOr(RunUsage),
+  }),
+  Schema.Struct({
+    ...ConversationIdentity,
+    type: Schema.Literal("run-limit"),
+    phase: Schema.Literal("metadata", "response", "delegation"),
+    report: RunLimit,
   }),
   Schema.Struct({
     ...ConversationIdentity,

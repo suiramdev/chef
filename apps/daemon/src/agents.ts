@@ -1,4 +1,4 @@
-import type { ApprovalQuestion, HarnessId, RunUsage, ToolActivity } from "@chef/domain";
+import type { ApprovalQuestion, HarnessId, RunLimit, RunUsage, ToolActivity } from "@chef/domain";
 
 import { runClaude } from "./claude";
 
@@ -49,6 +49,7 @@ export interface AgentRequest {
   onText?(text: string): Promise<void>;
   onToolActivity?(activity: ToolActivity): Promise<void>;
   onUsage?(report: RunUsage | null, sessionId: string | null): Promise<void>;
+  onLimit?(report: RunLimit): Promise<void>;
   onApproval(request: AgentApprovalRequest): Promise<AgentApprovalDecision>;
   /** A restricted tool set is only used by Chef's supervised child Runs. */
   tools?: readonly string[];

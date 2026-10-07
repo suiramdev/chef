@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { SDKRateLimitInfo } from "@anthropic-ai/claude-agent-sdk";
 import { Effect } from "effect";
 
 import type { AgentResult } from "../src/agents";
@@ -47,6 +48,7 @@ type WireEvent =
 
 export type WireMessage =
   | { type: "stream_event"; parent_tool_use_id: string | null; event: WireEvent }
+  | { type: "rate_limit_event"; rate_limit_info: SDKRateLimitInfo }
   | { type: "assistant"; parent_tool_use_id: string | null; message: AssistantPayload }
   | {
       type: "user";
@@ -78,11 +80,15 @@ export interface ControlledScenario {
   steps: WireMessage[];
   holdOpen?: boolean;
   decision?: "allow" | "deny";
+  failure?: string;
 }
 
 type Request = Parameters<typeof runClaude>[0];
 
-type Callbacks = Pick<Request, "onToolActivity" | "onText" | "onSession" | "onApproval" | "signal">;
+type Callbacks = Pick<
+  Request,
+  "onToolActivity" | "onText" | "onSession" | "onLimit" | "onApproval" | "signal"
+>;
 
 /** Uses the real official SDK and a fresh executable, without touching PATH, accounts or globals. */
 export function withControlledClaude<T>(
