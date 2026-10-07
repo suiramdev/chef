@@ -61,12 +61,22 @@ const rootRoute = createRootRoute({
 const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  validateSearch: (search: { projectId?: unknown }): { projectId?: string } => {
+  validateSearch: (
+    search: { projectId?: unknown; agentAccountId?: unknown },
+  ): { projectId?: string; agentAccountId?: string } => {
     const projectId = Schema.decodeUnknownOption(ProjectId)(search.projectId);
+    const agentAccountId = Schema.decodeUnknownOption(Schema.UUID)(search.agentAccountId);
 
-    return projectId._tag === "Some" ? { projectId: projectId.value } : {};
+    return {
+      ...(projectId._tag === "Some" ? { projectId: projectId.value } : {}),
+      ...(agentAccountId._tag === "Some" ? { agentAccountId: agentAccountId.value } : {}),
+    };
   },
-  component: () => <HomePage initialProjectId={homeRoute.useSearch().projectId} />,
+  component: () => {
+    const { projectId, agentAccountId } = homeRoute.useSearch();
+
+    return <HomePage initialProjectId={projectId} initialAgentAccountId={agentAccountId} />;
+  },
 });
 
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "settings" });

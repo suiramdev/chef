@@ -34,8 +34,15 @@ export type PrimaryActivity = {
 
 type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
 
+type UsageLimit = {
+  kind: "limit";
+  id: string;
+  phase: Extract<ConversationEvent, { type: "run-limit" }>["phase"];
+  report: Extract<ConversationEvent, { type: "run-limit" }>["report"];
+};
+
 export type ConversationProjection = {
-  entries: Array<ConversationMessage | Delegation | PrimaryActivity>;
+  entries: Array<ConversationMessage | Delegation | PrimaryActivity | UsageLimit>;
   approvals: Approval[];
   status: ConversationStatus | "idle";
   statusMessage: string | null;
@@ -74,6 +81,14 @@ export function projectConversation(
     const delegation = delegations.get(event.runId);
 
     switch (event.type) {
+      case "run-limit":
+        entries.push({
+          kind: "limit",
+          id: `${event.runId}:${event.sequence}`,
+          phase: event.phase,
+          report: event.report,
+        });
+        break;
       case "tool-activity": {
         if (delegation) break;
         const activity = activityFor(event.runId);

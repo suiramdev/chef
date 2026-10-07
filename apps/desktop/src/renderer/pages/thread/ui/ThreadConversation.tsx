@@ -9,12 +9,18 @@ import { Button } from "@chef/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
 import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
+import { useNavigate } from "@tanstack/react-router";
 import { Option, Schema } from "effect";
 import { useEffect, useRef, useState } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { useEnvironmentStore } from "../../../shared/model";
 import { ConversationPrompt, mentionedRepositoryIds } from "../../../shared/ui/conversation-prompt";
-import type { Delegation, PrimaryActivity } from "../model/conversation-projection";
+import type {
+  ConversationProjection,
+  Delegation,
+  PrimaryActivity,
+} from "../model/conversation-projection";
 import type { ConversationState } from "../model/use-conversation";
 import { Message, ResponseMarkdown } from "./conversation-transcript";
 import { ThreadPullRequests } from "./ThreadPullRequests";
@@ -205,6 +211,99 @@ function PrimaryRunActivity({ activity }: { activity: PrimaryActivity }) {
   );
 }
 
+const limitWindows = {
+  "five-hour": "Five-hour",
+  "seven-day": "Seven-day",
+  "seven-day-opus": "Seven-day Opus",
+  "seven-day-sonnet": "Seven-day Sonnet",
+  "seven-day-included-extra-usage": "Seven-day included extra usage",
+  "extra-usage": "Extra usage",
+};
+
+function UsageLimitNotice({
+  limit,
+  canPrefill,
+  onPrefill,
+}: {
+  limit: Extract<ConversationProjection["entries"][number], { kind: "limit" }>;
+  canPrefill: boolean;
+  onPrefill: () => void;
+}) {
+  const { report, phase } = limit;
+  const reached = report.state === "reached" || report.extraUsageState === "reached";
+  if (
+    report.state === "within-limit" &&
+    (report.extraUsageState === null || report.extraUsageState === "within-limit")
+  )
+    return null;
+  const window = report.window ? limitWindows[report.window] : "Claude Code";
+
+  return (
+    <section role="status" aria-label="Usage limit" className="space-y-2 text-sm break-words">
+      <h2 className="font-medium">
+        {window} usage{" "}
+        {report.state === "reached"
+          ? "limit reached"
+          : report.state === "approaching"
+            ? "approaching its limit"
+            : "within limit"}
+      </h2>
+      <p>
+        {phase === "metadata"
+          ? "Project preparation"
+          : phase === "delegation"
+            ? "Delegated task"
+            : "Agent response"}
+        {" · "}
+        {report.resetsAt ? (
+          <>
+            Resets{" "}
+            <time dateTime={report.resetsAt}>
+              {new Date(report.resetsAt).toLocaleString(undefined, { timeZoneName: "short" })}
+            </time>
+          </>
+        ) : (
+          "Reset time not reported."
+        )}
+      </p>
+      {report.extraUsageState !== null && (
+        <p>
+          Extra usage:{" "}
+          {report.extraUsageState === "reached"
+            ? "limit reached"
+            : report.extraUsageState === "approaching"
+              ? "approaching its limit"
+              : "within limit"}
+          .
+          {report.extraUsageResetsAt && (
+            <>
+              {" "}Resets{" "}
+              <time dateTime={report.extraUsageResetsAt}>
+                {new Date(report.extraUsageResetsAt).toLocaleString(undefined, {
+                  timeZoneName: "short",
+                })}
+              </time>
+              .
+            </>
+          )}
+        </p>
+      )}
+      {reached && (
+        <>
+          <Button type="button" variant="outline" size="sm" disabled={!canPrefill} onClick={onPrefill}>
+            New thread on another account
+          </Button>
+          <p className="text-xs text-muted-foreground">
+            {canPrefill
+              ? "Ready means signed in, not remaining usage. This Thread keeps its account."
+              : "No other confirmed Claude subscription account is currently ready."}
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function ThreadConversation({
   thread,
   project,
@@ -214,7 +313,29 @@ export function ThreadConversation({
   project: Project;
   conversation: ConversationState;
 }) {
-  const { connectionLost } = useDesktopState();
+  const { view, connectionLost } = useDesktopState();
+  const navigate = useNavigate();
+  const { accountStatuses, loadAccounts } = useEnvironmentStore();
+  const agentAccounts = view.status === "ready" ? view.snapshot.agentAccounts : [];
+  const hasLimit = conversation.entries.some((entry) => entry.kind === "limit");
+  const alternateAccount = agentAccounts.find((account) => {
+    const load = accountStatuses[account.id];
+
+    return (
+      thread.harnessId === "claude" &&
+      account.harnessId === "claude" &&
+      account.id !== thread.agentAccountId &&
+      !load?.loading &&
+      !load?.error &&
+      load?.status?.available &&
+      load.status.authentication === "ready" &&
+      load.status.authKind === "subscription"
+    );
+  });
+
+  useEffect(() => {
+    if (hasLimit) loadAccounts();
+  }, [hasLimit, agentAccounts, loadAccounts]);
   const [prompt, setPrompt] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
@@ -325,6 +446,19 @@ export function ThreadConversation({
               ) : null
             ) : entry.kind === "delegation" ? (
               <DelegatedRun key={entry.id} delegation={entry} />
+            ) : entry.kind === "limit" ? (
+              <UsageLimitNotice
+                key={entry.id}
+                limit={entry}
+                canPrefill={!!alternateAccount && !connectionLost}
+                onPrefill={() => {
+                  if (!alternateAccount || connectionLost) return;
+                  void navigate({
+                    to: "/",
+                    search: { projectId: project.id, agentAccountId: alternateAccount.id },
+                  });
+                }}
+              />
             ) : entry.role === "assistant" && !entry.text && active && !entry.complete ? null : (
               <Message
                 key={entry.id}

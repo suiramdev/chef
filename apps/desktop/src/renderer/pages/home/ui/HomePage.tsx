@@ -33,7 +33,13 @@ function EmptyState({
   );
 }
 
-export function HomePage({ initialProjectId }: { initialProjectId?: string }) {
+export function HomePage({
+  initialProjectId,
+  initialAgentAccountId,
+}: {
+  initialProjectId?: string;
+  initialAgentAccountId?: string;
+}) {
   const { view } = useDesktopState();
   const draftKey = useLocation({ select: (location) => location.state.__TSR_key });
   const selectedProjectId =
@@ -54,6 +60,7 @@ export function HomePage({ initialProjectId }: { initialProjectId?: string }) {
     <NewThreadComposer
       key={`${draftKey}:${initialProjectId ?? ""}`}
       initialProjectId={initialProjectId}
+      initialAgentAccountId={initialAgentAccountId}
     />
   );
 }

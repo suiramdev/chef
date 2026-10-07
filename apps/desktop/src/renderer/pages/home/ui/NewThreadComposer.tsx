@@ -27,7 +27,13 @@ import {
   repositoryMention,
 } from "../../../shared/ui/conversation-prompt";
 
-export function NewThreadComposer({ initialProjectId }: { initialProjectId?: string }) {
+export function NewThreadComposer({
+  initialProjectId,
+  initialAgentAccountId,
+}: {
+  initialProjectId?: string;
+  initialAgentAccountId?: string;
+}) {
   const { view } = useDesktopState();
   const navigate = useNavigate();
   const id = useId();
@@ -38,7 +44,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
     (initialProjectId === undefined && projects.length === 1 ? projects[0] : undefined);
 
   const [projectId, setProjectId] = useState<string | null>(initialProject?.id ?? null);
-  const [agentAccountId, setAgentAccountId] = useState<string | null>(null);
+  const [agentAccountId, setAgentAccountId] = useState<string | null>(initialAgentAccountId ?? null);
   const [prompt, setPrompt] = useState("");
   const [staleMentions, setStaleMentions] = useState<string[]>([]);
   const [mode, setMode] = useState<"worktree" | "checkout">("worktree");
