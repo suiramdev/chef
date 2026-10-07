@@ -4984,3 +4984,126 @@ const gate = ${JSON.stringify(gitGate)};
     }
   });
 });
+
+test("parked Chat announces a delegated child approval without changing its running parent's status", async () => {
+  test.skip(process.platform === "win32", "Uses the isolated POSIX controlled native CLI");
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repository = path.join(desktop.directory, "child-approval-repository");
+    await commitFixture(repository);
+    const gate = path.join(desktop.directory, "child-approval");
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      CHEF_FIXTURE_GATE: gate,
+    });
+    const selected = await project(window, [repository]);
+    const task = "Inspect the controlled child fixture:child-approval-gated";
+    const threadId = await start(
+      window,
+      selected,
+      `fixture:delegate=${JSON.stringify([{ task, tools: ["Bash"] }])}`,
+      [selected.repositories[0]!.id],
+    );
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, threadId);
+    const approval = window.getByRole("region", { name: "Agent approval", exact: true });
+    const allow = approval.getByRole("button", { name: "Allow this request", exact: true });
+    await expect(approval.getByText(task, { exact: true })).toBeVisible();
+    await allow.focus();
+    await expectReachableWithoutScrolling(allow);
+    await allow.press("Enter");
+
+    const durableRuns = (): Array<{ id: string; parentRunId: string | null; status: string }> =>
+      JSON.parse(
+        execFileSync(
+          process.execPath,
+          [
+            "--input-type=module",
+            "-e",
+            `import { DatabaseSync } from "node:sqlite";
+            const db = new DatabaseSync(process.argv[1], { readOnly: true });
+            const rows = db.prepare("SELECT id, parent_run_id AS parentRunId, status FROM conversation_runs WHERE thread_id = ?").all(process.argv[2]);
+            db.close();
+            process.stdout.write(JSON.stringify(rows));`,
+            path.join(desktop.dataDirectory, "chef.sqlite"),
+            threadId,
+          ],
+          { encoding: "utf8" },
+        ),
+      );
+    try {
+      await expect
+        .poll(() => durableRuns().filter((run) => run.parentRunId !== null))
+        .toHaveLength(1);
+      const parent = durableRuns().find((run) => run.parentRunId === null)!;
+      const child = durableRuns().find((run) => run.parentRunId === parent.id)!;
+      await expect
+        .poll(() => durableRuns().map((run) => run.status))
+        .toEqual(["running", "running"]);
+      const liveStatus = window.locator("header").getByRole("status");
+      await expect(liveStatus).toHaveCount(1);
+      await expect(liveStatus).toHaveText("Agent responding…");
+      const liveOwner = await liveStatus.elementHandle();
+      if (!liveOwner)
+        throw new Error("Expected the parent header live owner before child approval");
+      await window.getByRole("button", { name: "Pane actions for Chat", exact: true }).click();
+      await window.getByRole("menuitem", { name: "Close pane", exact: true }).click();
+      await expect(
+        window.getByRole("region", { name: "Thread conversation", exact: true }),
+      ).toHaveCount(0);
+      const parked = window.getByRole("region", {
+        name: "Thread conversation",
+        exact: true,
+        includeHidden: true,
+      });
+      expect(await parked.evaluate((node) => Boolean(node.closest("[hidden][inert]")))).toBe(true);
+      await writeFile(`${gate}.child-approval`, "");
+      await expect
+        .poll(() => durableRuns().find((run) => run.id === child.id)?.status)
+        .toBe("awaiting-approval");
+      expect(durableRuns().find((run) => run.id === parent.id)?.status).toBe("running");
+      const review = window.getByRole("button", { name: "Review pending approval", exact: true });
+      await expectReachableWithoutScrolling(review);
+      await writeFile(
+        test.info().outputPath("thread-ui-child-approval-live.json"),
+        JSON.stringify({
+          runs: durableRuns(),
+          liveText: await liveStatus.textContent(),
+          liveOwnerConnected: await liveOwner.evaluate((node) => node.isConnected),
+        }),
+      );
+      await desktop.screenshot(test.info().outputPath("thread-ui-child-approval-parked.png"));
+      await expect(liveStatus).toHaveText("Waiting for your approval");
+      expect(await liveOwner.evaluate((node) => node.isConnected)).toBe(true);
+      await review.focus();
+      await review.press("Enter");
+      await expect(approval).toBeFocused();
+      const deny = approval.getByRole("button", { name: "Deny request", exact: true });
+      await deny.focus();
+      await expectReachableWithoutScrolling(deny);
+      await desktop.screenshot(test.info().outputPath("thread-ui-child-approval-deny.png"));
+      await deny.press("Enter");
+      await finished(window, threadId);
+      const completed = durableRuns();
+      expect(completed.find((run) => run.id === parent.id)).toMatchObject({
+        parentRunId: null,
+        status: "completed",
+      });
+      expect(completed.find((run) => run.id === child.id)).toMatchObject({
+        parentRunId: parent.id,
+        status: "completed",
+      });
+      expect(
+        (await events(window, threadId)).find(
+          (event) => event.type === "approval-resolved" && event.runId === child.id,
+        ),
+      ).toMatchObject({ decision: "deny" });
+      await expect(liveStatus).toHaveText("Response complete");
+      expect(await liveOwner.evaluate((node) => node.isConnected)).toBe(true);
+      await desktop.screenshot(test.info().outputPath("thread-ui-child-approval-complete.png"));
+    } finally {
+      await writeFile(`${gate}.child-approval`, "");
+    }
+  });
+});

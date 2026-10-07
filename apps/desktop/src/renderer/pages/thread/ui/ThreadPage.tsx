@@ -204,7 +204,9 @@ function ConversationWorkspace({
               <span role="status" className="sr-only">
                 {conversation.loading
                   ? "Restoring conversation…"
-                  : statusLabels[conversation.status]}
+                  : approval
+                    ? statusLabels["awaiting-approval"]
+                    : statusLabels[conversation.status]}
               </span>
               {approval ? (
                 <Button

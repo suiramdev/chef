@@ -999,6 +999,28 @@ async function user(message) {
       return;
     }
 
+    if (prompt.includes("fixture:child-approval-gated")) {
+      await released("child-approval");
+      const requestId = randomUUID();
+      pending.set(requestId, false);
+      output({
+        type: "control_request",
+        request_id: requestId,
+        request: {
+          subtype: "can_use_tool",
+          tool_name: "Bash",
+          tool_use_id: randomUUID(),
+          input: {
+            command: "printf controlled-child-fixture",
+            description: "Controlled delegated fixture approval only",
+          },
+          permission_suggestions: [],
+        },
+      });
+
+      return;
+    }
+
     if (prompt.includes("fixture:child-wait")) await pause(2500);
     await complete("Child result for " + prompt.split("Delegated task:\n")[1]);
 
