@@ -257,7 +257,10 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
     ).toBeVisible();
 
     await expect(threadForm.getByLabel("Prompt", { exact: true })).toBeVisible();
-    await expect(threadForm.getByRole("combobox", { name: "Agent account", exact: true })).toBeVisible();
+    await expect(
+      threadForm.getByRole("combobox", { name: "Agent account", exact: true }),
+    ).toBeVisible();
+
     await expect(
       threadForm.getByRole("button", { name: "Start conversation", exact: true }),
     ).toBeVisible();
@@ -367,16 +370,13 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
       exact: true,
     });
 
-    await expect(serviceConnection.getByRole("status")).toHaveText(
-      "Connection lost. Reconnect to refresh your workspace and terminal status.",
-    );
-
-    await expect(window.getByText("Connection to the local service lost")).toBeVisible();
+    await expect(serviceConnection).toHaveCount(1);
+    await expect(serviceConnection.getByRole("status")).toBeVisible();
+    await expect(window.getByRole("button", { name: "Reconnect", exact: true })).toHaveCount(1);
     await expect(window.getByTestId("machine-id")).toHaveText(machineId);
 
     await serviceConnection.getByRole("button", { name: "Reconnect", exact: true }).click();
 
-    await expect(window.getByText("Local service reconnected")).toBeVisible();
     await expect(serviceConnection).toBeHidden();
     await expect(window.getByTestId("machine-id")).toHaveText(machineId);
 

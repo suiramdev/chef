@@ -1,8 +1,16 @@
+import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@chef/ui/components/empty";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@chef/ui/components/sidebar";
+import { Spinner } from "@chef/ui/components/spinner";
 import { Outlet, useLocation } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
 
 import { desktop, DesktopStateContext, type DesktopView } from "../shared/api";
 import { useEnvironmentStore } from "../shared/model";
@@ -54,7 +62,6 @@ export function Layout() {
       if (!connected) {
         if (hadConnected.current && !disconnected.current) {
           disconnected.current = true;
-          toast.error("Connection to the local service lost", { id: "service-connection" });
         }
 
         generation.current++;
@@ -62,7 +69,6 @@ export function Layout() {
         setView((current) => (current.status === "ready" ? current : { status: "error" }));
       } else if (disconnected.current) {
         disconnected.current = false;
-        toast.success("Local service reconnected", { id: "service-connection" });
         void refresh();
         useEnvironmentStore.getState().revalidate();
       }
@@ -78,7 +84,7 @@ export function Layout() {
   }, [refresh]);
 
   return (
-    <DesktopStateContext.Provider value={{ view, refresh }}>
+    <DesktopStateContext.Provider value={{ view, refresh, connectionLost }}>
       <SidebarProvider className="h-svh">
         <button
           type="button"
@@ -99,35 +105,49 @@ export function Layout() {
             className={`mx-2 mb-2 flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border outline-none md:ml-0 ${isNewThread ? "bg-background" : "bg-muted/50"}`}
           >
             {view.status === "ready" && connectionLost && (
-              <section
-                aria-label="Service connection"
-                className="flex flex-wrap items-center gap-3 border-b p-3"
-              >
-                <p role="status" className="text-sm">
-                  Connection lost. Reconnect to refresh your workspace and terminal status.
-                </p>
-                <Button type="button" size="sm" variant="outline" onClick={() => void refresh()}>
-                  Reconnect
-                </Button>
+              <section aria-label="Service connection">
+                <Alert role="status">
+                  <AlertTitle>Connection lost</AlertTitle>
+                  <AlertDescription>
+                    <p>
+                      Reconnect to refresh your workspace and terminal status. The agent may still
+                      be running.
+                    </p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void refresh()}
+                    >
+                      Reconnect
+                    </Button>
+                  </AlertDescription>
+                </Alert>
               </section>
             )}
             {view.status === "loading" ? (
-              <p
-                role="status"
-                className="grid flex-1 place-items-center p-8 text-sm text-muted-foreground"
-              >
+              <div role="status" className="flex flex-1 items-center justify-center gap-2 p-8">
+                <span className="motion-reduce:hidden">
+                  <Spinner aria-hidden="true" />
+                </span>
                 Connecting to your local workspace…
-              </p>
+              </div>
             ) : view.status === "error" ? (
-              <section className="m-auto max-w-md px-8 py-12 text-center">
-                <h1 className="text-base font-semibold">Connection lost</h1>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  The local service isn’t available. Your data stays on this computer.
-                </p>
-                <Button type="button" size="sm" onClick={() => void refresh()} className="mt-5">
-                  Retry
-                </Button>
-              </section>
+              <Empty>
+                <EmptyHeader>
+                  <EmptyTitle>
+                    <h1>Connection lost</h1>
+                  </EmptyTitle>
+                  <EmptyDescription>
+                    The local service isn’t available. Your data stays on this computer.
+                  </EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent>
+                  <Button type="button" onClick={() => void refresh()}>
+                    Reconnect
+                  </Button>
+                </EmptyContent>
+              </Empty>
             ) : (
               <Outlet />
             )}

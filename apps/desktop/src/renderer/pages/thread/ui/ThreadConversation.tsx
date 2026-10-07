@@ -3,13 +3,16 @@ import type { ConversationEvent, Project, Thread } from "@chef/domain";
 import { AgentActivity, type AgentActivityItem } from "@chef/ui/agentui/agent-activity";
 import { MessageScroller } from "@chef/ui/agentui/message-scroller";
 import { StreamingResponse } from "@chef/ui/agentui/streaming-response";
+import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
 import { Input } from "@chef/ui/components/input";
+import { Spinner } from "@chef/ui/components/spinner";
 import { Option, Schema } from "effect";
 import { useEffect, useRef, useState } from "react";
 
-import { desktop, userMessage } from "../../../shared/api";
+import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ConversationPrompt, mentionedRepositoryIds } from "../../../shared/ui/conversation-prompt";
 import type { Delegation, PrimaryActivity } from "../model/conversation-projection";
 import type { ConversationState } from "../model/use-conversation";
@@ -18,7 +21,7 @@ import { ThreadPullRequests } from "./ThreadPullRequests";
 
 type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
 
-const statusLabels = {
+export const statusLabels = {
   preparing: "Preparing project context…",
   running: "Agent responding…",
   "awaiting-approval": "Waiting for your approval",
@@ -210,9 +213,9 @@ export function ThreadConversation({
   project: Project;
   conversation: ConversationState;
 }) {
+  const { connectionLost } = useDesktopState();
   const [prompt, setPrompt] = useState("");
   const [sending, setSending] = useState(false);
-  const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string>();
   const mounted = useRef(true);
   const submitting = useRef(false);
@@ -281,19 +284,6 @@ export function ThreadConversation({
         restoreFocus.current = true;
         setSending(false);
       }
-    }
-  }
-
-  async function stop() {
-    setStopping(true);
-    setError(undefined);
-
-    try {
-      await desktop.cancelRun(thread.id);
-    } catch (failure) {
-      if (mounted.current) setError(userMessage(failure));
-    } finally {
-      if (mounted.current) setStopping(false);
     }
   }
 
@@ -377,14 +367,22 @@ export function ThreadConversation({
             ),
           )}
           {conversation.loading && (
-            <p role="status" className="text-sm text-muted-foreground">
+            <div role="status" className="flex items-center justify-center gap-2">
+              <span className="motion-reduce:hidden">
+                <Spinner aria-hidden="true" />
+              </span>
               Restoring conversation…
-            </p>
+            </div>
           )}
-          {!conversation.loading && conversation.entries.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              No messages yet. Send a message to continue this conversation.
-            </p>
+          {!conversation.loading && !conversation.error && conversation.entries.length === 0 && (
+            <Empty>
+              <EmptyHeader>
+                <EmptyTitle>
+                  <h2>No messages yet</h2>
+                </EmptyTitle>
+                <EmptyDescription>Send a message to continue this conversation.</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
           )}
           {conversation.approvals.map((approval) => (
             <ApprovalRequest key={approval.approvalId} threadId={thread.id} approval={approval} />
@@ -410,61 +408,51 @@ export function ThreadConversation({
         {conversation.statusMessage && !responseIssue && !conversation.error && (
           <p className="text-sm break-words">{conversation.statusMessage}</p>
         )}
-        {(responseIssue || conversation.error) && (
-          <div className="rounded-lg border border-border bg-muted/30 px-3 py-2.5">
-            <div className="flex items-start gap-2">
-              <IconExclamationTriangle
-                aria-hidden="true"
-                className="mt-0.5 size-4 shrink-0 text-destructive"
-              />
-              <div className="min-w-0 flex-1 space-y-2">
-                <div role="alert" className="space-y-1">
-                  <h2 className="text-sm font-medium">
-                    {conversation.error ? "Conversation history unavailable" : responseIssue}
-                  </h2>
-                  <p className="text-xs leading-5 text-muted-foreground">
-                    {conversation.error
-                      ? "Retry loading the transcript before sending another message."
-                      : conversation.status === "interrupted"
-                        ? "The response was interrupted. Send a message to continue."
-                        : "Review the error details, then send a message when ready."}
-                  </p>
-                  {conversation.error && responseIssue && (
-                    <p className="text-xs leading-5 text-muted-foreground">{responseIssue}.</p>
-                  )}
-                </div>
-                {(conversation.statusMessage || conversation.error) && (
-                  <details>
-                    <summary className="cursor-pointer text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
-                      Error details
-                    </summary>
-                    <div
-                      role="region"
-                      aria-label="Technical error details"
-                      tabIndex={0}
-                      className="mt-2 max-h-40 overflow-y-auto overscroll-contain rounded-md border border-border bg-background p-2 text-xs leading-5 focus-visible:outline-2 focus-visible:outline-ring"
-                    >
-                      {conversation.statusMessage && (
-                        <pre className="font-mono whitespace-pre-wrap break-words">
-                          {conversation.statusMessage}
-                        </pre>
-                      )}
-                      {conversation.error && conversation.error !== conversation.statusMessage && (
-                        <pre className="font-mono whitespace-pre-wrap break-words not-first:mt-2">
-                          {conversation.error}
-                        </pre>
-                      )}
-                    </div>
-                  </details>
-                )}
-                {conversation.error && (
-                  <Button type="button" variant="outline" size="sm" onClick={conversation.retry}>
-                    Retry history
-                  </Button>
-                )}
-              </div>
-            </div>
-          </div>
+        {!connectionLost && !conversation.loading && (responseIssue || conversation.error) && (
+          <Alert variant="destructive">
+            <IconExclamationTriangle aria-hidden="true" />
+            <AlertTitle>
+              <h2>{conversation.error ? "Conversation history unavailable" : responseIssue}</h2>
+            </AlertTitle>
+            <AlertDescription>
+              <p>
+                {conversation.error
+                  ? "Retry loading the transcript before sending another message."
+                  : conversation.status === "interrupted"
+                    ? "The response was interrupted. Send a message to continue."
+                    : "Review the error details, then send a message when ready."}
+              </p>
+              {(conversation.statusMessage || conversation.error) && (
+                <details>
+                  <summary className="cursor-pointer focus-visible:outline-2 focus-visible:outline-ring">
+                    Error details
+                  </summary>
+                  <div
+                    role="region"
+                    aria-label="Technical error details"
+                    tabIndex={0}
+                    className="mt-2 max-h-40 overflow-y-auto overscroll-contain break-words focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    {conversation.statusMessage && (
+                      <pre className="font-mono whitespace-pre-wrap break-words">
+                        {conversation.statusMessage}
+                      </pre>
+                    )}
+                    {conversation.error && conversation.error !== conversation.statusMessage && (
+                      <pre className="font-mono whitespace-pre-wrap break-words">
+                        {conversation.error}
+                      </pre>
+                    )}
+                  </div>
+                </details>
+              )}
+              {conversation.error && (
+                <Button type="button" variant="outline" size="sm" onClick={conversation.retry}>
+                  Retry conversation
+                </Button>
+              )}
+            </AlertDescription>
+          </Alert>
         )}
         <ConversationPrompt
           value={prompt}
@@ -481,20 +469,11 @@ export function ThreadConversation({
         >
           <p role="status" className="min-w-0 text-xs text-muted-foreground">
             {conversation.loading
-              ? "Loading conversation history…"
-              : statusLabels[conversation.status]}
+              ? ""
+              : conversation.status === "awaiting-approval"
+                ? ""
+                : statusLabels[conversation.status]}
           </p>
-          {active && !conversation.loading && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={stopping}
-              onClick={() => void stop()}
-            >
-              {stopping ? "Stopping agent…" : "Stop agent"}
-            </Button>
-          )}
         </ConversationPrompt>
       </div>
     </section>
@@ -563,9 +542,11 @@ function ApprovalRequest({ threadId, approval }: { threadId: string; approval: A
 
   return (
     <section
+      id={`approval-${approval.approvalId}`}
+      tabIndex={-1}
       aria-label="Agent approval"
       aria-busy={busy}
-      className="space-y-4 rounded-2xl border border-border bg-card p-4"
+      className="scroll-mt-4 space-y-4 rounded-2xl border border-border bg-card p-4 focus-visible:outline-2 focus-visible:outline-ring"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">

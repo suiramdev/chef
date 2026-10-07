@@ -1,4 +1,13 @@
+import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@chef/ui/components/empty";
+import { Kbd } from "@chef/ui/components/kbd";
 import {
   Select,
   SelectContent,
@@ -61,6 +70,23 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
       ? "Additional agent accounts require a confirmed subscription. Use the native login command in Agent accounts settings, then refresh accounts."
       : undefined;
 
+  const prerequisite =
+    error?.field === "account"
+      ? error.message
+      : (selectedLoad?.error ??
+        (selectedStatus && !selectedStatus.available
+          ? (selectedStatus.message ??
+            "This account is unavailable. Install its native CLI, then refresh accounts.")
+          : (subscriptionRequirement ??
+            (selectedStatus?.authentication === "required"
+              ? (selectedStatus.message ??
+                "Use this account's native login command, then refresh accounts.")
+              : selectedStatus?.authentication === "unknown"
+                ? (selectedStatus.message ??
+                  "Native authentication is unverified. Check this account's connection before starting.")
+                : !selectedAccount && !accountsLoading
+                  ? "Choose an available agent account. Install or connect its native CLI, then refresh accounts."
+                  : undefined))));
   const accountItems = agentAccounts.map((account) => ({
     value: account.id,
     label: `${account.name} · ${account.harnessId === "claude" ? "Claude Code" : "Codex"}`,
@@ -201,9 +227,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
         New thread
       </h1>
       <div className="mb-3 flex flex-wrap items-center gap-3">
-        <label htmlFor={`${id}-project`} className="sr-only">
-          Project
-        </label>
+        <label htmlFor={`${id}-project`}>Project</label>
         <Select
           items={projects.map((item) => ({ value: item.id, label: item.name }))}
           value={projectId}
@@ -231,186 +255,219 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
         </Select>
       </div>
       {projects.length === 0 ? (
-        <div className="space-y-3">
-          <p className="text-sm text-muted-foreground">
-            Create a Project to start an AI conversation. Repositories are optional.
-          </p>
-          <Button variant="outline" render={<Link to="/settings/projects" />}>
-            Manage Projects
-          </Button>
-        </div>
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>
+              <h2>Create a Project to start</h2>
+            </EmptyTitle>
+            <EmptyDescription>
+              Projects group your work. Repositories are optional.
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button render={<Link to="/settings/projects" />}>Manage Projects</Button>
+          </EmptyContent>
+        </Empty>
       ) : (
-        <ConversationPrompt
-          value={prompt}
-          onValueChange={changePrompt}
-          repositories={project?.repositories ?? []}
-          onSubmit={() => void submit()}
-          busy={busy || selectedLoading}
-          disabled={busy || view.status !== "ready"}
-          submitDisabled={subscriptionRequirement !== undefined}
-          label="Prompt"
-          submitLabel="Start conversation"
-          error={
-            staleMentions.length > 0
-              ? mentionWarning
-              : error?.field === "prompt"
-                ? error.message
-                : undefined
-          }
-          autoFocus
-          inputRef={(element) => {
-            fields.current.prompt = element;
-          }}
-        >
-          <label htmlFor={`${id}-mode`} className="sr-only">
-            Workspace
-          </label>
-          <Select
-            items={[
-              { value: "worktree", label: "New worktree" },
-              { value: "checkout", label: "Existing checkout" },
-            ]}
-            value={mode}
-            disabled={busy}
-            onValueChange={(value) => {
-              if (value === "worktree" || value === "checkout") setMode(value);
+        <>
+          <h2 className="mb-2 text-base font-medium">Prompt</h2>
+          <ConversationPrompt
+            value={prompt}
+            onValueChange={changePrompt}
+            repositories={project?.repositories ?? []}
+            onSubmit={() => void submit()}
+            busy={busy || selectedLoading}
+            disabled={busy || view.status !== "ready"}
+            submitDisabled={subscriptionRequirement !== undefined}
+            label="Prompt"
+            submitLabel="Start conversation"
+            submitProgress={busy ? "Starting conversation…" : undefined}
+            error={
+              staleMentions.length > 0
+                ? mentionWarning
+                : error?.field === "prompt"
+                  ? error.message
+                  : undefined
+            }
+            autoFocus
+            inputRef={(element) => {
+              fields.current.prompt = element;
             }}
           >
-            <SelectTrigger id={`${id}-mode`}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="worktree">New worktree</SelectItem>
-              <SelectItem value="checkout">Existing checkout</SelectItem>
-            </SelectContent>
-          </Select>
-          <label htmlFor={`${id}-account`} className="sr-only">
-            Agent account
-          </label>
-          <Select
-            items={accountItems}
-            value={agentAccountId}
-            disabled={busy || available.length === 0}
-            onValueChange={(value) => {
-              const selected = available.find((account) => account.id === value);
-
-              if (selected) setAgentAccountId(selected.id);
-              setError(undefined);
-            }}
-          >
-            <SelectTrigger
-              id={`${id}-account`}
-              ref={(element) => {
-                fields.current.account = element;
+            <label htmlFor={`${id}-mode`}>Workspace</label>
+            <Select
+              items={[
+                { value: "worktree", label: "New worktree" },
+                { value: "checkout", label: "Existing checkout" },
+              ]}
+              value={mode}
+              disabled={busy}
+              onValueChange={(value) => {
+                if (value === "worktree" || value === "checkout") setMode(value);
               }}
-              aria-invalid={error?.field === "account"}
-              aria-describedby={error?.field === "account" ? `${id}-error` : undefined}
             >
-              <SelectValue
-                placeholder={accountsLoading ? "Checking accounts…" : "No available account"}
-              />
-            </SelectTrigger>
-            <SelectContent>
-              {accountItems.map((item) => {
-                const load = accountStatuses[item.value];
-                const status = load?.status;
+              <SelectTrigger id={`${id}-mode`}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="worktree">New worktree</SelectItem>
+                <SelectItem value="checkout">Existing checkout</SelectItem>
+              </SelectContent>
+            </Select>
+            <label htmlFor={`${id}-account`}>Agent account</label>
+            <Select
+              items={accountItems}
+              value={agentAccountId}
+              disabled={busy || available.length === 0}
+              onValueChange={(value) => {
+                const selected = available.find((account) => account.id === value);
 
-                return (
-                  <SelectItem
-                    key={item.value}
-                    value={item.value}
-                    disabled={load?.loading || Boolean(load?.error) || !status?.available}
+                if (selected) setAgentAccountId(selected.id);
+                setError(undefined);
+              }}
+            >
+              <SelectTrigger
+                id={`${id}-account`}
+                ref={(element) => {
+                  fields.current.account = element;
+                }}
+                aria-invalid={error?.field === "account"}
+                aria-describedby={prerequisite ? `${id}-account-error` : undefined}
+              >
+                <SelectValue
+                  placeholder={accountsLoading ? "Checking accounts…" : "No available account"}
+                />
+              </SelectTrigger>
+              <SelectContent>
+                {accountItems.map((item) => {
+                  const load = accountStatuses[item.value];
+                  const status = load?.status;
+
+                  return (
+                    <SelectItem
+                      key={item.value}
+                      value={item.value}
+                      disabled={load?.loading || Boolean(load?.error) || !status?.available}
+                    >
+                      {item.label}
+                      {load?.loading
+                        ? " · Checking"
+                        : load?.error
+                          ? " · Status unavailable"
+                          : !status?.available
+                            ? " · Unavailable"
+                            : status.authentication === "required"
+                              ? " · Sign-in required"
+                              : status.authKind === "api-key"
+                                ? " · API billing"
+                                : status.authKind === "subscription"
+                                  ? ""
+                                  : " · Billing unverified"}
+                    </SelectItem>
+                  );
+                })}
+              </SelectContent>
+            </Select>
+          </ConversationPrompt>
+        </>
+      )}
+      {error?.field === "project" && (
+        <Alert id={`${id}-error`} variant="destructive">
+          <AlertTitle>Choose a Project</AlertTitle>
+          <AlertDescription>{error.message}</AlertDescription>
+        </Alert>
+      )}
+      {projects.length > 0 && (
+        <div className="mt-3 space-y-3">
+          {project && (
+            <p className="text-sm text-muted-foreground">
+              {mode === "checkout"
+                ? "Existing checkouts are edited directly, including uncommitted files."
+                : "The agent chooses repositories and creates separate worktrees."}
+            </p>
+          )}
+          {project?.repositories.length === 0 && (
+            <p className="text-sm text-muted-foreground">
+              This Project has no repositories. Start without repository context.
+            </p>
+          )}
+          {projects.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              <Kbd>@</Kbd> Add repository context near the Prompt. Enter to send; Shift+Enter for a
+              new line.
+            </p>
+          )}
+          {prerequisite && (
+            <Alert id={`${id}-account-error`}>
+              <AlertTitle>Agent account needs attention</AlertTitle>
+              <AlertDescription>
+                <p>{prerequisite}</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={busy || selectedLoading}
+                    onClick={() => {
+                      setError((current) => (current?.field === "account" ? undefined : current));
+                      refreshAccounts();
+                    }}
                   >
-                    {item.label}
-                    {load?.loading
-                      ? " · Checking"
-                      : load?.error
-                        ? " · Status unavailable"
-                        : !status?.available
-                          ? " · Unavailable"
-                          : status.authentication === "required"
-                            ? " · Sign-in required"
-                            : status.authKind === "api-key"
-                              ? " · API billing"
-                              : status.authKind === "subscription"
-                                ? ""
-                                : " · Billing unverified"}
-                  </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
-        </ConversationPrompt>
+                    Refresh accounts
+                  </Button>
+                  <Button variant="outline" size="sm" render={<Link to="/settings/accounts" />}>
+                    Open Agent accounts settings
+                  </Button>
+                </div>
+              </AlertDescription>
+            </Alert>
+          )}
+          {selectedStatus?.authKind === "api-key" && (
+            <p className="text-sm text-muted-foreground">API billing applies to this account.</p>
+          )}
+          {selectedStatus?.authKind === "unknown" && (
+            <p className="text-sm text-muted-foreground">Billing is unverified for this account.</p>
+          )}
+          <details>
+            <summary className="cursor-pointer text-sm focus-visible:outline-2 focus-visible:outline-ring">
+              Account availability
+            </summary>
+            <div className="mt-2 space-y-3">
+              <ul className="space-y-1 text-sm text-muted-foreground">
+                {agentAccounts.map((account) => (
+                  <li key={account.id}>
+                    {account.name}:{" "}
+                    {accountStatuses[account.id]?.error ??
+                      accountStatuses[account.id]?.status?.message ??
+                      (accountStatuses[account.id]?.loading
+                        ? "Checking…"
+                        : accountStatuses[account.id]?.status?.available
+                          ? "Available."
+                          : "Unavailable.")}
+                  </li>
+                ))}
+              </ul>
+              {!prerequisite && (
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={busy || selectedLoading}
+                    onClick={() => refreshAccounts()}
+                  >
+                    Refresh accounts
+                  </Button>
+                  <Button variant="outline" size="sm" render={<Link to="/settings/accounts" />}>
+                    Open Agent accounts settings
+                  </Button>
+                </div>
+              )}
+            </div>
+          </details>
+        </div>
       )}
-      {error && error.field !== "prompt" && (
-        <p id={`${id}-error`} role="alert" className="mt-2 text-sm text-destructive">
-          {error.message}
-        </p>
-      )}
-      <div className="mt-3 space-y-2 text-xs leading-relaxed text-muted-foreground">
-        {project && (
-          <p>
-            {mode === "checkout"
-              ? "The agent works in existing checkouts. Edits change their files directly, including uncommitted changes."
-              : "The agent chooses the repositories it needs and creates separate worktrees. It generates the Thread title and branch names."}
-          </p>
-        )}
-        {project?.repositories.length === 0 && (
-          <p>
-            This Project has no repositories. The conversation can start without repository context.
-          </p>
-        )}
-        <p role="status">
-          {busy ? "Starting conversation…" : accountsLoading ? "Checking agent accounts…" : ""}
-        </p>
-        {selectedLoad?.error && <p role="alert">{selectedLoad.error}</p>}
-        {selectedStatus && (
-          <p>
-            {selectedAccount?.name ?? "Account unavailable"}:{" "}
-            {subscriptionRequirement ??
-              selectedStatus.message ??
-              (selectedStatus.authKind === "subscription"
-                ? "Native subscription."
-                : selectedStatus.authKind === "api-key"
-                  ? "API billing applies."
-                  : "Billing unverified.")}
-          </p>
-        )}
-        <details>
-          <summary className="cursor-pointer focus-visible:outline-2 focus-visible:outline-ring">
-            Account availability
-          </summary>
-          <ul className="mt-2 space-y-1">
-            {agentAccounts.map((account) => (
-              <li key={account.id}>
-                {account.name}:{" "}
-                {accountStatuses[account.id]?.error ??
-                  accountStatuses[account.id]?.status?.message ??
-                  (accountStatuses[account.id]?.loading
-                    ? "Checking…"
-                    : accountStatuses[account.id]?.status?.available
-                      ? "Available."
-                      : "Unavailable.")}
-              </li>
-            ))}
-          </ul>
-        </details>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={busy || selectedLoading}
-          onClick={() => {
-            setError((current) => (current?.field === "account" ? undefined : current));
-            refreshAccounts();
-          }}
-        >
-          Refresh accounts
-        </Button>
-        <Button variant="outline" size="sm" render={<Link to="/settings/accounts" />}>
-          Open Agent accounts settings
-        </Button>
-      </div>
+
     </section>
   );
 }

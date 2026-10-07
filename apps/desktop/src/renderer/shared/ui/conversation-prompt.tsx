@@ -38,6 +38,7 @@ export function ConversationPrompt({
   disabled = false,
   submitDisabled = false,
   submitLabel = "Send message",
+  submitProgress,
   label = "Message",
   error,
   autoFocus = false,
@@ -52,6 +53,7 @@ export function ConversationPrompt({
   disabled?: boolean;
   submitDisabled?: boolean;
   submitLabel?: string;
+  submitProgress?: string;
   label?: string;
   error?: string;
   autoFocus?: boolean;
@@ -244,13 +246,14 @@ export function ConversationPrompt({
             type="submit"
             size={label === "Prompt" ? "default" : "icon"}
             aria-label={submitLabel}
+            aria-busy={busy}
             disabled={busy || disabled || submitDisabled}
             className="ms-auto"
           >
             {label === "Prompt" ? (
               <>
                 {busy && <IconLoader aria-hidden="true" className="motion-safe:animate-spin" />}
-                {submitLabel}
+                {busy ? (submitProgress ?? submitLabel) : submitLabel}
               </>
             ) : (
               <IconArrowUp aria-hidden="true" />

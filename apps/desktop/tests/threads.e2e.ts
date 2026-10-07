@@ -84,7 +84,10 @@ async function project(window: Page, repositories: string[]): Promise<Project> {
   const reply = await request(window, {
     type: "create-project",
     name: "Product",
-    sources: repositories.map((repository) => ({ type: "local", path: repository })),
+    sources: repositories.map((repository) => ({
+      type: "local",
+      path: repository,
+    })),
   });
 
   if (reply.type !== "project-created") throw new Error("Expected Project creation");
@@ -99,7 +102,11 @@ async function events(window: Page, threadId: string): Promise<ConversationEvent
   let cursor = 0;
 
   for (;;) {
-    const reply = await request(window, { type: "conversation", threadId, after: cursor });
+    const reply = await request(window, {
+      type: "conversation",
+      threadId,
+      after: cursor,
+    });
 
     if (reply.type !== "conversation-state") throw new Error("Expected conversation replay");
 
@@ -231,7 +238,11 @@ async function expectFileCounts(
 }
 
 async function workspaceChanges(window: Page, threadId: string, repositoryId: string) {
-  const reply = await request(window, { type: "workspace-changes", threadId, repositoryId });
+  const reply = await request(window, {
+    type: "workspace-changes",
+    threadId,
+    repositoryId,
+  });
 
   if (reply.type !== "workspace-changes")
     throw new Error("Expected workspace listing: " + JSON.stringify(reply));
@@ -240,7 +251,10 @@ async function workspaceChanges(window: Page, threadId: string, repositoryId: st
 }
 
 async function terminalInput(pane: Locator, command: string) {
-  const textbox = pane.getByRole("textbox", { name: "Terminal input", exact: true });
+  const textbox = pane.getByRole("textbox", {
+    name: "Terminal input",
+    exact: true,
+  });
 
   await expect(textbox).toBeEnabled();
 
@@ -250,7 +264,10 @@ async function terminalInput(pane: Locator, command: string) {
 }
 
 async function beginPaneDrag(window: Page, title: string) {
-  const handle = window.getByRole("button", { name: `Drag pane: ${title}`, exact: true });
+  const handle = window.getByRole("button", {
+    name: `Drag pane: ${title}`,
+    exact: true,
+  });
   await handle.scrollIntoViewIfNeeded();
   const bounds = await handle.boundingBox();
 
@@ -303,37 +320,59 @@ test("Thread header identifies only its actual workspaces, never its Project as 
         has: window.getByRole("heading", { name: thread.name, exact: true }),
       });
 
-      const metadata = header.locator("h1 + div");
+      const workspaces = header.getByRole("region", {
+        name: "Thread workspaces",
+        exact: true,
+      });
+      const terminal = header.getByRole("button", {
+        name: "Terminal",
+        exact: true,
+      });
+      const stop = header.getByRole("button", {
+        name: "Stop agent",
+        exact: true,
+      });
 
       await expect(header).toBeVisible();
-      await expect(metadata).not.toContainText(selected.name);
-
+      await expect(header.getByRole("link", { name: selected.name, exact: true })).toBeVisible();
+      await expect(stop).toHaveCount(1);
+      await expect(stop).toBeDisabled();
       if (count === 0) {
-        await expect(metadata).toContainText(/no workspace/i);
-        await expect(metadata.locator("svg")).toHaveCount(0);
+        await expect(terminal).toBeDisabled();
+        await expect(header.getByText(/no prepared repository workspace/i)).toBeVisible();
       } else {
-        const labels = thread.workspaces.map((workspace) => {
+        await expect(terminal).toBeEnabled();
+        for (const workspace of thread.workspaces) {
           const branch = git(workspace.workspacePath, "branch", "--show-current");
           const repository = selected.repositories.find(
             (item) => item.id === workspace.repositoryId,
           )!;
-
           expect(workspace.branch).toBe(branch);
-
-          return count > 1 ? `${repository.name}: ${branch}` : branch;
-        });
-
-        await expect(metadata).toHaveText(labels.join(" · "));
-        await expect(metadata.locator("svg")).toHaveCount(1);
-        await expect(
-          metadata.getByTitle(
-            thread.workspaces.map((workspace) => workspace.workspacePath).join("\n"),
-            { exact: true },
-          ),
-        ).toBeVisible();
+          await expect(workspaces.getByText(repository.name, { exact: true })).toBeVisible();
+          await expect(workspaces.getByText(branch, { exact: true })).toBeVisible();
+        }
       }
 
       await desktop.screenshot(test.info().outputPath(`thread-header-${count}-workspaces.png`));
+      await header.getByRole("link", { name: selected.name, exact: true }).focus();
+      await window.keyboard.press("Enter");
+      await expect(window).toHaveURL(new RegExp(`/settings/projects/${selected.id}$`));
+      await expect(
+        window.getByRole("heading", {
+          name: selected.name,
+          exact: true,
+          level: 1,
+        }),
+      ).toBeVisible();
+      const projectRepositories = window.getByRole("list", {
+        name: "Project repositories",
+        exact: true,
+      });
+      for (const repository of selected.repositories) {
+        await expect(projectRepositories.getByText(repository.name, { exact: true })).toBeVisible();
+      }
+      await window.goBack();
+      await expect(header).toBeVisible();
     }
   });
 });
@@ -378,10 +417,15 @@ test("Thread changes read external edits from the selected workspace and never r
     }, thread.id);
 
     await addPane(window, "Changes");
-    const changes = window.getByRole("region", { name: "Git changes", exact: true });
+    const changes = window.getByRole("region", {
+      name: "Git changes",
+      exact: true,
+    });
 
     await expect(
-      changes.getByText("Choose a workspace to review its changes.", { exact: true }),
+      changes.getByText("Choose a workspace to review its changes.", {
+        exact: true,
+      }),
     ).toBeVisible();
 
     await window.getByRole("combobox", { name: "Workspace for Changes 1", exact: true }).click();
@@ -426,7 +470,10 @@ test("Thread changes read external edits from the selected workspace and never r
     await expect(diff).toContainText(/Committed\scontent/);
     await expect(diff).toContainText(/Edited\soutside\sChef/);
     await expect(
-      changes.getByRole("button", { name: "backend.txt — Working tree", exact: true }),
+      changes.getByRole("button", {
+        name: "backend.txt — Working tree",
+        exact: true,
+      }),
     ).toHaveCount(0);
 
     await diff.scrollIntoViewIfNeeded();
@@ -443,7 +490,10 @@ test("Thread changes read external edits from the selected workspace and never r
     await expectFileCounts(changes, "comparison.txt", 1, 0);
 
     await expect(
-      comparisonDisclosure.row.getByRole("img", { name: "Untracked", exact: true }),
+      comparisonDisclosure.row.getByRole("img", {
+        name: "Untracked",
+        exact: true,
+      }),
     ).toBeVisible();
 
     await openFileDiff(changes, "comparison.txt");
@@ -533,7 +583,11 @@ test("Thread changes read external edits from the selected workspace and never r
           state.lostReadableContent = true;
       });
 
-      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
 
       return { state, observer };
     });
@@ -624,15 +678,24 @@ test("Thread changes read external edits from the selected workspace and never r
     await changes.getByRole("button", { name: "Refresh changes", exact: true }).click();
     diff = await openFileDiff(changes, "scroll-boundary.txt");
 
-    const changesPane = window.getByRole("region", { name: "Changes 1 pane", exact: true });
-    const chatPane = window.getByRole("region", { name: "Chat pane", exact: true });
+    const changesPane = window.getByRole("region", {
+      name: "Changes 1 pane",
+      exact: true,
+    });
+    const chatPane = window.getByRole("region", {
+      name: "Chat pane",
+      exact: true,
+    });
     const transcript = chatPane.getByRole("region", {
       name: "Conversation transcript",
       exact: true,
     });
 
     const draft = chatPane.getByLabel("Message", { exact: true });
-    const send = chatPane.getByRole("button", { name: "Send message", exact: true });
+    const send = chatPane.getByRole("button", {
+      name: "Send message",
+      exact: true,
+    });
     const longCode = diff.getByRole("region", {
       name: "Before and after changes to scroll-boundary.txt",
       exact: true,
@@ -778,7 +841,9 @@ test("Thread changes read external edits from the selected workspace and never r
     }
 
     await desktop.resize(720, 600, 2);
-    const code = diff.getByRole("region", { name: "Before and after changes to README.txt" });
+    const code = diff.getByRole("region", {
+      name: "Before and after changes to README.txt",
+    });
 
     await code.focus();
 
@@ -796,7 +861,10 @@ test("Thread changes read external edits from the selected workspace and never r
 
     await expect(diff).toContainText(/Edited\soutside\sChef/);
     await expect(
-      changes.getByRole("button", { name: "README.txt — Working tree", exact: true }),
+      changes.getByRole("button", {
+        name: "README.txt — Working tree",
+        exact: true,
+      }),
     ).toHaveAttribute("aria-expanded", "true");
 
     await expect(comparisonDisclosure.trigger).toHaveAttribute("aria-expanded", "false");
@@ -840,7 +908,9 @@ test("Thread changes read external edits from the selected workspace and never r
     await window.getByRole("option", { name: backend.name, exact: true }).click();
 
     await expect(
-      changes.getByRole("button", { name: /^README\.txt — (Staged|Working tree)$/ }),
+      changes.getByRole("button", {
+        name: /^README\.txt — (Staged|Working tree)$/,
+      }),
     ).toHaveCount(0);
 
     await expect(diff).toHaveCount(0);
@@ -945,11 +1015,26 @@ test("Thread changes read external edits from the selected workspace and never r
     const boundaries = [
       { path: "empty.txt", content: "", additions: 0, staged: false },
       { path: "empty-staged.txt", content: "", additions: 0, staged: true },
-      { path: "trailing-newline.txt", content: "First\nSecond\n", additions: 2, staged: false },
-      { path: "no-final-newline.txt", content: "First\nSecond", additions: 2, staged: false },
+      {
+        path: "trailing-newline.txt",
+        content: "First\nSecond\n",
+        additions: 2,
+        staged: false,
+      },
+      {
+        path: "no-final-newline.txt",
+        content: "First\nSecond",
+        additions: 2,
+        staged: false,
+      },
       { path: "blank-lines.txt", content: "\n\n", additions: 2, staged: true },
       { path: "tab\tname.txt", content: "One", additions: 1, staged: true },
-      { path: "newline\nname.txt", content: "One\nTwo\nThree", additions: 3, staged: true },
+      {
+        path: "newline\nname.txt",
+        content: "One\nTwo\nThree",
+        additions: 3,
+        staged: true,
+      },
     ];
 
     for (const file of boundaries) {
@@ -1102,7 +1187,9 @@ test("Thread changes read external edits from the selected workspace and never r
     await window.getByRole("option", { name: frontend.name, exact: true }).click();
 
     await expect(
-      changes.getByRole("button", { name: /^README\.txt — (Staged|Working tree)$/ }),
+      changes.getByRole("button", {
+        name: /^README\.txt — (Staged|Working tree)$/,
+      }),
     ).toHaveCount(2);
 
     await expectFileCounts(changes, "README.txt", 1, 1, true);
@@ -1112,7 +1199,10 @@ test("Thread changes read external edits from the selected workspace and never r
       (await workspaceChanges(window, threadId, frontend.id))
         .filter((file) => file.path === "README.txt")
         .sort((left, right) => Number(right.staged) - Number(left.staged))
-        .map((file) => ({ staged: file.staged, lineChanges: file.lineChanges })),
+        .map((file) => ({
+          staged: file.staged,
+          lineChanges: file.lineChanges,
+        })),
     ).toEqual([
       { staged: true, lineChanges: { additions: 1, deletions: 1 } },
       { staged: false, lineChanges: { additions: 2, deletions: 1 } },
@@ -1184,7 +1274,10 @@ test("Thread changes read external edits from the selected workspace and never r
       (await workspaceChanges(window, threadId, frontend.id))
         .filter((file) => file.path === "README.txt")
         .sort((left, right) => Number(right.staged) - Number(left.staged))
-        .map((file) => ({ staged: file.staged, lineChanges: file.lineChanges })),
+        .map((file) => ({
+          staged: file.staged,
+          lineChanges: file.lineChanges,
+        })),
     ).toEqual([
       { staged: true, lineChanges: { additions: 1, deletions: 1 } },
       { staged: false, lineChanges: { additions: 3, deletions: 1 } },
@@ -1203,7 +1296,10 @@ test("Thread changes read external edits from the selected workspace and never r
 
     expect(stagedDiff).toMatchObject({
       type: "workspace-file-diff",
-      diff: { original: "Committed content\n", modified: "Edited outside Chef\n" },
+      diff: {
+        original: "Committed content\n",
+        modified: "Edited outside Chef\n",
+      },
     });
 
     await writeFile(
@@ -1224,7 +1320,12 @@ test("Thread changes read external edits from the selected workspace and never r
     expect(renamed).toMatchObject({
       type: "workspace-file-diff",
       diff: {
-        file: { path: "renamed.txt", originalPath: "README.txt", status: "renamed", staged: true },
+        file: {
+          path: "renamed.txt",
+          originalPath: "README.txt",
+          status: "renamed",
+          staged: true,
+        },
         original: "Committed content\n",
         modified: "Committed content\n",
       },
@@ -1400,7 +1501,10 @@ for (const repositoryCount of [1, 2]) {
       await expect(window.getByRole("heading", { name: thread.name, exact: true })).toBeVisible();
 
       async function showTerminal() {
-        const pane = window.getByRole("region", { name: "Terminal 1 pane", exact: true });
+        const pane = window.getByRole("region", {
+          name: "Terminal 1 pane",
+          exact: true,
+        });
 
         await expect(pane).toBeVisible();
 
@@ -1416,7 +1520,10 @@ for (const repositoryCount of [1, 2]) {
       }
 
       async function input(command: string) {
-        const textbox = window.getByRole("textbox", { name: "Terminal input", exact: true });
+        const textbox = window.getByRole("textbox", {
+          name: "Terminal input",
+          exact: true,
+        });
 
         await expect(textbox).toBeEnabled();
 
@@ -1497,7 +1604,10 @@ for (const repositoryCount of [1, 2]) {
         await expect
           .poll(() =>
             window
-              .getByRole("region", { name: "Conversation transcript", exact: true })
+              .getByRole("region", {
+                name: "Conversation transcript",
+                exact: true,
+              })
               .evaluate((element) => element.clientHeight),
           )
           .toBeGreaterThan(0);
@@ -1552,7 +1662,10 @@ for (const repositoryCount of [1, 2]) {
       );
 
       expect(await terminalSessions()).toEqual([
-        expect.objectContaining({ id: session!.id, executionId: session!.executionId }),
+        expect.objectContaining({
+          id: session!.id,
+          executionId: session!.executionId,
+        }),
       ]);
 
       expect((await terminalSessions())[0]?.status).toBe("running");
@@ -1628,7 +1741,10 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
     await window.getByRole("button", { name: "Add Terminal tab", exact: true }).click();
 
     await expect(
-      pane("Terminal 1").getByRole("button", { name: "Open terminal", exact: true }),
+      pane("Terminal 1").getByRole("button", {
+        name: "Open terminal",
+        exact: true,
+      }),
     ).toHaveCount(0);
 
     await choose("Terminal 1", "engine");
@@ -1753,7 +1869,10 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
       targetBounds!.y + targetBounds!.height / 2,
     );
 
-    const movement = window.getByRole("status", { name: "Pane movement", exact: true });
+    const movement = window.getByRole("status", {
+      name: "Pane movement",
+      exact: true,
+    });
 
     await expect(movement).toHaveText(
       "Chat: right of Terminal 1. Enter to drop, Escape to cancel.",
@@ -1831,7 +1950,10 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
 
     await expect(pane("Chat").getByLabel("Message", { exact: true })).toHaveValue(draft);
 
-    const dragHandle = window.getByRole("button", { name: "Drag pane: Chat", exact: true });
+    const dragHandle = window.getByRole("button", {
+      name: "Drag pane: Chat",
+      exact: true,
+    });
     const beforeKeyboard = await layoutOf();
     await dragHandle.focus();
     await dragHandle.press("Space");
@@ -1878,7 +2000,10 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
     await window.keyboard.press("Shift+Escape");
 
     await expect(
-      pane("Terminal 1").getByRole("button", { name: "Stop terminal", exact: true }),
+      pane("Terminal 1").getByRole("button", {
+        name: "Stop terminal",
+        exact: true,
+      }),
     ).toBeFocused();
 
     // Each split exposes an actual keyboard-operable separator and persists its ratio.
@@ -1916,11 +2041,16 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
 
     await expect(diff()).toHaveCount(0);
     await expect(
-      pane("Changes 1").getByText("No changes in this workspace.", { exact: true }),
+      pane("Changes 1").getByText("No changes in this workspace.", {
+        exact: true,
+      }),
     ).toBeVisible();
 
     await expect(
-      pane("Terminal 1").getByRole("combobox", { name: "Workspace for Terminal 1", exact: true }),
+      pane("Terminal 1").getByRole("combobox", {
+        name: "Workspace for Terminal 1",
+        exact: true,
+      }),
     ).toHaveText("engine");
 
     await choose("Changes 1", "engine");
@@ -1959,12 +2089,23 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
           .toBe(true);
 
         const controls = [
-          pane(title).getByRole("button", { name: `Drag pane: ${title}`, exact: true }),
-          pane(title).getByRole("button", { name: `Pane actions for ${title}`, exact: true }),
+          pane(title).getByRole("button", {
+            name: `Drag pane: ${title}`,
+            exact: true,
+          }),
+          pane(title).getByRole("button", {
+            name: `Pane actions for ${title}`,
+            exact: true,
+          }),
         ];
 
         if (title.startsWith("Terminal"))
-          controls.push(pane(title).getByRole("button", { name: "Stop terminal", exact: true }));
+          controls.push(
+            pane(title).getByRole("button", {
+              name: "Stop terminal",
+              exact: true,
+            }),
+          );
 
         for (const control of controls) {
           await control.scrollIntoViewIfNeeded();
@@ -2006,7 +2147,9 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
     await addPane(window, "Changes");
 
     await expect(
-      pane("Changes 1").getByText("No changes in this workspace.", { exact: true }),
+      pane("Changes 1").getByText("No changes in this workspace.", {
+        exact: true,
+      }),
     ).toBeVisible();
 
     await expect(diff()).toHaveCount(0);
@@ -2048,7 +2191,10 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
     await pane("Terminal 2").getByRole("button", { name: "Stop terminal", exact: true }).click();
 
     await expect(
-      pane("Terminal 2").getByRole("button", { name: "Open new terminal", exact: true }),
+      pane("Terminal 2").getByRole("button", {
+        name: "Open new terminal",
+        exact: true,
+      }),
     ).toBeEnabled();
 
     await terminalInput(pane("Terminal 1"), "printf 'sibling:%s\\n' \"$CHEF_PANEL\"");
@@ -2174,7 +2320,13 @@ test("Thread layout rejects malformed trees and foreign workspace or Session ref
         { id: "terminal", tabIds: ["terminal"], activeTabId: "terminal" },
       ],
       splits: [
-        { id: "split", orientation: "horizontal", first: "chat", second: "terminal", ratio: 55 },
+        {
+          id: "split",
+          orientation: "horizontal",
+          first: "chat",
+          second: "terminal",
+          ratio: 55,
+        },
       ],
     };
 
@@ -2194,14 +2346,23 @@ test("Thread layout rejects malformed trees and foreign workspace or Session ref
         ...baseline,
         splits: [
           ...baseline.splits,
-          { id: "orphan", orientation: "vertical", first: "chat", second: "terminal", ratio: 50 },
+          {
+            id: "orphan",
+            orientation: "vertical",
+            first: "chat",
+            second: "terminal",
+            ratio: 50,
+          },
         ],
       },
       {
         ...baseline,
         panes: [...baseline.panes, { ...baseline.panes[1]!, id: "another-terminal" }],
       },
-      { ...baseline, panes: [...baseline.panes, { ...baseline.panes[0]!, id: "second-chat" }] },
+      {
+        ...baseline,
+        panes: [...baseline.panes, { ...baseline.panes[0]!, id: "second-chat" }],
+      },
       {
         ...baseline,
         panes: [
@@ -2226,15 +2387,29 @@ test("Thread layout rejects malformed trees and foreign workspace or Session ref
         ...baseline,
         panes: [
           ...baseline.panes,
-          { id: "changes-a", kind: "changes", repositoryId: engine!.id, sessionId: null },
-          { id: "changes-b", kind: "changes", repositoryId: engine!.id, sessionId: null },
+          {
+            id: "changes-a",
+            kind: "changes",
+            repositoryId: engine!.id,
+            sessionId: null,
+          },
+          {
+            id: "changes-b",
+            kind: "changes",
+            repositoryId: engine!.id,
+            sessionId: null,
+          },
         ],
       },
     ];
 
     for (const layout of malformed) {
       await expect(
-        request(window, { type: "set-thread-layout", threadId: first.id, layout }),
+        request(window, {
+          type: "set-thread-layout",
+          threadId: first.id,
+          layout,
+        }),
       ).rejects.toThrow();
 
       expect((await snapshot(window)).threads.find((item) => item.id === first.id)!.layout).toEqual(
@@ -2360,7 +2535,10 @@ test("previous fixed Thread layout migrates its selected Changes, size and older
         })
         .toContain(marker);
 
-      await request(window, { type: "terminate-terminal", sessionId: opened.session.id });
+      await request(window, {
+        type: "terminate-terminal",
+        sessionId: opened.session.id,
+      });
     }
 
     await writeFile(
@@ -2472,7 +2650,10 @@ test("previous fixed Thread layout migrates its selected Changes, size and older
 
 test("controlled CLI: multiple mentions acquire distinct real worktrees, preserve dirty original checkouts and resume the same conversation", async () => {
   await withDesktop(async (desktop) => {
-    const unrelated = spawn("/bin/sleep", ["3600"], { detached: true, stdio: "ignore" });
+    const unrelated = spawn("/bin/sleep", ["3600"], {
+      detached: true,
+      stdio: "ignore",
+    });
     const unrelatedExit = once(unrelated, "exit");
     const unrelatedPid = unrelated.pid;
 
@@ -2754,7 +2935,11 @@ test("controlled CLI: general unmentioned and empty-Project conversations provis
       path.join(desktop.dataDirectory, "conversations", general),
     );
 
-    expect({ cwd: generalTurn.cwd, pwd: generalTurn.pwd, gitRoot: generalTurn.gitRoot }).toEqual({
+    expect({
+      cwd: generalTurn.cwd,
+      pwd: generalTurn.pwd,
+      gitRoot: generalTurn.gitRoot,
+    }).toEqual({
       cwd: conversationDirectory,
       pwd: conversationDirectory,
       gitRoot: "none",
@@ -3186,12 +3371,17 @@ test("controlled CLI: approved delegations through Chef create linked child Runs
 
     // The tree stays visible and durable after a reload.
     await window.reload();
-    const delegated = window.getByRole("region", { name: "Delegated task", exact: true });
+    const delegated = window.getByRole("region", {
+      name: "Delegated task",
+      exact: true,
+    });
 
     await expect(delegated).toHaveCount(2);
 
     for (const [index, region] of (await delegated.all()).entries()) {
-      const disclosure = region.getByRole("button", { name: /^.*Delegated task.*Completed/ });
+      const disclosure = region.getByRole("button", {
+        name: /^.*Delegated task.*Completed/,
+      });
 
       await expect(disclosure).toBeVisible();
 
@@ -3260,7 +3450,9 @@ test("controlled CLI: stopping a parent stops its delegated children and every p
 
     await expect.poll(async () => (await owned()).length, { timeout: 20000 }).toBe(2);
 
-    const table = execFileSync("ps", ["-axo", "pid=,ppid="], { encoding: "utf8" })
+    const table = execFileSync("ps", ["-axo", "pid=,ppid="], {
+      encoding: "utf8",
+    })
       .trim()
       .split("\n")
       .map((line) => line.trim().split(/\s+/).map(Number));
@@ -3284,7 +3476,10 @@ test("controlled CLI: stopping a parent stops its delegated children and every p
       location.hash = `/threads/${id}`;
     }, threadId);
 
-    const delegated = window.getByRole("region", { name: "Delegated task", exact: true });
+    const delegated = window.getByRole("region", {
+      name: "Delegated task",
+      exact: true,
+    });
 
     await expect(delegated).toHaveCount(2);
     await expect(
@@ -3303,7 +3498,9 @@ test("controlled CLI: stopping a parent stops its delegated children and every p
     await finished(window, threadId, "cancelled");
 
     // No process of the tree survives, including the descendants that ignore SIGTERM.
-    const alive = execFileSync("ps", ["-axo", "pid=,stat="], { encoding: "utf8" })
+    const alive = execFileSync("ps", ["-axo", "pid=,stat="], {
+      encoding: "utf8",
+    })
       .trim()
       .split("\n")
       .map((line) => line.trim().split(/\s+/))
@@ -3324,7 +3521,10 @@ test("controlled CLI: stopping a parent stops its delegated children and every p
       transcript.filter((event) => event.type === "run-status" && event.runId === runId).at(-1);
 
     for (const runId of [...children, parentRunId])
-      expect(finalStatus(runId)).toMatchObject({ type: "run-status", status: "cancelled" });
+      expect(finalStatus(runId)).toMatchObject({
+        type: "run-status",
+        status: "cancelled",
+      });
 
     const order = transcript
       .filter((event) => event.type === "run-status" && event.status === "cancelled")
@@ -3424,7 +3624,9 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
 
     const sibling = (await recorded()).find((entry) => entry.delegated);
     const crashing = (await recorded()).find((entry) => entry.failing).root;
-    const table = execFileSync("ps", ["-axo", "pid=,ppid="], { encoding: "utf8" })
+    const table = execFileSync("ps", ["-axo", "pid=,ppid="], {
+      encoding: "utf8",
+    })
       .trim()
       .split("\n")
       .map((line) => line.trim().split(/\s+/).map(Number));
@@ -3452,7 +3654,9 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
     });
 
     // The sibling and all its descendants, including one ignoring SIGTERM and SIGHUP, are gone.
-    const survivors = execFileSync("ps", ["-axo", "pid=,stat="], { encoding: "utf8" })
+    const survivors = execFileSync("ps", ["-axo", "pid=,stat="], {
+      encoding: "utf8",
+    })
       .trim()
       .split("\n")
       .map((line) => line.trim().split(/\s+/))
@@ -3494,7 +3698,10 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
     );
 
     expect(final(parentRunId)).toEqual([expect.objectContaining({ status: "cancelled" })]);
-    expect(transcript.at(-1)).toMatchObject({ runId: parentRunId, status: "cancelled" });
+    expect(transcript.at(-1)).toMatchObject({
+      runId: parentRunId,
+      status: "cancelled",
+    });
 
     await test.info().attach("crashing-child-final-status", {
       body: JSON.stringify(final(crashed!)[0]),
@@ -3506,7 +3713,10 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
       location.hash = `/threads/${id}`;
     }, threadId);
 
-    const delegated = window.getByRole("region", { name: "Delegated task", exact: true });
+    const delegated = window.getByRole("region", {
+      name: "Delegated task",
+      exact: true,
+    });
 
     await expect(delegated).toHaveCount(2);
     await expect(
@@ -3594,13 +3804,19 @@ const alive = (pid: number) => {
  * PID or a process this test did not start.
  */
 function ownedTree(roots: readonly number[]): Map<number, string> {
-  const table = execFileSync("ps", ["-axo", "pid=,ppid=,lstart="], { encoding: "utf8" })
+  const table = execFileSync("ps", ["-axo", "pid=,ppid=,lstart="], {
+    encoding: "utf8",
+  })
     .trim()
     .split("\n")
     .map((line) => {
       const [pid, parent, ...start] = line.trim().split(/\s+/);
 
-      return { pid: Number(pid), parent: Number(parent), start: start.join(" ") };
+      return {
+        pid: Number(pid),
+        parent: Number(parent),
+        start: start.join(" "),
+      };
     });
 
   const tree = new Map<number, string>();
@@ -3623,7 +3839,9 @@ function ownedTree(roots: readonly number[]): Map<number, string> {
 
 /** The processes of an owned tree that still run as the same, non-zombie processes. */
 function survivors(tree: ReadonlyMap<number, string>): number[] {
-  return execFileSync("ps", ["-axo", "pid=,stat=,lstart="], { encoding: "utf8" })
+  return execFileSync("ps", ["-axo", "pid=,stat=,lstart="], {
+    encoding: "utf8",
+  })
     .trim()
     .split("\n")
     .map((line) => line.trim().split(/\s+/))
@@ -3853,10 +4071,15 @@ for (const stop of ["SIGTERM", "SIGKILL"] as const) {
           ).toHaveLength(1);
         }
 
-        const delegated = window.getByRole("region", { name: "Delegated task", exact: true });
+        const delegated = window.getByRole("region", {
+          name: "Delegated task",
+          exact: true,
+        });
 
         await expect(
-          delegated.getByRole("button", { name: /^.*Delegated task.*Interrupted/ }),
+          delegated.getByRole("button", {
+            name: /^.*Delegated task.*Interrupted/,
+          }),
         ).toBeVisible();
 
         await expect(
@@ -3870,7 +4093,10 @@ for (const stop of ["SIGTERM", "SIGKILL"] as const) {
           .getByRole("alert");
 
         await expect(
-          issue.getByRole("heading", { name: "Response interrupted", exact: true }),
+          issue.getByRole("heading", {
+            name: "Response interrupted",
+            exact: true,
+          }),
         ).toBeVisible();
 
         const technical = window.getByRole("region", {
@@ -3941,7 +4167,9 @@ test("controlled CLI: actual process-tree cancellation and bounded durable repla
     await expect.poll(async () => (await readFile(fixture.pidFile, "utf8")).trim()).not.toBe("");
 
     const owned = JSON.parse((await readFile(fixture.pidFile, "utf8")).trim().split("\n").at(-1)!);
-    const table = execFileSync("ps", ["-axo", "pid=,ppid=,stat="], { encoding: "utf8" })
+    const table = execFileSync("ps", ["-axo", "pid=,ppid=,stat="], {
+      encoding: "utf8",
+    })
       .trim()
       .split("\n")
       .map((line) => line.trim().split(/\s+/));
@@ -3961,12 +4189,17 @@ test("controlled CLI: actual process-tree cancellation and bounded durable repla
 
     expect(descendants.size).toBeGreaterThanOrEqual(3);
 
-    const cancellation = await request(window, { type: "cancel-run", threadId: id });
+    const cancellation = await request(window, {
+      type: "cancel-run",
+      threadId: id,
+    });
 
     expect(cancellation.type).toBe("conversation-ack");
 
     await finished(window, id, "cancelled");
-    const remaining = execFileSync("ps", ["-axo", "pid=,stat="], { encoding: "utf8" })
+    const remaining = execFileSync("ps", ["-axo", "pid=,stat="], {
+      encoding: "utf8",
+    })
       .trim()
       .split("\n")
       .map((line) => line.trim().split(/\s+/));
@@ -4098,7 +4331,11 @@ test("released historical Thread migration preserves Project, route, Session ide
       },
     ]);
 
-    const replay = await request(window, { type: "attach-terminal", sessionId, after: 0 });
+    const replay = await request(window, {
+      type: "attach-terminal",
+      sessionId,
+      after: 0,
+    });
 
     if (replay.type !== "terminal-replay") throw new Error("Expected historical replay");
 
@@ -4116,5 +4353,503 @@ test("released historical Thread migration preserves Project, route, Session ide
     );
 
     expect(git(repository, "branch", "--show-current")).toBe("main");
+  });
+});
+
+test("Thread header controls preparation, hidden approvals, real Git refresh and the existing terminal without losing drafts", async () => {
+  test.skip(
+    process.platform === "win32",
+    "Uses the isolated POSIX controlled native CLI and shell",
+  );
+  test.setTimeout(120_000);
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
+    const gitExecutable = execFileSync("which", ["git"], {
+      encoding: "utf8",
+    }).trim();
+    await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
+    const repository = path.join(desktop.directory, "header-repository");
+    await commitFixture(repository);
+    const secondRepository = path.join(desktop.directory, "header-secondary");
+    await commitFixture(secondRepository);
+    await writeFile(path.join(repository, "README.txt"), "Uncommitted work stays here\n");
+    await writeFile(path.join(repository, "untracked.txt"), "Untracked work stays here\n");
+    const dirty = git(repository, "status", "--porcelain");
+    const gate = path.join(desktop.directory, "header-conversation");
+    const versionGate = path.join(desktop.directory, "header-version");
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory,
+      CHEF_NODE_EXECUTABLE: process.execPath,
+      CHEF_FIXTURE_GATE: gate,
+      CHEF_FIXTURE_METADATA_GATE: "1",
+      CHEF_FIXTURE_CLAUDE_VERSION_GATE: versionGate,
+    });
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    const selected = await project(window, [repository, secondRepository]);
+    await window.getByRole("link", { name: "New thread", exact: true }).click();
+    const projectChoice = window.getByRole("combobox", {
+      name: "Project",
+      exact: true,
+    });
+    const prompt = window.getByRole("combobox", {
+      name: "Prompt",
+      exact: true,
+    });
+    const workspaceChoice = window.getByRole("combobox", {
+      name: "Workspace",
+      exact: true,
+    });
+    const accountChoice = window.getByRole("combobox", {
+      name: "Agent account",
+      exact: true,
+    });
+    const startButton = window.getByRole("button", {
+      name: "Start conversation",
+      exact: true,
+    });
+    await expect(accountChoice).toContainText("Claude");
+    await projectChoice.focus();
+    await window.keyboard.press("Tab");
+    await expect(prompt).toBeFocused();
+    await prompt.fill(
+      "fixture:implicit:header-repository fixture:implicit:header-secondary fixture:approval",
+    );
+    await window.keyboard.press("Tab");
+    await expect(workspaceChoice).toBeFocused();
+    await workspaceChoice.press("Enter");
+    await window.getByRole("option", { name: "Existing checkout", exact: true }).click();
+    await workspaceChoice.focus();
+    await window.keyboard.press("Tab");
+    await expect(accountChoice).toBeFocused();
+    await window.keyboard.press("Tab");
+    await expect(startButton).toBeFocused();
+
+    try {
+      await writeFile(`${versionGate}.armed`, "");
+      await startButton.press("Enter");
+      await expect
+        .poll(async () => readFile(`${versionGate}.waiting`, "utf8").catch(() => null))
+        .toMatch(/^\d+$/);
+      await expect(startButton).toBeDisabled();
+      await expect(startButton).toHaveAttribute("aria-busy", "true");
+      await expect(startButton).toContainText("Starting conversation");
+      await expect(prompt).toHaveValue(
+        "fixture:implicit:header-repository fixture:implicit:header-secondary fixture:approval",
+      );
+      expect((await snapshot(window)).threads).toHaveLength(0);
+      await desktop.screenshot(test.info().outputPath("thread-ui-native-start-pending.png"));
+      await writeFile(`${versionGate}.released`, "");
+
+      const stop = window.getByRole("button", {
+        name: "Stop agent",
+        exact: true,
+      });
+      const terminalButton = window.getByRole("button", {
+        name: "Terminal",
+        exact: true,
+      });
+      await expect(stop).toHaveCount(1);
+      await expect(stop).toBeEnabled();
+      await expect(terminalButton).toBeDisabled();
+      await expect(
+        window.getByText("Workspaces are still being prepared.", {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await desktop.screenshot(test.info().outputPath("thread-ui-preparing-workspace.png"));
+      await writeFile(`${gate}.metadata`, "");
+      const approval = window.getByRole("region", {
+        name: "Agent approval",
+        exact: true,
+      });
+      await expect(approval).toBeVisible();
+      await expect(terminalButton).toBeEnabled();
+      const thread = (await snapshot(window)).threads[0]!;
+      const workspace = window.getByRole("region", {
+        name: "Thread workspaces",
+        exact: true,
+      });
+      await expect(
+        workspace.getByRole("note").getByText("Existing checkout", { exact: true }),
+      ).toBeVisible();
+      expect(git(repository, "status", "--porcelain")).toBe(dirty);
+      const draft = window.getByRole("combobox", {
+        name: "Message",
+        exact: true,
+      });
+      await draft.fill("Preserve my hidden Chat draft");
+      await window.getByRole("button", { name: "Pane actions for Chat", exact: true }).click();
+      await window.getByRole("menuitem", { name: "Close pane", exact: true }).click();
+      await expect(
+        window.getByRole("region", {
+          name: "Thread conversation",
+          exact: true,
+        }),
+      ).toHaveCount(0);
+
+      await terminalButton.click();
+      expect(
+        (await snapshot(window)).sessions.filter((session) => session.kind === "terminal"),
+      ).toHaveLength(0);
+      const terminalWorkspace = window.getByRole("combobox", {
+        name: "Workspace for Terminal 1",
+        exact: true,
+      });
+      await expect(terminalWorkspace).toBeEnabled();
+      await terminalWorkspace.click();
+      await window.getByRole("option", { name: "header-repository", exact: true }).click();
+      const terminal = window.getByRole("region", {
+        name: "Terminal",
+        exact: true,
+      });
+      await terminal.getByRole("button", { name: "Open terminal", exact: true }).focus();
+      await window.keyboard.press("Enter");
+      await terminalInput(terminal, 'printf \'\\nHEADER_SHELL_%s\\nHEADER_CWD_%s\\n\' "$$" "$PWD"');
+      await expect(terminal).toContainText(/HEADER_SHELL_\d+/);
+      await expect(terminal).toContainText(`HEADER_CWD_${await realpath(repository)}`);
+      const shellPid = (await terminal.innerText()).match(/HEADER_SHELL_(\d+)/)?.[1];
+      if (!shellPid) throw new Error("Expected the actual owned shell PID in terminal output");
+      const shell = (await snapshot(window)).sessions.find(
+        (session) => session.kind === "terminal",
+      )!;
+      await terminalButton.click();
+      expect(
+        (await snapshot(window)).sessions.filter((session) => session.kind === "terminal"),
+      ).toHaveLength(1);
+
+      const review = window.getByRole("button", {
+        name: "Review pending approval",
+        exact: true,
+      });
+      await review.focus();
+      await review.press("Enter");
+      await expect(approval).toBeFocused();
+      await expect(draft).toHaveValue("Preserve my hidden Chat draft");
+      await window.getByRole("button", { name: "Pane actions for Chat", exact: true }).click();
+      await window.getByRole("menuitem", { name: "Close pane", exact: true }).click();
+      for (const theme of ["Light", "Dark"]) {
+        await desktop.resize(1280, 900);
+        await window.getByRole("link", { name: "Settings", exact: true }).click();
+        await window.getByRole("link", { name: "Appearance", exact: true }).click();
+        await window
+          .getByRole("group", { name: "Color theme" })
+          .getByRole("button", { name: theme, exact: true })
+          .click();
+        await window.evaluate((id) => {
+          location.hash = `/threads/${id}`;
+        }, thread.id);
+        for (const zoom of [1, 2]) {
+          await desktop.resize(720, 600, zoom);
+          await desktop.screenshot(
+            test
+              .info()
+              .outputPath(
+                `thread-ui-header-${theme.toLowerCase()}-${zoom === 2 ? "200-percent" : "narrow"}.png`,
+              ),
+          );
+          for (const control of [
+            review,
+            stop,
+            terminalButton,
+            workspace.getByRole("button", { name: "Refresh", exact: true }),
+          ]) {
+            await control.focus();
+            await expectReachableWithoutScrolling(control);
+          }
+          await expect
+            .poll(() =>
+              window
+                .locator("#main-content")
+                .evaluate((element) => element.scrollWidth <= element.clientWidth),
+            )
+            .toBe(true);
+          await terminalButton.press("Enter");
+          await expect(terminal).toBeVisible();
+          const stopTerminal = terminal.getByRole("button", {
+            name: "Stop terminal",
+            exact: true,
+          });
+          await stopTerminal.focus();
+          await expectReachableWithoutScrolling(stopTerminal);
+          const marker = `SMALL_${theme}_${zoom}_`;
+          await terminalInput(terminal, `printf '\\n${marker}%s\\n' "$$"`);
+          await expect(terminal).toContainText(`${marker}${shellPid}`);
+          await desktop.screenshot(
+            test.info().outputPath(`thread-ui-terminal-${theme.toLowerCase()}-${zoom}.png`),
+          );
+        }
+      }
+      await review.focus();
+      await expectReachableWithoutScrolling(review);
+      await review.press("Enter");
+      await expect(approval).toBeFocused();
+      await window.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      );
+      const approvalGeometry = JSON.stringify(
+        await approval.evaluate((element) => {
+          const ancestors = [];
+          for (let node: Element | null = element; node; node = node.parentElement) {
+            const rect = node.getBoundingClientRect();
+            ancestors.push({
+              tag: node.tagName,
+              role: node.getAttribute("role"),
+              x: rect.x,
+              y: rect.y,
+              width: rect.width,
+              height: rect.height,
+              clientHeight: node.clientHeight,
+              scrollHeight: node.scrollHeight,
+              scrollTop: node.scrollTop,
+              overflowY: getComputedStyle(node).overflowY,
+            });
+          }
+          return { viewport: [innerWidth, innerHeight], ancestors };
+        }),
+      );
+      const geometryPath = test.info().outputPath("approval-reveal-geometry.json");
+      await writeFile(geometryPath, approvalGeometry);
+      await test.info().attach("approval-reveal-geometry", {
+        path: geometryPath,
+        contentType: "application/json",
+      });
+      await desktop.screenshot(test.info().outputPath("thread-ui-hidden-approval-focused.png"));
+      await expectReachableWithoutScrolling(
+        approval.getByRole("button", { name: "Deny request", exact: true }),
+      );
+
+      git(repository, "checkout", "-b", "changed-outside-chef");
+      const refresh = workspace.getByRole("button", {
+        name: "Refresh",
+        exact: true,
+      });
+      await refresh.focus();
+      await expectReachableWithoutScrolling(refresh);
+      await refresh.press("Enter");
+      await expect(workspace.getByText("changed-outside-chef", { exact: true })).toBeVisible();
+      expect(
+        (await snapshot(window)).threads.find((item) => item.id === thread.id)?.workspaces[0]
+          ?.branch,
+      ).toBe("changed-outside-chef");
+      await workspace
+        .getByLabel("Show workspace path for header-repository", {
+          exact: true,
+        })
+        .focus();
+      await window.keyboard.press("Enter");
+      const pathInput = workspace.getByRole("textbox", {
+        name: "Workspace path for header-repository",
+        exact: true,
+      });
+      await expect(pathInput).toHaveAttribute("readonly", "");
+      await pathInput.focus();
+      await expect
+        .poll(() =>
+          pathInput.evaluate((input: HTMLInputElement) =>
+            input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0),
+          ),
+        )
+        .toBe(await realpath(repository));
+      if (process.platform === "darwin" && process.env.CHEF_CLIPBOARD_GUARD) {
+        // The external guard keeps every original format private, clears old values
+        // before READY, and restores them on restore/EOF. No original data enters traces.
+        const guard = spawn("/usr/bin/swift", [process.env.CHEF_CLIPBOARD_GUARD], {
+          stdio: ["pipe", "pipe", "pipe"],
+          detached: true,
+        });
+        const exited = once(guard, "exit");
+        const guardPidFile = `${process.env.CHEF_CLIPBOARD_GUARD}.pid`;
+        await writeFile(guardPidFile, String(guard.pid));
+        try {
+          const [ready] = await Promise.race([
+            once(guard.stdout, "data"),
+            exited.then(() => {
+              throw new Error("Native pasteboard guard exited before READY; no copy attempted");
+            }),
+          ]);
+          expect(ready.toString()).toBe("READY\n");
+          await pathInput.focus();
+          await window.keyboard.press("Meta+C");
+          await draft.focus();
+          await window.keyboard.press("Meta+V");
+          await expect(draft).toHaveValue(await realpath(repository));
+          expect(git(await draft.inputValue(), "rev-parse", "--show-toplevel")).toBe(
+            await realpath(repository),
+          );
+        } finally {
+          if (guard.exitCode === null && guard.signalCode === null) guard.stdin.write("restore\n");
+          const [code, signal] = await exited;
+          expect({ code, signal }).toEqual({ code: 0, signal: null });
+          guard.stdin.end();
+          await unlink(guardPidFile);
+        }
+      }
+
+      await stop.focus();
+      await expectReachableWithoutScrolling(stop);
+      await stop.press("Enter");
+      await finished(window, thread.id, "cancelled");
+      await expect(stop).toBeDisabled();
+      expect(
+        (await snapshot(window)).sessions.find((session) => session.id === shell.id),
+      ).toMatchObject({
+        kind: "terminal",
+        status: "running",
+      });
+      await terminalButton.focus();
+      await expectReachableWithoutScrolling(terminalButton);
+      await terminalButton.press("Enter");
+      await terminalInput(terminal, "printf '\\nALIVE_%s\\n' \"$$\"");
+      await expect(terminal).toContainText(`ALIVE_${shellPid}`);
+      expect(
+        (await snapshot(window)).sessions
+          .filter((session) => session.kind === "terminal")
+          .map((session) => session.id),
+      ).toEqual([shell.id]);
+      expect(git(repository, "status", "--porcelain")).toBe(dirty);
+      await desktop.resize(1280, 900);
+      await window.getByRole("button", { name: "Stop terminal", exact: true }).click();
+    } finally {
+      // Release actual native processes before withDesktop attempts daemon cleanup.
+      await writeFile(`${versionGate}.released`, "");
+      await writeFile(`${gate}.metadata`, "");
+    }
+  });
+});
+
+test("New Thread onboarding and restored empty Thread offer real recovery destinations", async () => {
+  test.skip(process.platform === "win32", "Uses the isolated POSIX controlled native CLI");
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
+    await symlink(
+      execFileSync("which", ["git"], { encoding: "utf8" }).trim(),
+      path.join(fixture.binDirectory, "git"),
+    );
+    const environment = {
+      PATH: fixture.binDirectory,
+      CHEF_NODE_EXECUTABLE: process.execPath,
+    };
+    let window = await desktop.launch(environment);
+    await expect(
+      window.getByRole("heading", {
+        name: "Create a Project to start",
+        exact: true,
+      }),
+    ).toBeVisible();
+    const manageProjects = window.getByRole("link", {
+      name: "Manage Projects",
+      exact: true,
+    });
+    await manageProjects.focus();
+    await manageProjects.press("Enter");
+    await expect(window.getByRole("button", { name: "New project", exact: true })).toBeVisible();
+    const selected = await project(window, []);
+    const threadId = await start(window, selected, "fixture:no-repositories", []);
+    await finished(window, threadId);
+    await desktop.close();
+    await desktop.stopDaemon();
+    // Reach a real durable zero-event history without fabricating renderer state or replies.
+    execFileSync(process.execPath, [
+      "--input-type=module",
+      "-e",
+      'import { DatabaseSync } from "node:sqlite"; const db = new DatabaseSync(process.argv[1]); db.prepare("DELETE FROM conversation_events WHERE thread_id = ?").run(process.argv[2]); db.close();',
+      path.join(desktop.dataDirectory, "chef.sqlite"),
+      threadId,
+    ]);
+    window = await desktop.launch(environment);
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, threadId);
+    await expect(
+      window.getByRole("heading", { name: "No messages yet", exact: true }),
+    ).toBeVisible();
+    const conversation = window.getByRole("region", {
+      name: "Thread conversation",
+      exact: true,
+    });
+    const message = conversation.getByRole("combobox", {
+      name: "Message",
+      exact: true,
+    });
+    await expect(message).toBeEnabled();
+    await message.fill("A real draft in the empty restored conversation");
+    await expect(message).toHaveValue("A real draft in the empty restored conversation");
+    await desktop.screenshot(test.info().outputPath("thread-ui-empty-restored-history.png"));
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, randomUUID());
+    const missing = window.getByRole("region", {
+      name: "Thread not found",
+      exact: true,
+    });
+    await expect(missing).toBeVisible();
+    await desktop.screenshot(test.info().outputPath("thread-ui-not-found.png"));
+    await missing.getByRole("link", { name: "View Projects", exact: true }).focus();
+    await window.keyboard.press("Enter");
+    await expect(window.getByRole("button", { name: "New project", exact: true })).toBeVisible();
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, randomUUID());
+    await missing.getByRole("link", { name: "New thread", exact: true }).focus();
+    await window.keyboard.press("Enter");
+    await expect(window.getByRole("region", { name: "New thread", exact: true })).toBeVisible();
+    for (const theme of ["Light", "Dark"]) {
+      await desktop.resize(1280, 900);
+      await window.getByRole("link", { name: "Settings", exact: true }).click();
+      await window.getByRole("link", { name: "Appearance", exact: true }).click();
+      await window
+        .getByRole("group", { name: "Color theme" })
+        .getByRole("button", { name: theme, exact: true })
+        .click();
+      await window.evaluate(() => {
+        location.hash = "/";
+      });
+      await desktop.resize(720, 600, 2);
+      const form = window.getByRole("region", {
+        name: "New thread",
+        exact: true,
+      });
+      const prompt = form.getByRole("combobox", {
+        name: "Prompt",
+        exact: true,
+      });
+      await prompt.fill("fixture:no-repositories");
+      for (const name of ["Project", "Workspace", "Agent account"]) {
+        const choice = form.getByRole("combobox", { name, exact: true });
+        await choice.focus();
+        await expectReachableWithoutScrolling(choice);
+        await choice.press("Enter");
+        await expect(window.getByRole("listbox")).toBeVisible();
+        await window.keyboard.press("Escape");
+      }
+      await prompt.focus();
+      await expectReachableWithoutScrolling(prompt);
+      await expect
+        .poll(() =>
+          window
+            .locator("#main-content")
+            .evaluate((element) => element.scrollWidth <= element.clientWidth),
+        )
+        .toBe(true);
+      await desktop.screenshot(
+        test.info().outputPath(`new-thread-${theme.toLowerCase()}-200-percent.png`),
+      );
+      const startButton = form.getByRole("button", {
+        name: "Start conversation",
+        exact: true,
+      });
+      await startButton.focus();
+      await expectReachableWithoutScrolling(startButton);
+      await expect(startButton).toBeEnabled();
+      await startButton.press("Enter");
+      await expect(window).toHaveURL(/#\/threads\/[a-z0-9-]+$/);
+      const startedId = new URL(window.url()).hash.replace("#/threads/", "");
+      await finished(window, startedId);
+    }
   });
 });

@@ -296,7 +296,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
       missing,
     ]);
 
-    await conversation.getByRole("button", { name: "Retry history", exact: true }).click();
+    await conversation.getByRole("button", { name: "Retry conversation", exact: true }).click();
 
     await expect(
       issue.getByRole("heading", { name: "Response failed", exact: true }),
@@ -679,6 +679,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     await window.getByLabel("Prompt", { exact: true }).fill(initial);
     const executable = path.join(fixture.binDirectory, "claude");
     await rename(executable, `${executable}-paused`);
+    await window.getByText("Account availability", { exact: true }).click();
     await window.getByRole("button", { name: "Refresh accounts", exact: true }).click();
 
     await expect(harness).toBeDisabled();
@@ -1712,7 +1713,8 @@ test("real Chef delegated activity exposes working, completed and stopped output
     const stop = window.getByRole("button", { name: "Stop agent", exact: true });
     await expectReachable(stop);
     await desktop.screenshot(test.info().outputPath("conversation-stoppable-200-percent.png"));
-    await stop.click();
+    await stop.focus();
+    await stop.press("Enter");
 
     await expect(window.getByRole("status").filter({ hasText: /^Agent stopped$/ })).toBeVisible();
     await expect(stoppedDisclosure).toBeVisible();
@@ -2058,7 +2060,8 @@ test("primary SDK tools start after composer-only preparation, keep collapsed-me
       path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, name);
 
     const composer = window.getByRole("form", { name: "Send message", exact: true });
-    const stop = composer.getByRole("button", { name: "Stop agent", exact: true });
+    const stop = window.getByRole("button", { name: "Stop agent", exact: true });
+    await expect(stop).toHaveCount(1);
 
     // The metadata plan is held open: preparation is announced once, outside the transcript.
     await expect(stop).toBeEnabled();

@@ -8,6 +8,7 @@ export type DesktopView =
 
 export const DesktopStateContext = createContext<{
   view: DesktopView;
+  connectionLost: boolean;
   refresh(): Promise<void>;
 } | null>(null);
 

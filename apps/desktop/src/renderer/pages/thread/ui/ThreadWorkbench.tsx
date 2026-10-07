@@ -1,4 +1,3 @@
-import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
 import { IconChatBubble7 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChatBubble7";
 import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
 import { IconConsole } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconConsole";
@@ -40,6 +39,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@chef/ui/components/select";
+import { Link } from "@tanstack/react-router";
 import {
   useEffect,
   useLayoutEffect,
@@ -80,6 +80,9 @@ export function ThreadWorkbench({
   children,
   accountDetails,
   costDetails,
+  runDetails,
+  workspaceDetails,
+  terminalReason,
 }: {
   thread: Thread;
   project: Project;
@@ -87,6 +90,9 @@ export function ThreadWorkbench({
   children: ReactNode;
   accountDetails?: ReactNode;
   costDetails?: ReactNode;
+  runDetails?: (showChat: (targetId?: string) => void) => ReactNode;
+  workspaceDetails?: ReactNode;
+  terminalReason?: string;
 }) {
   const { refresh } = useDesktopState();
   const [layout, setLayout] = useState(thread.layout);
@@ -257,6 +263,45 @@ export function ThreadWorkbench({
     showTab(groupId, { id: crypto.randomUUID(), kind, repositoryId, sessionId: null });
   }
 
+  function openHeaderTab(kind: "chat" | "terminal", targetId?: string) {
+    const current = latest.current;
+    const currentVisible = visiblePaneIds(current);
+    const tab = current.panes.findLast((item) => item.kind === kind);
+    const owner = tab && current.groups.find((group) => group.tabIds.includes(tab.id));
+
+    if (owner && tab) {
+      if (!currentVisible.has(owner.id)) reveal(owner.id);
+      selectTab(owner.id, tab.id);
+    } else {
+      let group = current.groups.find((item) => currentVisible.has(item.id));
+
+      if (!group) {
+        addPane();
+        group = latest.current.groups.at(-1);
+      }
+
+      if (!group) return;
+      if (tab) showTab(group.id, tab);
+      else addTab(group.id, kind);
+    }
+
+    requestAnimationFrame(() => {
+      const currentTab = tab ?? latest.current.panes.findLast((item) => item.kind === kind);
+      const node = targetId
+        ? document.getElementById(targetId)
+        : currentTab &&
+          contentHosts.current
+            .get(currentTab.id)
+            ?.querySelector<HTMLElement>(
+              '[aria-label="Terminal input"]:not(:disabled), button:not(:disabled)',
+            );
+
+      if (!node || node.closest("[hidden], [inert]")) return;
+      node.scrollIntoView({ block: "nearest", behavior: "instant" });
+      node.focus();
+    });
+  }
+
   function closeTab(groupId: string, tabId: string) {
     const current = latest.current;
     update({
@@ -397,54 +442,68 @@ export function ThreadWorkbench({
   }
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="flex min-w-0 shrink-0 items-center gap-3 border-b px-4 py-2">
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-sm font-semibold" title={thread.name}>
-            {thread.name}
-          </h1>
-          <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-            {thread.workspaces.length > 0 && (
-              <IconBranch aria-hidden="true" className="size-3 shrink-0" />
-            )}
-            <span
-              className="truncate"
-              title={thread.workspaces.map((workspace) => workspace.workspacePath).join("\n")}
-            >
-              {thread.workspaces.length === 0
-                ? "No workspace"
-                : thread.workspaces
-                    .map((workspace) => {
-                      const repository = project.repositories.find(
-                        (item) => item.id === workspace.repositoryId,
-                      );
-
-                      const name =
-                        workspace.branch ??
-                        workspace.workspacePath.split("/").filter(Boolean).at(-1) ??
-                        "Detached HEAD";
-
-                      return thread.workspaces.length > 1
-                        ? `${repository?.name ?? "Repository"}: ${name}`
-                        : name;
-                    })
-                    .join(" · ")}
-            </span>
-          </div>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+      <header className="flex min-w-0 shrink-0 flex-wrap items-center gap-3 border-b px-4 py-2">
+        <div className="min-w-0 basis-full sm:flex-1 sm:basis-auto">
+          <h1 className="break-words text-sm font-semibold">{thread.name}</h1>
+          <Link
+            to="/settings/projects/$projectId"
+            params={{ projectId: project.id }}
+            className="text-sm underline underline-offset-4"
+          >
+            {project.name}
+          </Link>
         </div>
         {accountDetails}
         {costDetails}
-        <Button
-          ref={addButton}
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Add pane"
-          title="Add pane"
-          disabled={visible.size >= 32}
-          onClick={() => addPane()}
-        >
-          <IconPlusMedium aria-hidden="true" />
-        </Button>
+        <div className="flex w-full flex-wrap items-center gap-3">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={thread.workspaces.length === 0}
+            aria-describedby={
+              thread.workspaces.length === 0 ? `terminal-reason-${thread.id}` : undefined
+            }
+            onClick={() => openHeaderTab("terminal")}
+          >
+            <IconConsole aria-hidden="true" />
+            Terminal
+          </Button>
+          {runDetails ? (
+            runDetails((targetId) => openHeaderTab("chat", targetId))
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled
+                aria-describedby={`stop-reason-${thread.id}`}
+              >
+                Stop agent
+              </Button>
+              <p id={`stop-reason-${thread.id}`} className="text-xs text-muted-foreground">
+                This historical Thread has no agent Run.
+              </p>
+            </div>
+          )}
+          <Button
+            ref={addButton}
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Add pane"
+            title="Add pane"
+            disabled={visible.size >= 32}
+            onClick={() => addPane()}
+          >
+            <IconPlusMedium aria-hidden="true" />
+          </Button>
+        </div>
+        {thread.workspaces.length === 0 && (
+          <p id={`terminal-reason-${thread.id}`} className="text-xs text-muted-foreground">
+            {terminalReason ?? "This Thread has no repository workspace."}
+          </p>
+        )}
+        {workspaceDetails}
       </header>
       <div>
         {saveError && (
@@ -465,7 +524,7 @@ export function ThreadWorkbench({
       <p role="status" aria-label="Pane movement" className="sr-only">
         {drag.announcement}
       </p>
-      <div className="min-h-0 min-w-0 flex-1 overflow-auto">
+      <div className="min-h-128 min-w-0 flex-1 shrink-0 overflow-auto">
         {layout.rootId ? (
           renderNode(layout.rootId)
         ) : (
