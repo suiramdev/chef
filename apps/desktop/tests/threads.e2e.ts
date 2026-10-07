@@ -4471,6 +4471,9 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
                   .outputPath(`thread-ui-context-${theme.toLowerCase()}-value-${index}.png`),
               );
             }
+            await window.getByRole("button", { name: "Add pane", exact: true }).focus();
+            await window.keyboard.press("Tab");
+            await expect(context).toBeFocused();
             for (const [name, directory] of [
               ["header-repository", repository],
               ["header-secondary", secondRepository],
