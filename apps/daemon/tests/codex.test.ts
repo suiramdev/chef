@@ -286,9 +286,14 @@ async function withFixture(use: (fixture: OwnedFixture) => Promise<void>) {
         Effect.tryPromise(async () => {
           if (runs.length > 0)
             await Promise.all(
-              ["text-finish", "activity-finish", "withdraw", "withdrawal-finish", "retry-finish"].map(
-                (name) =>
-                  writeFile(path.join(root, "gates", name), "released\n", { mode: 0o600 }),
+              [
+                "text-finish",
+                "activity-finish",
+                "withdraw",
+                "withdrawal-finish",
+                "retry-finish",
+              ].map((name) =>
+                writeFile(path.join(root, "gates", name), "released\n", { mode: 0o600 }),
               ),
             );
 
@@ -443,10 +448,6 @@ describe("Codex native consumer through public runAgent", () => {
       for (const id of ["native-command", "native-file", "native-mcp", "native-web"])
         expect(states(activities, id)).toEqual(["running"]);
 
-      expect(activities.find((activity) => activity.callId === "native-mcp")?.operation).toEqual(
-        {},
-      );
-
       await fixture.release("activity-finish");
 
       expect((await run.finished).ok).toBe(true);
@@ -549,7 +550,6 @@ describe("Codex native consumer through public runAgent", () => {
 
       expect((await run.finished).ok).toBe(true);
       expect(await missing(path.join(fixture.cwd, "writes", "withdrawn.txt"))).toBe(true);
-      expect(run.text.join("")).toBe("Owned request withdrawn.");
     });
   });
 

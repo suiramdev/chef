@@ -436,12 +436,30 @@ async function productRegression() {
   assert.equal(status.authentication, "ready");
   assert.equal(status.authKind, "subscription");
   const checkout = path.join(root, "Repository's checkout");
+  const gitEnvironment = {
+    PATH: "/usr/bin:/bin",
+    HOME: path.join(root, "home"),
+    XDG_CONFIG_HOME: path.join(root, "git-config"),
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    LC_ALL: "C",
+  };
   await mkdir(checkout, { mode: 0o700 });
   const git = (...args: string[]) =>
     execute(
       "git",
-      ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-C", checkout, ...args],
-      { env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1" }, timeout: 5000 },
+      [
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "commit.gpgsign=false",
+        "-C",
+        checkout,
+        ...args,
+      ],
+      { env: gitEnvironment, timeout: 5000 },
     );
 
   await git("init", "-b", "owned/native");

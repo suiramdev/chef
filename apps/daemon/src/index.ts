@@ -6,7 +6,7 @@ import { join, resolve, sep } from "node:path";
 
 import { openDatabase } from "@chef/database";
 import { projectFolderName, type ThreadWorkspace } from "@chef/domain";
-import { decodeRequest, Response } from "@chef/protocol";
+import { Request, Response } from "@chef/protocol";
 import { Cause, Effect, Either, Exit, Match, Option, Schema, Scope } from "effect";
 import { initLogger, log } from "evlog";
 import { WebSocketServer, type RawData } from "ws";
@@ -24,6 +24,7 @@ import { forgeStatus, listForgeRepositories, listTools, ToolError } from "./tool
 initLogger({ env: { service: "chef-daemon" } });
 
 const RequestId = Schema.Struct({ id: Schema.String });
+const decodeIncomingRequest = Schema.decodeUnknownOption(Request);
 
 function reportError(action: string, cause: unknown): void {
   const code = Match.value(cause).pipe(
@@ -278,10 +279,18 @@ const serve = (
           Option.flatMap(Schema.decodeUnknownOption(RequestId)),
           Option.match({ onNone: () => "", onSome: (request) => request.id }),
         );
+        const decoded = Either.getRight(payload).pipe(Option.flatMap(decodeIncomingRequest));
 
         const reply = Effect.gen(function* () {
-          const request = decodeRequest(yield* payload);
-          const command = request.command;
+          if (Option.isNone(decoded)) {
+            send({
+              id,
+              type: "error",
+              message: "Couldn't process the request. Check the fields and try again.",
+            });
+            return;
+          }
+          const command = decoded.value.command;
 
           if (
             command.type === "tools" ||

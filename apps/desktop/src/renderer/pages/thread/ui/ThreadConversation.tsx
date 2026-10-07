@@ -482,8 +482,7 @@ function ApprovalRequest({ threadId, approval }: { threadId: string; approval: A
   const fields = useRef<Array<HTMLInputElement | null>>([]);
   const errorId = `approval-${approval.approvalId}-error`;
   const questionIdsValid =
-    approval.questions?.every((question) => question.id !== undefined && question.id.length > 0) ??
-    true;
+    approval.questions?.every((question) => question.id !== undefined) ?? true;
 
   const mounted = useRef(true);
   useEffect(() => {
@@ -598,7 +597,7 @@ function ApprovalRequest({ threadId, approval }: { threadId: string; approval: A
 
         return (
           <fieldset
-            key={questionId ? questionId : `historical-${index}`}
+            key={questionId ?? `historical-${index}`}
             disabled={busy || !questionIdsValid}
             className="space-y-2"
             aria-describedby={error ? errorId : undefined}

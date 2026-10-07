@@ -6,7 +6,7 @@ import { createConnection } from "node:net";
 import path from "node:path";
 
 import { Command, decodeResponse, type Reply, type Request } from "@chef/protocol";
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import WebSocket from "ws";
 
@@ -314,11 +314,18 @@ function createWindow(): void {
   }
 }
 
-const decodeIPCCommand = Schema.decodeUnknownSync(Schema.parseJson(Command));
+const decodeIPCCommand = Schema.decodeUnknownOption(Schema.parseJson(Command));
 
-ipcMain.handle("chef:command", (_event, command: string) =>
-  requestDaemon(decodeIPCCommand(command)),
-);
+ipcMain.handle("chef:command", (_event, command: string) => {
+  const decoded = decodeIPCCommand(command);
+  if (Option.isNone(decoded))
+    return {
+      type: "error",
+      message: "Couldn't process the request. Check the fields and try again.",
+    } satisfies Reply;
+
+  return requestDaemon(decoded.value);
+});
 
 ipcMain.handle("chef:choose-directory", async (event) => {
   const window = BrowserWindow.fromWebContents(event.sender);

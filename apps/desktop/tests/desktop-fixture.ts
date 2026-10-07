@@ -21,6 +21,7 @@ interface DesktopFixture {
   captureExternalLinks(run: (opened: () => Promise<string[]>) => Promise<void>): Promise<string[]>;
   close(): Promise<void>;
   stopDaemon(): Promise<void>;
+  mainStderr(): string;
 }
 
 function isErrno(cause: unknown): cause is NodeJS.ErrnoException {
@@ -102,6 +103,7 @@ export async function withDesktop(
         : "Chef";
 
   let app: ElectronApplication | undefined;
+  let mainStderr = "";
   const stopDaemon = async () => {
     const lock = await readFile(path.join(dataDirectory, "daemon.lock"), "utf8").catch(
       (error: NodeJS.ErrnoException) => {
@@ -226,6 +228,9 @@ export async function withDesktop(
           args: [`--user-data-dir=${path.join(dataDirectory, "profile")}`],
           cwd: packageDirectory,
           env,
+        });
+        app.process().stderr?.on("data", (chunk: Buffer | string) => {
+          mainStderr += chunk.toString();
         });
 
         const window = await app.firstWindow();
@@ -365,6 +370,7 @@ export async function withDesktop(
         app = undefined;
       },
       stopDaemon,
+      mainStderr: () => mainStderr,
     });
   } finally {
     try {

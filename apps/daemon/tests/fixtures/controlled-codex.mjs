@@ -733,7 +733,8 @@ async function runTurn(params) {
     return;
   }
 
-  if (scenario === "questions") {
+  if (scenario === "questions" || scenario === "questions-empty") {
+    const publicId = scenario === "questions-empty" ? "" : "constructor";
     const reply = await serverRequest("native-question", "item/tool/requestUserInput", {
       threadId: state.id,
       turnId: turn.id,
@@ -742,7 +743,7 @@ async function runTurn(params) {
       autoResolutionMs: null,
       questions: [
         {
-          id: "constructor",
+          id: publicId,
           header: "Public choice",
           question: "Which value?",
           isOther: false,
@@ -765,7 +766,7 @@ async function runTurn(params) {
 
     const supplied = reply.result?.answers;
     const publicAnswer =
-      supplied && Object.hasOwn(supplied, "constructor") ? supplied.constructor.answers : undefined;
+      supplied && Object.hasOwn(supplied, publicId) ? supplied[publicId].answers : undefined;
 
     const secretAnswer =
       supplied && Object.hasOwn(supplied, "__proto__") ? supplied["__proto__"].answers : undefined;
