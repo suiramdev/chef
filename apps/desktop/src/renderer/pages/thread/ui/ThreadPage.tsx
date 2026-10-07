@@ -110,7 +110,11 @@ function ConversationWorkspace({
     ? `${account.name} · ${account.harnessId === "claude" ? "Claude Code" : "Codex"}`
     : "Account unavailable";
 
-  const active = ["preparing", "running", "awaiting-approval"].includes(conversation.status);
+  const active =
+    conversation.status === "preparing" ||
+    conversation.status === "running" ||
+    conversation.status === "awaiting-approval";
+
   const stopReason = connectionLost
     ? "Reconnect before stopping the agent."
     : conversation.loading
