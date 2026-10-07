@@ -236,7 +236,9 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
             signal: permission.signal,
             questions:
               toolName === "AskUserQuestion"
-                ? Schema.decodeUnknownSync(Schema.Array(ApprovalQuestion))(input.questions)
+                ? Schema.decodeUnknownSync(Schema.Array(ApprovalQuestion))(input.questions).map(
+                    (question) => ({ ...question, id: question.question }),
+                  )
                 : undefined,
           });
 

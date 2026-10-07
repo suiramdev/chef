@@ -47,6 +47,7 @@ export function installationDirectories(inheritedPath: string | undefined): stri
       "/usr/local/bin",
       "/Applications/Codex.app/Contents/Resources",
       "/Applications/Codex.app/Contents/Resources/bin",
+      "/Applications/ChatGPT.app/Contents/Resources",
     ]),
   ];
 }
@@ -100,13 +101,13 @@ export function discoverHarnesses(
             : `${name} is not installed in PATH or its usual local installation directories.`;
 
           // Availability describes an executable integration, not just an icon.
-          if (executable && id !== "claude")
+          if (executable && id !== "claude" && id !== "codex")
             message = `${name} is installed, but this Chef build has no conversation adapter for it. Use Claude Code or run this CLI in a terminal.`;
 
           return {
             id,
             name,
-            available: executable !== null && id === "claude",
+            available: executable !== null && (id === "claude" || id === "codex"),
             version,
             message,
             executable,

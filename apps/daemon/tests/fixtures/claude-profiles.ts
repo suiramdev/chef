@@ -372,6 +372,7 @@ await runPromise(
             prompt,
             cwd,
             directories: [],
+            untrustedDirectories: [cwd],
             protectedDirectories: [],
             resume,
             signal: new AbortController().signal,

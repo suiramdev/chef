@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, realpath, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import type { Repository, ThreadWorkspace } from "@chef/domain";
 import { Effect, Either, Option } from "effect";
@@ -10,13 +10,18 @@ import { attempt, noneOnErrorCode, runPromise } from "./errors";
 import { RepositoryError } from "./projects";
 
 /** Wait for the process group to close before rollback can touch its files. */
-function git(directory: string, args: string[], signal?: AbortSignal): Promise<string> {
+function git(
+  directory: string,
+  args: string[],
+  signal?: AbortSignal,
+  environment: Readonly<NodeJS.ProcessEnv> = process.env,
+): Promise<string> {
   signal?.throwIfAborted();
   const { promise, resolve, reject } = Promise.withResolvers<string>();
   const child = spawn("git", ["-C", directory, ...args], {
     env: {
       ...Object.fromEntries(
-        Object.entries(process.env).filter(
+        Object.entries(environment).filter(
           ([key]) => !(process.platform === "win32" ? key.toUpperCase() : key).startsWith("GIT_"),
         ),
       ),
@@ -101,6 +106,53 @@ export function inspectThreadCheckout(
           ),
       ),
     ),
+  );
+}
+
+/** Codex can inherit an external worktree's main-checkout trust; inspect before native loading. */
+export function readGitTrustRoots(
+  directory: string,
+  signal: AbortSignal,
+  environment: Readonly<NodeJS.ProcessEnv>,
+): Promise<readonly string[]> {
+  return runPromise(
+    Effect.gen(function* () {
+      const canonical = yield* attempt(() => realpath(directory));
+      let ancestor = canonical;
+
+      for (;;) {
+        signal.throwIfAborted();
+        const metadata = yield* attempt(() => lstat(join(ancestor, ".git"))).pipe(
+          noneOnErrorCode("ENOENT"),
+        );
+
+        if (Option.isSome(metadata)) {
+          const output = yield* attempt(() =>
+            git(
+              canonical,
+              ["-c", "core.fsmonitor=false", "worktree", "list", "--porcelain", "-z"],
+              signal,
+              environment,
+            ),
+          );
+
+          const separator = output.indexOf("\0");
+          const first = separator === -1 ? output : output.slice(0, separator);
+
+          if (!first.startsWith("worktree "))
+            return yield* Effect.fail(
+              new Error("Git did not identify this checkout's trust root."),
+            );
+
+          return [yield* attempt(() => realpath(first.slice("worktree ".length)))];
+        }
+
+        const parent = dirname(ancestor);
+
+        if (parent === ancestor) return [];
+        ancestor = parent;
+      }
+    }),
   );
 }
 

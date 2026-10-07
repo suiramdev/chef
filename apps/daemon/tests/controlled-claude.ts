@@ -119,6 +119,7 @@ export function withControlledClaude<T>(
               prompt: JSON.stringify(scenario),
               cwd: directory,
               directories: [],
+              untrustedDirectories: [directory],
               resume: null,
               signal: controller.signal,
               onApproval: async () => ({

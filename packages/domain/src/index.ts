@@ -344,6 +344,8 @@ export const ConversationStatus = Schema.Literal(
 export type ConversationStatus = typeof ConversationStatus.Type;
 
 export const ApprovalQuestion = Schema.Struct({
+  id: Schema.optional(Schema.String),
+  secret: Schema.optional(Schema.Boolean),
   question: Schema.String,
   options: Schema.Array(Schema.Struct({ label: Schema.String, description: Schema.String })),
   multiSelect: Schema.Boolean,

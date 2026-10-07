@@ -4,7 +4,6 @@ import { join } from "node:path";
 
 import type { ConversationEventInput, Database } from "@chef/database";
 import {
-  type ApprovalQuestion,
   type ConversationEvent,
   defaultThreadLayout,
   type Project,
@@ -15,7 +14,12 @@ import type { SendMessageCommand, StartConversationCommand } from "@chef/protoco
 import { Effect, Schema } from "effect";
 
 import { AgentAccountManager, type ResolvedAgentAccount } from "./agent-accounts";
-import { runAgent, type AgentApprovalDecision, type AgentRequest } from "./agents";
+import {
+  runAgent,
+  type AgentApprovalDecision,
+  type AgentApprovalRequest,
+  type AgentRequest,
+} from "./agents";
 import { attempt, runPromise } from "./errors";
 import { inspectThreadCheckout, withWorktree } from "./threads";
 
@@ -63,6 +67,7 @@ interface ChildLaunch {
   environment: ResolvedAgentAccount["environment"];
   cwd: string;
   directories: string[];
+  untrustedDirectories: readonly string[];
   protectedDirectories: readonly string[];
   context: string;
 }
@@ -90,7 +95,7 @@ const delegationTaskLimit = 8000;
 const delegationResultLimit = 8000;
 
 interface PendingApproval {
-  questions?: readonly ApprovalQuestion[];
+  questions?: AgentApprovalRequest["questions"];
   resolve(result: AgentApprovalDecision): void;
 }
 
@@ -234,7 +239,7 @@ export class ConversationManager {
 
     if (
       decision === "allow" &&
-      approval.questions?.some((question) => !answers?.[question.question]?.trim())
+      approval.questions?.some((question) => !answers?.[question.id]?.trim())
     )
       throw new ConversationError("Answer each question before continuing.");
 
@@ -402,7 +407,7 @@ export class ConversationManager {
             {
               type: "run-status",
               status: "awaiting-approval",
-              message: "Claude Code needs your decision before continuing.",
+              message: "The agent needs your decision before continuing.",
             },
           ]);
 
@@ -441,6 +446,11 @@ export class ConversationManager {
           environment: agent.environment,
           cwd,
           directories: [],
+          untrustedDirectories: [
+            cwd,
+            ...project.repositories.map((repository) => repository.repositoryPath),
+            ...run.thread.workspaces.map((workspace) => workspace.workspacePath),
+          ],
           resume: null,
           signal: run.controller.signal,
           schema: metadataSchema,
@@ -560,6 +570,12 @@ export class ConversationManager {
             ? project.repositories.map((repository) => repository.repositoryPath)
             : [];
 
+        const untrustedDirectories = [
+          cwd,
+          ...project.repositories.map((repository) => repository.repositoryPath),
+          ...paths,
+        ];
+
         const context = `Project context supplied by Chef (authoritative registry; never invent repository paths):\n${JSON.stringify({ projectId: project.id, projectName: project.name, mode: run.thread.mode, workingDirectory: { path: workingDirectory, repositoryId: current?.repositoryId ?? null }, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, checkoutPath: repository.repositoryPath, workspacePath: run.thread.workspaces.find((workspace) => workspace.repositoryId === repository.id)?.workspacePath ?? null })), activeRepositoryIds: plannedIds })}\nYour current working directory is ${current ? "the workspace of the Repository with id workingDirectory.repositoryId" : "a Chef conversation directory, not a Repository"}; every other Repository is only at its listed workspacePath, so address it by that path. Only operate in the listed non-null workspace paths. In worktree mode never change a Repository's original checkout. Ask for normal tool approvals when required.`;
 
         await this.emit(run, [{ type: "run-status", status: "running", message: null }]);
@@ -569,6 +585,7 @@ export class ConversationManager {
           environment: agent.environment,
           cwd: workingDirectory,
           directories,
+          untrustedDirectories,
           resume: session?.sessionId ?? null,
           signal: run.controller.signal,
           protectedDirectories,
@@ -576,17 +593,21 @@ export class ConversationManager {
             this.emit(run, [{ type: "run-usage", phase: "response", sessionId, report }]),
           onToolActivity: (activity) => this.emit(run, [{ type: "tool-activity", ...activity }]),
           onApproval: this.permission(run),
-          delegate: this.delegation(run, {
-            executable: agent.executable,
-            environment: agent.environment,
-            cwd: workingDirectory,
-            directories,
-            protectedDirectories,
-            context,
-          }),
+          delegate:
+            agent.account.harnessId === "claude"
+              ? this.delegation(run, {
+                  executable: agent.executable,
+                  environment: agent.environment,
+                  cwd: workingDirectory,
+                  directories,
+                  untrustedDirectories,
+                  protectedDirectories,
+                  context,
+                })
+              : undefined,
           onSession: (id) =>
             this.database.setConversationSession(run.thread.id, id, workingDirectory),
-          prompt: `${context}\nTo hand a self-contained task to a supervised child run, use only Chef's delegate tool.\n\nUser prompt:\n${prompt}`,
+          prompt: `${context}${agent.account.harnessId === "claude" ? "\nTo hand a self-contained task to a supervised child run, use only Chef's delegate tool." : ""}\n\nUser prompt:\n${prompt}`,
           onText: async (text) => {
             if (!text) return;
             if (!assistantStarted) {
@@ -719,6 +740,7 @@ export class ConversationManager {
           environment: launch.environment,
           cwd: launch.cwd,
           directories: launch.directories,
+          untrustedDirectories: launch.untrustedDirectories,
           protectedDirectories: launch.protectedDirectories,
           resume: null,
           signal: child.controller.signal,

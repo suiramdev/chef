@@ -8,6 +8,7 @@ import type { Database } from "@chef/database";
 import { AgentAccount, type AgentAccountStatus } from "@chef/domain";
 import { Effect, Either, Match, Option, Schema } from "effect";
 
+import { probeCodex } from "./codex";
 import { attempt, hasErrorCode, runPromise } from "./errors";
 import { discoverHarnesses, installationDirectories, type DiscoveredHarness } from "./harnesses";
 
@@ -72,8 +73,14 @@ const inheritedClaudeSources = [
 
 const nativeSourceKeys = new Set<string>([...profileSelectors, ...inheritedClaudeSources]);
 const extraProfileSelectors = [...nativeSourceKeys];
+const codexProfileSelectors = ["CODEX_HOME"] as const;
+const codexSourceKeys = new Set<string>(codexProfileSelectors);
+const nativeLoginArguments = { claude: ["auth", "login"], codex: ["login"] } as const;
 
-function nativeSources(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+function nativeSources(
+  environment: NodeJS.ProcessEnv,
+  keys: ReadonlySet<string> = nativeSourceKeys,
+): NodeJS.ProcessEnv {
   if (process.platform !== "win32") return environment;
 
   const sources: NodeJS.ProcessEnv = {};
@@ -82,8 +89,7 @@ function nativeSources(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   for (const key of Object.keys(environment).sort()) {
     const name = key.toUpperCase();
 
-    if (nativeSourceKeys.has(name) && !Object.hasOwn(sources, name))
-      sources[name] = environment[key];
+    if (keys.has(name) && !Object.hasOwn(sources, name)) sources[name] = environment[key];
   }
 
   return sources;
@@ -118,8 +124,16 @@ function loginCommand(
   executable: string,
   environment: Readonly<Record<string, string | undefined>>,
   extraProfile: boolean,
+  harnessId: AgentAccount["harnessId"],
 ): string {
-  const selectors = extraProfile ? extraProfileSelectors : profileSelectors;
+  const selectors =
+    harnessId === "codex"
+      ? codexProfileSelectors
+      : extraProfile
+        ? extraProfileSelectors
+        : profileSelectors;
+
+  const loginArguments = nativeLoginArguments[harnessId];
 
   if (process.platform === "win32") {
     const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
@@ -129,7 +143,7 @@ function loginCommand(
           ? `Remove-Item -LiteralPath ${quote(`Env:${key}`)} -ErrorAction SilentlyContinue`
           : `$env:${key} = ${quote(environment[key])}`,
       ),
-      `& ${quote(executable)} ${quote("auth")} ${quote("login")}`,
+      `& ${quote(executable)} ${loginArguments.map(quote).join(" ")}`,
       "exit $LASTEXITCODE",
     ].join("; ");
 
@@ -144,8 +158,7 @@ function loginCommand(
       environment[key] === undefined ? [] : [`${key}=${environment[key]}`],
     ),
     executable,
-    "auth",
-    "login",
+    ...loginArguments,
   ];
 
   return args.map(quote).join(" ");
@@ -376,17 +389,25 @@ export class AgentAccountManager {
     environment: NodeJS.ProcessEnv,
     harness: DiscoveredHarness | undefined,
   ): Promise<AgentAccountStatus> {
-    const sources = nativeSources(environment);
+    const sources = nativeSources(
+      environment,
+      account.harnessId === "codex" ? codexSourceKeys : nativeSourceKeys,
+    );
+
     let authentication: AgentAccountStatus["authentication"] = "unknown";
     let authKind: AgentAccountStatus["authKind"] = "unknown";
     let identity: string | null = null;
     let message: AgentAccountStatus["message"] =
       harness?.message ?? "This agent account is unavailable.";
 
-    const command =
-      account.harnessId === "claude" && harness?.executable
-        ? loginCommand(harness.executable, sources, account.configDirectory !== null)
-        : null;
+    const command = harness?.executable
+      ? loginCommand(
+          harness.executable,
+          sources,
+          account.configDirectory !== null,
+          account.harnessId,
+        )
+      : null;
 
     if (account.harnessId === "claude" && harness?.executable) {
       const override = environmentAuthKind(sources);
@@ -458,6 +479,27 @@ export class AgentAccountManager {
         authKind !== "subscription"
       )
         message = subscriptionRequiredMessage;
+    } else if (account.harnessId === "codex" && harness?.executable) {
+      const result = await runPromise(
+        attempt(() =>
+          probeCodex(harness.executable!, {
+            ...environment,
+            PATH: installationDirectories(environment.PATH).join(delimiter),
+          }),
+        ).pipe(Effect.either),
+      );
+
+      if (Either.isRight(result)) {
+        authentication = result.right.authentication;
+        authKind = result.right.authKind;
+        identity = result.right.identity;
+        message = result.right.message;
+      } else {
+        message =
+          result.left instanceof Error
+            ? result.left.message
+            : "Codex native authentication could not be verified. Check the CLI and retry.";
+      }
     }
 
     return {

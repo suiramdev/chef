@@ -1,6 +1,7 @@
 import type { ApprovalQuestion, HarnessId, RunUsage, ToolActivity } from "@chef/domain";
 
 import { runClaude } from "./claude";
+import { runCodex } from "./codex";
 
 type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };
 
@@ -9,7 +10,7 @@ export interface AgentApprovalRequest {
   /** Opaque JSON prepared by the adapter for Chef's durable approval record. */
   input: string;
   callId?: string;
-  questions?: readonly ApprovalQuestion[];
+  questions?: readonly (ApprovalQuestion & { readonly id: string })[];
   signal: AbortSignal;
 }
 
@@ -41,6 +42,8 @@ export interface AgentRequest {
   prompt: string;
   cwd: string;
   directories: string[];
+  /** Excludes every Project checkout/workspace from native repository configuration discovery. */
+  untrustedDirectories: readonly string[];
   protectedDirectories?: readonly string[];
   resume: string | null;
   signal: AbortSignal;
@@ -59,6 +62,7 @@ export interface AgentRequest {
 /** Dispatch only to an implemented adapter, never silently substitute another harness. */
 export function runAgent(request: AgentRequest): Promise<AgentResult> {
   if (request.harnessId === "claude") return runClaude(request);
+  if (request.harnessId === "codex") return runCodex(request);
 
   throw new Error(`This Chef build has no conversation adapter for ${request.harnessId}.`);
 }

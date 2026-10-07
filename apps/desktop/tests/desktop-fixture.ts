@@ -142,6 +142,16 @@ export async function withDesktop(
   try {
     await mkdir(physicalDataDirectory);
 
+    // Status discovery may now reach the installed Codex app-server. Both
+    // selector forms stay owned and explicitly exclude the user's Keychain.
+    for (const profile of [path.join(directory, "codex"), path.join(directory, "home", ".codex")]) {
+      await mkdir(profile, { recursive: true, mode: 0o700 });
+      await writeFile(
+        path.join(profile, "config.toml"),
+        'cli_auth_credentials_store="file"\nmcp_oauth_credentials_store="file"\n',
+      );
+    }
+
     if (options.symlinkDataDirectory) await symlink(physicalDataDirectory, dataDirectory, "dir");
     await cp(path.join(process.cwd(), "out", packageName), packageDirectory, {
       recursive: true,
