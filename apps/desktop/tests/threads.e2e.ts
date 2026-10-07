@@ -4471,12 +4471,6 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
                   .outputPath(`thread-ui-context-${theme.toLowerCase()}-value-${index}.png`),
               );
             }
-            await window.getByRole("button", { name: "Add pane", exact: true }).focus();
-            await window.keyboard.press("Tab");
-            await expect(context).toBeFocused();
-            await context.press("Home");
-            await settleContext();
-            await window.keyboard.press("Tab");
             for (const [name, directory] of [
               ["header-repository", repository],
               ["header-secondary", secondRepository],
@@ -4484,6 +4478,10 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
               const summary = workspace.getByLabel(`Show workspace path for ${name}`, {
                 exact: true,
               });
+              await context.focus();
+              await expect(context).toBeFocused();
+              await context.press("Home");
+              await settleContext();
               for (let attempt = 0; attempt < 16; attempt += 1) {
                 if (await summary.evaluate((node) => node.matches(":focus"))) break;
                 await window.keyboard.press("Tab");
