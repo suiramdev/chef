@@ -17,6 +17,7 @@ const incompatible =
   "This Codex CLI doesn't support Chef's app-server contract. Update Codex and retry.";
 
 const lineLimit = 8 * 1024 * 1024;
+const repositoryMarkers = [".git", ".codex"] as const;
 const Id = Schema.Union(Schema.String, Schema.Number);
 
 const Envelope = Schema.Struct({
@@ -234,7 +235,7 @@ async function guards(
   let ancestor = bootstrap;
 
   for (;;) {
-    for (const entry of [".git", ".codex"]) {
+    for (const entry of repositoryMarkers) {
       const found = await runPromise(
         attempt(() => lstat(join(ancestor, entry))).pipe(noneOnErrorCode("ENOENT")),
       );
@@ -948,11 +949,14 @@ export function runCodex(request: AgentRequest): Promise<AgentResult> {
         approvals.delete(id);
 
         if (method === "item/tool/requestUserInput") {
-          const answers: Record<string, { answers: string[] }> = {};
+          const answers: Record<string, { answers: string[] }> = Object.create(null);
 
           if (decision.decision === "allow" && !decision.interrupt && questions)
             for (const question of questions) {
-              const answer = decision.answers?.[question.id];
+              const answer =
+                decision.answers && Object.hasOwn(decision.answers, question.id)
+                  ? decision.answers[question.id]
+                  : undefined;
 
               if (!answer?.trim()) throw new Error("Each native question needs an answer.");
               answers[question.id] = { answers: [answer] };

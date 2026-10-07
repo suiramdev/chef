@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { watch } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -71,22 +71,26 @@ async function ownedFile(file: string): Promise<string> {
 
 async function replay(window: Page, threadId: string) {
   return window.evaluate(async (id) => {
-    const first = await globalThis.window.chef.request({
-      type: "conversation",
-      threadId: id,
-      after: 0,
-    });
+    const first = await globalThis.window.chef.request(
+      JSON.stringify({
+        type: "conversation",
+        threadId: id,
+        after: 0,
+      }),
+    );
 
     if (first.type !== "conversation-state") throw new Error("Expected native conversation state.");
     const events = [...first.events];
     let cursor = first.cursor;
 
     while (cursor < first.watermark) {
-      const next = await globalThis.window.chef.request({
-        type: "conversation",
-        threadId: id,
-        after: cursor,
-      });
+      const next = await globalThis.window.chef.request(
+        JSON.stringify({
+          type: "conversation",
+          threadId: id,
+          after: cursor,
+        }),
+      );
 
       if (next.type !== "conversation-state") throw new Error("Expected next conversation page.");
       events.push(...next.events.filter((event) => event.sequence <= first.watermark));
@@ -135,10 +139,6 @@ async function settled(window: Page, threadId: string, after = 0, status = "comp
 async function openCodex(desktop: Desktop, name: string, gated = false) {
   const native = await installCodexFixture(desktop.directory);
   const claude = await installClaudeFixture(desktop.directory);
-  await writeFile(
-    path.join(desktop.directory, "metadata-plan.json"),
-    JSON.stringify({ name: "Audit native Codex", repositories: [] }),
-  );
 
   await scenario(desktop.directory, name, gated);
   const environment = {
@@ -150,18 +150,61 @@ async function openCodex(desktop: Desktop, name: string, gated = false) {
     CHEF_CODEX_FIXTURE_ROOT: desktop.directory,
   };
 
+  const checkout = path.join(desktop.directory, "native-checkout");
+  const gitEnvironment = {
+    PATH: "/usr/bin:/bin",
+    HOME: native.home,
+    LC_ALL: "C",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+  };
+
+  await mkdir(checkout);
+  await execute("git", ["init", "--initial-branch=main"], { cwd: checkout, env: gitEnvironment });
+  await writeFile(path.join(checkout, "README.md"), "Owned native Codex Project.\n");
+  await execute("git", ["add", "README.md"], { cwd: checkout, env: gitEnvironment });
+  await execute(
+    "git",
+    [
+      "-c",
+      "user.name=Chef fixture",
+      "-c",
+      "user.email=fixture@invalid.example",
+      "commit",
+      "-m",
+      "Owned Project",
+    ],
+    { cwd: checkout, env: gitEnvironment },
+  );
+
   // This executable connects only its owned synthetic native profile; it is not OAuth.
   await execute(native.executable, ["login"], { env: environment, cwd: desktop.directory });
   const window = await desktop.launch(environment);
-  const created = await window.evaluate(() =>
-    globalThis.window.chef.request({
-      type: "create-project",
-      name: "Native Codex Project",
-      sources: [],
-    }),
+  const created = await window.evaluate(
+    (checkout) =>
+      globalThis.window.chef.request(
+        JSON.stringify({
+          type: "create-project",
+          name: "Native Codex Project",
+          sources: [{ type: "local", path: checkout }],
+        }),
+      ),
+    checkout,
   );
 
   if (created.type !== "project-created") throw new Error("Expected owned Project.");
+  const repository = created.snapshot.projects.find((project) => project.id === created.projectId)
+    ?.repositories[0];
+
+  if (!repository) throw new Error("The native Project must own its actual Git Repository.");
+  await writeFile(
+    path.join(desktop.directory, "metadata-plan.json"),
+    JSON.stringify({
+      name: "Audit native Codex",
+      repositories: [{ repositoryId: repository.id, branch: "chef/native-codex" }],
+    }),
+  );
+
   await window.getByRole("link", { name: "New thread", exact: true }).click();
   await window.getByRole("combobox", { name: "Agent account", exact: true }).click();
   await window.getByRole("option", { name: /^Codex/ }).click();
@@ -175,7 +218,7 @@ async function openCodex(desktop: Desktop, name: string, gated = false) {
   await expect
     .poll(async () => {
       const snapshot = await window.evaluate(() =>
-        globalThis.window.chef.request({ type: "snapshot" }),
+        globalThis.window.chef.request(JSON.stringify({ type: "snapshot" })),
       );
 
       if (snapshot.type !== "snapshot") throw new Error("Expected snapshot.");
@@ -268,7 +311,15 @@ test("native default Codex keeps its durable session through approvals, restart,
         await desktop.screenshot(proof(`codex-native-file-${decision}-200-percent.png`));
         await action.press("Enter");
         current = await settled(window, threadId, before);
-        const outcome = readFile(path.join(desktop.directory, "writes", "approved.txt"), "utf8");
+        const workspace = current.thread.workspaces[0];
+
+        if (!workspace)
+          throw new Error("Native plan did not prepare its actual Repository workspace.");
+
+        const outcome = readFile(
+          path.join(workspace.workspacePath, "writes", "approved.txt"),
+          "utf8",
+        );
 
         if (decision === "deny") await expect(outcome).rejects.toMatchObject({ code: "ENOENT" });
         else expect(await outcome).toBe("Approved native write.\n");
@@ -311,7 +362,7 @@ test("native default Codex keeps its durable session through approvals, restart,
         await ownedFile(path.join(desktop.directory, "observations", "command-ready.json")),
       );
 
-      const stop = window.getByRole("button", { name: "Stop response", exact: true });
+      const stop = window.getByRole("button", { name: "Stop agent", exact: true });
       await expectReachableWithoutScrolling(stop);
       await stop.click();
       const stopped = await settled(window, threadId, beforeStop, "cancelled");
@@ -377,13 +428,54 @@ test("native question IDs distinguish identical labels while password answers au
   test.skip(process.platform === "win32", "Owned external CLI fixture uses POSIX executables.");
   test.setTimeout(120000);
   await withDesktop(async (desktop) => {
-    const { window, threadId } = await openCodex(desktop, "questions");
+    const { window, threadId, environment } = await openCodex(desktop, "questions");
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
     const groups = approval.getByRole("group", { name: "Which value?", exact: true });
 
     await expect(groups).toHaveCount(2);
 
-    await groups.first().getByLabel("blue", { exact: true }).check();
+    const requested = await replay(window, threadId);
+    const workspace = requested.thread.workspaces[0];
+    const pending = requested.events.findLast((event) => event.type === "approval-requested");
+
+    if (!workspace || !pending || pending.type !== "approval-requested") {
+      throw new Error(
+        "The native questions must await approval in the prepared Repository workspace.",
+      );
+    }
+
+    const authorizedFile = path.join(workspace.workspacePath, "writes", "question-authorized.txt");
+    const incompleteAnswers: Record<string, string>[] = [
+      { ["__proto__"]: secret },
+      { constructor: "blue", toString: secret },
+    ];
+
+    for (const answers of incompleteAnswers) {
+      const rejected = await window.evaluate(
+        ({ threadId, approvalId, answers }) =>
+          globalThis.window.chef.request(
+            JSON.stringify({
+              type: "respond-approval",
+              threadId,
+              approvalId,
+              decision: "allow",
+              answers,
+            }),
+          ),
+        { threadId, approvalId: pending.approvalId, answers },
+      );
+
+      expect(rejected.type).toBe("error");
+      expect(JSON.stringify(rejected)).not.toContain(secret);
+      expect(await replay(window, threadId)).toEqual(requested);
+      await expect(readFile(authorizedFile, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    }
+
+    await groups
+      .first()
+      .getByRole("radio", { name: /^blue\b/ })
+      .check();
+
     const password = groups.nth(1).getByLabel("Other answer", { exact: true });
 
     await expect(password).toHaveAttribute("type", "password");
@@ -397,9 +489,7 @@ test("native question IDs distinguish identical labels while password answers au
     await answers.press("Enter");
     const completed = await settled(window, threadId);
 
-    expect(
-      await readFile(path.join(desktop.directory, "writes", "question-authorized.txt"), "utf8"),
-    ).toBe("Blue route authorized.\n");
+    expect(await readFile(authorizedFile, "utf8")).toBe("Blue route authorized.\n");
 
     expect(JSON.stringify(completed)).not.toContain(secret);
     await expect(approval).toHaveCount(0);
@@ -410,5 +500,30 @@ test("native question IDs distinguish identical labels while password answers au
     expect(await replay(window, threadId)).toEqual(completed);
     await expect(approval).toHaveCount(0);
     await expect(window.locator("body")).not.toContainText(secret);
+
+    await desktop.close();
+    await desktop.stopDaemon();
+    const reopened = await desktop.launch(environment);
+    await reopened.getByRole("link", { name: "Audit native Codex", exact: true }).click();
+
+    expect(await replay(reopened, threadId)).toEqual(completed);
+    await expect(reopened.getByRole("region", { name: "Agent approval", exact: true })).toHaveCount(0);
+    await expect(reopened.locator("body")).not.toContainText(secret);
+
+    const stale = await reopened.evaluate(
+      ({ threadId, approvalId, secret }) => globalThis.window.chef.request(JSON.stringify({
+        type: "respond-approval",
+        threadId,
+        approvalId,
+        decision: "allow",
+        answers: { constructor: "blue", ["__proto__"]: secret },
+      })),
+      { threadId, approvalId: pending.approvalId, secret },
+    );
+
+    expect(stale.type).toBe("error");
+    expect(JSON.stringify(stale)).not.toContain(secret);
+    expect(await replay(reopened, threadId)).toEqual(completed);
+    expect(await readFile(authorizedFile, "utf8")).toBe("Blue route authorized.\n");
   });
 });

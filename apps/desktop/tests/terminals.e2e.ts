@@ -34,7 +34,7 @@ function quote(value: string): string {
 }
 
 async function request(window: Page, command: Command): Promise<Reply> {
-  return window.evaluate((value) => globalThis.window.chef.request(value), command);
+  return window.evaluate((value) => globalThis.window.chef.request(JSON.stringify(value)), command);
 }
 
 async function snapshot(window: Page) {

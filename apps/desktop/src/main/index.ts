@@ -5,7 +5,8 @@ import { readFile, stat } from "node:fs/promises";
 import { createConnection } from "node:net";
 import path from "node:path";
 
-import { Command, decodeCommand, decodeResponse, type Reply, type Request } from "@chef/protocol";
+import { Command, decodeResponse, type Reply, type Request } from "@chef/protocol";
+import { Schema } from "effect";
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import WebSocket from "ws";
 
@@ -313,8 +314,10 @@ function createWindow(): void {
   }
 }
 
-ipcMain.handle("chef:command", (_event, command: typeof Command.Encoded) =>
-  requestDaemon(decodeCommand(command)),
+const decodeIPCCommand = Schema.decodeUnknownSync(Schema.parseJson(Command));
+
+ipcMain.handle("chef:command", (_event, command: string) =>
+  requestDaemon(decodeIPCCommand(command)),
 );
 
 ipcMain.handle("chef:choose-directory", async (event) => {

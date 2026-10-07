@@ -139,6 +139,10 @@ export const SendMessageCommand = Schema.Struct({
 
 export type SendMessageCommand = typeof SendMessageCommand.Type;
 
+const ApprovalAnswers = Schema.declare(
+  Schema.is(Schema.Record({ key: Schema.String, value: Schema.String })),
+);
+
 export const ConversationCommand = Schema.Union(
   StartConversationCommand,
   SendMessageCommand,
@@ -153,7 +157,7 @@ export const ConversationCommand = Schema.Union(
     threadId: Schema.UUID,
     approvalId: Schema.String,
     decision: Schema.Literal("allow", "deny"),
-    answers: Schema.optional(Schema.Record({ key: Schema.String, value: Schema.String })),
+    answers: Schema.optional(ApprovalAnswers),
   }),
   Schema.Struct({ type: Schema.Literal("agent-account-status"), agentAccountId: Schema.UUID }),
 );

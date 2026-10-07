@@ -36,11 +36,13 @@ async function openControlledConversation(
 
   await window.emulateMedia({ reducedMotion: "reduce" });
   const project = await window.evaluate(() =>
-    globalThis.window.chef.request({
-      type: "create-project",
-      name: "Controlled conversation",
-      sources: [],
-    }),
+    globalThis.window.chef.request(
+      JSON.stringify({
+        type: "create-project",
+        name: "Controlled conversation",
+        sources: [],
+      }),
+    ),
   );
 
   if (project.type !== "project-created") throw new Error("Expected a real empty Project");
@@ -419,11 +421,13 @@ test("New Thread uses prompt mentions, preserves unavailable-account drafts, and
     const window = await desktop.launch({ PATH: bin, CHEF_NODE_EXECUTABLE: process.execPath });
     const project = await window.evaluate(
       (paths) =>
-        globalThis.window.chef.request({
-          type: "create-project",
-          name: "Conversation Project",
-          sources: paths.map((repositoryPath) => ({ type: "local", path: repositoryPath })),
-        }),
+        globalThis.window.chef.request(
+          JSON.stringify({
+            type: "create-project",
+            name: "Conversation Project",
+            sources: paths.map((repositoryPath) => ({ type: "local", path: repositoryPath })),
+          }),
+        ),
       repositories,
     );
 
@@ -499,16 +503,20 @@ test("New Thread uses prompt mentions, preserves unavailable-account drafts, and
     await expect(prompt).toHaveValue("Review @frontend \n");
     await expect(prompt).toBeFocused();
 
-    const state = await window.evaluate(() => globalThis.window.chef.request({ type: "snapshot" }));
+    const state = await window.evaluate(() =>
+      globalThis.window.chef.request(JSON.stringify({ type: "snapshot" })),
+    );
 
     if (state.type !== "snapshot") throw new Error("Expected authoritative snapshot");
     const other = await window.evaluate(
       (repositoryPath) =>
-        globalThis.window.chef.request({
-          type: "create-project",
-          name: "Other Project",
-          sources: [{ type: "local", path: repositoryPath }],
-        }),
+        globalThis.window.chef.request(
+          JSON.stringify({
+            type: "create-project",
+            name: "Other Project",
+            sources: [{ type: "local", path: repositoryPath }],
+          }),
+        ),
       repositories[0]!,
     );
 
@@ -543,11 +551,13 @@ test("New Thread uses prompt mentions, preserves unavailable-account drafts, and
     await expect(prompt).toHaveValue("");
 
     const empty = await window.evaluate(() =>
-      globalThis.window.chef.request({
-        type: "create-project",
-        name: "Empty Project",
-        sources: [],
-      }),
+      globalThis.window.chef.request(
+        JSON.stringify({
+          type: "create-project",
+          name: "Empty Project",
+          sources: [],
+        }),
+      ),
     );
 
     if (empty.type !== "project-created") throw new Error("Expected empty Project creation");
@@ -670,11 +680,13 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
 
     let window = await desktop.launch(environment);
     const project = await window.evaluate(() =>
-      globalThis.window.chef.request({
-        type: "create-project",
-        name: "Empty Conversation",
-        sources: [],
-      }),
+      globalThis.window.chef.request(
+        JSON.stringify({
+          type: "create-project",
+          name: "Empty Conversation",
+          sources: [],
+        }),
+      ),
     );
 
     if (project.type !== "project-created") throw new Error("Expected a real empty Project");
@@ -702,7 +714,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     await expect(window.getByLabel("Prompt", { exact: true })).toHaveValue(initial);
 
     const failed = await window.evaluate(() =>
-      globalThis.window.chef.request({ type: "snapshot" }),
+      globalThis.window.chef.request(JSON.stringify({ type: "snapshot" })),
     );
 
     if (failed.type !== "snapshot") throw new Error("Expected authoritative snapshot");
@@ -737,7 +749,9 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
         .getByText("Fixture approval allowed.", { exact: true }),
     ).toBeVisible();
 
-    const state = await window.evaluate(() => globalThis.window.chef.request({ type: "snapshot" }));
+    const state = await window.evaluate(() =>
+      globalThis.window.chef.request(JSON.stringify({ type: "snapshot" })),
+    );
 
     if (state.type !== "snapshot") throw new Error("Expected authoritative conversation snapshot");
     const thread = state.snapshot.threads.find((item) => item.projectId === project.projectId);
@@ -1910,7 +1924,7 @@ test("Chef questions reject blank answers with focus, deliver selected and custo
     await expect(approval).toHaveCount(0);
 
     const snapshot = await window.evaluate(() =>
-      globalThis.window.chef.request({ type: "snapshot" }),
+      globalThis.window.chef.request(JSON.stringify({ type: "snapshot" })),
     );
 
     if (snapshot.type !== "snapshot") throw new Error("Expected durable question Thread");
@@ -1918,7 +1932,10 @@ test("Chef questions reject blank answers with focus, deliver selected and custo
 
     if (!thread) throw new Error("Expected question Thread");
     const history = await window.evaluate(
-      (threadId) => globalThis.window.chef.request({ type: "conversation", threadId, after: 0 }),
+      (threadId) =>
+        globalThis.window.chef.request(
+          JSON.stringify({ type: "conversation", threadId, after: 0 }),
+        ),
       thread.id,
     );
 

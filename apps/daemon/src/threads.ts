@@ -109,16 +109,15 @@ export function inspectThreadCheckout(
   );
 }
 
-/** Codex can inherit an external worktree's main-checkout trust; inspect before native loading. */
+/** Input is launch-guard-canonicalized; external worktree main-checkout trust is inspected before loading. */
 export function readGitTrustRoots(
-  directory: string,
+  canonicalDirectory: string,
   signal: AbortSignal,
   environment: Readonly<NodeJS.ProcessEnv>,
 ): Promise<readonly string[]> {
   return runPromise(
     Effect.gen(function* () {
-      const canonical = yield* attempt(() => realpath(directory));
-      let ancestor = canonical;
+      let ancestor = canonicalDirectory;
 
       for (;;) {
         signal.throwIfAborted();
@@ -129,7 +128,7 @@ export function readGitTrustRoots(
         if (Option.isSome(metadata)) {
           const output = yield* attempt(() =>
             git(
-              canonical,
+              canonicalDirectory,
               ["-c", "core.fsmonitor=false", "worktree", "list", "--porcelain", "-z"],
               signal,
               environment,

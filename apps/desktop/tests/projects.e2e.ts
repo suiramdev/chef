@@ -504,7 +504,8 @@ test("Settings probes genuine available and missing tools without depending on u
       { provider: "forgejo", title: "Forgejo" },
     ] as const) {
       const status = await window.evaluate(
-        (provider) => globalThis.window.chef.request({ type: "forge-status", provider }),
+        (provider) =>
+          globalThis.window.chef.request(JSON.stringify({ type: "forge-status", provider })),
         provider,
       );
 
@@ -686,7 +687,9 @@ test("background Project creations return their own identity without replacing t
     const created = await window.evaluate(async () =>
       Promise.all(
         ["Background A", "Background B"].map((name) =>
-          globalThis.window.chef.request({ type: "create-project", name, sources: [] }),
+          globalThis.window.chef.request(
+            JSON.stringify({ type: "create-project", name, sources: [] }),
+          ),
         ),
       ),
     );
@@ -1069,7 +1072,8 @@ for (const cli of ["tea", "fj"] as const) {
           [otherProvider, "missing", []],
         ] as const) {
           const status = await window.evaluate(
-            (provider) => globalThis.window.chef.request({ type: "forge-status", provider }),
+            (provider) =>
+              globalThis.window.chef.request(JSON.stringify({ type: "forge-status", provider })),
             requestedProvider,
           );
 
@@ -1082,10 +1086,12 @@ for (const cli of ["tea", "fj"] as const) {
         const requestsBeforeOtherProvider = methods.length;
         const rejectedRepositories = await window.evaluate(
           (provider) =>
-            globalThis.window.chef.request({
-              type: "forge-repositories",
-              query: { provider, hostname: "127.0.0.1", page: 1 },
-            }),
+            globalThis.window.chef.request(
+              JSON.stringify({
+                type: "forge-repositories",
+                query: { provider, hostname: "127.0.0.1", page: 1 },
+              }),
+            ),
           otherProvider,
         );
 
@@ -1093,11 +1099,13 @@ for (const cli of ["tea", "fj"] as const) {
 
         const rejectedClone = await window.evaluate(
           ({ provider, url }) =>
-            globalThis.window.chef.request({
-              type: "create-project",
-              name: "Wrong CLI",
-              sources: [{ type: "clone", provider, url }],
-            }),
+            globalThis.window.chef.request(
+              JSON.stringify({
+                type: "create-project",
+                name: "Wrong CLI",
+                sources: [{ type: "clone", provider, url }],
+              }),
+            ),
           { provider: otherProvider, url: `${urls[0]}/ada/engine-1` },
         );
 
@@ -1108,7 +1116,7 @@ for (const cli of ["tea", "fj"] as const) {
         ).rejects.toMatchObject({ code: "ENOENT" });
 
         const snapshot = await window.evaluate(() =>
-          globalThis.window.chef.request({ type: "snapshot" }),
+          globalThis.window.chef.request(JSON.stringify({ type: "snapshot" })),
         );
 
         expect(snapshot).toMatchObject({ type: "snapshot", snapshot: { projects: [] } });
@@ -1126,7 +1134,8 @@ for (const cli of ["tea", "fj"] as const) {
 
         const repositories = async (hostname: string, page: number) => {
           const response = await window.evaluate(
-            (query) => globalThis.window.chef.request({ type: "forge-repositories", query }),
+            (query) =>
+              globalThis.window.chef.request(JSON.stringify({ type: "forge-repositories", query })),
             { provider, hostname, page },
           );
 
@@ -1170,10 +1179,12 @@ for (const cli of ["tea", "fj"] as const) {
         repositoryReply = "malformed";
         const malformed = await window.evaluate(
           (provider) =>
-            globalThis.window.chef.request({
-              type: "forge-repositories",
-              query: { provider, hostname: "127.0.0.1", page: 1 },
-            }),
+            globalThis.window.chef.request(
+              JSON.stringify({
+                type: "forge-repositories",
+                query: { provider, hostname: "127.0.0.1", page: 1 },
+              }),
+            ),
           provider,
         );
 
@@ -1301,7 +1312,7 @@ for (const cli of ["tea", "fj"] as const) {
         ).toBe("grace clone\n");
 
         const cloned = await window.evaluate(() =>
-          globalThis.window.chef.request({ type: "snapshot" }),
+          globalThis.window.chef.request(JSON.stringify({ type: "snapshot" })),
         );
 
         expect(cloned).toMatchObject({

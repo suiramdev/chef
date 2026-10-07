@@ -40,7 +40,7 @@ const NativeSessions = Schema.Array(
 const MissingFile = Schema.Struct({ code: Schema.Literal("ENOENT") });
 
 async function request(window: Page, command: Command): Promise<Reply> {
-  return window.evaluate((value) => globalThis.window.chef.request(value), command);
+  return window.evaluate((value) => globalThis.window.chef.request(JSON.stringify(value)), command);
 }
 
 async function snapshot(window: Page) {
@@ -195,15 +195,16 @@ test("copied native login connects only its default profile, then account select
     // A historical harness-only payload must not reserve a Thread.
     const rejected = await window.evaluate(async (projectId) => {
       try {
-        return await globalThis.window.chef.request({
-          type: "start-conversation",
-          projectId,
-          // @ts-expect-error Deliberately invalid historical payload exercises native request rejection.
-          harnessId: "claude",
-          mode: "worktree",
-          prompt: "Historical payload",
-          repositoryIds: [],
-        });
+        return await globalThis.window.chef.request(
+          JSON.stringify({
+            type: "start-conversation",
+            projectId,
+            harnessId: "claude",
+            mode: "worktree",
+            prompt: "Historical payload",
+            repositoryIds: [],
+          }),
+        );
       } catch {
         return null;
       }

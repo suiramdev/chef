@@ -45,7 +45,7 @@ export class RequestError extends Error {
 declare global {
   interface Window {
     chef: {
-      request(command: Command): Promise<Reply>;
+      request(command: string): Promise<Reply>;
       chooseDirectory(): Promise<string | null>;
       onSnapshotChange(listener: (snapshot: Snapshot) => void): () => void;
       onTerminalEvent(listener: (event: TerminalEvent) => void): () => void;
@@ -56,7 +56,7 @@ declare global {
 }
 
 async function send(command: Command): Promise<Reply> {
-  const response = decodeResponse(await window.chef.request(command));
+  const response = decodeResponse(await window.chef.request(JSON.stringify(command)));
 
   if (response.type === "error")
     throw new RequestError(response.message, response.field, response.sourceIndex);

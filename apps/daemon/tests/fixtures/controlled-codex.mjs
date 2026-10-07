@@ -49,10 +49,14 @@ const NativeParams = Schema.Struct({
 const NativeReply = Schema.Struct({
   decision: Schema.optional(Schema.Literal("accept", "decline", "cancel")),
   answers: Schema.optional(
-    Schema.Record({
-      key: Schema.String,
-      value: Schema.Struct({ answers: Schema.Array(Schema.String) }),
-    }),
+    Schema.declare(
+      Schema.is(
+        Schema.Record({
+          key: Schema.String,
+          value: Schema.Struct({ answers: Schema.Array(Schema.String) }),
+        }),
+      ),
+    ),
   ),
   permissions: Schema.optional(Schema.Record({ key: Schema.String, value: Schema.Object })),
   scope: Schema.optional(Schema.String),
@@ -458,7 +462,7 @@ function fileItem(id, filename, status = "inProgress") {
     status,
     changes: [
       {
-        path: path.join(root, "writes", filename),
+        path: path.join(state.cwd, "writes", filename),
         kind: { type: "add" },
         diff: "+PRIVATE_PATCH_BODY",
       },
@@ -502,7 +506,7 @@ async function requestWrite(id, filename, itemId = "owned-edit") {
     throw new Error("Only native one-shot decisions are supported.");
 
   if (decision === "accept" && !turn.finished)
-    await ownedWrite(path.join(root, "writes", filename), "Approved native write.\n");
+    await ownedWrite(path.join(state.cwd, "writes", filename), "Approved native write.\n");
 
   const idKind = Schema.is(Schema.String)(id) ? "string" : "number";
 
@@ -524,16 +528,10 @@ const terminalError = (message) => ({
 });
 
 async function runTurn(params) {
-  if (params.outputSchema || scenario === "metadata") {
-    const planFile = path.join(root, "metadata-plan.json");
-    const plan = (await exists(planFile))
-      ? Schema.decodeUnknownSync(Schema.parseJson(MetadataPlan))(await ownedRead(planFile))
-      : {
-          name: "Audit checkout safety",
-          repositories: [
-            { repositoryId: "9d7be2c2-a4af-4b77-8188-f4833ce271be", branch: "chef/audit-safety" },
-          ],
-        };
+  if (params.outputSchema) {
+    const plan = Schema.decodeUnknownSync(Schema.parseJson(MetadataPlan))(
+      await ownedRead(path.join(root, "metadata-plan.json")),
+    );
 
     await answer(JSON.stringify(plan), "owned-plan");
 
@@ -718,7 +716,10 @@ async function runTurn(params) {
 
     void reply.then(async (message) => {
       if (!withdrawn.has(id) && message.result?.decision === "accept")
-        await ownedWrite(path.join(root, "writes", "withdrawn.txt"), "Approved native write.\n");
+        await ownedWrite(
+          path.join(state.cwd, "writes", "withdrawn.txt"),
+          "Approved native write.\n",
+        );
     });
 
     await gate("withdraw");
@@ -741,7 +742,7 @@ async function runTurn(params) {
       autoResolutionMs: null,
       questions: [
         {
-          id: "public-choice",
+          id: "constructor",
           header: "Public choice",
           question: "Which value?",
           isOther: false,
@@ -752,7 +753,7 @@ async function runTurn(params) {
           ],
         },
         {
-          id: "secret-code",
+          id: "__proto__",
           header: "Private value",
           question: "Which value?",
           isOther: true,
@@ -762,18 +763,24 @@ async function runTurn(params) {
       ],
     });
 
-    const publicAnswer = reply.result?.answers?.["public-choice"]?.answers;
-    const secretAnswer = reply.result?.answers?.["secret-code"]?.answers;
+    const supplied = reply.result?.answers;
+    const publicAnswer =
+      supplied && Object.hasOwn(supplied, "constructor") ? supplied.constructor.answers : undefined;
+
+    const secretAnswer =
+      supplied && Object.hasOwn(supplied, "__proto__") ? supplied["__proto__"].answers : undefined;
 
     if (
-      JSON.stringify(publicAnswer) !== '["blue"]' ||
-      JSON.stringify(secretAnswer) !== '["owned-secret-731"]'
+      publicAnswer?.length !== 1 ||
+      publicAnswer[0] !== "blue" ||
+      secretAnswer?.length !== 1 ||
+      secretAnswer[0] !== "owned-secret-731"
     )
       throw new Error("Native question identities were not independently answered.");
 
     // Answers authorize an actual operation. Neither input nor secret is echoed back.
     await ownedWrite(
-      path.join(root, "writes", "question-authorized.txt"),
+      path.join(state.cwd, "writes", "question-authorized.txt"),
       "Blue route authorized.\n",
     );
 
@@ -1068,6 +1075,8 @@ async function dispatch(message) {
       return failure(id, "This controlled CLI does not implement native threads.", -32601);
 
     const cwd = await directory(params.cwd);
+    await mkdir(path.join(cwd, "writes"), { recursive: true, mode: 0o700 });
+    await directory(path.join(cwd, "writes"));
 
     if (method === "thread/start") {
       state = {

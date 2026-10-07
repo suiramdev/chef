@@ -239,7 +239,10 @@ export class ConversationManager {
 
     if (
       decision === "allow" &&
-      approval.questions?.some((question) => !answers?.[question.id]?.trim())
+      approval.questions?.some(
+        (question) =>
+          !answers || !Object.hasOwn(answers, question.id) || !answers[question.id]?.trim(),
+      )
     )
       throw new ConversationError("Answer each question before continuing.");
 
@@ -383,12 +386,15 @@ export class ConversationManager {
 
       const approval: PendingApproval = { questions, resolve: pending.resolve };
       run.approvals.set(approvalId, approval);
-      const abort = () =>
+      let withdrawn = false;
+      const abort = () => {
+        withdrawn = run.approvals.delete(approvalId) || withdrawn;
         pending.resolve({
           decision: "deny",
           message: "This request was interrupted.",
           interrupt: true,
         });
+      };
 
       signal.addEventListener("abort", abort, { once: true });
       run.controller.signal.addEventListener("abort", abort, { once: true });
@@ -411,7 +417,19 @@ export class ConversationManager {
             },
           ]);
 
-          return await pending.promise;
+          const result = await pending.promise;
+
+          if (withdrawn && !run.controller.signal.aborted && !run.ended)
+            await this.emit(run, [
+              { type: "approval-resolved", approvalId, decision: "deny" },
+              {
+                type: "run-status",
+                status: run.approvals.size ? "awaiting-approval" : "running",
+                message: null,
+              },
+            ]);
+
+          return result;
         }).pipe(
           Effect.ensuring(
             Effect.sync(() => {

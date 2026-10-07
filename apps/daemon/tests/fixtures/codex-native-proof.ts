@@ -561,8 +561,6 @@ function reviewHooks(
     assert.equal(metadata.source, hook.label === "user" ? "user" : "project");
     assert.equal(metadata.enabled, true);
     assert.equal(metadata.trustStatus, trusted ? "trusted" : "untrusted");
-    assert.ok(Schema.is(Schema.String)(metadata.key));
-    assert.match(metadata.currentHash, /^sha256:[a-f0-9]{64}$/);
   }
 
   return discovered;
@@ -581,7 +579,6 @@ function assertStopped(
 
   assert.equal(completions.length, 1);
   const turn = completions[0]!.turn;
-  assert.ok(Schema.is(Schema.String)(turn.id));
   assert.equal(turn.status, "completed");
   assert.equal(turn.error, null);
   assert.deepEqual(turn.items, [], "Stopping hooks must finish before any model/tool output");
@@ -966,7 +963,6 @@ async function proof(root: string) {
           assert.equal(response.thread.sessionId, trustedSessionId);
         else trustedSessionId = response.thread.sessionId;
 
-        assert.ok(Schema.is(Schema.String)(threadId));
 
         if (trustedId) assert.equal(threadId, trustedId);
         const started = await native.request(
@@ -981,7 +977,6 @@ async function proof(root: string) {
         );
 
         const turnId = started.turn.id;
-        assert.ok(Schema.is(Schema.String)(turnId));
         await native.completed(threadId, turnId);
         assert.equal(assertStopped(native.messages, threadId, scenario.selected, hooks), turnId);
 

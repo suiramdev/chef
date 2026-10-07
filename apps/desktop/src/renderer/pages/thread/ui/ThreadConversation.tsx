@@ -476,11 +476,15 @@ export function ThreadConversation({
 }
 
 function ApprovalRequest({ threadId, approval }: { threadId: string; approval: Approval }) {
-  const [answers, setAnswers] = useState<Record<string, string[]>>({});
+  const [answers, setAnswers] = useState(() => new Map<string, string[]>());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const fields = useRef<Array<HTMLInputElement | null>>([]);
   const errorId = `approval-${approval.approvalId}-error`;
+  const questionIdsValid =
+    approval.questions?.every((question) => question.id !== undefined && question.id.length > 0) ??
+    true;
+
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -491,10 +495,11 @@ function ApprovalRequest({ threadId, approval }: { threadId: string; approval: A
   }, []);
 
   async function respond(decision: "allow" | "deny") {
-    if (busy) return;
+    if (busy || !questionIdsValid) return;
     const missing =
       approval.questions?.findIndex(
-        (question) => !answers[question.question]?.some((answer) => answer.trim()),
+        (question) =>
+          question.id === undefined || !answers.get(question.id)?.some((answer) => answer.trim()),
       ) ?? -1;
 
     if (decision === "allow" && missing >= 0) {
@@ -506,6 +511,14 @@ function ApprovalRequest({ threadId, approval }: { threadId: string; approval: A
 
     setBusy(true);
     setError(undefined);
+    let submittedAnswers: Record<string, string> | undefined;
+
+    if (approval.questions) {
+      const valuesByQuestion: Record<string, string> = Object.create(null);
+
+      for (const [question, values] of answers) valuesByQuestion[question] = values.join(", ");
+      submittedAnswers = valuesByQuestion;
+    }
 
     try {
       await desktop.respondApproval({
@@ -513,11 +526,7 @@ function ApprovalRequest({ threadId, approval }: { threadId: string; approval: A
         threadId,
         approvalId: approval.approvalId,
         decision,
-        answers: approval.questions
-          ? Object.fromEntries(
-              Object.entries(answers).map(([question, values]) => [question, values.join(", ")]),
-            )
-          : undefined,
+        answers: submittedAnswers,
       });
     } catch (failure) {
       if (mounted.current) {
@@ -583,65 +592,87 @@ function ApprovalRequest({ threadId, approval }: { threadId: string; approval: A
           {approval.input}
         </pre>
       </details>
-      {(approval.questions ?? []).map((question, index) => (
-        <fieldset
-          key={`${index}:${question.question}`}
-          disabled={busy}
-          className="space-y-2"
-          aria-describedby={error ? errorId : undefined}
-        >
-          <legend className="text-sm font-medium">{question.question}</legend>
-          {question.options.map((option) => (
-            <label key={option.label} className="flex items-start gap-2 text-sm">
-              <input
-                type={question.multiSelect ? "checkbox" : "radio"}
-                name={`question-${approval.approvalId}-${index}`}
-                value={option.label}
+      {(approval.questions ?? []).map((question, index) => {
+        const questionId = question.id;
+        const selected = questionId === undefined ? undefined : answers.get(questionId);
+
+        return (
+          <fieldset
+            key={questionId ? questionId : `historical-${index}`}
+            disabled={busy || !questionIdsValid}
+            className="space-y-2"
+            aria-describedby={error ? errorId : undefined}
+          >
+            <legend className="text-sm font-medium">{question.question}</legend>
+            {question.options.map((option) => (
+              <label key={option.label} className="flex items-start gap-2 text-sm">
+                <input
+                  type={question.multiSelect ? "checkbox" : "radio"}
+                  name={`question-${approval.approvalId}-${index}`}
+                  value={option.label}
+                  ref={(element) => {
+                    if (option === question.options[0]) fields.current[index] = element;
+                  }}
+                  checked={selected?.includes(option.label) ?? false}
+                  onChange={(event) => {
+                    if (questionId === undefined) return;
+
+                    setAnswers((current) => {
+                      const next = new Map(current);
+                      const previous = current.get(questionId) ?? [];
+
+                      next.set(
+                        questionId,
+                        question.multiSelect
+                          ? event.target.checked
+                            ? [...previous, option.label]
+                            : previous.filter((value) => value !== option.label)
+                          : [option.label],
+                      );
+
+                      return next;
+                    });
+                  }}
+                />
+                <span>
+                  {option.label}
+                  {option.description && (
+                    <span className="block text-xs text-muted-foreground">
+                      {option.description}
+                    </span>
+                  )}
+                </span>
+              </label>
+            ))}
+            <label className="block text-sm">
+              Other answer
+              <Input
+                type={question.secret ? "password" : "text"}
+                autoComplete={question.secret ? "off" : undefined}
+                value={(selected ?? [])
+                  .filter((answer) => !question.options.some((option) => option.label === answer))
+                  .join(", ")}
                 ref={(element) => {
-                  if (option === question.options[0]) fields.current[index] = element;
+                  if (question.options.length === 0) fields.current[index] = element;
                 }}
-                checked={answers[question.question]?.includes(option.label) ?? false}
                 onChange={(event) => {
-                  setAnswers((current) => ({
-                    ...current,
-                    [question.question]: question.multiSelect
-                      ? event.target.checked
-                        ? [...(current[question.question] ?? []), option.label]
-                        : (current[question.question] ?? []).filter(
-                            (value) => value !== option.label,
-                          )
-                      : [option.label],
-                  }));
+                  if (questionId === undefined) return;
+
+                  setAnswers((current) =>
+                    new Map(current).set(
+                      questionId,
+                      event.target.value ? [event.target.value] : [],
+                    ),
+                  );
                 }}
               />
-              <span>
-                {option.label}
-                {option.description && (
-                  <span className="block text-xs text-muted-foreground">{option.description}</span>
-                )}
-              </span>
             </label>
-          ))}
-          <label className="block text-sm">
-            Other answer
-            <Input
-              type="text"
-              value={(answers[question.question] ?? [])
-                .filter((answer) => !question.options.some((option) => option.label === answer))
-                .join(", ")}
-              ref={(element) => {
-                if (question.options.length === 0) fields.current[index] = element;
-              }}
-              onChange={(event) =>
-                setAnswers((current) => ({
-                  ...current,
-                  [question.question]: event.target.value ? [event.target.value] : [],
-                }))
-              }
-            />
-          </label>
-        </fieldset>
-      ))}
+          </fieldset>
+        );
+      })}
+      {!questionIdsValid && (
+        <p className="text-sm text-muted-foreground">This past question cannot be answered.</p>
+      )}
       {error && (
         <p id={errorId} role="alert" className="text-sm text-destructive">
           {error}
@@ -651,12 +682,16 @@ function ApprovalRequest({ threadId, approval }: { threadId: string; approval: A
         <Button
           type="button"
           variant="outline"
-          disabled={busy}
+          disabled={busy || !questionIdsValid}
           onClick={() => void respond("deny")}
         >
           Deny request
         </Button>
-        <Button type="button" disabled={busy} onClick={() => void respond("allow")}>
+        <Button
+          type="button"
+          disabled={busy || !questionIdsValid}
+          onClick={() => void respond("allow")}
+        >
           {busy
             ? "Sending decision…"
             : approval.questions?.length

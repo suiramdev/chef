@@ -1,6 +1,5 @@
 import { chmod, copyFile, mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 /** Owned native-protocol state, never a real account or model connection. */
 export async function installCodexFixture(directory: string) {
@@ -35,14 +34,14 @@ export async function installCodexFixture(directory: string) {
 
   const executable = path.join(binDirectory, "codex");
   await copyFile(
-    fileURLToPath(new URL("../../daemon/tests/fixtures/controlled-codex.mjs", import.meta.url)),
+    path.resolve(process.cwd(), "../daemon/tests/fixtures/controlled-codex.mjs"),
     executable,
   );
 
   await chmod(executable, 0o700);
   await symlink(process.execPath, path.join(binDirectory, "node"));
   await symlink(
-    fileURLToPath(new URL("../../../node_modules", import.meta.url)),
+    path.resolve(process.cwd(), "../../node_modules"),
     path.join(directory, "node_modules"),
     "dir",
   );
