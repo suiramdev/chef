@@ -84,10 +84,7 @@ async function project(window: Page, repositories: string[]): Promise<Project> {
   const reply = await request(window, {
     type: "create-project",
     name: "Product",
-    sources: repositories.map((repository) => ({
-      type: "local",
-      path: repository,
-    })),
+    sources: repositories.map((repository) => ({ type: "local", path: repository })),
   });
 
   if (reply.type !== "project-created") throw new Error("Expected Project creation");
@@ -102,11 +99,7 @@ async function events(window: Page, threadId: string): Promise<ConversationEvent
   let cursor = 0;
 
   for (;;) {
-    const reply = await request(window, {
-      type: "conversation",
-      threadId,
-      after: cursor,
-    });
+    const reply = await request(window, { type: "conversation", threadId, after: cursor });
 
     if (reply.type !== "conversation-state") throw new Error("Expected conversation replay");
 
@@ -238,11 +231,7 @@ async function expectFileCounts(
 }
 
 async function workspaceChanges(window: Page, threadId: string, repositoryId: string) {
-  const reply = await request(window, {
-    type: "workspace-changes",
-    threadId,
-    repositoryId,
-  });
+  const reply = await request(window, { type: "workspace-changes", threadId, repositoryId });
 
   if (reply.type !== "workspace-changes")
     throw new Error("Expected workspace listing: " + JSON.stringify(reply));
@@ -251,10 +240,7 @@ async function workspaceChanges(window: Page, threadId: string, repositoryId: st
 }
 
 async function terminalInput(pane: Locator, command: string) {
-  const textbox = pane.getByRole("textbox", {
-    name: "Terminal input",
-    exact: true,
-  });
+  const textbox = pane.getByRole("textbox", { name: "Terminal input", exact: true });
 
   await expect(textbox).toBeEnabled();
 
@@ -264,10 +250,7 @@ async function terminalInput(pane: Locator, command: string) {
 }
 
 async function beginPaneDrag(window: Page, title: string) {
-  const handle = window.getByRole("button", {
-    name: `Drag pane: ${title}`,
-    exact: true,
-  });
+  const handle = window.getByRole("button", { name: `Drag pane: ${title}`, exact: true });
   await handle.scrollIntoViewIfNeeded();
   const bounds = await handle.boundingBox();
 
@@ -417,15 +400,10 @@ test("Thread changes read external edits from the selected workspace and never r
     }, thread.id);
 
     await addPane(window, "Changes");
-    const changes = window.getByRole("region", {
-      name: "Git changes",
-      exact: true,
-    });
+    const changes = window.getByRole("region", { name: "Git changes", exact: true });
 
     await expect(
-      changes.getByText("Choose a workspace to review its changes.", {
-        exact: true,
-      }),
+      changes.getByText("Choose a workspace to review its changes.", { exact: true }),
     ).toBeVisible();
 
     await window.getByRole("combobox", { name: "Workspace for Changes 1", exact: true }).click();
@@ -470,10 +448,7 @@ test("Thread changes read external edits from the selected workspace and never r
     await expect(diff).toContainText(/Committed\scontent/);
     await expect(diff).toContainText(/Edited\soutside\sChef/);
     await expect(
-      changes.getByRole("button", {
-        name: "backend.txt — Working tree",
-        exact: true,
-      }),
+      changes.getByRole("button", { name: "backend.txt — Working tree", exact: true }),
     ).toHaveCount(0);
 
     await diff.scrollIntoViewIfNeeded();
@@ -490,10 +465,7 @@ test("Thread changes read external edits from the selected workspace and never r
     await expectFileCounts(changes, "comparison.txt", 1, 0);
 
     await expect(
-      comparisonDisclosure.row.getByRole("img", {
-        name: "Untracked",
-        exact: true,
-      }),
+      comparisonDisclosure.row.getByRole("img", { name: "Untracked", exact: true }),
     ).toBeVisible();
 
     await openFileDiff(changes, "comparison.txt");
@@ -583,11 +555,7 @@ test("Thread changes read external edits from the selected workspace and never r
           state.lostReadableContent = true;
       });
 
-      observer.observe(document.body, {
-        childList: true,
-        subtree: true,
-        characterData: true,
-      });
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
 
       return { state, observer };
     });
@@ -678,24 +646,15 @@ test("Thread changes read external edits from the selected workspace and never r
     await changes.getByRole("button", { name: "Refresh changes", exact: true }).click();
     diff = await openFileDiff(changes, "scroll-boundary.txt");
 
-    const changesPane = window.getByRole("region", {
-      name: "Changes 1 pane",
-      exact: true,
-    });
-    const chatPane = window.getByRole("region", {
-      name: "Chat pane",
-      exact: true,
-    });
+    const changesPane = window.getByRole("region", { name: "Changes 1 pane", exact: true });
+    const chatPane = window.getByRole("region", { name: "Chat pane", exact: true });
     const transcript = chatPane.getByRole("region", {
       name: "Conversation transcript",
       exact: true,
     });
 
     const draft = chatPane.getByLabel("Message", { exact: true });
-    const send = chatPane.getByRole("button", {
-      name: "Send message",
-      exact: true,
-    });
+    const send = chatPane.getByRole("button", { name: "Send message", exact: true });
     const longCode = diff.getByRole("region", {
       name: "Before and after changes to scroll-boundary.txt",
       exact: true,
@@ -841,9 +800,7 @@ test("Thread changes read external edits from the selected workspace and never r
     }
 
     await desktop.resize(720, 600, 2);
-    const code = diff.getByRole("region", {
-      name: "Before and after changes to README.txt",
-    });
+    const code = diff.getByRole("region", { name: "Before and after changes to README.txt" });
 
     await code.focus();
 
@@ -861,10 +818,7 @@ test("Thread changes read external edits from the selected workspace and never r
 
     await expect(diff).toContainText(/Edited\soutside\sChef/);
     await expect(
-      changes.getByRole("button", {
-        name: "README.txt — Working tree",
-        exact: true,
-      }),
+      changes.getByRole("button", { name: "README.txt — Working tree", exact: true }),
     ).toHaveAttribute("aria-expanded", "true");
 
     await expect(comparisonDisclosure.trigger).toHaveAttribute("aria-expanded", "false");
@@ -908,9 +862,7 @@ test("Thread changes read external edits from the selected workspace and never r
     await window.getByRole("option", { name: backend.name, exact: true }).click();
 
     await expect(
-      changes.getByRole("button", {
-        name: /^README\.txt — (Staged|Working tree)$/,
-      }),
+      changes.getByRole("button", { name: /^README\.txt — (Staged|Working tree)$/ }),
     ).toHaveCount(0);
 
     await expect(diff).toHaveCount(0);
@@ -1015,26 +967,11 @@ test("Thread changes read external edits from the selected workspace and never r
     const boundaries = [
       { path: "empty.txt", content: "", additions: 0, staged: false },
       { path: "empty-staged.txt", content: "", additions: 0, staged: true },
-      {
-        path: "trailing-newline.txt",
-        content: "First\nSecond\n",
-        additions: 2,
-        staged: false,
-      },
-      {
-        path: "no-final-newline.txt",
-        content: "First\nSecond",
-        additions: 2,
-        staged: false,
-      },
+      { path: "trailing-newline.txt", content: "First\nSecond\n", additions: 2, staged: false },
+      { path: "no-final-newline.txt", content: "First\nSecond", additions: 2, staged: false },
       { path: "blank-lines.txt", content: "\n\n", additions: 2, staged: true },
       { path: "tab\tname.txt", content: "One", additions: 1, staged: true },
-      {
-        path: "newline\nname.txt",
-        content: "One\nTwo\nThree",
-        additions: 3,
-        staged: true,
-      },
+      { path: "newline\nname.txt", content: "One\nTwo\nThree", additions: 3, staged: true },
     ];
 
     for (const file of boundaries) {
@@ -1187,9 +1124,7 @@ test("Thread changes read external edits from the selected workspace and never r
     await window.getByRole("option", { name: frontend.name, exact: true }).click();
 
     await expect(
-      changes.getByRole("button", {
-        name: /^README\.txt — (Staged|Working tree)$/,
-      }),
+      changes.getByRole("button", { name: /^README\.txt — (Staged|Working tree)$/ }),
     ).toHaveCount(2);
 
     await expectFileCounts(changes, "README.txt", 1, 1, true);
@@ -1199,10 +1134,7 @@ test("Thread changes read external edits from the selected workspace and never r
       (await workspaceChanges(window, threadId, frontend.id))
         .filter((file) => file.path === "README.txt")
         .sort((left, right) => Number(right.staged) - Number(left.staged))
-        .map((file) => ({
-          staged: file.staged,
-          lineChanges: file.lineChanges,
-        })),
+        .map((file) => ({ staged: file.staged, lineChanges: file.lineChanges })),
     ).toEqual([
       { staged: true, lineChanges: { additions: 1, deletions: 1 } },
       { staged: false, lineChanges: { additions: 2, deletions: 1 } },
@@ -1274,10 +1206,7 @@ test("Thread changes read external edits from the selected workspace and never r
       (await workspaceChanges(window, threadId, frontend.id))
         .filter((file) => file.path === "README.txt")
         .sort((left, right) => Number(right.staged) - Number(left.staged))
-        .map((file) => ({
-          staged: file.staged,
-          lineChanges: file.lineChanges,
-        })),
+        .map((file) => ({ staged: file.staged, lineChanges: file.lineChanges })),
     ).toEqual([
       { staged: true, lineChanges: { additions: 1, deletions: 1 } },
       { staged: false, lineChanges: { additions: 3, deletions: 1 } },
@@ -1296,10 +1225,7 @@ test("Thread changes read external edits from the selected workspace and never r
 
     expect(stagedDiff).toMatchObject({
       type: "workspace-file-diff",
-      diff: {
-        original: "Committed content\n",
-        modified: "Edited outside Chef\n",
-      },
+      diff: { original: "Committed content\n", modified: "Edited outside Chef\n" },
     });
 
     await writeFile(
@@ -1320,12 +1246,7 @@ test("Thread changes read external edits from the selected workspace and never r
     expect(renamed).toMatchObject({
       type: "workspace-file-diff",
       diff: {
-        file: {
-          path: "renamed.txt",
-          originalPath: "README.txt",
-          status: "renamed",
-          staged: true,
-        },
+        file: { path: "renamed.txt", originalPath: "README.txt", status: "renamed", staged: true },
         original: "Committed content\n",
         modified: "Committed content\n",
       },
@@ -1501,10 +1422,7 @@ for (const repositoryCount of [1, 2]) {
       await expect(window.getByRole("heading", { name: thread.name, exact: true })).toBeVisible();
 
       async function showTerminal() {
-        const pane = window.getByRole("region", {
-          name: "Terminal 1 pane",
-          exact: true,
-        });
+        const pane = window.getByRole("region", { name: "Terminal 1 pane", exact: true });
 
         await expect(pane).toBeVisible();
 
@@ -1520,10 +1438,7 @@ for (const repositoryCount of [1, 2]) {
       }
 
       async function input(command: string) {
-        const textbox = window.getByRole("textbox", {
-          name: "Terminal input",
-          exact: true,
-        });
+        const textbox = window.getByRole("textbox", { name: "Terminal input", exact: true });
 
         await expect(textbox).toBeEnabled();
 
@@ -1604,10 +1519,7 @@ for (const repositoryCount of [1, 2]) {
         await expect
           .poll(() =>
             window
-              .getByRole("region", {
-                name: "Conversation transcript",
-                exact: true,
-              })
+              .getByRole("region", { name: "Conversation transcript", exact: true })
               .evaluate((element) => element.clientHeight),
           )
           .toBeGreaterThan(0);
@@ -1662,10 +1574,7 @@ for (const repositoryCount of [1, 2]) {
       );
 
       expect(await terminalSessions()).toEqual([
-        expect.objectContaining({
-          id: session!.id,
-          executionId: session!.executionId,
-        }),
+        expect.objectContaining({ id: session!.id, executionId: session!.executionId }),
       ]);
 
       expect((await terminalSessions())[0]?.status).toBe("running");
@@ -1741,10 +1650,7 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
     await window.getByRole("button", { name: "Add Terminal tab", exact: true }).click();
 
     await expect(
-      pane("Terminal 1").getByRole("button", {
-        name: "Open terminal",
-        exact: true,
-      }),
+      pane("Terminal 1").getByRole("button", { name: "Open terminal", exact: true }),
     ).toHaveCount(0);
 
     await choose("Terminal 1", "engine");
@@ -1869,10 +1775,7 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
       targetBounds!.y + targetBounds!.height / 2,
     );
 
-    const movement = window.getByRole("status", {
-      name: "Pane movement",
-      exact: true,
-    });
+    const movement = window.getByRole("status", { name: "Pane movement", exact: true });
 
     await expect(movement).toHaveText(
       "Chat: right of Terminal 1. Enter to drop, Escape to cancel.",
@@ -1950,10 +1853,7 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
 
     await expect(pane("Chat").getByLabel("Message", { exact: true })).toHaveValue(draft);
 
-    const dragHandle = window.getByRole("button", {
-      name: "Drag pane: Chat",
-      exact: true,
-    });
+    const dragHandle = window.getByRole("button", { name: "Drag pane: Chat", exact: true });
     const beforeKeyboard = await layoutOf();
     await dragHandle.focus();
     await dragHandle.press("Space");
@@ -2000,10 +1900,7 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
     await window.keyboard.press("Shift+Escape");
 
     await expect(
-      pane("Terminal 1").getByRole("button", {
-        name: "Stop terminal",
-        exact: true,
-      }),
+      pane("Terminal 1").getByRole("button", { name: "Stop terminal", exact: true }),
     ).toBeFocused();
 
     // Each split exposes an actual keyboard-operable separator and persists its ratio.
@@ -2041,16 +1938,11 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
 
     await expect(diff()).toHaveCount(0);
     await expect(
-      pane("Changes 1").getByText("No changes in this workspace.", {
-        exact: true,
-      }),
+      pane("Changes 1").getByText("No changes in this workspace.", { exact: true }),
     ).toBeVisible();
 
     await expect(
-      pane("Terminal 1").getByRole("combobox", {
-        name: "Workspace for Terminal 1",
-        exact: true,
-      }),
+      pane("Terminal 1").getByRole("combobox", { name: "Workspace for Terminal 1", exact: true }),
     ).toHaveText("engine");
 
     await choose("Changes 1", "engine");
@@ -2089,23 +1981,12 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
           .toBe(true);
 
         const controls = [
-          pane(title).getByRole("button", {
-            name: `Drag pane: ${title}`,
-            exact: true,
-          }),
-          pane(title).getByRole("button", {
-            name: `Pane actions for ${title}`,
-            exact: true,
-          }),
+          pane(title).getByRole("button", { name: `Drag pane: ${title}`, exact: true }),
+          pane(title).getByRole("button", { name: `Pane actions for ${title}`, exact: true }),
         ];
 
         if (title.startsWith("Terminal"))
-          controls.push(
-            pane(title).getByRole("button", {
-              name: "Stop terminal",
-              exact: true,
-            }),
-          );
+          controls.push(pane(title).getByRole("button", { name: "Stop terminal", exact: true }));
 
         for (const control of controls) {
           await control.scrollIntoViewIfNeeded();
@@ -2147,9 +2028,7 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
     await addPane(window, "Changes");
 
     await expect(
-      pane("Changes 1").getByText("No changes in this workspace.", {
-        exact: true,
-      }),
+      pane("Changes 1").getByText("No changes in this workspace.", { exact: true }),
     ).toBeVisible();
 
     await expect(diff()).toHaveCount(0);
@@ -2191,10 +2070,7 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
     await pane("Terminal 2").getByRole("button", { name: "Stop terminal", exact: true }).click();
 
     await expect(
-      pane("Terminal 2").getByRole("button", {
-        name: "Open new terminal",
-        exact: true,
-      }),
+      pane("Terminal 2").getByRole("button", { name: "Open new terminal", exact: true }),
     ).toBeEnabled();
 
     await terminalInput(pane("Terminal 1"), "printf 'sibling:%s\\n' \"$CHEF_PANEL\"");
@@ -2320,13 +2196,7 @@ test("Thread layout rejects malformed trees and foreign workspace or Session ref
         { id: "terminal", tabIds: ["terminal"], activeTabId: "terminal" },
       ],
       splits: [
-        {
-          id: "split",
-          orientation: "horizontal",
-          first: "chat",
-          second: "terminal",
-          ratio: 55,
-        },
+        { id: "split", orientation: "horizontal", first: "chat", second: "terminal", ratio: 55 },
       ],
     };
 
@@ -2346,23 +2216,14 @@ test("Thread layout rejects malformed trees and foreign workspace or Session ref
         ...baseline,
         splits: [
           ...baseline.splits,
-          {
-            id: "orphan",
-            orientation: "vertical",
-            first: "chat",
-            second: "terminal",
-            ratio: 50,
-          },
+          { id: "orphan", orientation: "vertical", first: "chat", second: "terminal", ratio: 50 },
         ],
       },
       {
         ...baseline,
         panes: [...baseline.panes, { ...baseline.panes[1]!, id: "another-terminal" }],
       },
-      {
-        ...baseline,
-        panes: [...baseline.panes, { ...baseline.panes[0]!, id: "second-chat" }],
-      },
+      { ...baseline, panes: [...baseline.panes, { ...baseline.panes[0]!, id: "second-chat" }] },
       {
         ...baseline,
         panes: [
@@ -2387,29 +2248,15 @@ test("Thread layout rejects malformed trees and foreign workspace or Session ref
         ...baseline,
         panes: [
           ...baseline.panes,
-          {
-            id: "changes-a",
-            kind: "changes",
-            repositoryId: engine!.id,
-            sessionId: null,
-          },
-          {
-            id: "changes-b",
-            kind: "changes",
-            repositoryId: engine!.id,
-            sessionId: null,
-          },
+          { id: "changes-a", kind: "changes", repositoryId: engine!.id, sessionId: null },
+          { id: "changes-b", kind: "changes", repositoryId: engine!.id, sessionId: null },
         ],
       },
     ];
 
     for (const layout of malformed) {
       await expect(
-        request(window, {
-          type: "set-thread-layout",
-          threadId: first.id,
-          layout,
-        }),
+        request(window, { type: "set-thread-layout", threadId: first.id, layout }),
       ).rejects.toThrow();
 
       expect((await snapshot(window)).threads.find((item) => item.id === first.id)!.layout).toEqual(
@@ -2535,10 +2382,7 @@ test("previous fixed Thread layout migrates its selected Changes, size and older
         })
         .toContain(marker);
 
-      await request(window, {
-        type: "terminate-terminal",
-        sessionId: opened.session.id,
-      });
+      await request(window, { type: "terminate-terminal", sessionId: opened.session.id });
     }
 
     await writeFile(
@@ -2650,10 +2494,7 @@ test("previous fixed Thread layout migrates its selected Changes, size and older
 
 test("controlled CLI: multiple mentions acquire distinct real worktrees, preserve dirty original checkouts and resume the same conversation", async () => {
   await withDesktop(async (desktop) => {
-    const unrelated = spawn("/bin/sleep", ["3600"], {
-      detached: true,
-      stdio: "ignore",
-    });
+    const unrelated = spawn("/bin/sleep", ["3600"], { detached: true, stdio: "ignore" });
     const unrelatedExit = once(unrelated, "exit");
     const unrelatedPid = unrelated.pid;
 
@@ -2935,11 +2776,7 @@ test("controlled CLI: general unmentioned and empty-Project conversations provis
       path.join(desktop.dataDirectory, "conversations", general),
     );
 
-    expect({
-      cwd: generalTurn.cwd,
-      pwd: generalTurn.pwd,
-      gitRoot: generalTurn.gitRoot,
-    }).toEqual({
+    expect({ cwd: generalTurn.cwd, pwd: generalTurn.pwd, gitRoot: generalTurn.gitRoot }).toEqual({
       cwd: conversationDirectory,
       pwd: conversationDirectory,
       gitRoot: "none",
@@ -3371,17 +3208,12 @@ test("controlled CLI: approved delegations through Chef create linked child Runs
 
     // The tree stays visible and durable after a reload.
     await window.reload();
-    const delegated = window.getByRole("region", {
-      name: "Delegated task",
-      exact: true,
-    });
+    const delegated = window.getByRole("region", { name: "Delegated task", exact: true });
 
     await expect(delegated).toHaveCount(2);
 
     for (const [index, region] of (await delegated.all()).entries()) {
-      const disclosure = region.getByRole("button", {
-        name: /^.*Delegated task.*Completed/,
-      });
+      const disclosure = region.getByRole("button", { name: /^.*Delegated task.*Completed/ });
 
       await expect(disclosure).toBeVisible();
 
@@ -3450,9 +3282,7 @@ test("controlled CLI: stopping a parent stops its delegated children and every p
 
     await expect.poll(async () => (await owned()).length, { timeout: 20000 }).toBe(2);
 
-    const table = execFileSync("ps", ["-axo", "pid=,ppid="], {
-      encoding: "utf8",
-    })
+    const table = execFileSync("ps", ["-axo", "pid=,ppid="], { encoding: "utf8" })
       .trim()
       .split("\n")
       .map((line) => line.trim().split(/\s+/).map(Number));
@@ -3476,10 +3306,7 @@ test("controlled CLI: stopping a parent stops its delegated children and every p
       location.hash = `/threads/${id}`;
     }, threadId);
 
-    const delegated = window.getByRole("region", {
-      name: "Delegated task",
-      exact: true,
-    });
+    const delegated = window.getByRole("region", { name: "Delegated task", exact: true });
 
     await expect(delegated).toHaveCount(2);
     await expect(
@@ -3498,9 +3325,7 @@ test("controlled CLI: stopping a parent stops its delegated children and every p
     await finished(window, threadId, "cancelled");
 
     // No process of the tree survives, including the descendants that ignore SIGTERM.
-    const alive = execFileSync("ps", ["-axo", "pid=,stat="], {
-      encoding: "utf8",
-    })
+    const alive = execFileSync("ps", ["-axo", "pid=,stat="], { encoding: "utf8" })
       .trim()
       .split("\n")
       .map((line) => line.trim().split(/\s+/))
@@ -3521,10 +3346,7 @@ test("controlled CLI: stopping a parent stops its delegated children and every p
       transcript.filter((event) => event.type === "run-status" && event.runId === runId).at(-1);
 
     for (const runId of [...children, parentRunId])
-      expect(finalStatus(runId)).toMatchObject({
-        type: "run-status",
-        status: "cancelled",
-      });
+      expect(finalStatus(runId)).toMatchObject({ type: "run-status", status: "cancelled" });
 
     const order = transcript
       .filter((event) => event.type === "run-status" && event.status === "cancelled")
@@ -3624,9 +3446,7 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
 
     const sibling = (await recorded()).find((entry) => entry.delegated);
     const crashing = (await recorded()).find((entry) => entry.failing).root;
-    const table = execFileSync("ps", ["-axo", "pid=,ppid="], {
-      encoding: "utf8",
-    })
+    const table = execFileSync("ps", ["-axo", "pid=,ppid="], { encoding: "utf8" })
       .trim()
       .split("\n")
       .map((line) => line.trim().split(/\s+/).map(Number));
@@ -3654,9 +3474,7 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
     });
 
     // The sibling and all its descendants, including one ignoring SIGTERM and SIGHUP, are gone.
-    const survivors = execFileSync("ps", ["-axo", "pid=,stat="], {
-      encoding: "utf8",
-    })
+    const survivors = execFileSync("ps", ["-axo", "pid=,stat="], { encoding: "utf8" })
       .trim()
       .split("\n")
       .map((line) => line.trim().split(/\s+/))
@@ -3698,10 +3516,7 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
     );
 
     expect(final(parentRunId)).toEqual([expect.objectContaining({ status: "cancelled" })]);
-    expect(transcript.at(-1)).toMatchObject({
-      runId: parentRunId,
-      status: "cancelled",
-    });
+    expect(transcript.at(-1)).toMatchObject({ runId: parentRunId, status: "cancelled" });
 
     await test.info().attach("crashing-child-final-status", {
       body: JSON.stringify(final(crashed!)[0]),
@@ -3713,10 +3528,7 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
       location.hash = `/threads/${id}`;
     }, threadId);
 
-    const delegated = window.getByRole("region", {
-      name: "Delegated task",
-      exact: true,
-    });
+    const delegated = window.getByRole("region", { name: "Delegated task", exact: true });
 
     await expect(delegated).toHaveCount(2);
     await expect(
@@ -3804,19 +3616,13 @@ const alive = (pid: number) => {
  * PID or a process this test did not start.
  */
 function ownedTree(roots: readonly number[]): Map<number, string> {
-  const table = execFileSync("ps", ["-axo", "pid=,ppid=,lstart="], {
-    encoding: "utf8",
-  })
+  const table = execFileSync("ps", ["-axo", "pid=,ppid=,lstart="], { encoding: "utf8" })
     .trim()
     .split("\n")
     .map((line) => {
       const [pid, parent, ...start] = line.trim().split(/\s+/);
 
-      return {
-        pid: Number(pid),
-        parent: Number(parent),
-        start: start.join(" "),
-      };
+      return { pid: Number(pid), parent: Number(parent), start: start.join(" ") };
     });
 
   const tree = new Map<number, string>();
@@ -3839,9 +3645,7 @@ function ownedTree(roots: readonly number[]): Map<number, string> {
 
 /** The processes of an owned tree that still run as the same, non-zombie processes. */
 function survivors(tree: ReadonlyMap<number, string>): number[] {
-  return execFileSync("ps", ["-axo", "pid=,stat=,lstart="], {
-    encoding: "utf8",
-  })
+  return execFileSync("ps", ["-axo", "pid=,stat=,lstart="], { encoding: "utf8" })
     .trim()
     .split("\n")
     .map((line) => line.trim().split(/\s+/))
@@ -4071,15 +3875,10 @@ for (const stop of ["SIGTERM", "SIGKILL"] as const) {
           ).toHaveLength(1);
         }
 
-        const delegated = window.getByRole("region", {
-          name: "Delegated task",
-          exact: true,
-        });
+        const delegated = window.getByRole("region", { name: "Delegated task", exact: true });
 
         await expect(
-          delegated.getByRole("button", {
-            name: /^.*Delegated task.*Interrupted/,
-          }),
+          delegated.getByRole("button", { name: /^.*Delegated task.*Interrupted/ }),
         ).toBeVisible();
 
         await expect(
@@ -4093,10 +3892,7 @@ for (const stop of ["SIGTERM", "SIGKILL"] as const) {
           .getByRole("alert");
 
         await expect(
-          issue.getByRole("heading", {
-            name: "Response interrupted",
-            exact: true,
-          }),
+          issue.getByRole("heading", { name: "Response interrupted", exact: true }),
         ).toBeVisible();
 
         const technical = window.getByRole("region", {
@@ -4167,9 +3963,7 @@ test("controlled CLI: actual process-tree cancellation and bounded durable repla
     await expect.poll(async () => (await readFile(fixture.pidFile, "utf8")).trim()).not.toBe("");
 
     const owned = JSON.parse((await readFile(fixture.pidFile, "utf8")).trim().split("\n").at(-1)!);
-    const table = execFileSync("ps", ["-axo", "pid=,ppid=,stat="], {
-      encoding: "utf8",
-    })
+    const table = execFileSync("ps", ["-axo", "pid=,ppid=,stat="], { encoding: "utf8" })
       .trim()
       .split("\n")
       .map((line) => line.trim().split(/\s+/));
@@ -4189,17 +3983,12 @@ test("controlled CLI: actual process-tree cancellation and bounded durable repla
 
     expect(descendants.size).toBeGreaterThanOrEqual(3);
 
-    const cancellation = await request(window, {
-      type: "cancel-run",
-      threadId: id,
-    });
+    const cancellation = await request(window, { type: "cancel-run", threadId: id });
 
     expect(cancellation.type).toBe("conversation-ack");
 
     await finished(window, id, "cancelled");
-    const remaining = execFileSync("ps", ["-axo", "pid=,stat="], {
-      encoding: "utf8",
-    })
+    const remaining = execFileSync("ps", ["-axo", "pid=,stat="], { encoding: "utf8" })
       .trim()
       .split("\n")
       .map((line) => line.trim().split(/\s+/));
@@ -4331,11 +4120,7 @@ test("released historical Thread migration preserves Project, route, Session ide
       },
     ]);
 
-    const replay = await request(window, {
-      type: "attach-terminal",
-      sessionId,
-      after: 0,
-    });
+    const replay = await request(window, { type: "attach-terminal", sessionId, after: 0 });
 
     if (replay.type !== "terminal-replay") throw new Error("Expected historical replay");
 
