@@ -71,6 +71,7 @@ const inheritedClaudeSources = [
 ] as const;
 
 const nativeSourceKeys = new Set<string>([...profileSelectors, ...inheritedClaudeSources]);
+const extraProfileSelectors = [...nativeSourceKeys];
 
 function nativeSources(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   if (process.platform !== "win32") return environment;
@@ -118,9 +119,7 @@ function loginCommand(
   environment: Readonly<Record<string, string | undefined>>,
   extraProfile: boolean,
 ): string {
-  const selectors = extraProfile
-    ? [...new Set([...profileSelectors, ...inheritedClaudeSources])]
-    : profileSelectors;
+  const selectors = extraProfile ? extraProfileSelectors : profileSelectors;
 
   if (process.platform === "win32") {
     const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
@@ -154,7 +153,9 @@ function loginCommand(
 
 /** Matches the pinned native CLI's boolean parser, including casing and surrounding space. */
 function nativeBoolean(value: string | undefined): boolean {
-  return ["1", "true", "yes", "on"].includes(value?.trim().toLowerCase() ?? "");
+  const normalized = value?.trim().toLowerCase();
+
+  return normalized === "1" || normalized === "true" || normalized === "yes" || normalized === "on";
 }
 
 /** Native overrides win over any unrelated OAuth identity reported by the CLI. */

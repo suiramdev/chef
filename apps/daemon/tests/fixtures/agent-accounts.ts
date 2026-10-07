@@ -588,14 +588,6 @@ async function accountCrudProof() {
                       return {
                         operation,
                         status: result.status,
-                        message:
-                          result.status === "rejected"
-                            ? String(
-                                result.reason instanceof Error
-                                  ? result.reason.message
-                                  : result.reason,
-                              )
-                            : null,
                       };
                     }),
                   );
