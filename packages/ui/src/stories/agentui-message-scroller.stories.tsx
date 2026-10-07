@@ -24,6 +24,8 @@ function Conversation({ smooth = false, short = false }: { smooth?: boolean; sho
   const [following, setFollowing] = useState(true);
   const [compact, setCompact] = useState(false);
   const [hidden, setHidden] = useState(false);
+  const [review, setReview] = useState(0);
+  const earlierResponse = useRef<HTMLElement>(null);
   const [host] = useState(() => document.createElement("div"));
   const parking = useRef<HTMLDivElement>(null);
   const slot = useRef<HTMLDivElement>(null);
@@ -35,6 +37,13 @@ function Conversation({ smooth = false, short = false }: { smooth?: boolean; sho
     return () => host.remove();
   }, [hidden, host]);
 
+  useLayoutEffect(() => {
+    if (!review) return;
+    const target = earlierResponse.current;
+    target?.scrollIntoView({ block: "start", behavior: "instant" });
+    target?.focus({ preventScroll: true });
+  }, [review]);
+
   return (
     <div className="grid w-full max-w-xl gap-3">
       <div className="flex flex-wrap gap-2">
@@ -45,6 +54,18 @@ function Conversation({ smooth = false, short = false }: { smooth?: boolean; sho
         <Button variant="outline" onClick={() => setHidden((value) => !value)}>
           {hidden ? "Show transcript" : "Hide transcript"}
         </Button>
+        {!short && (
+          <Button
+            variant="outline"
+            onClick={() => {
+              setHidden(false);
+              setCompact(true);
+              setReview((count) => count + 1);
+            }}
+          >
+            Review earlier response
+          </Button>
+        )}
         <Button
           variant="outline"
           onClick={() =>
@@ -87,6 +108,14 @@ function Conversation({ smooth = false, short = false }: { smooth?: boolean; sho
                     </p>
                   ))
                 : null}
+              {(index === 3 || index === messages.length - 1) && (
+                <details>
+                  <summary ref={index === 3 ? earlierResponse : undefined}>
+                    {index === 3 ? "Earlier response details" : "Latest response details"}
+                  </summary>
+                  <p>Review the response context before choosing your next action.</p>
+                </details>
+              )}
             </article>
           ))}
         </MessageScroller>,
@@ -224,5 +253,35 @@ export const ShortTranscriptNavigation: Story = {
     await expect(canvas.getByRole("status")).toHaveTextContent("Following latest output");
     await expect(first).toBeVisible();
     await expect(latest).toBeVisible();
+  },
+};
+
+export const FocusedDescendantsPreserveReaderIntent: Story = {
+  play: async ({ canvas }) => {
+    const viewport = canvas.getByRole("region", { name: "Conversation transcript" });
+    await waitFor(() => expect(distanceFromEnd(viewport)).toBeLessThan(2));
+    await userEvent.click(canvas.getByRole("button", { name: "Hide transcript" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Review earlier response" }));
+    const earlier = canvas.getByText("Earlier response details", { exact: true });
+    await expect(earlier).toHaveFocus();
+    await expect(canvas.getByRole("status")).toHaveTextContent("Reading earlier messages");
+    const readingPosition = viewport.scrollTop;
+    await userEvent.click(canvas.getByRole("button", { name: "Deliver next chunk" }));
+    await waitFor(() => expect(canvas.getByText(/Received chunk 1\./)).toBeInTheDocument());
+    await expect(viewport.scrollTop).toBe(readingPosition);
+    const height = viewport.clientHeight;
+    await userEvent.click(canvas.getByRole("button", { name: "Resize transcript" }));
+    await waitFor(() => expect(viewport.clientHeight).not.toBe(height));
+    await expect(viewport.scrollTop).toBe(readingPosition);
+    await userEvent.click(canvas.getByRole("button", { name: "Jump to latest" }));
+    await waitFor(() => expect(distanceFromEnd(viewport)).toBeLessThan(2));
+    const latest = canvas.getByText("Latest response details", { exact: true });
+    latest.focus();
+    await expect(latest).toHaveFocus();
+    await expect(canvas.getByRole("status")).toHaveTextContent("Following latest output");
+    await userEvent.click(canvas.getByRole("button", { name: "Deliver next chunk" }));
+    await waitFor(() => expect(canvas.getByText(/Received chunk 2\./)).toBeInTheDocument());
+    await waitFor(() => expect(distanceFromEnd(viewport)).toBeLessThan(2));
+    await expect(canvas.getByRole("status")).toHaveTextContent("Following latest output");
   },
 };

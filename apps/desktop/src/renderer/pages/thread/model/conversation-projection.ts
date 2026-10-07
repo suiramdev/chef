@@ -37,7 +37,7 @@ type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
 export type ConversationProjection = {
   entries: Array<ConversationMessage | Delegation | PrimaryActivity>;
   approvals: Approval[];
-  status: ConversationStatus;
+  status: ConversationStatus | "idle";
   statusMessage: string | null;
   usage: ThreadUsageSummary;
 };
@@ -67,7 +67,7 @@ export function projectConversation(
     return activity;
   }
 
-  let status: ConversationStatus = "preparing";
+  let status: ConversationProjection["status"] = "idle";
   let statusMessage: string | null = null;
 
   for (const event of events) {

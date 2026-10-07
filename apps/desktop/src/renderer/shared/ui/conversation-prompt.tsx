@@ -2,6 +2,7 @@ import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke
 import { IconLoader } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLoader";
 import type { Repository } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 // Adapted from AgentUI Prompt Input (published as MIT):
@@ -242,23 +243,30 @@ export function ConversationPrompt({
         )}
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {children}
-          <Button
-            type="submit"
-            size={label === "Prompt" ? "default" : "icon"}
-            aria-label={submitLabel}
-            aria-busy={busy}
-            disabled={busy || disabled || submitDisabled}
-            className="ms-auto"
-          >
-            {label === "Prompt" ? (
-              <>
-                {busy && <IconLoader aria-hidden="true" className="motion-safe:animate-spin" />}
-                {busy ? (submitProgress ?? submitLabel) : submitLabel}
-              </>
-            ) : (
-              <IconArrowUp aria-hidden="true" />
-            )}
-          </Button>
+          <Tooltip>
+            <TooltipTrigger
+              type="submit"
+              render={
+                <Button
+                  size={label === "Prompt" ? "default" : "icon"}
+                  aria-label={submitLabel}
+                  aria-busy={busy}
+                  disabled={busy || disabled || submitDisabled}
+                  className="ms-auto"
+                />
+              }
+            >
+              {label === "Prompt" ? (
+                <>
+                  {busy && <IconLoader aria-hidden="true" className="motion-safe:animate-spin" />}
+                  {busy ? (submitProgress ?? submitLabel) : submitLabel}
+                </>
+              ) : (
+                <IconArrowUp aria-hidden="true" />
+              )}
+            </TooltipTrigger>
+            <TooltipContent>{submitLabel}</TooltipContent>
+          </Tooltip>
         </div>
       </div>
       <p

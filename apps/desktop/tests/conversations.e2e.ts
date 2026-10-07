@@ -519,9 +519,9 @@ test("New Thread uses prompt mentions, preserves unavailable-account drafts, and
     await window.getByRole("option", { name: "Other Project", exact: true }).click();
 
     await expect(prompt).toHaveValue("Review @frontend \n");
-    await expect(window.getByRole("alert")).toContainText(
-      "Repository mentions came from another Project",
-    );
+    await expect(
+      window.getByRole("form", { name: "Start conversation", exact: true }).getByRole("alert"),
+    ).toContainText("Repository mentions came from another Project");
 
     await form.getByRole("button", { name: "Start conversation", exact: true }).click();
 
@@ -2021,7 +2021,8 @@ for (const scenario of [
         'const answer = "ready";\nreturn answer;\n',
       );
 
-      await expect(stop).toHaveCount(0);
+      await expect(stop).toHaveCount(1);
+      await expect(stop).toBeDisabled();
       await desktop.screenshot(
         test
           .info()

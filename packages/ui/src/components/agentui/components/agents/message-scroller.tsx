@@ -132,6 +132,7 @@ export function MessageScroller({
     onWheel: onViewportWheel,
     onTouchStart: onViewportTouchStart,
     onKeyDown: onViewportKeyDown,
+    onFocusCapture: onViewportFocusCapture,
     ...restViewportProps
   } = viewportProps ?? {};
 
@@ -430,6 +431,15 @@ export function MessageScroller({
       aria-label={label}
       tabIndex={0}
       {...restViewportProps}
+      onFocusCapture={(event) => {
+        const viewport = event.currentTarget;
+        if (
+          event.target !== viewport &&
+          viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight > followThreshold
+        )
+          leaveLiveEdge();
+        onViewportFocusCapture?.(event);
+      }}
       onScroll={(event) => {
         handleScroll();
         onViewportScroll?.(event);

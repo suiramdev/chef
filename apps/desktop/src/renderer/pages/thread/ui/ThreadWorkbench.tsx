@@ -297,8 +297,8 @@ export function ThreadWorkbench({
             );
 
       if (!node || node.closest("[hidden], [inert]")) return;
-      node.scrollIntoView({ block: "nearest", behavior: "instant" });
-      node.focus();
+      node.scrollIntoView({ block: targetId ? "start" : "nearest", behavior: "instant" });
+      node.focus({ preventScroll: targetId !== undefined });
     });
   }
 
@@ -442,8 +442,12 @@ export function ThreadWorkbench({
   }
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
-      <header className="flex min-w-0 shrink-0 flex-wrap items-center gap-3 border-b px-4 py-2">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <header
+        tabIndex={0}
+        aria-label="Thread controls and workspace context"
+        className="flex max-h-1/5 min-w-0 shrink-0 flex-wrap items-center gap-3 overflow-y-auto border-b px-4 py-0.5"
+      >
         <div className="min-w-0 basis-full sm:flex-1 sm:basis-auto">
           <h1 className="break-words text-sm font-semibold">{thread.name}</h1>
           <Link
@@ -524,7 +528,7 @@ export function ThreadWorkbench({
       <p role="status" aria-label="Pane movement" className="sr-only">
         {drag.announcement}
       </p>
-      <div className="min-h-128 min-w-0 flex-1 shrink-0 overflow-auto">
+      <div className="min-h-0 min-w-0 flex-1 overflow-auto">
         {layout.rootId ? (
           renderNode(layout.rootId)
         ) : (
@@ -555,7 +559,7 @@ export function ThreadWorkbench({
               aria-label={`${title} pane`}
               data-pane-id={group.id}
               {...drag.target(group.id)}
-              className="relative flex min-h-64 min-w-0 flex-1 flex-col overflow-hidden"
+              className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
             >
               {drag.dock?.target === group.id && (
                 <div
@@ -766,7 +770,7 @@ export function ThreadWorkbench({
                   />
                 </div>
               ) : (
-                <div className="flex min-h-64 flex-1 flex-col items-center justify-center gap-5 p-6">
+                <div className="flex min-h-0 flex-1 flex-col items-center gap-5 overflow-y-auto p-6">
                   <div className="text-center">
                     <h2 className="text-sm font-medium">Add to your workspace</h2>
                     <p className="mt-1 text-xs text-muted-foreground">

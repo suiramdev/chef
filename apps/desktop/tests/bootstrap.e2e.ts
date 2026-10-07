@@ -249,13 +249,6 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
     await window.getByRole("combobox", { name: "Project", exact: true }).click();
     await window.getByRole("option", { name: "sample-project", exact: true }).click();
 
-    await expect(
-      window.getByText(
-        "This Project has no repositories. The conversation can start without repository context.",
-        { exact: true },
-      ),
-    ).toBeVisible();
-
     await expect(threadForm.getByLabel("Prompt", { exact: true })).toBeVisible();
     await expect(
       threadForm.getByRole("combobox", { name: "Agent account", exact: true }),

@@ -22,6 +22,7 @@ import { ThreadPullRequests } from "./ThreadPullRequests";
 type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
 
 export const statusLabels = {
+  idle: "No active agent Run",
   preparing: "Preparing project context…",
   running: "Agent responding…",
   "awaiting-approval": "Waiting for your approval",
@@ -289,7 +290,7 @@ export function ThreadConversation({
 
   return (
     <section
-      className="flex min-h-0 min-w-0 w-full flex-1 flex-col px-4 py-3"
+      className="flex min-h-0 min-w-0 w-full flex-1 flex-col px-4 py-1"
       aria-label="Thread conversation"
     >
       <div className="relative min-h-0 flex-1">
@@ -384,76 +385,61 @@ export function ThreadConversation({
               </EmptyHeader>
             </Empty>
           )}
+          {conversation.statusMessage && !responseIssue && !conversation.error && (
+            <p className="text-sm break-words">{conversation.statusMessage}</p>
+          )}
+          {!connectionLost && !conversation.loading && (responseIssue || conversation.error) && (
+            <Alert variant="destructive">
+              <IconExclamationTriangle aria-hidden="true" />
+              <AlertTitle>
+                <h2>{conversation.error ? "Conversation history unavailable" : responseIssue}</h2>
+              </AlertTitle>
+              <AlertDescription>
+                <p>
+                  {conversation.error
+                    ? "Retry loading the transcript before sending another message."
+                    : conversation.status === "interrupted"
+                      ? "The response was interrupted. Send a message to continue."
+                      : "Review the error details, then send a message when ready."}
+                </p>
+                {(conversation.statusMessage || conversation.error) && (
+                  <details>
+                    <summary className="cursor-pointer focus-visible:outline-2 focus-visible:outline-ring">
+                      Error details
+                    </summary>
+                    <div
+                      role="region"
+                      aria-label="Technical error details"
+                      tabIndex={0}
+                      className="mt-2 max-h-40 overflow-y-auto overscroll-contain break-words focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      {conversation.statusMessage && (
+                        <pre className="font-mono whitespace-pre-wrap break-words">
+                          {conversation.statusMessage}
+                        </pre>
+                      )}
+                      {conversation.error && conversation.error !== conversation.statusMessage && (
+                        <pre className="font-mono whitespace-pre-wrap break-words">
+                          {conversation.error}
+                        </pre>
+                      )}
+                    </div>
+                  </details>
+                )}
+                {conversation.error && (
+                  <Button type="button" variant="outline" size="sm" onClick={conversation.retry}>
+                    Retry conversation
+                  </Button>
+                )}
+              </AlertDescription>
+            </Alert>
+          )}
           {conversation.approvals.map((approval) => (
             <ApprovalRequest key={approval.approvalId} threadId={thread.id} approval={approval} />
           ))}
         </MessageScroller>
-        {!following && (
-          <div className="absolute inset-x-0 bottom-3 flex justify-center">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                const node = viewport.current;
-                node?.scrollTo({ top: node.scrollHeight, behavior: "instant" });
-              }}
-            >
-              Jump to latest
-            </Button>
-          </div>
-        )}
       </div>
-      <div className="mx-auto w-full max-w-3xl shrink-0 space-y-3 pt-3">
-        {conversation.statusMessage && !responseIssue && !conversation.error && (
-          <p className="text-sm break-words">{conversation.statusMessage}</p>
-        )}
-        {!connectionLost && !conversation.loading && (responseIssue || conversation.error) && (
-          <Alert variant="destructive">
-            <IconExclamationTriangle aria-hidden="true" />
-            <AlertTitle>
-              <h2>{conversation.error ? "Conversation history unavailable" : responseIssue}</h2>
-            </AlertTitle>
-            <AlertDescription>
-              <p>
-                {conversation.error
-                  ? "Retry loading the transcript before sending another message."
-                  : conversation.status === "interrupted"
-                    ? "The response was interrupted. Send a message to continue."
-                    : "Review the error details, then send a message when ready."}
-              </p>
-              {(conversation.statusMessage || conversation.error) && (
-                <details>
-                  <summary className="cursor-pointer focus-visible:outline-2 focus-visible:outline-ring">
-                    Error details
-                  </summary>
-                  <div
-                    role="region"
-                    aria-label="Technical error details"
-                    tabIndex={0}
-                    className="mt-2 max-h-40 overflow-y-auto overscroll-contain break-words focus-visible:outline-2 focus-visible:outline-ring"
-                  >
-                    {conversation.statusMessage && (
-                      <pre className="font-mono whitespace-pre-wrap break-words">
-                        {conversation.statusMessage}
-                      </pre>
-                    )}
-                    {conversation.error && conversation.error !== conversation.statusMessage && (
-                      <pre className="font-mono whitespace-pre-wrap break-words">
-                        {conversation.error}
-                      </pre>
-                    )}
-                  </div>
-                </details>
-              )}
-              {conversation.error && (
-                <Button type="button" variant="outline" size="sm" onClick={conversation.retry}>
-                  Retry conversation
-                </Button>
-              )}
-            </AlertDescription>
-          </Alert>
-        )}
+      <div className="mx-auto w-full max-w-3xl shrink-0 pt-2">
         <ConversationPrompt
           value={prompt}
           onValueChange={setPrompt}
@@ -467,13 +453,26 @@ export function ThreadConversation({
           }}
           submitLabel="Send message"
         >
-          <p role="status" className="min-w-0 text-xs text-muted-foreground">
+          <p role="status" className="min-w-0 flex-1 text-xs text-muted-foreground">
             {conversation.loading
               ? ""
               : conversation.status === "awaiting-approval"
                 ? ""
                 : statusLabels[conversation.status]}
           </p>
+          {!following && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                const node = viewport.current;
+                node?.scrollTo({ top: node.scrollHeight, behavior: "instant" });
+              }}
+            >
+              Jump to latest
+            </Button>
+          )}
         </ConversationPrompt>
       </div>
     </section>
@@ -546,7 +545,7 @@ function ApprovalRequest({ threadId, approval }: { threadId: string; approval: A
       tabIndex={-1}
       aria-label="Agent approval"
       aria-busy={busy}
-      className="scroll-mt-4 space-y-4 rounded-2xl border border-border bg-card p-4 focus-visible:outline-2 focus-visible:outline-ring"
+      className="space-y-4 rounded-2xl border border-border bg-card p-4 focus-visible:outline-2 focus-visible:outline-ring"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">

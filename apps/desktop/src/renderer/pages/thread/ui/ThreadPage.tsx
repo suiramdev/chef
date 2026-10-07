@@ -15,7 +15,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
 import { useConversation } from "../model/use-conversation";
 import { statusLabels, ThreadConversation } from "./ThreadConversation";
 import { ThreadPullRequests } from "./ThreadPullRequests";
@@ -248,10 +248,18 @@ function ConversationWorkspace({
 }
 
 function WorkspaceDetails({ thread, project }: { thread: Thread; project: Project }) {
+  const { connectionLost } = useDesktopState();
   const [refresh, setRefresh] = useState(0);
-  const [inspection, setInspection] = useState<{ pending: boolean; error?: string }>({
-    pending: true,
-  });
+  const [inspection, setInspection] = useState<{
+    pending: boolean;
+    error?: string;
+    source?: "request" | "service";
+  }>({ pending: true });
+
+  useEffect(() => {
+    if (connectionLost)
+      setInspection((current) => (current.source === "service" ? { pending: false } : current));
+  }, [connectionLost, inspection.source]);
 
   useEffect(() => {
     let current = true;
@@ -261,7 +269,12 @@ function WorkspaceDetails({ thread, project }: { thread: Thread; project: Projec
         if (current) setInspection({ pending: false });
       },
       (failure) => {
-        if (current) setInspection({ pending: false, error: userMessage(failure) });
+        if (current)
+          setInspection({
+            pending: false,
+            error: userMessage(failure),
+            source: failure instanceof RequestError ? "request" : "service",
+          });
       },
     );
 
@@ -275,7 +288,7 @@ function WorkspaceDetails({ thread, project }: { thread: Thread; project: Projec
       <Button
         variant="outline"
         size="sm"
-        disabled={inspection.pending}
+        disabled={inspection.pending || connectionLost}
         onClick={() => setRefresh((value) => value + 1)}
       >
         {inspection.pending && (
@@ -294,15 +307,21 @@ function WorkspaceDetails({ thread, project }: { thread: Thread; project: Projec
           </AlertDescription>
         </Alert>
       )}
-      {inspection.error && (
+      {inspection.error && (inspection.source === "request" || !connectionLost) && (
         <Alert variant="destructive">
           <AlertTitle>Unable to refresh workspaces</AlertTitle>
           <AlertDescription>
             <p>{inspection.error}</p>
-            <p>
-              The last known branch is retained. Check the checkout location, then use Refresh
-              again.
-            </p>
+            {inspection.source === "request" ? (
+              <p>
+                The last known branch is retained. Check the checkout location, then use Refresh
+                again.
+              </p>
+            ) : (
+              <p>
+                The last known branch is retained. Check the local service, then try Refresh again.
+              </p>
+            )}
           </AlertDescription>
         </Alert>
       )}

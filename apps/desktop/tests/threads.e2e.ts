@@ -6,6 +6,7 @@ import {
   readFile,
   readdir,
   realpath,
+  rename,
   rmdir,
   symlink,
   unlink,
@@ -690,7 +691,6 @@ test("Thread changes read external edits from the selected workspace and never r
           ),
         )
         .toBeLessThan(2);
-
       await expectReachableWithoutScrolling(draft);
       await expectReachableWithoutScrolling(send);
       await desktop.screenshot(
@@ -3358,7 +3358,7 @@ test("controlled CLI: stopping a parent stops its delegated children and every p
       2,
     );
 
-    await expect(window.getByText("Agent stopped", { exact: true })).toBeVisible();
+    await expect(window.getByRole("status").filter({ hasText: /^Agent stopped$/ })).toBeVisible();
 
     for (const region of await delegated.all()) {
       await region.getByRole("button", { name: "Delegated task · Stopped", exact: true }).click();
@@ -3536,7 +3536,7 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
     ).toHaveCount(0);
 
     await expect(window.getByRole("region", { name: "Agent approval" })).toHaveCount(0);
-    await expect(window.getByText("Agent stopped", { exact: true })).toBeVisible();
+    await expect(window.getByRole("status").filter({ hasText: /^Agent stopped$/ })).toBeVisible();
 
     // Nothing is left active: the same Thread runs a new delegation to completion.
     await request(window, {
@@ -3765,7 +3765,9 @@ test("controlled CLI: a Run tree keeps working with the window closed, and reope
 
     // The child's rendered output is exactly its durable text: no replayed part shows twice.
     await expect(delegated().getByText(expected, { exact: true })).toBeVisible();
-    await expect(window.getByText("Response complete", { exact: true })).toBeVisible();
+    await expect(
+      window.getByRole("status").filter({ hasText: /^Response complete$/ }),
+    ).toBeVisible();
 
     const transcript = await events(window, threadId);
 
@@ -3885,7 +3887,9 @@ for (const stop of ["SIGTERM", "SIGKILL"] as const) {
           delegated.getByRole("status").filter({ hasText: /^Delegated task · Running$/ }),
         ).toHaveCount(0);
 
-        await expect(window.getByText("Agent interrupted", { exact: true })).toBeVisible();
+        await expect(
+          window.getByRole("status").filter({ hasText: /^Agent interrupted$/ }),
+        ).toBeVisible();
 
         const issue = window
           .getByRole("region", { name: "Thread conversation", exact: true })
@@ -4243,6 +4247,9 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
         }),
       ).toBeVisible();
       await desktop.screenshot(test.info().outputPath("thread-ui-preparing-workspace.png"));
+      await expect(
+        window.getByRole("button", { name: "Send message", exact: true }),
+      ).toBeDisabled();
       await writeFile(`${gate}.metadata`, "");
       const approval = window.getByRole("region", {
         name: "Agent approval",
@@ -4326,6 +4333,17 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
         }, thread.id);
         for (const zoom of [1, 2]) {
           await desktop.resize(720, 600, zoom);
+          const chrome = window.getByLabel("Thread controls and workspace context", {
+            exact: true,
+          });
+          await chrome.focus();
+          await chrome.press("Home");
+          await expectReachableWithoutScrolling(
+            window.getByRole("heading", { name: thread.name, exact: true }),
+          );
+          await expectReachableWithoutScrolling(
+            window.getByRole("link", { name: selected.name, exact: true }),
+          );
           await desktop.screenshot(
             test
               .info()
@@ -4369,43 +4387,29 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
       await expectReachableWithoutScrolling(review);
       await review.press("Enter");
       await expect(approval).toBeFocused();
-      await window.evaluate(
-        () =>
-          new Promise<void>((resolve) =>
-            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-          ),
-      );
-      const approvalGeometry = JSON.stringify(
-        await approval.evaluate((element) => {
-          const ancestors = [];
-          for (let node: Element | null = element; node; node = node.parentElement) {
-            const rect = node.getBoundingClientRect();
-            ancestors.push({
-              tag: node.tagName,
-              role: node.getAttribute("role"),
-              x: rect.x,
-              y: rect.y,
-              width: rect.width,
-              height: rect.height,
-              clientHeight: node.clientHeight,
-              scrollHeight: node.scrollHeight,
-              scrollTop: node.scrollTop,
-              overflowY: getComputedStyle(node).overflowY,
-            });
-          }
-          return { viewport: [innerWidth, innerHeight], ancestors };
-        }),
-      );
-      const geometryPath = test.info().outputPath("approval-reveal-geometry.json");
-      await writeFile(geometryPath, approvalGeometry);
-      await test.info().attach("approval-reveal-geometry", {
-        path: geometryPath,
-        contentType: "application/json",
-      });
-      await desktop.screenshot(test.info().outputPath("thread-ui-hidden-approval-focused.png"));
       await expectReachableWithoutScrolling(
-        approval.getByRole("button", { name: "Deny request", exact: true }),
+        approval.getByRole("heading", { name: "Allow this tool to run?", exact: true }),
       );
+      await desktop.screenshot(test.info().outputPath("thread-ui-hidden-approval-request.png"));
+      const transcript = window.getByRole("region", {
+        name: "Conversation transcript",
+        exact: true,
+      });
+      await transcript.focus();
+      await transcript.press("PageDown");
+      await expectReachableWithoutScrolling(approval.getByText("Bash", { exact: true }));
+      await desktop.screenshot(test.info().outputPath("thread-ui-hidden-approval-tool.png"));
+      await transcript.press("PageDown");
+      await transcript.press("PageDown");
+      await expectReachableWithoutScrolling(approval.locator("pre").first());
+      await desktop.screenshot(test.info().outputPath("thread-ui-hidden-approval-command.png"));
+      await approval.focus();
+      await approval.press("Tab");
+      await window.keyboard.press("Tab");
+      const deny = approval.getByRole("button", { name: "Deny request", exact: true });
+      await expect(deny).toBeFocused();
+      await expectReachableWithoutScrolling(deny);
+      await desktop.screenshot(test.info().outputPath("thread-ui-hidden-approval-control.png"));
 
       git(repository, "checkout", "-b", "changed-outside-chef");
       const refresh = workspace.getByRole("button", {
@@ -4416,10 +4420,15 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
       await expectReachableWithoutScrolling(refresh);
       await refresh.press("Enter");
       await expect(workspace.getByText("changed-outside-chef", { exact: true })).toBeVisible();
-      expect(
-        (await snapshot(window)).threads.find((item) => item.id === thread.id)?.workspaces[0]
-          ?.branch,
-      ).toBe("changed-outside-chef");
+      const checkoutPath = await realpath(repository);
+      await expect
+        .poll(
+          async () =>
+            (await snapshot(window)).threads
+              .find((item) => item.id === thread.id)
+              ?.workspaces.find((item) => item.workspacePath === checkoutPath)?.branch,
+        )
+        .toBe("changed-outside-chef");
       await workspace
         .getByLabel("Show workspace path for header-repository", {
           exact: true,
@@ -4565,6 +4574,29 @@ test("New Thread onboarding and restored empty Thread offer real recovery destin
     await message.fill("A real draft in the empty restored conversation");
     await expect(message).toHaveValue("A real draft in the empty restored conversation");
     await desktop.screenshot(test.info().outputPath("thread-ui-empty-restored-history.png"));
+    const followup = conversation.getByRole("button", { name: "Send message", exact: true });
+    await expect(followup).toBeEnabled();
+    await expectReachableWithoutScrolling(followup);
+    await followup.hover();
+    const tooltip = window.getByText("Send message", { exact: true });
+    await expect(tooltip).toBeVisible();
+    await desktop.screenshot(test.info().outputPath("thread-ui-followup-tooltip-hover.png"));
+    await window.mouse.move(0, 0);
+    await expect(tooltip).toBeHidden();
+    await message.focus();
+    await window.keyboard.press("Tab");
+    await expect(followup).toBeFocused();
+    await expect(tooltip).toBeVisible();
+    await desktop.screenshot(test.info().outputPath("thread-ui-followup-tooltip-focus.png"));
+    await followup.press("Enter");
+    await finished(window, threadId);
+    const received = await events(window, threadId);
+    expect(
+      received.some((event) => event.type === "message-start" && event.role === "assistant"),
+    ).toBe(true);
+    await expect(
+      conversation.getByRole("article", { name: "claude message", exact: true }),
+    ).toBeVisible();
     await window.evaluate((id) => {
       location.hash = `/threads/${id}`;
     }, randomUUID());
@@ -4635,6 +4667,131 @@ test("New Thread onboarding and restored empty Thread offer real recovery destin
       await expect(window).toHaveURL(/#\/threads\/[a-z0-9-]+$/);
       const startedId = new URL(window.url()).hash.replace("#/threads/", "");
       await finished(window, startedId);
+    }
+  });
+});
+
+test("Thread Refresh preserves Git inspection errors but uses only global Reconnect when an in-flight inspection disconnects", async () => {
+  test.skip(process.platform === "win32", "Uses the isolated POSIX controlled native CLI");
+  await withDesktop(async (desktop) => {
+    const repository = path.join(desktop.directory, "refresh-recovery");
+    await commitFixture(repository);
+    const movedRepository = `${repository}-moved`;
+    const fixture = await installClaudeFixture(desktop.directory);
+    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
+    const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    const gitDirectory = path.join(desktop.directory, "inspection-git");
+    const gitGate = path.join(desktop.directory, "inspection-gate");
+    await mkdir(gitDirectory);
+    await writeFile(
+      path.join(gitDirectory, "git"),
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const path = require("node:path");
+const { spawn } = require("node:child_process");
+const gate = ${JSON.stringify(gitGate)};
+(async () => {
+  const args = process.argv.slice(2);
+  if (args.includes("--show-current") && fs.existsSync(gate + ".armed")) {
+    fs.writeFileSync(gate + ".waiting", String(process.pid));
+    if (!fs.existsSync(gate + ".released")) {
+      const { promise, resolve } = Promise.withResolvers();
+      const watcher = fs.watch(path.dirname(gate), () => {
+        if (fs.existsSync(gate + ".released")) { watcher.close(); resolve(); }
+      });
+      if (fs.existsSync(gate + ".released")) { watcher.close(); resolve(); }
+      await promise;
+    }
+  }
+  const child = spawn(${JSON.stringify(realGit)}, args, { stdio: "inherit" });
+  child.on("error", () => process.exit(1));
+  child.on("exit", (code, signal) => {
+    if (signal) process.kill(process.pid, signal);
+    else process.exit(code ?? 1);
+  });
+})().catch(() => process.exit(1));
+`,
+      { mode: 0o755 },
+    );
+    const window = await desktop.launch({
+      PATH: `${gitDirectory}${path.delimiter}${fixture.binDirectory}`,
+      CHEF_NODE_EXECUTABLE: process.execPath,
+    });
+    const selected = await project(window, [repository]);
+    const threadId = await start(
+      window,
+      selected,
+      "fixture:implicit:refresh-recovery",
+      [],
+      "checkout",
+    );
+    await finished(window, threadId);
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, threadId);
+    const workspace = window.getByRole("region", { name: "Thread workspaces", exact: true });
+    const refresh = workspace.getByRole("button", { name: "Refresh", exact: true });
+    const draft = window.getByRole("combobox", { name: "Message", exact: true });
+    const service = window.getByRole("region", { name: "Service connection", exact: true });
+    const branch = (await snapshot(window)).threads.find((item) => item.id === threadId)!
+      .workspaces[0]!.branch;
+    let moved = false;
+    try {
+      await expect(refresh).toBeEnabled();
+      await draft.fill("Keep this recovery draft");
+      await rename(repository, movedRepository);
+      moved = true;
+      await refresh.focus();
+      await refresh.press("Enter");
+      await expect(workspace.getByRole("alert")).toBeVisible();
+      await desktop.stopDaemon();
+      await expect(service).toBeVisible();
+      await expect(refresh).toBeDisabled();
+      await expect(workspace.getByRole("alert")).toBeVisible();
+      await expect(window.getByRole("button", { name: "Reconnect", exact: true })).toHaveCount(1);
+      await expect(draft).toHaveValue("Keep this recovery draft");
+      await rename(movedRepository, repository);
+      moved = false;
+      await service.getByRole("button", { name: "Reconnect", exact: true }).focus();
+      await window.keyboard.press("Enter");
+      await expect(service).toBeHidden();
+      await expect(refresh).toBeEnabled();
+      await refresh.focus();
+      await refresh.press("Enter");
+      await expect(workspace.getByRole("alert")).toHaveCount(0);
+      await expect(refresh).toBeEnabled();
+      await writeFile(`${gitGate}.armed`, "");
+      await refresh.press("Enter");
+      await expect
+        .poll(() => readFile(`${gitGate}.waiting`, "utf8").catch(() => null))
+        .toMatch(/^\d+$/);
+      await expect(refresh).toBeDisabled();
+      await desktop.stopDaemon();
+      await expect(service).toBeVisible();
+      await expect(refresh).toBeDisabled();
+      await expect(workspace.getByRole("alert")).toHaveCount(0);
+      await expect(window.getByRole("button", { name: "Reconnect", exact: true })).toHaveCount(1);
+      await expect(draft).toHaveValue("Keep this recovery draft");
+      await desktop.screenshot(
+        test.info().outputPath("thread-ui-inflight-refresh-disconnected.png"),
+      );
+      await writeFile(`${gitGate}.released`, "");
+      await service.getByRole("button", { name: "Reconnect", exact: true }).focus();
+      await window.keyboard.press("Enter");
+      await expect(service).toBeHidden();
+      await expect(refresh).toBeEnabled();
+      await expect(workspace.getByRole("alert")).toHaveCount(0);
+      await refresh.focus();
+      await refresh.press("Enter");
+      await expect(refresh).toBeEnabled();
+      expect(
+        (await snapshot(window)).threads.find((item) => item.id === threadId)?.workspaces[0]
+          ?.branch,
+      ).toBe(branch);
+      await expect(draft).toHaveValue("Keep this recovery draft");
+    } finally {
+      await writeFile(`${gitGate}.released`, "");
+      if (moved) await rename(movedRepository, repository);
     }
   });
 });
