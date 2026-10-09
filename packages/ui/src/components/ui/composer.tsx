@@ -3,10 +3,22 @@
 import * as React from "react"
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
+import {
+  autoUpdate,
+  flip,
+  offset,
+  shift,
+  size,
+  useFloating,
+} from "@floating-ui/react-dom"
+import { createPortal } from "react-dom"
 import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp"
 import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall"
 import { IconCrossMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossMedium"
+import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText"
+import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1"
 import { IconPaperclip2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPaperclip2"
+import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo"
 import { IconStop } from "@central-icons-react/round-filled-radius-3-stroke-2/IconStop"
 import { cn } from "cn"
 
@@ -27,7 +39,7 @@ function Composer({
         className: cn(
           "group/composer relative flex w-full flex-col rounded-3xl border border-border/80 bg-card/90 text-card-foreground shadow-lg shadow-black/5 backdrop-blur-md backdrop-saturate-150 motion-safe:transition-[border-color,box-shadow] dark:border-border dark:bg-input/20 dark:shadow-black/30",
           "has-[[data-slot=composer-input]:focus-visible]:border-ring/70 has-[[data-slot=composer-input]:focus-visible]:ring-3 has-[[data-slot=composer-input]:focus-visible]:ring-ring/15",
-          "has-[[data-slot=composer-input]:disabled]:opacity-70",
+          "has-[[data-slot=composer-input][aria-disabled=true]]:opacity-70",
           className
         ),
       },
@@ -35,24 +47,6 @@ function Composer({
     ),
     state: { slot: "composer" },
   })
-}
-
-function ComposerInput({
-  className,
-  rows = 2,
-  ...props
-}: React.ComponentProps<"textarea">) {
-  return (
-    <textarea
-      data-slot="composer-input"
-      rows={rows}
-      className={cn(
-        "field-sizing-content block max-h-72 min-h-16 w-full resize-none overflow-y-auto bg-transparent px-4 pt-4 pb-2 text-base leading-relaxed text-card-foreground outline-none placeholder:text-muted-foreground/70 disabled:cursor-not-allowed md:text-sm",
-        className
-      )}
-      {...props}
-    />
-  )
 }
 
 function ComposerFooter({ className, ...props }: React.ComponentProps<"div">) {
@@ -336,13 +330,159 @@ function ComposerChip({
   )
 }
 
+type ComposerMentionKind = "repository" | "file" | "skill"
+
+type ComposerMentionData = {
+  key: string
+  kind: ComposerMentionKind
+  text: string
+  label: string
+  title?: string
+  description?: string
+  payload: unknown
+}
+
+const mentionIcons: Record<ComposerMentionKind, React.ReactNode> = {
+  repository: <IconFolder1 aria-hidden="true" />,
+  file: <IconFileText aria-hidden="true" />,
+  skill: <IconSparklesTwo aria-hidden="true" />,
+}
+
+type ComposerMentionProps = Omit<
+  React.ComponentProps<"span">,
+  "title" | "children"
+> & {
+  mention: ComposerMentionData
+  focusable?: boolean
+}
+
+function ComposerMention({
+  className,
+  mention,
+  focusable = true,
+  ...props
+}: ComposerMentionProps) {
+  const hasTooltip = mention.title != null || mention.description != null
+
+  const chip = (
+    <span
+      data-slot="composer-mention"
+      data-kind={mention.kind}
+      tabIndex={focusable && hasTooltip ? 0 : undefined}
+      className={cn(
+        "inline-flex max-w-full items-baseline gap-1 rounded-md bg-muted px-1 py-px align-baseline leading-[1.25] whitespace-nowrap text-foreground outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-muted/70",
+        "[&_svg]:pointer-events-none [&_svg]:size-[1.0625em] [&_svg]:shrink-0 [&_svg]:self-center [&_svg]:text-muted-foreground",
+        className
+      )}
+      {...props}
+    >
+      {mentionIcons[mention.kind]}
+      <span
+        data-slot="composer-mention-label"
+        className="max-w-64 min-w-0 truncate"
+      >
+        {mention.label}
+        {mention.kind === "skill" ? (
+          <span className="text-muted-foreground"> skill</span>
+        ) : null}
+      </span>
+      {mention.description != null ? (
+        <span className="sr-only">, {mention.description}</span>
+      ) : null}
+    </span>
+  )
+
+  if (!hasTooltip) return chip
+
+  return (
+    <Tooltip>
+      <TooltipTrigger render={chip} />
+      <TooltipContent className="max-w-sm flex-col items-start gap-0.5">
+        {mention.title != null ? (
+          <span className="font-medium">{mention.title}</span>
+        ) : null}
+        {mention.description != null ? (
+          <span className="wrap-anywhere opacity-80">
+            {mention.description}
+          </span>
+        ) : null}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+type ComposerMenuPopoverProps = React.ComponentProps<"div"> & {
+  open: boolean
+  getAnchorRect: () => DOMRect | null
+}
+
+function ComposerMenuPopover({
+  className,
+  style,
+  open,
+  getAnchorRect,
+  ...props
+}: ComposerMenuPopoverProps) {
+  const lastRect = React.useRef<DOMRect | null>(null)
+  const { refs, floatingStyles } = useFloating({
+    open,
+    placement: "top-start",
+    strategy: "fixed",
+    whileElementsMounted: autoUpdate,
+    middleware: [
+      offset(6),
+      flip({ padding: 8 }),
+      shift({ padding: 8 }),
+      size({
+        padding: 8,
+        apply({ availableWidth, availableHeight, elements }) {
+          elements.floating.style.setProperty(
+            "--available-width",
+            `${availableWidth}px`
+          )
+          elements.floating.style.setProperty(
+            "--available-height",
+            `${availableHeight}px`
+          )
+        },
+      }),
+    ],
+  })
+
+  React.useLayoutEffect(() => {
+    refs.setReference({
+      getBoundingClientRect() {
+        const rect = getAnchorRect()
+        if (rect !== null) lastRect.current = rect
+        return lastRect.current ?? new DOMRect()
+      },
+    })
+  }, [refs, getAnchorRect])
+
+  if (!open) return null
+
+  return createPortal(
+    <div
+      ref={refs.setFloating}
+      data-slot="composer-menu-popover"
+      style={{ ...floatingStyles, ...style }}
+      className={cn(
+        "z-50 flex max-h-(--available-height) w-80 max-w-(--available-width) flex-col overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-lg ring-1 ring-foreground/10 outline-none",
+        className
+      )}
+      {...props}
+    />,
+    document.body
+  )
+}
+
 function ComposerMenu({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="composer-menu"
       role="listbox"
       className={cn(
-        "mx-2.5 mt-2.5 max-h-64 scroll-py-1 overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover p-1 text-popover-foreground",
+        "max-h-64 min-h-0 scroll-py-1 overflow-y-auto overscroll-contain p-1",
         className
       )}
       {...props}
@@ -500,17 +640,22 @@ export {
   ComposerFooter,
   ComposerFooterEnd,
   ComposerFooterStart,
-  ComposerInput,
+  ComposerMention,
   ComposerMenu,
   ComposerMenuGroup,
   ComposerMenuItem,
+  ComposerMenuPopover,
   ComposerSubmit,
 }
 export type {
   ComposerChipProps,
   ComposerControlProps,
   ComposerDropOverlayProps,
+  ComposerMentionData,
+  ComposerMentionKind,
+  ComposerMentionProps,
   ComposerMenuGroupProps,
   ComposerMenuItemProps,
+  ComposerMenuPopoverProps,
   ComposerSubmitProps,
 }

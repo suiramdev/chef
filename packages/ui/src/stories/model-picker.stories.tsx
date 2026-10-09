@@ -6,9 +6,9 @@ import {
   ComposerFooter,
   ComposerFooterEnd,
   ComposerFooterStart,
-  ComposerInput,
   ComposerSubmit,
 } from "@chef/ui/components/composer";
+import { ComposerEditor } from "@chef/ui/components/composer-editor";
 import {
   ModelPicker,
   type ModelPickerModel,
@@ -101,7 +101,7 @@ function ModelPickerDemo({ initialValue, lockedProviderId, loadingProviderIds }:
           />
         }
       >
-        <ComposerInput aria-label="Message" placeholder="Ask Chef anything…" />
+        <ComposerEditor aria-label="Message" placeholder="Ask Chef anything…" />
         <ComposerFooter>
           <ComposerFooterStart>
             <ModelPicker

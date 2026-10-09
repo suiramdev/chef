@@ -142,13 +142,31 @@ async function start(
   );
 
   if (!account) throw new Error("Expected native default Claude account");
+  const names = repositoryIds.map(
+    (id) => `@${selected.repositories.find((repository) => repository.id === id)!.name}`,
+  );
+
+  const text = [...names.filter((name) => !prompt.includes(name)), prompt].join(" ");
   const reply = await request(window, {
     type: "start-conversation",
     projectId: selected.id,
     agentAccountId: account.id,
     mode,
-    prompt,
-    context: { repositoryIds, files: [], skill: null, attachmentIds: [] },
+    prompt: text,
+    context: {
+      mentions: repositoryIds
+        .map((repositoryId, index) => {
+          const start = text.indexOf(names[index]!);
+
+          return {
+            start,
+            end: start + names[index]!.length,
+            target: { type: "repository" as const, repositoryId },
+          };
+        })
+        .sort((left, right) => left.start - right.start),
+      attachmentIds: [],
+    },
     model: null,
     effort: null,
     fastMode: false,
@@ -1758,7 +1776,7 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
     await window.mouse.up();
 
     expect(await layoutOf()).toEqual(beforeDrag);
-    await expect(pane("Chat").getByLabel("Message", { exact: true })).toHaveValue(draft);
+    await expect(pane("Chat").getByLabel("Message", { exact: true })).toHaveText(draft);
 
     await beginPaneDrag(window, "Chat");
     const ownBounds = await pane("Chat").boundingBox();
@@ -1852,7 +1870,7 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
       .toBeGreaterThan((await pane("Terminal 1").boundingBox())!.x);
 
     expect(await layoutOf()).not.toEqual(beforeDrag);
-    await expect(pane("Chat").getByLabel("Message", { exact: true })).toHaveValue(draft);
+    await expect(pane("Chat").getByLabel("Message", { exact: true })).toHaveText(draft);
 
     await paneAction(window, "Chat", "Close pane");
 
@@ -1860,7 +1878,7 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
 
     await addPane(window, "Reopen Chat");
 
-    await expect(pane("Chat").getByLabel("Message", { exact: true })).toHaveValue(draft);
+    await expect(pane("Chat").getByLabel("Message", { exact: true })).toHaveText(draft);
 
     const dragHandle = window.getByRole("button", { name: "Drag pane: Chat", exact: true });
     const beforeKeyboard = await layoutOf();
@@ -1887,7 +1905,7 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
 
     await expect(dragHandle).toBeFocused();
 
-    await expect(pane("Chat").getByLabel("Message", { exact: true })).toHaveValue(draft);
+    await expect(pane("Chat").getByLabel("Message", { exact: true })).toHaveText(draft);
 
     await paneAction(window, "Terminal 2", "Close pane");
 
@@ -2613,7 +2631,7 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
             type: "send-message",
             threadId,
             prompt: "Continue the same conversation",
-            context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+            context: { mentions: [], attachmentIds: [] },
             model: null,
             effort: null,
             fastMode: false,
@@ -2675,7 +2693,9 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
             expect(settings.permissions.ask).toContain(`Read(/${original.repository}/**)`);
 
           const first = thread.workspaces.find(
-            (workspace) => workspace.repositoryId === selected.repositories[0]!.id,
+            (workspace) =>
+              workspace.repositoryId ===
+              selected.repositories.find((repository) => repository.name === "frontend")!.id,
           )!.workspacePath;
 
           const others = thread.workspaces
@@ -2835,7 +2855,7 @@ test("controlled CLI: a single-workspace conversation runs its harness in that w
       type: "send-message",
       threadId,
       prompt: "Continue in the same worktree",
-      context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+      context: { mentions: [], attachmentIds: [] },
       model: null,
       effort: null,
       fastMode: false,
@@ -3007,7 +3027,7 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
           type: "send-message",
           threadId: id,
           prompt: "Overlapping turn",
-          context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+          context: { mentions: [], attachmentIds: [] },
           model: null,
           effort: null,
           fastMode: false,
@@ -3031,7 +3051,7 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
       type: "send-message",
       threadId: id,
       prompt: "fixture:approval",
-      context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+      context: { mentions: [], attachmentIds: [] },
       model: null,
       effort: null,
       fastMode: false,
@@ -3073,7 +3093,7 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
       type: "send-message",
       threadId: id,
       prompt: "Continue after restart",
-      context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+      context: { mentions: [], attachmentIds: [] },
       model: null,
       effort: null,
       fastMode: false,
@@ -3401,7 +3421,7 @@ test("controlled CLI: stopping a parent stops its delegated children and every p
       type: "send-message",
       threadId,
       prompt: "Continue after stopping",
-      context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+      context: { mentions: [], attachmentIds: [] },
       model: null,
       effort: null,
       fastMode: false,
@@ -3559,7 +3579,7 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
       type: "send-message",
       threadId,
       prompt: `fixture:delegate=${JSON.stringify([{ task: "A fresh child" }])}`,
-      context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+      context: { mentions: [], attachmentIds: [] },
       model: null,
       effort: null,
       fastMode: false,
@@ -3939,7 +3959,7 @@ for (const stop of ["SIGTERM", "SIGKILL"] as const) {
               type: "send-message",
               threadId,
               prompt: "Continue after the restart",
-              context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+              context: { mentions: [], attachmentIds: [] },
               model: null,
               effort: null,
               fastMode: false,
@@ -4022,7 +4042,7 @@ test("controlled CLI: actual process-tree cancellation and bounded durable repla
       type: "send-message",
       threadId: id,
       prompt: "fixture:many-deltas",
-      context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+      context: { mentions: [], attachmentIds: [] },
       model: null,
       effort: null,
       fastMode: false,
@@ -4267,7 +4287,7 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
             window.getByRole("status").filter({ hasText: /^Starting conversation…$/ }),
           ).toBeVisible();
 
-          await expect(prompt).toHaveValue(
+          await expect(prompt).toHaveText(
             "fixture:implicit:header-repository fixture:implicit:header-secondary fixture:approval-gated",
           );
 
@@ -4418,7 +4438,7 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
           await review.press("Enter");
 
           await expect(approval).toBeFocused();
-          await expect(draft).toHaveValue("Preserve my hidden Chat draft");
+          await expect(draft).toHaveText("Preserve my hidden Chat draft");
 
           await window.getByRole("button", { name: "Pane actions for Chat", exact: true }).click();
           await window.getByRole("menuitem", { name: "Close pane", exact: true }).click();
@@ -4801,7 +4821,7 @@ test("New Thread onboarding and restored empty Thread offer real recovery destin
 
     await message.fill("A real draft in the empty restored conversation");
 
-    await expect(message).toHaveValue("A real draft in the empty restored conversation");
+    await expect(message).toHaveText("A real draft in the empty restored conversation");
 
     await desktop.screenshot(test.info().outputPath("thread-ui-empty-restored-history.png"));
     const followup = conversation.getByRole("button", { name: "Send message", exact: true });
@@ -5062,7 +5082,7 @@ const gate = ${JSON.stringify(gitGate)};
             1,
           );
 
-          await expect(draft).toHaveValue("Keep this recovery draft");
+          await expect(draft).toHaveText("Keep this recovery draft");
 
           await rename(movedRepository, repository);
           moved = false;
@@ -5101,7 +5121,7 @@ const gate = ${JSON.stringify(gitGate)};
             1,
           );
 
-          await expect(draft).toHaveValue("Keep this recovery draft");
+          await expect(draft).toHaveText("Keep this recovery draft");
 
           await desktop.screenshot(
             test.info().outputPath("thread-ui-inflight-refresh-disconnected.png"),
@@ -5128,7 +5148,7 @@ const gate = ${JSON.stringify(gitGate)};
               ?.branch,
           ).toBe(branch);
 
-          await expect(draft).toHaveValue("Keep this recovery draft");
+          await expect(draft).toHaveText("Keep this recovery draft");
         },
         catch: (error) => error,
       }).pipe(

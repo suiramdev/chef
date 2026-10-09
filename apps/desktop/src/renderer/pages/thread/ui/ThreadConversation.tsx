@@ -24,17 +24,20 @@ import {
 } from "../../../features/select-model";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import {
-  emptyPromptContext,
+  emptyComposerValue,
+  projectIndependentValue,
   PromptComposer,
   promptContext,
   PromptSubmit,
-  type PromptContextDraft,
+  type ComposerAttachment,
+  type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import type { Delegation, PrimaryActivity } from "../model/conversation-projection";
 import type { ConversationState } from "../model/use-conversation";
 import { Message, ResponseMarkdown } from "./conversation-transcript";
-import { MessageContext } from "./MessageContext";
+import { MessageAttachments } from "./MessageAttachments";
 import { ThreadPullRequests } from "./ThreadPullRequests";
+import { UserMessageText } from "./UserMessageText";
 
 type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
 
@@ -239,15 +242,15 @@ export function ThreadConversation({
       : undefined;
 
   const accountDisabled = account?.enabled === false;
-  const [prompt, setPrompt] = useState("");
-  const [context, setContext] = useState<PromptContextDraft>(emptyPromptContext);
+  const [prompt, setPrompt] = useState(emptyComposerValue);
+  const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
   const [enabling, setEnabling] = useState(false);
   const [enableError, setEnableError] = useState<string>();
   const mounted = useRef(true);
   const submitting = useRef(false);
-  const input = useRef<HTMLTextAreaElement | null>(null);
+  const input = useRef<PromptComposerHandle>(null);
   const restoreFocus = useRef(false);
   const viewport = useRef<HTMLElement>(null);
   const [following, setFollowing] = useState(true);
@@ -305,7 +308,8 @@ export function ThreadConversation({
   }, [thread.model, thread.effort, thread.fastMode]);
 
   useEffect(() => {
-    setContext(emptyPromptContext);
+    setPrompt(projectIndependentValue);
+    setAttachments([]);
   }, [thread.id]);
 
   async function stop() {
@@ -385,14 +389,14 @@ export function ThreadConversation({
     )
       return;
 
-    if (!prompt.trim()) {
+    if (!prompt.text.trim()) {
       setError("Write a message before sending.");
       input.current?.focus();
 
       return;
     }
 
-    if (prompt.length > 16384) {
+    if (prompt.text.length > 16384) {
       setError("Shorten your message to 16,384 characters or fewer.");
       input.current?.focus();
 
@@ -409,8 +413,8 @@ export function ThreadConversation({
           desktop.sendMessage({
             type: "send-message",
             threadId: thread.id,
-            prompt,
-            context: promptContext(context),
+            prompt: prompt.text,
+            context: promptContext(prompt, attachments),
             model: selection.model,
             effort: selection.traits.effort,
             fastMode: selection.traits.fastMode,
@@ -419,8 +423,8 @@ export function ThreadConversation({
       }).pipe(
         Effect.andThen(() => {
           if (mounted.current) {
-            setPrompt("");
-            setContext(emptyPromptContext);
+            setPrompt(emptyComposerValue);
+            setAttachments([]);
           }
         }),
         Effect.catchAll((failure) =>
@@ -493,10 +497,9 @@ export function ThreadConversation({
                       label={message.role === "user" ? "You" : (thread.harnessId ?? "Agent")}
                       context={
                         message.context && (
-                          <MessageContext
+                          <MessageAttachments
                             threadId={thread.id}
-                            context={message.context}
-                            repositories={project.repositories}
+                            attachments={message.context.attachments}
                           />
                         )
                       }
@@ -532,9 +535,11 @@ export function ThreadConversation({
                           )}
                         </StreamingResponse>
                       ) : (
-                        <p className="text-sm leading-6 whitespace-pre-wrap break-words">
-                          {message.text}
-                        </p>
+                        <UserMessageText
+                          text={message.text}
+                          mentions={message.context?.mentions ?? []}
+                          repositories={project.repositories}
+                        />
                       )}
                     </Message>
                   ),
@@ -667,10 +672,11 @@ export function ThreadConversation({
           </Alert>
         )}
         <PromptComposer
+          ref={input}
           value={prompt}
           onValueChange={setPrompt}
-          context={context}
-          onContextChange={setContext}
+          attachments={attachments}
+          onAttachmentsChange={setAttachments}
           projectId={project.id}
           threadId={thread.id}
           agentAccountId={thread.agentAccountId}
@@ -679,13 +685,9 @@ export function ThreadConversation({
           formLabel="Send message"
           label="Message"
           placeholder="Ask a follow-up…"
-          rows={2}
           disabled={sending || !!conversation.error}
           blocked={active || conversation.loading || accountDisabled}
           error={error}
-          inputRef={(element) => {
-            input.current = element;
-          }}
           controls={
             <>
               <ModelSelector

@@ -492,10 +492,26 @@ export const Skill = Schema.Struct({
 
 export type Skill = typeof Skill.Type;
 
+export const MentionTarget = Schema.Union(
+  Schema.Struct({ type: Schema.Literal("repository"), repositoryId: Schema.UUID }),
+  Schema.Struct({ type: Schema.Literal("file"), ...FileReference.fields }),
+  Schema.Struct({ type: Schema.Literal("skill"), name: SkillName }),
+);
+
+export type MentionTarget = typeof MentionTarget.Type;
+
+export const PromptMention = Schema.Struct({
+  start: Schema.Int.pipe(Schema.greaterThanOrEqualTo(0)),
+  end: Schema.Int.pipe(Schema.greaterThan(0)),
+  target: MentionTarget,
+});
+
+export type PromptMention = typeof PromptMention.Type;
+
+export const mentionCountLimit = 50;
+
 export const MessageContext = Schema.Struct({
-  repositoryIds: Schema.Array(Schema.UUID).pipe(Schema.maxItems(20)),
-  files: Schema.Array(FileReference).pipe(Schema.maxItems(50)),
-  skill: Schema.NullOr(SkillName),
+  mentions: Schema.Array(PromptMention).pipe(Schema.maxItems(mentionCountLimit)),
   attachments: Schema.Array(MessageAttachment).pipe(Schema.maxItems(attachmentCountLimit)),
 });
 

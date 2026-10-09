@@ -15,22 +15,40 @@ import {
   ComposerFooter,
   ComposerFooterEnd,
   ComposerFooterStart,
-  ComposerInput,
+  ComposerMention,
+  type ComposerMentionData,
   ComposerMenu,
   ComposerMenuGroup,
   ComposerMenuItem,
+  ComposerMenuPopover,
   ComposerSubmit,
 } from "@chef/ui/components/composer";
+import {
+  ComposerEditor,
+  type ComposerEditorHandle,
+  type ComposerEditorValue,
+  type ComposerTrigger,
+} from "@chef/ui/components/composer-editor";
 import { TooltipProvider } from "@chef/ui/components/tooltip";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { type DragEvent as ReactDragEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { type DragEvent as ReactDragEvent, type ReactNode, useId, useRef, useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
+const emptyValue: ComposerEditorValue = { text: "", mentions: [] };
+
 function ComposerDemo({ disabled = false }: { disabled?: boolean }) {
+  const editor = useRef<ComposerEditorHandle>(null);
   const [prompt, setPrompt] = useState("");
   const [running, setRunning] = useState(false);
   const [fast, setFast] = useState(false);
   const [lastPrompt, setLastPrompt] = useState<string | null>(null);
+
+  function send() {
+    if (prompt.trim().length === 0) return;
+    setLastPrompt(prompt.trim());
+    editor.current?.clear();
+    setRunning(true);
+  }
 
   return (
     <div className="flex w-full max-w-2xl flex-col gap-3">
@@ -42,21 +60,18 @@ function ComposerDemo({ disabled = false }: { disabled?: boolean }) {
           <form
             onSubmit={(event) => {
               event.preventDefault();
-
-              if (prompt.trim().length === 0) return;
-              setLastPrompt(prompt.trim());
-              setPrompt("");
-              setRunning(true);
+              send();
             }}
           />
         }
       >
-        <ComposerInput
+        <ComposerEditor
+          ref={editor}
           aria-label="Message"
           placeholder="Ask Chef to build, fix, or explain…"
-          value={prompt}
           disabled={disabled}
-          onChange={(event) => setPrompt(event.target.value)}
+          onChange={(value) => setPrompt(value.text)}
+          onSubmit={send}
         />
         <ComposerFooter>
           <ComposerFooterStart>
@@ -99,52 +114,122 @@ const sampleImage = `data:image/svg+xml,${encodeURIComponent(
 
 const byteLimit = 20 * 1024 * 1024;
 
-const repositories = [
+const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
+const repositories: ComposerMentionData[] = [
   { id: "web", name: "chef-web", path: "/home/dev/chef/apps/web" },
   { id: "daemon", name: "chef-daemon", path: "/home/dev/chef/apps/daemon" },
   { id: "kit", name: "composer-kit", path: "/home/dev/oss/composer-kit" },
-];
+].map((repository) => ({
+  key: `repository:${repository.id}`,
+  kind: "repository",
+  text: `@${repository.name}`,
+  label: repository.name,
+  description: repository.path,
+  payload: { type: "repository", repositoryId: repository.id },
+}));
 
-const files = [
+const files: ComposerMentionData[] = [
+  { repository: "chef-web", path: "apps/desktop/src/renderer/main.tsx" },
   { repository: "chef-web", path: "packages/ui/src/components/ui/composer.tsx" },
   { repository: "chef-web", path: "apps/desktop/src/renderer/shared/ui/prompt-composer.tsx" },
   { repository: "composer-kit", path: "docs/guides/composer-mentions-and-attachments.md" },
   { repository: "chef-daemon", path: "src/prompt-context.ts" },
-];
+].map((file) => ({
+  key: `file:${file.repository}:${file.path}`,
+  kind: "file",
+  text: `@${basename(file.path)}`,
+  label: basename(file.path),
+  title: file.repository,
+  description: file.path,
+  payload: { type: "file", repositoryId: file.repository, path: file.path },
+}));
 
-const skills = [
+const skills: ComposerMentionData[] = [
+  { name: "better-ui", description: "Polish UI details: radius, depth, icons, hit areas" },
   { name: "code-review", description: "Review the current branch against repository standards" },
   { name: "diagnosing-bugs", description: "Reproduce, isolate, and fix a failing behavior" },
   { name: "tdd", description: "Build features test-first with red-green-refactor" },
-];
+].map((skill) => ({
+  key: `skill:${skill.name}`,
+  kind: "skill",
+  text: `/${skill.name}`,
+  label: skill.name,
+  description: skill.description,
+  payload: { type: "skill", name: skill.name },
+}));
 
-type ContextChip = {
+const mentionIcons = {
+  repository: <IconFolder1 />,
+  file: <IconFileText />,
+  skill: <IconSparklesTwo />,
+};
+
+const mainFile = files[0]!;
+const betterUi = skills[0]!;
+
+function sentence(
+  strings: TemplateStringsArray,
+  ...parts: ReadonlyArray<ComposerMentionData>
+): ComposerEditorValue {
+  let text = strings[0]!;
+  const mentions: Array<ComposerEditorValue["mentions"][number]> = [];
+
+  parts.forEach((mention, index) => {
+    mentions.push({ start: text.length, end: text.length + mention.text.length, mention });
+    text += mention.text + strings[index + 1]!;
+  });
+
+  return { text, mentions };
+}
+
+type MenuGroup = { label: "Repositories" | "Files" | "Skills"; options: ComposerMentionData[] };
+
+function menuGroups(trigger: NonNullable<ComposerTrigger>): MenuGroup[] {
+  const needle = trigger.query.toLowerCase();
+  const groups: MenuGroup[] =
+    trigger.character === "/"
+      ? [{ label: "Skills", options: skills.filter((skill) => skill.label.includes(needle)) }]
+      : [
+          {
+            label: "Repositories",
+            options: repositories.filter((repository) => repository.label.includes(needle)),
+          },
+          {
+            label: "Files",
+            options:
+              needle.length === 0
+                ? []
+                : files.filter((file) => file.description!.toLowerCase().includes(needle)),
+          },
+        ];
+
+  return groups.filter((group) => group.options.length > 0);
+}
+
+type Attachment = {
   id: string;
-  kind: "repository" | "file" | "skill" | "attachment";
   label: string;
-  title?: string;
-  description?: string;
+  description: string;
   thumbnail?: string;
   status?: "pending" | "error";
 };
 
-type MenuOption = {
-  key: string;
-  group: "Repositories" | "Files" | "Skills";
-  label: string;
-  description: string;
-  truncate: "start" | "end";
-  chip: Omit<ContextChip, "id">;
-};
-
-const chipIcons = {
-  repository: <IconFolder1 />,
-  file: <IconFileText />,
-  skill: <IconSparklesTwo />,
-  attachment: <IconPaperclip2 />,
-};
-
-const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+const initialAttachments: Attachment[] = [
+  {
+    id: "a1",
+    label: "dashboard-mockup.png",
+    description: "image/png · 248 KB",
+    thumbnail: sampleImage,
+  },
+  { id: "a2", label: "trace-2026-10-09.log", description: "Uploading…", status: "pending" },
+  {
+    id: "a3",
+    label: "session-recording.mov",
+    description: "Larger than 20 MB. Remove it to send.",
+    status: "error",
+  },
+];
 
 function formatSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -153,180 +238,73 @@ function formatSize(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function menuOptions(trigger: "@" | "/", query: string): MenuOption[] {
-  const needle = query.toLowerCase();
-
-  if (trigger === "/") {
-    return skills
-      .filter((skill) => skill.name.includes(needle))
-      .map((skill) => ({
-        key: `skill-${skill.name}`,
-        group: "Skills",
-        label: skill.name,
-        description: skill.description,
-        truncate: "end",
-        chip: { kind: "skill", label: skill.name, description: skill.description },
-      }));
-  }
-
-  const repositoryOptions: MenuOption[] = repositories
-    .filter((repository) => repository.name.includes(needle))
-    .map((repository) => ({
-      key: `repository-${repository.id}`,
-      group: "Repositories",
-      label: repository.name,
-      description: repository.path,
-      truncate: "start",
-      chip: { kind: "repository", label: repository.name, description: repository.path },
-    }));
-
-  const fileOptions: MenuOption[] =
-    needle.length === 0
-      ? []
-      : files
-          .filter((file) => file.path.toLowerCase().includes(needle))
-          .map((file) => ({
-            key: `file-${file.repository}-${file.path}`,
-            group: "Files",
-            label: basename(file.path),
-            description: file.path,
-            truncate: "start",
-            chip: {
-              kind: "file",
-              label: basename(file.path),
-              title: file.repository,
-              description: file.path,
-            },
-          }));
-
-  return [...repositoryOptions, ...fileOptions];
-}
-
-const initialChips: ContextChip[] = [
-  { id: "c1", kind: "repository", label: "chef-web", description: "/home/dev/chef/apps/web" },
-  {
-    id: "c2",
-    kind: "file",
-    label: "prompt-composer.tsx",
-    title: "chef-web",
-    description: "apps/desktop/src/renderer/shared/ui/prompt-composer.tsx",
-  },
-  {
-    id: "c3",
-    kind: "skill",
-    label: "code-review",
-    description: "Review the current branch against repository standards",
-  },
-  {
-    id: "c4",
-    kind: "attachment",
-    label: "dashboard-mockup.png",
-    description: "image/png · 248 KB",
-    thumbnail: sampleImage,
-  },
-  {
-    id: "c5",
-    kind: "attachment",
-    label: "trace-2026-10-09.log",
-    description: "Uploading…",
-    status: "pending",
-  },
-  {
-    id: "c6",
-    kind: "attachment",
-    label: "session-recording.mov",
-    description: "Larger than 20 MB. Remove it to send.",
-    status: "error",
-  },
-];
-
-function ContextComposerDemo({
-  initialPrompt = "",
-  chips: defaultChips = [],
+function InlineComposerDemo({
+  initialValue,
+  attachments: defaultAttachments = [],
   dragging: defaultDragging = false,
+  autoFocus = false,
 }: {
-  initialPrompt?: string;
-  chips?: ContextChip[];
+  initialValue?: ComposerEditorValue;
+  attachments?: Attachment[];
   dragging?: boolean;
+  autoFocus?: boolean;
 }) {
   const id = useId();
-  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const editor = useRef<ComposerEditorHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const pendingCaret = useRef<number | null>(null);
-  const nextChip = useRef(0);
-  const [prompt, setPrompt] = useState(initialPrompt);
-  const [caret, setCaret] = useState(initialPrompt.length);
-  const [chips, setChips] = useState(defaultChips);
+  const nextAttachment = useRef(0);
+  const [value, setValue] = useState(initialValue ?? emptyValue);
+  const [sent, setSent] = useState<ComposerEditorValue | null>(null);
+  const [trigger, setTrigger] = useState<ComposerTrigger>(null);
+  const [dismissed, setDismissed] = useState(false);
   const [active, setActive] = useState(0);
-  const [dismissed, setDismissed] = useState<string | null>(null);
+  const [attachments, setAttachments] = useState(defaultAttachments);
   const [dragging, setDragging] = useState(defaultDragging);
 
-  useLayoutEffect(() => {
-    if (pendingCaret.current === null) return;
-    inputRef.current?.setSelectionRange(pendingCaret.current, pendingCaret.current);
-    pendingCaret.current = null;
-  });
-
-  const match = /(^|\s)([@/])([^\s@/]*)$/.exec(prompt.slice(0, caret));
-  const symbol = match?.[2];
-  const trigger = symbol === "@" || symbol === "/" ? symbol : null;
-  const start = match ? match.index + match[1]!.length : 0;
-  const menuKey = trigger ? `${start}${trigger}` : null;
-  const options = trigger && menuKey !== dismissed ? menuOptions(trigger, match![3]!) : [];
+  const groups = trigger && !dismissed ? menuGroups(trigger) : [];
+  const options = groups.flatMap((group) => group.options);
   const open = options.length > 0;
   const activeIndex = Math.min(active, options.length - 1);
-  const groups = (["Repositories", "Files", "Skills"] as const)
-    .map((group) => ({ group, options: options.filter((option) => option.group === group) }))
-    .filter((entry) => entry.options.length > 0);
+  const optionId = (option: ComposerMentionData) => `${id}-${option.key}`;
 
-  const optionId = (option: MenuOption) => `${id}-${option.key}`;
-
-  function addChip(chip: Omit<ContextChip, "id">) {
-    nextChip.current += 1;
-    const created = { ...chip, id: `added-${nextChip.current}` };
-    setChips((current) => [
-      ...current.filter((entry) => !(chip.kind === "skill" && entry.kind === "skill")),
-      created,
-    ]);
-
-    return created.id;
-  }
-
-  function choose(option: MenuOption) {
-    setPrompt(prompt.slice(0, start) + prompt.slice(caret));
-    setCaret(start);
-    pendingCaret.current = start;
+  function choose(option: ComposerMentionData) {
+    editor.current?.insertMention(option);
     setActive(0);
-    addChip(option.chip);
   }
 
-  function removeChip(chipId: string) {
-    setChips((current) => current.filter((chip) => chip.id !== chipId));
-    inputRef.current?.focus();
+  function send() {
+    if (value.text.trim().length === 0) return;
+    setSent(value);
+    editor.current?.clear();
   }
 
-  function attach(list: FileList | null) {
+  function attach(list: FileList | File[] | null) {
     for (const file of Array.from(list ?? [])) {
+      nextAttachment.current += 1;
+      const attachmentId = `added-${nextAttachment.current}`;
       const oversized = file.size > byteLimit;
-      const chipId = addChip({
-        kind: "attachment",
-        label: file.name,
-        description: oversized ? "Larger than 20 MB. Remove it to send." : "Uploading…",
-        status: oversized ? "error" : "pending",
-        thumbnail: file.type.startsWith("image/") ? sampleImage : undefined,
-      });
+      setAttachments((current) => [
+        ...current,
+        {
+          id: attachmentId,
+          label: file.name,
+          description: oversized ? "Larger than 20 MB. Remove it to send." : "Uploading…",
+          status: oversized ? "error" : "pending",
+          thumbnail: file.type.startsWith("image/") ? sampleImage : undefined,
+        },
+      ]);
 
       if (oversized) continue;
       setTimeout(() => {
-        setChips((current) =>
-          current.map((chip) =>
-            chip.id === chipId
+        setAttachments((current) =>
+          current.map((attachment) =>
+            attachment.id === attachmentId
               ? {
-                  ...chip,
+                  ...attachment,
                   status: undefined,
                   description: `${file.type || "File"} · ${formatSize(file.size)}`,
                 }
-              : chip,
+              : attachment,
           ),
         );
       }, 400);
@@ -337,9 +315,16 @@ function ContextComposerDemo({
 
   return (
     <TooltipProvider>
-      <div className="flex w-full max-w-2xl flex-col gap-3">
+      <div className="flex w-full max-w-2xl flex-col gap-3 pt-48">
         <Composer
-          render={<form onSubmit={(event) => event.preventDefault()} />}
+          render={
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                send();
+              }}
+            />
+          }
           onDragEnter={(event) => {
             if (!carrying(event)) return;
             event.preventDefault();
@@ -364,103 +349,78 @@ function ContextComposerDemo({
             attach(event.dataTransfer.files);
           }}
         >
-          <ComposerContext aria-label="Message context">
-            {chips.map((chip) => (
+          <ComposerContext aria-label="Attachments">
+            {attachments.map((attachment) => (
               <ComposerChip
-                key={chip.id}
-                icon={chipIcons[chip.kind]}
-                thumbnail={chip.thumbnail}
-                status={chip.status}
-                title={chip.title}
-                description={chip.description}
-                onRemove={() => removeChip(chip.id)}
-                removeLabel={`Remove ${chip.label}`}
+                key={attachment.id}
+                icon={<IconPaperclip2 />}
+                thumbnail={attachment.thumbnail}
+                status={attachment.status}
+                description={attachment.description}
+                onRemove={() =>
+                  setAttachments((current) => current.filter((entry) => entry.id !== attachment.id))
+                }
+                removeLabel={`Remove ${attachment.label}`}
               >
-                {chip.kind === "skill" ? `/${chip.label}` : chip.label}
+                {attachment.label}
               </ComposerChip>
             ))}
           </ComposerContext>
-          {open ? (
-            <ComposerMenu id={`${id}-menu`} aria-label={trigger === "/" ? "Skills" : "Mentions"}>
-              {groups.map(({ group, options: groupOptions }) => (
-                <ComposerMenuGroup key={group} label={group}>
-                  {groupOptions.map((option) => (
+          <ComposerEditor
+            ref={editor}
+            value={initialValue}
+            autoFocus={autoFocus}
+            aria-label="Message"
+            aria-expanded={open}
+            aria-controls={open ? `${id}-menu` : undefined}
+            aria-activedescendant={open ? optionId(options[activeIndex]!) : undefined}
+            placeholder="Ask Chef… @ to mention, / for skills"
+            onChange={setValue}
+            onSubmit={send}
+            onPasteFiles={attach}
+            onTriggerChange={(next) => {
+              setTrigger(next);
+              setDismissed(false);
+              setActive(0);
+            }}
+            onMenuKey={(key) => {
+              if (!open) return false;
+
+              if (key === "ArrowDown" || key === "ArrowUp") {
+                const step = key === "ArrowDown" ? 1 : -1;
+                setActive((activeIndex + step + options.length) % options.length);
+              } else if (key === "Escape") {
+                setDismissed(true);
+              } else {
+                choose(options[activeIndex]!);
+              }
+
+              return true;
+            }}
+          />
+          <ComposerMenuPopover open={open} getAnchorRect={() => trigger?.getAnchorRect() ?? null}>
+            <ComposerMenu
+              id={`${id}-menu`}
+              aria-label={trigger?.character === "/" ? "Skills" : "Mentions"}
+            >
+              {groups.map((group) => (
+                <ComposerMenuGroup key={group.label} label={group.label}>
+                  {group.options.map((option) => (
                     <ComposerMenuItem
                       key={option.key}
                       id={optionId(option)}
                       active={options.indexOf(option) === activeIndex}
-                      icon={chipIcons[option.chip.kind]}
+                      icon={mentionIcons[option.kind]}
                       label={option.label}
                       description={option.description}
-                      truncate={option.truncate}
+                      truncate={option.kind === "skill" ? "end" : "start"}
                       onClick={() => choose(option)}
                     />
                   ))}
                 </ComposerMenuGroup>
               ))}
             </ComposerMenu>
-          ) : null}
-          <ComposerInput
-            ref={inputRef}
-            aria-label="Message"
-            role="combobox"
-            aria-autocomplete="list"
-            aria-expanded={open}
-            aria-controls={open ? `${id}-menu` : undefined}
-            aria-activedescendant={open ? optionId(options[activeIndex]!) : undefined}
-            placeholder="Ask Chef… @ to mention, / for skills"
-            value={prompt}
-            onChange={(event) => {
-              setPrompt(event.target.value);
-              setCaret(event.target.selectionStart);
-              setActive(0);
-            }}
-            onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
-            onPaste={(event) => {
-              if (event.clipboardData.files.length === 0) return;
-              event.preventDefault();
-              attach(event.clipboardData.files);
-            }}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-
-              if (open) {
-                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                  event.preventDefault();
-                  const step = event.key === "ArrowDown" ? 1 : -1;
-                  setActive((activeIndex + step + options.length) % options.length);
-
-                  return;
-                }
-
-                if (event.key === "Enter" || event.key === "Tab") {
-                  event.preventDefault();
-                  choose(options[activeIndex]!);
-
-                  return;
-                }
-
-                if (event.key === "Escape") {
-                  event.preventDefault();
-                  setDismissed(menuKey);
-
-                  return;
-                }
-              }
-
-              const { selectionStart, selectionEnd } = event.currentTarget;
-
-              if (
-                event.key === "Backspace" &&
-                selectionStart === 0 &&
-                selectionEnd === 0 &&
-                chips.length > 0
-              ) {
-                event.preventDefault();
-                setChips(chips.slice(0, -1));
-              }
-            }}
-          />
+          </ComposerMenuPopover>
           <input
             ref={fileInputRef}
             type="file"
@@ -488,14 +448,59 @@ function ContextComposerDemo({
               <ComposerSubmit
                 mode="send"
                 label="Send message"
-                disabled={prompt.trim().length === 0}
+                disabled={value.text.trim().length === 0}
               />
             </ComposerFooterEnd>
           </ComposerFooter>
           <ComposerDropOverlay visible={dragging} />
         </Composer>
+        <section aria-label="Sent message" className="text-sm text-muted-foreground">
+          {sent ? <SentMessage value={sent} /> : "No message sent"}
+        </section>
+        <output aria-label="Serialized prompt" className="font-mono text-xs text-muted-foreground">
+          {JSON.stringify({
+            text: value.text,
+            mentions: value.mentions.map(({ start, end, mention }) => ({
+              start,
+              end,
+              key: mention.key,
+            })),
+          })}
+        </output>
       </div>
     </TooltipProvider>
+  );
+}
+
+function SentMessage({ value }: { value: ComposerEditorValue }) {
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+
+  for (const { start, end, mention } of value.mentions) {
+    parts.push(value.text.slice(cursor, start));
+    parts.push(<ComposerMention key={`${mention.key}-${start}`} mention={mention} />);
+    cursor = end;
+  }
+
+  parts.push(value.text.slice(cursor));
+
+  return <p className="whitespace-pre-wrap text-foreground">{parts}</p>;
+}
+
+type Serialized = {
+  text: string;
+  mentions: Array<{ start: number; end: number; key: string }>;
+};
+
+type StatusQueries = {
+  getByRole: (role: "status", options: { name: string }) => HTMLElement;
+};
+
+async function expectSerialized(canvas: StatusQueries, expected: Serialized) {
+  await waitFor(() =>
+    expect(
+      JSON.parse(canvas.getByRole("status", { name: "Serialized prompt" }).textContent!),
+    ).toEqual(expected),
   );
 }
 
@@ -514,15 +519,14 @@ export const Overview: Story = {};
 
 export const SendAndStop: Story = {
   play: async ({ canvas }) => {
-    const input = canvas.getByRole("textbox", { name: "Message" });
+    const input = canvas.getByRole("combobox", { name: "Message" });
     const send = canvas.getByRole("button", { name: "Send message" });
     await expect(send).toBeDisabled();
 
     const initialHeight = input.getBoundingClientRect().height;
     await userEvent.click(input);
-    await userEvent.type(
-      input,
-      "Refactor the session store{Enter}Keep the API{Enter}Add tests{Enter}Then summarize{Enter}Thanks",
+    await userEvent.keyboard(
+      "Refactor the session store{Shift>}{Enter}{/Shift}Keep the API{Shift>}{Enter}{/Shift}Add tests{Shift>}{Enter}{/Shift}Then summarize{Shift>}{Enter}{/Shift}Thanks",
     );
 
     await waitFor(() =>
@@ -536,16 +540,16 @@ export const SendAndStop: Story = {
       "Running: Refactor the session store",
     );
 
-    await expect(input).toHaveValue("");
+    await waitFor(() => expect(input).toHaveTextContent(""));
+
     const stop = await canvas.findByRole("button", { name: "Stop run" });
     await expect(stop).toHaveAttribute("type", "button");
-
     await userEvent.click(stop);
     await expect(canvas.getByRole("status")).toHaveTextContent("Idle");
-    await expect(canvas.getByRole("button", { name: "Send message" })).toHaveAttribute(
-      "type",
-      "submit",
-    );
+
+    await userEvent.click(input);
+    await userEvent.keyboard("Ship it{Enter}");
+    await expect(canvas.getByRole("status")).toHaveTextContent("Running: Ship it");
   },
 };
 
@@ -561,123 +565,243 @@ export const ToggleControl: Story = {
 export const Disabled: Story = {
   args: { disabled: true },
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("textbox", { name: "Message" })).toBeDisabled();
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    await expect(input).toHaveAttribute("aria-disabled", "true");
+    await expect(input).toHaveAttribute("contenteditable", "false");
     await expect(canvas.getByRole("button", { name: "Send message" })).toBeDisabled();
     await expect(canvas.getByRole("button", { name: "Sonnet 4.5" })).toBeDisabled();
   },
 };
 
-export const ContextTray: Story = {
-  render: () => <ContextComposerDemo chips={initialChips} />,
+export const InlineMentions: Story = {
+  render: () => (
+    <InlineComposerDemo
+      initialValue={sentence`Update ${mainFile} to change the background in red ${betterUi} `}
+    />
+  ),
   play: async ({ canvas }) => {
-    const tray = canvas.getByRole("list", { name: "Message context" });
-    const items = within(tray).getAllByRole("listitem");
-    await expect(items).toHaveLength(6);
-    await expect(items[4]).toHaveAttribute("aria-busy", "true");
-    await expect(canvas.getByRole("button", { name: "Remove chef-web" })).toBeEnabled();
-  },
-};
-
-export const RemoveContext: Story = {
-  render: () => <ContextComposerDemo chips={initialChips} />,
-  play: async ({ canvas, canvasElement }) => {
-    const tray = canvas.getByRole("list", { name: "Message context" });
     const input = canvas.getByRole("combobox", { name: "Message" });
-
-    const remove = canvas.getByRole("button", { name: "Remove prompt-composer.tsx" });
-    remove.focus();
-    const tooltipTitle = await within(canvasElement.ownerDocument.body).findByText("chef-web", {
-      selector: "[data-slot=tooltip-content] *",
+    await waitFor(() => expect(within(input).getByText("main.tsx")).toBeVisible());
+    await expect(input).toHaveTextContent(/better-ui skill/);
+    await expectSerialized(canvas, {
+      text: "Update @main.tsx to change the background in red /better-ui ",
+      mentions: [
+        { start: 7, end: 16, key: mainFile.key },
+        { start: 49, end: 59, key: betterUi.key },
+      ],
     });
-
-    await waitFor(() => expect(tooltipTitle).toBeVisible());
-
-    await userEvent.click(remove);
-    await expect(within(tray).getAllByRole("listitem")).toHaveLength(5);
-    await expect(within(tray).queryByText("prompt-composer.tsx")).not.toBeInTheDocument();
-    await expect(input).toHaveFocus();
-
-    await userEvent.keyboard("{Backspace}");
-    await expect(within(tray).getAllByRole("listitem")).toHaveLength(4);
-    await expect(within(tray).queryByText("session-recording.mov")).not.toBeInTheDocument();
   },
 };
 
 export const MentionMenu: Story = {
-  render: () => <ContextComposerDemo initialPrompt="Explain how @comp" />,
-  play: async ({ canvas }) => {
+  render: () => <InlineComposerDemo initialValue={sentence`Explain how @comp`} autoFocus />,
+  play: async ({ canvas, canvasElement }) => {
     const input = canvas.getByRole("combobox", { name: "Message" });
-    const menu = canvas.getByRole("listbox", { name: "Mentions" });
+    const body = within(canvasElement.ownerDocument.body);
+    const menu = await body.findByRole("listbox", { name: "Mentions" });
+
     await expect(input).toHaveAttribute("aria-expanded", "true");
+    await expect(input).toHaveAttribute("aria-controls", menu.id);
+    await expect(input).toHaveFocus();
     await expect(within(menu).getByRole("group", { name: "Repositories" })).toBeVisible();
     const filesGroup = within(menu).getByRole("group", { name: "Files" });
     await expect(within(filesGroup).getAllByRole("option")).toHaveLength(3);
+
+    const menuBox = menu.getBoundingClientRect();
+    const inputBox = input.getBoundingClientRect();
+    await expect(menuBox.bottom).toBeLessThanOrEqual(inputBox.top + 24);
   },
 };
 
 export const MentionKeyboard: Story = {
-  render: () => <ContextComposerDemo initialPrompt="Explain how @comp" />,
-  play: async ({ canvas }) => {
-    const input = canvas.getByRole<HTMLTextAreaElement>("combobox", { name: "Message" });
-    const menu = canvas.getByRole("listbox", { name: "Mentions" });
+  render: () => <InlineComposerDemo initialValue={sentence`Explain how @comp`} autoFocus />,
+  play: async ({ canvas, canvasElement }) => {
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    const body = within(canvasElement.ownerDocument.body);
+    const menu = await body.findByRole("listbox", { name: "Mentions" });
 
-    input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
     await userEvent.keyboard("{ArrowDown}");
     const options = within(menu).getAllByRole("option");
     await expect(options[1]).toHaveAttribute("aria-selected", "true");
     await expect(input).toHaveAttribute("aria-activedescendant", options[1]!.id);
 
     await userEvent.keyboard("{Enter}");
-    await expect(canvas.queryByRole("listbox")).not.toBeInTheDocument();
-    await expect(input).toHaveValue("Explain how ");
-    const tray = canvas.getByRole("list", { name: "Message context" });
-    await expect(within(tray).getByRole("listitem")).toHaveTextContent("composer.tsx");
+    await waitFor(() => expect(body.queryByRole("listbox")).not.toBeInTheDocument());
+    await waitFor(() => expect(within(input).getByText("composer.tsx")).toBeVisible());
+    await expectSerialized(canvas, {
+      text: "Explain how @composer.tsx ",
+      mentions: [{ start: 12, end: 25, key: files[1]!.key }],
+    });
 
-    await userEvent.keyboard("@chef");
-    await expect(await canvas.findByRole("listbox", { name: "Mentions" })).toBeVisible();
+    await userEvent.keyboard("and @chef");
+    await expect(await body.findByRole("listbox", { name: "Mentions" })).toBeVisible();
     await userEvent.keyboard("{Escape}");
-    await expect(canvas.queryByRole("listbox")).not.toBeInTheDocument();
-    await expect(input).toHaveValue("Explain how @chef");
-  },
-};
-
-export const SkillsMenu: Story = {
-  render: () => <ContextComposerDemo initialPrompt="/" />,
-  play: async ({ canvas }) => {
-    const menu = canvas.getByRole("listbox", { name: "Skills" });
-    await expect(within(menu).getAllByRole("option")).toHaveLength(3);
+    await waitFor(() => expect(body.queryByRole("listbox")).not.toBeInTheDocument());
+    await expect(input).toHaveAttribute("aria-expanded", "false");
+    await expectSerialized(canvas, {
+      text: "Explain how @composer.tsx and @chef",
+      mentions: [{ start: 12, end: 25, key: files[1]!.key }],
+    });
   },
 };
 
 export const PickSkill: Story = {
-  render: () => <ContextComposerDemo initialPrompt="/" />,
-  play: async ({ canvas }) => {
-    const input = canvas.getByRole<HTMLTextAreaElement>("combobox", { name: "Message" });
-    const menu = canvas.getByRole("listbox", { name: "Skills" });
+  render: () => <InlineComposerDemo initialValue={sentence`Fix the card `} autoFocus />,
+  play: async ({ canvas, canvasElement }) => {
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    const body = within(canvasElement.ownerDocument.body);
 
-    input.focus();
-    input.setSelectionRange(1, 1);
-    await userEvent.keyboard("dia");
+    await userEvent.keyboard("/bet");
+    const menu = await body.findByRole("listbox", { name: "Skills" });
     await expect(within(menu).getAllByRole("option")).toHaveLength(1);
-    await userEvent.click(within(menu).getByRole("option", { name: /diagnosing-bugs/ }));
+    await userEvent.click(within(menu).getByRole("option", { name: /better-ui/ }));
 
-    await expect(input).toHaveValue("");
+    await waitFor(() => expect(body.queryByRole("listbox")).not.toBeInTheDocument());
     await expect(input).toHaveFocus();
-    const tray = canvas.getByRole("list", { name: "Message context" });
-    await expect(within(tray).getByRole("listitem")).toHaveTextContent("/diagnosing-bugs");
+    await expect(input).toHaveTextContent(/better-ui skill/);
+    await expectSerialized(canvas, {
+      text: "Fix the card /better-ui ",
+      mentions: [{ start: 13, end: 23, key: betterUi.key }],
+    });
+  },
+};
+
+export const AtomicChips: Story = {
+  render: () => <InlineComposerDemo initialValue={sentence`Fix ${mainFile} now`} autoFocus />,
+  play: async ({ canvas }) => {
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    await waitFor(() => expect(input).toHaveFocus());
+
+    await userEvent.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}X");
+    await expectSerialized(canvas, {
+      text: "Fix X@main.tsx now",
+      mentions: [{ start: 5, end: 14, key: mainFile.key }],
+    });
+
+    await userEvent.keyboard("{ArrowRight}Y");
+    await expectSerialized(canvas, {
+      text: "Fix X@main.tsxY now",
+      mentions: [{ start: 5, end: 14, key: mainFile.key }],
+    });
+
+    await userEvent.keyboard("{Backspace}{Backspace}");
+    await expectSerialized(canvas, { text: "Fix X now", mentions: [] });
+    await expect(within(input).queryByText("main.tsx")).not.toBeInTheDocument();
+  },
+};
+
+export const MultilineOffsets: Story = {
+  render: () => <InlineComposerDemo autoFocus />,
+  play: async ({ canvas, canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    await waitFor(() => expect(input).toHaveFocus());
+
+    await userEvent.keyboard("Look at @chef-w");
+    await body.findByRole("listbox", { name: "Mentions" });
+    await userEvent.keyboard("{Tab}");
+    await userEvent.keyboard("{Shift>}{Enter}{/Shift}then /tdd");
+    await body.findByRole("listbox", { name: "Skills" });
+    await userEvent.keyboard("{Enter}please");
+
+    await expectSerialized(canvas, {
+      text: "Look at @chef-web \nthen /tdd please",
+      mentions: [
+        { start: 8, end: 17, key: repositories[0]!.key },
+        { start: 24, end: 28, key: skills[3]!.key },
+      ],
+    });
+
+    await userEvent.keyboard("{Enter}");
+    const sent = canvas.getByRole("region", { name: "Sent message" });
+    await expect(sent).toHaveTextContent(/Look at chef-web.*then tdd skill.*please/);
+    await expectSerialized(canvas, { text: "", mentions: [] });
+  },
+};
+
+export const PastePlainText: Story = {
+  render: () => <InlineComposerDemo initialValue={sentence`Note: `} autoFocus />,
+  play: async ({ canvas }) => {
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    await waitFor(() => expect(input).toHaveFocus());
+
+    const text = new DataTransfer();
+    text.setData("text/plain", "bold words\nsecond line");
+    text.setData("text/html", "<b>bold</b> <i>words</i><br>second line");
+    input.dispatchEvent(
+      new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: text }),
+    );
+
+    await expectSerialized(canvas, { text: "Note: bold words\nsecond line", mentions: [] });
+    await expect(input.querySelector("b, i, strong, em")).toBeNull();
+
+    const image = new DataTransfer();
+    image.items.add(new File(["fake png"], "pasted.png", { type: "image/png" }));
+    input.dispatchEvent(
+      new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: image }),
+    );
+
+    const tray = await canvas.findByRole("list", { name: "Attachments" });
+    await expect(within(tray).getByRole("listitem")).toHaveTextContent("pasted.png");
+    await expectSerialized(canvas, { text: "Note: bold words\nsecond line", mentions: [] });
+  },
+};
+
+export const ImeComposition: Story = {
+  render: () => <InlineComposerDemo initialValue={sentence`Translate `} autoFocus />,
+  play: async ({ canvas }) => {
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    await waitFor(() => expect(input).toHaveFocus());
+
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key: "Enter",
+        keyCode: 229,
+        isComposing: true,
+      }),
+    );
+
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter", keyCode: 229 }),
+    );
+
+    await expect(canvas.getByRole("region", { name: "Sent message" })).toHaveTextContent(
+      "No message sent",
+    );
+
+    await userEvent.keyboard("{Enter}");
+    await expect(canvas.getByRole("region", { name: "Sent message" })).toHaveTextContent(
+      "Translate",
+    );
+  },
+};
+
+export const AttachmentTray: Story = {
+  render: () => <InlineComposerDemo attachments={initialAttachments} />,
+  play: async ({ canvas }) => {
+    const tray = canvas.getByRole("list", { name: "Attachments" });
+    const items = within(tray).getAllByRole("listitem");
+    await expect(items).toHaveLength(3);
+    await expect(items[1]).toHaveAttribute("aria-busy", "true");
+
+    await userEvent.click(canvas.getByRole("button", { name: "Remove dashboard-mockup.png" }));
+    await expect(within(tray).getAllByRole("listitem")).toHaveLength(2);
   },
 };
 
 export const DropOverlay: Story = {
-  render: () => <ContextComposerDemo chips={initialChips.slice(0, 2)} dragging />,
+  render: () => <InlineComposerDemo attachments={initialAttachments.slice(0, 1)} dragging />,
   play: async ({ canvas }) => {
     await expect(canvas.getByText("Drop files to attach")).toBeVisible();
   },
 };
 
 export const DropFiles: Story = {
-  render: () => <ContextComposerDemo dragging />,
+  render: () => <InlineComposerDemo dragging />,
   play: async ({ canvas, canvasElement }) => {
     const overlay = canvas.getByText("Drop files to attach");
     await expect(overlay).toBeVisible();
@@ -694,7 +818,7 @@ export const DropFiles: Story = {
     );
 
     await waitFor(() => expect(overlay).not.toBeVisible());
-    const tray = canvas.getByRole("list", { name: "Message context" });
+    const tray = canvas.getByRole("list", { name: "Attachments" });
     const items = within(tray).getAllByRole("listitem");
     await expect(items).toHaveLength(2);
     await expect(items[0]).toHaveAttribute("aria-busy", "true");

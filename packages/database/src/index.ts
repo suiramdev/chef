@@ -519,6 +519,17 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             if ((version?.user_version ?? 0) < 3) yield* sql`PRAGMA user_version = 3`;
 
+            if ((version?.user_version ?? 0) < 4) {
+              yield* sql`UPDATE conversation_events SET event = json_set(event, '$.context',
+                json_object('mentions', json('[]'), 'attachments',
+                  json(coalesce(json_extract(event, '$.context.attachments'), '[]'))))
+              WHERE json_extract(event, '$.type') = 'message-start'
+                AND json_type(event, '$.context') = 'object'
+                AND json_type(event, '$.context.mentions') IS NULL`;
+
+              yield* sql`PRAGMA user_version = 4`;
+            }
+
             const harnessTables = (yield* sql<{ name: string }>`SELECT name FROM sqlite_master
               WHERE type = 'table' AND name IN ('harness_settings', 'harness_models')`).map(
               (table) => table.name,
@@ -1063,21 +1074,13 @@ export async function openDatabase(filename: string): Promise<Database> {
                   attachments.push(Schema.decodeUnknownSync(MessageAttachment)(row));
                 }
 
-                const context: MessageContext = {
-                  repositoryIds: requested.repositoryIds,
-                  files: requested.files,
-                  skill: requested.skill,
-                  attachments,
-                };
+                const context: MessageContext = { mentions: requested.mentions, attachments };
 
                 const messageId = randomUUID();
                 const events: ConversationEvent[] = [];
 
                 for (const event of [
-                  context.repositoryIds.length ||
-                  context.files.length ||
-                  context.skill !== null ||
-                  context.attachments.length
+                  context.mentions.length || context.attachments.length
                     ? { type: "message-start" as const, messageId, role: "user" as const, context }
                     : { type: "message-start" as const, messageId, role: "user" as const },
                   { type: "message-delta", messageId, text: prompt },

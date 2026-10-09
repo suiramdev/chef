@@ -19,9 +19,7 @@ import {
 } from "../controlled-claude";
 
 const noContext: ConversationRunContext = {
-  repositoryIds: [],
-  files: [],
-  skill: null,
+  mentions: [],
   attachmentIds: [],
 };
 

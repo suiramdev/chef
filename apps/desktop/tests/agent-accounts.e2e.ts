@@ -323,7 +323,7 @@ test("browser sign-in connects only its default profile, then account selection 
             harnessId: "claude",
             mode: "worktree",
             prompt: "Historical payload",
-            context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+            context: { mentions: [], attachmentIds: [] },
           })
           .catch(() => null),
       created.projectId,
@@ -335,7 +335,7 @@ test("browser sign-in connects only its default profile, then account selection 
     await window.getByRole("button", { name: "Start conversation", exact: true }).click();
 
     await expect(window.getByRole("alert")).toBeVisible();
-    await expect(window.getByLabel("Prompt", { exact: true })).toHaveValue(
+    await expect(window.getByLabel("Prompt", { exact: true })).toHaveText(
       "fixture:no-repositories",
     );
 
@@ -604,7 +604,7 @@ test("migrated Claude Thread recalls old native memory only in its original prof
         type: "send-message",
         threadId: legacy.id,
         prompt: "Repeat marker",
-        context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+        context: { mentions: [], attachmentIds: [] },
         model: null,
         effort: null,
         fastMode: false,
@@ -665,7 +665,7 @@ test("migrated Claude Thread recalls old native memory only in its original prof
           type: "send-message",
           threadId: legacy.id,
           prompt: "Repeat marker",
-          context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+          context: { mentions: [], attachmentIds: [] },
           model: null,
           effort: null,
           fastMode: false,
@@ -764,7 +764,7 @@ test("native probe failure stays unverified and installed sign-in recovery prese
 
     await expect(window.getByRole("alert")).toBeVisible();
     expect((await snapshot(window)).threads).toEqual([]);
-    await expect(window.getByLabel("Prompt", { exact: true })).toHaveValue(
+    await expect(window.getByLabel("Prompt", { exact: true })).toHaveText(
       "Keep this draft while signing in",
     );
 
@@ -787,7 +787,7 @@ test("native probe failure stays unverified and installed sign-in recovery prese
 
     await expect(selector).toHaveAccessibleName(`Model: ${claude.name}, Default`);
     await expect(window.getByText(/API billing/).first()).toBeVisible();
-    await expect(window.getByLabel("Prompt", { exact: true })).toHaveValue(
+    await expect(window.getByLabel("Prompt", { exact: true })).toHaveText(
       "Keep this draft while signing in",
     );
 
@@ -1322,7 +1322,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
 
     await expect(window.getByRole("alert")).toBeVisible();
     expect((await snapshot(window)).threads).toEqual([]);
-    await expect(window.getByLabel("Prompt", { exact: true })).toHaveValue(
+    await expect(window.getByLabel("Prompt", { exact: true })).toHaveText(
       "Keep this draft until subscription sign-in",
     );
 
@@ -1336,14 +1336,14 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
 
     await expect(startButton).toBeDisabled();
     await expect(draft).toBeEnabled();
-    await expect(draft).toHaveValue("Keep this draft until subscription sign-in");
+    await expect(draft).toHaveText("Keep this draft until subscription sign-in");
     await expect(selector).toHaveAccessibleName(`Model: ${a.name}, Default (Fixture Opus)`);
 
     await draft.fill("Edited draft while this profile uses API billing");
     await draft.press("Enter");
 
     await expect(draft).toBeFocused();
-    await expect(draft).toHaveValue("Edited draft while this profile uses API billing");
+    await expect(draft).toHaveText("Edited draft while this profile uses API billing");
     expect((await snapshot(window)).threads).toEqual([]);
 
     const disabledStart = await startButton.boundingBox();
@@ -1367,7 +1367,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     });
 
     await expect(selector).toHaveAccessibleName(`Model: ${a.name}, Default (Fixture Opus)`);
-    await expect(draft).toHaveValue("Edited draft while this profile uses API billing");
+    await expect(draft).toHaveText("Edited draft while this profile uses API billing");
     await expect(startButton).toBeEnabled();
 
     const markerA = `A_${randomUUID()}`;
@@ -1379,7 +1379,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
         agentAccountId: accountId,
         mode: "checkout",
         prompt: `Remember marker: ${marker}`,
-        context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+        context: { mentions: [], attachmentIds: [] },
         model: null,
         effort: null,
         fastMode: false,
@@ -1529,7 +1529,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
           type: "send-message",
           threadId: id,
           prompt: "Repeat marker",
-          context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+          context: { mentions: [], attachmentIds: [] },
           model: null,
           effort: null,
           fastMode: false,
@@ -1581,7 +1581,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
         type: "send-message",
         threadId: threadB,
         prompt: "Repeat marker",
-        context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+        context: { mentions: [], attachmentIds: [] },
         model: null,
         effort: null,
         fastMode: false,
@@ -2328,7 +2328,7 @@ test("account activation persists without replacing a chosen identity or cancell
     });
 
     await expect(selector).toHaveAccessibleName(`Model: ${a.name}, Default (Fixture Opus)`);
-    await expect(draft).toHaveValue("Keep my chosen profile and draft");
+    await expect(draft).toHaveText("Keep my chosen profile and draft");
     await expect(draft).toBeEnabled();
     await expect(
       window.getByRole("button", { name: "Start conversation", exact: true }),
@@ -2339,7 +2339,7 @@ test("account activation persists without replacing a chosen identity or cancell
     await draft.fill("Edited while disabled");
     await draft.press("Enter");
 
-    await expect(draft).toHaveValue("Edited while disabled");
+    await expect(draft).toHaveText("Edited while disabled");
 
     const rejected = await request(window, {
       type: "start-conversation",
@@ -2347,7 +2347,7 @@ test("account activation persists without replacing a chosen identity or cancell
       agentAccountId: a.id,
       mode: "checkout",
       prompt: "Must not fall back to B",
-      context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+      context: { mentions: [], attachmentIds: [] },
       model: null,
       effort: null,
       fastMode: false,
@@ -2371,7 +2371,7 @@ test("account activation persists without replacing a chosen identity or cancell
           enabled: true,
         });
 
-        await expect(draft).toHaveValue("Edited while disabled");
+        await expect(draft).toHaveText("Edited while disabled");
 
         await draft.fill(`Remember marker: ${marker}`);
         await window.getByRole("button", { name: "Start conversation", exact: true }).click();
@@ -2439,13 +2439,13 @@ test("account activation persists without replacing a chosen identity or cancell
 
         await message.press("Enter");
 
-        await expect(message).toHaveValue("Repeat marker");
+        await expect(message).toHaveText("Repeat marker");
 
         const deniedFollowup = await request(window, {
           type: "send-message",
           threadId: thread.id,
           prompt: "Must not reserve a follow-up",
-          context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+          context: { mentions: [], attachmentIds: [] },
           model: null,
           effort: null,
           fastMode: false,
@@ -2476,7 +2476,7 @@ test("account activation persists without replacing a chosen identity or cancell
           )
           .toBe(true);
 
-        await expect(message).toHaveValue("Repeat marker");
+        await expect(message).toHaveText("Repeat marker");
         await expect(
           window.getByRole("button", { name: "Send message", exact: true }),
         ).toBeEnabled();
@@ -2572,7 +2572,7 @@ test("disabling during native preflight rejects initial and follow-up reservatio
       agentAccountId: claude.id,
       mode: "checkout",
       prompt: "fixture:no-repositories",
-      context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+      context: { mentions: [], attachmentIds: [] },
       model: null,
       effort: null,
       fastMode: false,
@@ -2611,7 +2611,7 @@ test("disabling during native preflight rejects initial and follow-up reservatio
                     agentAccountId: claude.id,
                     mode: "checkout",
                     prompt: "Must not create a Thread after preflight",
-                    context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+                    context: { mentions: [], attachmentIds: [] },
                     model: null,
                     effort: null,
                     fastMode: false,
@@ -2620,7 +2620,7 @@ test("disabling during native preflight rejects initial and follow-up reservatio
                     type: "send-message",
                     threadId: started.threadId,
                     prompt: "Must not append a message after preflight",
-                    context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+                    context: { mentions: [], attachmentIds: [] },
                     model: null,
                     effort: null,
                     fastMode: false,
@@ -2675,7 +2675,7 @@ test("disabling during native preflight rejects initial and follow-up reservatio
           type: "send-message",
           threadId: started.threadId,
           prompt: "fixture:no-repositories",
-          context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+          context: { mentions: [], attachmentIds: [] },
           model: null,
           effort: null,
           fastMode: false,

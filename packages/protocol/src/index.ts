@@ -155,9 +155,7 @@ export type CreateProjectCommand = typeof CreateProjectCommand.Type;
 const ConversationPrompt = Schema.String.pipe(Schema.pattern(/\S/), Schema.maxLength(16384));
 
 export const PromptContext = Schema.Struct({
-  repositoryIds: MessageContext.fields.repositoryIds,
-  files: MessageContext.fields.files,
-  skill: MessageContext.fields.skill,
+  mentions: MessageContext.fields.mentions,
   attachmentIds: Schema.Array(Schema.UUID).pipe(Schema.maxItems(attachmentCountLimit)),
 });
 

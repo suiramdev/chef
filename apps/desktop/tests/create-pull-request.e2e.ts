@@ -175,7 +175,10 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
             agentAccountId: account.id,
             mode: "worktree",
             prompt: "Work in @engine",
-            context: { repositoryIds: [repositoryId], files: [], skill: null, attachmentIds: [] },
+            context: {
+              mentions: [{ start: 8, end: 15, target: { type: "repository", repositoryId } }],
+              attachmentIds: [],
+            },
             model: null,
             effort: null,
             fastMode: false,

@@ -372,7 +372,7 @@ test("Model, effort and fast mode chosen per message reach each Run of the Threa
       agentAccountId: account.id,
       mode: "checkout",
       prompt: "Think hard and fast",
-      context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+      context: { mentions: [], attachmentIds: [] },
       model: "fixture-opus",
       effort: "high",
       fastMode: true,
@@ -388,7 +388,7 @@ test("Model, effort and fast mode chosen per message reach each Run of the Threa
         type: "send-message",
         threadId,
         prompt: "Now answer briefly",
-        context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+        context: { mentions: [], attachmentIds: [] },
         model: "fixture-haiku",
         effort: "low",
         fastMode: false,
@@ -754,20 +754,29 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
       size: Buffer.from(pixel, "base64").length,
     });
 
-    const repositoryIds: string[] = [];
-    const context = {
-      repositoryIds,
-      files: [{ repositoryId: pantry.id, path: "src/stock.ts" }],
-      skill: "stocktake",
-    };
+    const prompt = "Update @stock.ts using /stocktake, then tell me what to restock";
+    const fileStart = prompt.indexOf("@stock.ts");
+    const skillStart = prompt.indexOf("/stocktake");
+    const mentions = [
+      {
+        start: fileStart,
+        end: fileStart + "@stock.ts".length,
+        target: { type: "file" as const, repositoryId: pantry.id, path: "src/stock.ts" },
+      },
+      {
+        start: skillStart,
+        end: skillStart + "/stocktake".length,
+        target: { type: "skill" as const, name: "stocktake" },
+      },
+    ];
 
     const started = await request(window, {
       type: "start-conversation",
       projectId: created.projectId,
       agentAccountId: account.id,
       mode: "checkout",
-      prompt: "What should I restock?",
-      context: { ...context, attachmentIds: [image.attachment.id, text.attachment.id] },
+      prompt,
+      context: { mentions, attachmentIds: [image.attachment.id, text.attachment.id] },
       model: null,
       effort: null,
       fastMode: false,
@@ -785,7 +794,7 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
     expect(
       replay.events.find((event) => event.type === "message-start" && event.role === "user"),
     ).toMatchObject({
-      context: { ...context, attachments: [image.attachment, text.attachment] },
+      context: { mentions, attachments: [image.attachment, text.attachment] },
     });
 
     const workspace = replay.thread.workspaces.find((item) => item.repositoryId === pantry.id);
@@ -808,8 +817,9 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
       );
 
     expect(response?.images).toEqual([{ mediaType: "image/png", data: pixel }]);
+    expect(response?.prompt).toContain(`\n\nUser prompt:\n${prompt}`);
     expect(response?.prompt).toContain(
-      `- ${path.join(workspace.workspacePath, "src", "stock.ts")} (Repository ${pantry.name})`,
+      `Mentions in the user prompt, by their exact text:\n- "@stock.ts" means the file ${path.join(workspace.workspacePath, "src", "stock.ts")} (Repository ${pantry.name})\n- "/stocktake" means the Repository skill "stocktake": before answering, follow it (included below); its files are in ${path.join(pantry.repositoryPath, ".claude", "skills", "stocktake")}.`,
     );
 
     const attachedPath = response?.prompt
@@ -822,10 +832,8 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
     expect(await readFile(attachedPath, "utf8")).toBe("Restock rye\n");
     expect(response?.prompt).toContain("Attached images, included with this message: shelf.png");
     expect(response?.prompt).toContain(
-      `Before answering, follow the Repository skill "stocktake" below; its files are in ${path.join(pantry.repositoryPath, ".claude", "skills", "stocktake")}.\n<skill>\n---\nname: stocktake`,
+      '<skill name="stocktake">\n---\nname: stocktake\ndescription: Count the pantry\n---\nCount every shelf twice.\n\n</skill>',
     );
-
-    expect(response?.prompt).toContain("Count every shelf twice.\n\n</skill>");
 
     expect(
       await request(window, {
@@ -841,7 +849,7 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
       agentAccountId: account.id,
       mode: "checkout",
       prompt: "fixture:no-repositories",
-      context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+      context: { mentions: [], attachmentIds: [] },
       model: null,
       effort: null,
       fastMode: false,
@@ -864,7 +872,7 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
         type: "send-message",
         threadId: other.threadId,
         prompt: "Reuse the shelf photo",
-        context: { repositoryIds: [], files: [], skill: null, attachmentIds: [text.attachment.id] },
+        context: { mentions: [], attachmentIds: [text.attachment.id] },
         model: null,
         effort: null,
         fastMode: false,

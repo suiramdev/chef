@@ -3,6 +3,7 @@ import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import { ComposerControl, ComposerControlSeparator } from "@chef/ui/components/composer";
+import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -34,12 +35,13 @@ import {
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
 import {
-  emptyPromptContext,
-  projectIndependentContext,
+  emptyComposerValue,
+  projectIndependentValue,
   PromptComposer,
   promptContext,
   PromptSubmit,
-  type PromptContextDraft,
+  type ComposerAttachment,
+  type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 
 const workspaceModes = { worktree: "New worktree", checkout: "Existing checkout" };
@@ -56,8 +58,8 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
 
   const [projectId, setProjectId] = useState<string | null>(initialProject?.id ?? null);
   const [agentAccountId, setAgentAccountId] = useState<string | null>(null);
-  const [prompt, setPrompt] = useState("");
-  const [context, setContext] = useState<PromptContextDraft>(emptyPromptContext);
+  const [prompt, setPrompt] = useState(emptyComposerValue);
+  const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
   const [mode, setMode] = useState<"worktree" | "checkout">("worktree");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; field: string }>();
@@ -125,6 +127,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   const current = useRef(true);
   const submitting = useRef(false);
   const fields = useRef<Record<string, HTMLElement | null>>({});
+  const composer = useRef<PromptComposerHandle>(null);
   const restoreField = useRef<string | undefined>(undefined);
 
   useEffect(() => {
@@ -169,12 +172,12 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
 
   function changeProject(value: string | null) {
     if (value === projectId) return;
-    setContext(projectIndependentContext);
+    setPrompt(projectIndependentValue);
     setProjectId(value);
     setError(undefined);
   }
 
-  function changePrompt(value: string) {
+  function changePrompt(value: ComposerEditorValue) {
     setPrompt(value);
     setError((current) => (current?.field === "prompt" ? undefined : current));
   }
@@ -185,7 +188,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
 
     target?.focus();
 
-    if (!target || document.activeElement !== target) fields.current.prompt?.focus();
+    if (!target || document.activeElement !== target) composer.current?.focus();
   }
 
   function fail(message: string, field = "prompt") {
@@ -217,8 +220,10 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
         "account",
       );
 
-    if (!prompt.trim()) return fail("Describe what you would like the agent to work on.");
-    if (prompt.length > 16384) return fail("Shorten your prompt to 16,384 characters or fewer.");
+    if (!prompt.text.trim()) return fail("Describe what you would like the agent to work on.");
+    if (prompt.text.length > 16384)
+      return fail("Shorten your prompt to 16,384 characters or fewer.");
+
     submitting.current = true;
     setBusy(true);
     setError(undefined);
@@ -229,8 +234,8 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
         projectId: project.id,
         agentAccountId: selectedAccount.id,
         mode,
-        prompt,
-        context: promptContext(context),
+        prompt: prompt.text,
+        context: promptContext(prompt, attachments),
         model,
         effort: traits.effort,
         fastMode: traits.fastMode,
@@ -294,10 +299,11 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
         </Empty>
       ) : (
         <PromptComposer
+          ref={composer}
           value={prompt}
           onValueChange={changePrompt}
-          context={context}
-          onContextChange={setContext}
+          attachments={attachments}
+          onAttachmentsChange={setAttachments}
           projectId={project?.id ?? null}
           threadId={null}
           agentAccountId={selectedAccount?.id ?? null}
@@ -305,15 +311,11 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
           onSubmit={() => void submit()}
           formLabel="New thread"
           label="Prompt"
-          placeholder="What would you like to work on? @ for context, / for skills"
-          rows={3}
+          placeholder="What would you like to work on? @ for repositories and files, / for skills"
           disabled={busy || view.status !== "ready"}
           blocked={startBlocked || selectedLoading}
           error={error?.field === "prompt" ? error.message : undefined}
           autoFocus
-          inputRef={(element) => {
-            fields.current.prompt = element;
-          }}
           controls={
             <>
               <ModelSelector

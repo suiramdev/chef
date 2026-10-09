@@ -203,9 +203,15 @@ test("a Thread shows the GitHub pull request of its published branch and all its
             mode: "worktree",
             prompt: "Work in @engine and @web",
             context: {
-              repositoryIds: project.repositories.map((item) => item.id),
-              files: [],
-              skill: null,
+              mentions: project.repositories.map((item) => {
+                const start = "Work in @engine and @web".indexOf(`@${item.name}`);
+
+                return {
+                  start,
+                  end: start + item.name.length + 1,
+                  target: { type: "repository" as const, repositoryId: item.id },
+                };
+              }),
               attachmentIds: [],
             },
             model: null,

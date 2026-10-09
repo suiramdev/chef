@@ -22,9 +22,7 @@ type EventBody<T = ConversationEvent> = T extends unknown
   : never;
 
 const noContext: ConversationRunContext = {
-  repositoryIds: [],
-  files: [],
-  skill: null,
+  mentions: [],
   attachmentIds: [],
 };
 

@@ -439,29 +439,78 @@ export class ConversationManager {
   private async attachedContext(
     thread: Thread,
     project: Project,
+    prompt: string,
     request: MessageContext,
-    skill: LocatedSkill | null,
+    skills: readonly LocatedSkill[],
   ): Promise<{ section: string; images: AgentImage[]; directories: string[] }> {
-    const files = request.files.map((file) => {
-      const repository = project.repositories.find((item) => item.id === file.repositoryId);
+    const workspaceOf = (repositoryId: string) => {
+      const repository = project.repositories.find((item) => item.id === repositoryId);
       const root = thread.workspaces.find(
-        (workspace) => workspace.repositoryId === file.repositoryId,
+        (workspace) => workspace.repositoryId === repositoryId,
       )?.workspacePath;
 
       if (!repository || !root)
         throw new ConversationError(
-          "A referenced file's Repository has no workspace in this Thread.",
+          "A mentioned Repository has no workspace in this Thread.",
           "context",
         );
 
-      const path = resolve(root, file.path);
-      const inside = relative(root, path);
+      return { repository, root };
+    };
 
-      if (!inside || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside))
-        throw new ConversationError("A referenced file is outside its Repository.", "context");
+    const meanings = new Map<string, string>();
+    const skillBodies: string[] = [];
 
-      return `- ${path} (Repository ${repository.name})`;
-    });
+    for (const mention of request.mentions) {
+      const text = JSON.stringify(prompt.slice(mention.start, mention.end));
+      const target = mention.target;
+      const key = `${text}\0${JSON.stringify(target)}`;
+
+      if (meanings.has(key)) continue;
+
+      if (target.type === "repository") {
+        const { repository, root } = workspaceOf(target.repositoryId);
+        meanings.set(
+          key,
+          `- ${text} means the Repository ${repository.name}, whose workspace is ${root}`,
+        );
+      } else if (target.type === "file") {
+        const { repository, root } = workspaceOf(target.repositoryId);
+        const path = resolve(root, target.path);
+        const inside = relative(root, path);
+
+        if (!inside || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside))
+          throw new ConversationError("A mentioned file is outside its Repository.", "context");
+
+        meanings.set(key, `- ${text} means the file ${path} (Repository ${repository.name})`);
+      } else {
+        const skill = skills.find((item) => item.name === target.name);
+
+        if (!skill)
+          throw new ConversationError(
+            `The skill "${target.name}" is no longer available.`,
+            "context",
+          );
+
+        if (skill.scope === "user")
+          meanings.set(
+            key,
+            `- ${text} means the skill "${skill.name}": before answering, invoke the Skill tool with the skill "${skill.name}" and follow it.`,
+          );
+        else {
+          meanings.set(
+            key,
+            `- ${text} means the Repository skill "${skill.name}": before answering, follow it (included below); its files are in ${skill.directory}.`,
+          );
+
+          skillBodies.push(
+            `<skill name="${skill.name}">`,
+            await readFile(join(skill.directory, "SKILL.md"), "utf8"),
+            "</skill>",
+          );
+        }
+      }
+    }
 
     const root = request.attachments.length
       ? await realpath(join(this.dataDirectory, "attachments"))
@@ -493,22 +542,14 @@ export class ConversationManager {
     }
 
     const lines = [
-      ...(files.length ? ["Referenced Repository files:", ...files] : []),
+      ...(meanings.size
+        ? ["Mentions in the user prompt, by their exact text:", ...meanings.values()]
+        : []),
       ...(attached.length ? ["Attached files:", ...attached] : []),
       ...(imageNames.length
         ? [`Attached images, included with this message: ${imageNames.join(", ")}`]
         : []),
-      ...(skill?.scope === "user"
-        ? [`Before answering, invoke the Skill tool with the skill "${skill.name}" and follow it.`]
-        : []),
-      ...(skill?.scope === "project"
-        ? [
-            `Before answering, follow the Repository skill "${skill.name}" below; its files are in ${skill.directory}.`,
-            "<skill>",
-            await readFile(join(skill.directory, "SKILL.md"), "utf8"),
-            "</skill>",
-          ]
-        : []),
+      ...skillBodies,
     ];
 
     return {
@@ -532,50 +573,60 @@ export class ConversationManager {
     if (!prompt.trim())
       throw new ConversationError("Enter a prompt to start the conversation.", "prompt");
 
-    const { repositoryIds, files, skill, attachmentIds } = requested;
+    const { mentions, attachmentIds } = requested;
     const projectRepositoryIds = new Set(project.repositories.map((repository) => repository.id));
+    let previousEnd = 0;
 
-    if (
-      new Set(repositoryIds).size !== repositoryIds.length ||
-      repositoryIds.some((id) => !projectRepositoryIds.has(id))
-    )
-      throw new ConversationError("Mention Repositories belonging to this Project.", "repository");
+    for (const { start, end, target } of mentions) {
+      if (start < previousEnd || end <= start || end > prompt.length)
+        throw new ConversationError(
+          "Place each mention inside the prompt without overlapping another.",
+          "context",
+        );
 
-    if (
-      new Set(files.map((file) => `${file.repositoryId}/${file.path}`)).size !== files.length ||
-      files.some(
-        (file) =>
-          !projectRepositoryIds.has(file.repositoryId) ||
-          file.path
-            .split("/")
-            .some((segment) => ["", ".", ".."].includes(segment) || segment.includes("\0")),
+      previousEnd = end;
+
+      if (target.type !== "skill" && !projectRepositoryIds.has(target.repositoryId))
+        throw new ConversationError(
+          "Mention Repositories and files belonging to this Project.",
+          "context",
+        );
+
+      if (
+        target.type === "file" &&
+        target.path
+          .split("/")
+          .some((segment) => ["", ".", ".."].includes(segment) || segment.includes("\0"))
       )
-    )
-      throw new ConversationError(
-        "Reference each file once, inside a Repository of this Project.",
-        "context",
-      );
+        throw new ConversationError("Mention files by their path inside a Repository.", "context");
+    }
 
     if (new Set(attachmentIds).size !== attachmentIds.length)
       throw new ConversationError("Attach each file once.", "attachment");
 
-    const located =
-      skill === null
-        ? null
-        : await resolveSkill(
-            {
-              configDirectory: agent.account.configDirectory,
-              repositoryPaths: project.repositories.map(
-                (repository) =>
-                  thread.workspaces.find((workspace) => workspace.repositoryId === repository.id)
-                    ?.workspacePath ?? repository.repositoryPath,
-              ),
-            },
-            skill,
-          );
+    const skillNames = [
+      ...new Set(mentions.flatMap(({ target }) => (target.type === "skill" ? [target.name] : []))),
+    ];
 
-    if (skill !== null && !located)
-      throw new ConversationError(`The skill "${skill}" is no longer available.`, "context");
+    const skillSources = {
+      configDirectory: agent.account.configDirectory,
+      repositoryPaths: project.repositories.map(
+        (repository) =>
+          thread.workspaces.find((workspace) => workspace.repositoryId === repository.id)
+            ?.workspacePath ?? repository.repositoryPath,
+      ),
+    };
+
+    const located: LocatedSkill[] = [];
+
+    for (const name of skillNames) {
+      const skill = await resolveSkill(skillSources, name);
+
+      if (!skill)
+        throw new ConversationError(`The skill "${name}" is no longer available.`, "context");
+
+      located.push(skill);
+    }
 
     const reservation = Promise.withResolvers<void>();
     const run: LiveRun = {
@@ -601,9 +652,7 @@ export class ConversationManager {
     this.runs.set(thread.id, run);
     const start = events.find((event) => event.type === "message-start");
     const context: MessageContext = {
-      repositoryIds,
-      files,
-      skill,
+      mentions,
       attachments: (start?.type === "message-start" && start.context?.attachments) || [],
     };
 
@@ -738,10 +787,14 @@ export class ConversationManager {
     agent: ResolvedAgentAccount,
     prompt: string,
     request: MessageContext,
-    skill: LocatedSkill | null,
+    skills: readonly LocatedSkill[],
   ): Promise<void> {
     const repositoryIds = [
-      ...new Set([...request.repositoryIds, ...request.files.map((file) => file.repositoryId)]),
+      ...new Set(
+        request.mentions.flatMap(({ target }) =>
+          target.type === "skill" ? [] : [target.repositoryId],
+        ),
+      ),
     ];
 
     let assistantStarted = false;
@@ -872,7 +925,7 @@ export class ConversationManager {
           (workspace) => workspace.workspacePath === workingDirectory,
         );
 
-        const attached = await this.attachedContext(run.thread, project, request, skill);
+        const attached = await this.attachedContext(run.thread, project, prompt, request, skills);
         const directories = [
           ...paths.filter((path) => path !== workingDirectory),
           ...attached.directories,

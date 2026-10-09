@@ -1,11 +1,5 @@
 import { IconFileBend } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileBend";
-import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText";
-import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
-import type {
-  MessageAttachment,
-  MessageContext as MessageContextValue,
-  Repository,
-} from "@chef/domain";
+import type { MessageAttachment } from "@chef/domain";
 import { Attachment, AttachmentMedia, AttachmentTrigger } from "@chef/ui/components/attachment";
 import { ComposerChip } from "@chef/ui/components/composer";
 import {
@@ -19,7 +13,6 @@ import {
 import { Skeleton } from "@chef/ui/components/skeleton";
 import { useEffect, useState } from "react";
 
-import { RepositoryIcon } from "../../../entities/repository";
 import { desktop } from "../../../shared/api";
 import { formatByteSize } from "../../../shared/lib/format-bytes";
 
@@ -65,64 +58,23 @@ function loadPreview(threadId: string, attachmentId: string) {
   return load;
 }
 
-export function MessageContext({
+export function MessageAttachments({
   threadId,
-  context,
-  repositories,
+  attachments,
 }: {
   threadId: string;
-  context: MessageContextValue;
-  repositories: ReadonlyArray<Repository>;
+  attachments: ReadonlyArray<MessageAttachment>;
 }) {
-  const byId = new Map(repositories.map((candidate) => [candidate.id, candidate]));
   const images: MessageAttachment[] = [];
   const files: MessageAttachment[] = [];
 
-  for (const attachment of context.attachments)
+  for (const attachment of attachments)
     (attachment.mediaType.startsWith("image/") ? images : files).push(attachment);
-
-  const hasChips =
-    context.repositoryIds.length > 0 ||
-    context.files.length > 0 ||
-    context.skill !== null ||
-    files.length > 0;
 
   return (
     <>
-      {hasChips && (
-        <ul aria-label="Message context" className="flex flex-wrap justify-end gap-1.5">
-          {context.repositoryIds.map((id) => {
-            const known = byId.get(id);
-
-            return (
-              <li key={id}>
-                <ComposerChip
-                  icon={<RepositoryIcon repository={known} />}
-                  description={known?.repositoryPath ?? "No longer in this project"}
-                >
-                  {known?.name ?? "Removed repository"}
-                </ComposerChip>
-              </li>
-            );
-          })}
-          {context.files.map((file) => (
-            <li key={`${file.repositoryId}:${file.path}`}>
-              <ComposerChip
-                icon={<IconFileText aria-hidden="true" />}
-                title={byId.get(file.repositoryId)?.name ?? "Removed repository"}
-                description={file.path}
-              >
-                {file.path.slice(file.path.lastIndexOf("/") + 1)}
-              </ComposerChip>
-            </li>
-          ))}
-          {context.skill !== null && (
-            <li>
-              <ComposerChip icon={<IconSparklesTwo aria-hidden="true" />} description="Skill">
-                {context.skill}
-              </ComposerChip>
-            </li>
-          )}
+      {files.length > 0 && (
+        <ul aria-label="Attached files" className="flex flex-wrap justify-end gap-1.5">
           {files.map((attachment) => (
             <li key={attachment.id}>
               <ComposerChip

@@ -7,6 +7,7 @@ import {
   attachmentByteLimit,
   attachmentCountLimit,
   type FileReference,
+  type MentionTarget,
   type MessageAttachment,
   type Repository,
   type Skill,
@@ -21,22 +22,31 @@ import {
   ComposerFooter,
   ComposerFooterEnd,
   ComposerFooterStart,
-  ComposerInput,
   ComposerMenu,
   ComposerMenuGroup,
   ComposerMenuItem,
+  ComposerMenuPopover,
   ComposerSubmit,
+  type ComposerMentionData,
   type ComposerSubmitProps,
 } from "@chef/ui/components/composer";
+import {
+  ComposerEditor,
+  type ComposerEditorHandle,
+  type ComposerEditorValue,
+  type ComposerTrigger,
+} from "@chef/ui/components/composer-editor";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import {
   useEffect,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
   type Dispatch,
   type ReactNode,
+  type Ref,
   type SetStateAction,
 } from "react";
 
@@ -54,58 +64,171 @@ export type ComposerAttachment = {
   attachment: MessageAttachment | null;
 };
 
-export type PromptContextDraft = {
-  repositoryIds: ReadonlyArray<string>;
-  files: ReadonlyArray<FileReference>;
-  skill: Skill | null;
-  attachments: ReadonlyArray<ComposerAttachment>;
-};
+export type PromptComposerHandle = { focus(): void };
 
-export const emptyPromptContext: PromptContextDraft = {
-  repositoryIds: [],
-  files: [],
-  skill: null,
-  attachments: [],
-};
+type MentionPayload = { target: MentionTarget; projectScoped: boolean };
 
-export function promptContext(draft: PromptContextDraft): PromptContext {
+export const emptyComposerValue: ComposerEditorValue = { text: "", mentions: [] };
+
+function payloadOf(mention: ComposerMentionData) {
+  // SAFETY: every mention in the editor is built by the mention constructors below.
+  return mention.payload as MentionPayload;
+}
+
+function basename(path: string) {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
+export function repositoryMention(repository: Repository): ComposerMentionData {
   return {
-    repositoryIds: [...draft.repositoryIds],
-    files: [...draft.files],
-    skill: draft.skill?.name ?? null,
-    attachmentIds: draft.attachments.flatMap((item) =>
+    key: `repository:${repository.id}`,
+    kind: "repository",
+    text: `@${repository.name}`,
+    label: repository.name,
+    title: repository.name,
+    description: repository.repositoryPath,
+    payload: {
+      target: { type: "repository", repositoryId: repository.id },
+      projectScoped: true,
+    } satisfies MentionPayload,
+  };
+}
+
+export function fileMention(file: FileReference, repository: Repository): ComposerMentionData {
+  return {
+    key: `file:${file.repositoryId}:${file.path}`,
+    kind: "file",
+    text: `@${basename(file.path)}`,
+    label: basename(file.path),
+    title: repository.name,
+    description: file.path,
+    payload: {
+      target: { type: "file", repositoryId: file.repositoryId, path: file.path },
+      projectScoped: true,
+    } satisfies MentionPayload,
+  };
+}
+
+export function skillMention(skill: Skill): ComposerMentionData {
+  return {
+    key: `skill:${skill.name}`,
+    kind: "skill",
+    text: `/${skill.name}`,
+    label: skill.name,
+    title: skill.name,
+    description: skill.description || undefined,
+    payload: {
+      target: { type: "skill", name: skill.name },
+      projectScoped: skill.scope === "project",
+    } satisfies MentionPayload,
+  };
+}
+
+export function sentMention(
+  target: MentionTarget,
+  text: string,
+  repositories: ReadonlyArray<Repository>,
+): ComposerMentionData {
+  if (target.type === "skill")
+    return {
+      key: `skill:${target.name}`,
+      kind: "skill",
+      text,
+      label: target.name,
+      payload: { target, projectScoped: false } satisfies MentionPayload,
+    };
+
+  const repository = repositories.find((item) => item.id === target.repositoryId);
+
+  if (target.type === "repository")
+    return repository
+      ? repositoryMention(repository)
+      : {
+          key: `repository:${target.repositoryId}`,
+          kind: "repository",
+          text,
+          label: text.replace(/^@/, ""),
+          description: "No longer in this project",
+          payload: { target, projectScoped: true } satisfies MentionPayload,
+        };
+
+  return repository
+    ? fileMention(target, repository)
+    : {
+        key: `file:${target.repositoryId}:${target.path}`,
+        kind: "file",
+        text,
+        label: basename(target.path),
+        title: target.path,
+        description: "No longer in this project",
+        payload: { target, projectScoped: true } satisfies MentionPayload,
+      };
+}
+
+export function promptContext(
+  value: ComposerEditorValue,
+  attachments: ReadonlyArray<ComposerAttachment>,
+): PromptContext {
+  return {
+    mentions: value.mentions.map(({ start, end, mention }) => ({
+      start,
+      end,
+      target: payloadOf(mention).target,
+    })),
+    attachmentIds: attachments.flatMap((item) =>
       item.status === "ready" && item.attachment ? [item.attachment.id] : [],
     ),
   };
 }
 
-export function projectIndependentContext(draft: PromptContextDraft): PromptContextDraft {
-  return {
-    repositoryIds: [],
-    files: [],
-    skill: draft.skill?.scope === "user" ? draft.skill : null,
-    attachments: draft.attachments,
-  };
+export function projectIndependentValue(value: ComposerEditorValue): ComposerEditorValue {
+  if (!value.mentions.some(({ mention }) => payloadOf(mention).projectScoped)) return value;
+
+  const mentions: Array<ComposerEditorValue["mentions"][number]> = [];
+  let text = "";
+  let cursor = 0;
+
+  for (const item of value.mentions.toSorted((a, b) => a.start - b.start)) {
+    text += value.text.slice(cursor, item.start);
+
+    if (payloadOf(item.mention).projectScoped) {
+      const detached = item.start === 0 || /\s/.test(value.text[item.start - 1]!);
+      cursor = detached && value.text[item.end] === " " ? item.end + 1 : item.end;
+    } else {
+      const start = text.length;
+      text += value.text.slice(item.start, item.end);
+      mentions.push({ start, end: text.length, mention: item.mention });
+      cursor = item.end;
+    }
+  }
+
+  return { text: text + value.text.slice(cursor), mentions };
 }
 
-function contextIssue(draft: PromptContextDraft) {
-  if (draft.attachments.some((item) => item.status === "pending"))
+function sameValue(a: ComposerEditorValue, b: ComposerEditorValue) {
+  return (
+    a.text === b.text &&
+    a.mentions.length === b.mentions.length &&
+    a.mentions.every((item, index) => {
+      const other = b.mentions[index]!;
+
+      return (
+        item.start === other.start &&
+        item.end === other.end &&
+        item.mention.key === other.mention.key
+      );
+    })
+  );
+}
+
+function attachmentIssue(attachments: ReadonlyArray<ComposerAttachment>) {
+  if (attachments.some((item) => item.status === "pending"))
     return "Wait for attachments to finish uploading before sending.";
 
-  if (draft.attachments.some((item) => item.status === "error"))
+  if (attachments.some((item) => item.status === "error"))
     return "Remove the attachments that couldn't be attached before sending.";
 
   return undefined;
-}
-
-function withoutLast(draft: PromptContextDraft): PromptContextDraft {
-  if (draft.attachments.length > 0)
-    return { ...draft, attachments: draft.attachments.slice(0, -1) };
-
-  if (draft.skill) return { ...draft, skill: null };
-  if (draft.files.length > 0) return { ...draft, files: draft.files.slice(0, -1) };
-
-  return { ...draft, repositoryIds: draft.repositoryIds.slice(0, -1) };
 }
 
 function readBase64(file: File) {
@@ -128,36 +251,12 @@ function carriesFiles(transfer: DataTransfer) {
   return Array.from(transfer.types).includes("Files");
 }
 
-type Trigger = { kind: "mention" | "skill"; start: number; end: number; query: string };
-
-function findTrigger(text: string, caret: number): Trigger | undefined {
-  const before = text.slice(0, caret);
-  const skill = /(?:^|\s)\/([^\s/]*)$/.exec(before);
-
-  if (skill)
-    return { kind: "skill", start: caret - skill[1]!.length - 1, end: caret, query: skill[1]! };
-
-  const mention = /(?:^|\s)@([^\s@]*)$/.exec(before);
-
-  if (mention)
-    return {
-      kind: "mention",
-      start: caret - mention[1]!.length - 1,
-      end: caret,
-      query: mention[1]!,
-    };
-
-  return undefined;
-}
-
 type MenuItem = {
-  key: string;
   group: "Repositories" | "Files" | "Skills";
   icon: ReactNode;
-  label: string;
   description: string;
   truncate: "start" | "end";
-  add(): void;
+  mention: ComposerMentionData;
 };
 
 const fileResultLimit = 8;
@@ -172,10 +271,11 @@ export function PromptSubmit(props: ComposerSubmitProps) {
 }
 
 export function PromptComposer({
+  ref,
   value,
   onValueChange,
-  context,
-  onContextChange,
+  attachments,
+  onAttachmentsChange,
   projectId,
   threadId,
   agentAccountId,
@@ -184,19 +284,18 @@ export function PromptComposer({
   formLabel,
   label,
   placeholder,
-  rows,
   disabled = false,
   blocked = false,
   error,
   autoFocus = false,
-  inputRef,
   controls,
   submit,
 }: {
-  value: string;
-  onValueChange(value: string): void;
-  context: PromptContextDraft;
-  onContextChange: Dispatch<SetStateAction<PromptContextDraft>>;
+  ref?: Ref<PromptComposerHandle>;
+  value: ComposerEditorValue;
+  onValueChange(value: ComposerEditorValue): void;
+  attachments: ReadonlyArray<ComposerAttachment>;
+  onAttachmentsChange: Dispatch<SetStateAction<ReadonlyArray<ComposerAttachment>>>;
   projectId: string | null;
   threadId: string | null;
   agentAccountId: string | null;
@@ -205,21 +304,22 @@ export function PromptComposer({
   formLabel: string;
   label: string;
   placeholder: string;
-  rows: number;
   disabled?: boolean;
   blocked?: boolean;
   error?: string;
   autoFocus?: boolean;
-  inputRef?: (element: HTMLTextAreaElement | null) => void;
   controls?: ReactNode;
   submit: ReactNode;
 }) {
   const id = useId();
-  const input = useRef<HTMLTextAreaElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const editor = useRef<ComposerEditorHandle>(null);
+  const shown = useRef(value);
   const picker = useRef<HTMLInputElement>(null);
-  const caret = useRef<number | null>(null);
   const previews = useRef(new Set<string>());
-  const [trigger, setTrigger] = useState<Trigger>();
+  const [trigger, setTrigger] = useState<ComposerTrigger>(null);
+  const latestTrigger = useRef<ComposerTrigger>(null);
+  const [dismissed, setDismissed] = useState<string>();
   const [cursor, setCursor] = useState(0);
   const [notice, setNotice] = useState<string>();
   const [dragging, setDragging] = useState(false);
@@ -233,19 +333,17 @@ export function PromptComposer({
     skills: ReadonlyArray<Skill>;
   }>();
 
-  const fileQuery = trigger?.kind === "mention" ? trigger.query : "";
+  const fileQuery = trigger?.character === "@" ? trigger.query : "";
   const fileScope = `${projectId}:${threadId}`;
   const skillScope = `${projectId}:${threadId}:${agentAccountId}`;
 
-  useEffect(() => {
-    if (autoFocus) input.current?.focus({ preventScroll: true });
-  }, [autoFocus]);
+  useImperativeHandle(ref, () => ({ focus: () => editor.current?.focus() }), []);
 
   useLayoutEffect(() => {
-    if (caret.current === null) return;
-    input.current?.setSelectionRange(caret.current, caret.current);
-    caret.current = null;
-  });
+    if (value === shown.current) return;
+    shown.current = value;
+    editor.current?.setValue(value);
+  }, [value]);
 
   useEffect(() => {
     if (projectId === null || fileQuery === "") return;
@@ -286,11 +384,11 @@ export function PromptComposer({
   }, [projectId, threadId, agentAccountId, skillScope]);
 
   useEffect(() => {
-    const current = new Set(context.attachments.flatMap((item) => item.preview ?? []));
+    const current = new Set(attachments.flatMap((item) => item.preview ?? []));
 
     for (const url of previews.current) if (!current.has(url)) URL.revokeObjectURL(url);
     previews.current = current;
-  }, [context.attachments]);
+  }, [attachments]);
 
   useEffect(
     () => () => {
@@ -300,85 +398,71 @@ export function PromptComposer({
     [],
   );
 
-  const items: MenuItem[] = [];
+  function menuItems(current: ComposerTrigger, draft: ComposerEditorValue) {
+    const mentioned = new Set(draft.mentions.map(({ mention }) => mention.key));
+    const items: MenuItem[] = [];
 
-  if (trigger?.kind === "mention") {
-    const query = trigger.query.toLocaleLowerCase();
+    if (current === null || dismissed === `${current.character}${current.query}`) return items;
 
-    for (const repository of repositories)
-      if (
-        !context.repositoryIds.includes(repository.id) &&
-        repository.name.toLocaleLowerCase().includes(query)
-      )
-        items.push({
-          key: `repository:${repository.id}`,
-          group: "Repositories",
-          icon: <IconFolder1 />,
-          label: repository.name,
-          description: repository.repositoryPath,
-          truncate: "start",
-          add: () =>
-            onContextChange((current) =>
-              current.repositoryIds.includes(repository.id)
-                ? current
-                : { ...current, repositoryIds: [...current.repositoryIds, repository.id] },
-            ),
-        });
+    const query = current.query.toLocaleLowerCase();
 
-    const files = fileQuery !== "" && fileResults?.scope === fileScope ? fileResults.files : [];
-    const firstFile = items.length;
+    if (current.character === "@") {
+      for (const repository of repositories) {
+        const mention = repositoryMention(repository);
 
-    for (const file of files) {
-      if (items.length - firstFile === fileResultLimit) break;
-      const repository = repositories.find((item) => item.id === file.repositoryId);
+        if (!mentioned.has(mention.key) && repository.name.toLocaleLowerCase().includes(query))
+          items.push({
+            group: "Repositories",
+            icon: <IconFolder1 />,
+            description: repository.repositoryPath,
+            truncate: "start",
+            mention,
+          });
+      }
 
-      if (
-        !repository ||
-        context.files.some(
-          (item) => item.repositoryId === file.repositoryId && item.path === file.path,
-        )
-      )
-        continue;
+      const files =
+        current.query !== "" && fileResults?.scope === fileScope ? fileResults.files : [];
 
-      items.push({
-        key: `file:${file.repositoryId}:${file.path}`,
-        group: "Files",
-        icon: <IconFileText />,
-        label: file.path.slice(file.path.lastIndexOf("/") + 1),
-        description: `${repository.name}/${file.path}`,
-        truncate: "start",
-        add: () =>
-          onContextChange((current) =>
-            current.files.some(
-              (item) => item.repositoryId === file.repositoryId && item.path === file.path,
-            )
-              ? current
-              : { ...current, files: [...current.files, file] },
-          ),
-      });
+      const firstFile = items.length;
+
+      for (const file of files) {
+        if (items.length - firstFile === fileResultLimit) break;
+        const repository = repositories.find((item) => item.id === file.repositoryId);
+
+        if (!repository) continue;
+        const mention = fileMention(file, repository);
+
+        if (!mentioned.has(mention.key))
+          items.push({
+            group: "Files",
+            icon: <IconFileText />,
+            description: `${repository.name}/${file.path}`,
+            truncate: "start",
+            mention,
+          });
+      }
     }
+
+    if (current.character === "/" && skillResults?.scope === skillScope)
+      for (const skill of skillResults.skills) {
+        const mention = skillMention(skill);
+
+        if (!mentioned.has(mention.key) && skill.name.toLocaleLowerCase().includes(query))
+          items.push({
+            group: "Skills",
+            icon: <IconSparklesTwo />,
+            description: skill.description,
+            truncate: "end",
+            mention,
+          });
+      }
+
+    return items;
   }
 
-  if (trigger?.kind === "skill" && skillResults?.scope === skillScope) {
-    const query = trigger.query.toLocaleLowerCase();
+  const items = menuItems(trigger, value);
+  const listed = items.length > 0;
 
-    for (const skill of skillResults.skills)
-      if (skill.name !== context.skill?.name && skill.name.toLocaleLowerCase().includes(query))
-        items.push({
-          key: `skill:${skill.scope}:${skill.name}`,
-          group: "Skills",
-          icon: <IconSparklesTwo />,
-          label: skill.name,
-          description: skill.description,
-          truncate: "end",
-          add: () =>
-            onContextChange((current) =>
-              current.skill?.name === skill.name ? current : { ...current, skill },
-            ),
-        });
-  }
-
-  const listed = trigger !== undefined && items.length > 0;
   const active = Math.min(cursor, Math.max(0, items.length - 1));
   const groups = (["Repositories", "Files", "Skills"] as const).flatMap((group) => {
     const entries = items.flatMap((item, index) => (item.group === group ? [{ item, index }] : []));
@@ -386,29 +470,33 @@ export function PromptComposer({
     return entries.length > 0 ? [{ group, entries }] : [];
   });
 
-  function inspectTrigger(text: string, position: number) {
-    setTrigger(findTrigger(text, position));
-    setCursor(0);
+  function choose(item: MenuItem) {
+    setNotice(undefined);
+    editor.current?.insertMention(item.mention);
+    editor.current?.focus();
   }
 
-  function choose(item: MenuItem) {
-    if (!trigger) return;
-    caret.current = trigger.start;
-    onValueChange(value.slice(0, trigger.start) + value.slice(trigger.end));
-    setNotice(undefined);
-    item.add();
-    setTrigger(undefined);
-    input.current?.focus();
+  function menuKey(key: "ArrowUp" | "ArrowDown" | "Enter" | "Tab" | "Escape") {
+    const current = latestTrigger.current;
+    const rendered = current === trigger;
+    const entries = rendered ? items : menuItems(current, shown.current);
+
+    if (current === null || entries.length === 0) return false;
+    const position = rendered ? active : 0;
+
+    if (key === "ArrowDown" || key === "ArrowUp")
+      setCursor((position + (key === "ArrowDown" ? 1 : -1) + entries.length) % entries.length);
+    else if (key === "Escape") setDismissed(`${current.character}${current.query}`);
+    else choose(entries[position]!);
+
+    return true;
   }
 
   function stage(entry: ComposerAttachment, file: File) {
     const settle = (patch: Partial<ComposerAttachment>) =>
-      onContextChange((current) => ({
-        ...current,
-        attachments: current.attachments.map((item) =>
-          item.key === entry.key ? { ...item, ...patch } : item,
-        ),
-      }));
+      onAttachmentsChange((current) =>
+        current.map((item) => (item.key === entry.key ? { ...item, ...patch } : item)),
+      );
 
     readBase64(file)
       .then((data) =>
@@ -422,7 +510,7 @@ export function PromptComposer({
 
   function attach(files: ReadonlyArray<File>) {
     if (disabled || files.length === 0) return;
-    const room = attachmentCountLimit - context.attachments.length;
+    const room = attachmentCountLimit - attachments.length;
     const problems: string[] = [];
     const accepted: File[] = [];
 
@@ -450,38 +538,30 @@ export function PromptComposer({
       } satisfies ComposerAttachment,
     }));
 
-    onContextChange((current) => ({
-      ...current,
-      attachments: [...current.attachments, ...entries.map((item) => item.entry)],
-    }));
-
+    onAttachmentsChange((current) => [...current, ...entries.map((item) => item.entry)]);
     setNotice(problems.length > 0 ? problems.join(" ") : undefined);
 
     for (const { entry, file } of entries) stage(entry, file);
   }
 
-  function removal(label: string, update: (current: PromptContextDraft) => PromptContextDraft) {
+  function removal(item: ComposerAttachment) {
     if (disabled) return {};
 
     return {
-      removeLabel: label,
+      removeLabel: `Remove attachment ${item.name}`,
       onRemove: () => {
         setNotice(undefined);
-        onContextChange(update);
-        input.current?.focus();
+        onAttachmentsChange((current) => current.filter((entry) => entry.key !== item.key));
+        editor.current?.focus();
       },
     };
   }
 
   const issue = error ?? notice;
-  const contextual =
-    context.repositoryIds.length > 0 ||
-    context.files.length > 0 ||
-    context.skill !== null ||
-    context.attachments.length > 0;
 
   return (
     <form
+      ref={form}
       aria-label={formLabel}
       className="w-full"
       onSubmit={(event) => {
@@ -489,11 +569,11 @@ export function PromptComposer({
 
         if (disabled || blocked) return;
 
-        const pending = contextIssue(context);
+        const pending = attachmentIssue(attachments);
 
         if (pending) {
           setNotice(pending);
-          input.current?.focus();
+          editor.current?.focus();
 
           return;
         }
@@ -522,64 +602,12 @@ export function PromptComposer({
           event.preventDefault();
           setDragging(false);
           attach(Array.from(event.dataTransfer.files));
-          input.current?.focus();
+          editor.current?.focus();
         }}
       >
-        {contextual && (
-          <ComposerContext aria-label="Message context">
-            {context.repositoryIds.map((repositoryId) => {
-              const repository = repositories.find((item) => item.id === repositoryId);
-              const name = repository?.name ?? "Unavailable repository";
-
-              return (
-                <ComposerChip
-                  key={repositoryId}
-                  icon={<IconFolder1 />}
-                  title={name}
-                  description={repository?.repositoryPath}
-                  {...removal(`Remove repository ${name}`, (current) => ({
-                    ...current,
-                    repositoryIds: current.repositoryIds.filter((item) => item !== repositoryId),
-                  }))}
-                >
-                  {name}
-                </ComposerChip>
-              );
-            })}
-            {context.files.map((file) => {
-              const repository = repositories.find((item) => item.id === file.repositoryId);
-
-              return (
-                <ComposerChip
-                  key={`${file.repositoryId}:${file.path}`}
-                  icon={<IconFileText />}
-                  title={file.path}
-                  description={repository?.name}
-                  {...removal(`Remove file ${file.path}`, (current) => ({
-                    ...current,
-                    files: current.files.filter(
-                      (item) => item.repositoryId !== file.repositoryId || item.path !== file.path,
-                    ),
-                  }))}
-                >
-                  {file.path.slice(file.path.lastIndexOf("/") + 1)}
-                </ComposerChip>
-              );
-            })}
-            {context.skill && (
-              <ComposerChip
-                icon={<IconSparklesTwo />}
-                title={`Skill: ${context.skill.name}`}
-                description={context.skill.description}
-                {...removal(`Remove skill ${context.skill.name}`, (current) => ({
-                  ...current,
-                  skill: null,
-                }))}
-              >
-                {context.skill.name}
-              </ComposerChip>
-            )}
-            {context.attachments.map((item) => (
+        {attachments.length > 0 && (
+          <ComposerContext aria-label="Attachments">
+            {attachments.map((item) => (
               <ComposerChip
                 key={item.key}
                 icon={<IconFileBend />}
@@ -593,30 +621,27 @@ export function PromptComposer({
                       ? `Attaching · ${formatByteSize(item.size)}`
                       : formatByteSize(item.size)
                 }
-                {...removal(`Remove attachment ${item.name}`, (current) => ({
-                  ...current,
-                  attachments: current.attachments.filter((entry) => entry.key !== item.key),
-                }))}
+                {...removal(item)}
               >
                 {item.preview ? item.name : `${item.name} · ${formatByteSize(item.size)}`}
               </ComposerChip>
             ))}
           </ComposerContext>
         )}
-        {listed && (
+        <ComposerMenuPopover open={listed} getAnchorRect={() => trigger?.getAnchorRect() ?? null}>
           <ComposerMenu
             id={`${id}-menu`}
-            aria-label={trigger.kind === "skill" ? "Skills" : "Context suggestions"}
+            aria-label={trigger?.character === "/" ? "Skills" : "Context suggestions"}
           >
             {groups.map(({ group, entries }) => (
               <ComposerMenuGroup key={group} label={group}>
                 {entries.map(({ item, index }) => (
                   <ComposerMenuItem
-                    key={item.key}
+                    key={item.mention.key}
                     id={`${id}-option-${index}`}
                     active={index === active}
                     icon={item.icon}
-                    label={item.label}
+                    label={item.mention.label}
                     description={item.description}
                     truncate={item.truncate}
                     onClick={() => choose(item)}
@@ -625,112 +650,36 @@ export function PromptComposer({
               </ComposerMenuGroup>
             ))}
           </ComposerMenu>
-        )}
-        <label htmlFor={`${id}-prompt`} className="sr-only">
-          {label}
-        </label>
-        <ComposerInput
+        </ComposerMenuPopover>
+        <ComposerEditor
+          ref={editor}
           id={`${id}-prompt`}
-          name="prompt"
-          ref={(element) => {
-            input.current = element;
-            inputRef?.(element);
-          }}
-          autoComplete="off"
-          rows={rows}
           value={value}
-          disabled={disabled}
+          onChange={(next) => {
+            if (sameValue(next, shown.current)) return;
+            shown.current = next;
+            setNotice(undefined);
+            onValueChange(next);
+          }}
+          onTriggerChange={(next) => {
+            latestTrigger.current = next;
+            setTrigger(next);
+            setCursor(0);
+
+            if (next === null) setDismissed(undefined);
+          }}
+          onMenuKey={menuKey}
+          onSubmit={() => form.current?.requestSubmit()}
+          onPasteFiles={attach}
           placeholder={placeholder}
+          disabled={disabled}
+          autoFocus={autoFocus}
+          aria-label={label}
           aria-invalid={!!issue}
           aria-describedby={issue ? `${id}-error` : `${id}-help`}
-          role="combobox"
-          aria-autocomplete="list"
           aria-expanded={listed}
           aria-controls={listed ? `${id}-menu` : undefined}
           aria-activedescendant={listed ? `${id}-option-${active}` : undefined}
-          onChange={(event) => {
-            setNotice(undefined);
-            onValueChange(event.target.value);
-            inspectTrigger(event.target.value, event.target.selectionStart);
-          }}
-          onFocus={(event) => {
-            if (event.currentTarget.selectionStart === event.currentTarget.selectionEnd)
-              inspectTrigger(event.currentTarget.value, event.currentTarget.selectionStart);
-          }}
-          onClick={(event) => {
-            if (event.currentTarget.selectionStart === event.currentTarget.selectionEnd)
-              inspectTrigger(event.currentTarget.value, event.currentTarget.selectionStart);
-          }}
-          onSelect={(event) => {
-            const { value: text, selectionStart, selectionEnd } = event.currentTarget;
-
-            if (selectionStart !== selectionEnd) setTrigger(undefined);
-            else if (trigger?.end !== selectionStart) inspectTrigger(text, selectionStart);
-          }}
-          onBlur={() => setTrigger(undefined)}
-          onPaste={(event) => {
-            const images = Array.from(event.clipboardData.files).filter((file) =>
-              file.type.startsWith("image/"),
-            );
-
-            if (images.length === 0 || disabled) return;
-            if (!event.clipboardData.types.includes("text/plain")) event.preventDefault();
-            attach(images);
-          }}
-          onKeyDown={(event) => {
-            if (
-              event.nativeEvent.isComposing ||
-              event.nativeEvent.keyCode === 229 ||
-              event.defaultPrevented
-            )
-              return;
-
-            const modified = event.shiftKey || event.metaKey || event.ctrlKey || event.altKey;
-
-            if (listed && !modified) {
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault();
-                setCursor(
-                  (active + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length,
-                );
-
-                return;
-              }
-
-              if (event.key === "Enter" || event.key === "Tab") {
-                event.preventDefault();
-                choose(items[active]!);
-
-                return;
-              }
-            }
-
-            if (trigger && event.key === "Escape") {
-              event.preventDefault();
-              setTrigger(undefined);
-
-              return;
-            }
-
-            if (
-              event.key === "Backspace" &&
-              !modified &&
-              event.currentTarget.selectionStart === 0 &&
-              event.currentTarget.selectionEnd === 0 &&
-              contextual
-            ) {
-              event.preventDefault();
-              setNotice(undefined);
-              onContextChange(withoutLast);
-
-              return;
-            }
-
-            if (event.key === "Enter" && !modified) {
-              event.preventDefault();
-              event.currentTarget.form?.requestSubmit();
-            }
-          }}
         />
         <ComposerFooter>
           <ComposerFooterStart>
@@ -763,13 +712,13 @@ export function PromptComposer({
         onChange={(event) => {
           attach(Array.from(event.currentTarget.files ?? []));
           event.currentTarget.value = "";
-          input.current?.focus();
+          editor.current?.focus();
         }}
       />
       <p id={`${id}-help`} className="sr-only">
         {repositories.length > 0
-          ? "Type @ to add a repository or file, or / to use a skill. Attach files with the paperclip button, by dropping them, or by pasting images. Enter to send, Shift+Enter for a new line."
-          : "Type / to use a skill. Attach files with the paperclip button, by dropping them, or by pasting images. Enter to send, Shift+Enter for a new line. You can add repositories to this Project in Settings."}
+          ? "Type @ to mention a repository or file, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line."
+          : "Type / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line. You can add repositories to this Project in Settings."}
       </p>
       {issue && (
         <p id={`${id}-error`} role="alert" className="mt-2 px-1 text-sm text-destructive">

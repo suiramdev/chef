@@ -590,7 +590,7 @@ await runPromise(
             model: null,
             mode: "checkout",
             prompt: "Must not reserve a cloud Run",
-            context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+            context: { mentions: [], attachmentIds: [] },
           }),
         );
 
@@ -612,7 +612,7 @@ await runPromise(
             model: null,
             mode: "checkout",
             prompt: "Must not reserve a Run",
-            context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+            context: { mentions: [], attachmentIds: [] },
           }),
         );
 
