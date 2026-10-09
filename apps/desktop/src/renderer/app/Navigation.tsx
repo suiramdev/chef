@@ -4,7 +4,7 @@ import { IconEditSmall1 } from "@central-icons-react/round-outlined-radius-3-str
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import { IconSettingsSliderHor } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsSliderHor";
-import type { Project, Thread } from "@chef/domain";
+import type { Project, Thread, ThreadActivity } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
   Collapsible,
@@ -23,8 +23,6 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
   useSidebar,
 } from "@chef/ui/components/sidebar";
 import { Link, useLocation } from "@tanstack/react-router";
@@ -34,15 +32,19 @@ import { RepositoryIcon } from "../entities/repository";
 import { ProjectDrawer } from "../features/manage-project";
 import { settingsSections } from "../pages/settings";
 import type { DesktopView } from "../shared/api";
+import { usePullRequestStore } from "../shared/model";
+import { ThreadNavigationItem } from "./ThreadNavigationItem";
 
 function ProjectEntry({
   project,
   threads,
+  activity,
   open,
   onOpenChange,
 }: {
   project: Project;
   threads: ReadonlyArray<Thread>;
+  activity: ReadonlyMap<string, ThreadActivity["status"]>;
   open: boolean;
   onOpenChange(open: boolean): void;
 }) {
@@ -90,21 +92,12 @@ function ProjectEntry({
         ) : (
           <SidebarMenuSub>
             {threads.map((thread) => (
-              <SidebarMenuSubItem key={thread.id}>
-                <SidebarMenuSubButton
-                  isActive={pathname === `/threads/${thread.id}`}
-                  render={
-                    <Link
-                      to="/threads/$threadId"
-                      params={{ threadId: thread.id }}
-                      aria-current={pathname === `/threads/${thread.id}` ? "page" : undefined}
-                      onClick={() => setOpenMobile(false)}
-                    />
-                  }
-                >
-                  <span>{thread.name}</span>
-                </SidebarMenuSubButton>
-              </SidebarMenuSubItem>
+              <ThreadNavigationItem
+                key={thread.id}
+                thread={thread}
+                activity={activity.get(thread.id)}
+                current={pathname === `/threads/${thread.id}`}
+              />
             ))}
           </SidebarMenuSub>
         )}
@@ -171,6 +164,11 @@ function MainNavigation({
   onProjectOpenChange(projectId: string, open: boolean): void;
 }) {
   const { setOpenMobile } = useSidebar();
+  const activity = new Map(
+    view.status === "ready"
+      ? view.snapshot.activity.map((entry) => [entry.threadId, entry.status] as const)
+      : [],
+  );
 
   return (
     <SidebarContent>
@@ -219,6 +217,7 @@ function MainNavigation({
                     threads={view.snapshot.threads.filter(
                       (thread) => thread.projectId === project.id,
                     )}
+                    activity={activity}
                     open={openProjects.has(project.id)}
                     onOpenChange={(open) => onProjectOpenChange(project.id, open)}
                   />
@@ -297,6 +296,24 @@ export function Navigation({ view }: { view: DesktopView }) {
       current.has(activeProjectId) ? current : new Set([...current, activeProjectId]),
     );
   }, [activeProjectId, pathname]);
+
+  const snapshot = view.status === "ready" ? view.snapshot : undefined;
+
+  useEffect(() => {
+    if (!snapshot) return;
+    usePullRequestStore.getState().observeThreads(
+      snapshot.threads.map((thread) => thread.id),
+      new Set(snapshot.activity.map((entry) => entry.threadId)),
+    );
+  }, [snapshot]);
+
+  useEffect(() => {
+    const revalidate = () => usePullRequestStore.getState().revalidate();
+
+    window.addEventListener("focus", revalidate);
+
+    return () => window.removeEventListener("focus", revalidate);
+  }, []);
 
   const setProjectOpen = (projectId: string, open: boolean) =>
     setOpenProjects((current) => {

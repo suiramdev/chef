@@ -150,6 +150,8 @@ async function start(
     prompt,
     repositoryIds,
     model: null,
+    effort: null,
+    fastMode: false,
   });
 
   if (reply.type !== "conversation-started")
@@ -2612,6 +2614,9 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
             threadId,
             prompt: "Continue the same conversation",
             repositoryIds: [],
+            model: null,
+            effort: null,
+            fastMode: false,
           });
 
           expect(followUp.type).toBe("conversation-ack");
@@ -2831,6 +2836,9 @@ test("controlled CLI: a single-workspace conversation runs its harness in that w
       threadId,
       prompt: "Continue in the same worktree",
       repositoryIds: [],
+      model: null,
+      effort: null,
+      fastMode: false,
     });
 
     await finished(window, threadId);
@@ -3000,6 +3008,9 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
           threadId: id,
           prompt: "Overlapping turn",
           repositoryIds: [],
+          model: null,
+          effort: null,
+          fastMode: false,
         })
       ).type,
     ).toBe("error");
@@ -3021,6 +3032,9 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
       threadId: id,
       prompt: "fixture:approval",
       repositoryIds: [],
+      model: null,
+      effort: null,
+      fastMode: false,
     });
 
     await finished(window, id, "awaiting-approval");
@@ -3060,6 +3074,9 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
       threadId: id,
       prompt: "Continue after restart",
       repositoryIds: [],
+      model: null,
+      effort: null,
+      fastMode: false,
     });
 
     await finished(window, id);
@@ -3385,6 +3402,9 @@ test("controlled CLI: stopping a parent stops its delegated children and every p
       threadId,
       prompt: "Continue after stopping",
       repositoryIds: [],
+      model: null,
+      effort: null,
+      fastMode: false,
     });
 
     await finished(window, threadId);
@@ -3540,6 +3560,9 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
       threadId,
       prompt: `fixture:delegate=${JSON.stringify([{ task: "A fresh child" }])}`,
       repositoryIds: [],
+      model: null,
+      effort: null,
+      fastMode: false,
     });
 
     await expect
@@ -3917,6 +3940,9 @@ for (const stop of ["SIGTERM", "SIGKILL"] as const) {
               threadId,
               prompt: "Continue after the restart",
               repositoryIds: [],
+              model: null,
+              effort: null,
+              fastMode: false,
             });
 
             await finished(window, threadId);
@@ -3997,6 +4023,9 @@ test("controlled CLI: actual process-tree cancellation and bounded durable repla
       threadId: id,
       prompt: "fixture:many-deltas",
       repositoryIds: [],
+      model: null,
+      effort: null,
+      fastMode: false,
     });
 
     await finished(window, id);
@@ -4174,22 +4203,14 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
       exact: true,
     });
 
-    const workspaceChoice = window.getByRole("combobox", {
-      name: "Workspace",
-      exact: true,
-    });
-
-    const accountChoice = window.getByRole("combobox", {
-      name: "Provider",
-      exact: true,
-    });
-
+    const workspaceChoice = window.getByRole("button", { name: /^Workspace: / });
+    const accountChoice = window.getByRole("button", { name: /^Model: / });
     const startButton = window.getByRole("button", {
       name: "Start conversation",
       exact: true,
     });
 
-    await expect(accountChoice).toContainText("Claude");
+    await expect(accountChoice).toHaveAccessibleName(/^Model: Claude/);
 
     await projectChoice.focus();
     await window.keyboard.press("Tab");
@@ -4202,19 +4223,26 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
 
     await window.keyboard.press("Tab");
 
+    await expect(accountChoice).toBeFocused();
+
+    const traitsChoice = window.getByRole("button", { name: /^Model options: / });
+
+    await expect(traitsChoice).toBeVisible();
+
+    await window.keyboard.press("Tab");
+
+    await expect(traitsChoice).toBeFocused();
+
+    await window.keyboard.press("Tab");
+
     await expect(workspaceChoice).toBeFocused();
 
     await workspaceChoice.press("Enter");
-    await window.getByRole("option", { name: "Existing checkout", exact: true }).click();
+    await window.getByRole("menuitemradio", { name: "Existing checkout", exact: true }).click();
+
+    await expect(workspaceChoice).toHaveAccessibleName("Workspace: Existing checkout");
+
     await workspaceChoice.focus();
-    await window.keyboard.press("Tab");
-
-    await expect(accountChoice).toBeFocused();
-
-    await window.keyboard.press("Tab");
-
-    await expect(window.getByRole("combobox", { name: "Model", exact: true })).toBeFocused();
-
     await window.keyboard.press("Tab");
 
     await expect(startButton).toBeFocused();
@@ -4231,7 +4259,10 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
 
           await expect(startButton).toBeDisabled();
           await expect(startButton).toHaveAttribute("aria-busy", "true");
-          await expect(startButton).toContainText("Starting conversation");
+          await expect(
+            window.getByRole("status").filter({ hasText: /^Starting conversation…$/ }),
+          ).toBeVisible();
+
           await expect(prompt).toHaveValue(
             "fixture:implicit:header-repository fixture:implicit:header-secondary fixture:approval-gated",
           );
@@ -4269,7 +4300,7 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
 
           await expect(
             window.getByRole("button", { name: "Send message", exact: true }),
-          ).toBeDisabled();
+          ).toHaveCount(0);
 
           await writeFile(`${gate}.metadata`, "");
 
@@ -4787,6 +4818,18 @@ test("New Thread onboarding and restored empty Thread offer real recovery destin
     await message.focus();
     await window.keyboard.press("Tab");
 
+    await expect(conversation.getByRole("button", { name: /^Model: / })).toBeFocused();
+
+    const traits = conversation.getByRole("button", { name: /^Model options: / });
+
+    await expect(traits).toBeVisible();
+
+    await window.keyboard.press("Tab");
+
+    await expect(traits).toBeFocused();
+
+    await window.keyboard.press("Tab");
+
     await expect(followup).toBeFocused();
     await expect(tooltip).toBeVisible();
 
@@ -4855,15 +4898,23 @@ test("New Thread onboarding and restored empty Thread offer real recovery destin
 
       await prompt.fill("fixture:no-repositories");
 
-      for (const name of ["Project", "Workspace", "Provider"]) {
-        const choice = form.getByRole("combobox", { name, exact: true });
+      for (const [choice, popup] of [
+        [form.getByRole("combobox", { name: "Project", exact: true }), window.getByRole("listbox")],
+        [form.getByRole("button", { name: /^Workspace: / }), window.getByRole("menu")],
+        [
+          form.getByRole("button", { name: /^Model: / }),
+          window.getByRole("dialog", { name: "Choose model", exact: true }),
+        ],
+      ] as const) {
         await choice.focus();
         await expectReachableWithoutScrolling(choice);
         await choice.press("Enter");
 
-        await expect(window.getByRole("listbox")).toBeVisible();
+        await expect(popup).toBeVisible();
 
         await window.keyboard.press("Escape");
+
+        await expect(popup).toHaveCount(0);
       }
 
       await prompt.focus();

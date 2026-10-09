@@ -1,9 +1,24 @@
-import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp";
-import { IconLoader } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLoader";
 import type { Repository } from "@chef/domain";
-import { Button } from "@chef/ui/components/button";
+import {
+  Composer,
+  ComposerFooter,
+  ComposerFooterEnd,
+  ComposerFooterStart,
+  ComposerInput,
+  ComposerSubmit,
+  type ComposerSubmitProps,
+} from "@chef/ui/components/composer";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+
+export function PromptSubmit(props: ComposerSubmitProps) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<ComposerSubmit {...props} />} />
+      <TooltipContent>{props.label}</TooltipContent>
+    </Tooltip>
+  );
+}
 
 export function repositoryMention(repository: Repository, repositories: ReadonlyArray<Repository>) {
   const duplicate = repositories.some(
@@ -27,36 +42,38 @@ export function mentionedRepositoryIds(value: string, repositories: ReadonlyArra
     .map((repository) => repository.id);
 }
 
-export function ConversationPrompt({
+export function PromptComposer({
   value,
   onValueChange,
   repositories,
   onSubmit,
-  busy = false,
+  formLabel,
+  label,
+  placeholder,
+  rows,
   disabled = false,
-  submitDisabled = false,
-  submitLabel = "Send message",
-  submitProgress,
-  label = "Message",
+  blocked = false,
   error,
   autoFocus = false,
   inputRef,
-  children,
+  controls,
+  submit,
 }: {
   value: string;
   onValueChange(value: string): void;
   repositories: ReadonlyArray<Repository>;
   onSubmit(): void;
-  busy?: boolean;
+  formLabel: string;
+  label: string;
+  placeholder: string;
+  rows: number;
   disabled?: boolean;
-  submitDisabled?: boolean;
-  submitLabel?: string;
-  submitProgress?: string;
-  label?: string;
+  blocked?: boolean;
   error?: string;
   autoFocus?: boolean;
   inputRef?: (element: HTMLTextAreaElement | null) => void;
-  children?: ReactNode;
+  controls?: ReactNode;
+  submit: ReactNode;
 }) {
   const id = useId();
   const input = useRef<HTMLTextAreaElement>(null);
@@ -68,6 +85,7 @@ export function ConversationPrompt({
       )
     : [];
 
+  const listed = mention !== undefined && matches.length > 0;
   const active = Math.min(cursor, Math.max(0, matches.length - 1));
 
   useEffect(() => {
@@ -75,9 +93,9 @@ export function ConversationPrompt({
   }, [autoFocus]);
 
   useEffect(() => {
-    if (mention && matches.length > 0)
+    if (listed)
       document.getElementById(`${id}-repository-${active}`)?.scrollIntoView({ block: "nearest" });
-  }, [id, active, mention, matches.length]);
+  }, [id, active, listed]);
 
   function inspectMention(text: string, caret: number) {
     const match = /(?:^|\s)@([^@\n]*)$/.exec(text.slice(0, caret));
@@ -102,21 +120,19 @@ export function ConversationPrompt({
 
   return (
     <form
-      aria-label={label === "Prompt" ? "New thread" : "Send message"}
+      aria-label={formLabel}
+      className="w-full"
       onSubmit={(event) => {
         event.preventDefault();
 
-        if (!busy && !disabled && !submitDisabled) onSubmit();
+        if (!disabled && !blocked) onSubmit();
       }}
-      className="w-full"
     >
-      <div
-        className={`relative rounded-2xl border border-border bg-card has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring ${label === "Prompt" ? "p-3" : "flex flex-wrap items-start gap-2 p-1"}`}
-      >
+      <Composer>
         <label htmlFor={`${id}-prompt`} className="sr-only">
           {label}
         </label>
-        <textarea
+        <ComposerInput
           id={`${id}-prompt`}
           name="prompt"
           ref={(element) => {
@@ -124,23 +140,17 @@ export function ConversationPrompt({
             inputRef?.(element);
           }}
           autoComplete="off"
-          rows={label === "Prompt" ? 3 : 2}
+          rows={rows}
           value={value}
           disabled={disabled}
-          placeholder={
-            label === "Prompt"
-              ? "What would you like to work on? @ to mention a repository"
-              : "Ask a follow-up…"
-          }
+          placeholder={placeholder}
           aria-invalid={!!error}
           aria-describedby={error ? `${id}-error` : `${id}-help`}
           role="combobox"
           aria-autocomplete="list"
-          aria-expanded={!!mention && matches.length > 0}
-          aria-controls={mention && matches.length > 0 ? `${id}-repositories` : undefined}
-          aria-activedescendant={
-            mention && matches.length > 0 ? `${id}-repository-${active}` : undefined
-          }
+          aria-expanded={listed}
+          aria-controls={listed ? `${id}-repositories` : undefined}
+          aria-activedescendant={listed ? `${id}-repository-${active}` : undefined}
           onChange={(event) => {
             onValueChange(event.target.value);
             inspectMention(event.target.value, event.target.selectionStart);
@@ -168,14 +178,7 @@ export function ConversationPrompt({
             )
               return;
 
-            if (
-              mention &&
-              matches.length > 0 &&
-              !event.shiftKey &&
-              !event.metaKey &&
-              !event.ctrlKey &&
-              !event.altKey
-            ) {
+            if (listed && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
               if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 event.preventDefault();
                 setCursor(
@@ -211,14 +214,13 @@ export function ConversationPrompt({
               event.currentTarget.form?.requestSubmit();
             }
           }}
-          className={`block resize-none field-sizing-content overflow-y-auto bg-transparent px-1 py-2 text-base leading-6 break-words text-foreground outline-none placeholder:text-muted-foreground forced-colors:focus-visible:outline forced-colors:focus-visible:outline-2 md:text-sm ${label === "Prompt" ? "max-h-48 w-full" : "max-h-10 min-w-0 flex-1 sm:max-h-24"}`}
         />
-        {mention && matches.length > 0 && (
+        {listed && (
           <div
             id={`${id}-repositories`}
             role="listbox"
             aria-label="Repositories"
-            className={`max-h-48 overflow-y-auto rounded-lg border bg-popover p-1 ${label === "Prompt" ? "" : "order-last basis-full"}`}
+            className="mx-2.5 mb-1 max-h-48 overflow-y-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground"
           >
             {matches.map((repository, index) => (
               <button
@@ -230,7 +232,7 @@ export function ConversationPrompt({
                 tabIndex={-1}
                 onPointerDown={(event) => event.preventDefault()}
                 onClick={() => choose(repository)}
-                className={`block w-full rounded-md px-3 py-2 text-start text-sm break-words focus-visible:outline-2 focus-visible:outline-ring ${index === active ? "bg-accent text-accent-foreground" : "text-popover-foreground hover:bg-accent"}`}
+                className={`block w-full rounded-lg px-3 py-2 text-start text-sm break-words focus-visible:outline-2 focus-visible:outline-ring ${index === active ? "bg-accent text-accent-foreground" : "hover:bg-accent"}`}
               >
                 <span className="block">{repositoryMention(repository, repositories)}</span>
                 <span className="block text-xs break-all text-muted-foreground">
@@ -240,50 +242,18 @@ export function ConversationPrompt({
             ))}
           </div>
         )}
-        <div
-          className={
-            label === "Prompt"
-              ? "mt-2 flex flex-wrap items-center gap-2"
-              : "flex shrink-0 items-center gap-2"
-          }
-        >
-          {children}
-          <Tooltip>
-            <TooltipTrigger
-              type="submit"
-              render={
-                <Button
-                  size={label === "Prompt" ? "default" : "icon"}
-                  aria-label={submitLabel}
-                  aria-busy={busy}
-                  disabled={busy || disabled || submitDisabled}
-                  className="ms-auto"
-                />
-              }
-            >
-              {label === "Prompt" ? (
-                <>
-                  {busy && <IconLoader aria-hidden="true" className="motion-safe:animate-spin" />}
-                  {busy ? (submitProgress ?? submitLabel) : submitLabel}
-                </>
-              ) : (
-                <IconArrowUp aria-hidden="true" />
-              )}
-            </TooltipTrigger>
-            <TooltipContent>{submitLabel}</TooltipContent>
-          </Tooltip>
-        </div>
-      </div>
-      <p
-        id={`${id}-help`}
-        className={label === "Prompt" ? "mt-2 text-xs text-muted-foreground" : "sr-only"}
-      >
+        <ComposerFooter>
+          <ComposerFooterStart>{controls}</ComposerFooterStart>
+          <ComposerFooterEnd>{submit}</ComposerFooterEnd>
+        </ComposerFooter>
+      </Composer>
+      <p id={`${id}-help`} className="sr-only">
         {repositories.length > 0
           ? "Type @ to choose repository context. Enter to send, Shift+Enter for a new line."
           : "Enter to send, Shift+Enter for a new line. You can add repositories to this Project in Settings."}
       </p>
       {error && (
-        <p id={`${id}-error`} role="alert" className="mt-2 text-sm text-destructive">
+        <p id={`${id}-error`} role="alert" className="mt-2 px-1 text-sm text-destructive">
           {error}
         </p>
       )}

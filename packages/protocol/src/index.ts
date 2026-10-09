@@ -4,6 +4,7 @@ import {
   AgentAccountLogin,
   AgentAccountStatus,
   AgentAccountUsage,
+  EffortLevel,
   ForgeHost,
   ForgeHostname,
   ForgeProvider,
@@ -23,6 +24,7 @@ import {
   TerminalEvent,
   TerminalSession,
   Thread,
+  ThreadActivity,
   ThreadId,
   ThreadLayout,
   PullRequest,
@@ -38,6 +40,7 @@ export const Snapshot = Schema.Struct({
   agentAccounts: Schema.Array(AgentAccount),
   threads: Schema.Array(Thread),
   sessions: Schema.Array(Session),
+  activity: Schema.Array(ThreadActivity),
   lastProjectId: Schema.NullOr(ProjectId),
   lastThreadId: Schema.NullOr(ThreadId),
   projectsDirectory: Schema.String,
@@ -125,6 +128,12 @@ export const SnapshotCommand = Schema.Union(
     agentAccountId: Schema.UUID,
     models: AgentAccountSettings.fields.models,
   }),
+  Schema.Struct({
+    type: Schema.Literal("set-agent-account-default"),
+    agentAccountId: Schema.UUID,
+    model: AgentAccountSettings.fields.defaultModel,
+    effort: AgentAccountSettings.fields.defaultEffort,
+  }),
 );
 
 export type SnapshotCommand = typeof SnapshotCommand.Type;
@@ -145,6 +154,8 @@ export const StartConversationCommand = Schema.Struct({
   projectId: ProjectId,
   agentAccountId: Schema.UUID,
   model: Schema.NullOr(ModelId),
+  effort: Schema.NullOr(EffortLevel),
+  fastMode: Schema.Boolean,
   mode: Schema.Literal("worktree", "checkout"),
   prompt: ConversationPrompt,
   repositoryIds: RepositoryIds,
@@ -156,6 +167,9 @@ export const SendMessageCommand = Schema.Struct({
   type: Schema.Literal("send-message"),
   threadId: Schema.UUID,
   prompt: ConversationPrompt,
+  model: Schema.NullOr(ModelId),
+  effort: Schema.NullOr(EffortLevel),
+  fastMode: Schema.Boolean,
   repositoryIds: RepositoryIds,
 });
 

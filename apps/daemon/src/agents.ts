@@ -1,4 +1,10 @@
-import type { ApprovalQuestion, HarnessId, RunUsage, ToolActivity } from "@chef/domain";
+import type {
+  ApprovalQuestion,
+  EffortLevel,
+  HarnessId,
+  RunUsage,
+  ToolActivity,
+} from "@chef/domain";
 
 import { runClaude } from "./claude";
 
@@ -37,6 +43,8 @@ export interface AgentRequest {
   executable: string;
   environment: Readonly<Record<string, string | undefined>>;
   model: string | null;
+  effort: EffortLevel | null;
+  fastMode: boolean;
   launchArguments: readonly string[];
   autoCompactWindow: number | null;
   prompt: string;

@@ -1,5 +1,17 @@
+import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
+import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
+import { ComposerControl, ComposerControlSeparator } from "@chef/ui/components/composer";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@chef/ui/components/dropdown-menu";
 import {
   Empty,
   EmptyContent,
@@ -7,26 +19,29 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@chef/ui/components/empty";
-import { Kbd } from "@chef/ui/components/kbd";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@chef/ui/components/select";
+import { InlineSelectTrigger } from "@chef/ui/components/inline-select";
+import { Select, SelectContent, SelectItem, SelectValue } from "@chef/ui/components/select";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { visibleModels } from "../../../entities/agent-model";
+import {
+  ModelSelector,
+  supportedTraits,
+  TraitsControl,
+  useAccountModels,
+  type ModelTraits,
+} from "../../../features/select-model";
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
 import {
-  ConversationPrompt,
+  PromptComposer,
+  PromptSubmit,
   containsRepositoryMention,
   mentionedRepositoryIds,
   repositoryMention,
-} from "../../../shared/ui/conversation-prompt";
+} from "../../../shared/ui/prompt-composer";
+
+const workspaceModes = { worktree: "New worktree", checkout: "Existing checkout" };
 
 export function NewThreadComposer({ initialProjectId }: { initialProjectId?: string }) {
   const { view } = useDesktopState();
@@ -46,10 +61,9 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; field: string }>();
   const project = projects.find((item) => item.id === projectId);
-  const { accountStatuses, loadAccounts, refreshAccounts, accountModels, loadAccountModels } =
-    useEnvironmentStore();
-
+  const { accountStatuses, loadAccounts, refreshAccounts } = useEnvironmentStore();
   const [model, setModel] = useState<string | null>(null);
+  const [traits, setTraits] = useState<ModelTraits>({ effort: null, fastMode: false });
 
   const accountsLoading = agentAccounts.some(
     (account) =>
@@ -100,39 +114,12 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
                   ? "Choose an available provider. Install or connect its native CLI, then refresh providers."
                   : undefined)))));
 
-  const accountItems = agentAccounts.map((account) => ({
-    value: account.id,
-    label: `${account.name} · ${account.harnessId === "claude" ? "Claude Code" : "Codex"}`,
-    enabled: account.enabled,
-  }));
+  const catalog = useAccountModels(selectedAccount?.id ?? null);
+  const selectedModel =
+    model === null ? catalog.default.model : catalog.all.find((item) => item.id === model);
 
-  if (agentAccountId && !selectedAccount)
-    accountItems.push({ value: agentAccountId, label: "Account unavailable", enabled: false });
-
-  const accountSettings =
-    view.status === "ready" && selectedAccount
-      ? view.snapshot.agentAccountSettings.find(
-          (item) => item.agentAccountId === selectedAccount.id,
-        )
-      : undefined;
-
-  const ordered = selectedAccount
-    ? visibleModels(
-        accountModels[selectedAccount.id]?.models,
-        accountSettings?.models ?? [],
-      ).filter((item) => item.enabled)
-    : [];
-
-  const models = [
-    ...ordered.filter((item) => item.favorite),
-    ...ordered.filter((item) => !item.favorite),
-  ];
-
-  const defaultModel = "Default model";
-  const modelItems = [
-    { value: defaultModel, label: "Default" },
-    ...models.map((item) => ({ value: item.id, label: item.name })),
-  ];
+  const startBlocked =
+    subscriptionRequirement !== undefined || disabledAccountMessage !== undefined;
 
   const mentionWarning =
     "Repository mentions came from another Project. Remove them and reselect the repositories before starting.";
@@ -175,15 +162,12 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
     }
   }, [busy, error]);
 
-  const selectedAccountId = selectedAccount?.id;
-
   useEffect(() => {
-    if (selectedAccountId) loadAccountModels(selectedAccountId);
-  }, [selectedAccountId, loadAccountModels]);
-
-  useEffect(() => {
-    if (model !== null && !models.some((item) => item.id === model)) setModel(null);
-  }, [model, models]);
+    if (model !== null && catalog.loaded && !selectedModel?.enabled) {
+      setModel(null);
+      setTraits({ effort: null, fastMode: false });
+    }
+  }, [model, catalog.loaded, selectedModel?.enabled]);
 
   function changeProject(value: string | null) {
     if (value === projectId) return;
@@ -208,7 +192,9 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   }
 
   function focusField(field: string) {
-    const target = fields.current[field];
+    const target =
+      field === "account" ? document.getElementById(`${id}-account`) : fields.current[field];
+
     target?.focus();
 
     if (!target || document.activeElement !== target) fields.current.prompt?.focus();
@@ -259,6 +245,8 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
         prompt,
         repositoryIds: mentionedRepositoryIds(prompt, project.repositories),
         model,
+        effort: traits.effort,
+        fastMode: traits.fastMode,
       });
 
       if (current.current)
@@ -274,38 +262,35 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   }
 
   return (
-    <section aria-labelledby={`${id}-title`} className="m-auto w-full max-w-3xl px-6 py-12">
-      <h1 id={`${id}-title`} className="sr-only">
-        New thread
-      </h1>
-      <div className="mb-3 flex flex-wrap items-center gap-3">
-        <label htmlFor={`${id}-project`}>Project</label>
+    <section aria-label="New thread" className="m-auto w-full max-w-3xl px-6 py-12">
+      <h1 className="mb-6 text-center text-3xl font-semibold tracking-tight text-balance">
+        What are we cooking today in{" "}
         <Select
           items={projects.map((item) => ({ value: item.id, label: item.name }))}
           value={projectId}
           disabled={busy || projects.length === 0}
           onValueChange={changeProject}
         >
-          <SelectTrigger
-            id={`${id}-project`}
-            className="max-w-full"
+          <InlineSelectTrigger
             ref={(element) => {
               fields.current.project = element;
             }}
+            aria-label="Project"
             aria-invalid={error?.field === "project"}
             aria-describedby={error?.field === "project" ? `${id}-error` : undefined}
           >
-            <SelectValue placeholder="Choose a Project" />
-          </SelectTrigger>
-          <SelectContent>
+            <SelectValue placeholder="a Project" />
+          </InlineSelectTrigger>
+          <SelectContent align="center" alignItemWithTrigger={false} sideOffset={8}>
             {projects.map((item) => (
               <SelectItem key={item.id} value={item.id}>
                 {item.name}
               </SelectItem>
             ))}
           </SelectContent>
-        </Select>
-      </div>
+        </Select>{" "}
+        ?
+      </h1>
       {projects.length === 0 ? (
         <Empty>
           <EmptyHeader>
@@ -321,137 +306,98 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
           </EmptyContent>
         </Empty>
       ) : (
-        <>
-          <h2 className="mb-2 text-base font-medium">Prompt</h2>
-          <ConversationPrompt
-            value={prompt}
-            onValueChange={changePrompt}
-            repositories={project?.repositories ?? []}
-            onSubmit={() => void submit()}
-            busy={busy || selectedLoading}
-            disabled={busy || view.status !== "ready"}
-            submitDisabled={
-              subscriptionRequirement !== undefined || disabledAccountMessage !== undefined
-            }
-            label="Prompt"
-            submitLabel="Start conversation"
-            submitProgress={busy ? "Starting conversation…" : undefined}
-            error={
-              staleMentions.length > 0
-                ? mentionWarning
-                : error?.field === "prompt"
-                  ? error.message
-                  : undefined
-            }
-            autoFocus
-            inputRef={(element) => {
-              fields.current.prompt = element;
-            }}
-          >
-            <label htmlFor={`${id}-mode`}>Workspace</label>
-            <Select
-              items={[
-                { value: "worktree", label: "New worktree" },
-                { value: "checkout", label: "Existing checkout" },
-              ]}
-              value={mode}
-              disabled={busy}
-              onValueChange={(value) => {
-                if (value === "worktree" || value === "checkout") setMode(value);
-              }}
-            >
-              <SelectTrigger id={`${id}-mode`}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="worktree">New worktree</SelectItem>
-                <SelectItem value="checkout">Existing checkout</SelectItem>
-              </SelectContent>
-            </Select>
-            <label htmlFor={`${id}-account`}>Provider</label>
-            <Select
-              items={accountItems}
-              value={agentAccountId}
-              disabled={busy || available.length === 0}
-              onValueChange={(value) => {
-                const selected = available.find((account) => account.id === value);
-
-                if (selected && selected.id !== agentAccountId) {
-                  setAgentAccountId(selected.id);
-                  setModel(null);
-                }
-
-                setError(undefined);
-              }}
-            >
-              <SelectTrigger
-                id={`${id}-account`}
-                ref={(element) => {
-                  fields.current.account = element;
+        <PromptComposer
+          value={prompt}
+          onValueChange={changePrompt}
+          repositories={project?.repositories ?? []}
+          onSubmit={() => void submit()}
+          formLabel="New thread"
+          label="Prompt"
+          placeholder="What would you like to work on? @ to mention a repository"
+          rows={3}
+          disabled={busy || view.status !== "ready"}
+          blocked={startBlocked || selectedLoading}
+          error={
+            staleMentions.length > 0
+              ? mentionWarning
+              : error?.field === "prompt"
+                ? error.message
+                : undefined
+          }
+          autoFocus
+          inputRef={(element) => {
+            fields.current.prompt = element;
+          }}
+          controls={
+            <>
+              <ModelSelector
+                value={agentAccountId ? { agentAccountId, model } : null}
+                onValueChange={(choice, entry) => {
+                  setAgentAccountId(choice.agentAccountId);
+                  setModel(choice.model);
+                  setTraits((current) => supportedTraits(entry, current));
+                  setError(undefined);
                 }}
-                aria-invalid={error?.field === "account"}
-                aria-describedby={prerequisite ? `${id}-account-error` : undefined}
-              >
-                <SelectValue
-                  placeholder={accountsLoading ? "Checking providers…" : "No available provider"}
-                />
-              </SelectTrigger>
-              <SelectContent>
-                {accountItems.map((item) => {
-                  const load = accountStatuses[item.value];
-                  const status = load?.status;
-
-                  return (
-                    <SelectItem
-                      key={item.value}
-                      value={item.value}
-                      disabled={
-                        !item.enabled || load?.loading || Boolean(load?.error) || !status?.available
-                      }
+                placeholder={accountsLoading ? "Checking providers…" : "No available provider"}
+                disabled={busy || available.length === 0}
+                triggerProps={{
+                  id: `${id}-account`,
+                  "aria-invalid": error?.field === "account",
+                  "aria-describedby": prerequisite ? `${id}-account-error` : undefined,
+                }}
+              />
+              <ComposerControlSeparator />
+              <TraitsControl
+                model={selectedModel}
+                value={traits}
+                defaultEffort={model === null ? catalog.default.effort : null}
+                onValueChange={setTraits}
+                disabled={busy}
+              />
+              <DropdownMenu>
+                <ComposerControl
+                  render={<DropdownMenuTrigger />}
+                  icon={mode === "worktree" ? <IconBranch /> : <IconFolder1 />}
+                  chevron
+                  disabled={busy}
+                  aria-label={`Workspace: ${workspaceModes[mode]}`}
+                >
+                  {workspaceModes[mode]}
+                </ComposerControl>
+                <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-48">
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel>Workspace</DropdownMenuLabel>
+                    <DropdownMenuRadioGroup
+                      value={mode}
+                      onValueChange={(value: "worktree" | "checkout") => setMode(value)}
                     >
-                      {item.label}
-                      {!item.enabled
-                        ? " · Disabled in Chef"
-                        : load?.loading
-                          ? " · Checking"
-                          : load?.error
-                            ? " · Status unavailable"
-                            : !status?.available
-                              ? " · Unavailable"
-                              : status.authentication === "required"
-                                ? " · Sign-in required"
-                                : status.authKind === "api-key"
-                                  ? " · API billing"
-                                  : status.authKind === "subscription"
-                                    ? ""
-                                    : " · Billing unverified"}
-                    </SelectItem>
-                  );
-                })}
-              </SelectContent>
-            </Select>
-            <span className="flex items-center gap-2">
-              <label htmlFor={`${id}-model`}>Model</label>
-              <Select
-                items={modelItems}
-                value={model ?? defaultModel}
-                disabled={busy || !selectedAccount}
-                onValueChange={(value) => setModel(value === defaultModel ? null : value)}
-              >
-                <SelectTrigger id={`${id}-model`}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {modelItems.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </span>
-          </ConversationPrompt>
-        </>
+                      <DropdownMenuRadioItem value="worktree" closeOnClick>
+                        {workspaceModes.worktree}
+                      </DropdownMenuRadioItem>
+                      <DropdownMenuRadioItem value="checkout" closeOnClick>
+                        {workspaceModes.checkout}
+                      </DropdownMenuRadioItem>
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
+          }
+          submit={
+            <>
+              {busy && (
+                <span role="status" className="text-xs text-muted-foreground">
+                  Starting conversation…
+                </span>
+              )}
+              <PromptSubmit
+                label="Start conversation"
+                busy={busy || selectedLoading}
+                disabled={busy || selectedLoading || view.status !== "ready" || startBlocked}
+              />
+            </>
+          }
+        />
       )}
       {error?.field === "project" && (
         <Alert id={`${id}-error`} variant="destructive">
@@ -461,22 +407,11 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
       )}
       {projects.length > 0 && (
         <div className="mt-3 space-y-3">
-          {project && (
-            <p className="text-sm text-muted-foreground">
-              {mode === "checkout"
-                ? "Existing checkouts are edited directly, including uncommitted files."
-                : "The agent chooses repositories and creates separate worktrees."}
-            </p>
-          )}
           {project?.repositories.length === 0 && (
             <p className="text-sm text-muted-foreground">
               This Project has no repositories. Start without repository context.
             </p>
           )}
-          <p className="text-xs text-muted-foreground">
-            <Kbd>@</Kbd> Add repository context near the Prompt. Enter to send; Shift+Enter for a
-            new line.
-          </p>
           {prerequisite && (
             <Alert id={`${id}-account-error`}>
               <AlertTitle>Provider needs attention</AlertTitle>
@@ -508,45 +443,6 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
           {selectedStatus?.authKind === "unknown" && (
             <p className="text-sm text-muted-foreground">Billing is unverified for this account.</p>
           )}
-          <details>
-            <summary className="cursor-pointer text-sm focus-visible:outline-2 focus-visible:outline-ring">
-              Provider availability
-            </summary>
-            <div className="mt-2 space-y-3">
-              <ul className="space-y-1 text-sm text-muted-foreground">
-                {agentAccounts.map((account) => (
-                  <li key={account.id}>
-                    {account.name}:{" "}
-                    {!account.enabled
-                      ? "Disabled in Chef."
-                      : (accountStatuses[account.id]?.error ??
-                        accountStatuses[account.id]?.status?.message ??
-                        (accountStatuses[account.id]?.loading
-                          ? "Checking…"
-                          : accountStatuses[account.id]?.status?.available
-                            ? "Available."
-                            : "Unavailable."))}
-                  </li>
-                ))}
-              </ul>
-              {!prerequisite && (
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={busy || selectedLoading}
-                    onClick={() => refreshAccounts()}
-                  >
-                    Refresh providers
-                  </Button>
-                  <Button variant="outline" size="sm" render={<Link to="/settings/accounts" />}>
-                    Open Provider settings
-                  </Button>
-                </div>
-              )}
-            </div>
-          </details>
         </div>
       )}
     </section>

@@ -8,6 +8,24 @@ import readline from "node:readline";
 
 const args = process.argv.slice(2);
 
+const flag = (name) => {
+  const index = args.indexOf(`--${name}`);
+
+  if (index !== -1) return args[index + 1] ?? null;
+
+  return args.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3) ?? null;
+};
+
+const flagSettings = flag("settings");
+// SAFETY: the SDK serializes inline settings objects as JSON; a settings file path is not inspected.
+const launchSettings = flagSettings?.startsWith("{") ? JSON.parse(flagSettings) : {};
+
+const launch = {
+  model: flag("model"),
+  effort: flag("effort"),
+  fastMode: launchSettings.fastMode === true,
+};
+
 if (args.includes("--version")) {
   const claudeGate = process.env.CHEF_FIXTURE_CLAUDE_VERSION_GATE;
 
@@ -483,6 +501,7 @@ await record({
   sessionId,
   profile: profileDirectory,
   selectors,
+  launch,
 });
 
 const pending = new Map();
@@ -1332,11 +1351,21 @@ for await (const line of input) {
           available_output_styles: ["default"],
           models: [
             {
+              value: "default",
+              resolvedModel: "fixture-opus",
+              displayName: "Default (recommended)",
+              description: "Fixture Opus · Most capable fixture model",
+              supportsEffort: true,
+              supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"],
+            },
+            {
               value: "fixture-opus",
+              resolvedModel: "fixture-opus",
               displayName: "Fixture Opus",
               description: "Most capable fixture model",
               supportsFastMode: true,
               supportsEffort: true,
+              supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"],
             },
             {
               value: "fixture-haiku",

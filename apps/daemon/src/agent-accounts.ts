@@ -11,6 +11,7 @@ import {
   type AgentAccountSettings,
   type AgentAccountStatus,
   type AgentAccountUsage,
+  type EffortLevel,
 } from "@chef/domain";
 import { Effect, Either, Match, Option, Schema } from "effect";
 import { log } from "evlog";
@@ -125,6 +126,8 @@ export interface ResolvedAgentAccount {
   environment: Readonly<Record<string, string | undefined>>;
   launchArguments: readonly string[];
   autoCompactWindow: number | null;
+  defaultModel: string | null;
+  defaultEffort: EffortLevel | null;
 }
 
 function nativeBoolean(value: string | undefined): boolean {
@@ -269,8 +272,15 @@ export class AgentAccountManager {
       throw new AgentAccountError("This agent account no longer exists.");
   }
 
-  async setRuntime(runtime: Omit<AgentAccountSettings, "models">): Promise<void> {
+  async setRuntime(
+    runtime: Omit<AgentAccountSettings, "models" | "defaultModel" | "defaultEffort">,
+  ): Promise<void> {
     if (!(await this.database.setAgentAccountRuntime(runtime)))
+      throw new AgentAccountError("This agent account no longer exists.");
+  }
+
+  async setDefault(id: string, model: string | null, effort: EffortLevel | null): Promise<void> {
+    if (!(await this.database.setAgentAccountDefault(id, model, effort)))
       throw new AgentAccountError("This agent account no longer exists.");
   }
 
@@ -381,6 +391,8 @@ export class AgentAccountManager {
       environment,
       launchArguments: settings.launchArguments,
       autoCompactWindow: settings.autoCompactWindow,
+      defaultModel: settings.defaultModel,
+      defaultEffort: settings.defaultEffort,
     };
   }
 
@@ -481,6 +493,7 @@ export class AgentAccountManager {
       agentAccountId,
       status: "unavailable",
       models: [],
+      defaultModel: null,
       message,
     });
 
@@ -496,15 +509,15 @@ export class AgentAccountManager {
         if (!harness.available || !harness.executable)
           return unavailable(harness.message ?? "Claude Code is unavailable.");
 
-        const models = await readClaudeModels(
+        const reported = await readClaudeModels(
           harness.executable,
           environment,
           this.dataDirectory,
           signal,
         );
 
-        return models
-          ? { agentAccountId, status: "available", models, message: null }
+        return reported
+          ? { agentAccountId, status: "available", ...reported, message: null }
           : unavailable(
               "Claude Code didn't report its models. Update it or check its sign-in, then refresh.",
             );

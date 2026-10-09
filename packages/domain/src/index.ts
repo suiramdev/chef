@@ -91,6 +91,10 @@ export type ModelId = typeof ModelId.Type;
 
 export const AutoCompactWindow = Schema.Int.pipe(Schema.between(100_000, 1_000_000));
 
+export const EffortLevel = Schema.Literal("low", "medium", "high", "xhigh", "max");
+
+export type EffortLevel = typeof EffortLevel.Type;
+
 export const ModelPreference = Schema.Struct({
   id: ModelId,
   name: Schema.NullOr(Schema.String.pipe(Schema.pattern(/\S/), Schema.maxLength(128))),
@@ -109,6 +113,8 @@ export const AgentAccountSettings = Schema.Struct({
   ),
   autoCompactWindow: Schema.NullOr(AutoCompactWindow),
   models: Schema.Array(ModelPreference).pipe(Schema.maxItems(256)),
+  defaultModel: Schema.NullOr(ModelId),
+  defaultEffort: Schema.NullOr(EffortLevel),
 });
 
 export type AgentAccountSettings = typeof AgentAccountSettings.Type;
@@ -119,6 +125,7 @@ export const AgentModel = Schema.Struct({
   description: Schema.String,
   fastMode: Schema.Boolean,
   reasoning: Schema.Boolean,
+  effortLevels: Schema.Array(EffortLevel),
 });
 
 export type AgentModel = typeof AgentModel.Type;
@@ -127,6 +134,7 @@ export const AgentAccountModels = Schema.Struct({
   agentAccountId: Schema.UUID,
   status: Schema.Literal("available", "unavailable"),
   models: Schema.Array(AgentModel),
+  defaultModel: Schema.NullOr(ModelId),
   message: Schema.NullOr(Schema.String),
 });
 
@@ -284,6 +292,8 @@ export const Thread = Schema.Struct({
   harnessId: Schema.NullOr(HarnessId),
   agentAccountId: Schema.NullOr(Schema.UUID),
   model: Schema.NullOr(ModelId),
+  effort: Schema.NullOr(EffortLevel),
+  fastMode: Schema.Boolean,
   name: Schema.NonEmptyString,
   mode: Schema.Literal("worktree", "checkout"),
   workspaces: Schema.Array(ThreadWorkspace),
@@ -396,6 +406,13 @@ export const ConversationStatus = Schema.Literal(
 );
 
 export type ConversationStatus = typeof ConversationStatus.Type;
+
+export const ThreadActivity = Schema.Struct({
+  threadId: ThreadId,
+  status: Schema.Literal("preparing", "running", "awaiting-approval"),
+});
+
+export type ThreadActivity = typeof ThreadActivity.Type;
 
 export const ApprovalQuestion = Schema.Struct({
   question: Schema.String,

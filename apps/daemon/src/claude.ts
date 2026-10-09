@@ -13,6 +13,7 @@ import {
 import {
   ApprovalQuestion,
   AgentModel,
+  EffortLevel,
   type AgentAccountUsage,
   type ToolActivity,
   type ToolOperation,
@@ -37,6 +38,7 @@ const decodeStreamActivityInput = Schema.decodeUnknownOption(Schema.parseJson(Ac
 const isReplayedUserMessage = Schema.is(Schema.Struct({ isReplay: Schema.Literal(true) }));
 const isDetachedToolResult = Schema.is(Schema.Struct({ detachedToolCall: Schema.Literal(true) }));
 const decodeAgentModel = Schema.decodeUnknownOption(AgentModel);
+const isEffortLevel = Schema.is(EffortLevel);
 
 export function runClaude(request: AgentRequest): Promise<AgentResult> {
   request.signal.throwIfAborted();
@@ -211,9 +213,12 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
       if (request.autoCompactWindow !== null)
         settings.autoCompactWindow = request.autoCompactWindow;
 
+      if (request.fastMode) settings.fastMode = true;
+
       const options: Options = {
         pathToClaudeCodeExecutable: request.executable,
         model: request.model ?? undefined,
+        effort: request.effort ?? undefined,
         env: { ...request.environment },
         cwd: request.cwd,
         additionalDirectories: request.directories,
@@ -595,13 +600,14 @@ export async function readClaudeModels(
   environment: NodeJS.ProcessEnv,
   cwd: string,
   signal: AbortSignal,
-): Promise<AgentModel[] | null> {
+): Promise<{ models: AgentModel[]; defaultModel: string | null } | null> {
   signal.throwIfAborted();
 
   return probeClaude(executable, environment, cwd, signal, null, async (native) => {
+    const reported = await native.supportedModels();
     const models: AgentModel[] = [];
 
-    for (const model of await native.supportedModels()) {
+    for (const model of reported) {
       if (model.value === "default") continue;
 
       const decoded = decodeAgentModel({
@@ -610,13 +616,24 @@ export async function readClaudeModels(
         description: model.description,
         fastMode: model.supportsFastMode ?? false,
         reasoning: Boolean(model.supportsEffort || model.supportsAdaptiveThinking),
+        effortLevels: (model.supportedEffortLevels ?? []).filter(isEffortLevel),
       });
 
       if (Option.isSome(decoded) && !models.some((item) => item.id === decoded.value.id))
         models.push(decoded.value);
     }
 
-    return models;
+    const harnessDefault = reported.find((model) => model.value === "default")?.resolvedModel;
+    const defaultModel = harnessDefault
+      ? reported.find(
+          (model) =>
+            model.value !== "default" &&
+            (model.resolvedModel ?? model.value) === harnessDefault &&
+            models.some((item) => item.id === model.value),
+        )?.value
+      : undefined;
+
+    return { models, defaultModel: defaultModel ?? null };
   });
 }
 

@@ -24,6 +24,19 @@ import { installClaudeFixture } from "./claude-fixture";
 import { expectReachableWithoutScrolling, withDesktop } from "./desktop-fixture";
 import { runEffect } from "./effect-runner";
 
+async function chooseAccount(window: Page, name: string) {
+  await window.getByRole("button", { name: /^Model: / }).click();
+  const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
+  await picker.getByRole("button", { name: new RegExp(`^${name}( \\(|$)`) }).click();
+  const option = picker.getByRole("option", { name: /^Default( \(.+\))?$/ });
+
+  await expect(option).not.toHaveAttribute("aria-disabled", "true");
+
+  await option.click();
+
+  await expect(picker).toHaveCount(0);
+}
+
 const LegacySeed = Schema.Struct({
   claudeThreadId: Schema.UUID,
   terminalThreadId: Schema.UUID,
@@ -281,18 +294,24 @@ test("browser sign-in connects only its default profile, then account selection 
 
     if (created.type !== "project-created") throw new Error("Expected real Project");
     await window.getByRole("link", { name: "New thread", exact: true }).click();
-    const selector = window.getByRole("combobox", { name: "Provider", exact: true });
+    const selector = window.getByRole("button", { name: /^Model: / });
 
     await expect(selector).toBeEnabled();
-    await expect(selector).toContainText(`${claude.name} · Claude Code`);
+    await expect(selector).toHaveAccessibleName(`Model: ${claude.name}, Default`);
 
     await selector.click();
+    const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
 
-    await expect(window.getByRole("option", { name: new RegExp(codex.name) })).toBeDisabled();
+    await picker.getByRole("button", { name: new RegExp(`^${codex.name} \\(`) }).click();
+
+    await expect(picker.getByRole("option", { name: "Default", exact: true })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
 
     await window.keyboard.press("Escape");
 
-    await expect(selector).toContainText(claude.name);
+    await expect(selector).toHaveAccessibleName(`Model: ${claude.name}, Default`);
 
     const rejected = await window.evaluate(
       async (projectId) =>
@@ -354,7 +373,7 @@ test("browser sign-in connects only its default profile, then account selection 
     await window.getByRole("link", { name: "Exit settings", exact: true }).focus();
     await window.keyboard.press("Enter");
 
-    await expect(selector).toContainText(claude.name);
+    await expect(selector).toHaveAccessibleName(`Model: ${claude.name}, Default`);
 
     await window.getByLabel("Prompt", { exact: true }).fill("fixture:no-repositories");
     await window.getByRole("button", { name: "Start conversation", exact: true }).click();
@@ -586,6 +605,9 @@ test("migrated Claude Thread recalls old native memory only in its original prof
         threadId: legacy.id,
         prompt: "Repeat marker",
         repositoryIds: [],
+        model: null,
+        effort: null,
+        fastMode: false,
       });
 
       expect(reply.type).toBe("conversation-ack");
@@ -644,6 +666,9 @@ test("migrated Claude Thread recalls old native memory only in its original prof
           threadId: legacy.id,
           prompt: "Repeat marker",
           repositoryIds: [],
+          model: null,
+          effort: null,
+          fastMode: false,
         })
       ).type,
     ).toBe("conversation-ack");
@@ -729,10 +754,10 @@ test("native probe failure stays unverified and installed sign-in recovery prese
     if (created.type !== "project-created") throw new Error("Expected recovery Project");
     await window.getByRole("link", { name: "Exit settings", exact: true }).focus();
     await window.keyboard.press("Enter");
-    const selector = window.getByRole("combobox", { name: "Provider", exact: true });
+    const selector = window.getByRole("button", { name: /^Model: / });
 
     await expect(selector).toBeEnabled();
-    await expect(selector).toContainText(claude.name);
+    await expect(selector).toHaveAccessibleName(`Model: ${claude.name}, Default`);
 
     await window.getByLabel("Prompt", { exact: true }).fill("Keep this draft while signing in");
     await window.getByRole("button", { name: "Start conversation", exact: true }).click();
@@ -760,7 +785,7 @@ test("native probe failure stays unverified and installed sign-in recovery prese
       identity: null,
     });
 
-    await expect(selector).toContainText(claude.name);
+    await expect(selector).toHaveAccessibleName(`Model: ${claude.name}, Default`);
     await expect(window.getByText(/API billing/).first()).toBeVisible();
     await expect(window.getByLabel("Prompt", { exact: true })).toHaveValue(
       "Keep this draft while signing in",
@@ -808,10 +833,12 @@ test("a ready default Claude account starts while another native account probe i
           (account) => account.harnessId === "claude",
         )!;
 
-        const selector = window.getByRole("combobox", { name: "Provider", exact: true });
+        const selector = window.getByRole("button", { name: /^Model: / });
 
         await expect(selector).toBeEnabled();
-        await expect(selector).toContainText(claude.name);
+        await expect(selector).toHaveAccessibleName(
+          `Model: ${claude.name}, Default (Fixture Opus)`,
+        );
 
         process.kill(probePid, 0);
         await window.getByLabel("Prompt", { exact: true }).fill("fixture:no-repositories");
@@ -1249,7 +1276,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     if (createdProject.type !== "project-created") throw new Error("Expected real account Project");
     await window.getByRole("link", { name: "Exit settings", exact: true }).focus();
     await window.keyboard.press("Enter");
-    const selector = window.getByRole("combobox", { name: "Provider", exact: true });
+    const selector = window.getByRole("button", { name: /^Model: / });
 
     await expect(selector).toBeEnabled();
 
@@ -1258,11 +1285,19 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     await expect(selector).toBeFocused();
 
     await window.keyboard.press("Space");
+    const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
 
-    await expect(selector).toHaveAttribute("aria-expanded", "true");
+    await expect(picker.getByRole("combobox", { name: "Search models" })).toBeFocused();
 
-    await window.getByRole("option", { name: `${a.name} · Claude Code`, exact: true }).focus();
+    await window.keyboard.press("Shift+Tab");
+    await picker.getByRole("button", { name: new RegExp(`^${a.name}( \\(|$)`) }).focus();
     await window.keyboard.press("Enter");
+    await window.keyboard.press("ArrowRight");
+    await window.keyboard.press("Enter");
+
+    await expect(picker).toHaveCount(0);
+    await expect(selector).toHaveAccessibleName(`Model: ${a.name}, Default (Fixture Opus)`);
+
     const nativeEnvironmentA = {
       ...environment,
       CLAUDE_CONFIG_DIR: a.configDirectory!,
@@ -1291,7 +1326,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
       "Keep this draft until subscription sign-in",
     );
 
-    await expect(selector).toContainText(a.name);
+    await expect(selector).toHaveAccessibleName(`Model: ${a.name}, Default (Fixture Opus)`);
     await expect(selector).toBeFocused();
 
     await window.getByRole("button", { name: "Refresh providers", exact: true }).focus();
@@ -1302,7 +1337,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     await expect(startButton).toBeDisabled();
     await expect(draft).toBeEnabled();
     await expect(draft).toHaveValue("Keep this draft until subscription sign-in");
-    await expect(selector).toContainText(a.name);
+    await expect(selector).toHaveAccessibleName(`Model: ${a.name}, Default (Fixture Opus)`);
 
     await draft.fill("Edited draft while this profile uses API billing");
     await draft.press("Enter");
@@ -1320,7 +1355,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     );
 
     expect((await snapshot(window)).threads).toEqual([]);
-    await expect(selector).toContainText(a.name);
+    await expect(selector).toHaveAccessibleName(`Model: ${a.name}, Default (Fixture Opus)`);
 
     await signInNatively(window, a.id);
     await window.getByRole("button", { name: "Refresh providers", exact: true }).focus();
@@ -1331,7 +1366,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
       authKind: "subscription",
     });
 
-    await expect(selector).toContainText(a.name);
+    await expect(selector).toHaveAccessibleName(`Model: ${a.name}, Default (Fixture Opus)`);
     await expect(draft).toHaveValue("Edited draft while this profile uses API billing");
     await expect(startButton).toBeEnabled();
 
@@ -1346,6 +1381,8 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
         prompt: `Remember marker: ${marker}`,
         repositoryIds: [],
         model: null,
+        effort: null,
+        fastMode: false,
       });
 
       if (reply.type !== "conversation-started")
@@ -1493,6 +1530,9 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
           threadId: id,
           prompt: "Repeat marker",
           repositoryIds: [],
+          model: null,
+          effort: null,
+          fastMode: false,
         }),
       ).toMatchObject({ type: "conversation-ack" });
 
@@ -1542,6 +1582,9 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
         threadId: threadB,
         prompt: "Repeat marker",
         repositoryIds: [],
+        model: null,
+        effort: null,
+        fastMode: false,
       }),
     ).toMatchObject({ type: "conversation-ack" });
 
@@ -2119,10 +2162,7 @@ test("native subscription quotas stay profile-scoped, refresh honestly and never
 
         await window.getByRole("link", { name: "Exit settings", exact: true }).click();
         await window.getByRole("link", { name: "New thread", exact: true }).click();
-        await window.getByRole("combobox", { name: "Provider", exact: true }).click();
-        await window
-          .getByRole("option", { name: `${a.account.name} · Claude Code`, exact: true })
-          .click();
+        await chooseAccount(window, a.account.name);
 
         await window.getByLabel("Prompt", { exact: true }).fill("fixture:no-repositories");
         await window.getByRole("button", { name: "Start conversation", exact: true }).click();
@@ -2258,13 +2298,18 @@ test("account activation persists without replacing a chosen identity or cancell
 
     await window.getByRole("link", { name: "Exit settings", exact: true }).click();
     await window.getByRole("link", { name: "New thread", exact: true }).click();
-    const selector = window.getByRole("combobox", { name: "Provider", exact: true });
+    const selector = window.getByRole("button", { name: /^Model: / });
 
-    await expect(selector).not.toContainText(a.name);
+    await expect(selector).not.toHaveAccessibleName(new RegExp(a.name));
 
     await selector.click();
+    const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
+    await picker.getByRole("button", { name: `${a.name} (Disabled in Chef)`, exact: true }).click();
 
-    await expect(window.getByRole("option", { name: new RegExp(a.name) })).toBeDisabled();
+    await expect(picker.getByRole("option", { name: "Default", exact: true })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
 
     await window.keyboard.press("Escape");
     await otherClientRequest(desktop.dataDirectory, {
@@ -2273,8 +2318,7 @@ test("account activation persists without replacing a chosen identity or cancell
       enabled: true,
     });
 
-    await selector.click();
-    await window.getByRole("option", { name: `${a.name} · Claude Code`, exact: true }).click();
+    await chooseAccount(window, a.name);
     const draft = window.getByLabel("Prompt", { exact: true });
     await draft.fill("Keep my chosen profile and draft");
     await otherClientRequest(desktop.dataDirectory, {
@@ -2283,7 +2327,7 @@ test("account activation persists without replacing a chosen identity or cancell
       enabled: false,
     });
 
-    await expect(selector).toContainText(a.name);
+    await expect(selector).toHaveAccessibleName(`Model: ${a.name}, Default (Fixture Opus)`);
     await expect(draft).toHaveValue("Keep my chosen profile and draft");
     await expect(draft).toBeEnabled();
     await expect(
@@ -2305,6 +2349,8 @@ test("account activation persists without replacing a chosen identity or cancell
       prompt: "Must not fall back to B",
       repositoryIds: [],
       model: null,
+      effort: null,
+      fastMode: false,
     });
 
     expect(rejected).toMatchObject({
@@ -2400,6 +2446,9 @@ test("account activation persists without replacing a chosen identity or cancell
           threadId: thread.id,
           prompt: "Must not reserve a follow-up",
           repositoryIds: [],
+          model: null,
+          effort: null,
+          fastMode: false,
         });
 
         expect(deniedFollowup).toMatchObject({
@@ -2525,6 +2574,8 @@ test("disabling during native preflight rejects initial and follow-up reservatio
       prompt: "fixture:no-repositories",
       repositoryIds: [],
       model: null,
+      effort: null,
+      fastMode: false,
     });
 
     if (started.type !== "conversation-started") throw new Error("Expected existing native Thread");
@@ -2562,12 +2613,17 @@ test("disabling during native preflight rejects initial and follow-up reservatio
                     prompt: "Must not create a Thread after preflight",
                     repositoryIds: [],
                     model: null,
+                    effort: null,
+                    fastMode: false,
                   }
                 : {
                     type: "send-message",
                     threadId: started.threadId,
                     prompt: "Must not append a message after preflight",
                     repositoryIds: [],
+                    model: null,
+                    effort: null,
+                    fastMode: false,
                   },
             ).catch((cause: unknown) => ({ type: "transport-error" as const, cause }));
 
@@ -2620,6 +2676,9 @@ test("disabling during native preflight rejects initial and follow-up reservatio
           threadId: started.threadId,
           prompt: "fixture:no-repositories",
           repositoryIds: [],
+          model: null,
+          effort: null,
+          fastMode: false,
         });
 
         expect(recovered.type).not.toBe("error");

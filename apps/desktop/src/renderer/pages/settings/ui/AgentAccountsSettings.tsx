@@ -5,8 +5,10 @@ import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
 import { useEffect, useRef, useState } from "react";
 
+import { harnessName } from "../../../features/select-model";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
+import { AccountDefaultSettings } from "./AccountDefaultSettings";
 import { AccountModelsSettings } from "./AccountModelsSettings";
 import { AccountRuntimeSettings } from "./AccountRuntimeSettings";
 import { AddProviderDialog } from "./AddProviderDialog";
@@ -444,6 +446,11 @@ export function AgentAccountsSettings() {
                             <>
                               <AccountRuntimeSettings
                                 agentAccountId={account.id}
+                                settings={settings}
+                              />
+                              <AccountDefaultSettings
+                                agentAccountId={account.id}
+                                harness={harnessName(account)}
                                 settings={settings}
                               />
                               <AccountModelsSettings

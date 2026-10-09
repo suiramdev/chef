@@ -1,5 +1,4 @@
 import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
-import { IconStop } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconStop";
 import type { Project, Session, Thread } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Badge } from "@chef/ui/components/badge";
@@ -21,7 +20,7 @@ import {
 } from "@chef/ui/components/popover";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
@@ -105,10 +104,6 @@ function ConversationWorkspace({
 }) {
   const conversation = useConversation(thread.id);
   const { view, connectionLost } = useDesktopState();
-  const [stopping, setStopping] = useState(false);
-  const [stopError, setStopError] = useState<string>();
-  const mounted = useRef(true);
-  const cancelling = useRef(false);
   const account =
     view.status === "ready"
       ? view.snapshot.agentAccounts.find((item) => item.id === thread.agentAccountId)
@@ -118,55 +113,7 @@ function ConversationWorkspace({
     ? `${account.name} · ${account.harnessId === "claude" ? "Claude Code" : "Codex"}`
     : "Account unavailable";
 
-  const active =
-    conversation.status === "preparing" ||
-    conversation.status === "running" ||
-    conversation.status === "awaiting-approval";
-
-  const stopReason = connectionLost
-    ? "Reconnect before stopping the agent."
-    : conversation.loading
-      ? "Restore conversation history before stopping the agent."
-      : conversation.error
-        ? "Restore the connection and conversation history before stopping the agent."
-        : stopping
-          ? "Waiting for the agent to stop."
-          : undefined;
-
   const approval = conversation.approvals[0];
-
-  useEffect(() => {
-    mounted.current = true;
-
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
-  async function stop() {
-    if (
-      !active ||
-      connectionLost ||
-      conversation.loading ||
-      conversation.error ||
-      cancelling.current
-    )
-      return;
-
-    cancelling.current = true;
-    setStopping(true);
-    setStopError(undefined);
-
-    try {
-      await desktop.cancelRun(thread.id);
-    } catch (failure) {
-      if (mounted.current) setStopError(userMessage(failure));
-    } finally {
-      cancelling.current = false;
-
-      if (mounted.current) setStopping(false);
-    }
-  }
 
   return (
     <ThreadWorkbench
@@ -226,40 +173,6 @@ function ConversationWorkspace({
           )}
         </>
       )}
-      runControl={
-        (active || stopping) && (
-          <>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Stop agent"
-              title={stopping ? "Stopping…" : "Stop agent"}
-              aria-busy={stopping}
-              disabled={Boolean(stopReason)}
-              aria-describedby={stopReason ? `stop-reason-${thread.id}` : undefined}
-              onClick={() => void stop()}
-            >
-              <IconStop aria-hidden="true" />
-            </Button>
-            {stopReason && (
-              <span id={`stop-reason-${thread.id}`} className="sr-only">
-                {stopReason}
-              </span>
-            )}
-          </>
-        )
-      }
-      runDetails={
-        stopError &&
-        !connectionLost && (
-          <Alert variant="destructive">
-            <AlertTitle>Unable to stop the agent</AlertTitle>
-            <AlertDescription>
-              {stopError} Reconnect if needed, then try Stop agent again.
-            </AlertDescription>
-          </Alert>
-        )
-      }
     >
       <ThreadConversation thread={thread} project={project} conversation={conversation} />
     </ThreadWorkbench>

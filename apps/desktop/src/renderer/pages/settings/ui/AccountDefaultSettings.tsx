@@ -1,0 +1,172 @@
+import type { AgentAccountSettings, EffortLevel } from "@chef/domain";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@chef/ui/components/select";
+import { useId, useRef, useState } from "react";
+
+import { effortLabels, providerDefault, visibleModels } from "../../../entities/agent-model";
+import { desktop, userMessage } from "../../../shared/api";
+import { useEnvironmentStore } from "../../../shared/model";
+
+const HARNESS = "harness";
+const CLI = "cli";
+
+export function AccountDefaultSettings({
+  agentAccountId,
+  harness,
+  settings,
+}: {
+  agentAccountId: string;
+  harness: string;
+  settings: AgentAccountSettings;
+}) {
+  const id = useId();
+  const { accountModels } = useEnvironmentStore();
+  const catalog = accountModels[agentAccountId]?.models;
+  const models = visibleModels(catalog, settings.models);
+  const fallback = providerDefault(catalog, settings, models);
+  const harnessDefault = models.find((model) => model.id === catalog?.defaultModel);
+  const [error, setError] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+
+  const choices = models.filter((model) => model.enabled || model.id === settings.defaultModel);
+  const harnessLabel = harnessDefault
+    ? `${harness} default (${harnessDefault.name})`
+    : `${harness} default`;
+
+  const modelItems = [
+    { value: HARNESS, label: harnessLabel },
+    ...choices.map((model) => ({ value: model.id, label: model.name })),
+    ...(settings.defaultModel && !choices.some((model) => model.id === settings.defaultModel)
+      ? [{ value: settings.defaultModel, label: settings.defaultModel }]
+      : []),
+  ];
+
+  const levels = fallback.model?.effortLevels ?? [];
+  const effortItems = [
+    { value: CLI, label: `${harness} default` },
+    ...levels.map((level) => ({ value: level, label: effortLabels[level] })),
+  ];
+
+  async function persist(model: string | null, effort: EffortLevel | null) {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setError(undefined);
+
+    try {
+      await desktop.request({ type: "set-agent-account-default", agentAccountId, model, effort });
+    } catch (cause) {
+      setError(userMessage(cause));
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  function changeModel(value: string | null) {
+    const model = value === null || value === HARNESS ? null : value;
+    const next = models.find((item) => item.id === (model ?? catalog?.defaultModel));
+    const effort =
+      settings.defaultEffort && next?.effortLevels.includes(settings.defaultEffort)
+        ? settings.defaultEffort
+        : null;
+
+    if (model !== settings.defaultModel || effort !== settings.defaultEffort)
+      void persist(model, effort);
+  }
+
+  function changeEffort(value: string | null) {
+    const effort = levels.find((level) => level === value) ?? null;
+
+    if (effort !== settings.defaultEffort) void persist(settings.defaultModel, effort);
+  }
+
+  return (
+    <section aria-labelledby={`${id}-title`} className="space-y-2">
+      <h3 id={`${id}-title`} className="text-xs font-medium text-muted-foreground">
+        Default model
+      </h3>
+      <div className="divide-y rounded-md border">
+        <div className="flex items-center gap-3 px-3 py-2.5">
+          <div className="min-w-0 flex-1">
+            <label htmlFor={`${id}-model`} className="block text-sm">
+              Model
+            </label>
+            <div id={`${id}-model-description`} className="text-xs text-muted-foreground">
+              Used when a conversation picks Default.
+            </div>
+          </div>
+          <Select
+            items={modelItems}
+            value={settings.defaultModel ?? HARNESS}
+            disabled={saving}
+            onValueChange={changeModel}
+          >
+            <SelectTrigger
+              id={`${id}-model`}
+              className="w-72 shrink-0"
+              aria-describedby={`${id}-model-description`}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {modelItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        {levels.length > 0 && (
+          <div className="flex items-center gap-3 px-3 py-2.5">
+            <div className="min-w-0 flex-1">
+              <label htmlFor={`${id}-effort`} className="block text-sm">
+                Effort
+              </label>
+              <div id={`${id}-effort-description`} className="text-xs text-muted-foreground">
+                Used with the default model unless a conversation picks another effort.
+              </div>
+            </div>
+            <Select
+              items={effortItems}
+              value={
+                settings.defaultEffort && levels.includes(settings.defaultEffort)
+                  ? settings.defaultEffort
+                  : CLI
+              }
+              disabled={saving}
+              onValueChange={changeEffort}
+            >
+              <SelectTrigger
+                id={`${id}-effort`}
+                className="w-72 shrink-0"
+                aria-describedby={`${id}-effort-description`}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {effortItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}

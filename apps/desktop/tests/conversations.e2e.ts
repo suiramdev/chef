@@ -45,12 +45,14 @@ async function openControlledConversation(
 
   if (project.type !== "project-created") throw new Error("Expected a real empty Project");
   await window.getByRole("link", { name: "New thread", exact: true }).click();
-  const harness = window.getByRole("combobox", { name: "Provider", exact: true });
+  const harness = window.getByRole("button", { name: /^Model: / });
 
-  await expect(harness).toContainText("Claude");
+  await expect(harness).toHaveAccessibleName(/^Model: Claude/);
 
   await harness.click();
-  await window.getByRole("option", { name: /^Claude/ }).click();
+  const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
+  await picker.getByRole("button", { name: /^Claude/ }).click();
+  await picker.getByRole("option", { name: "Default (Fixture Opus)", exact: true }).click();
   await window.getByLabel("Prompt", { exact: true }).fill(prompt);
   await window.getByRole("button", { name: "Start conversation", exact: true }).click();
 
@@ -487,10 +489,10 @@ test("New Thread uses prompt mentions, preserves unavailable-account drafts, and
 
     await expect(prompt).toHaveValue("Review @frontend \n");
 
-    await form.getByRole("combobox", { name: "Workspace", exact: true }).click();
-    await window.getByRole("option", { name: "Existing checkout", exact: true }).click();
+    await form.getByRole("button", { name: "Workspace: New worktree", exact: true }).click();
+    await window.getByRole("menuitemradio", { name: "Existing checkout", exact: true }).click();
 
-    await expect(form.getByRole("combobox", { name: "Provider", exact: true })).toBeDisabled();
+    await expect(form.getByRole("button", { name: /^Model: / })).toBeDisabled();
 
     await form.getByRole("button", { name: "Start conversation", exact: true }).click();
 
@@ -593,8 +595,8 @@ test("New Thread uses prompt mentions, preserves unavailable-account drafts, and
     await start.scrollIntoViewIfNeeded();
 
     await expect(start).toBeInViewport();
-    await expect(form.getByRole("combobox", { name: "Workspace", exact: true })).toBeInViewport();
-    await expect(form.getByRole("combobox", { name: "Provider", exact: true })).toBeInViewport();
+    await expect(form.getByRole("button", { name: /^Workspace: / })).toBeInViewport();
+    await expect(form.getByRole("button", { name: /^Model: / })).toBeInViewport();
 
     await expect
       .poll(() =>
@@ -645,9 +647,9 @@ test("New Thread uses prompt mentions, preserves unavailable-account drafts, and
     await expectReachableWithoutScrolling(refreshAccounts);
     await refreshAccounts.press("Enter");
 
-    await expect(form.getByRole("combobox", { name: "Provider", exact: true })).toBeEnabled();
-    await expect(form.getByRole("combobox", { name: "Provider", exact: true })).toContainText(
-      "Claude",
+    await expect(form.getByRole("button", { name: /^Model: / })).toBeEnabled();
+    await expect(form.getByRole("button", { name: /^Model: / })).toHaveAccessibleName(
+      /^Model: Claude/,
     );
 
     await expect(prompt).toHaveValue(recoveredDraft);
@@ -682,26 +684,28 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
 
     if (project.type !== "project-created") throw new Error("Expected a real empty Project");
     await window.getByRole("link", { name: "New thread", exact: true }).click();
-    const harness = window.getByRole("combobox", { name: "Provider", exact: true });
+    const harness = window.getByRole("button", { name: /^Model: / });
 
-    await expect(harness).toContainText("Claude");
+    await expect(harness).toHaveAccessibleName(/^Model: Claude/);
 
     await harness.click();
-    await window.getByRole("option", { name: /^Claude/ }).click();
+    const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
+    await picker.getByRole("button", { name: /^Claude/ }).click();
+    await picker.getByRole("option", { name: "Default (Fixture Opus)", exact: true }).click();
     const initial = "fixture:no-repositories fixture:approval";
     await window.getByLabel("Prompt", { exact: true }).fill(initial);
     const executable = path.join(fixture.binDirectory, "claude");
     await rename(executable, `${executable}-paused`);
-    await window.getByText("Provider availability", { exact: true }).click();
-    await window.getByRole("button", { name: "Refresh providers", exact: true }).click();
+    await harness.click();
+    await picker.getByRole("button", { name: "Refresh providers", exact: true }).click();
 
     await expect(harness).toBeDisabled();
-    await expect(harness).toContainText("Claude");
+    await expect(harness).toHaveAccessibleName(/^Model: Claude/);
 
     await window.getByRole("button", { name: "Start conversation", exact: true }).click();
 
     await expect(window.getByRole("alert")).toContainText("Claude");
-    await expect(harness).toContainText("Claude");
+    await expect(harness).toHaveAccessibleName(/^Model: Claude/);
     await expect(window.getByLabel("Prompt", { exact: true })).toHaveValue(initial);
 
     const failed = await window.evaluate(() =>
@@ -2371,6 +2375,31 @@ test("primary tool approval shows its correlated wait and denial remains a faile
 
     await expect(approval.getByRole("button", { name: "Deny request", exact: true })).toBeVisible();
 
+    const activitySnapshot = async () => {
+      const reply = await window.evaluate(() =>
+        globalThis.window.chef.request({ type: "snapshot" }),
+      );
+
+      if (reply.type !== "snapshot") throw new Error("Expected a snapshot");
+
+      return reply.snapshot;
+    };
+
+    const waiting = await activitySnapshot();
+
+    expect(waiting.activity).toEqual([
+      { threadId: waiting.lastThreadId, status: "awaiting-approval" },
+    ]);
+
+    const sidebarThread = window
+      .getByRole("navigation", { name: "Main", exact: true })
+      .getByRole("link", {
+        name: waiting.threads.find((thread) => thread.id === waiting.lastThreadId)?.name ?? "",
+        exact: true,
+      });
+
+    await expect(sidebarThread).toHaveAccessibleDescription(/^Waiting for your approval/);
+
     await desktop.resize(1280, 1050);
     await expectReachable(activity.getByRole("status"));
     await expectReachable(activity.getByText("printf approval-check", { exact: true }));
@@ -2385,6 +2414,16 @@ test("primary tool approval shows its correlated wait and denial remains a faile
     await expect(activity.getByRole("listitem")).toHaveCount(1);
     await expect(activity.getByRole("listitem")).toContainText("Waiting for your approval");
 
+    await window.evaluate((initial) => {
+      const recorded = [initial];
+      document.body.dataset.recordedActivity = JSON.stringify(recorded);
+      globalThis.window.chef.onSnapshotChange(({ activity }) => {
+        if (JSON.stringify(activity) === JSON.stringify(recorded.at(-1))) return;
+        recorded.push(activity);
+        document.body.dataset.recordedActivity = JSON.stringify(recorded);
+      });
+    }, waiting.activity);
+
     await approval.getByRole("button", { name: "Deny request", exact: true }).click();
     const summary = activity.getByRole("button", { name: "1 tool · 1 failed", exact: true });
 
@@ -2396,6 +2435,18 @@ test("primary tool approval shows its correlated wait and denial remains a faile
     await expect(
       window.getByRole("article", { name: "claude message", exact: true }).last(),
     ).toContainText("The requested tool was denied.");
+
+    await expect
+      .poll(async () =>
+        JSON.parse((await window.evaluate(() => document.body.dataset.recordedActivity)) ?? "null"),
+      )
+      .toEqual([waiting.activity, [{ threadId: waiting.lastThreadId, status: "running" }], []]);
+
+    expect((await activitySnapshot()).activity).toEqual([]);
+
+    await expect(sidebarThread).not.toHaveAccessibleDescription(
+      /Waiting for your approval|Agent working|Agent starting/,
+    );
 
     await desktop.screenshot(proof("primary-tool-denied.png"));
     await window.reload();

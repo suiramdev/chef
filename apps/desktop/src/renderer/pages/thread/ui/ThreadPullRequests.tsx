@@ -24,6 +24,11 @@ import { Textarea } from "@chef/ui/components/textarea";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { desktop, RequestError, userMessage } from "../../../shared/api";
+import {
+  usePullRequestStore,
+  workspacesKey,
+  type ThreadPullRequestsLoad,
+} from "../../../shared/model";
 
 const stateLabels: Record<PullRequest["state"], string> = {
   open: "Open",
@@ -345,36 +350,19 @@ function WorkspaceResult({
 export function ThreadPullRequests({ thread, project }: { thread: Thread; project: Project }) {
   const headingId = useId();
   const [request, setRequest] = useState(0);
-  const [state, setState] = useState<{
-    loading: boolean;
-    pullRequests?: ReadonlyArray<WorkspacePullRequest>;
-    error?: string;
-  }>({ loading: true });
-
   const [created, setCreated] = useState<PullRequest>();
-
-  const workspaces = thread.workspaces
-    .map((workspace) => `${workspace.repositoryId}:${workspace.branch ?? ""}`)
-    .join(",");
+  const workspaces = workspacesKey(thread);
+  const load = usePullRequestStore((store) => store.threads[thread.id]);
+  const state: Pick<ThreadPullRequestsLoad, "loading" | "pullRequests" | "error"> =
+    load?.workspaces === workspaces ? load : { loading: true };
 
   useEffect(() => {
-    if (!workspaces) return;
-    let current = true;
-    setState({ loading: true });
-    setCreated(undefined);
-    void desktop.threadPullRequests(thread.id).then(
-      (pullRequests) => {
-        if (current) setState({ loading: false, pullRequests });
-      },
-      (failure) => {
-        if (current) setState({ loading: false, error: userMessage(failure) });
-      },
-    );
-
-    return () => {
-      current = false;
-    };
+    if (workspaces) usePullRequestStore.getState().load(thread.id, workspaces, 0);
   }, [thread.id, workspaces, request]);
+
+  useEffect(() => {
+    if (state.loading) setCreated(undefined);
+  }, [state.loading]);
 
   if (thread.workspaces.length === 0) return null;
   return (
@@ -431,14 +419,9 @@ export function ThreadPullRequests({ thread, project }: { thread: Thread; projec
                   }
                   onCreated={(pullRequest) => {
                     setCreated(pullRequest);
-                    setState((current) => ({
-                      ...current,
-                      pullRequests: current.pullRequests?.map((item) =>
-                        item.repositoryId === entry.repositoryId
-                          ? { ...item, result: { status: "found", pullRequest } }
-                          : item,
-                      ),
-                    }));
+                    usePullRequestStore
+                      .getState()
+                      .pullRequestCreated(thread.id, entry.repositoryId, pullRequest);
                   }}
                 />
               </li>

@@ -177,6 +177,8 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
             prompt: "Work in @engine",
             repositoryIds: [repositoryId],
             model: null,
+            effort: null,
+            fastMode: false,
           });
 
           if (started.type !== "conversation-started") throw new Error("Expected a conversation");
@@ -195,7 +197,9 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
               branch = workspace?.branch;
               workspacePath = workspace?.workspacePath ?? "";
 
-              return branch;
+              return snapshot.type === "snapshot" && snapshot.snapshot.activity.length === 0
+                ? branch
+                : undefined;
             })
             .toBeTruthy();
 

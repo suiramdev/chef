@@ -2,12 +2,15 @@ import { execFileSync } from "node:child_process";
 import { chmod, copyFile, mkdir, readFile, symlink } from "node:fs/promises";
 import path from "node:path";
 
-import { expect, test, type Page } from "@playwright/test";
+import type { Command, Reply } from "@chef/protocol";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { installClaudeFixture } from "./claude-fixture";
 import { withDesktop } from "./desktop-fixture";
 
-type Spawn = { kind: "spawn"; executable: string; arguments: string[] };
+type Launch = { model: string | null; effort: string | null; fastMode: boolean };
+
+type Spawn = { kind: "spawn"; executable: string; arguments: string[]; launch: Launch };
 
 async function spawns(logFile: string) {
   // SAFETY: the controlled fixture writes one JSON object per log line.
@@ -16,6 +19,27 @@ async function spawns(logFile: string) {
     .filter(Boolean)
     .map((line) => JSON.parse(line) as { kind: string })
     .filter((entry): entry is Spawn => entry.kind === "spawn");
+}
+
+function request(window: Page, command: Command): Promise<Reply> {
+  return window.evaluate((value) => globalThis.window.chef.request(value), command);
+}
+
+async function completedRuns(window: Page, threadId: string) {
+  let completed = 0;
+  let cursor = 0;
+
+  for (;;) {
+    const reply = await request(window, { type: "conversation", threadId, after: cursor });
+
+    if (reply.type !== "conversation-state") throw new Error("Expected conversation replay");
+    completed += reply.events.filter(
+      (event) => event.type === "run-status" && event.status === "completed",
+    ).length;
+
+    if (reply.cursor >= reply.watermark) return completed;
+    cursor = reply.cursor;
+  }
 }
 
 async function openDefaultClaudeAccount(window: Page) {
@@ -157,20 +181,20 @@ test("Provider runtime and model settings reach the next Run and survive restart
     if (project.type !== "project-created") throw new Error("Expected a real empty Project");
     await window.getByRole("link", { name: "Exit settings", exact: true }).click();
     await window.getByRole("link", { name: "New thread", exact: true }).click();
-    const provider = window.getByRole("combobox", { name: "Provider", exact: true });
+    const picker = window.getByRole("button", { name: /^Model: / });
 
-    await expect(provider).toContainText("Claude");
+    await expect(picker).toHaveAccessibleName(/^Model: Claude/);
 
-    const model = window.getByRole("combobox", { name: "Model", exact: true });
-    await model.click();
+    await picker.click();
+    const dialog = window.getByRole("dialog", { name: "Choose model", exact: true });
+    const options = dialog.getByRole("option");
 
-    await expect(window.getByRole("option", { name: "Fixture Opus" })).toHaveCount(0);
+    await expect(options).toHaveCount(3);
+    await expect(options.nth(0)).toHaveAccessibleName("Default (Fixture Opus)");
+    await expect(options.nth(1)).toHaveAccessibleName("Fixture Haiku");
+    await expect(options.nth(2)).toHaveAccessibleName("My Custom");
 
-    const options = await window.getByRole("option").allTextContents();
-
-    expect(options).toEqual(["Default", "Fixture Haiku", "My Custom"]);
-
-    await window.getByRole("option", { name: "Fixture Haiku", exact: true }).click();
+    await dialog.getByRole("option", { name: "Fixture Haiku", exact: true }).click();
     await window.getByLabel("Prompt", { exact: true }).fill("Use the configured runtime");
     await window.getByRole("button", { name: "Start conversation", exact: true }).click();
 
@@ -187,5 +211,453 @@ test("Provider runtime and model settings reach the next Run and survive restart
     expect(main.arguments[main.arguments.indexOf("--model") + 1]).toBe("fixture-haiku");
     expect(main.arguments.slice(-3)).toEqual(["--chrome", "--append-system-prompt", "be brief"]);
     expect(main.arguments.join(" ")).toContain('"autoCompactWindow":250000');
+  });
+});
+
+test("The provider default model and effort drive runs that keep Default", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(120_000);
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
+    const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory,
+      CHEF_NODE_EXECUTABLE: process.execPath,
+      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+    });
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    const project = await request(window, {
+      type: "create-project",
+      name: "Defaults",
+      sources: [],
+    });
+
+    if (project.type !== "project-created") throw new Error("Expected a real empty Project");
+    const claude = project.snapshot.agentAccounts.find(
+      (item) => item.harnessId === "claude" && item.configDirectory === null,
+    )!;
+
+    const savedDefault = async () => {
+      const reply = await request(window, { type: "snapshot" });
+      const settings =
+        reply.type === "snapshot"
+          ? reply.snapshot.agentAccountSettings.find((item) => item.agentAccountId === claude.id)
+          : undefined;
+
+      return { model: settings?.defaultModel, effort: settings?.defaultEffort };
+    };
+
+    const launches = async () =>
+      (await spawns(fixture.logFile))
+        .map((spawn) => spawn.launch)
+        .filter((launch) => launch.model !== null || launch.effort !== null);
+
+    await window.evaluate(() => {
+      location.hash = "/settings/accounts";
+    });
+
+    await openDefaultClaudeAccount(window);
+    const defaults = window.getByRole("region", { name: "Default model", exact: true });
+    const model = defaults.getByRole("combobox", { name: "Model", exact: true });
+    const effort = defaults.getByRole("combobox", { name: "Effort", exact: true });
+
+    await expect(model).toHaveText("Claude Code default (Fixture Opus)");
+    await expect(effort).toHaveText("Claude Code default");
+
+    await effort.click();
+    await window.getByRole("option", { name: "High", exact: true }).click();
+
+    await expect.poll(savedDefault).toEqual({ model: null, effort: "high" });
+
+    await window.getByRole("link", { name: "Exit settings", exact: true }).click();
+    await window.getByRole("link", { name: "New thread", exact: true }).click();
+    const form = window.getByRole("form", { name: "New thread", exact: true });
+
+    await expect(form.getByRole("button", { name: /^Model: / })).toHaveAccessibleName(
+      `Model: ${claude.name}, Default (Fixture Opus)`,
+    );
+
+    const traits = form.getByRole("button", { name: /^Model options: / });
+
+    await expect(traits).toHaveAccessibleName("Model options: High effort, Fast mode off");
+
+    await traits.click();
+
+    await expect(
+      window.getByRole("menuitemradio", { name: "Default (High)", exact: true }),
+    ).toBeChecked();
+
+    await window.keyboard.press("Escape");
+    await form.getByLabel("Prompt", { exact: true }).fill("Use the provider default");
+    await form.getByRole("button", { name: "Start conversation", exact: true }).click();
+
+    await expect(window).toHaveURL(/#\/threads\//);
+
+    const threadId = decodeURIComponent(
+      (await window.evaluate(() => location.hash)).split("/threads/")[1]!.split(/[/?]/)[0]!,
+    );
+
+    await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(1);
+    expect(await launches()).toEqual([{ model: null, effort: "high", fastMode: false }]);
+
+    await window.evaluate(() => {
+      location.hash = "/settings/accounts";
+    });
+
+    await openDefaultClaudeAccount(window);
+    await model.click();
+    await window.getByRole("option", { name: "Fixture Haiku", exact: true }).click();
+
+    await expect.poll(savedDefault).toEqual({ model: "fixture-haiku", effort: null });
+    await expect(effort).toHaveCount(0);
+
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, threadId);
+
+    const chat = window.getByRole("form", { name: "Send message", exact: true });
+
+    await expect(chat.getByRole("button", { name: /^Model: / })).toHaveAccessibleName(
+      `Model: ${claude.name}, Default (Fixture Haiku)`,
+    );
+
+    await expect(chat.getByRole("button", { name: /^Model options: / })).toHaveCount(0);
+
+    await chat.getByLabel("Message", { exact: true }).fill("Follow the new default");
+    await chat.getByLabel("Message", { exact: true }).press("Enter");
+
+    await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(2);
+    expect(await launches()).toEqual([
+      { model: null, effort: "high", fastMode: false },
+      { model: "fixture-haiku", effort: null, fastMode: false },
+    ]);
+  });
+});
+
+test("Model, effort and fast mode chosen per message reach each Run of the Thread", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(90_000);
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
+    const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
+    const environment = {
+      PATH: fixture.binDirectory,
+      CHEF_NODE_EXECUTABLE: process.execPath,
+      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+    };
+
+    let window = await desktop.launch(environment);
+    const project = await request(window, {
+      type: "create-project",
+      name: "Models",
+      sources: [],
+    });
+
+    if (project.type !== "project-created") throw new Error("Expected a real empty Project");
+    const account = project.snapshot.agentAccounts.find(
+      (item) => item.harnessId === "claude" && item.configDirectory === null,
+    );
+
+    if (!account) throw new Error("Expected the default Claude account");
+    const started = await request(window, {
+      type: "start-conversation",
+      projectId: project.projectId,
+      agentAccountId: account.id,
+      mode: "checkout",
+      prompt: "Think hard and fast",
+      repositoryIds: [],
+      model: "fixture-opus",
+      effort: "high",
+      fastMode: true,
+    });
+
+    if (started.type !== "conversation-started") throw new Error("Expected a conversation");
+    const { threadId } = started;
+
+    await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(1);
+
+    expect(
+      await request(window, {
+        type: "send-message",
+        threadId,
+        prompt: "Now answer briefly",
+        repositoryIds: [],
+        model: "fixture-haiku",
+        effort: "low",
+        fastMode: false,
+      }),
+    ).toMatchObject({ type: "conversation-ack" });
+
+    await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(2);
+
+    const runs = await spawns(fixture.logFile);
+    const responses = runs.filter((spawn) => spawn.launch.model !== null);
+
+    expect(responses.map((spawn) => spawn.launch)).toEqual([
+      { model: "fixture-opus", effort: "high", fastMode: true },
+      { model: "fixture-haiku", effort: "low", fastMode: false },
+    ]);
+
+    expect(responses[1]!.arguments.some((argument) => argument.startsWith("--resume="))).toBe(true);
+
+    expect(
+      runs
+        .filter((spawn) => spawn.launch.model === null)
+        .map((spawn) => spawn.launch)
+        .every((launch) => launch.effort === null && !launch.fastMode),
+    ).toBe(true);
+
+    await desktop.close();
+    await desktop.stopDaemon();
+    window = await desktop.launch(environment);
+
+    const restored = await request(window, { type: "snapshot" });
+
+    if (restored.type !== "snapshot") throw new Error("Expected authoritative snapshot");
+
+    expect(restored.snapshot.threads.find((thread) => thread.id === threadId)).toMatchObject({
+      agentAccountId: account.id,
+      model: "fixture-haiku",
+      effort: "low",
+      fastMode: false,
+    });
+  });
+});
+
+test("The composer picks provider, model, effort and fast mode, then locks the provider for follow-ups", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(180_000);
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
+    const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory,
+      CHEF_NODE_EXECUTABLE: process.execPath,
+      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+    });
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    const project = await request(window, {
+      type: "create-project",
+      name: "Composer",
+      sources: [],
+    });
+
+    if (project.type !== "project-created") throw new Error("Expected a real empty Project");
+    const claude = project.snapshot.agentAccounts.find(
+      (item) => item.harnessId === "claude" && item.configDirectory === null,
+    )!;
+
+    const codex = project.snapshot.agentAccounts.find((item) => item.harnessId === "codex")!;
+    const shot = async (name: string) => {
+      await window.evaluate(() =>
+        Promise.all(
+          document
+            .getAnimations()
+            .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+            .map((animation) => animation.finished),
+        ),
+      );
+
+      await desktop.screenshot(test.info().outputPath(`${name}.png`));
+    };
+
+    const theme = async (name: "Light" | "Dark") => {
+      const route = await window.evaluate(() => location.hash);
+      await window.getByRole("link", { name: "Settings", exact: true }).click();
+      await window.getByRole("link", { name: "Appearance", exact: true }).click();
+      await window
+        .getByRole("group", { name: "Color theme" })
+        .getByRole("button", { name, exact: true })
+        .click();
+
+      await window.evaluate((hash) => {
+        location.hash = hash;
+      }, route);
+    };
+
+    const chooseOpus = async (form: Locator) => {
+      const picker = form.getByRole("button", { name: /^Model: / });
+      await picker.click();
+      const dialog = window.getByRole("dialog", { name: "Choose model", exact: true });
+
+      await expect(dialog.getByRole("combobox", { name: "Search models" })).toBeFocused();
+
+      await dialog.getByRole("option", { name: "Fixture Opus", exact: true }).click();
+
+      await expect(dialog).toHaveCount(0);
+      await expect(picker).toBeFocused();
+      await expect(picker).toHaveAccessibleName(`Model: ${claude.name}, Fixture Opus`);
+    };
+
+    await desktop.resize(1280, 860);
+    await theme("Light");
+    await window.getByRole("link", { name: "New thread", exact: true }).click();
+    const form = window.getByRole("form", { name: "New thread", exact: true });
+    const picker = form.getByRole("button", { name: /^Model: / });
+    const traits = form.getByRole("button", { name: /^Model options: / });
+
+    await expect(picker).toHaveAccessibleName(`Model: ${claude.name}, Default (Fixture Opus)`);
+    await expect(traits).toHaveAccessibleName("Model options: Default effort, Fast mode off");
+
+    await shot("composer-new-thread-light");
+
+    await picker.click();
+    const dialog = window.getByRole("dialog", { name: "Choose model", exact: true });
+
+    await expect(dialog.getByRole("option", { name: "Fixture Opus", exact: true })).toBeVisible();
+
+    await dialog.getByRole("button", { name: "Favorite Fixture Opus", exact: true }).click();
+
+    await expect
+      .poll(async () => {
+        const reply = await request(window, { type: "snapshot" });
+
+        return reply.type === "snapshot"
+          ? reply.snapshot.agentAccountSettings
+              .find((item) => item.agentAccountId === claude.id)
+              ?.models.find((model) => model.id === "fixture-opus")?.favorite
+          : undefined;
+      })
+      .toBe(true);
+
+    await dialog.getByRole("button", { name: "Favorites", exact: true }).click();
+
+    await expect(dialog.getByRole("option", { name: "Fixture Opus", exact: true })).toBeVisible();
+
+    await shot("composer-model-picker-light");
+    await window.keyboard.press("Escape");
+
+    await expect(dialog).toHaveCount(0);
+
+    await chooseOpus(form);
+
+    await expect(traits).toHaveAccessibleName("Model options: Default effort, Fast mode off");
+
+    await traits.click();
+    await window.getByRole("menuitemradio", { name: "High", exact: true }).click();
+    await traits.click();
+
+    await expect(window.getByRole("menuitemradio", { name: "High", exact: true })).toBeChecked();
+
+    await shot("composer-traits-menu-light");
+    await window.getByRole("menuitemradio", { name: "On", exact: true }).click();
+
+    await expect(traits).toHaveAccessibleName("Model options: High effort, Fast mode on");
+    await expect(traits).toHaveText("High · Fast");
+
+    await form.getByRole("button", { name: "Workspace: New worktree", exact: true }).click();
+    await window.getByRole("menuitemradio", { name: "Existing checkout", exact: true }).click();
+    await form.getByLabel("Prompt", { exact: true }).fill("Plan the composer work");
+    await form.getByRole("button", { name: "Start conversation", exact: true }).click();
+
+    await expect(window).toHaveURL(/#\/threads\//);
+
+    const started = await request(window, { type: "snapshot" });
+
+    if (started.type !== "snapshot") throw new Error("Expected authoritative snapshot");
+    const threadId = started.snapshot.threads[0]!.id;
+
+    expect(started.snapshot.threads[0]).toMatchObject({
+      agentAccountId: claude.id,
+      mode: "checkout",
+    });
+
+    await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(1);
+
+    const chat = window.getByRole("form", { name: "Send message", exact: true });
+    const followUp = chat.getByRole("button", { name: /^Model: / });
+    const followUpTraits = chat.getByRole("button", { name: /^Model options: / });
+
+    await expect(followUp).toHaveAccessibleName(`Model: ${claude.name}, Fixture Opus`);
+    await expect(followUpTraits).toHaveAccessibleName("Model options: High effort, Fast mode on");
+
+    await followUp.click();
+
+    await expect(
+      dialog.getByRole("button", {
+        name: `${codex.name} (Locked to this thread)`,
+        exact: true,
+      }),
+    ).toHaveAttribute("aria-disabled", "true");
+
+    await dialog.getByRole("combobox", { name: "Search models" }).fill("haiku");
+    await window.keyboard.press("Enter");
+
+    await expect(followUp).toHaveAccessibleName(`Model: ${claude.name}, Fixture Haiku`);
+    await expect(followUpTraits).toHaveCount(0);
+
+    await chat.getByLabel("Message", { exact: true }).fill("fixture:wait Keep going");
+    await chat.getByLabel("Message", { exact: true }).press("Enter");
+    const stop = chat.getByRole("button", { name: "Stop agent", exact: true });
+
+    await expect(stop).toBeEnabled();
+    await expect(chat.getByRole("button", { name: "Send message", exact: true })).toHaveCount(0);
+
+    await expect
+      .poll(async () =>
+        (await spawns(fixture.logFile))
+          .filter((spawn) => spawn.launch.model !== null)
+          .map((spawn) => spawn.launch),
+      )
+      .toEqual([
+        { model: "fixture-opus", effort: "high", fastMode: true },
+        { model: "fixture-haiku", effort: null, fastMode: false },
+      ]);
+
+    await shot("composer-follow-up-running-light");
+    await theme("Dark");
+
+    await expect(stop).toBeEnabled();
+
+    await shot("composer-follow-up-running-dark");
+    await desktop.resize(720, 640);
+
+    await expect(stop).toBeInViewport();
+
+    await shot("composer-follow-up-running-narrow-dark");
+    await window.evaluate(() => {
+      location.hash = "/";
+    });
+
+    await expect(picker).toHaveAccessibleName(`Model: ${claude.name}, Default (Fixture Opus)`);
+
+    await shot("composer-new-thread-narrow-dark");
+    await desktop.resize(1280, 860);
+    await shot("composer-new-thread-dark");
+    await picker.click();
+
+    await expect(dialog.getByRole("option", { name: "Fixture Opus", exact: true })).toBeVisible();
+
+    await shot("composer-model-picker-dark");
+    await desktop.resize(720, 640);
+    await shot("composer-model-picker-narrow-dark");
+    await window.keyboard.press("Escape");
+    await desktop.resize(1280, 860);
+    await chooseOpus(form);
+    await traits.click();
+
+    await expect(window.getByRole("menuitemradio", { name: "Default", exact: true })).toBeChecked();
+
+    await shot("composer-traits-menu-dark");
+    await window.keyboard.press("Escape");
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, threadId);
+
+    await stop.click();
+
+    await expect(window.getByRole("status").filter({ hasText: /^Agent stopped$/ })).toBeVisible();
+    await expect(chat.getByRole("button", { name: "Send message", exact: true })).toBeVisible();
   });
 });

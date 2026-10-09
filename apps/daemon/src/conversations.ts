@@ -6,9 +6,12 @@ import type { ConversationEventInput, Database } from "@chef/database";
 import {
   type ApprovalQuestion,
   type ConversationEvent,
+  type ConversationStatus,
   defaultThreadLayout,
+  type EffortLevel,
   type Project,
   type Thread,
+  type ThreadActivity,
   type ThreadWorkspace,
 } from "@chef/domain";
 import type { SendMessageCommand, StartConversationCommand } from "@chef/protocol";
@@ -61,6 +64,8 @@ interface ChildLaunch {
   executable: string;
   environment: ResolvedAgentAccount["environment"];
   model: string | null;
+  effort: EffortLevel | null;
+  fastMode: boolean;
   launchArguments: readonly string[];
   autoCompactWindow: number | null;
   cwd: string;
@@ -101,6 +106,7 @@ interface LiveRun {
   parent?: LiveRun;
   children: Map<string, LiveRun>;
   ended: boolean;
+  status: ConversationStatus;
 }
 
 interface ConversationCallbacks {
@@ -135,6 +141,8 @@ export class ConversationManager {
       harnessId: agent.account.harnessId,
       agentAccountId: agent.account.id,
       model: command.model,
+      effort: command.effort,
+      fastMode: command.fastMode,
       workspaces: [],
       layout: defaultThreadLayout,
     };
@@ -176,7 +184,16 @@ export class ConversationManager {
             "account",
           );
 
-        await this.reserve(thread, project, agent, command.prompt, command.repositoryIds, false);
+        const next: Thread = {
+          ...thread,
+          model: command.model,
+          effort: command.effort,
+          fastMode: command.fastMode,
+        };
+
+        await this.reserve(next, project, agent, command.prompt, command.repositoryIds, false);
+
+        await this.callbacks.snapshotChanged();
       }).pipe(
         Effect.ensuring(
           Effect.sync(() => {
@@ -194,6 +211,14 @@ export class ConversationManager {
     const replay = await this.database.conversationReplay(threadId, after);
 
     return { thread, ...replay };
+  }
+
+  activity(): ThreadActivity[] {
+    return [...this.runs.values()].flatMap((run) => {
+      const status = this.activityOf(run);
+
+      return status ? [{ threadId: run.thread.id, status }] : [];
+    });
   }
 
   async cancel(threadId: string): Promise<void> {
@@ -312,6 +337,7 @@ export class ConversationManager {
       events: Promise.resolve(),
       children: new Map(),
       ended: false,
+      status: "preparing",
     };
 
     const events = await this.database.beginConversationRun(thread, run.id, prompt, create);
@@ -320,13 +346,39 @@ export class ConversationManager {
     for (const event of events) this.callbacks.publish(event);
     void this.execute(run, project, agent, prompt, repositoryIds)
       .then(reservation.resolve, reservation.reject)
-      .finally(() => {
-        run.ended = true;
+      .finally(() =>
+        this.track(run, () => {
+          run.ended = true;
 
-        if (this.runs.get(thread.id) === run) this.runs.delete(thread.id);
-      });
+          if (this.runs.get(thread.id) === run) this.runs.delete(thread.id);
+        }).catch((cause: unknown) => this.callbacks.reportError(cause)),
+      );
 
     void run.finished.catch((cause: unknown) => this.callbacks.reportError(cause));
+  }
+
+  private activityOf(root: LiveRun): ThreadActivity["status"] | null {
+    if (root.ended || this.runs.get(root.thread.id) !== root) return null;
+    if (
+      root.status !== "preparing" &&
+      root.status !== "running" &&
+      root.status !== "awaiting-approval"
+    )
+      return null;
+
+    return [root, ...root.children.values()].some(
+      (run) => !run.ended && run.status === "awaiting-approval",
+    )
+      ? "awaiting-approval"
+      : root.status;
+  }
+
+  private async track(run: LiveRun, update: () => void): Promise<void> {
+    const root = run.parent ?? run;
+    const before = this.activityOf(root);
+    update();
+
+    if (this.activityOf(root) !== before) await this.callbacks.snapshotChanged();
   }
 
   private serialize<T>(run: LiveRun, work: () => Promise<T>): Promise<T> {
@@ -354,6 +406,13 @@ export class ConversationManager {
         );
 
       for (const event of committed) this.callbacks.publish(event);
+
+      const status = committed.findLast((event) => event.type === "run-status");
+
+      if (status?.type === "run-status")
+        await this.track(run, () => {
+          run.status = status.status;
+        });
     });
   }
 
@@ -429,6 +488,8 @@ export class ConversationManager {
           executable: agent.executable,
           environment: agent.environment,
           model: null,
+          effort: null,
+          fastMode: false,
           launchArguments: agent.launchArguments,
           autoCompactWindow: agent.autoCompactWindow,
           cwd,
@@ -550,12 +611,18 @@ export class ConversationManager {
 
         const context = `Project context supplied by Chef (authoritative registry; never invent repository paths):\n${JSON.stringify({ projectId: project.id, projectName: project.name, mode: run.thread.mode, workingDirectory: { path: workingDirectory, repositoryId: current?.repositoryId ?? null }, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, checkoutPath: repository.repositoryPath, workspacePath: run.thread.workspaces.find((workspace) => workspace.repositoryId === repository.id)?.workspacePath ?? null })), activeRepositoryIds: plannedIds })}\nYour current working directory is ${current ? "the workspace of the Repository with id workingDirectory.repositoryId" : "a Chef conversation directory, not a Repository"}; every other Repository is only at its listed workspacePath, so address it by that path. Only operate in the listed non-null workspace paths. In worktree mode never change a Repository's original checkout. Ask for normal tool approvals when required.`;
 
+        const model = run.thread.model ?? agent.defaultModel;
+        const effort =
+          run.thread.effort ?? (run.thread.model === null ? agent.defaultEffort : null);
+
         await this.emit(run, [{ type: "run-status", status: "running", message: null }]);
         await runAgent({
           harnessId: agent.account.harnessId,
           executable: agent.executable,
           environment: agent.environment,
-          model: run.thread.model,
+          model,
+          effort,
+          fastMode: run.thread.fastMode,
           launchArguments: agent.launchArguments,
           autoCompactWindow: agent.autoCompactWindow,
           cwd: workingDirectory,
@@ -570,7 +637,9 @@ export class ConversationManager {
           delegate: this.delegation(run, {
             executable: agent.executable,
             environment: agent.environment,
-            model: run.thread.model,
+            model,
+            effort,
+            fastMode: run.thread.fastMode,
             launchArguments: agent.launchArguments,
             autoCompactWindow: agent.autoCompactWindow,
             cwd: workingDirectory,
@@ -671,6 +740,7 @@ export class ConversationManager {
       parent,
       children: new Map(),
       ended: false,
+      status: "running",
     };
 
     parent.children.set(child.id, child);
@@ -703,6 +773,8 @@ export class ConversationManager {
           executable: launch.executable,
           environment: launch.environment,
           model: launch.model,
+          effort: launch.effort,
+          fastMode: launch.fastMode,
           launchArguments: launch.launchArguments,
           autoCompactWindow: launch.autoCompactWindow,
           cwd: launch.cwd,
@@ -763,11 +835,13 @@ export class ConversationManager {
         }),
         Effect.ensuring(
           Effect.sync(() => {
-            child.ended = true;
-            parent.controller.signal.removeEventListener("abort", stop);
-            signal?.removeEventListener("abort", stop);
-            parent.children.delete(child.id);
-            finished.resolve();
+            void this.track(child, () => {
+              child.ended = true;
+              parent.controller.signal.removeEventListener("abort", stop);
+              signal?.removeEventListener("abort", stop);
+              parent.children.delete(child.id);
+              finished.resolve();
+            }).catch((cause: unknown) => this.callbacks.reportError(cause));
           }),
         ),
       ),

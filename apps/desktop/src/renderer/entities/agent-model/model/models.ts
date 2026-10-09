@@ -1,4 +1,9 @@
-import type { AgentAccountModels, ModelPreference } from "@chef/domain";
+import type {
+  AgentAccountModels,
+  AgentAccountSettings,
+  EffortLevel,
+  ModelPreference,
+} from "@chef/domain";
 
 export interface VisibleModel {
   id: string;
@@ -9,7 +14,16 @@ export interface VisibleModel {
   enabled: boolean;
   fastMode: boolean;
   reasoning: boolean;
+  effortLevels: ReadonlyArray<EffortLevel>;
 }
+
+export const effortLabels: Record<EffortLevel, string> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "Extra high",
+  max: "Max",
+};
 
 export function visibleModels(
   catalog: AgentAccountModels | undefined,
@@ -33,6 +47,7 @@ export function visibleModels(
       enabled: preference.enabled,
       fastMode: model?.fastMode ?? false,
       reasoning: model?.reasoning ?? false,
+      effortLevels: model?.effortLevels ?? [],
     });
   }
 
@@ -42,6 +57,39 @@ export function visibleModels(
   }
 
   return entries;
+}
+
+export interface ProviderDefault {
+  id: string | null;
+  model: VisibleModel | undefined;
+  effort: EffortLevel | null;
+  configured: boolean;
+}
+
+export function providerDefault(
+  catalog: AgentAccountModels | undefined,
+  settings: AgentAccountSettings | undefined,
+  models: ReadonlyArray<VisibleModel>,
+): ProviderDefault {
+  const configured = (settings?.defaultModel ?? null) !== null;
+  const id = settings?.defaultModel ?? catalog?.defaultModel ?? null;
+
+  return {
+    id,
+    model: models.find((model) => model.id === id),
+    effort: settings?.defaultEffort ?? null,
+    configured,
+  };
+}
+
+export function modelPreferences(models: ReadonlyArray<VisibleModel>): ModelPreference[] {
+  return models.map((model) => ({
+    id: model.id,
+    name: model.custom && model.name !== model.id ? model.name : null,
+    custom: model.custom,
+    favorite: model.favorite,
+    enabled: model.enabled,
+  }));
 }
 
 export function parseLaunchArguments(text: string): string[] {

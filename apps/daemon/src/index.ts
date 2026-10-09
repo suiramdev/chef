@@ -6,7 +6,7 @@ import { join, resolve, sep } from "node:path";
 
 import { AgentAccountDisabledError, openDatabase } from "@chef/database";
 import { projectFolderName, type ThreadWorkspace } from "@chef/domain";
-import { decodeRequest, Response } from "@chef/protocol";
+import { decodeRequest, Response, type Snapshot } from "@chef/protocol";
 import { Cause, Effect, Either, Exit, Match, Option, Schema, Scope } from "effect";
 import { initLogger, log } from "evlog";
 import { WebSocketServer, type RawData } from "ws";
@@ -231,7 +231,7 @@ const serve = (
       reportError: (cause) => reportError("conversation_failed", cause),
     });
 
-    async function readSnapshot() {
+    async function readSnapshot(): Promise<Snapshot> {
       const snapshot = await store.snapshot();
 
       return {
@@ -239,6 +239,7 @@ const serve = (
         sessions: snapshot.sessions.map((session) =>
           session.kind === "terminal" ? terminals.projectSession(session) : session,
         ),
+        activity: conversations.activity(),
         projectsDirectory,
       };
     }
@@ -661,6 +662,10 @@ const serve = (
             );
           } else if (command.type === "set-agent-account-models") {
             yield* attempt(() => accounts.setModels(command.agentAccountId, command.models));
+          } else if (command.type === "set-agent-account-default") {
+            yield* attempt(() =>
+              accounts.setDefault(command.agentAccountId, command.model, command.effort),
+            );
           }
 
           const snapshot = yield* attempt(readSnapshot);

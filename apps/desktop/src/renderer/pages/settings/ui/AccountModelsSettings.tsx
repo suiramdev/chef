@@ -4,14 +4,14 @@ import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke
 import { IconPlusSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusSmall";
 import { IconStar } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconStar";
 import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
-import type { AgentAccountSettings, ModelPreference } from "@chef/domain";
+import type { AgentAccountSettings } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Switch } from "@chef/ui/components/switch";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { visibleModels, type VisibleModel } from "../../../entities/agent-model";
+import { modelPreferences, visibleModels, type VisibleModel } from "../../../entities/agent-model";
 import { desktop, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
 
@@ -61,13 +61,7 @@ export function AccountModelsSettings({
       await desktop.request({
         type: "set-agent-account-models",
         agentAccountId,
-        models: next.map((model): ModelPreference => ({
-          id: model.id,
-          name: model.custom && model.name !== model.id ? model.name : null,
-          custom: model.custom,
-          favorite: model.favorite,
-          enabled: model.enabled,
-        })),
+        models: modelPreferences(next),
       });
 
       return true;
@@ -122,6 +116,7 @@ export function AccountModelsSettings({
         enabled: true,
         fastMode: false,
         reasoning: false,
+        effortLevels: [],
       },
     ]);
 

@@ -80,8 +80,6 @@ export function ThreadWorkbench({
   accountDetails,
   costDetails,
   runStatus,
-  runControl,
-  runDetails,
   workspaceSummary,
   workspaceReason,
 }: {
@@ -92,8 +90,6 @@ export function ThreadWorkbench({
   accountDetails?: ReactNode;
   costDetails?: ReactNode;
   runStatus?: (showChat: (targetId: string) => void) => ReactNode;
-  runControl?: ReactNode;
-  runDetails?: ReactNode;
   workspaceSummary?: ReactNode;
   workspaceReason?: string;
 }) {
@@ -467,7 +463,6 @@ export function ThreadWorkbench({
         <div className="ml-auto flex min-w-0 items-center gap-1">
           {accountDetails}
           {costDetails}
-          {runControl}
           <Button
             ref={addButton}
             variant="ghost"
@@ -481,7 +476,6 @@ export function ThreadWorkbench({
           </Button>
         </div>
       </header>
-      {runDetails && <div className="shrink-0 border-b px-4 py-2">{runDetails}</div>}
       <div>
         {saveError && (
           <>

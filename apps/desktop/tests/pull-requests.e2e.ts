@@ -204,6 +204,8 @@ test("a Thread shows the GitHub pull request of its published branch and all its
             prompt: "Work in @engine and @web",
             repositoryIds: project.repositories.map((item) => item.id),
             model: null,
+            effort: null,
+            fastMode: false,
           });
 
           if (started.type !== "conversation-started") throw new Error("Expected a conversation");
@@ -213,19 +215,23 @@ test("a Thread shows the GitHub pull request of its published branch and all its
             workspacePath: string;
           }> = [];
 
+          let threadName = "";
+
           await expect
             .poll(async () => {
               const snapshot = await request(window, { type: "snapshot" });
 
-              workspaces =
-                snapshot.type === "snapshot"
-                  ? (snapshot.snapshot.threads.find((item) => item.id === started.threadId)
-                      ?.workspaces ?? [])
-                  : [];
+              if (snapshot.type !== "snapshot") return undefined;
+              const thread = snapshot.snapshot.threads.find((item) => item.id === started.threadId);
+              workspaces = thread?.workspaces ?? [];
+              threadName = thread?.name ?? "";
 
-              return workspaces.length;
+              return {
+                workspaces: workspaces.length,
+                activeRuns: snapshot.snapshot.activity.length,
+              };
             })
-            .toBe(2);
+            .toEqual({ workspaces: 2, activeRuns: 0 });
 
           const engineId = project.repositories.find((item) => item.name === "engine")?.id;
           const workspace = workspaces.find((item) => item.repositoryId === engineId);
@@ -279,6 +285,25 @@ test("a Thread shows the GitHub pull request of its published branch and all its
 
           await expect(link).toHaveAttribute("href", "https://github.com/octo/engine/pull/12");
           await expect(section.getByText("Open", { exact: true })).toBeVisible();
+
+          const sidebarThread = window
+            .getByRole("navigation", { name: "Main", exact: true })
+            .getByRole("link", { name: threadName, exact: true });
+
+          const firstBranch = workspaces[0]?.branch ?? "";
+
+          await expect(sidebarThread).toHaveAccessibleDescription(
+            `Branch ${firstBranch} and 1 more repository in a worktree. Pull request #12 open`,
+          );
+
+          await expect(sidebarThread).toContainText(firstBranch);
+          await expect(sidebarThread).toContainText("+1");
+          await expect(sidebarThread).toContainText("#12");
+
+          await desktop.screenshot(
+            path.join(test.info().outputDir, "sidebar-thread-pull-request.png"),
+          );
+
           await expect(
             section.getByText(
               "This branch has no GitHub remote, so Chef can't look up its pull request.",

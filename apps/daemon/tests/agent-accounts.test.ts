@@ -20,7 +20,7 @@ import { Effect, Schema } from "effect";
 
 import { attempt, runPromise } from "../src/errors";
 
-const StoredSnapshot = Snapshot.pipe(Schema.omit("projectsDirectory"));
+const StoredSnapshot = Snapshot.pipe(Schema.omit("projectsDirectory", "activity"));
 
 const defaultSettings = (accounts: ReadonlyArray<AgentAccount>) =>
   accounts.map((account) => ({

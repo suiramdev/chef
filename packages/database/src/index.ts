@@ -51,10 +51,17 @@ export interface Database {
     agentAccountSettings: ReadonlyArray<AgentAccountSettings>;
   }>;
   agentAccountSettings(agentAccountId: string): Promise<AgentAccountSettings>;
-  setAgentAccountRuntime(runtime: Omit<AgentAccountSettings, "models">): Promise<boolean>;
+  setAgentAccountRuntime(
+    runtime: Omit<AgentAccountSettings, "models" | "defaultModel" | "defaultEffort">,
+  ): Promise<boolean>;
   setAgentAccountModels(
     agentAccountId: string,
     models: AgentAccountSettings["models"],
+  ): Promise<boolean>;
+  setAgentAccountDefault(
+    agentAccountId: string,
+    model: AgentAccountSettings["defaultModel"],
+    effort: AgentAccountSettings["defaultEffort"],
   ): Promise<boolean>;
   createAgentAccount(account: AgentAccount): Promise<boolean>;
   renameAgentAccount(id: string, name: string): Promise<boolean>;
@@ -265,12 +272,31 @@ export async function openDatabase(filename: string): Promise<Database> {
             if (!threadColumnsNow.some((column) => column.name === "model"))
               yield* sql`ALTER TABLE threads ADD COLUMN model TEXT`;
 
+            if (!threadColumnsNow.some((column) => column.name === "effort"))
+              yield* sql`ALTER TABLE threads ADD COLUMN effort TEXT
+                CHECK (effort IN ('low', 'medium', 'high', 'xhigh', 'max'))`;
+
+            if (!threadColumnsNow.some((column) => column.name === "fast_mode"))
+              yield* sql`ALTER TABLE threads ADD COLUMN fast_mode INTEGER NOT NULL DEFAULT 0
+                CHECK (fast_mode IN (0, 1))`;
+
             yield* sql`CREATE TABLE IF NOT EXISTS agent_account_settings (
             agent_account_id TEXT PRIMARY KEY REFERENCES agent_accounts(id) ON DELETE CASCADE,
             binary_path TEXT,
             launch_arguments TEXT NOT NULL DEFAULT '[]',
             auto_compact_window INTEGER
           )`;
+
+            const settingsColumns = yield* sql<{
+              name: string;
+            }>`PRAGMA table_info(agent_account_settings)`;
+
+            if (!settingsColumns.some((column) => column.name === "default_model"))
+              yield* sql`ALTER TABLE agent_account_settings ADD COLUMN default_model TEXT`;
+
+            if (!settingsColumns.some((column) => column.name === "default_effort"))
+              yield* sql`ALTER TABLE agent_account_settings ADD COLUMN default_effort TEXT
+                CHECK (default_effort IN ('low', 'medium', 'high', 'xhigh', 'max'))`;
 
             yield* sql`CREATE TABLE IF NOT EXISTS agent_account_models (
             agent_account_id TEXT NOT NULL REFERENCES agent_accounts(id) ON DELETE CASCADE,
@@ -563,8 +589,11 @@ export async function openDatabase(filename: string): Promise<Database> {
         binaryPath: string | null;
         launchArguments: string;
         autoCompactWindow: number | null;
+        defaultModel: string | null;
+        defaultEffort: string | null;
       }>`SELECT agent_account_id AS agentAccountId, binary_path AS binaryPath,
-          launch_arguments AS launchArguments, auto_compact_window AS autoCompactWindow
+          launch_arguments AS launchArguments, auto_compact_window AS autoCompactWindow,
+          default_model AS defaultModel, default_effort AS defaultEffort
         FROM agent_account_settings`;
 
       const models = yield* sql<{
@@ -586,6 +615,8 @@ export async function openDatabase(filename: string): Promise<Database> {
             binaryPath: row?.binaryPath ?? null,
             launchArguments: row ? JSON.parse(row.launchArguments) : [],
             autoCompactWindow: row?.autoCompactWindow ?? null,
+            defaultModel: row?.defaultModel ?? null,
+            defaultEffort: row?.defaultEffort ?? null,
             models: models
               .filter((model) => model.agentAccountId === agentAccountId)
               .map((model) => ({
@@ -650,10 +681,13 @@ export async function openDatabase(filename: string): Promise<Database> {
             harnessId: string | null;
             agentAccountId: string | null;
             model: string | null;
+            effort: string | null;
+            fastMode: number;
             layout: string;
           }>`
             SELECT id, project_id AS projectId, name, mode, harness_id AS harnessId,
-              agent_account_id AS agentAccountId, model, layout_json AS layout
+              agent_account_id AS agentAccountId, model, effort, fast_mode AS fastMode,
+              layout_json AS layout
             FROM threads ORDER BY name, id`;
 
           const workspaces = yield* sql<{
@@ -692,8 +726,9 @@ export async function openDatabase(filename: string): Promise<Database> {
               agentAccounts.map((account) => ({ ...account, enabled: account.enabled === 1 })),
             ),
             threads: Schema.decodeUnknownSync(Schema.Array(Thread))(
-              threads.map(({ layout, ...thread }) => ({
+              threads.map(({ layout, fastMode, ...thread }) => ({
                 ...thread,
+                fastMode: fastMode === 1,
                 workspaces: byThread.get(thread.id) ?? [],
                 layout: Schema.decodeUnknownSync(Schema.parseJson(ThreadLayout))(layout),
               })),
@@ -734,7 +769,13 @@ export async function openDatabase(filename: string): Promise<Database> {
     setAgentAccountRuntime: (input) =>
       runtime.runPromise(
         Effect.gen(function* () {
-          const settings = Schema.decodeUnknownSync(AgentAccountSettings)({ ...input, models: [] });
+          const settings = Schema.decodeUnknownSync(AgentAccountSettings)({
+            ...input,
+            models: [],
+            defaultModel: null,
+            defaultEffort: null,
+          });
+
           const sql = yield* SqlClient.SqlClient;
           const rows =
             yield* sql`INSERT INTO agent_account_settings (agent_account_id, binary_path, launch_arguments, auto_compact_window)
@@ -743,6 +784,20 @@ export async function openDatabase(filename: string): Promise<Database> {
             ON CONFLICT(agent_account_id) DO UPDATE SET binary_path = excluded.binary_path,
               launch_arguments = excluded.launch_arguments,
               auto_compact_window = excluded.auto_compact_window
+            RETURNING agent_account_id`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    setAgentAccountDefault: (agentAccountId, model, effort) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows =
+            yield* sql`INSERT INTO agent_account_settings (agent_account_id, default_model, default_effort)
+            SELECT id, ${model}, ${effort} FROM agent_accounts WHERE id = ${agentAccountId}
+            ON CONFLICT(agent_account_id) DO UPDATE SET default_model = excluded.default_model,
+              default_effort = excluded.default_effort
             RETURNING agent_account_id`;
 
           return rows.length !== 0;
@@ -757,6 +812,8 @@ export async function openDatabase(filename: string): Promise<Database> {
             launchArguments: [],
             autoCompactWindow: null,
             models: input,
+            defaultModel: null,
+            defaultEffort: null,
           });
 
           if (new Set(models.map((model) => model.id)).size !== models.length)
@@ -934,9 +991,11 @@ export async function openDatabase(filename: string): Promise<Database> {
                   return yield* Effect.fail(new AgentAccountDisabledError());
 
                 if (create) {
-                  yield* sql`INSERT INTO threads (id, project_id, name, mode, harness_id, agent_account_id, model, layout_json)
+                  yield* sql`INSERT INTO threads
+                (id, project_id, name, mode, harness_id, agent_account_id, model, effort, fast_mode, layout_json)
               VALUES (${thread.id}, ${thread.projectId}, ${thread.name}, ${thread.mode}, ${thread.harnessId},
-                ${thread.agentAccountId}, ${thread.model}, ${JSON.stringify(thread.layout)})`;
+                ${thread.agentAccountId}, ${thread.model}, ${thread.effort}, ${thread.fastMode ? 1 : 0},
+                ${JSON.stringify(thread.layout)})`;
 
                   yield* saveWorkspaces(thread);
                 } else {
@@ -956,6 +1015,9 @@ export async function openDatabase(filename: string): Promise<Database> {
                     return yield* Effect.fail(
                       new Error("Thread no longer belongs to this Project, harness or account"),
                     );
+
+                  yield* sql`UPDATE threads SET model = ${thread.model}, effort = ${thread.effort},
+                    fast_mode = ${thread.fastMode ? 1 : 0} WHERE id = ${thread.id}`;
                 }
 
                 yield* sql`INSERT INTO conversation_runs (id, thread_id, status) VALUES (${runId}, ${thread.id}, 'preparing')`;

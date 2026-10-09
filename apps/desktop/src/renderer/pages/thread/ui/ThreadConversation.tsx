@@ -6,6 +6,7 @@ import { StreamingResponse } from "@chef/ui/agentui/streaming-response";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
+import { ComposerControlSeparator } from "@chef/ui/components/composer";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
 import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
@@ -13,8 +14,20 @@ import { Link } from "@tanstack/react-router";
 import { Effect, Match, Option, Schema } from "effect";
 import { useEffect, useRef, useState } from "react";
 
+import {
+  hasTraits,
+  ModelSelector,
+  supportedTraits,
+  TraitsControl,
+  useAccountModels,
+  type ModelTraits,
+} from "../../../features/select-model";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { ConversationPrompt, mentionedRepositoryIds } from "../../../shared/ui/conversation-prompt";
+import {
+  mentionedRepositoryIds,
+  PromptComposer,
+  PromptSubmit,
+} from "../../../shared/ui/prompt-composer";
 import type { Delegation, PrimaryActivity } from "../model/conversation-projection";
 import type { ConversationState } from "../model/use-conversation";
 import { Message, ResponseMarkdown } from "./conversation-transcript";
@@ -234,7 +247,31 @@ export function ThreadConversation({
   const restoreFocus = useRef(false);
   const viewport = useRef<HTMLElement>(null);
   const [following, setFollowing] = useState(true);
+  const [selection, setSelection] = useState<{ model: string | null; traits: ModelTraits }>({
+    model: thread.model,
+    traits: { effort: thread.effort, fastMode: thread.fastMode },
+  });
+
+  const catalog = useAccountModels(thread.agentAccountId);
+  const selectedModel =
+    selection.model === null
+      ? catalog.default.model
+      : catalog.all.find((item) => item.id === selection.model);
+
+  const [stopping, setStopping] = useState(false);
+  const [stopError, setStopError] = useState<string>();
+  const cancelling = useRef(false);
   const active = ["preparing", "running", "awaiting-approval"].includes(conversation.status);
+  const stopReason = connectionLost
+    ? "Reconnect before stopping the agent."
+    : conversation.loading
+      ? "Restore conversation history before stopping the agent."
+      : conversation.error
+        ? "Restore the connection and conversation history before stopping the agent."
+        : stopping
+          ? "Waiting for the agent to stop."
+          : undefined;
+
   const responseIssue = Match.value(conversation.status).pipe(
     Match.when("failed", () => "Response failed"),
     Match.when("interrupted", () => "Response interrupted"),
@@ -255,6 +292,48 @@ export function ThreadConversation({
       input.current?.focus();
     }
   }, [sending]);
+
+  useEffect(() => {
+    setSelection({
+      model: thread.model,
+      traits: { effort: thread.effort, fastMode: thread.fastMode },
+    });
+  }, [thread.model, thread.effort, thread.fastMode]);
+
+  async function stop() {
+    if (
+      !active ||
+      connectionLost ||
+      conversation.loading ||
+      conversation.error ||
+      cancelling.current
+    )
+      return;
+
+    cancelling.current = true;
+    setStopping(true);
+    setStopError(undefined);
+
+    await Effect.runPromise(
+      Effect.tryPromise({
+        try: () => desktop.cancelRun(thread.id),
+        catch: (failure) => failure,
+      }).pipe(
+        Effect.catchAll((failure) =>
+          Effect.sync(() => {
+            if (mounted.current) setStopError(userMessage(failure));
+          }),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            cancelling.current = false;
+
+            if (mounted.current) setStopping(false);
+          }),
+        ),
+      ),
+    );
+  }
 
   async function enableAccount() {
     if (enabling || !account) return;
@@ -324,6 +403,9 @@ export function ThreadConversation({
             threadId: thread.id,
             prompt,
             repositoryIds: mentionedRepositoryIds(prompt, project.repositories),
+            model: selection.model,
+            effort: selection.traits.effort,
+            fastMode: selection.traits.fastMode,
           }),
         catch: (failure) => failure,
       }).pipe(
@@ -513,8 +595,23 @@ export function ThreadConversation({
             <ApprovalRequest key={approval.approvalId} threadId={thread.id} approval={approval} />
           ))}
         </MessageScroller>
+        {!following && (
+          <div className="absolute bottom-2 left-1/2 -translate-x-1/2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                const node = viewport.current;
+                node?.scrollTo({ top: node.scrollHeight, behavior: "instant" });
+              }}
+            >
+              Jump to latest
+            </Button>
+          </div>
+        )}
       </div>
-      <div className="mx-auto w-full max-w-3xl shrink-0 pt-0.5">
+      <div className="mx-auto w-full max-w-3xl shrink-0 pt-0.5 pb-3">
         {accountDisabled && (
           <div className="mb-2 space-y-2">
             <p role="status" className="text-xs text-muted-foreground">
@@ -541,34 +638,89 @@ export function ThreadConversation({
             )}
           </div>
         )}
-        <ConversationPrompt
+        {stopError && !connectionLost && (
+          <Alert variant="destructive" className="mb-2">
+            <AlertTitle>Unable to stop the agent</AlertTitle>
+            <AlertDescription>
+              {stopError} Reconnect if needed, then try Stop agent again.
+            </AlertDescription>
+          </Alert>
+        )}
+        <PromptComposer
           value={prompt}
           onValueChange={setPrompt}
           repositories={project.repositories}
           onSubmit={() => void send()}
-          busy={sending || active || conversation.loading}
+          formLabel="Send message"
+          label="Message"
+          placeholder="Ask a follow-up…"
+          rows={2}
           disabled={sending || !!conversation.error}
-          submitDisabled={accountDisabled}
+          blocked={active || conversation.loading || accountDisabled}
           error={error}
           inputRef={(element) => {
             input.current = element;
           }}
-          submitLabel="Send message"
-        >
-          {!following && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                const node = viewport.current;
-                node?.scrollTo({ top: node.scrollHeight, behavior: "instant" });
-              }}
-            >
-              Jump to latest
-            </Button>
-          )}
-        </ConversationPrompt>
+          controls={
+            <>
+              <ModelSelector
+                value={
+                  thread.agentAccountId
+                    ? { agentAccountId: thread.agentAccountId, model: selection.model }
+                    : null
+                }
+                onValueChange={(choice, entry) =>
+                  setSelection((current) => ({
+                    model: choice.model,
+                    traits: supportedTraits(entry, current.traits),
+                  }))
+                }
+                lockedAccountId={thread.agentAccountId}
+                placeholder="Account unavailable"
+                disabled={sending || !thread.agentAccountId}
+              />
+              {hasTraits(selectedModel) && (
+                <>
+                  <ComposerControlSeparator />
+                  <TraitsControl
+                    model={selectedModel}
+                    value={selection.traits}
+                    defaultEffort={selection.model === null ? catalog.default.effort : null}
+                    onValueChange={(traits) => setSelection((current) => ({ ...current, traits }))}
+                    disabled={sending}
+                  />
+                </>
+              )}
+            </>
+          }
+          submit={
+            active || stopping ? (
+              <>
+                <PromptSubmit
+                  mode="stop"
+                  label="Stop agent"
+                  busy={stopping}
+                  disabled={Boolean(stopReason)}
+                  aria-describedby={stopReason ? `stop-reason-${thread.id}` : undefined}
+                  onStop={() => void stop()}
+                />
+                {stopReason && (
+                  <span id={`stop-reason-${thread.id}`} className="sr-only">
+                    {stopReason}
+                  </span>
+                )}
+              </>
+            ) : (
+              <PromptSubmit
+                label="Send message"
+                busy={sending || conversation.loading}
+                disabled={
+                  sending || conversation.loading || !!conversation.error || accountDisabled
+                }
+              />
+            )
+          }
+        />
       </div>
     </section>
   );

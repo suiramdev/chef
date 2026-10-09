@@ -247,7 +247,7 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
     await window.getByRole("option", { name: "sample-project", exact: true }).click();
 
     await expect(threadForm.getByLabel("Prompt", { exact: true })).toBeVisible();
-    await expect(threadForm.getByRole("combobox", { name: "Provider", exact: true })).toBeVisible();
+    await expect(threadForm.getByRole("button", { name: /^Model: / })).toBeVisible();
 
     await expect(
       threadForm.getByRole("button", { name: "Start conversation", exact: true }),
