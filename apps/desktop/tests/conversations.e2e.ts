@@ -759,10 +759,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
 
     await expect(window.getByRole("button", { name: "Open terminal", exact: true })).toHaveCount(0);
     await expect(
-      window.getByText(
-        "This thread has no prepared workspace. A terminal needs a Repository workspace.",
-        { exact: true },
-      ),
+      window.getByText("No workspace prepared for this thread.", { exact: true }),
     ).toBeVisible();
 
     await window.getByLabel("Message", { exact: true }).fill("fixture:many-deltas");

@@ -85,6 +85,35 @@ async function visibleOutput(window: Page, value: string): Promise<void> {
   await expect(window.locator(".xterm-accessibility-tree")).toContainText(value);
 }
 
+function terminalView(window: Page) {
+  return window.getByRole("region", { name: "Terminal", exact: true });
+}
+
+function stopButton(window: Page) {
+  return terminalView(window).getByRole("button", { name: "Stop terminal", exact: true });
+}
+
+async function confirmStop(window: Page): Promise<void> {
+  await stopButton(window).click();
+  const dialog = window.getByRole("alertdialog", { name: "Stop terminal?", exact: true });
+  await dialog.getByRole("button", { name: "Stop terminal", exact: true }).click();
+
+  await expect(dialog).toBeHidden();
+}
+
+async function pressCloseTab(window: Page, title: string): Promise<void> {
+  const close = window.getByRole("button", { name: `Close tab: ${title}`, exact: true });
+
+  await close.focus();
+  await close.press("Enter");
+}
+
+async function closeTerminalTab(window: Page, title: string) {
+  await pressCloseTab(window, title);
+
+  return window.getByRole("alertdialog", { name: "Close terminal?", exact: true });
+}
+
 async function sessionFor(window: Page, threadId: string): Promise<TerminalSession> {
   const sessions = (await snapshot(window)).sessions.filter(
     (item): item is TerminalSession => item.kind === "terminal" && item.threadId === threadId,
@@ -326,9 +355,7 @@ async function withTerminal(
 async function openTerminal(fixture: TerminalFixture): Promise<TerminalSession> {
   await fixture.window.getByRole("button", { name: "Open terminal", exact: true }).click();
 
-  await expect(
-    fixture.window.getByRole("button", { name: "Stop terminal", exact: true }),
-  ).toBeEnabled();
+  await expect(stopButton(fixture.window)).toBeEnabled();
 
   const pidFile = path.join(fixture.workspacePath, ".chef-shell.pid");
   fixture.pidFiles.add(pidFile);
@@ -350,9 +377,7 @@ async function returnToThread(fixture: TerminalFixture): Promise<void> {
     location.hash = `/threads/${id}`;
   }, fixture.thread.id);
 
-  await expect(
-    fixture.window.getByRole("button", { name: "Stop terminal", exact: true }),
-  ).toBeEnabled();
+  await expect(stopButton(fixture.window)).toBeEnabled();
 }
 
 async function socketRequest(dataDirectory: string, command: Command): Promise<Reply> {
@@ -421,9 +446,7 @@ test("terminal runs in its worktree, preserves shell state through navigation an
       await visibleOutput(fixture.window, `CHEF_GIT=${workspacePath}`);
       await fixture.window.keyboard.press("Shift+Escape");
 
-      await expect(
-        fixture.window.getByRole("button", { name: "Stop terminal", exact: true }),
-      ).toBeFocused();
+      await expect(stopButton(fixture.window)).toBeFocused();
 
       await expect
         .poll(() => readFile(path.join(workspacePath, "README.txt"), "utf8"))
@@ -526,46 +549,212 @@ async function foregroundTree(fixture: TerminalFixture, command = ""): Promise<n
   return [shell, ...children];
 }
 
-test("Stop terminal kills the foreground job and its descendants, retains replay, and rejects further input", async () => {
+async function expectStopped(
+  fixture: TerminalFixture,
+  session: TerminalSession,
+  pids: readonly number[],
+): Promise<void> {
+  await expect
+    .poll(() => running(pids), {
+      message: "Stop must kill the shell and foreground process tree",
+    })
+    .toEqual([]);
+
+  await expect
+    .poll(async () => (await replay(fixture.window, session.id)).session.status)
+    .toBe("interrupted");
+
+  const retained = await replay(fixture.window, session.id);
+
+  expect(retained.session).toEqual({ ...session, status: "interrupted", exitCode: null });
+  expect(output(retained.events)).toContain("CHEF_READY");
+  expect(retained.events.at(-1)).toMatchObject({
+    type: "exit",
+    status: "interrupted",
+    exitCode: null,
+  });
+
+  const rejected = await request(fixture.window, {
+    type: "terminal-input",
+    sessionId: session.id,
+    data: "echo should-not-run\r",
+  });
+
+  expect(rejected).toMatchObject({
+    type: "error",
+    message: "This terminal is no longer running. Open a new terminal.",
+  });
+}
+
+test("Stop terminal asks for confirmation, Cancel keeps the shell, and confirming kills the foreground job and its descendants, retains replay, and rejects further input", async () => {
   await withTerminal(async (fixture) => {
     const session = await openTerminal(fixture);
-    const pids = await foregroundTree(fixture);
-    await fixture.window.getByRole("button", { name: "Stop terminal", exact: true }).click();
+    const [shellPid] = await recordedPids(path.join(fixture.workspacePath, ".chef-shell.pid"));
 
-    await expect
-      .poll(() => running(pids), {
-        message: "Stop must kill the shell and foreground process tree",
-      })
-      .toEqual([]);
+    if (!shellPid) throw new Error("Expected shell PID");
+    await stopButton(fixture.window).click();
+    const dialog = fixture.window.getByRole("alertdialog", {
+      name: "Stop terminal?",
+      exact: true,
+    });
+
+    await expect(dialog.getByRole("button", { name: "Keep running", exact: true })).toHaveCount(0);
+
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+
+    await expect(dialog).toBeHidden();
+    await expect(terminalView(fixture.window).getByRole("status")).toContainText("Running");
+
+    await input(fixture.window, "printf '%s%s:%s\\n' 'CHEF_' 'AFTER_CANCEL' \"$$\"");
+    await visibleOutput(fixture.window, `CHEF_AFTER_CANCEL:${shellPid}`);
+
+    expect(running([shellPid])).toEqual([shellPid]);
+    expect(await sessionFor(fixture.window, fixture.thread.id)).toEqual(session);
+
+    const pids = await foregroundTree(fixture);
+    await confirmStop(fixture.window);
+    await expectStopped(fixture, session, pids);
 
     await expect(
       fixture.window.getByRole("button", { name: "Open new terminal", exact: true }),
     ).toBeEnabled();
 
-    await expect(
-      fixture.window.getByRole("region", { name: "Terminal", exact: true }).getByRole("status"),
-    ).toContainText("Interrupted");
+    await expect(terminalView(fixture.window).getByRole("status")).toContainText("Interrupted");
+    await expect(stopButton(fixture.window)).toHaveCount(0);
+  });
+});
 
-    const retained = await replay(fixture.window, session.id);
+test("closing a running terminal tab asks first; Cancel keeps the tab and Keep running detaches a shell that Saved terminals restores with its output", async () => {
+  await withTerminal(async (fixture) => {
+    const session = await openTerminal(fixture);
+    const [shellPid] = await recordedPids(path.join(fixture.workspacePath, ".chef-shell.pid"));
 
-    expect(retained.session).toEqual({ ...session, status: "interrupted", exitCode: null });
-    expect(output(retained.events)).toContain("CHEF_READY");
-    expect(retained.events.at(-1)).toMatchObject({
-      type: "exit",
-      status: "interrupted",
-      exitCode: null,
-    });
+    if (!shellPid) throw new Error("Expected shell PID");
+    await input(
+      fixture.window,
+      "export CHEF_TEST_STATE=kept; printf '%s%s\\n' 'CHEF_' 'BEFORE_CLOSE'",
+    );
 
-    const rejected = await request(fixture.window, {
+    await visibleOutput(fixture.window, "CHEF_BEFORE_CLOSE");
+    const tab = fixture.window.getByRole("tab", { name: "Terminal 1", exact: true });
+    let dialog = await closeTerminalTab(fixture.window, "Terminal 1");
+
+    await expect(dialog).toBeVisible();
+
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+
+    await expect(dialog).toBeHidden();
+    await expect(tab).toBeVisible();
+    await expect(terminalView(fixture.window).getByRole("status")).toContainText("Running");
+
+    dialog = await closeTerminalTab(fixture.window, "Terminal 1");
+    await dialog.getByRole("button", { name: "Keep running", exact: true }).click();
+
+    await expect(dialog).toBeHidden();
+    await expect(tab).toHaveCount(0);
+    await expect(terminalView(fixture.window)).toHaveCount(0);
+
+    expect(running([shellPid])).toEqual([shellPid]);
+    expect(await sessionFor(fixture.window, fixture.thread.id)).toEqual(session);
+
+    const detached = await request(fixture.window, {
       type: "terminal-input",
       sessionId: session.id,
-      data: "echo should-not-run\r",
+      data: "printf '%s%s:%s\\n' 'CHEF_' 'WHILE_DETACHED' \"$CHEF_TEST_STATE\"\r",
     });
 
-    expect(rejected).toMatchObject({
-      type: "error",
-      message: "This terminal is no longer running. Open a new terminal.",
-    });
+    expect(detached.type).toBe("terminal-ack");
+
+    const state = await snapshot(fixture.window);
+    const repositoryName = state.projects
+      .flatMap((project) => project.repositories)
+      .find((repository) => repository.id === session.repositoryId)?.name;
+
+    if (!repositoryName) throw new Error("Expected the terminal's Repository");
+    await fixture.window.getByRole("button", { name: "Add Terminal tab", exact: true }).click();
+    const actions = "Pane actions for Terminal 2";
+    await fixture.window.getByRole("button", { name: actions, exact: true }).click();
+    await fixture.window
+      .getByRole("menu", { name: actions, exact: true })
+      .getByRole("menuitem", { name: "Saved terminals", exact: true })
+      .click();
+
+    await fixture.window
+      .getByRole("menuitem")
+      .filter({ hasText: repositoryName })
+      .filter({ hasText: "Running" })
+      .click();
+
+    await expect(tab).toBeVisible();
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+
+    await visibleOutput(fixture.window, "CHEF_BEFORE_CLOSE");
+    await visibleOutput(fixture.window, "CHEF_WHILE_DETACHED:kept");
+
+    await input(
+      fixture.window,
+      "printf '%s%s:%s:%s\\n' 'CHEF_' 'RESTORED' \"$CHEF_TEST_STATE\" \"$$\"",
+    );
+
+    await visibleOutput(fixture.window, `CHEF_RESTORED:kept:${shellPid}`);
+
+    expect(await sessionFor(fixture.window, fixture.thread.id)).toEqual(session);
+  });
+});
+
+test("Stop terminal in the close-tab dialog kills the shell's process tree and closes the tab", async () => {
+  await withTerminal(async (fixture) => {
+    const session = await openTerminal(fixture);
+    const pids = await foregroundTree(fixture);
+    const dialog = await closeTerminalTab(fixture.window, "Terminal 1");
+
+    await expect(dialog.getByRole("button", { name: "Keep running", exact: true })).toBeVisible();
+
+    await dialog.getByRole("button", { name: "Stop terminal", exact: true }).click();
+
+    await expect(dialog).toBeHidden();
+    await expect(fixture.window.getByRole("tab", { name: "Terminal 1", exact: true })).toHaveCount(
+      0,
+    );
+
+    await expectStopped(fixture, session, pids);
+  });
+});
+
+test("closing exited and session-less terminal tabs closes them without a confirmation", async () => {
+  await withTerminal(async (fixture) => {
+    const session = await openTerminal(fixture);
+    await input(fixture.window, "exit 0");
+    const exited = { ...session, status: "exited", exitCode: 0 };
+
+    await expect.poll(() => sessionFor(fixture.window, fixture.thread.id)).toEqual(exited);
+
+    await fixture.window.reload();
+
+    await expect(terminalView(fixture.window).getByRole("status")).toContainText("Exited (code 0)");
+
+    await pressCloseTab(fixture.window, "Terminal 1");
+
+    await expect(fixture.window.getByRole("tab", { name: "Terminal 1", exact: true })).toHaveCount(
+      0,
+    );
+
+    await expect(fixture.window.getByRole("alertdialog")).toHaveCount(0);
+
+    await fixture.window.getByRole("button", { name: "Add Terminal tab", exact: true }).click();
+
+    await expect(
+      fixture.window.getByRole("button", { name: "Open terminal", exact: true }),
+    ).toBeEnabled();
+
+    await pressCloseTab(fixture.window, "Terminal 2");
+
+    await expect(fixture.window.getByRole("tab", { name: "Terminal 2", exact: true })).toHaveCount(
+      0,
+    );
+
+    await expect(fixture.window.getByRole("alertdialog")).toHaveCount(0);
+    expect((await snapshot(fixture.window)).sessions).toEqual([exited]);
   });
 });
 
@@ -587,13 +776,9 @@ test("daemon shutdown terminates the foreground tree and restart retains an inte
       fixture.window.getByRole("button", { name: "Open new terminal", exact: true }),
     ).toBeEnabled();
 
-    await expect(
-      fixture.window.getByRole("region", { name: "Terminal", exact: true }).getByRole("status"),
-    ).toContainText("Interrupted");
+    await expect(terminalView(fixture.window).getByRole("status")).toContainText("Interrupted");
 
-    await expect(
-      fixture.window.getByRole("button", { name: "Stop terminal", exact: true }),
-    ).toHaveCount(0);
+    await expect(stopButton(fixture.window)).toHaveCount(0);
 
     await visibleOutput(fixture.window, "CHEF_READY");
 
@@ -657,9 +842,7 @@ test("a killed daemon recovers stale running Sessions as interrupted exactly onc
       location.hash = `/threads/${id}`;
     }, fixture.thread.id);
 
-    await expect(
-      fixture.window.getByRole("region", { name: "Terminal", exact: true }).getByRole("status"),
-    ).toContainText("Interrupted");
+    await expect(terminalView(fixture.window).getByRole("status")).toContainText("Interrupted");
 
     await expect(
       fixture.window.getByRole("button", { name: "Open new terminal", exact: true }),
@@ -890,9 +1073,9 @@ test("resize changes the real PTY dimensions and a natural shell exit preserves 
 
     await visibleOutput(fixture.window, "CHEF_FINAL_OUTPUT");
 
-    await expect(
-      fixture.window.getByRole("region", { name: "Terminal", exact: true }).getByRole("status"),
-    ).toContainText("Exited (exit code 23)");
+    await expect(terminalView(fixture.window).getByRole("status")).toContainText(
+      "Exited (code 23)",
+    );
 
     await expect(
       fixture.window.getByRole("button", { name: "Open new terminal", exact: true }),

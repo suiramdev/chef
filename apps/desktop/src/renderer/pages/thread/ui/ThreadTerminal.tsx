@@ -1,14 +1,65 @@
+import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
+import { IconConsole } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconConsole";
+import { IconPlusSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusSmall";
+import { IconStop } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconStop";
 import type { TerminalSession } from "@chef/domain";
 import { terminalInputLimit } from "@chef/protocol";
 import { Button } from "@chef/ui/components/button";
+import { Empty, EmptyContent, EmptyMedia } from "@chef/ui/components/empty";
+import { Kbd, KbdGroup } from "@chef/ui/components/kbd";
+import { Spinner } from "@chef/ui/components/spinner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { FitAddon } from "@xterm/addon-fit";
-import { Terminal } from "@xterm/xterm";
-import { useEffect, useId, useRef, useState } from "react";
+import { type ITheme, Terminal } from "@xterm/xterm";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
 import { connectTerminal, type TerminalConnection } from "../model/terminal-stream";
+import { TerminalCloseDialog } from "./TerminalCloseDialog";
 
 import "@xterm/xterm/css/xterm.css";
+
+const terminalFont =
+  'ui-monospace, "SF Mono", SFMono-Regular, Menlo, "JetBrains Mono", "Cascadia Code", Consolas, "Liberation Mono", monospace';
+
+const ansiColors = {
+  light: {
+    black: "#171717",
+    red: "#b91c1c",
+    green: "#047857",
+    yellow: "#a16207",
+    blue: "#1d4ed8",
+    magenta: "#a21caf",
+    cyan: "#0e7490",
+    white: "#737373",
+    brightBlack: "#525252",
+    brightRed: "#dc2626",
+    brightGreen: "#059669",
+    brightYellow: "#ca8a04",
+    brightBlue: "#2563eb",
+    brightMagenta: "#c026d3",
+    brightCyan: "#0891b2",
+    brightWhite: "#a3a3a3",
+  },
+  dark: {
+    black: "#262626",
+    red: "#f87171",
+    green: "#34d399",
+    yellow: "#fbbf24",
+    blue: "#60a5fa",
+    magenta: "#e879f9",
+    cyan: "#22d3ee",
+    white: "#d4d4d4",
+    brightBlack: "#737373",
+    brightRed: "#fca5a5",
+    brightGreen: "#6ee7b7",
+    brightYellow: "#fcd34d",
+    brightBlue: "#93c5fd",
+    brightMagenta: "#f0abfc",
+    brightCyan: "#67e8f9",
+    brightWhite: "#fafafa",
+  },
+} satisfies Record<"light" | "dark", ITheme>;
 
 export function ThreadTerminal({
   session,
@@ -20,20 +71,25 @@ export function ThreadTerminal({
   onOpen(): void;
 }) {
   return (
-    <section
-      aria-label="Terminal"
-      tabIndex={-1}
-      className="flex min-h-0 min-w-0 flex-1 flex-col gap-3"
-    >
+    <section aria-label="Terminal" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col">
       {!session && (
-        <>
-          <Button type="button" variant="outline" disabled={opening} onClick={onOpen}>
-            {opening ? "Opening terminal…" : "Open terminal"}
-          </Button>
-          <p className="text-sm text-muted-foreground">
-            Open an independent shell in this workspace. Closing its pane keeps it running.
-          </p>
-        </>
+        <Empty>
+          <EmptyMedia variant="icon">
+            <IconConsole aria-hidden="true" />
+          </EmptyMedia>
+          <EmptyContent>
+            <Button
+              type="button"
+              variant="outline"
+              aria-busy={opening}
+              disabled={opening}
+              onClick={onOpen}
+            >
+              {opening && <Spinner aria-hidden="true" />}
+              {opening ? "Opening terminal…" : "Open terminal"}
+            </Button>
+          </EmptyContent>
+        </Empty>
       )}
       {session && (
         <TerminalView
@@ -66,6 +122,7 @@ function TerminalView({
   const [status, setStatus] = useState({ status: session.status, exitCode: session.exitCode });
   const [error, setError] = useState(session.failure);
   const [stopping, setStopping] = useState(false);
+  const [confirmingStop, setConfirmingStop] = useState(false);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -91,6 +148,8 @@ function TerminalView({
       screenReaderMode: true,
       scrollback: 5000,
       fontSize: 13,
+      fontFamily: terminalFont,
+      lineHeight: 1.2,
       disableStdin: true,
     });
 
@@ -130,13 +189,12 @@ function TerminalView({
       return false;
     });
 
+    const palette = document.createElement("canvas").getContext("2d", {
+      willReadFrequently: true,
+    });
+
     const theme = () => {
-      const colors = getComputedStyle(element);
-      terminal.options.theme = {
-        background: colors.backgroundColor,
-        foreground: colors.color,
-        cursor: colors.color,
-      };
+      terminal.options.theme = terminalTheme(element, palette);
     };
 
     theme();
@@ -256,73 +314,188 @@ function TerminalView({
 
   async function stop() {
     setStopping(true);
-    setError(undefined);
 
     try {
       await desktop.terminalCommand({ type: "terminate-terminal", sessionId: session.id });
-    } catch (cause) {
-      if (mounted.current) setError(userMessage(cause));
+
+      if (mounted.current) {
+        setError(undefined);
+        setConfirmingStop(false);
+      }
     } finally {
       if (mounted.current) setStopping(false);
     }
   }
 
+  const running = status.status === "running";
+  const statusLabel = running
+    ? "Running"
+    : status.status === "interrupted"
+      ? "Interrupted"
+      : status.exitCode === null
+        ? "Exited"
+        : `Exited (code ${status.exitCode})`;
+
+  const connectionLabel = {
+    replaying: "Restoring…",
+    connected: undefined,
+    disconnected: "Disconnected",
+    error: "History unavailable",
+  }[connection];
+
+  const statusTone = running
+    ? "bg-diff-added-foreground"
+    : status.status === "interrupted"
+      ? "bg-diff-modified-foreground"
+      : status.exitCode === null || status.exitCode === 0
+        ? "bg-muted-foreground"
+        : "bg-destructive";
+
   return (
     <div
       data-session-id={session.id}
       data-execution-id={session.executionId}
-      className="flex min-h-0 flex-1 flex-col gap-3"
+      className="group/terminal flex min-h-0 flex-1 flex-col gap-2"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p role="status" className="text-sm text-muted-foreground">
-          {status.status === "running"
-            ? "Running"
-            : status.status === "interrupted"
-              ? "Interrupted"
-              : `Exited${status.exitCode === null ? "" : ` (exit code ${status.exitCode})`}`}
-          {connection === "replaying" && " · Restoring terminal history…"}
-          {connection === "disconnected" && " · Disconnected; shell status may have changed"}
-          {connection === "error" && " · Terminal history unavailable"}
+      <div className="flex min-h-7 min-w-0 items-center gap-2 ps-3 pe-1 pt-1">
+        <p role="status" className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+          <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${statusTone}`} />
+          <span className="truncate">
+            {statusLabel}
+            {connectionLabel && ` · ${connectionLabel}`}
+          </span>
         </p>
-        {status.status === "running" && (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={stopping || connection !== "connected"}
-            onClick={() => void stop()}
+        <span id={keyboardHintId} className="sr-only">
+          Press Shift+Escape to leave terminal input and focus its controls. Tab and Escape go to
+          the shell.
+        </span>
+        <div className="ms-auto flex shrink-0 items-center gap-2">
+          <span
+            aria-hidden="true"
+            className="hidden items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground group-has-[textarea:focus]/terminal:inline-flex"
           >
-            {stopping ? "Stopping terminal…" : "Stop terminal"}
-          </Button>
-        )}
-        {status.status !== "running" && (
-          <Button type="button" variant="outline" disabled={opening} onClick={onOpen}>
-            {opening ? "Opening terminal…" : "Open new terminal"}
-          </Button>
-        )}
-        {(connection === "error" || connection === "disconnected") && (
-          <Button type="button" variant="outline" onClick={() => reconnect.current?.()}>
-            Reconnect terminal
-          </Button>
-        )}
+            <KbdGroup>
+              <Kbd>Shift</Kbd>
+              <Kbd>Esc</Kbd>
+            </KbdGroup>
+            to leave
+          </span>
+          <div className="flex items-center gap-0.5">
+            {running && (
+              <ToolbarAction
+                label="Stop terminal"
+                busy={stopping}
+                disabled={stopping || connection !== "connected"}
+                onClick={() => setConfirmingStop(true)}
+              >
+                <IconStop aria-hidden="true" />
+              </ToolbarAction>
+            )}
+            {!running && (
+              <ToolbarAction
+                label="Open new terminal"
+                tooltip={opening ? "Opening terminal…" : undefined}
+                busy={opening}
+                disabled={opening}
+                onClick={onOpen}
+              >
+                {opening ? <Spinner aria-hidden="true" /> : <IconPlusSmall aria-hidden="true" />}
+              </ToolbarAction>
+            )}
+            {(connection === "error" || connection === "disconnected") && (
+              <ToolbarAction label="Reconnect terminal" onClick={() => reconnect.current?.()}>
+                <IconArrowRotateClockwise aria-hidden="true" />
+              </ToolbarAction>
+            )}
+          </div>
+        </div>
       </div>
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
       )}
-      <div
-        ref={host}
-        className="min-h-32 min-w-0 flex-1 overflow-hidden rounded-md border bg-background p-2 text-foreground"
+      <div className="flex min-h-32 min-w-0 flex-1 flex-col overflow-hidden rounded-md bg-background py-1.5 ps-2 focus-within:ring-2 focus-within:ring-ring/50">
+        <div ref={host} className="min-h-0 min-w-0 flex-1" />
+      </div>
+      <TerminalCloseDialog
+        open={confirmingStop && running}
+        onOpenChange={setConfirmingStop}
+        onStop={stop}
+        stopping={stopping}
       />
-      <p id={keyboardHintId} className="text-xs text-muted-foreground">
-        Press Shift+Escape to leave terminal input and focus its controls. Tab and Escape go to the
-        shell.
-      </p>
-      <p className="text-xs text-muted-foreground">
-        {status.status === "running"
-          ? "Leaving this thread keeps the shell running. Stop terminal ends this shell and its processes."
-          : "This shell has stopped. Its saved output remains available; opening a new terminal starts a new shell."}
-      </p>
     </div>
   );
+}
+
+function ToolbarAction({
+  label,
+  tooltip = label,
+  busy = false,
+  disabled = false,
+  onClick,
+  children,
+}: {
+  label: string;
+  tooltip?: string;
+  busy?: boolean;
+  disabled?: boolean;
+  onClick(): void;
+  children: ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={label}
+            aria-busy={busy}
+            disabled={disabled}
+            onClick={onClick}
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipContent>{tooltip}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function terminalTheme(element: HTMLElement, palette: CanvasRenderingContext2D | null): ITheme {
+  const tokens = getComputedStyle(element);
+  const token = (name: string, alpha = 1) => {
+    const value = tokens.getPropertyValue(name).trim();
+
+    if (!palette || !value) return undefined;
+    palette.globalCompositeOperation = "copy";
+    palette.globalAlpha = alpha;
+    palette.fillStyle = "#000";
+    palette.fillStyle = value;
+    palette.fillRect(0, 0, 1, 1);
+    const [r = 0, g = 0, b = 0, a = 255] = palette.getImageData(0, 0, 1, 1).data;
+
+    return a === 255
+      ? `#${[r, g, b].map((channel) => channel.toString(16).padStart(2, "0")).join("")}`
+      : `rgba(${r}, ${g}, ${b}, ${(a / 255).toFixed(3)})`;
+  };
+
+  const background = token("--background");
+  const foreground = token("--foreground");
+
+  return {
+    ...ansiColors[element.closest(".dark") ? "dark" : "light"],
+    background,
+    foreground,
+    cursor: foreground,
+    cursorAccent: background,
+    selectionBackground: token("--muted-foreground", 0.3),
+    selectionInactiveBackground: token("--muted-foreground", 0.18),
+    scrollbarSliderBackground: token("--muted-foreground", 0.2),
+    scrollbarSliderHoverBackground: token("--muted-foreground", 0.35),
+    scrollbarSliderActiveBackground: token("--muted-foreground", 0.45),
+  };
 }

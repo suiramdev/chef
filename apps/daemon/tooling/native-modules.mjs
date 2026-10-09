@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { chmodSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -45,3 +45,13 @@ for (const name of Object.keys(openBindingProbes)) {
     process.exit(1);
   }
 }
+
+const markSpawnHelperExecutable = () => {
+  const manifest = daemonRequire.resolve("node-pty/package.json");
+  const native = createRequire(manifest)("./lib/utils.js").loadNativeModule("pty");
+  const helper = path.resolve(path.dirname(manifest), "lib", native.dir, "spawn-helper");
+
+  if ((statSync(helper).mode & 0o111) !== 0o111) chmodSync(helper, 0o755);
+};
+
+if (process.platform === "darwin") markSpawnHelperExecutable();

@@ -14,13 +14,20 @@ import { Effect, Either } from "effect";
 import { spawn, type IDisposable, type IPty } from "node-pty";
 
 import { attempt, hasErrorCode, runPromise } from "./errors";
-import { linuxProcess, processTable, terminateTree, type ProcessIdentity } from "./processes";
+import { processIdentity, terminateTree, type ProcessIdentity } from "./processes";
 
 const execute = promisify(execFile);
 
 const chunkSize = 16_384;
 const highWater = 256 * 1024;
 const lowWater = 64 * 1024;
+
+const interactiveShellArguments = ["-i"];
+
+const shellArgumentsByPlatform: Partial<Record<NodeJS.Platform, string[]>> = {
+  win32: [],
+  darwin: ["-l"],
+};
 
 const launchMessage =
   "Couldn't start the terminal shell. Check your shell configuration and try again.";
@@ -136,7 +143,9 @@ export class TerminalManager {
         const executable =
           process.platform === "win32"
             ? (process.env.COMSPEC ?? "C:\\Windows\\System32\\cmd.exe")
-            : (process.env.SHELL ?? userInfo().shell ?? "/bin/sh");
+            : (process.env.SHELL ??
+              userInfo().shell ??
+              (process.platform === "darwin" ? "/bin/zsh" : "/bin/sh"));
 
         if (!isAbsolute(executable) || !(await stat(executable)).isFile())
           throw new Error("Invalid shell");
@@ -182,8 +191,10 @@ export class TerminalManager {
     ])
       delete env[key];
 
+    const shellArguments = shellArgumentsByPlatform[process.platform] ?? interactiveShellArguments;
+
     const spawned = Either.try(() =>
-      spawn(shell, process.platform === "win32" ? [] : ["-i"], {
+      spawn(shell, shellArguments, {
         cwd: workspace.workspacePath,
         cols,
         rows,
@@ -291,20 +302,13 @@ export class TerminalManager {
 
   private async awaitLaunch(terminal: LiveTerminal, shell: string): Promise<void> {
     if (process.platform === "win32") return;
-    const executable = await realpath(shell);
+    const executable = process.platform === "linux" ? await realpath(shell) : shell;
     const deadline = Date.now() + 5000;
 
     while (!terminal.exit && Date.now() < deadline) {
       const launched = await runPromise(
         attempt(async () => {
-          if (!terminal.rootIdentity) {
-            terminal.rootIdentity =
-              process.platform === "linux"
-                ? await linuxProcess(terminal.pty.pid)
-                : (await processTable()).find((entry) => entry.pid === terminal.pty.pid);
-
-            if (terminal.rootIdentity) terminal.rootIdentity.session = "0";
-          }
+          terminal.rootIdentity ??= await processIdentity(terminal.pty.pid);
 
           if (process.platform === "linux")
             return (await realpath(`/proc/${terminal.pty.pid}/exe`)) === executable;
@@ -315,7 +319,7 @@ export class TerminalManager {
             { timeout: 1000 },
           );
 
-          return stdout.trim() === shell || stdout.trim() === executable;
+          return stdout.trim() === executable;
         }).pipe(
           Effect.catchIf(
             (cause) =>
@@ -328,10 +332,7 @@ export class TerminalManager {
       );
 
       if (launched) {
-        const current =
-          process.platform === "linux"
-            ? await linuxProcess(terminal.pty.pid)
-            : (await processTable()).find((entry) => entry.pid === terminal.pty.pid);
+        const current = await processIdentity(terminal.pty.pid);
 
         if (
           !current ||

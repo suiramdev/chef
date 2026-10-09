@@ -256,6 +256,15 @@ async function terminalInput(pane: Locator, command: string) {
   await textbox.press("Enter");
 }
 
+async function confirmTerminalStop(window: Page) {
+  const dialog = window.getByRole("alertdialog", { name: "Stop terminal?", exact: true });
+  const confirm = dialog.getByRole("button", { name: "Stop terminal", exact: true });
+  await confirm.focus();
+  await confirm.press("Enter");
+
+  await expect(dialog).toBeHidden();
+}
+
 async function beginPaneDrag(window: Page, title: string) {
   const handle = window.getByRole("button", { name: `Drag pane: ${title}`, exact: true });
   await handle.scrollIntoViewIfNeeded();
@@ -1589,6 +1598,7 @@ for (const repositoryCount of [1, 2]) {
       expect((await terminalSessions())[0]?.status).toBe("running");
 
       await stop().click();
+      await confirmTerminalStop(window);
 
       await expect(
         window.getByRole("button", { name: "Open new terminal", exact: true }),
@@ -1604,6 +1614,7 @@ for (const repositoryCount of [1, 2]) {
       expect(replacement.repositoryId).toBe(repository.id);
 
       await stop().click();
+      await confirmTerminalStop(window);
     });
   });
 }
@@ -1792,27 +1803,6 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
     await window.mouse.up();
 
     expect(await layoutOf()).toEqual(beforeDrag);
-
-    await pane("Terminal 1")
-      .getByText(/^Leaving this thread keeps/)
-      .scrollIntoViewIfNeeded();
-
-    await expect
-      .poll(() =>
-        pane("Terminal 1")
-          .getByText(/^Leaving this thread keeps/)
-          .evaluate((element) => {
-            let ancestor = element.parentElement;
-
-            while (ancestor && ancestor.getAttribute("aria-label") !== "Terminal 1 pane") {
-              if (ancestor.scrollTop > 0) return ancestor.scrollTop;
-              ancestor = ancestor.parentElement;
-            }
-
-            return ancestor?.scrollTop ?? 0;
-          }),
-      )
-      .toBeGreaterThan(0);
 
     await beginPaneDrag(window, "Chat");
     targetBounds = await pane("Terminal 1").boundingBox();
@@ -2073,6 +2063,7 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
     ).toEqual(terminals);
 
     await pane("Terminal 2").getByRole("button", { name: "Stop terminal", exact: true }).click();
+    await confirmTerminalStop(window);
 
     await expect(
       pane("Terminal 2").getByRole("button", { name: "Open new terminal", exact: true }),
@@ -2147,6 +2138,7 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
     await expect(output("Terminal 1")).not.toContainText(`fresh:${firstPid}:`);
 
     await pane("Terminal 1").getByRole("button", { name: "Stop terminal", exact: true }).click();
+    await confirmTerminalStop(window);
   });
 });
 
@@ -4681,6 +4673,7 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
           await stopTerminal.focus();
           await expectReachableWithoutScrolling(stopTerminal);
           await stopTerminal.press("Enter");
+          await confirmTerminalStop(window);
         },
         catch: (error) => error,
       }).pipe(

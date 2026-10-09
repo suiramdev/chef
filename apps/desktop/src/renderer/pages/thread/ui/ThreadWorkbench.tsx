@@ -27,6 +27,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "@chef/ui/components/empty";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -39,6 +40,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@chef/ui/components/select";
+import { Spinner } from "@chef/ui/components/spinner";
 import { Link } from "@tanstack/react-router";
 import {
   useEffect,
@@ -60,6 +62,7 @@ import {
   visiblePaneIds,
   type PanePlacement,
 } from "../model/workbench-layout";
+import { TerminalCloseDialog } from "./TerminalCloseDialog";
 import { ThreadChanges } from "./ThreadChanges";
 import { ThreadTerminal } from "./ThreadTerminal";
 
@@ -106,6 +109,17 @@ export function ThreadWorkbench({
   const [opening, setOpening] = useState<ReadonlySet<string>>(new Set());
   const openingIds = useRef(new Set<string>());
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
+  const [closeRequest, setCloseRequest] = useState<{
+    threadId: string;
+    groupId: string;
+    tabId: string;
+    sessionId: string;
+    stopping: boolean;
+  }>();
+
+  const closing = closeRequest?.threadId === thread.id ? closeRequest : undefined;
+  const currentThreadId = useRef(thread.id);
+  currentThreadId.current = thread.id;
   const hosts = useRef(new Map<string, HTMLDivElement>());
   const parking = useRef<HTMLDivElement>(null);
   const contentHosts = useRef(new Map<string, HTMLDivElement>());
@@ -317,6 +331,45 @@ export function ThreadWorkbench({
     });
 
     focusPane(groupId);
+  }
+
+  function requestCloseTab(groupId: string, tabId: string) {
+    const pane = latest.current.panes.find((item) => item.id === tabId);
+    const session = pane?.sessionId
+      ? terminals.find((item) => item.id === pane.sessionId)
+      : undefined;
+
+    if (pane?.kind === "terminal" && session?.status === "running") {
+      setCloseRequest({
+        threadId: thread.id,
+        groupId,
+        tabId,
+        sessionId: session.id,
+        stopping: false,
+      });
+
+      return;
+    }
+
+    closeTab(groupId, tabId);
+  }
+
+  async function stopAndCloseTab() {
+    if (!closing) return;
+    const target = { ...closing, stopping: true };
+    setCloseRequest(target);
+
+    try {
+      await desktop.terminalCommand({ type: "terminate-terminal", sessionId: target.sessionId });
+    } catch (cause) {
+      setCloseRequest((current) => (current === target ? { ...target, stopping: false } : current));
+
+      throw cause;
+    }
+
+    setCloseRequest((current) => (current === target ? undefined : current));
+
+    if (currentThreadId.current === target.threadId) closeTab(target.groupId, target.tabId);
   }
 
   function changeWorkspace(paneId: string, repositoryId: string | null) {
@@ -619,7 +672,7 @@ export function ThreadWorkbench({
                             variant="ghost"
                             size="icon-sm"
                             aria-label={`Close tab: ${tabTitle}`}
-                            onClick={() => closeTab(group.id, tab.id)}
+                            onClick={() => requestCloseTab(group.id, tab.id)}
                           >
                             <IconCrossSmall aria-hidden="true" />
                           </Button>
@@ -694,19 +747,36 @@ export function ThreadWorkbench({
                                   session.id !== selected.sessionId &&
                                   session.repositoryId !== null,
                               )
-                              .map((session) => (
+                              .map((session, _index, saved) => (
                                 <DropdownMenuItem
                                   key={session.id}
                                   disabled={opening.has(selected.id)}
                                   onClick={() => restoreTerminal(selected.id, session)}
                                 >
-                                  Restore terminal {session.id.slice(0, 8)} ·{" "}
-                                  {
-                                    project.repositories.find(
+                                  <IconConsole aria-hidden="true" />
+                                  <span className="min-w-0 truncate">
+                                    {project.repositories.find(
                                       (repository) => repository.id === session.repositoryId,
-                                    )?.name
-                                  }{" "}
-                                  · {session.status}
+                                    )?.name ?? "Terminal"}
+                                  </span>
+                                  {saved.some(
+                                    (other) =>
+                                      other.id !== session.id &&
+                                      other.repositoryId === session.repositoryId,
+                                  ) && (
+                                    <span className="text-xs text-muted-foreground">
+                                      {session.id.slice(0, 6)}
+                                    </span>
+                                  )}
+                                  <span className="ml-auto pl-4 text-xs text-muted-foreground">
+                                    {session.status === "running"
+                                      ? "Running"
+                                      : session.status === "interrupted"
+                                        ? "Interrupted"
+                                        : session.exitCode === null
+                                          ? "Exited"
+                                          : `Exited (code ${session.exitCode})`}
+                                  </span>
                                 </DropdownMenuItem>
                               ))}
                           </DropdownMenuSubContent>
@@ -855,9 +925,9 @@ export function ThreadWorkbench({
             className={`flex min-h-0 min-w-0 flex-1 flex-col ${pane.kind === "chat" && !thread.harnessId ? "overflow-y-auto" : "overflow-hidden"}`}
           >
             {pane.kind !== "chat" && thread.workspaces.length > 1 && (
-              <div className="flex min-w-0 flex-wrap items-center gap-2 border-b p-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-2 border-b px-2 py-1">
                 <label htmlFor={`workspace-${pane.id}`} className="text-xs text-muted-foreground">
-                  Workspace for {title}
+                  Workspace<span className="sr-only"> for {title}</span>
                 </label>
                 <Select
                   value={repositoryId ?? null}
@@ -871,7 +941,7 @@ export function ThreadWorkbench({
                       )?.name ?? workspace.repositoryId,
                   }))}
                 >
-                  <SelectTrigger id={`workspace-${pane.id}`}>
+                  <SelectTrigger id={`workspace-${pane.id}`} size="sm">
                     <SelectValue placeholder="Choose a workspace" />
                   </SelectTrigger>
                   <SelectContent>
@@ -894,9 +964,14 @@ export function ThreadWorkbench({
             {pane.kind === "chat" ? (
               children
             ) : (
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3">
+              <div
+                className={`flex min-h-0 min-w-0 flex-1 flex-col ${pane.kind === "changes" ? "gap-3 p-3" : ""}`}
+              >
                 {errors[pane.id] && (
-                  <p role="alert" className="text-sm text-destructive">
+                  <p
+                    role="alert"
+                    className={`text-sm text-destructive ${pane.kind === "changes" ? "" : "border-b px-3 py-2"}`}
+                  >
                     {errors[pane.id]}
                   </p>
                 )}
@@ -904,7 +979,15 @@ export function ThreadWorkbench({
                   <ThreadChanges thread={thread} repositoryId={repositoryId} sessions={diffs} />
                 ) : repositoryId ? (
                   pane.sessionId && !session ? (
-                    <p role="status">Restoring terminal Session…</p>
+                    <div
+                      role="status"
+                      className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground"
+                    >
+                      <span className="motion-reduce:hidden">
+                        <Spinner aria-hidden="true" />
+                      </span>
+                      Restoring terminal…
+                    </div>
                   ) : (
                     <ThreadTerminal
                       session={session}
@@ -913,11 +996,18 @@ export function ThreadWorkbench({
                     />
                   )
                 ) : (
-                  <p className="text-sm text-muted-foreground">
-                    {thread.workspaces.length === 0
-                      ? "This thread has no prepared workspace. A terminal needs a Repository workspace."
-                      : "Choose an available workspace before opening a terminal."}
-                  </p>
+                  <Empty>
+                    <EmptyHeader>
+                      <EmptyMedia variant="icon">
+                        <IconConsole aria-hidden="true" />
+                      </EmptyMedia>
+                      <EmptyDescription>
+                        {thread.workspaces.length === 0
+                          ? "No workspace prepared for this thread."
+                          : "Choose a workspace to open a terminal."}
+                      </EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
                 )}
               </div>
             )}
@@ -926,6 +1016,19 @@ export function ThreadWorkbench({
           `content-${pane.id}`,
         );
       })}
+      <TerminalCloseDialog
+        open={closing !== undefined}
+        onOpenChange={(open) => {
+          if (!open) setCloseRequest(undefined);
+        }}
+        onKeepRunning={() => {
+          if (!closing) return;
+          setCloseRequest(undefined);
+          closeTab(closing.groupId, closing.tabId);
+        }}
+        onStop={stopAndCloseTab}
+        stopping={closing?.stopping ?? false}
+      />
     </div>
   );
 }
