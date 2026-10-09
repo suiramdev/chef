@@ -664,12 +664,15 @@ async function complete(text, alreadyStreamed = false, usageReport) {
 async function user(message) {
   if (!resume) await writeFile(sessionFile, JSON.stringify(nativeSession), { mode: 0o600 });
   const content = message.message.content;
-  const prompt = Array.isArray(content)
-    ? content
-        .filter((part) => part.type === "text")
-        .map((part) => part.text)
-        .join("\n")
-    : content;
+  const blocks = Array.isArray(content) ? content : [{ type: "text", text: content }];
+  const prompt = blocks
+    .filter((part) => part.type === "text")
+    .map((part) => part.text)
+    .join("\n");
+
+  const images = blocks
+    .filter((part) => part.type === "image")
+    .map((part) => ({ mediaType: part.source.media_type, data: part.source.data }));
 
   const [pwd, gitRoot] = execFileSync(
     "/bin/sh",
@@ -682,6 +685,7 @@ async function user(message) {
   await record({
     kind: "prompt",
     prompt,
+    images,
     sessionId,
     resumed: Boolean(resume),
     cwd: process.cwd(),

@@ -148,7 +148,7 @@ async function start(
     agentAccountId: account.id,
     mode,
     prompt,
-    repositoryIds,
+    context: { repositoryIds, files: [], skill: null, attachmentIds: [] },
     model: null,
     effort: null,
     fastMode: false,
@@ -2613,7 +2613,7 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
             type: "send-message",
             threadId,
             prompt: "Continue the same conversation",
-            repositoryIds: [],
+            context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
             model: null,
             effort: null,
             fastMode: false,
@@ -2835,7 +2835,7 @@ test("controlled CLI: a single-workspace conversation runs its harness in that w
       type: "send-message",
       threadId,
       prompt: "Continue in the same worktree",
-      repositoryIds: [],
+      context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
       model: null,
       effort: null,
       fastMode: false,
@@ -3007,7 +3007,7 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
           type: "send-message",
           threadId: id,
           prompt: "Overlapping turn",
-          repositoryIds: [],
+          context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
           model: null,
           effort: null,
           fastMode: false,
@@ -3031,7 +3031,7 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
       type: "send-message",
       threadId: id,
       prompt: "fixture:approval",
-      repositoryIds: [],
+      context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
       model: null,
       effort: null,
       fastMode: false,
@@ -3073,7 +3073,7 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
       type: "send-message",
       threadId: id,
       prompt: "Continue after restart",
-      repositoryIds: [],
+      context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
       model: null,
       effort: null,
       fastMode: false,
@@ -3401,7 +3401,7 @@ test("controlled CLI: stopping a parent stops its delegated children and every p
       type: "send-message",
       threadId,
       prompt: "Continue after stopping",
-      repositoryIds: [],
+      context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
       model: null,
       effort: null,
       fastMode: false,
@@ -3559,7 +3559,7 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
       type: "send-message",
       threadId,
       prompt: `fixture:delegate=${JSON.stringify([{ task: "A fresh child" }])}`,
-      repositoryIds: [],
+      context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
       model: null,
       effort: null,
       fastMode: false,
@@ -3939,7 +3939,7 @@ for (const stop of ["SIGTERM", "SIGKILL"] as const) {
               type: "send-message",
               threadId,
               prompt: "Continue after the restart",
-              repositoryIds: [],
+              context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
               model: null,
               effort: null,
               fastMode: false,
@@ -4022,7 +4022,7 @@ test("controlled CLI: actual process-tree cancellation and bounded durable repla
       type: "send-message",
       threadId: id,
       prompt: "fixture:many-deltas",
-      repositoryIds: [],
+      context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
       model: null,
       effort: null,
       fastMode: false,
@@ -4220,6 +4220,10 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
     await prompt.fill(
       "fixture:implicit:header-repository fixture:implicit:header-secondary fixture:approval-gated",
     );
+
+    await window.keyboard.press("Tab");
+
+    await expect(window.getByRole("button", { name: "Attach files", exact: true })).toBeFocused();
 
     await window.keyboard.press("Tab");
 
@@ -4816,6 +4820,12 @@ test("New Thread onboarding and restored empty Thread offer real recovery destin
     await expect(tooltip).toBeHidden();
 
     await message.focus();
+    await window.keyboard.press("Tab");
+
+    await expect(
+      conversation.getByRole("button", { name: "Attach files", exact: true }),
+    ).toBeFocused();
+
     await window.keyboard.press("Tab");
 
     await expect(conversation.getByRole("button", { name: /^Model: / })).toBeFocused();

@@ -24,13 +24,16 @@ import {
 } from "../../../features/select-model";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import {
-  mentionedRepositoryIds,
+  emptyPromptContext,
   PromptComposer,
+  promptContext,
   PromptSubmit,
+  type PromptContextDraft,
 } from "../../../shared/ui/prompt-composer";
 import type { Delegation, PrimaryActivity } from "../model/conversation-projection";
 import type { ConversationState } from "../model/use-conversation";
 import { Message, ResponseMarkdown } from "./conversation-transcript";
+import { MessageContext } from "./MessageContext";
 import { ThreadPullRequests } from "./ThreadPullRequests";
 
 type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
@@ -237,6 +240,7 @@ export function ThreadConversation({
 
   const accountDisabled = account?.enabled === false;
   const [prompt, setPrompt] = useState("");
+  const [context, setContext] = useState<PromptContextDraft>(emptyPromptContext);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
   const [enabling, setEnabling] = useState(false);
@@ -299,6 +303,10 @@ export function ThreadConversation({
       traits: { effort: thread.effort, fastMode: thread.fastMode },
     });
   }, [thread.model, thread.effort, thread.fastMode]);
+
+  useEffect(() => {
+    setContext(emptyPromptContext);
+  }, [thread.id]);
 
   async function stop() {
     if (
@@ -402,7 +410,7 @@ export function ThreadConversation({
             type: "send-message",
             threadId: thread.id,
             prompt,
-            repositoryIds: mentionedRepositoryIds(prompt, project.repositories),
+            context: promptContext(context),
             model: selection.model,
             effort: selection.traits.effort,
             fastMode: selection.traits.fastMode,
@@ -410,7 +418,10 @@ export function ThreadConversation({
         catch: (failure) => failure,
       }).pipe(
         Effect.andThen(() => {
-          if (mounted.current) setPrompt("");
+          if (mounted.current) {
+            setPrompt("");
+            setContext(emptyPromptContext);
+          }
         }),
         Effect.catchAll((failure) =>
           Effect.sync(() => {
@@ -480,6 +491,15 @@ export function ThreadConversation({
                       key={message.id}
                       from={message.role}
                       label={message.role === "user" ? "You" : (thread.harnessId ?? "Agent")}
+                      context={
+                        message.context && (
+                          <MessageContext
+                            threadId={thread.id}
+                            context={message.context}
+                            repositories={project.repositories}
+                          />
+                        )
+                      }
                     >
                       {message.role === "assistant" ? (
                         <StreamingResponse
@@ -649,6 +669,11 @@ export function ThreadConversation({
         <PromptComposer
           value={prompt}
           onValueChange={setPrompt}
+          context={context}
+          onContextChange={setContext}
+          projectId={project.id}
+          threadId={thread.id}
+          agentAccountId={thread.agentAccountId}
           repositories={project.repositories}
           onSubmit={() => void send()}
           formLabel="Send message"

@@ -388,7 +388,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
   });
 });
 
-test("New Thread uses prompt mentions, preserves unavailable-account drafts, and supports an empty Project", async () => {
+test("New Thread adds context chips, preserves unavailable-account drafts, and supports an empty Project", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX executable PATH");
   await withDesktop(async (desktop) => {
     const bin = path.join(desktop.directory, "bin");
@@ -444,8 +444,9 @@ test("New Thread uses prompt mentions, preserves unavailable-account drafts, and
     await expect(form.getByLabel("Branch name", { exact: true })).toHaveCount(0);
 
     await prompt.fill("Review @");
-    const suggestions = window
-      .getByRole("listbox", { name: "Repositories", exact: true })
+    const menu = window.getByRole("listbox", { name: "Context suggestions", exact: true });
+    const suggestions = menu
+      .getByRole("group", { name: "Repositories", exact: true })
       .getByRole("option");
 
     await expect(suggestions).toHaveCount(2);
@@ -467,8 +468,18 @@ test("New Thread uses prompt mentions, preserves unavailable-account drafts, and
     await expect(prompt).toBeFocused();
     await expect(suggestions).toHaveCount(2);
 
+    await prompt.press("Escape");
+
+    await expect(menu).toHaveCount(0);
+    await expect(prompt).toHaveValue("Review @");
+
+    await prompt.press("Backspace");
+    await prompt.pressSequentially("@");
+
+    await expect(suggestions).toHaveCount(2);
+
     const frontendIndex = (await suggestions.allTextContents()).findIndex((value) =>
-      value.startsWith("@frontend"),
+      value.startsWith("frontend"),
     );
 
     if (frontendIndex < 0) throw new Error("Expected the frontend repository suggestion");
@@ -481,13 +492,68 @@ test("New Thread uses prompt mentions, preserves unavailable-account drafts, and
 
     await prompt.press("Enter");
 
-    await expect(prompt).toHaveValue("Review @frontend ");
-    await expect(prompt).toBeFocused();
-    await expect(window.getByRole("listbox", { name: "Repositories", exact: true })).toHaveCount(0);
+    const tray = form.getByRole("list", { name: "Message context", exact: true });
+    const frontendChip = tray.getByRole("button", {
+      name: "Remove repository frontend",
+      exact: true,
+    });
 
+    await expect(prompt).toHaveValue("Review ");
+    await expect(prompt).toBeFocused();
+    await expect(menu).toHaveCount(0);
+    await expect(frontendChip).toBeVisible();
+
+    await prompt.press("End");
+    await prompt.pressSequentially("@READ");
+    const files = menu.getByRole("group", { name: "Files", exact: true }).getByRole("option");
+
+    await expect(files).toHaveCount(2);
+    await expect(menu.getByRole("group", { name: "Repositories", exact: true })).toHaveCount(0);
+
+    await menu.getByRole("option", { name: /frontend\/README\.txt/ }).click();
+
+    await expect(prompt).toHaveValue("Review ");
+    await expect(prompt).toBeFocused();
+    await expect(
+      tray.getByRole("button", { name: "Remove file README.txt", exact: true }),
+    ).toBeVisible();
+
+    await form.locator('input[type="file"]').setInputFiles({
+      name: "notes.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("Attached notes\n"),
+    });
+
+    const attachment = tray.getByRole("listitem").filter({ hasText: "notes.txt" });
+
+    await expect(attachment).toBeVisible();
+    await expect(attachment).not.toHaveAttribute("aria-busy", "true");
+    await expect(attachment).not.toHaveAttribute("data-status", "error");
+
+    await form.locator('input[type="file"]').setInputFiles({
+      name: "huge.bin",
+      mimeType: "application/octet-stream",
+      buffer: Buffer.alloc(20 * 1024 * 1024 + 1),
+    });
+
+    await expect(form.getByRole("alert")).toContainText("huge.bin is larger than 20 MB.");
+    await expect(tray.getByRole("listitem").filter({ hasText: "huge.bin" })).toHaveCount(0);
+
+    await prompt.press("Home");
+    await prompt.press("Backspace");
+
+    await expect(attachment).toHaveCount(0);
+    await expect(prompt).toHaveValue("Review ");
+
+    await tray.getByRole("button", { name: "Remove file README.txt", exact: true }).click();
+
+    await expect(prompt).toBeFocused();
+    await expect(tray.getByRole("listitem")).toHaveCount(1);
+
+    await prompt.press("End");
     await prompt.press("Shift+Enter");
 
-    await expect(prompt).toHaveValue("Review @frontend \n");
+    await expect(prompt).toHaveValue("Review \n");
 
     await form.getByRole("button", { name: "Workspace: New worktree", exact: true }).click();
     await window.getByRole("menuitemradio", { name: "Existing checkout", exact: true }).click();
@@ -498,8 +564,9 @@ test("New Thread uses prompt mentions, preserves unavailable-account drafts, and
 
     await expect(window.getByRole("alert")).toBeVisible();
 
-    await expect(prompt).toHaveValue("Review @frontend \n");
+    await expect(prompt).toHaveValue("Review \n");
     await expect(prompt).toBeFocused();
+    await expect(frontendChip).toBeVisible();
 
     const state = await window.evaluate(() => globalThis.window.chef.request({ type: "snapshot" }));
 
@@ -520,10 +587,8 @@ test("New Thread uses prompt mentions, preserves unavailable-account drafts, and
     await window.getByRole("combobox", { name: "Project", exact: true }).click();
     await window.getByRole("option", { name: "Other Project", exact: true }).click();
 
-    await expect(prompt).toHaveValue("Review @frontend \n");
-    await expect(form.getByRole("alert")).toContainText(
-      "Repository mentions came from another Project",
-    );
+    await expect(prompt).toHaveValue("Review \n");
+    await expect(tray).toHaveCount(0);
 
     await form.getByRole("button", { name: "Start conversation", exact: true }).click();
 
@@ -532,10 +597,8 @@ test("New Thread uses prompt mentions, preserves unavailable-account drafts, and
     await prompt.fill("Review @");
     await prompt.press("Enter");
 
-    await expect(prompt).toHaveValue("Review @frontend ");
-    await expect(
-      window.getByText("Repository mentions came from another Project.", { exact: false }),
-    ).toHaveCount(0);
+    await expect(prompt).toHaveValue("Review ");
+    await expect(frontendChip).toBeVisible();
 
     expect(state.snapshot.threads).toEqual([]);
 
@@ -2454,5 +2517,303 @@ test("primary tool approval shows its correlated wait and denial remains a faile
 
     await expect(activity.getByRole("listitem")).toContainText("Failed");
     await expect(activity.getByRole("listitem")).not.toContainText("Completed");
+  });
+});
+
+test("a sent message shows its repository, file, attachment chips and an image that opens full size", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(90_000);
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
+    const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
+    const repository = path.join(desktop.directory, "projects", "kitchen");
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", repository, ...args], {
+        env: {
+          ...Object.fromEntries(
+            Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
+          ),
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_CONFIG_SYSTEM: "/dev/null",
+          GIT_CONFIG_NOSYSTEM: "1",
+        },
+      });
+
+    await mkdir(path.join(repository, "src"), { recursive: true });
+    git("init", "--initial-branch=main");
+    await writeFile(path.join(repository, "src", "recipe.ts"), "export const salt = 1;\n");
+    git("add", ".");
+    git(
+      "-c",
+      "user.name=Chef test",
+      "-c",
+      "user.email=test@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-m",
+      "Fixture",
+    );
+
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory,
+      CHEF_NODE_EXECUTABLE: process.execPath,
+      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+    });
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    const created = await window.evaluate(
+      (source) =>
+        globalThis.window.chef.request({
+          type: "create-project",
+          name: "Kitchen",
+          sources: [{ type: "local", path: source }],
+        }),
+      repository,
+    );
+
+    if (created.type !== "project-created") throw new Error("Expected a Project");
+    const project = created.snapshot.projects.find((item) => item.id === created.projectId);
+    const account = created.snapshot.agentAccounts.find(
+      (item) => item.harnessId === "claude" && item.configDirectory === null,
+    );
+
+    if (!project?.repositories[0] || !account) throw new Error("Expected a repository and account");
+    const [kitchen] = project.repositories;
+    const pixel =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+    const staged = await window.evaluate(
+      ([image, notes]) =>
+        Promise.all([
+          globalThis.window.chef.request({
+            type: "stage-attachment",
+            name: "plating.png",
+            mediaType: "image/png",
+            data: image,
+          }),
+          globalThis.window.chef.request({
+            type: "stage-attachment",
+            name: "notes.txt",
+            mediaType: "text/plain",
+            data: notes,
+          }),
+        ]),
+      [pixel, Buffer.from("Less salt\n").toString("base64")] as const,
+    );
+
+    const attachmentIds = staged.map((reply) => {
+      if (reply.type !== "attachment-staged") throw new Error("Expected a staged attachment");
+      return reply.attachment.id;
+    });
+
+    const started = await window.evaluate((command) => globalThis.window.chef.request(command), {
+      type: "start-conversation",
+      projectId: project.id,
+      agentAccountId: account.id,
+      mode: "checkout",
+      prompt: "Review the plating",
+      model: null,
+      effort: null,
+      fastMode: false,
+      context: {
+        repositoryIds: [kitchen.id],
+        files: [{ repositoryId: kitchen.id, path: "src/recipe.ts" }],
+        skill: null,
+        attachmentIds,
+      },
+    } as const);
+
+    if (started.type !== "conversation-started") throw new Error("Expected a conversation");
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, started.threadId);
+
+    const message = window.getByRole("article", { name: "You message", exact: true });
+    const chips = message.getByRole("list", { name: "Message context", exact: true });
+
+    await expect(message).toContainText("Review the plating");
+    await expect(chips.getByRole("listitem")).toHaveCount(3);
+    await expect(chips.getByRole("listitem").nth(0)).toContainText(kitchen.name);
+    await expect(chips.getByRole("listitem").nth(1)).toContainText("src/recipe.ts");
+    await expect(chips.getByRole("listitem").nth(2)).toContainText("notes.txt");
+    await expect(chips.getByRole("listitem").nth(2)).toContainText("10 B");
+
+    const images = message.getByRole("list", { name: "Attached images", exact: true });
+    const open = images.getByRole("button", { name: "Open image plating.png", exact: true });
+
+    await expect(images.getByRole("listitem")).toHaveCount(1);
+    await expect(open).toBeVisible();
+    await expect
+      .poll(() => images.locator("img").evaluate((image: HTMLImageElement) => image.naturalWidth))
+      .toBe(1);
+
+    await open.focus();
+    await window.keyboard.press("Enter");
+    const dialog = window.getByRole("dialog", { name: "plating.png", exact: true });
+
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("img", { name: "plating.png", exact: true })).toBeVisible();
+
+    await window.keyboard.press("Escape");
+
+    await expect(dialog).toHaveCount(0);
+    await expect(open).toBeFocused();
+
+    await open.click();
+
+    await expect(dialog).toBeVisible();
+
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+
+    await expect(dialog).toHaveCount(0);
+  });
+});
+
+test("the follow-up composer sends repository, file and image chips as message context and clears them", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(90_000);
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
+    const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
+    const repository = path.join(desktop.directory, "projects", "kitchen");
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", repository, ...args], {
+        env: {
+          ...Object.fromEntries(
+            Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
+          ),
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_CONFIG_SYSTEM: "/dev/null",
+          GIT_CONFIG_NOSYSTEM: "1",
+        },
+      });
+
+    await mkdir(path.join(repository, "src"), { recursive: true });
+    git("init", "--initial-branch=main");
+    await writeFile(path.join(repository, "src", "recipe.ts"), "export const salt = 1;\n");
+    git("add", ".");
+    git(
+      "-c",
+      "user.name=Chef test",
+      "-c",
+      "user.email=test@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-m",
+      "Fixture",
+    );
+
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory,
+      CHEF_NODE_EXECUTABLE: process.execPath,
+      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+    });
+
+    const created = await window.evaluate(
+      (source) =>
+        globalThis.window.chef.request({
+          type: "create-project",
+          name: "Kitchen",
+          sources: [{ type: "local", path: source }],
+        }),
+      repository,
+    );
+
+    if (created.type !== "project-created") throw new Error("Expected a Project");
+    const kitchen = created.snapshot.projects.find((item) => item.id === created.projectId)
+      ?.repositories[0];
+
+    const account = created.snapshot.agentAccounts.find(
+      (item) => item.harnessId === "claude" && item.configDirectory === null,
+    );
+
+    if (!kitchen || !account) throw new Error("Expected a repository and account");
+    const started = await window.evaluate((command) => globalThis.window.chef.request(command), {
+      type: "start-conversation",
+      projectId: created.projectId,
+      agentAccountId: account.id,
+      mode: "checkout",
+      prompt: "Taste the dish",
+      model: null,
+      effort: null,
+      fastMode: false,
+      context: { repositoryIds: [kitchen.id], files: [], skill: null, attachmentIds: [] },
+    } as const);
+
+    if (started.type !== "conversation-started") throw new Error("Expected a conversation");
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, started.threadId);
+
+    const form = window.getByRole("form", { name: "Send message", exact: true });
+    const draft = form.getByLabel("Message", { exact: true });
+    const menu = window.getByRole("listbox", { name: "Context suggestions", exact: true });
+    const tray = form.getByRole("list", { name: "Message context", exact: true });
+
+    await expect(form.getByRole("button", { name: "Send message", exact: true })).toBeEnabled();
+
+    await draft.click();
+    await draft.pressSequentially("Season it @kit");
+    await menu.getByRole("option", { name: /^kitchen/ }).click();
+
+    await expect(draft).toHaveValue("Season it ");
+    await expect(
+      tray.getByRole("button", { name: "Remove repository kitchen", exact: true }),
+    ).toBeVisible();
+
+    await draft.pressSequentially("@recipe");
+    const file = menu
+      .getByRole("group", { name: "Files", exact: true })
+      .getByRole("option", { name: /kitchen\/src\/recipe\.ts/ });
+
+    await expect(file).toBeVisible();
+
+    await draft.press("Enter");
+
+    await expect(draft).toHaveValue("Season it ");
+    await expect(
+      tray.getByRole("button", { name: "Remove file src/recipe.ts", exact: true }),
+    ).toBeVisible();
+
+    await form.locator('input[type="file"]').setInputFiles({
+      name: "plating.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+        "base64",
+      ),
+    });
+
+    const image = tray.getByRole("listitem").filter({ hasText: "plating.png" });
+
+    await expect(image).toBeVisible();
+    await expect(image).not.toHaveAttribute("aria-busy", "true");
+    await expect(image.locator("img")).toHaveAttribute("src", /^blob:/);
+
+    await draft.press("Enter");
+
+    const sent = window.getByRole("article", { name: "You message", exact: true }).nth(1);
+    const chips = sent.getByRole("list", { name: "Message context", exact: true });
+
+    await expect(sent).toContainText("Season it");
+    await expect(chips.getByRole("listitem")).toHaveCount(2);
+    await expect(chips.getByRole("listitem").nth(0)).toContainText("kitchen");
+    await expect(chips.getByRole("listitem").nth(1)).toContainText("src/recipe.ts");
+    await expect(
+      sent
+        .getByRole("list", { name: "Attached images", exact: true })
+        .getByRole("button", { name: "Open image plating.png", exact: true }),
+    ).toBeVisible();
+
+    await expect(draft).toHaveValue("");
+    await expect(tray).toHaveCount(0);
   });
 });

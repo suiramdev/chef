@@ -5,11 +5,14 @@ import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
 import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp"
 import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall"
+import { IconCrossMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossMedium"
+import { IconPaperclip2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPaperclip2"
 import { IconStop } from "@central-icons-react/round-filled-radius-3-stroke-2/IconStop"
 import { cn } from "cn"
 
 import { Separator } from "./separator"
 import { Spinner } from "./spinner"
+import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
 
 function Composer({
   className,
@@ -104,6 +107,7 @@ function ComposerControl({
   children,
   ...props
 }: ComposerControlProps) {
+  const iconOnly = children === undefined || children === null || children === false
   return useRender({
     defaultTagName: "button",
     render,
@@ -111,7 +115,8 @@ function ComposerControl({
       {
         type: "button",
         className: cn(
-          "inline-flex h-7 max-w-64 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-transparent px-2 text-sm font-medium whitespace-nowrap text-muted-foreground outline-none select-none motion-safe:transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-muted aria-expanded:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground disabled:pointer-events-none disabled:opacity-50 data-disabled:pointer-events-none data-disabled:opacity-50 dark:hover:bg-muted/60 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+          "inline-flex h-7 max-w-64 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-transparent px-2 text-sm font-medium whitespace-nowrap text-muted-foreground outline-none select-none motion-safe:transition-[color,background-color,scale] motion-safe:duration-150 motion-safe:ease-out hover:bg-muted active:scale-[0.97] motion-reduce:active:scale-100 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-muted aria-expanded:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground disabled:pointer-events-none disabled:opacity-50 data-disabled:pointer-events-none data-disabled:opacity-50 dark:hover:bg-muted/60 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+          iconOnly && "w-7 justify-center px-0",
           className
         ),
         children: (
@@ -125,9 +130,11 @@ function ComposerControl({
                 {icon}
               </span>
             ) : null}
-            <span data-slot="composer-control-label" className="truncate">
-              {children}
-            </span>
+            {iconOnly ? null : (
+              <span data-slot="composer-control-label" className="truncate">
+                {children}
+              </span>
+            )}
             {chevron ? (
               <IconChevronDownSmall
                 aria-hidden="true"
@@ -208,14 +215,302 @@ function ComposerSubmit({
   )
 }
 
+const ComposerChipList = React.createContext(false)
+
+function ComposerContext({
+  className,
+  "aria-label": ariaLabel = "Context",
+  ...props
+}: React.ComponentProps<"div">) {
+  return (
+    <ComposerChipList.Provider value={true}>
+      <div
+        data-slot="composer-context"
+        role="list"
+        aria-label={ariaLabel}
+        className={cn("flex flex-wrap gap-1.5 px-3 pt-3 empty:hidden", className)}
+        {...props}
+      />
+    </ComposerChipList.Provider>
+  )
+}
+
+type ComposerChipRemoval =
+  | { onRemove: () => void; removeLabel: string }
+  | { onRemove?: undefined; removeLabel?: undefined }
+
+type ComposerChipProps = Omit<
+  React.ComponentProps<"span">,
+  "title" | "children"
+> &
+  ComposerChipRemoval & {
+    icon?: React.ReactNode
+    thumbnail?: string
+    status?: "pending" | "error"
+    title?: React.ReactNode
+    description?: React.ReactNode
+    children: React.ReactNode
+  }
+
+function ComposerChip({
+  className,
+  icon,
+  thumbnail,
+  status,
+  title,
+  description,
+  onRemove,
+  removeLabel,
+  children,
+  ...props
+}: ComposerChipProps) {
+  const listed = React.useContext(ComposerChipList)
+  const hasTooltip = title != null || description != null
+  const removable = onRemove !== undefined
+  const pending = status === "pending"
+
+  const chip = (
+    <span
+      data-slot="composer-chip"
+      data-status={status}
+      role={listed ? "listitem" : undefined}
+      aria-busy={pending || undefined}
+      tabIndex={hasTooltip && !removable ? 0 : undefined}
+      className={cn(
+        "group/composer-chip inline-flex h-7 max-w-64 min-w-0 shrink-0 items-center gap-1.5 rounded-lg bg-muted ps-1.5 pe-2.5 text-sm text-foreground outline-none select-none has-data-[slot=composer-chip-remove]:pe-0.5 focus-visible:ring-3 focus-visible:ring-ring/50 data-[status=error]:bg-destructive/10 data-[status=error]:text-destructive data-[status=error]:ring-1 data-[status=error]:ring-destructive/60 data-[status=pending]:opacity-60 dark:bg-muted/70",
+        "transition-[opacity,scale] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] starting:opacity-0 motion-safe:starting:scale-96 motion-reduce:transition-opacity",
+        className
+      )}
+      {...props}
+    >
+      <span
+        data-slot="composer-chip-media"
+        aria-hidden="true"
+        className="inline-flex size-5 shrink-0 items-center justify-center text-muted-foreground group-data-[status=error]/composer-chip:text-destructive [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4"
+      >
+        {pending ? (
+          <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
+        ) : thumbnail ? (
+          <img
+            src={thumbnail}
+            alt=""
+            draggable={false}
+            className="size-5 rounded-[5px] object-cover"
+          />
+        ) : (
+          icon
+        )}
+      </span>
+      <span data-slot="composer-chip-label" className="min-w-0 truncate">
+        {children}
+      </span>
+      {description != null ? (
+        <span className="sr-only">, {description}</span>
+      ) : null}
+      {removable ? (
+        <button
+          type="button"
+          data-slot="composer-chip-remove"
+          aria-label={removeLabel}
+          onClick={onRemove}
+          className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97] motion-safe:transition-[color,background-color,scale] motion-safe:duration-150 motion-safe:ease-out motion-reduce:active:scale-100 [&_svg]:pointer-events-none [&_svg]:size-3.5"
+        >
+          <IconCrossMedium aria-hidden="true" />
+        </button>
+      ) : null}
+    </span>
+  )
+
+  if (!hasTooltip) return chip
+
+  return (
+    <Tooltip>
+      <TooltipTrigger render={chip} />
+      <TooltipContent className="max-w-sm flex-col items-start gap-0.5">
+        {title != null ? <span className="font-medium">{title}</span> : null}
+        {description != null ? (
+          <span className="wrap-anywhere opacity-80">{description}</span>
+        ) : null}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+function ComposerMenu({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="composer-menu"
+      role="listbox"
+      className={cn(
+        "mx-2.5 mt-2.5 max-h-64 scroll-py-1 overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover p-1 text-popover-foreground",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+type ComposerMenuGroupProps = Omit<React.ComponentProps<"div">, "children"> & {
+  label: React.ReactNode
+  children: React.ReactNode
+}
+
+function ComposerMenuGroup({
+  className,
+  label,
+  children,
+  ...props
+}: ComposerMenuGroupProps) {
+  const labelId = React.useId()
+  return (
+    <div
+      data-slot="composer-menu-group"
+      role="group"
+      aria-labelledby={labelId}
+      className={cn("not-first:mt-1", className)}
+      {...props}
+    >
+      <div
+        id={labelId}
+        role="presentation"
+        data-slot="composer-menu-group-label"
+        className="px-2 pt-1.5 pb-1 text-xs font-medium text-muted-foreground"
+      >
+        {label}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+type ComposerMenuItemProps = Omit<
+  React.ComponentProps<"div">,
+  "id" | "children" | "ref"
+> & {
+  id: string
+  active?: boolean
+  icon?: React.ReactNode
+  label: React.ReactNode
+  description?: React.ReactNode
+  truncate?: "start" | "end"
+}
+
+function ComposerMenuItem({
+  className,
+  id,
+  active = false,
+  icon,
+  label,
+  description,
+  truncate = "end",
+  onPointerDown,
+  onMouseDown,
+  ...props
+}: ComposerMenuItemProps) {
+  const ref = React.useRef<HTMLDivElement>(null)
+
+  React.useLayoutEffect(() => {
+    if (active) ref.current?.scrollIntoView({ block: "nearest" })
+  }, [active])
+
+  return (
+    <div
+      ref={ref}
+      id={id}
+      role="option"
+      aria-selected={active}
+      data-slot="composer-menu-item"
+      data-active={active || undefined}
+      onPointerDown={(event) => {
+        onPointerDown?.(event)
+        event.preventDefault()
+      }}
+      onMouseDown={(event) => {
+        onMouseDown?.(event)
+        event.preventDefault()
+      }}
+      className={cn(
+        "flex h-8 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm outline-none select-none hover:bg-accent/60 data-active:bg-accent data-active:text-accent-foreground",
+        className
+      )}
+      {...props}
+    >
+      {icon ? (
+        <span
+          data-slot="composer-menu-item-icon"
+          aria-hidden="true"
+          className="inline-flex shrink-0 text-muted-foreground [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4"
+        >
+          {icon}
+        </span>
+      ) : null}
+      <span
+        data-slot="composer-menu-item-label"
+        className="max-w-2/3 min-w-0 shrink-0 truncate"
+      >
+        {label}
+      </span>
+      {description != null ? (
+        <span
+          data-slot="composer-menu-item-description"
+          data-truncate={truncate}
+          className="min-w-0 flex-1 truncate text-xs text-muted-foreground data-[truncate=start]:text-left data-[truncate=start]:[direction:rtl]"
+        >
+          <bdi>{description}</bdi>
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
+type ComposerDropOverlayProps = React.ComponentProps<"div"> & {
+  visible: boolean
+}
+
+function ComposerDropOverlay({
+  className,
+  visible,
+  children = "Drop files to attach",
+  ...props
+}: ComposerDropOverlayProps) {
+  return (
+    <div
+      data-slot="composer-drop-overlay"
+      data-visible={visible || undefined}
+      aria-hidden={!visible}
+      className={cn(
+        "pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-[inherit] border-2 border-dashed border-primary/60 bg-card/95 text-sm font-medium text-foreground opacity-0 transition-opacity duration-150 ease-out data-visible:opacity-100 dark:bg-background/95",
+        className
+      )}
+      {...props}
+    >
+      <IconPaperclip2 aria-hidden="true" className="size-4 text-primary" />
+      {children}
+    </div>
+  )
+}
+
 export {
   Composer,
+  ComposerChip,
+  ComposerContext,
   ComposerControl,
   ComposerControlSeparator,
+  ComposerDropOverlay,
   ComposerFooter,
   ComposerFooterEnd,
   ComposerFooterStart,
   ComposerInput,
+  ComposerMenu,
+  ComposerMenuGroup,
+  ComposerMenuItem,
   ComposerSubmit,
 }
-export type { ComposerControlProps, ComposerSubmitProps }
+export type {
+  ComposerChipProps,
+  ComposerControlProps,
+  ComposerDropOverlayProps,
+  ComposerMenuGroupProps,
+  ComposerMenuItemProps,
+  ComposerSubmitProps,
+}

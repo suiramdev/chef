@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { openDatabase } from "@chef/database";
+import { openDatabase, type ConversationRunContext } from "@chef/database";
 import { defaultThreadLayout, type ConversationEvent, type Thread } from "@chef/domain";
 import { decodeResponse } from "@chef/protocol";
 import { Effect, Schema } from "effect";
@@ -17,6 +17,13 @@ import {
   withControlledClaude,
   type WireMessage,
 } from "../controlled-claude";
+
+const noContext: ConversationRunContext = {
+  repositoryIds: [],
+  files: [],
+  skill: null,
+  attachmentIds: [],
+};
 
 function replay() {
   return runPromise(
@@ -57,6 +64,7 @@ function replay() {
                   oldRunId,
                   "Historical prompt before tool activity existed.",
                   true,
+                  noContext,
                 );
 
                 await initial.appendConversationEvent({
@@ -72,6 +80,7 @@ function replay() {
                   parentRunId,
                   "Inspect the workspace.",
                   false,
+                  noContext,
                 );
 
                 await initial.appendConversationEvent({

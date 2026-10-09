@@ -8,6 +8,8 @@ import {
   DiffSession,
   ForgeHost,
   Machine,
+  MessageAttachment,
+  type MessageContext,
   Project,
   ProjectId,
   Repository,
@@ -30,11 +32,23 @@ type WithoutSequence<T> = T extends unknown ? Omit<T, "sequence" | "createdAt"> 
 
 export type ConversationEventInput = WithoutSequence<ConversationEvent>;
 
+export type ConversationRunContext = Omit<MessageContext, "attachments"> & {
+  attachmentIds: ReadonlyArray<string>;
+};
+
 export class AgentAccountDisabledError extends Error {
   readonly field = "account";
 
   constructor() {
     super("This agent account is disabled. Enable it in Provider settings to start a new run.");
+  }
+}
+
+export class AttachmentUnavailableError extends Error {
+  readonly field = "attachment";
+
+  constructor() {
+    super("An attachment expired or was already sent. Attach the file again.");
   }
 }
 
@@ -82,7 +96,14 @@ export interface Database {
     runId: string,
     prompt: string,
     create: boolean,
+    context: ConversationRunContext,
   ): Promise<ReadonlyArray<ConversationEvent>>;
+  stageAttachment(attachment: MessageAttachment): Promise<void>;
+  threadAttachment(threadId: string, attachmentId: string): Promise<MessageAttachment | null>;
+  discardUnsentAttachments(
+    stagedBefore: Date,
+    storedIds: ReadonlyArray<string>,
+  ): Promise<ReadonlyArray<string>>;
   appendConversationEvent(event: ConversationEventInput): Promise<ConversationEvent>;
   beginChildRun(
     threadId: string,
@@ -232,6 +253,11 @@ export async function openDatabase(filename: string): Promise<Database> {
             yield* sql`CREATE TABLE IF NOT EXISTS conversation_events (
             thread_id TEXT NOT NULL REFERENCES threads(id), run_id TEXT NOT NULL REFERENCES conversation_runs(id),
             sequence INTEGER NOT NULL, event TEXT NOT NULL, PRIMARY KEY (thread_id, sequence)
+          )`;
+
+            yield* sql`CREATE TABLE IF NOT EXISTS attachments (
+            id TEXT PRIMARY KEY, thread_id TEXT REFERENCES threads(id), name TEXT NOT NULL,
+            media_type TEXT NOT NULL, size INTEGER NOT NULL, created_at TEXT NOT NULL
           )`;
 
             yield* sql`CREATE TABLE IF NOT EXISTS sessions (
@@ -970,7 +996,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           );
         }),
       ),
-    beginConversationRun: (input, runId, prompt, create) =>
+    beginConversationRun: (input, runId, prompt, create, requested) =>
       runtime
         .runPromiseExit(
           Effect.gen(function* () {
@@ -1021,11 +1047,39 @@ export async function openDatabase(filename: string): Promise<Database> {
                 }
 
                 yield* sql`INSERT INTO conversation_runs (id, thread_id, status) VALUES (${runId}, ${thread.id}, 'preparing')`;
+                const attachments: MessageAttachment[] = [];
+
+                for (const attachmentId of requested.attachmentIds) {
+                  const [row] = yield* sql<{
+                    id: string;
+                    name: string;
+                    mediaType: string;
+                    size: number;
+                  }>`SELECT id, name, media_type AS mediaType, size FROM attachments
+                  WHERE id = ${attachmentId} AND thread_id IS NULL`;
+
+                  if (!row) return yield* Effect.fail(new AttachmentUnavailableError());
+                  yield* sql`UPDATE attachments SET thread_id = ${thread.id} WHERE id = ${attachmentId}`;
+                  attachments.push(Schema.decodeUnknownSync(MessageAttachment)(row));
+                }
+
+                const context: MessageContext = {
+                  repositoryIds: requested.repositoryIds,
+                  files: requested.files,
+                  skill: requested.skill,
+                  attachments,
+                };
+
                 const messageId = randomUUID();
                 const events: ConversationEvent[] = [];
 
                 for (const event of [
-                  { type: "message-start", messageId, role: "user" },
+                  context.repositoryIds.length ||
+                  context.files.length ||
+                  context.skill !== null ||
+                  context.attachments.length
+                    ? { type: "message-start" as const, messageId, role: "user" as const, context }
+                    : { type: "message-start" as const, messageId, role: "user" as const },
                   { type: "message-delta", messageId, text: prompt },
                   { type: "message-end", messageId },
                   {
@@ -1049,6 +1103,50 @@ export async function openDatabase(filename: string): Promise<Database> {
             onFailure: (cause) => Promise.reject(Cause.squash(cause)),
           }),
         ),
+    stageAttachment: (attachment) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const staged = Schema.decodeUnknownSync(MessageAttachment)(attachment);
+
+          yield* sql`INSERT INTO attachments (id, thread_id, name, media_type, size, created_at)
+          VALUES (${staged.id}, NULL, ${staged.name}, ${staged.mediaType}, ${staged.size}, ${new Date().toISOString()})`;
+        }),
+      ),
+    threadAttachment: (threadId, attachmentId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<{
+            id: string;
+            name: string;
+            mediaType: string;
+            size: number;
+          }>`SELECT id, name, media_type AS mediaType, size FROM attachments
+          WHERE id = ${attachmentId} AND thread_id = ${threadId}`;
+
+          return row ? Schema.decodeUnknownSync(MessageAttachment)(row) : null;
+        }),
+      ),
+    discardUnsentAttachments: (stagedBefore, storedIds) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              yield* sql`DELETE FROM attachments
+              WHERE thread_id IS NULL AND created_at < ${stagedBefore.toISOString()}`;
+
+              const known = new Set(
+                (yield* sql<{ id: string }>`SELECT id FROM attachments`).map((row) => row.id),
+              );
+
+              return storedIds.filter((id) => !known.has(id));
+            }),
+          );
+        }),
+      ),
     appendConversationEvent: (input) =>
       runtime.runPromise(
         Effect.gen(function* () {

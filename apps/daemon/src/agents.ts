@@ -38,6 +38,13 @@ export interface AgentDelegate {
   ): Promise<{ text: string; isError: boolean }>;
 }
 
+export const agentImageMediaTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
+
+export interface AgentImage {
+  mediaType: (typeof agentImageMediaTypes)[number];
+  base64: string;
+}
+
 export interface AgentRequest {
   harnessId: HarnessId;
   executable: string;
@@ -48,6 +55,7 @@ export interface AgentRequest {
   launchArguments: readonly string[];
   autoCompactWindow: number | null;
   prompt: string;
+  images?: ReadonlyArray<AgentImage>;
   cwd: string;
   directories: string[];
   protectedDirectories?: readonly string[];

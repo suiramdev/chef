@@ -460,6 +460,47 @@ export const ToolActivity = Schema.Struct({
 
 export type ToolActivity = typeof ToolActivity.Type;
 
+export const attachmentByteLimit = 20 * 1024 * 1024;
+export const attachmentCountLimit = 10;
+
+export const MessageAttachment = Schema.Struct({
+  id: Schema.UUID,
+  name: Schema.NonEmptyString.pipe(Schema.maxLength(255)),
+  mediaType: Schema.NonEmptyString.pipe(Schema.maxLength(255)),
+  size: Schema.Int.pipe(Schema.between(0, attachmentByteLimit)),
+});
+
+export type MessageAttachment = typeof MessageAttachment.Type;
+
+export const FileReference = Schema.Struct({
+  repositoryId: Schema.UUID,
+  path: Schema.NonEmptyString.pipe(Schema.maxLength(1024)),
+});
+
+export type FileReference = typeof FileReference.Type;
+
+export const SkillName = Schema.String.pipe(
+  Schema.pattern(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/),
+  Schema.maxLength(128),
+);
+
+export const Skill = Schema.Struct({
+  name: SkillName,
+  description: Schema.String.pipe(Schema.maxLength(1024)),
+  scope: Schema.Literal("user", "project"),
+});
+
+export type Skill = typeof Skill.Type;
+
+export const MessageContext = Schema.Struct({
+  repositoryIds: Schema.Array(Schema.UUID).pipe(Schema.maxItems(20)),
+  files: Schema.Array(FileReference).pipe(Schema.maxItems(50)),
+  skill: Schema.NullOr(SkillName),
+  attachments: Schema.Array(MessageAttachment).pipe(Schema.maxItems(attachmentCountLimit)),
+});
+
+export type MessageContext = typeof MessageContext.Type;
+
 export const ConversationEvent = Schema.Union(
   Schema.Struct({
     ...ConversationIdentity,
@@ -478,6 +519,7 @@ export const ConversationEvent = Schema.Union(
     type: Schema.Literal("message-start"),
     messageId: Schema.UUID,
     role: Schema.Literal("user", "assistant"),
+    context: Schema.optional(MessageContext),
   }),
   Schema.Struct({
     ...ConversationIdentity,

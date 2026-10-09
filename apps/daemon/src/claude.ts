@@ -21,7 +21,7 @@ import {
 import { Effect, Option, Schema } from "effect";
 import { z } from "zod";
 
-import type { AgentRequest, AgentResult } from "./agents";
+import type { AgentImage, AgentRequest, AgentResult } from "./agents";
 import { attempt, runPromise } from "./errors";
 import { processTable, terminateTree, type ProcessIdentity } from "./processes";
 
@@ -335,7 +335,12 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
       }
 
       await request.onUsage?.(null, request.resume);
-      activeQuery = query({ prompt: request.prompt, options });
+      activeQuery = query({
+        prompt: request.images?.length
+          ? userMessage(request.prompt, request.images)
+          : request.prompt,
+        options,
+      });
 
       for await (const message of activeQuery) {
         request.signal.throwIfAborted();
@@ -635,6 +640,26 @@ export async function readClaudeModels(
 
     return { models, defaultModel: defaultModel ?? null };
   });
+}
+
+async function* userMessage(
+  text: string,
+  images: ReadonlyArray<AgentImage>,
+): AsyncGenerator<SDKUserMessage> {
+  yield {
+    type: "user",
+    parent_tool_use_id: null,
+    message: {
+      role: "user",
+      content: [
+        ...images.map((image) => ({
+          type: "image" as const,
+          source: { type: "base64" as const, media_type: image.mediaType, data: image.base64 },
+        })),
+        { type: "text", text },
+      ],
+    },
+  };
 }
 
 function probeClaude<T>(

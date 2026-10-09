@@ -202,7 +202,12 @@ test("a Thread shows the GitHub pull request of its published branch and all its
             agentAccountId: account.id,
             mode: "worktree",
             prompt: "Work in @engine and @web",
-            repositoryIds: project.repositories.map((item) => item.id),
+            context: {
+              repositoryIds: project.repositories.map((item) => item.id),
+              files: [],
+              skill: null,
+              attachmentIds: [],
+            },
             model: null,
             effort: null,
             fastMode: false,

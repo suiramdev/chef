@@ -5,11 +5,14 @@ import {
   type AgentAccountModels,
   type AgentAccountStatus,
   type AgentAccountUsage,
+  type FileReference,
   type ForgeProvider,
   type ForgeStatus,
   type HarnessId,
   type LocalTool,
+  type MessageAttachment,
   type PullRequest,
+  type Skill,
   type TerminalSession,
   type WorkspacePullRequest,
   type WorkspaceChanges,
@@ -246,6 +249,43 @@ export const desktop = {
 
     if (response.type !== "terminal-ack")
       throw new Error("Unexpected response from the local service");
+  },
+  stageAttachment: async (
+    command: Omit<Extract<Command, { type: "stage-attachment" }>, "type">,
+  ): Promise<MessageAttachment> => {
+    const response = await send({ type: "stage-attachment", ...command });
+
+    if (response.type !== "attachment-staged")
+      throw new Error("Unexpected response from the local service");
+
+    return response.attachment;
+  },
+  attachmentContent: async (
+    threadId: string,
+    attachmentId: string,
+  ): Promise<{ attachment: MessageAttachment; data: string }> => {
+    const response = await send({ type: "attachment-content", threadId, attachmentId });
+
+    if (response.type !== "attachment-content")
+      throw new Error("Unexpected response from the local service");
+
+    return { attachment: response.attachment, data: response.data };
+  },
+  searchFiles: async (
+    query: Omit<Extract<Command, { type: "search-files" }>, "type">,
+  ): Promise<ReadonlyArray<FileReference>> => {
+    const response = await send({ type: "search-files", ...query });
+
+    if (response.type !== "files") throw new Error("Unexpected response from the local service");
+    return response.files;
+  },
+  listSkills: async (
+    query: Omit<Extract<Command, { type: "list-skills" }>, "type">,
+  ): Promise<ReadonlyArray<Skill>> => {
+    const response = await send({ type: "list-skills", ...query });
+
+    if (response.type !== "skills") throw new Error("Unexpected response from the local service");
+    return response.skills;
   },
   onTerminalEvent: (listener: (event: TerminalEvent) => void): (() => void) =>
     window.chef.onTerminalEvent((event) =>

@@ -1,4 +1,10 @@
 import {
+  attachmentByteLimit,
+  attachmentCountLimit,
+  FileReference,
+  MessageAttachment,
+  MessageContext,
+  Skill,
   ConversationEvent,
   AgentAccount,
   AgentAccountLogin,
@@ -147,7 +153,17 @@ export const CreateProjectCommand = Schema.Struct({
 export type CreateProjectCommand = typeof CreateProjectCommand.Type;
 
 const ConversationPrompt = Schema.String.pipe(Schema.pattern(/\S/), Schema.maxLength(16384));
-const RepositoryIds = Schema.Array(Schema.UUID).pipe(Schema.maxItems(20));
+
+export const PromptContext = Schema.Struct({
+  repositoryIds: MessageContext.fields.repositoryIds,
+  files: MessageContext.fields.files,
+  skill: MessageContext.fields.skill,
+  attachmentIds: Schema.Array(Schema.UUID).pipe(Schema.maxItems(attachmentCountLimit)),
+});
+
+export type PromptContext = typeof PromptContext.Type;
+
+export const requestPayloadLimit = Math.ceil((attachmentByteLimit * 4) / 3) + 64 * 1024;
 
 export const StartConversationCommand = Schema.Struct({
   type: Schema.Literal("start-conversation"),
@@ -158,7 +174,7 @@ export const StartConversationCommand = Schema.Struct({
   fastMode: Schema.Boolean,
   mode: Schema.Literal("worktree", "checkout"),
   prompt: ConversationPrompt,
-  repositoryIds: RepositoryIds,
+  context: PromptContext,
 });
 
 export type StartConversationCommand = typeof StartConversationCommand.Type;
@@ -170,7 +186,7 @@ export const SendMessageCommand = Schema.Struct({
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
   fastMode: Schema.Boolean,
-  repositoryIds: RepositoryIds,
+  context: PromptContext,
 });
 
 export type SendMessageCommand = typeof SendMessageCommand.Type;
@@ -313,6 +329,29 @@ export const Command = Schema.Union(
     staged: Schema.Boolean,
   }),
   TerminalCommand,
+  Schema.Struct({
+    type: Schema.Literal("stage-attachment"),
+    name: MessageAttachment.fields.name,
+    mediaType: MessageAttachment.fields.mediaType,
+    data: Schema.String.pipe(Schema.maxLength(Math.ceil((attachmentByteLimit * 4) / 3) + 4)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("attachment-content"),
+    threadId: Schema.UUID,
+    attachmentId: Schema.UUID,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("search-files"),
+    projectId: ProjectId,
+    threadId: Schema.NullOr(Schema.UUID),
+    query: Schema.String.pipe(Schema.maxLength(256)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("list-skills"),
+    projectId: ProjectId,
+    threadId: Schema.NullOr(Schema.UUID),
+    agentAccountId: Schema.UUID,
+  }),
   Schema.Struct({ type: Schema.Literal("tools") }),
   Schema.Struct({ type: Schema.Literal("update-harness"), harness: HarnessId }),
   Schema.Struct({ type: Schema.Literal("agent-account-models"), agentAccountId: Schema.UUID }),
@@ -336,6 +375,8 @@ export const RequestField = Schema.Literal(
   "project",
   "title",
   "body",
+  "attachment",
+  "context",
 );
 
 export type RequestField = typeof RequestField.Type;
@@ -419,6 +460,27 @@ export const Response = Schema.Union(
     id: Schema.String,
     type: Schema.Literal("workspace-file-diff"),
     diff: WorkspaceFileDiff,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("attachment-staged"),
+    attachment: MessageAttachment,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("attachment-content"),
+    attachment: MessageAttachment,
+    data: Schema.String,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("files"),
+    files: Schema.Array(FileReference).pipe(Schema.maxItems(50)),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("skills"),
+    skills: Schema.Array(Skill),
   }),
   Schema.Struct({
     id: Schema.String,

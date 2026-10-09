@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmod, copyFile, mkdir, readFile, symlink } from "node:fs/promises";
+import { chmod, copyFile, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { Command, Reply } from "@chef/protocol";
@@ -372,7 +372,7 @@ test("Model, effort and fast mode chosen per message reach each Run of the Threa
       agentAccountId: account.id,
       mode: "checkout",
       prompt: "Think hard and fast",
-      repositoryIds: [],
+      context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
       model: "fixture-opus",
       effort: "high",
       fastMode: true,
@@ -388,7 +388,7 @@ test("Model, effort and fast mode chosen per message reach each Run of the Threa
         type: "send-message",
         threadId,
         prompt: "Now answer briefly",
-        repositoryIds: [],
+        context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
         model: "fixture-haiku",
         effort: "low",
         fastMode: false,
@@ -659,5 +659,216 @@ test("The composer picks provider, model, effort and fast mode, then locks the p
 
     await expect(window.getByRole("status").filter({ hasText: /^Agent stopped$/ })).toBeVisible();
     await expect(chat.getByRole("button", { name: "Send message", exact: true })).toBeVisible();
+  });
+});
+
+test("Attachments and file references reach the Run, round-trip in the transcript and stay owned by their Thread", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(90_000);
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
+    const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
+    const repository = path.join(desktop.directory, "projects", "pantry");
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", repository, ...args], {
+        env: {
+          ...Object.fromEntries(
+            Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
+          ),
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_CONFIG_SYSTEM: "/dev/null",
+          GIT_CONFIG_NOSYSTEM: "1",
+        },
+      });
+
+    await mkdir(path.join(repository, "src"), { recursive: true });
+    git("init", "--initial-branch=main");
+    await writeFile(path.join(repository, "src", "stock.ts"), "export const flour = 2;\n");
+    await mkdir(path.join(repository, ".claude", "skills", "stocktake"), { recursive: true });
+    await writeFile(
+      path.join(repository, ".claude", "skills", "stocktake", "SKILL.md"),
+      "---\nname: stocktake\ndescription: Count the pantry\n---\nCount every shelf twice.\n",
+    );
+
+    git("add", ".");
+    git(
+      "-c",
+      "user.name=Chef test",
+      "-c",
+      "user.email=test@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-m",
+      "Fixture",
+    );
+
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory,
+      CHEF_NODE_EXECUTABLE: process.execPath,
+      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+    });
+
+    const created = await request(window, {
+      type: "create-project",
+      name: "Pantry",
+      sources: [{ type: "local", path: repository }],
+    });
+
+    if (created.type !== "project-created") throw new Error("Expected a Project");
+    const project = created.snapshot.projects.find((item) => item.id === created.projectId);
+    const account = created.snapshot.agentAccounts.find(
+      (item) => item.harnessId === "claude" && item.configDirectory === null,
+    );
+
+    const pantry = project?.repositories[0];
+
+    if (!pantry || !account) throw new Error("Expected a repository and the default account");
+    const pixel =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+    const notes = Buffer.from("Restock rye\n").toString("base64");
+    const image = await request(window, {
+      type: "stage-attachment",
+      name: "shelf.png",
+      mediaType: "image/png",
+      data: pixel,
+    });
+
+    const text = await request(window, {
+      type: "stage-attachment",
+      name: "notes.txt",
+      mediaType: "text/plain",
+      data: notes,
+    });
+
+    if (image.type !== "attachment-staged" || text.type !== "attachment-staged")
+      throw new Error("Expected staged attachments");
+
+    expect(image.attachment).toMatchObject({
+      name: "shelf.png",
+      mediaType: "image/png",
+      size: Buffer.from(pixel, "base64").length,
+    });
+
+    const repositoryIds: string[] = [];
+    const context = {
+      repositoryIds,
+      files: [{ repositoryId: pantry.id, path: "src/stock.ts" }],
+      skill: "stocktake",
+    };
+
+    const started = await request(window, {
+      type: "start-conversation",
+      projectId: created.projectId,
+      agentAccountId: account.id,
+      mode: "checkout",
+      prompt: "What should I restock?",
+      context: { ...context, attachmentIds: [image.attachment.id, text.attachment.id] },
+      model: null,
+      effort: null,
+      fastMode: false,
+    });
+
+    if (started.type !== "conversation-started") throw new Error("Expected a conversation");
+    const { threadId } = started;
+
+    await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(1);
+
+    const replay = await request(window, { type: "conversation", threadId });
+
+    if (replay.type !== "conversation-state") throw new Error("Expected conversation replay");
+
+    expect(
+      replay.events.find((event) => event.type === "message-start" && event.role === "user"),
+    ).toMatchObject({
+      context: { ...context, attachments: [image.attachment, text.attachment] },
+    });
+
+    const workspace = replay.thread.workspaces.find((item) => item.repositoryId === pantry.id);
+
+    if (!workspace) throw new Error("Expected the referenced Repository workspace");
+    // SAFETY: the controlled fixture writes one JSON object per log line.
+    const [response] = (await readFile(fixture.logFile, "utf8"))
+      .split("\n")
+      .filter(Boolean)
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            kind: string;
+            prompt?: string;
+            images?: Array<{ mediaType: string; data: string }>;
+          },
+      )
+      .filter(
+        (entry) => entry.kind === "prompt" && !entry.prompt?.includes("CHEF_METADATA_REQUEST"),
+      );
+
+    expect(response?.images).toEqual([{ mediaType: "image/png", data: pixel }]);
+    expect(response?.prompt).toContain(
+      `- ${path.join(workspace.workspacePath, "src", "stock.ts")} (Repository ${pantry.name})`,
+    );
+
+    const attachedPath = response?.prompt
+      ?.split("\n")
+      .find((line) => line.endsWith("(notes.txt, text/plain, 12 bytes)"))
+      ?.match(/^- (\/\S+\/notes\.txt) /)?.[1];
+
+    if (!attachedPath) throw new Error("Expected the text attachment's absolute path");
+
+    expect(await readFile(attachedPath, "utf8")).toBe("Restock rye\n");
+    expect(response?.prompt).toContain("Attached images, included with this message: shelf.png");
+    expect(response?.prompt).toContain(
+      `Before answering, follow the Repository skill "stocktake" below; its files are in ${path.join(pantry.repositoryPath, ".claude", "skills", "stocktake")}.\n<skill>\n---\nname: stocktake`,
+    );
+
+    expect(response?.prompt).toContain("Count every shelf twice.\n\n</skill>");
+
+    expect(
+      await request(window, {
+        type: "attachment-content",
+        threadId,
+        attachmentId: image.attachment.id,
+      }),
+    ).toMatchObject({ type: "attachment-content", attachment: image.attachment, data: pixel });
+
+    const other = await request(window, {
+      type: "start-conversation",
+      projectId: created.projectId,
+      agentAccountId: account.id,
+      mode: "checkout",
+      prompt: "fixture:no-repositories",
+      context: { repositoryIds: [], files: [], skill: null, attachmentIds: [] },
+      model: null,
+      effort: null,
+      fastMode: false,
+    });
+
+    if (other.type !== "conversation-started") throw new Error("Expected a second conversation");
+
+    expect(
+      await request(window, {
+        type: "attachment-content",
+        threadId: other.threadId,
+        attachmentId: image.attachment.id,
+      }),
+    ).toMatchObject({ type: "error", field: "attachment" });
+
+    await expect.poll(() => completedRuns(window, other.threadId), { timeout: 20_000 }).toBe(1);
+
+    expect(
+      await request(window, {
+        type: "send-message",
+        threadId: other.threadId,
+        prompt: "Reuse the shelf photo",
+        context: { repositoryIds: [], files: [], skill: null, attachmentIds: [text.attachment.id] },
+        model: null,
+        effort: null,
+        fastMode: false,
+      }),
+    ).toMatchObject({ type: "error", field: "attachment" });
   });
 });

@@ -6,7 +6,7 @@ import { join, resolve, sep } from "node:path";
 
 import { AgentAccountDisabledError, openDatabase } from "@chef/database";
 import { projectFolderName, type ThreadWorkspace } from "@chef/domain";
-import { decodeRequest, Response, type Snapshot } from "@chef/protocol";
+import { decodeRequest, requestPayloadLimit, Response, type Snapshot } from "@chef/protocol";
 import { Cause, Effect, Either, Exit, Match, Option, Schema, Scope } from "effect";
 import { initLogger, log } from "evlog";
 import { WebSocketServer, type RawData } from "ws";
@@ -17,6 +17,7 @@ import { readWorkspaceChanges, readWorkspaceFileDiff } from "./changes";
 import { ConversationError, ConversationManager } from "./conversations";
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
 import { RepositoryError, withRepositories } from "./projects";
+import { listSkills, listWorkspaceFiles } from "./prompt-context";
 import { createPullRequest, threadPullRequests } from "./pull-requests";
 import { TerminalError, TerminalManager } from "./terminals";
 import { inspectThreadCheckout } from "./threads";
@@ -183,7 +184,7 @@ const serve = (
     yield* attempt(() => database.interruptTerminalSessions());
     yield* attempt(() => database.interruptConversationRuns());
     const server = createServer();
-    const sockets = new WebSocketServer({ server, maxPayload: 64 * 1024 });
+    const sockets = new WebSocketServer({ server, maxPayload: requestPayloadLimit });
     const shutdownController = new AbortController();
     const requests = new Set<Promise<void>>();
     const threadRefreshes = new Map<string, { semaphore: Effect.Semaphore; pending: number }>();
@@ -230,6 +231,8 @@ const serve = (
         broadcast({ type: "snapshot-changed", snapshot: await readSnapshot() }),
       reportError: (cause) => reportError("conversation_failed", cause),
     });
+
+    yield* attempt(() => conversations.sweepAttachments());
 
     async function readSnapshot(): Promise<Snapshot> {
       const snapshot = await store.snapshot();
@@ -404,6 +407,50 @@ const serve = (
             return;
           }
 
+          if (command.type === "search-files" || command.type === "list-skills") {
+            const snapshot = yield* attempt(() => store.snapshot());
+            const project = snapshot.projects.find((item) => item.id === command.projectId);
+
+            if (!project)
+              return yield* Effect.fail(new RepositoryError("This project no longer exists."));
+
+            const thread =
+              command.threadId === null
+                ? null
+                : snapshot.threads.find(
+                    (item) => item.id === command.threadId && item.projectId === project.id,
+                  );
+
+            if (thread === undefined)
+              return yield* Effect.fail(new RepositoryError("This Thread no longer exists."));
+
+            const roots = project.repositories.map((repository) => ({
+              repositoryId: repository.id,
+              path:
+                thread?.workspaces.find((workspace) => workspace.repositoryId === repository.id)
+                  ?.workspacePath ?? repository.repositoryPath,
+            }));
+
+            if (command.type === "search-files") {
+              const files = yield* attempt(() => listWorkspaceFiles(roots, command.query));
+              send({ id, type: "files", files });
+
+              return;
+            }
+
+            const account = yield* attempt(() => accounts.account(command.agentAccountId));
+            const skills = yield* attempt(() =>
+              listSkills({
+                configDirectory: account.configDirectory,
+                repositoryPaths: roots.map((root) => root.path),
+              }),
+            );
+
+            send({ id, type: "skills", skills });
+
+            return;
+          }
+
           if (command.type === "agent-account-status") {
             const status = yield* attempt(() => accounts.status(command.agentAccountId));
             send({ id, type: "agent-account-status", status });
@@ -444,6 +491,23 @@ const serve = (
             );
 
             send({ id, type: "agent-account-login", login });
+
+            return;
+          }
+
+          if (command.type === "stage-attachment") {
+            const attachment = yield* attempt(() => conversations.stageAttachment(command));
+            send({ id, type: "attachment-staged", attachment });
+
+            return;
+          }
+
+          if (command.type === "attachment-content") {
+            const content = yield* attempt(() =>
+              conversations.attachmentContent(command.threadId, command.attachmentId),
+            );
+
+            send({ id, type: "attachment-content", ...content });
 
             return;
           }

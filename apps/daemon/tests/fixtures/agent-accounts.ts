@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { openDatabase, type Database } from "@chef/database";
+import { openDatabase, type ConversationRunContext, type Database } from "@chef/database";
 import {
   defaultThreadLayout,
   type AgentAccount,
@@ -20,6 +20,13 @@ import { attempt, runPromise } from "../../src/errors";
 type EventBody<T = ConversationEvent> = T extends unknown
   ? Omit<T, "threadId" | "runId" | "sequence" | "createdAt">
   : never;
+
+const noContext: ConversationRunContext = {
+  repositoryIds: [],
+  files: [],
+  skill: null,
+  attachmentIds: [],
+};
 
 async function seedLegacy(filename: string, workspace: string) {
   await mkdir(path.dirname(filename), { recursive: true });
@@ -295,18 +302,21 @@ async function migrationProof() {
                       randomUUID(),
                       "Missing account must not start",
                       true,
+                      noContext,
                     ),
                     database.beginConversationRun(
                       { ...original, id: randomUUID(), agentAccountId: codex.id },
                       randomUUID(),
                       "Wrong harness must not start",
                       true,
+                      noContext,
                     ),
                     database.beginConversationRun(
                       { ...original, harnessId: "codex", agentAccountId: codex.id },
                       randomUUID(),
                       "Existing ownership must not change",
                       false,
+                      noContext,
                     ),
                   ]);
 
@@ -476,6 +486,7 @@ async function accountCrudProof() {
                     associatedRunId,
                     "Persist this profile association",
                     true,
+                    noContext,
                   );
 
                   const activeRemoval = await database.removeAgentAccount(profile.id);
@@ -629,13 +640,13 @@ async function accountCrudProof() {
 
                     if (order === "reservation-first")
                       [reservation, removal] = await Promise.allSettled([
-                        database.beginConversationRun(thread, runId, order, true),
+                        database.beginConversationRun(thread, runId, order, true, noContext),
                         database.removeAgentAccount(account.id),
                       ]);
                     else
                       [removal, reservation] = await Promise.allSettled([
                         database.removeAgentAccount(account.id),
-                        database.beginConversationRun(thread, runId, order, true),
+                        database.beginConversationRun(thread, runId, order, true, noContext),
                       ]);
 
                     if (removal.status === "rejected") throw removal.reason;
@@ -812,7 +823,14 @@ async function activationProof() {
       };
 
       const runId = randomUUID();
-      await database.beginConversationRun(thread, runId, "Migrated account can run", true);
+      await database.beginConversationRun(
+        thread,
+        runId,
+        "Migrated account can run",
+        true,
+        noContext,
+      );
+
       await database.appendConversationEvent({
         threadId: thread.id,
         runId,
@@ -852,6 +870,7 @@ async function activationProof() {
             randomUUID(),
             "Disabled account must not write a message",
             create,
+            noContext,
           ),
           /disabled/i,
         );
@@ -875,7 +894,7 @@ async function activationProof() {
       );
 
       await assert.rejects(
-        database.beginConversationRun(thread, randomUUID(), "Still disabled", false),
+        database.beginConversationRun(thread, randomUUID(), "Still disabled", false, noContext),
         /disabled/i,
       );
 
@@ -885,6 +904,7 @@ async function activationProof() {
         randomUUID(),
         "Recovered original account",
         false,
+        noContext,
       );
 
       assert.equal(
@@ -914,6 +934,7 @@ async function activationProof() {
           randomUUID(),
           "Migrated native identity still accepts Runs",
           true,
+          noContext,
         );
 
         assert.equal(

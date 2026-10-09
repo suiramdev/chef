@@ -34,11 +34,12 @@ import {
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
 import {
+  emptyPromptContext,
+  projectIndependentContext,
   PromptComposer,
+  promptContext,
   PromptSubmit,
-  containsRepositoryMention,
-  mentionedRepositoryIds,
-  repositoryMention,
+  type PromptContextDraft,
 } from "../../../shared/ui/prompt-composer";
 
 const workspaceModes = { worktree: "New worktree", checkout: "Existing checkout" };
@@ -56,7 +57,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   const [projectId, setProjectId] = useState<string | null>(initialProject?.id ?? null);
   const [agentAccountId, setAgentAccountId] = useState<string | null>(null);
   const [prompt, setPrompt] = useState("");
-  const [staleMentions, setStaleMentions] = useState<string[]>([]);
+  const [context, setContext] = useState<PromptContextDraft>(emptyPromptContext);
   const [mode, setMode] = useState<"worktree" | "checkout">("worktree");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; field: string }>();
@@ -121,9 +122,6 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   const startBlocked =
     subscriptionRequirement !== undefined || disabledAccountMessage !== undefined;
 
-  const mentionWarning =
-    "Repository mentions came from another Project. Remove them and reselect the repositories before starting.";
-
   const current = useRef(true);
   const submitting = useRef(false);
   const fields = useRef<Record<string, HTMLElement | null>>({});
@@ -171,14 +169,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
 
   function changeProject(value: string | null) {
     if (value === projectId) return;
-    const repositories = project?.repositories ?? [];
-    const mentions = repositories
-      .filter((repository) =>
-        containsRepositoryMention(prompt, repositoryMention(repository, repositories)),
-      )
-      .map((repository) => repositoryMention(repository, repositories));
-
-    setStaleMentions((current) => [...new Set([...current, ...mentions])]);
+    setContext(projectIndependentContext);
     setProjectId(value);
     setError(undefined);
   }
@@ -186,9 +177,6 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   function changePrompt(value: string) {
     setPrompt(value);
     setError((current) => (current?.field === "prompt" ? undefined : current));
-    setStaleMentions((current) =>
-      current.filter((mention) => containsRepositoryMention(value, mention)),
-    );
   }
 
   function focusField(field: string) {
@@ -211,7 +199,6 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   async function submit() {
     if (submitting.current) return;
     if (!project) return fail("Choose a Project before starting a conversation.", "project");
-    if (staleMentions.length > 0) return fail(mentionWarning);
     if (disabledAccountMessage) return fail(disabledAccountMessage, "account");
     if (!selectedAccount || !selectedStatus?.available || selectedLoad?.error || selectedLoading)
       return fail(
@@ -243,7 +230,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
         agentAccountId: selectedAccount.id,
         mode,
         prompt,
-        repositoryIds: mentionedRepositoryIds(prompt, project.repositories),
+        context: promptContext(context),
         model,
         effort: traits.effort,
         fastMode: traits.fastMode,
@@ -309,21 +296,20 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
         <PromptComposer
           value={prompt}
           onValueChange={changePrompt}
+          context={context}
+          onContextChange={setContext}
+          projectId={project?.id ?? null}
+          threadId={null}
+          agentAccountId={selectedAccount?.id ?? null}
           repositories={project?.repositories ?? []}
           onSubmit={() => void submit()}
           formLabel="New thread"
           label="Prompt"
-          placeholder="What would you like to work on? @ to mention a repository"
+          placeholder="What would you like to work on? @ for context, / for skills"
           rows={3}
           disabled={busy || view.status !== "ready"}
           blocked={startBlocked || selectedLoading}
-          error={
-            staleMentions.length > 0
-              ? mentionWarning
-              : error?.field === "prompt"
-                ? error.message
-                : undefined
-          }
+          error={error?.field === "prompt" ? error.message : undefined}
           autoFocus
           inputRef={(element) => {
             fields.current.prompt = element;

@@ -1,31 +1,45 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, realpath } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
-import type { ConversationEventInput, Database } from "@chef/database";
+import {
+  AttachmentUnavailableError,
+  type ConversationEventInput,
+  type Database,
+} from "@chef/database";
 import {
   type ApprovalQuestion,
+  attachmentByteLimit,
   type ConversationEvent,
   type ConversationStatus,
   defaultThreadLayout,
   type EffortLevel,
+  type MessageAttachment,
+  type MessageContext,
   type Project,
   type Thread,
   type ThreadActivity,
   type ThreadWorkspace,
 } from "@chef/domain";
-import type { SendMessageCommand, StartConversationCommand } from "@chef/protocol";
+import type { PromptContext, SendMessageCommand, StartConversationCommand } from "@chef/protocol";
 import { Effect, Schema } from "effect";
 
 import { AgentAccountManager, type ResolvedAgentAccount } from "./agent-accounts";
-import { runAgent, type AgentApprovalDecision, type AgentRequest } from "./agents";
+import {
+  agentImageMediaTypes,
+  runAgent,
+  type AgentApprovalDecision,
+  type AgentImage,
+  type AgentRequest,
+} from "./agents";
 import { attempt, runPromise } from "./errors";
+import { resolveSkill, type LocatedSkill } from "./prompt-context";
 import { inspectThreadCheckout, withWorktree } from "./threads";
 
 export class ConversationError extends Error {
   constructor(
     message: string,
-    readonly field?: "prompt" | "account" | "project" | "repository",
+    readonly field?: "prompt" | "account" | "project" | "repository" | "context" | "attachment",
   ) {
     super(message);
   }
@@ -91,6 +105,35 @@ const maxActiveChildren = 2;
 const delegationTaskLimit = 8000;
 const delegationResultLimit = 8000;
 
+const unsentAttachmentRetention = 24 * 60 * 60 * 1000;
+const messagesApiImageBase64Limit = 5_000_000;
+const base64Pattern = /^[A-Za-z0-9+/]*={0,2}$/;
+const mediaTypePattern = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/;
+const isAttachmentId = Schema.is(Schema.UUID);
+const isAgentImageMediaType = Schema.is(Schema.Literal(...agentImageMediaTypes));
+const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function sniffImage(bytes: Buffer): AgentImage["mediaType"] | null {
+  const header = bytes.subarray(0, 12).toString("latin1");
+
+  if (bytes.subarray(0, 8).equals(pngSignature)) return "image/png";
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (header.startsWith("GIF87a") || header.startsWith("GIF89a")) return "image/gif";
+  if (header.startsWith("RIFF") && header.slice(8, 12) === "WEBP") return "image/webp";
+
+  return null;
+}
+
+function storedAttachmentName(name: string): string {
+  const safe = name.replace(/[\p{Cc}/\\]/gu, "_");
+
+  if (safe === "." || safe === "..") return "attachment";
+  if (Buffer.byteLength(safe) <= 255) return safe;
+  const extension = extname(safe);
+
+  return `attachment${Buffer.byteLength(extension) <= 32 ? extension : ""}`;
+}
+
 interface PendingApproval {
   questions?: readonly ApprovalQuestion[];
   resolve(result: AgentApprovalDecision): void;
@@ -147,7 +190,7 @@ export class ConversationManager {
       layout: defaultThreadLayout,
     };
 
-    await this.reserve(thread, project, agent, command.prompt, command.repositoryIds, true);
+    await this.reserve(thread, project, agent, command.prompt, command.context, true);
 
     return thread;
   }
@@ -191,7 +234,7 @@ export class ConversationManager {
           fastMode: command.fastMode,
         };
 
-        await this.reserve(next, project, agent, command.prompt, command.repositoryIds, false);
+        await this.reserve(next, project, agent, command.prompt, command.context, false);
 
         await this.callbacks.snapshotChanged();
       }).pipe(
@@ -291,6 +334,90 @@ export class ConversationManager {
     );
   }
 
+  async stageAttachment(input: {
+    name: string;
+    mediaType: string;
+    data: string;
+  }): Promise<MessageAttachment> {
+    if (this.closing) throw new ConversationError("The local service is shutting down.");
+    if (input.data.length % 4 !== 0 || !base64Pattern.test(input.data))
+      throw new ConversationError(
+        `${input.name} could not be read. Attach it again.`,
+        "attachment",
+      );
+
+    const bytes = Buffer.from(input.data, "base64");
+
+    if (bytes.length > attachmentByteLimit)
+      throw new ConversationError(
+        `${input.name} is larger than ${attachmentByteLimit / (1024 * 1024)} MiB.`,
+        "attachment",
+      );
+
+    const declared = (input.mediaType.split(";", 1)[0] ?? "").trim().toLowerCase();
+    const sniffed = sniffImage(bytes);
+
+    if (!sniffed && isAgentImageMediaType(declared))
+      throw new ConversationError(`${input.name} isn't a valid image.`, "attachment");
+
+    const attachment: MessageAttachment = {
+      id: randomUUID(),
+      name: input.name,
+      mediaType:
+        sniffed ?? (mediaTypePattern.test(declared) ? declared : "application/octet-stream"),
+      size: bytes.length,
+    };
+
+    const directory = join(this.dataDirectory, "attachments", attachment.id);
+
+    return runPromise(
+      attempt(async () => {
+        await mkdir(directory, { recursive: true, mode: 0o700 });
+        await writeFile(join(directory, storedAttachmentName(attachment.name)), bytes, {
+          flag: "wx",
+          mode: 0o600,
+        });
+
+        await this.database.stageAttachment(attachment);
+
+        return attachment;
+      }).pipe(
+        Effect.tapError(() =>
+          attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.ignore),
+        ),
+      ),
+    );
+  }
+
+  async attachmentContent(
+    threadId: string,
+    attachmentId: string,
+  ): Promise<{ attachment: MessageAttachment; data: string }> {
+    const attachment = await this.database.threadAttachment(threadId, attachmentId);
+
+    if (!attachment)
+      throw new ConversationError("This attachment doesn't belong to this Thread.", "attachment");
+
+    const data = await readFile(
+      join(this.dataDirectory, "attachments", attachment.id, storedAttachmentName(attachment.name)),
+    );
+
+    return { attachment, data: data.toString("base64") };
+  }
+
+  async sweepAttachments(): Promise<void> {
+    const directory = join(this.dataDirectory, "attachments");
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    const discarded = await this.database.discardUnsentAttachments(
+      new Date(Date.now() - unsentAttachmentRetention),
+      (await readdir(directory)).filter((entry) => isAttachmentId(entry)),
+    );
+
+    await Promise.all(
+      discarded.map((id) => rm(join(directory, id), { recursive: true, force: true })),
+    );
+  }
+
   async close(): Promise<void> {
     this.closing = true;
     await Promise.allSettled(
@@ -309,23 +436,146 @@ export class ConversationManager {
     );
   }
 
+  private async attachedContext(
+    thread: Thread,
+    project: Project,
+    request: MessageContext,
+    skill: LocatedSkill | null,
+  ): Promise<{ section: string; images: AgentImage[]; directories: string[] }> {
+    const files = request.files.map((file) => {
+      const repository = project.repositories.find((item) => item.id === file.repositoryId);
+      const root = thread.workspaces.find(
+        (workspace) => workspace.repositoryId === file.repositoryId,
+      )?.workspacePath;
+
+      if (!repository || !root)
+        throw new ConversationError(
+          "A referenced file's Repository has no workspace in this Thread.",
+          "context",
+        );
+
+      const path = resolve(root, file.path);
+      const inside = relative(root, path);
+
+      if (!inside || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside))
+        throw new ConversationError("A referenced file is outside its Repository.", "context");
+
+      return `- ${path} (Repository ${repository.name})`;
+    });
+
+    const root = request.attachments.length
+      ? await realpath(join(this.dataDirectory, "attachments"))
+      : "";
+
+    const images: Array<Promise<AgentImage>> = [];
+    const imageNames: string[] = [];
+    const attached: string[] = [];
+    const directories: string[] = [];
+
+    for (const attachment of request.attachments) {
+      const directory = join(root, attachment.id);
+      const path = join(directory, storedAttachmentName(attachment.name));
+      const mediaType = attachment.mediaType;
+
+      if (
+        isAgentImageMediaType(mediaType) &&
+        Math.ceil(attachment.size / 3) * 4 <= messagesApiImageBase64Limit
+      ) {
+        images.push(
+          readFile(path).then((data) => ({ mediaType, base64: data.toString("base64") })),
+        );
+
+        imageNames.push(attachment.name);
+      } else {
+        attached.push(`- ${path} (${attachment.name}, ${mediaType}, ${attachment.size} bytes)`);
+        directories.push(directory);
+      }
+    }
+
+    const lines = [
+      ...(files.length ? ["Referenced Repository files:", ...files] : []),
+      ...(attached.length ? ["Attached files:", ...attached] : []),
+      ...(imageNames.length
+        ? [`Attached images, included with this message: ${imageNames.join(", ")}`]
+        : []),
+      ...(skill?.scope === "user"
+        ? [`Before answering, invoke the Skill tool with the skill "${skill.name}" and follow it.`]
+        : []),
+      ...(skill?.scope === "project"
+        ? [
+            `Before answering, follow the Repository skill "${skill.name}" below; its files are in ${skill.directory}.`,
+            "<skill>",
+            await readFile(join(skill.directory, "SKILL.md"), "utf8"),
+            "</skill>",
+          ]
+        : []),
+    ];
+
+    return {
+      section: lines.length
+        ? `\n\nContext the user attached to this message (read the files when relevant):\n${lines.join("\n")}`
+        : "",
+      images: await Promise.all(images),
+      directories,
+    };
+  }
+
   private async reserve(
     thread: Thread,
     project: Project,
     agent: ResolvedAgentAccount,
     prompt: string,
-    repositoryIds: readonly string[],
+    requested: PromptContext,
     create: boolean,
   ): Promise<void> {
     if (this.closing) throw new ConversationError("The local service is shutting down.");
     if (!prompt.trim())
       throw new ConversationError("Enter a prompt to start the conversation.", "prompt");
 
+    const { repositoryIds, files, skill, attachmentIds } = requested;
+    const projectRepositoryIds = new Set(project.repositories.map((repository) => repository.id));
+
     if (
       new Set(repositoryIds).size !== repositoryIds.length ||
-      repositoryIds.some((id) => !project.repositories.some((repository) => repository.id === id))
+      repositoryIds.some((id) => !projectRepositoryIds.has(id))
     )
       throw new ConversationError("Mention Repositories belonging to this Project.", "repository");
+
+    if (
+      new Set(files.map((file) => `${file.repositoryId}/${file.path}`)).size !== files.length ||
+      files.some(
+        (file) =>
+          !projectRepositoryIds.has(file.repositoryId) ||
+          file.path
+            .split("/")
+            .some((segment) => ["", ".", ".."].includes(segment) || segment.includes("\0")),
+      )
+    )
+      throw new ConversationError(
+        "Reference each file once, inside a Repository of this Project.",
+        "context",
+      );
+
+    if (new Set(attachmentIds).size !== attachmentIds.length)
+      throw new ConversationError("Attach each file once.", "attachment");
+
+    const located =
+      skill === null
+        ? null
+        : await resolveSkill(
+            {
+              configDirectory: agent.account.configDirectory,
+              repositoryPaths: project.repositories.map(
+                (repository) =>
+                  thread.workspaces.find((workspace) => workspace.repositoryId === repository.id)
+                    ?.workspacePath ?? repository.repositoryPath,
+              ),
+            },
+            skill,
+          );
+
+    if (skill !== null && !located)
+      throw new ConversationError(`The skill "${skill}" is no longer available.`, "context");
 
     const reservation = Promise.withResolvers<void>();
     const run: LiveRun = {
@@ -340,11 +590,25 @@ export class ConversationManager {
       status: "preparing",
     };
 
-    const events = await this.database.beginConversationRun(thread, run.id, prompt, create);
+    const events = await this.database
+      .beginConversationRun(thread, run.id, prompt, create, requested)
+      .catch((cause: unknown) => {
+        throw cause instanceof AttachmentUnavailableError
+          ? new ConversationError(cause.message, cause.field)
+          : cause;
+      });
+
     this.runs.set(thread.id, run);
+    const start = events.find((event) => event.type === "message-start");
+    const context: MessageContext = {
+      repositoryIds,
+      files,
+      skill,
+      attachments: (start?.type === "message-start" && start.context?.attachments) || [],
+    };
 
     for (const event of events) this.callbacks.publish(event);
-    void this.execute(run, project, agent, prompt, repositoryIds)
+    void this.execute(run, project, agent, prompt, context, located)
       .then(reservation.resolve, reservation.reject)
       .finally(() =>
         this.track(run, () => {
@@ -473,8 +737,13 @@ export class ConversationManager {
     project: Project,
     agent: ResolvedAgentAccount,
     prompt: string,
-    repositoryIds: readonly string[],
+    request: MessageContext,
+    skill: LocatedSkill | null,
   ): Promise<void> {
+    const repositoryIds = [
+      ...new Set([...request.repositoryIds, ...request.files.map((file) => file.repositoryId)]),
+    ];
+
     let assistantStarted = false;
     const messageId = randomUUID();
 
@@ -603,7 +872,12 @@ export class ConversationManager {
           (workspace) => workspace.workspacePath === workingDirectory,
         );
 
-        const directories = paths.filter((path) => path !== workingDirectory);
+        const attached = await this.attachedContext(run.thread, project, request, skill);
+        const directories = [
+          ...paths.filter((path) => path !== workingDirectory),
+          ...attached.directories,
+        ];
+
         const protectedDirectories =
           run.thread.mode === "worktree"
             ? project.repositories.map((repository) => repository.repositoryPath)
@@ -649,7 +923,8 @@ export class ConversationManager {
           }),
           onSession: (id) =>
             this.database.setConversationSession(run.thread.id, id, workingDirectory),
-          prompt: `${context}\nTo hand a self-contained task to a supervised child run, use only Chef's delegate tool.\n\nUser prompt:\n${prompt}`,
+          prompt: `${context}\nTo hand a self-contained task to a supervised child run, use only Chef's delegate tool.${attached.section}\n\nUser prompt:\n${prompt}`,
+          images: attached.images,
           onText: async (text) => {
             if (!text) return;
             if (!assistantStarted) {

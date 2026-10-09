@@ -1,4 +1,9 @@
-import type { ConversationEvent, ConversationStatus, ToolActivity } from "@chef/domain";
+import type {
+  ConversationEvent,
+  ConversationStatus,
+  MessageContext,
+  ToolActivity,
+} from "@chef/domain";
 
 import { projectThreadUsage, type ThreadUsageSummary } from "./thread-usage";
 
@@ -10,6 +15,7 @@ type ConversationMessage = {
   text: string;
   complete: boolean;
   responseError: boolean;
+  context: MessageContext | null;
 };
 
 export type Delegation = {
@@ -123,6 +129,7 @@ export function projectConversation(
           text: "",
           complete: false,
           responseError: false,
+          context: event.role === "user" ? (event.context ?? null) : null,
         };
 
         entries.push(message);
