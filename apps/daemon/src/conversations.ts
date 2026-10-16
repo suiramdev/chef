@@ -441,6 +441,43 @@ export class ConversationManager {
     return { attachment, data: data.toString("base64") };
   }
 
+  async stagedAttachments(
+    attachmentIds: ReadonlyArray<string>,
+  ): Promise<{ images: AgentImage[]; others: MessageAttachment[] }> {
+    const images: AgentImage[] = [];
+    const others: MessageAttachment[] = [];
+
+    for (const attachmentId of attachmentIds) {
+      const attachment = await this.database.stagedAttachment(attachmentId);
+
+      if (!attachment)
+        throw new ConversationError(
+          "An attachment expired or was already sent. Attach the file again.",
+          "attachment",
+        );
+
+      const mediaType = attachment.mediaType;
+
+      if (
+        isAgentImageMediaType(mediaType) &&
+        Math.ceil(attachment.size / 3) * 4 <= messagesApiImageBase64Limit
+      ) {
+        const data = await readFile(
+          join(
+            this.dataDirectory,
+            "attachments",
+            attachment.id,
+            storedAttachmentName(attachment.name),
+          ),
+        );
+
+        images.push({ mediaType, base64: data.toString("base64") });
+      } else others.push(attachment);
+    }
+
+    return { images, others };
+  }
+
   async sweepAttachments(): Promise<void> {
     const directory = join(this.dataDirectory, "attachments");
     await mkdir(directory, { recursive: true, mode: 0o700 });

@@ -68,6 +68,7 @@ interface ComposerEditorHandle {
   clear(): void
   setValue(value: ComposerEditorValue): void
   insertMention(mention: ComposerMentionData): void
+  removeTrigger(): void
 }
 
 type SerializedComposerMentionNode = Spread<
@@ -272,6 +273,7 @@ type ComposerEditorProps = {
   onPasteFiles?: (files: File[]) => void
   placeholder?: string
   disabled?: boolean
+  busy?: boolean
   autoFocus?: boolean
   id?: string
   className?: string
@@ -347,6 +349,18 @@ function ComposerEditorBridge({
               node.insertAfter(space)
               space.select(1, 1)
             }
+          }),
+        removeTrigger: () =>
+          editor.update(() => {
+            const active = trigger.current
+            const target = active ? $getNodeByKey(active.key) : null
+            if (!active || !$isTextNode(target)) return
+
+            const selection = $createRangeSelection()
+            selection.anchor.set(active.key, active.start, "text")
+            selection.focus.set(active.key, active.end, "text")
+            $setSelection(selection)
+            selection.removeText()
           }),
       }
     },
@@ -507,6 +521,7 @@ function ComposerEditor({
   onPasteFiles,
   placeholder,
   disabled = false,
+  busy = false,
   autoFocus = false,
   id,
   className,
@@ -570,6 +585,7 @@ function ComposerEditor({
               id={id}
               data-slot="composer-input"
               data-disabled={disabled || undefined}
+              aria-busy={busy || undefined}
               role="combobox"
               aria-haspopup="listbox"
               aria-disabled={disabled || undefined}
@@ -592,7 +608,7 @@ function ComposerEditor({
         <ComposerEditorBridge
           handle={ref}
           callbacks={callbacks}
-          disabled={disabled}
+          disabled={disabled || busy}
         />
       </div>
     </LexicalComposer>

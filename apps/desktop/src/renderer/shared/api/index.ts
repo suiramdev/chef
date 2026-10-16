@@ -24,6 +24,8 @@ import {
   type Command,
   type AgentAccountLoginCommand,
   type CreateProjectCommand,
+  type RephrasedMention,
+  type RephrasePromptCommand,
   type StartConversationCommand,
   type SendMessageCommand,
   type ForgePage,
@@ -286,6 +288,22 @@ export const desktop = {
 
     if (response.type !== "skills") throw new Error("Unexpected response from the local service");
     return response.skills;
+  },
+  rephrasePrompt: async (
+    command: Omit<RephrasePromptCommand, "type">,
+  ): Promise<{ prompt: string; mentions: ReadonlyArray<RephrasedMention> }> => {
+    const response = await send({ type: "rephrase-prompt", ...command });
+
+    if (response.type !== "prompt-rephrased")
+      throw new Error("Unexpected response from the local service");
+
+    return response;
+  },
+  cancelRephrase: async (rephraseId: string): Promise<void> => {
+    const response = await send({ type: "cancel-rephrase", rephraseId });
+
+    if (response.type !== "rephrase-cancelled")
+      throw new Error("Unexpected response from the local service");
   },
   onTerminalEvent: (listener: (event: TerminalEvent) => void): (() => void) =>
     window.chef.onTerminalEvent((event) =>

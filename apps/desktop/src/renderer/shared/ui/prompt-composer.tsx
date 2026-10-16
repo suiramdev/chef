@@ -1,6 +1,8 @@
+import { IconStop } from "@central-icons-react/round-filled-radius-3-stroke-2/IconStop";
 import { IconFileBend } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileBend";
 import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText";
 import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
+import { IconMagicWand } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagicWand";
 import { IconPaperclip2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPaperclip2";
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import {
@@ -13,6 +15,7 @@ import {
   type Skill,
 } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
+import { Button } from "@chef/ui/components/button";
 import {
   Composer,
   ComposerChip,
@@ -50,7 +53,7 @@ import {
   type SetStateAction,
 } from "react";
 
-import { desktop, userMessage } from "../api";
+import { desktop, useDesktopState, userMessage } from "../api";
 import { formatByteSize } from "../lib/format-bytes";
 
 export type ComposerAttachment = {
@@ -252,12 +255,24 @@ function carriesFiles(transfer: DataTransfer) {
 }
 
 type MenuItem = {
-  group: "Repositories" | "Files" | "Skills";
+  key: string;
+  group: "Actions" | "Repositories" | "Files" | "Skills";
   icon: ReactNode;
+  label: string;
   description: string;
   truncate: "start" | "end";
-  mention: ComposerMentionData;
+  mention: ComposerMentionData | null;
 };
+
+function mentionItem(
+  group: MenuItem["group"],
+  icon: ReactNode,
+  description: string,
+  truncate: MenuItem["truncate"],
+  mention: ComposerMentionData,
+): MenuItem {
+  return { key: mention.key, group, icon, label: mention.label, description, truncate, mention };
+}
 
 const fileResultLimit = 8;
 
@@ -312,8 +327,12 @@ export function PromptComposer({
   submit: ReactNode;
 }) {
   const id = useId();
+  const { view } = useDesktopState();
   const form = useRef<HTMLFormElement>(null);
   const editor = useRef<ComposerEditorHandle>(null);
+  const activeRephrase = useRef<string | null>(null);
+  const [rephrasing, setRephrasing] = useState(false);
+  const [rephrased, setRephrased] = useState<ComposerEditorValue | null>(null);
   const shown = useRef(value);
   const picker = useRef<HTMLInputElement>(null);
   const previews = useRef(new Set<string>());
@@ -398,6 +417,21 @@ export function PromptComposer({
     [],
   );
 
+  useEffect(
+    () => () => {
+      const rephraseId = activeRephrase.current;
+      activeRephrase.current = null;
+
+      if (rephraseId) void desktop.cancelRephrase(rephraseId).catch(() => undefined);
+    },
+    [],
+  );
+
+  const rephraseAvailable =
+    view.status === "ready" && view.snapshot.rephraseSettings.enabled && agentAccountId !== null;
+
+  const rephraseBlocked = disabled || rephrasing || !value.text.trim();
+
   function menuItems(current: ComposerTrigger, draft: ComposerEditorValue) {
     const mentioned = new Set(draft.mentions.map(({ mention }) => mention.key));
     const items: MenuItem[] = [];
@@ -411,13 +445,15 @@ export function PromptComposer({
         const mention = repositoryMention(repository);
 
         if (!mentioned.has(mention.key) && repository.name.toLocaleLowerCase().includes(query))
-          items.push({
-            group: "Repositories",
-            icon: <IconFolder1 />,
-            description: repository.repositoryPath,
-            truncate: "start",
-            mention,
-          });
+          items.push(
+            mentionItem(
+              "Repositories",
+              <IconFolder1 />,
+              repository.repositoryPath,
+              "start",
+              mention,
+            ),
+          );
       }
 
       const files =
@@ -433,28 +469,40 @@ export function PromptComposer({
         const mention = fileMention(file, repository);
 
         if (!mentioned.has(mention.key))
-          items.push({
-            group: "Files",
-            icon: <IconFileText />,
-            description: `${repository.name}/${file.path}`,
-            truncate: "start",
-            mention,
-          });
+          items.push(
+            mentionItem(
+              "Files",
+              <IconFileText />,
+              `${repository.name}/${file.path}`,
+              "start",
+              mention,
+            ),
+          );
       }
     }
+
+    if (
+      current.character === "/" &&
+      rephraseAvailable &&
+      "rephrase".startsWith(query) &&
+      draft.text.replace(`/${current.query}`, "").trim() !== ""
+    )
+      items.push({
+        key: "action:rephrase",
+        group: "Actions",
+        icon: <IconMagicWand />,
+        label: "rephrase",
+        description: "Rewrite this prompt with AI",
+        truncate: "end",
+        mention: null,
+      });
 
     if (current.character === "/" && skillResults?.scope === skillScope)
       for (const skill of skillResults.skills) {
         const mention = skillMention(skill);
 
         if (!mentioned.has(mention.key) && skill.name.toLocaleLowerCase().includes(query))
-          items.push({
-            group: "Skills",
-            icon: <IconSparklesTwo />,
-            description: skill.description,
-            truncate: "end",
-            mention,
-          });
+          items.push(mentionItem("Skills", <IconSparklesTwo />, skill.description, "end", mention));
       }
 
     return items;
@@ -464,7 +512,7 @@ export function PromptComposer({
   const listed = items.length > 0;
 
   const active = Math.min(cursor, Math.max(0, items.length - 1));
-  const groups = (["Repositories", "Files", "Skills"] as const).flatMap((group) => {
+  const groups = (["Actions", "Repositories", "Files", "Skills"] as const).flatMap((group) => {
     const entries = items.flatMap((item, index) => (item.group === group ? [{ item, index }] : []));
 
     return entries.length > 0 ? [{ group, entries }] : [];
@@ -472,7 +520,88 @@ export function PromptComposer({
 
   function choose(item: MenuItem) {
     setNotice(undefined);
+
+    if (item.mention === null) {
+      editor.current?.removeTrigger();
+      setTimeout(() => void rephrase());
+
+      return;
+    }
+
     editor.current?.insertMention(item.mention);
+    editor.current?.focus();
+  }
+
+  async function rephrase() {
+    const draft = shown.current;
+
+    if (disabled || activeRephrase.current || agentAccountId === null) return;
+    if (!draft.text.trim()) {
+      setNotice("Write a prompt before rephrasing it.");
+      editor.current?.focus();
+
+      return;
+    }
+
+    const pending = attachmentIssue(attachments);
+
+    if (pending) {
+      setNotice(pending.replace("sending", "rephrasing"));
+
+      return;
+    }
+
+    const rephraseId = crypto.randomUUID();
+    activeRephrase.current = rephraseId;
+    setRephrasing(true);
+    setRephrased(null);
+    setNotice(undefined);
+    document.getElementById(`${id}-rephrase`)?.focus();
+
+    try {
+      const result = await desktop.rephrasePrompt({
+        rephraseId,
+        agentAccountId,
+        prompt: draft.text,
+        context: promptContext(draft, attachments),
+      });
+
+      if (activeRephrase.current !== rephraseId) return;
+      onValueChange({
+        text: result.prompt,
+        mentions: result.mentions.flatMap(({ start, end, source }) => {
+          const mention = draft.mentions[source]?.mention;
+
+          return mention ? [{ start, end, mention }] : [];
+        }),
+      });
+
+      setRephrased(draft);
+    } catch (failure) {
+      if (activeRephrase.current === rephraseId) setNotice(userMessage(failure));
+    } finally {
+      if (activeRephrase.current === rephraseId) {
+        activeRephrase.current = null;
+        setRephrasing(false);
+        requestAnimationFrame(() => editor.current?.focus());
+      }
+    }
+  }
+
+  function stopRephrasing() {
+    const rephraseId = activeRephrase.current;
+
+    if (!rephraseId) return;
+    activeRephrase.current = null;
+    setRephrasing(false);
+    void desktop.cancelRephrase(rephraseId).catch(() => undefined);
+    requestAnimationFrame(() => editor.current?.focus());
+  }
+
+  function undoRephrase() {
+    if (!rephrased) return;
+    onValueChange(rephrased);
+    setRephrased(null);
     editor.current?.focus();
   }
 
@@ -509,7 +638,7 @@ export function PromptComposer({
   }
 
   function attach(files: ReadonlyArray<File>) {
-    if (disabled || files.length === 0) return;
+    if (disabled || rephrasing || files.length === 0) return;
     const room = attachmentCountLimit - attachments.length;
     const problems: string[] = [];
     const accepted: File[] = [];
@@ -545,7 +674,7 @@ export function PromptComposer({
   }
 
   function removal(item: ComposerAttachment) {
-    if (disabled) return {};
+    if (disabled || rephrasing) return {};
 
     return {
       removeLabel: `Remove attachment ${item.name}`,
@@ -567,7 +696,7 @@ export function PromptComposer({
       onSubmit={(event) => {
         event.preventDefault();
 
-        if (disabled || blocked) return;
+        if (disabled || blocked || rephrasing) return;
 
         const pending = attachmentIssue(attachments);
 
@@ -583,12 +712,12 @@ export function PromptComposer({
     >
       <Composer
         onDragEnter={(event) => {
-          if (disabled || !carriesFiles(event.dataTransfer)) return;
+          if (disabled || rephrasing || !carriesFiles(event.dataTransfer)) return;
           event.preventDefault();
           setDragging(true);
         }}
         onDragOver={(event) => {
-          if (disabled || !carriesFiles(event.dataTransfer)) return;
+          if (disabled || rephrasing || !carriesFiles(event.dataTransfer)) return;
           event.preventDefault();
           event.dataTransfer.dropEffect = "copy";
         }}
@@ -631,17 +760,17 @@ export function PromptComposer({
         <ComposerMenuPopover open={listed} getAnchorRect={() => trigger?.getAnchorRect() ?? null}>
           <ComposerMenu
             id={`${id}-menu`}
-            aria-label={trigger?.character === "/" ? "Skills" : "Context suggestions"}
+            aria-label={trigger?.character === "/" ? "Skills and actions" : "Context suggestions"}
           >
             {groups.map(({ group, entries }) => (
               <ComposerMenuGroup key={group} label={group}>
                 {entries.map(({ item, index }) => (
                   <ComposerMenuItem
-                    key={item.mention.key}
+                    key={item.key}
                     id={`${id}-option-${index}`}
                     active={index === active}
                     icon={item.icon}
-                    label={item.mention.label}
+                    label={item.label}
                     description={item.description}
                     truncate={item.truncate}
                     onClick={() => choose(item)}
@@ -659,6 +788,7 @@ export function PromptComposer({
             if (sameValue(next, shown.current)) return;
             shown.current = next;
             setNotice(undefined);
+            setRephrased(null);
             onValueChange(next);
           }}
           onTriggerChange={(next) => {
@@ -673,6 +803,7 @@ export function PromptComposer({
           onPasteFiles={attach}
           placeholder={placeholder}
           disabled={disabled}
+          busy={rephrasing}
           autoFocus={autoFocus}
           aria-label={label}
           aria-invalid={!!issue}
@@ -696,6 +827,30 @@ export function PromptComposer({
               />
               <TooltipContent>Attach files</TooltipContent>
             </Tooltip>
+            {rephraseAvailable && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <ComposerControl
+                      id={`${id}-rephrase`}
+                      icon={rephrasing ? <IconStop /> : <IconMagicWand />}
+                      aria-label={rephrasing ? "Stop rephrasing" : "Rephrase prompt"}
+                      disabled={!rephrasing && rephraseBlocked}
+                      onClick={() => (rephrasing ? stopRephrasing() : void rephrase())}
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape" && rephrasing) {
+                          event.preventDefault();
+                          stopRephrasing();
+                        }
+                      }}
+                    />
+                  }
+                />
+                <TooltipContent>
+                  {rephrasing ? "Stop rephrasing (Esc)" : "Rephrase prompt with AI"}
+                </TooltipContent>
+              </Tooltip>
+            )}
             {controls}
           </ComposerFooterStart>
           <ComposerFooterEnd>{submit}</ComposerFooterEnd>
@@ -719,11 +874,25 @@ export function PromptComposer({
         {repositories.length > 0
           ? "Type @ to mention a repository or file, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line."
           : "Type / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line. You can add repositories to this Project in Settings."}
+        {rephraseAvailable &&
+          " Type /rephrase or use the Rephrase button to rewrite your prompt with AI."}
       </p>
-      {issue && (
+      <p role="status" className="sr-only">
+        {rephrasing ? "Rephrasing your prompt…" : rephrased ? "Prompt rephrased." : ""}
+      </p>
+      {issue ? (
         <p id={`${id}-error`} role="alert" className="mt-2 px-1 text-sm text-destructive">
           {issue}
         </p>
+      ) : (
+        rephrased && (
+          <p className="mt-2 flex items-center gap-2 px-1 text-sm text-muted-foreground">
+            Prompt rephrased.
+            <Button type="button" variant="link" size="sm" onClick={undoRephrase}>
+              Undo
+            </Button>
+          </p>
+        )
       )}
     </form>
   );

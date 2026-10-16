@@ -489,3 +489,97 @@
     transition: none !important;
   }
 }
+
+/* Composer glow while its input is busy, e.g. a prompt being rephrased (#components/ui/composer). */
+@property --composer-glow-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+[data-slot="composer"]:has([data-slot="composer-input"][aria-busy="true"]) {
+  --composer-glow-a: oklch(0.68 0.21 290);
+  --composer-glow-b: oklch(0.74 0.15 230);
+  --composer-glow-c: oklch(0.72 0.2 350);
+  animation: composer-glow-pulse 2.4s ease-in-out infinite;
+}
+
+[data-slot="composer"]:has([data-slot="composer-input"][aria-busy="true"])::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: 1;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--composer-glow-angle),
+    var(--composer-glow-a),
+    var(--composer-glow-b),
+    var(--composer-glow-c),
+    var(--composer-glow-a)
+  );
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+  animation: composer-glow-spin 2.4s linear infinite;
+}
+
+[data-slot="composer-input"][aria-busy="true"] {
+  color: transparent;
+  caret-color: transparent;
+  background-image: linear-gradient(
+    110deg,
+    var(--muted-foreground) 35%,
+    var(--foreground) 50%,
+    var(--muted-foreground) 65%
+  );
+  background-size: 250% 100%;
+  background-attachment: local;
+  background-clip: text;
+  animation: composer-text-shimmer 1.8s linear infinite;
+}
+
+@keyframes composer-glow-spin {
+  to {
+    --composer-glow-angle: 360deg;
+  }
+}
+
+@keyframes composer-glow-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 22px -6px color-mix(in oklch, var(--composer-glow-a) 75%, transparent);
+  }
+
+  50% {
+    box-shadow: 0 0 34px -4px color-mix(in oklch, var(--composer-glow-c) 70%, transparent);
+  }
+}
+
+@keyframes composer-text-shimmer {
+  from {
+    background-position: 150% 0;
+  }
+
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="composer"]:has([data-slot="composer-input"][aria-busy="true"]),
+  [data-slot="composer"]:has([data-slot="composer-input"][aria-busy="true"])::before,
+  [data-slot="composer-input"][aria-busy="true"] {
+    animation: none;
+  }
+
+  [data-slot="composer"]:has([data-slot="composer-input"][aria-busy="true"]) {
+    box-shadow: 0 0 26px -6px color-mix(in oklch, var(--composer-glow-a) 70%, transparent);
+  }
+
+  [data-slot="composer-input"][aria-busy="true"] {
+    color: var(--muted-foreground);
+    background-image: none;
+  }
+}

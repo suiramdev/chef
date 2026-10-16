@@ -781,6 +781,18 @@ async function user(message) {
     return;
   }
 
+  if (prompt.includes("\n<prompt>\n")) {
+    const original = prompt.split("\n<prompt>\n")[1].split("\n</prompt>")[0];
+
+    if (process.env.CHEF_FIXTURE_REPHRASE_GATE === "1") await released("rephrase");
+
+    result("", {
+      prompt: `Rephrased with ${images.length} image(s): ${original.replace("tidy", "clean up")}`,
+    });
+
+    return;
+  }
+
   startMessage();
 
   const requestPrompt = prompt.split("\n\nUser prompt:\n").at(-1);

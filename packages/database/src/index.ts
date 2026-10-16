@@ -14,6 +14,8 @@ import {
   type MessageContext,
   Project,
   ProjectId,
+  RephraseSettings,
+  defaultRephraseSettings,
   Repository,
   RepositoryLocation,
   Session,
@@ -65,7 +67,9 @@ export interface Database {
     lastThreadId: string | null;
     disabledForgeHosts: ReadonlyArray<ForgeHost>;
     agentAccountSettings: ReadonlyArray<AgentAccountSettings>;
+    rephraseSettings: RephraseSettings;
   }>;
+  setRephraseSettings(settings: RephraseSettings): Promise<void>;
   agentAccountSettings(agentAccountId: string): Promise<AgentAccountSettings>;
   setAgentAccountRuntime(
     runtime: Omit<AgentAccountSettings, "models" | "defaultModel" | "defaultEffort">,
@@ -105,6 +109,7 @@ export interface Database {
   ): Promise<ReadonlyArray<ConversationEvent>>;
   stageAttachment(attachment: MessageAttachment): Promise<void>;
   threadAttachment(threadId: string, attachmentId: string): Promise<MessageAttachment | null>;
+  stagedAttachment(attachmentId: string): Promise<MessageAttachment | null>;
   discardUnsentAttachments(
     stagedBefore: Date,
     storedIds: ReadonlyArray<string>,
@@ -519,6 +524,11 @@ export async function openDatabase(filename: string): Promise<Database> {
           PRIMARY KEY (provider, hostname)
         )`;
 
+            yield* sql`CREATE TABLE IF NOT EXISTS rephrase_settings (
+          singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+          settings TEXT NOT NULL
+        )`;
+
             yield* sql`CREATE TABLE IF NOT EXISTS approval_rules (
           repository_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
           rule TEXT NOT NULL,
@@ -740,6 +750,10 @@ export async function openDatabase(filename: string): Promise<Database> {
           const disabledForgeHosts =
             yield* sql`SELECT provider, hostname FROM disabled_forge_hosts ORDER BY provider, hostname`;
 
+          const [rephrase] = yield* sql<{
+            settings: string;
+          }>`SELECT settings FROM rephrase_settings WHERE singleton = 1`;
+
           const agentAccounts = yield* sql<{
             id: string;
             harnessId: string;
@@ -841,6 +855,11 @@ export async function openDatabase(filename: string): Promise<Database> {
             agentAccountSettings: yield* readAgentAccountSettings(
               agentAccounts.map((account) => account.id),
             ),
+            rephraseSettings: rephrase
+              ? Schema.decodeUnknownOption(Schema.parseJson(RephraseSettings))(
+                  rephrase.settings,
+                ).pipe(Option.getOrElse(() => defaultRephraseSettings))
+              : defaultRephraseSettings,
           };
         }),
       ),
@@ -869,6 +888,18 @@ export async function openDatabase(filename: string): Promise<Database> {
             RETURNING agent_account_id`;
 
           return rows.length !== 0;
+        }),
+      ),
+    setRephraseSettings: (input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const settings = Schema.encodeSync(Schema.parseJson(RephraseSettings))(
+            Schema.decodeUnknownSync(RephraseSettings)(input),
+          );
+
+          yield* sql`INSERT INTO rephrase_settings (singleton, settings) VALUES (1, ${settings})
+            ON CONFLICT(singleton) DO UPDATE SET settings = excluded.settings`;
         }),
       ),
     setAgentAccountDefault: (agentAccountId, model, effort) =>
@@ -1213,6 +1244,21 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           yield* sql`INSERT INTO attachments (id, thread_id, name, media_type, size, created_at)
           VALUES (${staged.id}, NULL, ${staged.name}, ${staged.mediaType}, ${staged.size}, ${new Date().toISOString()})`;
+        }),
+      ),
+    stagedAttachment: (attachmentId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<{
+            id: string;
+            name: string;
+            mediaType: string;
+            size: number;
+          }>`SELECT id, name, media_type AS mediaType, size FROM attachments
+          WHERE id = ${attachmentId} AND thread_id IS NULL`;
+
+          return row ? Schema.decodeUnknownSync(MessageAttachment)(row) : null;
         }),
       ),
     threadAttachment: (threadId, attachmentId) =>

@@ -19,6 +19,7 @@ import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } fro
 import { RepositoryError, withRepositories } from "./projects";
 import { listSkills, listWorkspaceFiles } from "./prompt-context";
 import { createPullRequest, threadPullRequests } from "./pull-requests";
+import { PromptRephraser } from "./rephrase";
 import { TerminalError, TerminalManager } from "./terminals";
 import { inspectThreadCheckout } from "./threads";
 import { forgeStatus, listForgeRepositories, listTools, ToolError, updateHarness } from "./tools";
@@ -233,6 +234,7 @@ const serve = (
     });
 
     yield* attempt(() => conversations.sweepAttachments());
+    const rephraser = new PromptRephraser(store, dataDir, accounts, conversations);
 
     async function readSnapshot(): Promise<Snapshot> {
       const snapshot = await store.snapshot();
@@ -255,6 +257,11 @@ const serve = (
     yield* Scope.addFinalizer(
       scope,
       Effect.promise(() => conversations.close()),
+    );
+
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.sync(() => rephraser.close()),
     );
 
     yield* Scope.addFinalizer(
@@ -491,6 +498,20 @@ const serve = (
             );
 
             send({ id, type: "agent-account-login", login });
+
+            return;
+          }
+
+          if (command.type === "rephrase-prompt") {
+            const rephrased = yield* attempt(() => rephraser.rephrase(command));
+            send({ id, type: "prompt-rephrased", ...rephrased });
+
+            return;
+          }
+
+          if (command.type === "cancel-rephrase") {
+            rephraser.cancel(command.rephraseId);
+            send({ id, type: "rephrase-cancelled" });
 
             return;
           }
@@ -747,6 +768,8 @@ const serve = (
             );
           } else if (command.type === "set-agent-account-models") {
             yield* attempt(() => accounts.setModels(command.agentAccountId, command.models));
+          } else if (command.type === "set-rephrase-settings") {
+            yield* attempt(() => store.setRephraseSettings(command.settings));
           } else if (command.type === "set-agent-account-default") {
             yield* attempt(() =>
               accounts.setDefault(command.agentAccountId, command.model, command.effort),
