@@ -32,6 +32,7 @@ import {
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import type { Delegation, PrimaryActivity } from "../model/conversation-projection";
+import { cookingPhrase } from "../model/cooking-phrases";
 import type { ConversationState } from "../model/use-conversation";
 import { ApprovalRequest } from "./ApprovalRequest";
 import { Message, ResponseMarkdown } from "./conversation-transcript";
@@ -204,7 +205,7 @@ function PrimaryRunActivity({ activity }: { activity: PrimaryActivity }) {
         activeLabel={
           activity.status === "awaiting-approval"
             ? statusLabels["awaiting-approval"]
-            : `Agent working · ${count}`
+            : cookingPhrase(activity.id)
         }
         summary={summary}
       />
