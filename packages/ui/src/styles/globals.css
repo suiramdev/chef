@@ -490,21 +490,49 @@
   }
 }
 
-/* Composer glow while its input is busy, e.g. a prompt being rephrased (#components/ui/composer). */
+/*
+ * Composer glow while AI works on the prompt (#components/ui/composer): a conic ring, a halo that
+ * orbits the composer and drifting sparkles while the input is busy, then a sheen, a sparkle burst
+ * and a text reveal once ComposerSparkles reports `done`.
+ */
 @property --composer-glow-angle {
   syntax: "<angle>";
   inherits: false;
   initial-value: 0deg;
 }
 
-[data-slot="composer"]:has([data-slot="composer-input"][aria-busy="true"]) {
+@property --composer-aura-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@property --composer-aura-spread {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: -8px;
+}
+
+[data-slot="composer"] {
   --composer-glow-a: oklch(0.68 0.21 290);
   --composer-glow-b: oklch(0.74 0.15 230);
   --composer-glow-c: oklch(0.72 0.2 350);
-  animation: composer-glow-pulse 2.4s ease-in-out infinite;
 }
 
-[data-slot="composer"]:has([data-slot="composer-input"][aria-busy="true"])::before {
+[data-slot="composer"]:has([data-slot="composer-input"][aria-busy="true"]) {
+  box-shadow:
+    calc(cos(var(--composer-aura-angle)) * 22px) calc(sin(var(--composer-aura-angle)) * 12px) 44px
+      var(--composer-aura-spread) color-mix(in oklch, var(--composer-glow-a) 65%, transparent),
+    calc(cos(var(--composer-aura-angle)) * -22px) calc(sin(var(--composer-aura-angle)) * -12px) 44px
+      var(--composer-aura-spread) color-mix(in oklch, var(--composer-glow-c) 55%, transparent),
+    0 0 20px -6px color-mix(in oklch, var(--composer-glow-b) 70%, transparent);
+  animation:
+    composer-glow-pulse 2.4s ease-in-out infinite,
+    composer-aura-spin 4.8s linear infinite;
+}
+
+[data-slot="composer"]:has([data-slot="composer-input"][aria-busy="true"])::before,
+[data-slot="composer"]:has([data-slot="composer-sparkles"][data-state="done"])::before {
   content: "";
   position: absolute;
   inset: -1px;
@@ -525,6 +553,12 @@
   animation: composer-glow-spin 2.4s linear infinite;
 }
 
+[data-slot="composer"]:has([data-slot="composer-sparkles"][data-state="done"])::before {
+  animation:
+    composer-glow-spin 2.4s linear infinite,
+    composer-ring-fade 900ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
 [data-slot="composer-input"][aria-busy="true"] {
   color: transparent;
   caret-color: transparent;
@@ -540,20 +574,83 @@
   animation: composer-text-shimmer 1.8s linear infinite;
 }
 
+[data-slot="composer"]:has([data-slot="composer-sparkles"][data-state="done"])
+  [data-slot="composer-input"] {
+  animation: composer-text-reveal 500ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+[data-slot="composer-sparkle"] {
+  position: absolute;
+  top: var(--y);
+  left: var(--x);
+  width: var(--size);
+  height: var(--size);
+  margin: calc(var(--size) / -2) 0 0 calc(var(--size) / -2);
+  color: var(--tone);
+  background: currentColor;
+}
+
+[data-slot="composer-sparkle"][data-shape="star"] {
+  clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%);
+}
+
+[data-slot="composer-sparkle"][data-shape="dot"] {
+  border-radius: 9999px;
+  box-shadow: 0 0 6px 1px currentColor;
+}
+
+[data-slot="composer-sparkles"][data-state="active"] > [data-slot="composer-sparkle"] {
+  animation: composer-sparkle-drift var(--duration) ease-in-out var(--delay) infinite both;
+}
+
+[data-slot="composer-sparkles"][data-state="done"] > [data-slot="composer-sparkle"] {
+  animation: composer-sparkle-pop 700ms cubic-bezier(0.2, 0, 0, 1) calc(var(--delay) * 0.12) both;
+}
+
+[data-slot="composer-sparkles-sheen"] {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 30%,
+    color-mix(in oklch, var(--composer-glow-b) 18%, transparent) 44%,
+    color-mix(in oklch, var(--foreground) 14%, transparent) 50%,
+    color-mix(in oklch, var(--composer-glow-c) 18%, transparent) 56%,
+    transparent 70%
+  );
+  animation: composer-sheen 900ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
 @keyframes composer-glow-spin {
   to {
     --composer-glow-angle: 360deg;
   }
 }
 
+@keyframes composer-aura-spin {
+  to {
+    --composer-aura-angle: 360deg;
+  }
+}
+
 @keyframes composer-glow-pulse {
   0%,
   100% {
-    box-shadow: 0 0 22px -6px color-mix(in oklch, var(--composer-glow-a) 75%, transparent);
+    --composer-aura-spread: -10px;
   }
 
   50% {
-    box-shadow: 0 0 34px -4px color-mix(in oklch, var(--composer-glow-c) 70%, transparent);
+    --composer-aura-spread: -2px;
+  }
+}
+
+@keyframes composer-ring-fade {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
   }
 }
 
@@ -567,6 +664,73 @@
   }
 }
 
+@keyframes composer-text-reveal {
+  from {
+    opacity: 0.35;
+    filter: blur(4px);
+  }
+
+  to {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
+@keyframes composer-sparkle-drift {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.3) rotate(0deg);
+  }
+
+  35% {
+    opacity: 0.9;
+    transform: translateY(0) scale(1) rotate(45deg);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateY(-24px) scale(0.4) rotate(120deg);
+  }
+}
+
+@keyframes composer-sparkle-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0) rotate(0deg);
+  }
+
+  40% {
+    opacity: 1;
+    transform: scale(1.3) rotate(60deg);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0) rotate(120deg);
+  }
+}
+
+@keyframes composer-sheen {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes composer-twinkle {
+  0%,
+  100% {
+    opacity: 0;
+  }
+
+  50% {
+    opacity: 0.8;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-slot="composer"]:has([data-slot="composer-input"][aria-busy="true"]),
   [data-slot="composer"]:has([data-slot="composer-input"][aria-busy="true"])::before,
@@ -574,8 +738,22 @@
     animation: none;
   }
 
-  [data-slot="composer"]:has([data-slot="composer-input"][aria-busy="true"]) {
-    box-shadow: 0 0 26px -6px color-mix(in oklch, var(--composer-glow-a) 70%, transparent);
+  [data-slot="composer"]:has([data-slot="composer-sparkles"][data-state="done"])::before {
+    animation: composer-ring-fade 900ms ease-out both;
+  }
+
+  [data-slot="composer"]:has([data-slot="composer-sparkles"][data-state="done"])
+    [data-slot="composer-input"] {
+    animation: none;
+  }
+
+  [data-slot="composer-sparkles"][data-state="active"] > [data-slot="composer-sparkle"] {
+    animation: composer-twinkle var(--duration) ease-in-out var(--delay) infinite both;
+  }
+
+  [data-slot="composer-sparkles"][data-state="done"] > [data-slot="composer-sparkle"],
+  [data-slot="composer-sparkles-sheen"] {
+    display: none;
   }
 
   [data-slot="composer-input"][aria-busy="true"] {

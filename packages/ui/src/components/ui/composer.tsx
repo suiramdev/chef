@@ -630,6 +630,62 @@ function ComposerDropOverlay({
   )
 }
 
+// Spread with golden-ratio steps so the field looks random but renders the same every time.
+const composerSparkles = Array.from({ length: 18 }, (_, index) => {
+  const tones = ["a", "b", "c"] as const
+
+  return {
+    x: `${((index * 0.618034 + 0.08) % 1) * 100}%`,
+    y: `${(((index * 0.414214 + 0.21) % 1) * 0.8 + 0.12) * 100}%`,
+    size: index % 3 === 0 ? 3 : 6 + ((index * 5) % 5),
+    shape: index % 3 === 0 ? "dot" : "star",
+    tone: `var(--composer-glow-${tones[index % 3]})`,
+    delay: `${((index * 0.29) % 1.6).toFixed(2)}s`,
+    duration: `${(2.2 + ((index * 0.53) % 1.4)).toFixed(2)}s`,
+  }
+})
+
+type ComposerSparklesProps = Omit<React.ComponentProps<"div">, "children"> & {
+  state: "idle" | "active" | "done"
+}
+
+/** Decorative particles for AI work on the prompt: drifting while `active`, one burst on `done`. */
+function ComposerSparkles({ className, state, ...props }: ComposerSparklesProps) {
+  if (state === "idle") return null
+
+  return (
+    <div
+      data-slot="composer-sparkles"
+      data-state={state}
+      aria-hidden="true"
+      className={cn(
+        "pointer-events-none absolute inset-0 z-1 overflow-hidden rounded-[inherit]",
+        className
+      )}
+      {...props}
+    >
+      {state === "done" ? <span data-slot="composer-sparkles-sheen" /> : null}
+      {composerSparkles.map((sparkle, index) => (
+        <span
+          key={index}
+          data-slot="composer-sparkle"
+          data-shape={sparkle.shape}
+          style={
+            {
+              "--x": sparkle.x,
+              "--y": sparkle.y,
+              "--size": `${sparkle.size}px`,
+              "--tone": sparkle.tone,
+              "--delay": sparkle.delay,
+              "--duration": sparkle.duration,
+            } as React.CSSProperties
+          }
+        />
+      ))}
+    </div>
+  )
+}
+
 export {
   Composer,
   ComposerChip,
@@ -645,9 +701,11 @@ export {
   ComposerMenuGroup,
   ComposerMenuItem,
   ComposerMenuPopover,
+  ComposerSparkles,
   ComposerSubmit,
 }
 export type {
+  ComposerSparklesProps,
   ComposerChipProps,
   ComposerControlProps,
   ComposerDropOverlayProps,

@@ -29,6 +29,7 @@ import {
   ComposerMenuGroup,
   ComposerMenuItem,
   ComposerMenuPopover,
+  ComposerSparkles,
   ComposerSubmit,
   type ComposerMentionData,
   type ComposerSubmitProps,
@@ -333,6 +334,7 @@ export function PromptComposer({
   const activeRephrase = useRef<string | null>(null);
   const [rephrasing, setRephrasing] = useState(false);
   const [rephrased, setRephrased] = useState<ComposerEditorValue | null>(null);
+  const [landed, setLanded] = useState(false);
   const shown = useRef(value);
   const picker = useRef<HTMLInputElement>(null);
   const previews = useRef(new Set<string>());
@@ -426,6 +428,13 @@ export function PromptComposer({
     },
     [],
   );
+
+  useEffect(() => {
+    if (!landed) return;
+    const timer = setTimeout(() => setLanded(false), 1000);
+
+    return () => clearTimeout(timer);
+  }, [landed]);
 
   const rephraseAvailable =
     view.status === "ready" && view.snapshot.rephraseSettings.enabled && agentAccountId !== null;
@@ -577,6 +586,7 @@ export function PromptComposer({
       });
 
       setRephrased(draft);
+      setLanded(true);
     } catch (failure) {
       if (activeRephrase.current === rephraseId) setNotice(userMessage(failure));
     } finally {
@@ -855,6 +865,7 @@ export function PromptComposer({
           </ComposerFooterStart>
           <ComposerFooterEnd>{submit}</ComposerFooterEnd>
         </ComposerFooter>
+        <ComposerSparkles state={rephrasing ? "active" : landed ? "done" : "idle"} />
         <ComposerDropOverlay visible={dragging} />
       </Composer>
       <input
@@ -886,9 +897,10 @@ export function PromptComposer({
         </p>
       ) : (
         rephrased && (
-          <p className="mt-2 flex items-center gap-2 px-1 text-sm text-muted-foreground">
+          <p className="mt-2 flex items-center gap-1.5 ps-2.5 text-sm text-muted-foreground motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-top-1 motion-safe:duration-300 motion-reduce:animate-in motion-reduce:fade-in-0">
+            <IconSparklesTwo aria-hidden="true" className="size-4 text-chart-2" />
             Prompt rephrased.
-            <Button type="button" variant="link" size="sm" onClick={undoRephrase}>
+            <Button type="button" variant="ghost" size="sm" onClick={undoRephrase}>
               Undo
             </Button>
           </p>

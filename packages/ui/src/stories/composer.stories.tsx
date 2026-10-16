@@ -12,6 +12,7 @@ import {
   ComposerControl,
   ComposerControlSeparator,
   ComposerDropOverlay,
+  ComposerSparkles,
   ComposerFooter,
   ComposerFooterEnd,
   ComposerFooterStart,
@@ -837,9 +838,11 @@ export const DropFiles: Story = {
 function RephraseDemo() {
   const editor = useRef<ComposerEditorHandle>(null);
   const [busy, setBusy] = useState(false);
+  const [landed, setLanded] = useState(false);
 
   function rephrase() {
     setBusy(true);
+    setLanded(false);
     setTimeout(() => {
       editor.current?.setValue({
         text: "Add a Rephrase action to the composer that rewrites the prompt with AI, using attached images as context.",
@@ -847,6 +850,8 @@ function RephraseDemo() {
       });
 
       setBusy(false);
+      setLanded(true);
+      setTimeout(() => setLanded(false), 1000);
     }, 600);
   }
 
@@ -869,6 +874,7 @@ function RephraseDemo() {
             <ComposerSubmit label="Send message" disabled={busy} />
           </ComposerFooterEnd>
         </ComposerFooter>
+        <ComposerSparkles state={busy ? "active" : landed ? "done" : "idle"} />
       </Composer>
     </div>
   );
@@ -885,7 +891,7 @@ export const Rephrasing: Story = {
     await expect(input).toHaveAttribute("aria-busy", "true");
     await expect(input).toHaveAttribute("contenteditable", "false");
     await expect(input).not.toHaveAttribute("aria-disabled");
-    await expect(getComputedStyle(composer).animationName).toBe("composer-glow-pulse");
+    await expect(getComputedStyle(composer).animationName).toContain("composer-glow-pulse");
 
     await waitFor(() => expect(input).toHaveTextContent(/Add a Rephrase action/));
     await expect(input).not.toHaveAttribute("aria-busy");
