@@ -9,12 +9,12 @@ import {
 } from "@chef/ui/components/empty";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@chef/ui/components/sidebar";
 import { Spinner } from "@chef/ui/components/spinner";
-import { Outlet } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { desktop, DesktopStateContext, type DesktopView } from "../shared/api";
 import { useEnvironmentStore } from "../shared/model";
 import { Navigation } from "./Navigation";
+import { PageTabBar, PageTabPanels, usePageTabsSync } from "./PageTabs";
 
 export function Layout() {
   const [view, setView] = useState<DesktopView>({ status: "loading" });
@@ -87,6 +87,8 @@ export function Layout() {
     };
   }, [refresh]);
 
+  usePageTabsSync(view);
+
   return (
     <DesktopStateContext.Provider value={{ view, refresh, connectionLost }}>
       <SidebarProvider className="h-svh">
@@ -99,14 +101,15 @@ export function Layout() {
         </button>
         <Navigation view={view} />
         <SidebarInset className="min-h-0 min-w-0">
-          <header className="flex h-10 shrink-0 items-center gap-2 px-2">
+          <header className="flex h-10 min-w-0 shrink-0 items-center gap-2 px-2">
             <SidebarTrigger aria-label="Toggle sidebar" />
+            {view.status === "ready" && <PageTabBar view={view} />}
           </header>
           <div
             id="main-content"
             tabIndex={-1}
             aria-busy={view.status === "loading"}
-            className="relative mx-2 mb-2 flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border bg-muted/50 outline-none md:ml-0"
+            className="relative mx-2 mb-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-muted/50 outline-none md:ml-0"
           >
             {view.status === "ready" && connectionLost && (
               <section aria-label="Service connection">
@@ -153,7 +156,7 @@ export function Layout() {
                 </EmptyContent>
               </Empty>
             ) : (
-              <Outlet />
+              <PageTabPanels />
             )}
           </div>
         </SidebarInset>

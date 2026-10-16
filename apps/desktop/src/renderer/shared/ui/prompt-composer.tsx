@@ -413,16 +413,9 @@ export function PromptComposer({
 
   useEffect(
     () => () => {
-      for (const url of previews.current) URL.revokeObjectURL(url);
-      previews.current = new Set();
-    },
-    [],
-  );
-
-  useEffect(
-    () => () => {
       const rephraseId = activeRephrase.current;
       activeRephrase.current = null;
+      setRephrasing(false);
 
       if (rephraseId) void desktop.cancelRephrase(rephraseId).catch(() => undefined);
     },

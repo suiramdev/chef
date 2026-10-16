@@ -123,7 +123,7 @@ function NewThread({ disabled }: { disabled: boolean }) {
         <Link
           to="/"
           search={{}}
-          state={(state) => ({ ...state, newThreadDraft: crypto.randomUUID() })}
+          state={() => ({ newThreadDraft: crypto.randomUUID() })}
           onClick={() => setOpenMobile(false)}
         />
       }

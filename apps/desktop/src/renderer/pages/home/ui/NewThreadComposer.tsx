@@ -12,8 +12,9 @@ import {
 } from "@chef/ui/components/empty";
 import { InlineSelectTrigger } from "@chef/ui/components/inline-select";
 import { Select, SelectContent, SelectItem, SelectValue } from "@chef/ui/components/select";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { ApprovalModeControl } from "../../../features/select-approval-mode";
 import {
@@ -24,7 +25,7 @@ import {
   type ModelTraits,
 } from "../../../features/select-model";
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
-import { useEnvironmentStore } from "../../../shared/model";
+import { useEnvironmentStore, usePageTab } from "../../../shared/model";
 import {
   emptyComposerValue,
   projectIndependentValue,
@@ -39,6 +40,8 @@ import { WorkspaceOptions, type WorkspaceMode } from "./WorkspaceOptions";
 export function NewThreadComposer({ initialProjectId }: { initialProjectId?: string }) {
   const { view } = useDesktopState();
   const navigate = useNavigate();
+  const tab = usePageTab();
+  const visit = useLocation({ select: (location) => location.state.__TSR_key });
   const id = useId();
   const projects =
     view.status === "ready"
@@ -50,7 +53,8 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
     projects.find((item) => item.id === initialProjectId) ??
     (initialProjectId === undefined && projects.length === 1 ? projects[0] : undefined);
 
-  const [projectId, setProjectId] = useState<string | null>(initialProject?.id ?? null);
+  const [chosenProjectId, setProjectId] = useState<string | null>(null);
+  const projectId = chosenProjectId ?? initialProject?.id ?? null;
   const [agentAccountId, setAgentAccountId] = useState<string | null>(null);
   const [prompt, setPrompt] = useState(emptyComposerValue);
   const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
@@ -146,6 +150,10 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
       current.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!document.activeElement?.closest('[role="tablist"]')) composer.current?.focus();
+  }, [visit]);
 
   useEffect(() => {
     loadAccounts();
@@ -259,14 +267,27 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
       });
 
       if (current.current)
-        await navigate({ to: "/threads/$threadId", params: { threadId: response.threadId } });
+        await navigate({
+          to: "/threads/$threadId",
+          params: { threadId: response.threadId },
+          state: tab ? { replacesTab: tab } : undefined,
+        });
+      else {
+        setPrompt(emptyComposerValue);
+        setAttachments([]);
+        toast.success("Conversation started", {
+          action: {
+            label: "Open",
+            onClick: () =>
+              void navigate({ to: "/threads/$threadId", params: { threadId: response.threadId } }),
+          },
+        });
+      }
     } catch (failure) {
-      if (current.current)
-        fail(userMessage(failure), failure instanceof RequestError ? failure.field : undefined);
+      fail(userMessage(failure), failure instanceof RequestError ? failure.field : undefined);
     } finally {
       submitting.current = false;
-
-      if (current.current) setBusy(false);
+      setBusy(false);
     }
   }
 

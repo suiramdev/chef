@@ -1,0 +1,65 @@
+import { create } from "zustand";
+
+import type { PageMatch } from "./router";
+
+export type PageTab = { id: string; key: string; href: string; match: PageMatch };
+
+type PageTabsState = {
+  tabs: ReadonlyArray<PageTab>;
+  activeId: string | null;
+  visit(page: Omit<PageTab, "id">, replacesTab?: string): void;
+  close(id: string): PageTab | undefined;
+  prune(keep: (tab: PageTab) => boolean): void;
+};
+
+export const usePageTabsStore = create<PageTabsState>()((set, get) => ({
+  tabs: [],
+  activeId: null,
+
+  visit(page, replacesTab) {
+    set(({ tabs, activeId }) => {
+      const existing = tabs.find((tab) => tab.key === page.key);
+      const replaced = tabs.find((tab) => tab.id === replacesTab && tab.id !== existing?.id);
+
+      if (existing)
+        return {
+          tabs: tabs.flatMap((tab) =>
+            tab === replaced ? [] : tab === existing ? [{ ...existing, ...page }] : [tab],
+          ),
+          activeId: existing.id,
+        };
+
+      const opened = { id: crypto.randomUUID(), ...page };
+
+      if (replaced)
+        return { tabs: tabs.map((tab) => (tab === replaced ? opened : tab)), activeId: opened.id };
+
+      const active = tabs.findIndex((tab) => tab.id === activeId);
+
+      return {
+        tabs: tabs.toSpliced(active === -1 ? tabs.length : active + 1, 0, opened),
+        activeId: opened.id,
+      };
+    });
+  },
+
+  close(id) {
+    const { tabs, activeId } = get();
+    const index = tabs.findIndex((tab) => tab.id === id);
+
+    if (index === -1 || tabs.length === 1) return undefined;
+    const rest = tabs.toSpliced(index, 1);
+    const next = id === activeId ? rest[Math.min(index, rest.length - 1)] : undefined;
+
+    set({ tabs: rest, activeId: next?.id ?? activeId });
+
+    return next;
+  },
+
+  prune(keep) {
+    const { tabs, activeId } = get();
+    const kept = tabs.filter((tab) => tab.id === activeId || keep(tab));
+
+    if (kept.length !== tabs.length) set({ tabs: kept });
+  },
+}));

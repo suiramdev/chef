@@ -1,0 +1,107 @@
+import { execFileSync } from "node:child_process";
+import { symlink } from "node:fs/promises";
+import path from "node:path";
+
+import { expect, test } from "@playwright/test";
+
+import { installClaudeFixture } from "./claude-fixture";
+import { withDesktop } from "./desktop-fixture";
+
+test("page tabs keep the New thread and follow-up drafts while switching to Settings and back", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(90_000);
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
+    const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
+
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory,
+      CHEF_NODE_EXECUTABLE: process.execPath,
+      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+    });
+
+    const created = await window.evaluate(() =>
+      globalThis.window.chef.request({ type: "create-project", name: "Tabs", sources: [] }),
+    );
+
+    if (created.type !== "project-created") throw new Error("Expected a real Project");
+    const tabs = window.getByRole("tablist", { name: "Open pages", exact: true });
+    const tab = (name: string) => tabs.getByRole("tab", { name, exact: true });
+    const newThread = window.getByRole("form", { name: "New thread", exact: true });
+    const prompt = newThread.getByLabel("Prompt", { exact: true });
+
+    await window.getByRole("link", { name: "New thread", exact: true }).click();
+
+    await expect(window.getByRole("combobox", { name: "Project", exact: true })).toContainText(
+      "Tabs",
+    );
+
+    await expect(prompt).toBeFocused();
+    await expect(tabs.getByRole("tab")).toHaveCount(1);
+    await expect(tabs.getByRole("button", { name: /^Close tab/ })).toHaveCount(0);
+
+    await prompt.pressSequentially("Keep this draft");
+    await window.getByRole("link", { name: "Settings", exact: true }).click();
+
+    await expect(tab("Settings")).toHaveAttribute("aria-selected", "true");
+    await expect(newThread).toBeHidden();
+
+    await window.getByRole("link", { name: "Appearance", exact: true }).click();
+
+    await expect(tabs.getByRole("tab")).toHaveCount(2);
+
+    await tab("New thread").click();
+
+    await expect(prompt).toHaveText("Keep this draft");
+    await expect(window).toHaveURL(/#\/(\?.*)?$/);
+
+    await tab("New thread").press("ArrowRight");
+
+    await expect(tab("Settings")).toBeFocused();
+    await expect(tab("Settings")).toHaveAttribute("aria-selected", "true");
+    await expect(window).toHaveURL(/#\/settings\/appearance$/);
+
+    await tab("Settings").press("ArrowLeft");
+
+    await expect(tab("New thread")).toHaveAttribute("aria-selected", "true");
+    await expect(prompt).toHaveText("Keep this draft");
+
+    await newThread.getByRole("button", { name: "Start conversation", exact: true }).click();
+
+    await expect(window).toHaveURL(/#\/threads\//);
+    await expect(tabs.getByRole("tab")).toHaveCount(2);
+    await expect(tabs.getByRole("tab").first()).toHaveAttribute("aria-selected", "true");
+    await expect(tabs.getByRole("tab").last()).toHaveAccessibleName("Settings");
+
+    const followUp = window.getByRole("form", { name: "Send message", exact: true });
+    const message = followUp.getByLabel("Message", { exact: true });
+
+    await expect(followUp.getByRole("button", { name: "Send message", exact: true })).toBeEnabled({
+      timeout: 20_000,
+    });
+
+    await message.click();
+    await message.pressSequentially("Season it twice");
+    await tab("Settings").click();
+
+    await expect(followUp).toBeHidden();
+
+    await tabs.getByRole("tab").first().click();
+
+    await expect(message).toHaveText("Season it twice");
+
+    await tab("Settings").hover();
+    await tabs.getByRole("button", { name: "Close tab: Settings", exact: true }).click();
+
+    await expect(tabs.getByRole("tab")).toHaveCount(1);
+    await expect(message).toHaveText("Season it twice");
+
+    await window.getByRole("link", { name: "New thread", exact: true }).click();
+
+    await expect(tabs.getByRole("tab")).toHaveCount(2);
+    await expect(prompt).toHaveText("");
+  });
+});

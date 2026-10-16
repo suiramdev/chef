@@ -8,18 +8,6 @@ import {
 } from "@tanstack/react-router";
 import { Option, Schema } from "effect";
 
-import { HomePage, NotFoundPage } from "../pages/home";
-import {
-  AgentAccountsSettings,
-  AppearanceSettings,
-  ArchivedThreadsSettings,
-  ForgesSettings,
-  GeneralSettings,
-  ProjectSettings,
-  ProjectsSettings,
-  RephraseSettings,
-} from "../pages/settings";
-import { ThreadPage } from "../pages/thread";
 import { desktop } from "../shared/api";
 import { Layout } from "./Layout";
 
@@ -27,7 +15,6 @@ let initialNavigation = true;
 
 const rootRoute = createRootRoute({
   component: Layout,
-  notFoundComponent: NotFoundPage,
   beforeLoad: async () => {
     if (!initialNavigation) return;
     initialNavigation = false;
@@ -70,7 +57,6 @@ const homeRoute = createRoute({
       onSome: (value) => ({ projectId: value }),
     });
   },
-  component: () => <HomePage initialProjectId={homeRoute.useSearch().projectId} />,
 });
 
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "settings" });
@@ -86,25 +72,21 @@ const settingsIndexRoute = createRoute({
 const generalRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "general",
-  component: GeneralSettings,
 });
 
 const appearanceRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "appearance",
-  component: AppearanceSettings,
 });
 
 const rephraseRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "rephrase",
-  component: RephraseSettings,
 });
 
 const projectsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "projects",
-  component: ProjectsSettings,
 });
 
 const projectRoute = createRoute({
@@ -113,8 +95,6 @@ const projectRoute = createRoute({
   params: {
     parse: (params) => ({ projectId: Schema.decodeUnknownSync(ProjectId)(params.projectId) }),
   },
-  component: () => <ProjectSettings projectId={projectRoute.useParams().projectId} />,
-  errorComponent: () => <ProjectSettings projectId="" />,
 });
 
 const threadRoute = createRoute({
@@ -123,26 +103,21 @@ const threadRoute = createRoute({
   params: {
     parse: (params) => ({ threadId: Schema.decodeUnknownSync(ThreadId)(params.threadId) }),
   },
-  component: () => <ThreadPage threadId={threadRoute.useParams().threadId} />,
-  errorComponent: () => <ThreadPage threadId="" />,
 });
 
 const forgesRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "forges",
-  component: ForgesSettings,
 });
 
 const accountsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "accounts",
-  component: AgentAccountsSettings,
 });
 
 const archivedRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "archived",
-  component: ArchivedThreadsSettings,
 });
 
 const routeTree = rootRoute.addChildren([
@@ -162,6 +137,8 @@ const routeTree = rootRoute.addChildren([
 ]);
 
 export const router = createRouter({ routeTree, history: createHashHistory() });
+
+export type PageMatch = (typeof router)["state"]["matches"][number];
 
 declare module "@tanstack/react-router" {
   interface Register {

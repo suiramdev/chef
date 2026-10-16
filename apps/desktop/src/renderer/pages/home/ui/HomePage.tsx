@@ -1,6 +1,6 @@
 import { IconCompassRound } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCompassRound";
 import { Button } from "@chef/ui/components/button";
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -35,7 +35,6 @@ function EmptyState({
 
 export function HomePage({ initialProjectId }: { initialProjectId?: string }) {
   const { view } = useDesktopState();
-  const draftKey = useLocation({ select: (location) => location.state.__TSR_key });
   const selectedProjectId =
     view.status === "ready" &&
     view.snapshot.projects.some(
@@ -52,12 +51,7 @@ export function HomePage({ initialProjectId }: { initialProjectId?: string }) {
   }, [view.status, selectedProjectId]);
 
   if (view.status !== "ready") return null;
-  return (
-    <NewThreadComposer
-      key={`${draftKey}:${initialProjectId ?? ""}`}
-      initialProjectId={initialProjectId}
-    />
-  );
+  return <NewThreadComposer initialProjectId={initialProjectId} />;
 }
 
 export function NotFoundPage() {
