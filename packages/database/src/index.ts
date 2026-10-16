@@ -15,6 +15,7 @@ import {
   Project,
   ProjectId,
   RephraseSettings,
+  RunUsage,
   defaultRephraseSettings,
   Repository,
   RepositoryLocation,
@@ -38,6 +39,11 @@ export type ActivityEvents = {
   threadStarts: ReadonlyArray<string>;
   prompts: ReadonlyArray<string>;
   cumulativeUsage: ReadonlyArray<RunUsageEvent>;
+};
+
+export type GenerationUsage = {
+  threadUsage: ReadonlyArray<RunUsageEvent>;
+  rephrases: ReadonlyArray<{ createdAt: string; report: RunUsage }>;
 };
 
 type WithoutSequence<T> = T extends unknown ? Omit<T, "sequence" | "createdAt"> : never;
@@ -173,6 +179,8 @@ export interface Database {
   setForgeHostEnabled(host: ForgeHost, enabled: boolean): Promise<void>;
   approvalRules(repositoryId: string): Promise<ReadonlyArray<ApprovalRule>>;
   activityEvents(projectId: string | null, since: string): Promise<ActivityEvents>;
+  recordRephraseUsage(report: RunUsage): Promise<void>;
+  generationUsage(): Promise<GenerationUsage>;
   addApprovalRule(repositoryId: string, rule: ApprovalRule): Promise<void>;
   close(): Promise<void>;
 }
@@ -569,6 +577,12 @@ export async function openDatabase(filename: string): Promise<Database> {
             yield* sql`CREATE TABLE IF NOT EXISTS rephrase_settings (
           singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
           settings TEXT NOT NULL
+        )`;
+
+            yield* sql`CREATE TABLE IF NOT EXISTS rephrase_usage (
+          id TEXT PRIMARY KEY,
+          created_at TEXT NOT NULL,
+          report TEXT NOT NULL
         )`;
 
             yield* sql`CREATE TABLE IF NOT EXISTS approval_rules (
@@ -1890,6 +1904,51 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                   return event.type === "run-usage" ? [event] : [];
                 }),
+              };
+            }),
+          );
+        }),
+      ),
+    recordRephraseUsage: (report) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const encoded = Schema.encodeSync(Schema.parseJson(RunUsage))(report);
+
+          yield* sql`INSERT INTO rephrase_usage (id, created_at, report)
+            VALUES (${randomUUID()}, ${new Date().toISOString()}, ${encoded})`;
+        }),
+      ),
+    generationUsage: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const usage = yield* sql<{ event: string }>`SELECT event FROM conversation_events
+              WHERE json_extract(event, '$.type') = 'run-usage'
+              ORDER BY thread_id, sequence`;
+
+              const rephrases = yield* sql<{ createdAt: string; report: string }>`SELECT
+                created_at AS createdAt, report FROM rephrase_usage ORDER BY created_at`;
+
+              return {
+                threadUsage: usage.flatMap((row) => {
+                  const event = Schema.decodeUnknownSync(Schema.parseJson(ConversationEvent))(
+                    row.event,
+                  );
+
+                  return event.type === "run-usage" ? [event] : [];
+                }),
+                // SAFETY: skip reports this build cannot read; they only feed estimates.
+                rephrases: rephrases.flatMap((row) =>
+                  Option.toArray(
+                    Schema.decodeUnknownOption(Schema.parseJson(RunUsage))(row.report).pipe(
+                      Option.map((report) => ({ createdAt: row.createdAt, report })),
+                    ),
+                  ),
+                ),
               };
             }),
           );

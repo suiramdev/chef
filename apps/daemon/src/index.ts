@@ -21,6 +21,7 @@ import { inspectRepository, RepositoryError, withRepositories } from "./projects
 import { listSkills, listWorkspaceFiles } from "./prompt-context";
 import { createPullRequest, threadPullRequests } from "./pull-requests";
 import { PromptRephraser } from "./rephrase";
+import { spending } from "./spending";
 import { TerminalError, TerminalManager } from "./terminals";
 import { inspectThreadCheckout, removeThreadWorktree, repositoryBranches } from "./threads";
 import { forgeStatus, listForgeRepositories, listTools, ToolError, updateHarness } from "./tools";
@@ -384,6 +385,16 @@ const serve = (
             const events = yield* attempt(() => store.activityEvents(command.projectId, since));
 
             send({ id, type: "activity", days: activityDays(events, since) });
+
+            return;
+          }
+
+          if (command.type === "spending") {
+            const usage = yield* attempt(() => store.generationUsage());
+            const { threads } = yield* attempt(() => store.snapshot());
+            const names = new Map(threads.map((thread) => [thread.id, thread.name]));
+
+            send({ id, type: "spending", spending: spending(usage, names) });
 
             return;
           }

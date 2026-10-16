@@ -511,6 +511,34 @@ export const RunUsage = Schema.Struct({
 
 export type RunUsage = typeof RunUsage.Type;
 
+export const GenerationKind = Schema.Literal("reply", "title", "delegation", "rephrase");
+
+export type GenerationKind = typeof GenerationKind.Type;
+
+const Cost = Schema.Number.pipe(Schema.finite(), Schema.nonNegative());
+const Count = Schema.Int.pipe(Schema.nonNegative());
+
+export const Spending = Schema.Struct({
+  costUsd: Cost,
+  since: Schema.NullOr(Schema.String),
+  generations: Schema.Array(Schema.Struct({ kind: GenerationKind, costUsd: Cost, count: Count })),
+  threads: Schema.Struct({
+    count: Count,
+    priciest: Schema.NullOr(
+      Schema.Struct({ threadId: ThreadId, name: Schema.String, costUsd: Cost }),
+    ),
+  }),
+  models: Schema.Array(Schema.Struct({ model: Schema.String, costUsd: Cost })),
+  tokens: Schema.Struct({
+    inputTokens: Count,
+    outputTokens: Count,
+    cacheReadTokens: Count,
+    cacheWriteTokens: Count,
+  }),
+});
+
+export type Spending = typeof Spending.Type;
+
 export const ToolOperation = Schema.Struct({
   command: Schema.optional(Schema.String.pipe(Schema.maxLength(1024))),
   path: Schema.optional(Schema.String.pipe(Schema.maxLength(1024))),

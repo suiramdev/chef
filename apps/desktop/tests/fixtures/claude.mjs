@@ -758,9 +758,25 @@ async function user(message) {
 
     if (process.env.CHEF_FIXTURE_REPHRASE_GATE === "1") await released("rephrase");
 
-    result("", {
-      prompt: `Rephrased with ${images.length} image(s): ${original.replace("tidy", "clean up")}`,
-    });
+    result(
+      "",
+      {
+        prompt: `Rephrased with ${images.length} image(s): ${original.replace("tidy", "clean up")}`,
+      },
+      false,
+      {
+        total_cost_usd: 0.02,
+        modelUsage: {
+          "claude-haiku-4-5-20251001": {
+            costUSD: 0.02,
+            inputTokens: 30,
+            outputTokens: 12,
+            cacheReadInputTokens: 0,
+            cacheCreationInputTokens: 0,
+          },
+        },
+      },
+    );
 
     return;
   }

@@ -14,6 +14,7 @@ import {
   type MessageAttachment,
   type PullRequest,
   type Skill,
+  type Spending,
   type TerminalSession,
   type WorkspacePullRequest,
   type WorkspaceChanges,
@@ -204,6 +205,13 @@ export const desktop = {
     if (response.type !== "activity") throw new Error("Unexpected response from the local service");
 
     return response.days;
+  },
+  spending: async (): Promise<Spending> => {
+    const response = await send({ type: "spending" });
+
+    if (response.type !== "spending") throw new Error("Unexpected response from the local service");
+
+    return response.spending;
   },
   repositoryBranches: async (
     projectId: string,

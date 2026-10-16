@@ -59,6 +59,8 @@ const homeRoute = createRoute({
   },
 });
 
+const analyticsRoute = createRoute({ getParentRoute: () => rootRoute, path: "analytics" });
+
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "settings" });
 
 const settingsIndexRoute = createRoute({
@@ -123,6 +125,7 @@ const archivedRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   homeRoute,
   threadRoute,
+  analyticsRoute,
   settingsRoute.addChildren([
     settingsIndexRoute,
     generalRoute,
