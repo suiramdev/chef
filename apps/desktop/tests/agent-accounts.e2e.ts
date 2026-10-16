@@ -387,17 +387,12 @@ test("browser sign-in connects only its default profile, then account selection 
     expect(thread.agentAccountId).toBe(claude.id);
     expect(thread.harnessId).toBe("claude");
 
-    const accountLink = window.getByRole("link", {
-      name: `Provider: ${claude.name} · Claude Code`,
-      exact: true,
-    });
-
     await closeChat(window);
 
-    await expect(accountLink).toBeVisible();
-
     const threadRoute = await window.evaluate(() => location.hash);
-    await accountLink.click();
+    await window.evaluate(() => {
+      location.hash = "/settings/accounts";
+    });
 
     await expect(window.getByRole("heading", { name: "Provider", exact: true })).toBeVisible();
 
@@ -439,7 +434,9 @@ test("browser sign-in connects only its default profile, then account selection 
         location.hash = route;
       }, threadRoute);
 
-      await expectReachableWithoutScrolling(accountLink);
+      await expectReachableWithoutScrolling(
+        window.getByRole("button", { name: "Add pane", exact: true }),
+      );
 
       await desktop.screenshot(
         test
@@ -448,11 +445,9 @@ test("browser sign-in connects only its default profile, then account selection 
       );
     }
 
-    await accountLink.focus();
-
-    await expect(accountLink).toBeFocused();
-
-    await window.keyboard.press("Enter");
+    await window.evaluate(() => {
+      location.hash = "/settings/accounts";
+    });
 
     await expect(window.getByRole("heading", { name: "Provider", exact: true })).toBeVisible();
 
@@ -565,13 +560,6 @@ test("migrated Claude Thread recalls old native memory only in its original prof
     expect(history.events).toEqual(seeded.events);
 
     await openThread(window, legacy.id);
-
-    await expect(
-      window.getByRole("link", {
-        name: `Provider: ${claude.name} · Claude Code`,
-        exact: true,
-      }),
-    ).toBeVisible();
 
     await expect(window.getByRole("article", { name: "You message", exact: true })).toContainText(
       seeded.historyPrompt,
@@ -1461,17 +1449,9 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
       window.getByRole("article", { name: "claude message", exact: true }),
     ).toContainText(markerB);
 
-    await closeChat(window);
-
-    await expect(
-      window.getByRole("link", { name: `Provider: ${b.name} · Claude Code`, exact: true }),
-    ).toBeVisible();
-
-    await window
-      .getByRole("link", { name: `Provider: ${b.name} · Claude Code`, exact: true })
-      .focus();
-
-    await window.keyboard.press("Enter");
+    await window.evaluate(() => {
+      location.hash = "/settings/accounts";
+    });
 
     await window
       .getByRole("button", { name: `Account details for ${b.name}`, exact: true })

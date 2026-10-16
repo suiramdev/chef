@@ -125,15 +125,7 @@ function ConversationWorkspace({
 }) {
   const conversation = useConversation(thread.id);
   const catalog = useAccountModels(thread.agentAccountId);
-  const { view, connectionLost } = useDesktopState();
-  const account =
-    view.status === "ready"
-      ? view.snapshot.agentAccounts.find((item) => item.id === thread.agentAccountId)
-      : undefined;
-
-  const accountLabel = account
-    ? `${account.name} · ${account.harnessId === "claude" ? "Claude Code" : "Codex"}`
-    : "Account unavailable";
+  const { connectionLost } = useDesktopState();
 
   const approval = conversation.approvals[0];
 
@@ -148,18 +140,6 @@ function ConversationWorkspace({
           : project.repositories.length === 0
             ? "This Project has no repositories."
             : "This Thread has no prepared repository workspace."
-      }
-      accountDetails={
-        <Button
-          variant="ghost"
-          size="sm"
-          className="min-w-0 max-w-64 shrink"
-          render={<Link to="/settings/accounts" />}
-          aria-label={`Provider: ${accountLabel}`}
-          title={accountLabel}
-        >
-          <span className="truncate">{accountLabel}</span>
-        </Button>
       }
       costDetails={
         <ThreadUsage

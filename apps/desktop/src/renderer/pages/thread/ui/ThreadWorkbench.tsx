@@ -76,7 +76,6 @@ export function ThreadWorkbench({
   project,
   sessions,
   children,
-  accountDetails,
   costDetails,
   runStatus,
   workspaceSummary,
@@ -86,7 +85,6 @@ export function ThreadWorkbench({
   project: Project;
   sessions: ReadonlyArray<Session>;
   children: ReactNode;
-  accountDetails?: ReactNode;
   costDetails?: ReactNode;
   runStatus?: (showChat: (targetId: string) => void) => ReactNode;
   workspaceSummary?: ReactNode;
@@ -450,7 +448,6 @@ export function ThreadWorkbench({
           </div>
         </div>
         <div className="ml-auto flex min-w-0 items-center gap-1">
-          {accountDetails}
           {costDetails}
           <Button
             ref={addButton}
