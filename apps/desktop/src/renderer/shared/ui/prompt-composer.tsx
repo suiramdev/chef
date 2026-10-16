@@ -822,6 +822,11 @@ export function PromptComposer({
           aria-controls={listed ? `${id}-menu` : undefined}
           aria-activedescendant={listed ? `${id}-option-${active}` : undefined}
         />
+        {issue && (
+          <p id={`${id}-error`} role="alert" className="px-4 pb-1 text-sm text-destructive">
+            {issue}
+          </p>
+        )}
         <ComposerFooter>
           <ComposerFooterStart>
             <Tooltip>
@@ -863,7 +868,18 @@ export function PromptComposer({
             )}
             {controls}
           </ComposerFooterStart>
-          <ComposerFooterEnd>{submit}</ComposerFooterEnd>
+          <ComposerFooterEnd>
+            {rephrased && !issue && (
+              <span className="flex items-center gap-1 ps-1.5 text-sm text-muted-foreground motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300 motion-reduce:animate-in motion-reduce:fade-in-0">
+                <IconSparklesTwo aria-hidden="true" className="size-4 text-chart-2" />
+                Rephrased
+                <Button type="button" variant="ghost" size="sm" onClick={undoRephrase}>
+                  Undo
+                </Button>
+              </span>
+            )}
+            {submit}
+          </ComposerFooterEnd>
         </ComposerFooter>
         <ComposerSparkles state={rephrasing ? "active" : landed ? "done" : "idle"} />
         <ComposerDropOverlay visible={dragging} />
@@ -891,21 +907,6 @@ export function PromptComposer({
       <p role="status" className="sr-only">
         {rephrasing ? "Rephrasing your prompt…" : rephrased ? "Prompt rephrased." : ""}
       </p>
-      {issue ? (
-        <p id={`${id}-error`} role="alert" className="mt-2 px-1 text-sm text-destructive">
-          {issue}
-        </p>
-      ) : (
-        rephrased && (
-          <p className="mt-2 flex items-center gap-1.5 ps-2.5 text-sm text-muted-foreground motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-top-1 motion-safe:duration-300 motion-reduce:animate-in motion-reduce:fade-in-0">
-            <IconSparklesTwo aria-hidden="true" className="size-4 text-chart-2" />
-            Prompt rephrased.
-            <Button type="button" variant="ghost" size="sm" onClick={undoRephrase}>
-              Undo
-            </Button>
-          </p>
-        )
-      )}
     </form>
   );
 }
