@@ -20,6 +20,7 @@ import { useTapGesture } from "../../lib/hooks/use-tap-gesture";
 export interface PreviewRailItem {
   id: string;
   label: string;
+  tone?: "primary";
   ariaLabel?: string;
   description?: ReactNode;
   href?: string;
@@ -178,7 +179,13 @@ export function PreviewRail({
                 className={cn(
                   "block bg-current",
                   isHorizontal ? "h-12 w-0.5 origin-bottom" : "h-0.5 w-12 origin-left",
-                  highlighted ? "text-foreground" : undefined,
+                  item.tone === "primary"
+                    ? highlighted
+                      ? "text-primary"
+                      : "text-primary/60"
+                    : highlighted
+                      ? "text-foreground"
+                      : undefined,
                 )}
               />
             </>

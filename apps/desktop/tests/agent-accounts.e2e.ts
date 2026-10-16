@@ -331,13 +331,11 @@ test("browser sign-in connects only its default profile, then account selection 
 
     expect(rejected === null || rejected.type === "error").toBe(true);
 
-    await window.getByLabel("Prompt", { exact: true }).fill("fixture:no-repositories");
+    await window.getByLabel("Prompt", { exact: true }).fill("Discuss the product");
     await window.getByRole("button", { name: "Start conversation", exact: true }).click();
 
     await expect(window.getByRole("alert")).toBeVisible();
-    await expect(window.getByLabel("Prompt", { exact: true })).toHaveText(
-      "fixture:no-repositories",
-    );
+    await expect(window.getByLabel("Prompt", { exact: true })).toHaveText("Discuss the product");
 
     expect((await snapshot(window)).threads).toEqual([]);
 
@@ -375,7 +373,7 @@ test("browser sign-in connects only its default profile, then account selection 
 
     await expect(selector).toHaveAccessibleName(`Model: ${claude.name}, Default`);
 
-    await window.getByLabel("Prompt", { exact: true }).fill("fixture:no-repositories");
+    await window.getByLabel("Prompt", { exact: true }).fill("Discuss the product");
     await window.getByRole("button", { name: "Start conversation", exact: true }).click();
 
     await expect(
@@ -608,6 +606,7 @@ test("migrated Claude Thread recalls old native memory only in its original prof
         model: null,
         effort: null,
         fastMode: false,
+        approvalMode: "ask",
       });
 
       expect(reply.type).toBe("conversation-ack");
@@ -669,6 +668,7 @@ test("migrated Claude Thread recalls old native memory only in its original prof
           model: null,
           effort: null,
           fastMode: false,
+          approvalMode: "ask",
         })
       ).type,
     ).toBe("conversation-ack");
@@ -841,7 +841,7 @@ test("a ready default Claude account starts while another native account probe i
         );
 
         process.kill(probePid, 0);
-        await window.getByLabel("Prompt", { exact: true }).fill("fixture:no-repositories");
+        await window.getByLabel("Prompt", { exact: true }).fill("Discuss the product");
         await window.getByRole("button", { name: "Start conversation", exact: true }).click();
 
         await expect
@@ -1383,6 +1383,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
         model: null,
         effort: null,
         fastMode: false,
+        approvalMode: "ask",
       });
 
       if (reply.type !== "conversation-started")
@@ -1533,6 +1534,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
           model: null,
           effort: null,
           fastMode: false,
+          approvalMode: "ask",
         }),
       ).toMatchObject({ type: "conversation-ack" });
 
@@ -1585,6 +1587,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
         model: null,
         effort: null,
         fastMode: false,
+        approvalMode: "ask",
       }),
     ).toMatchObject({ type: "conversation-ack" });
 
@@ -2164,7 +2167,7 @@ test("native subscription quotas stay profile-scoped, refresh honestly and never
         await window.getByRole("link", { name: "New thread", exact: true }).click();
         await chooseAccount(window, a.account.name);
 
-        await window.getByLabel("Prompt", { exact: true }).fill("fixture:no-repositories");
+        await window.getByLabel("Prompt", { exact: true }).fill("Discuss the product");
         await window.getByRole("button", { name: "Start conversation", exact: true }).click();
 
         await expect.poll(async () => (await snapshot(window)).threads.length).toBe(1);
@@ -2351,6 +2354,7 @@ test("account activation persists without replacing a chosen identity or cancell
       model: null,
       effort: null,
       fastMode: false,
+      approvalMode: "ask",
     });
 
     expect(rejected).toMatchObject({
@@ -2449,6 +2453,7 @@ test("account activation persists without replacing a chosen identity or cancell
           model: null,
           effort: null,
           fastMode: false,
+          approvalMode: "ask",
         });
 
         expect(deniedFollowup).toMatchObject({
@@ -2571,11 +2576,12 @@ test("disabling during native preflight rejects initial and follow-up reservatio
       projectId: project.projectId,
       agentAccountId: claude.id,
       mode: "checkout",
-      prompt: "fixture:no-repositories",
+      prompt: "Discuss the product",
       context: { mentions: [], attachmentIds: [] },
       model: null,
       effort: null,
       fastMode: false,
+      approvalMode: "ask",
     });
 
     if (started.type !== "conversation-started") throw new Error("Expected existing native Thread");
@@ -2615,6 +2621,7 @@ test("disabling during native preflight rejects initial and follow-up reservatio
                     model: null,
                     effort: null,
                     fastMode: false,
+                    approvalMode: "ask",
                   }
                 : {
                     type: "send-message",
@@ -2624,6 +2631,7 @@ test("disabling during native preflight rejects initial and follow-up reservatio
                     model: null,
                     effort: null,
                     fastMode: false,
+                    approvalMode: "ask",
                   },
             ).catch((cause: unknown) => ({ type: "transport-error" as const, cause }));
 
@@ -2674,11 +2682,12 @@ test("disabling during native preflight rejects initial and follow-up reservatio
         const recovered = await request(window, {
           type: "send-message",
           threadId: started.threadId,
-          prompt: "fixture:no-repositories",
+          prompt: "Discuss the product",
           context: { mentions: [], attachmentIds: [] },
           model: null,
           effort: null,
           fastMode: false,
+          approvalMode: "ask",
         });
 
         expect(recovered.type).not.toBe("error");

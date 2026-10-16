@@ -559,7 +559,7 @@ test("New Thread mentions repositories and files inline, preserves unavailable-a
     await prompt.press("End");
     await prompt.press("Shift+Enter");
 
-    await form.getByRole("button", { name: "Workspace: New worktree", exact: true }).click();
+    await window.getByRole("button", { name: "Workspace: New worktree", exact: true }).click();
     await window.getByRole("menuitemradio", { name: "Existing checkout", exact: true }).click();
 
     await expect(form.getByRole("button", { name: /^Model: / })).toBeDisabled();
@@ -663,7 +663,6 @@ test("New Thread mentions repositories and files inline, preserves unavailable-a
     await start.scrollIntoViewIfNeeded();
 
     await expect(start).toBeInViewport();
-    await expect(form.getByRole("button", { name: /^Workspace: / })).toBeInViewport();
     await expect(form.getByRole("button", { name: /^Model: / })).toBeInViewport();
 
     await expect
@@ -760,7 +759,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
     await picker.getByRole("button", { name: /^Claude/ }).click();
     await picker.getByRole("option", { name: "Default (Fixture Opus)", exact: true }).click();
-    const initial = "fixture:no-repositories fixture:approval";
+    const initial = "fixture:approval";
     await window.getByLabel("Prompt", { exact: true }).fill(initial);
     const executable = path.join(fixture.binDirectory, "claude");
     await rename(executable, `${executable}-paused`);
@@ -890,10 +889,7 @@ test("Thread usage preserves reported model costs across resume and exposes opti
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
   await withDesktop(async (desktop) => {
-    const { window, gate } = await openControlledConversation(
-      desktop,
-      "fixture:no-repositories fixture:usage-gated",
-    );
+    const { window, gate } = await openControlledConversation(desktop, "fixture:usage-gated");
 
     const trigger = window.getByRole("button", { name: /^Thread usage:/ });
     const popup = window.getByRole("dialog", { name: "Thread usage", exact: true });
@@ -1026,7 +1022,7 @@ test("Thread usage preserves reported model costs across resume and exposes opti
 
     await trigger.click();
     await expectCollapsed();
-    await expectUsd(total, 1.25);
+    await expectUsd(total, 1);
     await expectUsd(modelCost("claude-sonnet-4-5-20250929"), 0.75);
 
     await expect(unknown).toHaveText(/^Unavailable$/i);
@@ -1040,14 +1036,14 @@ test("Thread usage preserves reported model costs across resume and exposes opti
       window.getByRole("status").filter({ hasText: /^Response complete$/ }),
     ).toBeVisible();
 
-    await expectUsd(total, 2.25);
-    await expectUsd(modelCost("claude-haiku-4-5-20251001"), 0.5);
+    await expectUsd(total, 2);
+    await expectUsd(modelCost("claude-haiku-4-5-20251001"), 0.25);
     await expectUsd(modelCost("claude-sonnet-4-5-20250929"), 1.75);
 
     await expect(unknown).toHaveText(/^Unavailable$/i);
     await expect(unknown).toBeVisible();
 
-    await expectMetrics([125, 47, 27, 17]);
+    await expectMetrics([115, 45, 24, 13]);
     await moreInfo.press("Space");
     await expectCollapsed();
     await moreInfo.press("Escape");
@@ -1067,7 +1063,7 @@ test("Thread usage preserves reported model costs across resume and exposes opti
       await expectReachable(trigger);
       await trigger.click();
       await expectCollapsed();
-      await expectUsd(total, 2.25);
+      await expectUsd(total, 2);
 
       await expect(unknown).toHaveText(/^Unavailable$/i);
       await expect(unknown).toBeVisible();
@@ -1079,7 +1075,7 @@ test("Thread usage preserves reported model costs across resume and exposes opti
 
       await moreInfo.focus();
       await moreInfo.press("Enter");
-      await expectMetrics([125, 47, 27, 17]);
+      await expectMetrics([115, 45, 24, 13]);
       await expectPopupFits();
       await desktop.screenshot(
         test.info().outputPath(`thread-usage-${viewport.name}-expanded.png`),
@@ -1127,10 +1123,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
   await withDesktop(async (desktop) => {
-    const { window, gate } = await openControlledConversation(
-      desktop,
-      "fixture:no-repositories fixture:markdown-gated",
-    );
+    const { window, gate } = await openControlledConversation(desktop, "fixture:markdown-gated");
 
     const externalRequests: string[] = [];
     await window.route(/https?:\/\/chef-markdown\.invalid\//, async (route) => {
@@ -1343,10 +1336,7 @@ test("reader PageUp and wheel release the live edge; hidden Chat preserves draft
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(180_000);
   await withDesktop(async (desktop) => {
-    const { window, gate } = await openControlledConversation(
-      desktop,
-      "fixture:no-repositories fixture:live-edge-gated",
-    );
+    const { window, gate } = await openControlledConversation(desktop, "fixture:live-edge-gated");
 
     await window.emulateMedia({ reducedMotion: "no-preference" });
 
@@ -1608,7 +1598,7 @@ test("real Chef delegated activity exposes working, completed and stopped output
     const task = "Inspect the release fixture:child-gated";
     const { window, gate } = await openControlledConversation(
       desktop,
-      `fixture:no-repositories fixture:delegate=${JSON.stringify([{ task, tools: ["Read"] }])}`,
+      `fixture:delegate=${JSON.stringify([{ task, tools: ["Read"] }])}`,
     );
 
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
@@ -1846,7 +1836,7 @@ test("a failed delegated response keeps its partial output and exact error after
     const task = "Inspect failure fixture:child-error-gated";
     const { window, gate } = await openControlledConversation(
       desktop,
-      `fixture:no-repositories fixture:delegate=${JSON.stringify([{ task, tools: ["Read"] }])}`,
+      `fixture:delegate=${JSON.stringify([{ task, tools: ["Read"] }])}`,
     );
 
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
@@ -1918,10 +1908,7 @@ test("Chef questions reject blank answers with focus, deliver selected and custo
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
   await withDesktop(async (desktop) => {
-    const { window } = await openControlledConversation(
-      desktop,
-      "fixture:no-repositories fixture:questions",
-    );
+    const { window } = await openControlledConversation(desktop, "fixture:questions");
 
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
     const option = approval.getByRole("group", { name: "Which fixture option?", exact: true });
@@ -2025,7 +2012,7 @@ for (const scenario of [
     await withDesktop(async (desktop) => {
       const { window, gate } = await openControlledConversation(
         desktop,
-        `fixture:no-repositories fixture:reveal-gated fixture:reveal-${scenario.outcome}`,
+        `fixture:reveal-gated fixture:reveal-${scenario.outcome}`,
       );
 
       await window.emulateMedia({ reducedMotion: scenario.motion });
@@ -2124,7 +2111,6 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     const { window, gate, launchEnvironment } = await openControlledConversation(
       desktop,
       "fixture:primary-tools",
-      { CHEF_FIXTURE_METADATA_GATE: "1" },
     );
 
     const activity = window.getByRole("region", { name: "Agent activity", exact: true });
@@ -2144,10 +2130,6 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     await expect(transcript.getByRole("status")).toHaveCount(0);
     await expect(activity).toHaveCount(0);
 
-    const preparationStatus = await runStatus.innerText();
-    await writeFile(`${gate}.metadata`, "");
-
-    await expect(runStatus).not.toHaveText(preparationStatus);
     await expect(runStatus).toHaveCount(1);
     await expect(transcript.getByRole("status")).toHaveCount(0);
     await expect(transcript.getByRole("log")).toHaveAttribute("aria-busy", "true");
@@ -2550,7 +2532,7 @@ test("always allowing a primary tool remembers the rule and skips the next ident
       "Fixture",
     );
 
-    const prompt = "fixture:primary-approval fixture:implicit:pantry";
+    const prompt = "fixture:primary-approval";
     const { window } = await openControlledConversation(desktop, prompt, {}, [
       { type: "local", path: repository },
     ]);
@@ -2690,6 +2672,7 @@ test("a sent message shows inline repository and file mentions, attachment chips
       model: null,
       effort: null,
       fastMode: false,
+      approvalMode: "ask",
       context: {
         mentions: [
           { start: 22, end: 30, target: { type: "repository", repositoryId: kitchen.id } },
@@ -2831,6 +2814,7 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
       model: null,
       effort: null,
       fastMode: false,
+      approvalMode: "ask",
       context: {
         mentions: [
           { start: 18, end: 26, target: { type: "repository", repositoryId: kitchen.id } },

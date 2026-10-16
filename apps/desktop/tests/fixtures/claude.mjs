@@ -717,48 +717,20 @@ async function user(message) {
 
   await pause(100);
 
-  if (prompt.includes("CHEF_METADATA_REQUEST\n")) {
-    const context = JSON.parse(prompt.split("CHEF_METADATA_REQUEST\n")[1]);
+  if (prompt.includes("CHEF_TITLE_REQUEST\n")) {
+    const context = JSON.parse(prompt.split("CHEF_TITLE_REQUEST\n")[1]);
 
-    if (process.env.CHEF_FIXTURE_METADATA_GATE === "1") await released("metadata");
+    if (process.env.CHEF_FIXTURE_TITLE_GATE === "1") await released("title");
 
-    if (context.prompt.includes("fixture:metadata-failure")) {
-      result("Controlled metadata failure", undefined, true);
-
-      return;
-    }
-
-    if (context.prompt.includes("fixture:invalid-metadata")) {
-      result("", { name: "", repositories: [{ repositoryId: randomUUID(), branch: "bad" }] });
+    if (context.prompt.includes("fixture:title-failure")) {
+      result("Controlled title failure", undefined, true);
 
       return;
     }
-
-    let selected = context.selectedRepositoryIds;
-
-    if (!selected.length && context.prompt.includes("fixture:implicit:")) {
-      selected = context.project.repositories
-        .filter((repository) => context.prompt.includes("fixture:implicit:" + repository.name))
-        .map((repository) => repository.id);
-    }
-
-    if (context.prompt.includes("fixture:no-repositories")) selected = [];
-    const repositories = selected.map((repositoryId, index) => ({
-      repositoryId,
-      branch:
-        context.mode === "checkout"
-          ? null
-          : context.prompt.includes("fixture:invalid-branch")
-            ? "bad..branch"
-            : context.prompt.includes("fixture:duplicate-branch") ||
-                (context.prompt.includes("fixture:partial-rollback") && index > 0)
-              ? "main"
-              : "fixture/" + randomUUID().slice(0, 8),
-    }));
 
     result(
       "",
-      { name: "Fixture conversation", repositories },
+      { title: "Fixture conversation" },
       false,
       context.prompt.includes("fixture:usage-gated")
         ? {

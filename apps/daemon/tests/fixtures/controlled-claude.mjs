@@ -40,10 +40,6 @@ const Scenario = Schema.Struct({
   concurrent: Schema.optional(Schema.Boolean),
 });
 
-const MetadataRequest = Schema.Struct({
-  project: Schema.Struct({ repositories: Schema.Array(Schema.Struct({ id: Schema.String })) }),
-});
-
 const Prompt = Schema.Struct({ prompt: Schema.String });
 
 const PromptContent = Schema.Union(
@@ -133,18 +129,8 @@ async function run(message) {
     plugins: [],
   });
 
-  if (prompt.includes("CHEF_METADATA_REQUEST\n")) {
-    const { project } = Schema.decodeUnknownSync(Schema.parseJson(MetadataRequest))(
-      prompt.split("CHEF_METADATA_REQUEST\n")[1],
-    );
-
-    complete({
-      name: "Controlled conversation",
-      repositories: project.repositories.map((repository) => ({
-        repositoryId: repository.id,
-        branch: null,
-      })),
-    });
+  if (prompt.includes("CHEF_TITLE_REQUEST\n")) {
+    complete({ title: "Controlled conversation" });
 
     return;
   }

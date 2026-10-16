@@ -1,5 +1,6 @@
 import { IconArrowRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRight";
 import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
+import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
 import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
 import { IconCircleDotted } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDotted";
 import { IconDifferenceModified } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDifferenceModified";
@@ -10,6 +11,7 @@ import { IconSquareBehindSquare1 } from "@central-icons-react/round-outlined-rad
 import type {
   ChangedFile,
   DiffSession,
+  Project,
   Thread,
   WorkspaceChanges as WorkspaceChangesData,
   WorkspaceFileDiff,
@@ -20,7 +22,8 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@chef/ui/components/collapsible";
-import { useEffect, useRef, useState } from "react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
 import { FileDiffViewer } from "./FileDiffViewer";
@@ -46,6 +49,8 @@ function fileKey(file: { path: string; staged: boolean }) {
   return `${file.staged}:${file.path}`;
 }
 
+type WorkspaceLabel = { name: string; branch: string | null };
+
 function ChangesPlaceholder() {
   return (
     <div aria-hidden="true" className="space-y-2">
@@ -62,46 +67,135 @@ function ChangesPlaceholder() {
 
 export function ThreadChanges({
   thread,
-  repositoryId,
+  project,
   sessions,
+  selected,
+  onSelect,
 }: {
   thread: Thread;
-  repositoryId: string | undefined;
+  project: Project;
   sessions: ReadonlyArray<DiffSession>;
+  selected: string | null;
+  onSelect(repositoryId: string): void;
 }) {
+  const [counts, setCounts] = useState<Readonly<Record<string, number>>>({});
+  const active = thread.workspaces.some((workspace) => workspace.repositoryId === selected)
+    ? selected
+    : (thread.workspaces[0]?.repositoryId ?? null);
+
+  const workspaceChanges = (workspace: Thread["workspaces"][number], label?: WorkspaceLabel) => (
+    <WorkspaceChanges
+      key={`${thread.id}:${workspace.repositoryId}`}
+      threadId={thread.id}
+      repositoryId={workspace.repositoryId}
+      label={label}
+      session={sessions.find((item) => item.repositoryId === workspace.repositoryId)}
+      onCount={(count) =>
+        setCounts((current) =>
+          current[workspace.repositoryId] === count
+            ? current
+            : { ...current, [workspace.repositoryId]: count },
+        )
+      }
+    />
+  );
+
   return (
     <section
       aria-label="Git changes"
       tabIndex={0}
-      className="min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:outline-ring"
+      className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:outline-ring"
     >
-      {!repositoryId && <h2 className="text-base font-semibold">Git changes</h2>}
-      {repositoryId ? (
-        <WorkspaceChanges
-          key={`${thread.id}:${repositoryId}`}
-          threadId={thread.id}
-          repositoryId={repositoryId}
-          session={sessions.find((item) => item.repositoryId === repositoryId)}
-        />
+      {thread.workspaces.length === 0 ? (
+        <div className="space-y-3 p-3">
+          <h2 className="text-base font-semibold">Git changes</h2>
+          <p className="text-sm text-muted-foreground">
+            This thread has no prepared workspace. Git changes need a Repository workspace.
+          </p>
+        </div>
+      ) : thread.workspaces.length === 1 ? (
+        <div className="p-3">{workspaceChanges(thread.workspaces[0]!)}</div>
       ) : (
-        <p className="text-sm text-muted-foreground">
-          {thread.workspaces.length === 0
-            ? "This thread has no prepared workspace. Git changes need a Repository workspace."
-            : "Choose a workspace to review its changes."}
-        </p>
+        <Tabs
+          value={active}
+          onValueChange={(value) => {
+            const workspace = thread.workspaces.find((item) => item.repositoryId === value);
+
+            if (workspace) onSelect(workspace.repositoryId);
+          }}
+        >
+          <div className="border-b px-3">
+            <TabsList variant="line" aria-label="Workspaces">
+              {thread.workspaces.map((workspace) => {
+                const count = counts[workspace.repositoryId];
+
+                return (
+                  <TabsTrigger key={workspace.repositoryId} value={workspace.repositoryId}>
+                    {project.repositories.find(
+                      (repository) => repository.id === workspace.repositoryId,
+                    )?.name ?? "Repository unavailable"}
+                    {count !== undefined && count > 0 && (
+                      <span className="text-xs tabular-nums text-muted-foreground">{count}</span>
+                    )}
+                  </TabsTrigger>
+                );
+              })}
+            </TabsList>
+          </div>
+          {thread.workspaces.map((workspace) => (
+            <TabsContent key={workspace.repositoryId} value={workspace.repositoryId} keepMounted>
+              <div className="px-3 pt-1 pb-3">
+                {workspaceChanges(workspace, {
+                  name:
+                    project.repositories.find(
+                      (repository) => repository.id === workspace.repositoryId,
+                    )?.name ?? "Repository unavailable",
+                  branch: workspace.branch,
+                })}
+              </div>
+            </TabsContent>
+          ))}
+        </Tabs>
       )}
     </section>
+  );
+}
+
+function WorkspaceHeading({
+  label,
+  children,
+}: {
+  label: WorkspaceLabel | undefined;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-2">
+      <h2 className={label ? "sr-only" : "text-sm font-semibold"}>
+        {label ? `${label.name} changes` : "Git changes"}
+      </h2>
+      {label?.branch && (
+        <span className="flex min-w-0 items-center gap-1 font-mono text-xs text-muted-foreground">
+          <IconBranch aria-hidden="true" className="size-3.5 shrink-0" />
+          <span className="truncate">{label.branch}</span>
+        </span>
+      )}
+      {children}
+    </div>
   );
 }
 
 function WorkspaceChanges({
   threadId,
   repositoryId,
+  label,
   session,
+  onCount,
 }: {
   threadId: string;
   repositoryId: string;
+  label: WorkspaceLabel | undefined;
   session?: DiffSession;
+  onCount(count: number): void;
 }) {
   const [error, setError] = useState<string>();
   const exists = session !== undefined;
@@ -118,11 +212,14 @@ function WorkspaceChanges({
     };
   }, [threadId, repositoryId, exists]);
 
-  if (session) return <WorkspaceChangesView key={session.id} session={session} />;
+  if (session)
+    return (
+      <WorkspaceChangesView key={session.id} session={session} label={label} onCount={onCount} />
+    );
 
   return (
     <div aria-busy={!error} className="space-y-4">
-      <h2 className="text-sm font-semibold">Git changes</h2>
+      <WorkspaceHeading label={label} />
       {error ? (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -139,7 +236,15 @@ function WorkspaceChanges({
   );
 }
 
-function WorkspaceChangesView({ session }: { session: DiffSession }) {
+function WorkspaceChangesView({
+  session,
+  label,
+  onCount,
+}: {
+  session: DiffSession;
+  label: WorkspaceLabel | undefined;
+  onCount(count: number): void;
+}) {
   const { threadId, repositoryId } = session;
   const [refresh, setRefresh] = useState(0);
   const [reading, setReading] = useState(true);
@@ -214,17 +319,26 @@ function WorkspaceChangesView({ session }: { session: DiffSession }) {
   const allExpanded = files.length > 0 && files.every((file) => expanded?.has(fileKey(file)));
   const anyExpanded = files.some((file) => expanded?.has(fileKey(file)));
 
+  const count = state.status === "ready" ? files.length : undefined;
+
+  useEffect(() => {
+    if (count !== undefined) onCount(count);
+  }, [count, onCount]);
+
   return (
-    <div aria-busy={reading} className="min-w-0 space-y-4">
+    <section
+      aria-label={label ? `${label.name} changes` : undefined}
+      aria-busy={reading}
+      className="min-w-0 space-y-4"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <h2 className="text-sm font-semibold">Git changes</h2>
-          {state.status === "ready" && (
-            <span className="text-xs text-muted-foreground">
-              {files.length} {files.length === 1 ? "change" : "changes"}
+        <WorkspaceHeading label={label}>
+          {count !== undefined && (
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {count} {count === 1 ? "change" : "changes"}
             </span>
           )}
-        </div>
+        </WorkspaceHeading>
         <div className="flex items-center gap-1">
           {files.length > 1 && (
             <>
@@ -319,7 +433,7 @@ function WorkspaceChangesView({ session }: { session: DiffSession }) {
             })}
           </div>
         ))}
-    </div>
+    </section>
   );
 }
 

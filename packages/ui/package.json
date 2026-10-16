@@ -40,6 +40,7 @@
     "./components/empty": "./src/components/ui/empty.tsx",
     "./components/field": "./src/components/ui/field.tsx",
     "./components/hover-card": "./src/components/ui/hover-card.tsx",
+    "./components/icon-stack": "./src/components/ui/icon-stack.tsx",
     "./components/inline-select": "./src/components/ui/inline-select.tsx",
     "./components/input-group": "./src/components/ui/input-group.tsx",
     "./components/input-otp": "./src/components/ui/input-otp.tsx",

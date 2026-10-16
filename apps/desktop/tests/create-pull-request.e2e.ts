@@ -182,6 +182,7 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
             model: null,
             effort: null,
             fastMode: false,
+            approvalMode: "ask",
           });
 
           if (started.type !== "conversation-started") throw new Error("Expected a conversation");
@@ -207,6 +208,57 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
             .toBeTruthy();
 
           defaultBranch = branch ?? null;
+
+          const changed = async () => {
+            const reply = await request(window, {
+              type: "thread-pull-requests",
+              threadId: started.threadId,
+            });
+
+            if (reply.type !== "thread-pull-requests") throw new Error("Expected pull requests");
+
+            return reply.pullRequests.map((entry) => entry.changed);
+          };
+
+          expect(await changed()).toEqual([false]);
+
+          await window.evaluate((id) => {
+            location.hash = `/threads/${id}`;
+          }, started.threadId);
+
+          await expect(
+            window.getByRole("region", { name: "Thread conversation", exact: true }),
+          ).toBeVisible();
+
+          await expect(
+            window.getByRole("region", { name: "Pull request", exact: true }),
+          ).toHaveCount(0);
+
+          await writeFile(path.join(workspacePath, "CHANGE.txt"), "Thread change\n");
+
+          expect(await changed()).toEqual([true]);
+
+          git(workspacePath, "add", "CHANGE.txt");
+          git(
+            workspacePath,
+            "-c",
+            "user.name=Chef test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "commit",
+            "-m",
+            "Thread change",
+          );
+
+          expect(await changed()).toEqual([true]);
+
+          await window.evaluate(() => {
+            location.hash = "/";
+          });
 
           await window.evaluate((id) => {
             location.hash = `/threads/${id}`;
@@ -243,7 +295,7 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
           await section.getByRole("button", { name: "Refresh pull request", exact: true }).click();
 
           await expect(
-            section.getByText(`No pull request for ${branch} on GitHub.`, { exact: true }),
+            section.getByText("No pull request on GitHub yet.", { exact: true }),
           ).toBeVisible();
 
           await section.getByRole("button", { name: "Create pull request", exact: true }).click();

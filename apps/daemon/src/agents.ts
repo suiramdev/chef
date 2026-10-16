@@ -67,6 +67,7 @@ export interface AgentRequest {
   resume: string | null;
   signal: AbortSignal;
   schema?: { readonly [key: string]: Json };
+  systemPrompt?: string;
   onSession?(sessionId: string): Promise<void>;
   onText?(text: string): Promise<void>;
   onToolActivity?(activity: ToolActivity): Promise<void>;

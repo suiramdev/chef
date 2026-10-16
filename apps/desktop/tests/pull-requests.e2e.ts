@@ -217,6 +217,7 @@ test("a Thread shows the GitHub pull request of its published branch and all its
             model: null,
             effort: null,
             fastMode: false,
+            approvalMode: "ask",
           });
 
           if (started.type !== "conversation-started") throw new Error("Expected a conversation");
@@ -252,6 +253,9 @@ test("a Thread shows the GitHub pull request of its published branch and all its
           git(workspace.workspacePath, "config", `branch.${branch}.remote`, "origin");
           git(workspace.workspacePath, "config", `branch.${branch}.merge`, "refs/heads/published");
           git(workspace.workspacePath, "config", "push.default", "upstream");
+
+          for (const item of workspaces)
+            await writeFile(path.join(item.workspacePath, "CHANGE.txt"), "Thread change\n");
 
           respond = (variables) =>
             variables.id === "PR_12"
@@ -380,7 +384,7 @@ test("a Thread shows the GitHub pull request of its published branch and all its
 
           await refresh.click();
 
-          await expect(message(`No pull request for ${branch} on GitHub.`)).toBeVisible();
+          await expect(message("No pull request on GitHub yet.")).toBeVisible();
           await expect(link).toHaveCount(0);
           expect(lookups.at(-1)).toEqual({
             owner: "ada",

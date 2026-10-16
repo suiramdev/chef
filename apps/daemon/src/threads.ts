@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, realpath, rm } from "node:fs/promises";
+import { lstat, mkdir, realpath, rm, rmdir } from "node:fs/promises";
 import { join } from "node:path";
 
-import type { Repository, ThreadWorkspace } from "@chef/domain";
+import { worktreeFolderName, type Repository, type ThreadWorkspace } from "@chef/domain";
 import { Effect, Either, Option } from "effect";
 
 import { attempt, noneOnErrorCode, runPromise } from "./errors";
@@ -100,10 +100,59 @@ export function inspectThreadCheckout(
   );
 }
 
+export function repositoryBranches(
+  repositoryPath: string,
+  signal: AbortSignal,
+): Promise<{ current: string | null; branches: string[] }> {
+  return runPromise(
+    Effect.gen(function* () {
+      const listed = yield* attempt(() =>
+        git(repositoryPath, ["for-each-ref", "--format=%(refname:short)", "refs/heads"], signal),
+      );
+
+      const current = yield* attempt(() =>
+        git(repositoryPath, ["branch", "--show-current"], signal),
+      );
+
+      return { current: current || null, branches: listed.split("\n").filter(Boolean) };
+    }).pipe(
+      Effect.mapError(
+        () =>
+          new RepositoryError(
+            "Couldn't list this Repository's branches. Check its path and Git installation.",
+            "repository",
+          ),
+      ),
+    ),
+  );
+}
+
+// SAFETY: exclusive reservation; never reuse or remove a folder Chef did not just create.
+const reserveWorktree = (threadDirectory: string, folder: string) =>
+  Effect.gen(function* () {
+    for (let suffix = 1; suffix <= 100; suffix++) {
+      const destination = join(threadDirectory, suffix === 1 ? folder : `${folder}-${suffix}`);
+      const created = yield* attempt(() => mkdir(destination)).pipe(noneOnErrorCode("EEXIST"));
+
+      if (Option.isSome(created)) return destination;
+    }
+
+    return yield* Effect.fail(new Error("No free worktree folder"));
+  }).pipe(
+    Effect.mapError(
+      () =>
+        new RepositoryError(
+          "Chef couldn't reserve a new workspace. Check the data directory permissions and try again.",
+          "repository",
+        ),
+    ),
+  );
+
 export function withWorktree(
   repository: Repository,
   branch: string,
-  worktreesDirectory: string,
+  base: string | null,
+  threadDirectory: string,
   save: (workspace: ThreadWorkspace) => Promise<void>,
   signal: AbortSignal,
 ): Promise<ThreadWorkspace> {
@@ -139,12 +188,18 @@ export function withWorktree(
         );
 
       const head = yield* attempt(() =>
-        git(repository.repositoryPath, ["rev-parse", "--verify", "HEAD^{commit}"], signal),
+        git(
+          repository.repositoryPath,
+          ["rev-parse", "--verify", `${base === null ? "HEAD" : `refs/heads/${base}`}^{commit}`],
+          signal,
+        ),
       ).pipe(
         Effect.mapError(
           () =>
             new RepositoryError(
-              "This Repository needs an accessible checkout and an initial commit before creating a Thread.",
+              base === null
+                ? "This Repository needs an accessible checkout and an initial commit before creating a Thread."
+                : `Branch "${base}" no longer exists in ${repository.name}. Choose another base branch.`,
               "repository",
             ),
         ),
@@ -162,9 +217,7 @@ export function withWorktree(
         ),
       );
 
-      const id = randomUUID();
-
-      yield* attempt(() => mkdir(worktreesDirectory, { recursive: true })).pipe(
+      yield* attempt(() => mkdir(threadDirectory, { recursive: true })).pipe(
         Effect.mapError(
           () =>
             new RepositoryError(
@@ -174,22 +227,16 @@ export function withWorktree(
         ),
       );
 
-      const workspacePath = join(yield* attempt(() => realpath(worktreesDirectory)), id);
+      const workspacePath = yield* reserveWorktree(
+        yield* attempt(() => realpath(threadDirectory)),
+        worktreeFolderName(repository.name),
+      );
+
       const workspace: ThreadWorkspace = {
         repositoryId: repository.id,
         branch,
         workspacePath,
       };
-
-      yield* attempt(() => mkdir(workspacePath)).pipe(
-        Effect.mapError(
-          () =>
-            new RepositoryError(
-              "Chef couldn't reserve a new workspace. Check the data directory permissions and try again.",
-              "repository",
-            ),
-        ),
-      );
 
       const reserved = yield* attempt(() => lstat(workspacePath));
       let branchOwned = false;
@@ -215,6 +262,12 @@ export function withWorktree(
 
           if (Option.isSome(current))
             yield* attempt(() => rm(workspacePath, { recursive: true, force: true }));
+
+          yield* attempt(() => rmdir(threadDirectory)).pipe(
+            noneOnErrorCode("ENOTEMPTY"),
+            noneOnErrorCode("EEXIST"),
+            noneOnErrorCode("ENOENT"),
+          );
         }
 
         if (branchOwned) {

@@ -95,6 +95,10 @@ export const EffortLevel = Schema.Literal("low", "medium", "high", "xhigh", "max
 
 export type EffortLevel = typeof EffortLevel.Type;
 
+export const ApprovalMode = Schema.Literal("ask", "auto");
+
+export type ApprovalMode = typeof ApprovalMode.Type;
+
 export const ModelPreference = Schema.Struct({
   id: ModelId,
   name: Schema.NullOr(Schema.String.pipe(Schema.pattern(/\S/), Schema.maxLength(128))),
@@ -115,6 +119,7 @@ export const AgentAccountSettings = Schema.Struct({
   models: Schema.Array(ModelPreference).pipe(Schema.maxItems(256)),
   defaultModel: Schema.NullOr(ModelId),
   defaultEffort: Schema.NullOr(EffortLevel),
+  titleModel: Schema.NullOr(ModelId),
 });
 
 export type AgentAccountSettings = typeof AgentAccountSettings.Type;
@@ -316,6 +321,7 @@ export const Thread = Schema.Struct({
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
   fastMode: Schema.Boolean,
+  approvalMode: ApprovalMode,
   name: Schema.NonEmptyString,
   mode: Schema.Literal("worktree", "checkout"),
   workspaces: Schema.Array(ThreadWorkspace),
@@ -358,6 +364,7 @@ export type GitHubBranch = typeof GitHubBranch.Type;
 export const WorkspacePullRequest = Schema.Struct({
   repositoryId: Schema.UUID,
   branch: Schema.NullOr(Schema.NonEmptyString),
+  changed: Schema.Boolean,
   result: Schema.Union(
     Schema.Struct({ status: Schema.Literal("found"), pullRequest: PullRequest }),
     Schema.Struct({
@@ -687,6 +694,10 @@ function folderName(input: string, fallback: string): string {
 
 export function projectFolderName(projectName: string): string {
   return folderName(projectName, "project");
+}
+
+export function worktreeFolderName(repositoryName: string): string {
+  return folderName(repositoryName, "repository");
 }
 
 export function cloneFolderName(url: string): string {

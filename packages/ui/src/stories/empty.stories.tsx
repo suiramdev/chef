@@ -65,3 +65,28 @@ export const NoResults: Story = {
     </Empty>
   ),
 };
+
+export const Stack: Story = {
+  render: (args) => (
+    <Empty {...args} className="w-md">
+      <EmptyHeader>
+        <EmptyMedia variant="stack">
+          <IconFolder1 />
+        </EmptyMedia>
+        <EmptyTitle>No documents yet</EmptyTitle>
+        <EmptyDescription>
+          Create your first document or import an existing file to get started.
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <div className="flex gap-2">
+          <Button>
+            <IconPlusMedium data-icon="inline-start" />
+            New document
+          </Button>
+          <Button variant="outline">Import</Button>
+        </div>
+      </EmptyContent>
+    </Empty>
+  ),
+};

@@ -128,6 +128,7 @@ export interface ResolvedAgentAccount {
   autoCompactWindow: number | null;
   defaultModel: string | null;
   defaultEffort: EffortLevel | null;
+  titleModel: string | null;
 }
 
 function nativeBoolean(value: string | undefined): boolean {
@@ -273,7 +274,7 @@ export class AgentAccountManager {
   }
 
   async setRuntime(
-    runtime: Omit<AgentAccountSettings, "models" | "defaultModel" | "defaultEffort">,
+    runtime: Omit<AgentAccountSettings, "models" | "defaultModel" | "defaultEffort" | "titleModel">,
   ): Promise<void> {
     if (!(await this.database.setAgentAccountRuntime(runtime)))
       throw new AgentAccountError("This agent account no longer exists.");
@@ -281,6 +282,11 @@ export class AgentAccountManager {
 
   async setDefault(id: string, model: string | null, effort: EffortLevel | null): Promise<void> {
     if (!(await this.database.setAgentAccountDefault(id, model, effort)))
+      throw new AgentAccountError("This agent account no longer exists.");
+  }
+
+  async setTitleModel(id: string, model: string | null): Promise<void> {
+    if (!(await this.database.setAgentAccountTitleModel(id, model)))
       throw new AgentAccountError("This agent account no longer exists.");
   }
 
@@ -393,6 +399,7 @@ export class AgentAccountManager {
       autoCompactWindow: settings.autoCompactWindow,
       defaultModel: settings.defaultModel,
       defaultEffort: settings.defaultEffort,
+      titleModel: settings.titleModel,
     };
   }
 

@@ -197,6 +197,17 @@ export const desktop = {
 
     return response.pullRequest;
   },
+  repositoryBranches: async (
+    projectId: string,
+    repositoryId: string,
+  ): Promise<{ current: string | null; branches: ReadonlyArray<string> }> => {
+    const response = await send({ type: "repository-branches", projectId, repositoryId });
+
+    if (response.type !== "repository-branches")
+      throw new Error("Unexpected response from the local service");
+
+    return { current: response.current, branches: response.branches };
+  },
   workspaceChanges: async (threadId: string, repositoryId: string): Promise<WorkspaceChanges> => {
     const response = await send({ type: "workspace-changes", threadId, repositoryId });
 

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
@@ -51,29 +51,13 @@ export class ConversationError extends Error {
   }
 }
 
-const Metadata = Schema.Struct({
-  name: Schema.NonEmptyString.pipe(Schema.maxLength(100)),
-  repositories: Schema.Array(
-    Schema.Struct({ repositoryId: Schema.UUID, branch: Schema.NullOr(Schema.String) }),
-  ),
-});
+const Title = Schema.Struct({ title: Schema.NonEmptyString.pipe(Schema.maxLength(100)) });
 
-const metadataSchema = {
+const titleSchema = {
   type: "object",
   additionalProperties: false,
-  required: ["name", "repositories"],
-  properties: {
-    name: { type: "string", minLength: 1, maxLength: 100 },
-    repositories: {
-      type: "array",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: ["repositoryId", "branch"],
-        properties: { repositoryId: { type: "string" }, branch: { type: ["string", "null"] } },
-      },
-    },
-  },
+  required: ["title"],
+  properties: { title: { type: "string", minLength: 1, maxLength: 100 } },
 };
 
 type EventBody<T = ConversationEventInput> = T extends unknown
@@ -195,6 +179,7 @@ export class ConversationManager {
       model: command.model,
       effort: command.effort,
       fastMode: command.fastMode,
+      approvalMode: command.approvalMode,
       workspaces: [],
       layout: defaultThreadLayout,
       lastActivityAt: createdAt,
@@ -202,7 +187,22 @@ export class ConversationManager {
       archivedAt: null,
     };
 
-    await this.reserve(thread, project, agent, command.prompt, command.context, true);
+    const baseBranches = new Map(
+      (command.baseBranches ?? []).map((item) => [item.repositoryId, item.branch] as const),
+    );
+
+    if (
+      baseBranches.size !== (command.baseBranches ?? []).length ||
+      [...baseBranches.keys()].some(
+        (repositoryId) => !project.repositories.some((item) => item.id === repositoryId),
+      )
+    )
+      throw new ConversationError(
+        "Choose one base branch per Repository of this Project.",
+        "repository",
+      );
+
+    await this.reserve(thread, project, agent, command.prompt, command.context, true, baseBranches);
 
     return thread;
   }
@@ -244,9 +244,10 @@ export class ConversationManager {
           model: command.model,
           effort: command.effort,
           fastMode: command.fastMode,
+          approvalMode: command.approvalMode,
         };
 
-        await this.reserve(next, project, agent, command.prompt, command.context, false);
+        await this.reserve(next, project, agent, command.prompt, command.context, false, new Map());
 
         await this.callbacks.snapshotChanged();
       }).pipe(
@@ -641,6 +642,7 @@ export class ConversationManager {
     prompt: string,
     requested: PromptContext,
     create: boolean,
+    baseBranches: ReadonlyMap<string, string>,
   ): Promise<void> {
     if (this.closing) throw new ConversationError("The local service is shutting down.");
     if (!prompt.trim())
@@ -730,7 +732,7 @@ export class ConversationManager {
     };
 
     for (const event of events) this.callbacks.publish(event);
-    void this.execute(run, project, agent, prompt, context, located)
+    void this.execute(run, project, agent, prompt, context, located, baseBranches)
       .then(reservation.resolve, reservation.reject)
       .finally(() =>
         this.track(run, () => {
@@ -812,6 +814,9 @@ export class ConversationManager {
       if (run.controller.signal.aborted || signal.aborted)
         return { decision: "deny", message: "This run has stopped.", interrupt: true };
 
+      if (!questions && (run.parent ?? run).thread.approvalMode === "auto")
+        return { decision: "allow" };
+
       if (allowed) return { decision: "allow" };
 
       const approvalId = `${run.id}:${randomUUID()}`;
@@ -867,6 +872,55 @@ export class ConversationManager {
     };
   }
 
+  private title(
+    run: LiveRun,
+    agent: ResolvedAgentAccount,
+    cwd: string,
+    prompt: string,
+  ): Promise<void> {
+    return runPromise(
+      attempt(async () => {
+        const result = await runAgent({
+          harnessId: agent.account.harnessId,
+          executable: agent.executable,
+          environment: agent.environment,
+          model: agent.titleModel ?? agent.defaultModel,
+          effort: null,
+          fastMode: false,
+          launchArguments: agent.launchArguments,
+          autoCompactWindow: agent.autoCompactWindow,
+          cwd,
+          directories: [],
+          resume: null,
+          signal: run.controller.signal,
+          schema: titleSchema,
+          systemPrompt:
+            "You name software conversations. Reply with a concise title of at most six words describing the user's request.",
+          onUsage: (report, sessionId) =>
+            this.emit(run, [{ type: "run-usage", phase: "metadata", sessionId, report }]),
+          onApproval: async () => ({
+            decision: "deny",
+            message: "Title generation cannot use tools.",
+          }),
+          prompt: `Name this conversation from the user's first message. Return only the structured result.\nCHEF_TITLE_REQUEST\n${JSON.stringify({ prompt: prompt.slice(0, 4000) })}`,
+        });
+
+        const name = Schema.decodeUnknownSync(Title)(result.structuredOutput).title.trim();
+
+        if (name && (await this.database.nameThread(run.thread.id, name))) {
+          run.thread = { ...run.thread, name };
+          await this.callbacks.snapshotChanged();
+        }
+      }).pipe(
+        Effect.catchAll((cause) =>
+          Effect.sync(() => {
+            if (!run.controller.signal.aborted) this.callbacks.reportError(cause);
+          }),
+        ),
+      ),
+    );
+  }
+
   private async execute(
     run: LiveRun,
     project: Project,
@@ -874,6 +928,7 @@ export class ConversationManager {
     prompt: string,
     request: MessageContext,
     skills: readonly LocatedSkill[],
+    baseBranches: ReadonlyMap<string, string>,
   ): Promise<void> {
     const repositoryIds = [
       ...new Set(
@@ -885,73 +940,44 @@ export class ConversationManager {
 
     let assistantStarted = false;
     const messageId = randomUUID();
+    let titling: Promise<void> = Promise.resolve();
 
     return runPromise(
       attempt(async () => {
         const directory = join(this.dataDirectory, "conversations", run.thread.id);
         await mkdir(directory, { recursive: true, mode: 0o700 });
         const cwd = await realpath(directory);
-        const metadata = await runAgent({
-          harnessId: agent.account.harnessId,
-          executable: agent.executable,
-          environment: agent.environment,
-          model: null,
-          effort: null,
-          fastMode: false,
-          launchArguments: agent.launchArguments,
-          autoCompactWindow: agent.autoCompactWindow,
-          cwd,
-          directories: [],
-          resume: null,
-          signal: run.controller.signal,
-          schema: metadataSchema,
-          onUsage: (report, sessionId) =>
-            this.emit(run, [{ type: "run-usage", phase: "metadata", sessionId, report }]),
-          onApproval: this.permission(run),
-          prompt: `Generate a short descriptive conversation name and a repository plan for the user's request. Select only genuinely implicated Repository IDs from the Project registry. Explicit selectedRepositoryIds must all be included and no others. With no mentions, inspect the Project context in this JSON and select only repositories the request needs; a general conversation can need none. For worktree mode, propose a meaningful new valid Git branch per newly implicated repository (never HEAD or an existing branch). Existing workspaces keep their branch. Return only the structured result; do not execute tools or modify files.\nCHEF_METADATA_REQUEST\n${JSON.stringify({ project: { id: project.id, name: project.name, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, repositoryPath: repository.repositoryPath })) }, selectedRepositoryIds: repositoryIds, mode: run.thread.mode, existingWorkspaces: run.thread.workspaces, prompt })}`,
-        });
 
-        const plan = Schema.decodeUnknownSync(Metadata)(metadata.structuredOutput);
-        const plannedIds = plan.repositories.map((repository) => repository.repositoryId);
+        if (run.thread.name === defaultThreadName) titling = this.title(run, agent, cwd, prompt);
+        const session = await this.database.conversationSession(run.thread.id);
 
-        if (
-          !plan.name.trim() ||
-          new Set(plannedIds).size !== plannedIds.length ||
-          plannedIds.some(
-            (id) => !project.repositories.some((repository) => repository.id === id),
-          ) ||
-          (repositoryIds.length > 0 &&
-            (plannedIds.length !== repositoryIds.length ||
-              repositoryIds.some((id) => !plannedIds.includes(id))))
-        )
-          throw new ConversationError(
-            "Claude Code returned a repository plan outside this Project or its mentions. Send a follow-up to try again.",
-          );
+        const planned =
+          repositoryIds.length > 0
+            ? repositoryIds
+            : run.thread.workspaces.length === 0 && !session
+              ? project.repositories.map((repository) => repository.id)
+              : [];
 
         const prepared: ThreadWorkspace[] = [...run.thread.workspaces];
-        const newRepositories = plan.repositories.filter(
-          (item) => !prepared.some((workspace) => workspace.repositoryId === item.repositoryId),
+        const newRepositories = planned.filter(
+          (id) => !prepared.some((workspace) => workspace.repositoryId === id),
         );
+
+        const branch = run.thread.mode === "worktree" ? threadBranch(prompt) : null;
 
         const acquire = async (index: number): Promise<void> => {
           run.controller.signal.throwIfAborted();
           const selected = newRepositories[index];
 
           if (!selected) {
-            run.thread = {
-              ...run.thread,
-              name: run.thread.name === defaultThreadName ? plan.name.trim() : run.thread.name,
-              workspaces: prepared,
-            };
+            run.thread = { ...run.thread, workspaces: prepared };
 
             await this.database.updateThread(run.thread);
 
             return;
           }
 
-          const repository = project.repositories.find(
-            (item) => item.id === selected.repositoryId,
-          )!;
+          const repository = project.repositories.find((item) => item.id === selected)!;
 
           if (run.thread.mode === "checkout") {
             prepared.push({
@@ -961,15 +987,11 @@ export class ConversationManager {
 
             await acquire(index + 1);
           } else {
-            if (!selected.branch?.trim())
-              throw new ConversationError(
-                "Claude Code did not generate a valid worktree branch. Send a follow-up to try again.",
-              );
-
             await withWorktree(
               repository,
-              selected.branch.trim(),
-              join(this.dataDirectory, "worktrees"),
+              branch!,
+              baseBranches.get(repository.id) ?? null,
+              join(this.dataDirectory, "worktrees", run.thread.id),
               async (workspace) => {
                 prepared.push(workspace);
                 await acquire(index + 1);
@@ -997,7 +1019,6 @@ export class ConversationManager {
           paths.push(workspace.workspacePath);
         }
 
-        const session = await this.database.conversationSession(run.thread.id);
         const workingDirectory = session
           ? (session.cwd ?? cwd)
           : (run.thread.workspaces[0]?.workspacePath ?? cwd);
@@ -1041,7 +1062,7 @@ export class ConversationManager {
           }),
         };
 
-        const context = `Project context supplied by Chef (authoritative registry; never invent repository paths):\n${JSON.stringify({ projectId: project.id, projectName: project.name, mode: run.thread.mode, workingDirectory: { path: workingDirectory, repositoryId: current?.repositoryId ?? null }, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, checkoutPath: repository.repositoryPath, workspacePath: run.thread.workspaces.find((workspace) => workspace.repositoryId === repository.id)?.workspacePath ?? null })), activeRepositoryIds: plannedIds })}\nYour current working directory is ${current ? "the workspace of the Repository with id workingDirectory.repositoryId" : "a Chef conversation directory, not a Repository"}; every other Repository is only at its listed workspacePath, so address it by that path. Only operate in the listed non-null workspace paths. In worktree mode never change a Repository's original checkout. Ask for normal tool approvals when required.`;
+        const context = `Project context supplied by Chef (authoritative registry; never invent repository paths):\n${JSON.stringify({ projectId: project.id, projectName: project.name, mode: run.thread.mode, workingDirectory: { path: workingDirectory, repositoryId: current?.repositoryId ?? null }, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, checkoutPath: repository.repositoryPath, workspacePath: run.thread.workspaces.find((workspace) => workspace.repositoryId === repository.id)?.workspacePath ?? null })), activeRepositoryIds: repositoryIds.length > 0 ? repositoryIds : run.thread.workspaces.map((workspace) => workspace.repositoryId) })}\nYour current working directory is ${current ? "the workspace of the Repository with id workingDirectory.repositoryId" : "a Chef conversation directory, not a Repository"}; every other Repository is only at its listed workspacePath, so address it by that path. Only operate in the listed non-null workspace paths. In worktree mode never change a Repository's original checkout. Ask for normal tool approvals when required.`;
 
         const model = run.thread.model ?? agent.defaultModel;
         const effort =
@@ -1101,11 +1122,13 @@ export class ConversationManager {
         await Promise.allSettled([...run.children.values()].map((child) => child.finished));
 
         if (assistantStarted) await this.emit(run, [{ type: "message-end", messageId }]);
+        await titling;
         await this.emit(run, [{ type: "run-status", status: "completed", message: null }]);
       }).pipe(
         Effect.catchAll((cause) =>
           attempt(async () => {
             await Promise.allSettled([...run.children.values()].map((child) => child.finished));
+            await titling;
 
             await this.emit(run, [
               ...(assistantStarted ? [{ type: "message-end" as const, messageId }] : []),
@@ -1281,4 +1304,24 @@ export class ConversationManager {
       ),
     );
   }
+}
+
+function threadBranch(prompt: string): string {
+  const words =
+    prompt
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .match(/[a-z0-9]+/g) ?? [];
+
+  let slug = "";
+
+  for (const word of words.slice(0, 6)) {
+    const next = slug ? `${slug}-${word}` : word;
+
+    if (next.length > 40) break;
+    slug = next;
+  }
+
+  return `chef/${slug || "thread"}-${randomBytes(2).toString("hex")}`;
 }

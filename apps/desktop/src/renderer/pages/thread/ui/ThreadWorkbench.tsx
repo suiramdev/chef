@@ -229,7 +229,6 @@ export function ThreadWorkbench({
 
   function existingTab(kind: ThreadPane["kind"]) {
     const current = latest.current;
-    const repositoryId = thread.workspaces.length === 1 ? thread.workspaces[0]!.repositoryId : null;
 
     if (kind === "chat") return current.panes.find((tab) => tab.kind === "chat");
     if (kind === "terminal")
@@ -240,16 +239,7 @@ export function ThreadWorkbench({
           !current.groups.some((group) => group.tabIds.includes(tab.id)),
       );
 
-    const changes = current.panes.filter((tab) => tab.kind === "changes");
-
-    return (
-      changes.find((tab) => tab.repositoryId === repositoryId) ??
-      (thread.workspaces.every((workspace) =>
-        changes.some((tab) => tab.repositoryId === workspace.repositoryId),
-      )
-        ? changes[0]
-        : undefined)
-    );
+    return current.panes.find((tab) => tab.kind === "changes");
   }
 
   function addTab(groupId: string, kind: ThreadPane["kind"]) {
@@ -825,17 +815,6 @@ export function ThreadWorkbench({
           pane.repositoryId ??
           (thread.workspaces.length === 1 ? thread.workspaces[0]!.repositoryId : undefined);
 
-        const workspaces = thread.workspaces.filter(
-          (workspace) =>
-            pane.kind !== "changes" ||
-            !layout.panes.some(
-              (other) =>
-                other.id !== pane.id &&
-                other.kind === "changes" &&
-                other.repositoryId === workspace.repositoryId,
-            ),
-        );
-
         const owner = layout.groups.find((group) => group.tabIds.includes(pane.id));
 
         if (
@@ -848,7 +827,7 @@ export function ThreadWorkbench({
           <div
             className={`flex min-h-0 min-w-0 flex-1 flex-col ${pane.kind === "chat" && !thread.harnessId ? "overflow-y-auto" : "overflow-hidden"}`}
           >
-            {pane.kind !== "chat" && thread.workspaces.length > 1 && (
+            {pane.kind === "terminal" && thread.workspaces.length > 1 && (
               <div className="flex min-w-0 flex-wrap items-center gap-2 border-b p-3">
                 <label htmlFor={`workspace-${pane.id}`} className="text-xs text-muted-foreground">
                   Workspace for {title}
@@ -857,7 +836,7 @@ export function ThreadWorkbench({
                   value={repositoryId ?? null}
                   disabled={pane.sessionId !== null || opening.has(pane.id)}
                   onValueChange={(value: string | null) => changeWorkspace(pane.id, value)}
-                  items={workspaces.map((workspace) => ({
+                  items={thread.workspaces.map((workspace) => ({
                     value: workspace.repositoryId,
                     label:
                       project.repositories.find(
@@ -869,7 +848,7 @@ export function ThreadWorkbench({
                     <SelectValue placeholder="Choose a workspace" />
                   </SelectTrigger>
                   <SelectContent>
-                    {workspaces.map((workspace) => (
+                    {thread.workspaces.map((workspace) => (
                       <SelectItem key={workspace.repositoryId} value={workspace.repositoryId}>
                         {project.repositories.find(
                           (repository) => repository.id === workspace.repositoryId,
@@ -878,24 +857,27 @@ export function ThreadWorkbench({
                     ))}
                   </SelectContent>
                 </Select>
-                {pane.kind === "changes" && workspaces.length < thread.workspaces.length && (
-                  <p className="text-xs text-muted-foreground">
-                    Other workspaces already have a Changes pane.
-                  </p>
-                )}
               </div>
             )}
             {pane.kind === "chat" ? (
               children
             ) : (
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3">
+              <div
+                className={`flex min-h-0 min-w-0 flex-1 flex-col ${pane.kind === "changes" ? "" : "gap-3 p-3"}`}
+              >
                 {errors[pane.id] && (
                   <p role="alert" className="text-sm text-destructive">
                     {errors[pane.id]}
                   </p>
                 )}
                 {pane.kind === "changes" ? (
-                  <ThreadChanges thread={thread} repositoryId={repositoryId} sessions={diffs} />
+                  <ThreadChanges
+                    thread={thread}
+                    project={project}
+                    sessions={diffs}
+                    selected={pane.repositoryId}
+                    onSelect={(repositoryId) => changeWorkspace(pane.id, repositoryId)}
+                  />
                 ) : repositoryId ? (
                   pane.sessionId && !session ? (
                     <p role="status">Restoring terminal Session…</p>

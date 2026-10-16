@@ -140,6 +140,7 @@ async function start(
     model: null,
     effort: null,
     fastMode: false,
+    approvalMode: "ask",
     mode: "checkout",
     prompt: JSON.stringify(scenario),
     context: { mentions: [], attachmentIds: [] },
