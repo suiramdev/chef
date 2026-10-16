@@ -1,6 +1,8 @@
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
+import { IconStack } from "./icon-stack"
+
 function Empty({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
@@ -31,6 +33,7 @@ const emptyMediaVariants = cva(
       variant: {
         default: "bg-transparent",
         icon: "flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground [&_svg:not([class*='size-'])]:size-4",
+        stack: "[&_[data-slot=icon-stack-content]_svg:not([class*='size-'])]:size-5",
       },
     },
     defaultVariants: {
@@ -42,15 +45,31 @@ const emptyMediaVariants = cva(
 function EmptyMedia({
   className,
   variant = "default",
+  children,
   ...props
 }: React.ComponentProps<"div"> & VariantProps<typeof emptyMediaVariants>) {
+  if (variant === "stack") {
+    return (
+      <IconStack
+        data-slot="empty-icon"
+        data-variant={variant}
+        className={cn(emptyMediaVariants({ variant, className }))}
+        {...props}
+      >
+        {children}
+      </IconStack>
+    )
+  }
+
   return (
     <div
       data-slot="empty-icon"
       data-variant={variant}
       className={cn(emptyMediaVariants({ variant, className }))}
       {...props}
-    />
+    >
+      {children}
+    </div>
   )
 }
 

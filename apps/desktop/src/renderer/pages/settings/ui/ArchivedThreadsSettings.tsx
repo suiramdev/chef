@@ -55,7 +55,7 @@ export function ArchivedThreadsSettings() {
       {archived.length === 0 ? (
         <Empty>
           <EmptyHeader>
-            <EmptyMedia variant="icon">
+            <EmptyMedia variant="stack">
               <IconArchive />
             </EmptyMedia>
             <EmptyTitle>No archived threads</EmptyTitle>
