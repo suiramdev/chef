@@ -1,11 +1,11 @@
 import type { Stats } from "node:fs";
-import { chmod, lstat, mkdir, open, readFile, unlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readFile, realpath, rm, unlink } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { connect } from "node:net";
 import { join, resolve, sep } from "node:path";
 
 import { AgentAccountDisabledError, openDatabase } from "@chef/database";
-import { projectFolderName, type ThreadWorkspace } from "@chef/domain";
+import { projectFolderName, remoteKey, type ThreadWorkspace } from "@chef/domain";
 import { decodeRequest, requestPayloadLimit, Response, type Snapshot } from "@chef/protocol";
 import { Cause, Effect, Either, Exit, Match, Option, Schema, Scope } from "effect";
 import { initLogger, log } from "evlog";
@@ -16,11 +16,11 @@ import { AgentAccountError, AgentAccountManager } from "./agent-accounts";
 import { readWorkspaceChanges, readWorkspaceFileDiff } from "./changes";
 import { ConversationError, ConversationManager } from "./conversations";
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
-import { RepositoryError, withRepositories } from "./projects";
+import { inspectRepository, RepositoryError, withRepositories } from "./projects";
 import { listSkills, listWorkspaceFiles } from "./prompt-context";
 import { createPullRequest, threadPullRequests } from "./pull-requests";
 import { TerminalError, TerminalManager } from "./terminals";
-import { inspectThreadCheckout } from "./threads";
+import { inspectThreadCheckout, removeThreadWorktree } from "./threads";
 import { forgeStatus, listForgeRepositories, listTools, ToolError, updateHarness } from "./tools";
 
 initLogger({ env: { service: "chef-daemon" } });
@@ -703,6 +703,122 @@ const serve = (
                 (repositories) => store.attachRepositories(command.projectId, repositories),
                 shutdownController.signal,
               ),
+            );
+          } else if (command.type === "relocate-repository") {
+            const current = (yield* attempt(() => store.snapshot())).projects
+              .find((item) => item.id === command.projectId)
+              ?.repositories.find((item) => item.id === command.repositoryId);
+
+            if (!current)
+              return yield* Effect.fail(
+                new RepositoryError("This repository is no longer in the project."),
+              );
+
+            const inspected = yield* attempt(() => inspectRepository(command.path));
+            const sameRemote =
+              current.remoteUrl !== null &&
+              inspected.remoteUrl !== null &&
+              remoteKey(current.remoteUrl) === remoteKey(inspected.remoteUrl);
+
+            if (current.remoteUrl && inspected.remoteUrl && !sameRemote)
+              return yield* Effect.fail(
+                new RepositoryError(
+                  `This checkout's origin is ${inspected.remoteUrl}, not ${current.remoteUrl}. Add it as a new repository instead.`,
+                  "source",
+                ),
+              );
+
+            const relocated = yield* attempt(() =>
+              store.relocateRepository(
+                command.projectId,
+                current.id,
+                sameRemote
+                  ? {
+                      ...inspected,
+                      name: current.name,
+                      provider: current.provider ?? inspected.provider,
+                      owner: current.owner ?? inspected.owner,
+                      avatarUrl: current.avatarUrl,
+                    }
+                  : inspected,
+              ),
+            );
+
+            if (relocated === "missing")
+              return yield* Effect.fail(
+                new RepositoryError("This repository is no longer in the project."),
+              );
+
+            if (relocated === "duplicate")
+              return yield* Effect.fail(
+                new RepositoryError(
+                  "This checkout is already in the project as another repository.",
+                  "source",
+                ),
+              );
+          } else if (command.type === "set-project-image") {
+            if (!(yield* attempt(() => store.setProjectImage(command.projectId, command.image))))
+              return yield* Effect.fail(new RepositoryError("This project no longer exists."));
+          } else if (command.type === "set-project-archived") {
+            if (
+              !(yield* attempt(() => store.setProjectArchived(command.projectId, command.archived)))
+            )
+              return yield* Effect.fail(new RepositoryError("This project no longer exists."));
+          } else if (command.type === "delete-project") {
+            const snapshot = yield* attempt(readSnapshot);
+            const project = snapshot.projects.find((item) => item.id === command.projectId);
+
+            if (!project)
+              return yield* Effect.fail(new RepositoryError("This project no longer exists."));
+
+            const threads = snapshot.threads.filter((thread) => thread.projectId === project.id);
+            const threadIds = new Set(threads.map((thread) => thread.id));
+            const busy = new RepositoryError(
+              "An agent or terminal is still running in this project. Stop it, then delete the project.",
+            );
+
+            if (
+              snapshot.activity.some((entry) => threadIds.has(entry.threadId)) ||
+              snapshot.sessions.some(
+                (session) =>
+                  session.kind === "terminal" &&
+                  session.status === "running" &&
+                  threadIds.has(session.threadId),
+              )
+            )
+              return yield* Effect.fail(busy);
+
+            const worktreesRoot = yield* attempt(() => realpath(join(dataDir, "worktrees"))).pipe(
+              noneOnErrorCode("ENOENT"),
+            );
+
+            if (Option.isSome(worktreesRoot))
+              for (const thread of threads)
+                for (const workspace of thread.mode === "worktree" ? thread.workspaces : [])
+                  if (workspace.workspacePath.startsWith(worktreesRoot.value + sep))
+                    yield* attempt(() =>
+                      removeThreadWorktree(workspace.workspacePath, shutdownController.signal),
+                    );
+
+            const deleted = yield* attempt(() => store.deleteProject(project.id));
+
+            if (deleted.status !== "deleted")
+              return yield* Effect.fail(
+                deleted.status === "busy"
+                  ? busy
+                  : new RepositoryError("This project no longer exists."),
+              );
+
+            yield* Effect.forEach(
+              [
+                ...deleted.attachmentIds.map((attachmentId) =>
+                  join(dataDir, "attachments", attachmentId),
+                ),
+                ...deleted.threadIds.map((threadId) => join(dataDir, "conversations", threadId)),
+              ],
+              (directory) =>
+                Effect.ignore(attempt(() => rm(directory, { recursive: true, force: true }))),
+              { discard: true },
             );
           } else if (command.type === "select-project") {
             yield* attempt(() => store.selectProject(command.projectId));

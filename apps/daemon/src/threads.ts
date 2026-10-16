@@ -100,6 +100,38 @@ export function inspectThreadCheckout(
   );
 }
 
+// SAFETY: callers pass only paths inside Chef's worktrees folder, and Git refuses to remove a main working tree.
+export function removeThreadWorktree(workspacePath: string, signal: AbortSignal): Promise<void> {
+  return runPromise(
+    Effect.gen(function* () {
+      const present = yield* attempt(() => lstat(workspacePath)).pipe(noneOnErrorCode("ENOENT"));
+
+      if (Option.isNone(present)) return;
+      const directory = yield* attempt(() => realpath(workspacePath));
+      const topLevel = yield* attempt(() =>
+        git(directory, ["rev-parse", "--show-toplevel"], signal),
+      ).pipe(Effect.option);
+
+      if (!Option.exists(topLevel, (path) => path === directory)) {
+        yield* attempt(() => rm(workspacePath, { recursive: true, force: true }));
+
+        return;
+      }
+
+      yield* attempt(() =>
+        git(workspacePath, ["worktree", "remove", "--force", workspacePath], signal),
+      );
+    }).pipe(
+      Effect.mapError(
+        () =>
+          new RepositoryError(
+            `Couldn't remove the worktree at ${workspacePath}. Close programs using it and check for Git locks, then try again.`,
+          ),
+      ),
+    ),
+  );
+}
+
 export function withWorktree(
   repository: Repository,
   branch: string,

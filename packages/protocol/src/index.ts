@@ -24,6 +24,7 @@ import {
   Machine,
   Project,
   ProjectId,
+  ProjectImage,
   ProjectName,
   DiffSession,
   Session,
@@ -100,6 +101,23 @@ export const SnapshotCommand = Schema.Union(
     projectId: ProjectId,
     sources: RepositorySources.pipe(Schema.minItems(1)),
   }),
+  Schema.Struct({
+    type: Schema.Literal("relocate-repository"),
+    projectId: ProjectId,
+    repositoryId: Schema.UUID,
+    path: Schema.NonEmptyString,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("set-project-image"),
+    projectId: ProjectId,
+    image: Schema.NullOr(ProjectImage),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("set-project-archived"),
+    projectId: ProjectId,
+    archived: Schema.Boolean,
+  }),
+  Schema.Struct({ type: Schema.Literal("delete-project"), projectId: ProjectId }),
   Schema.Struct({ type: Schema.Literal("select-project"), projectId: Schema.NullOr(ProjectId) }),
   Schema.Struct({ type: Schema.Literal("select-thread"), threadId: ThreadId }),
   Schema.Struct({

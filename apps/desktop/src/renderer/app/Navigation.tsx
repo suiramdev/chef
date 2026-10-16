@@ -28,6 +28,7 @@ import {
 import { Link, useLocation } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
+import { ProjectIcon } from "../entities/project";
 import { RepositoryIcon } from "../entities/repository";
 import { ProjectDrawer } from "../features/manage-project";
 import { settingsSections } from "../pages/settings";
@@ -63,9 +64,11 @@ function ProjectEntry({
       render={<SidebarMenuItem />}
     >
       <SidebarMenuButton size="sm" tooltip={project.name} render={<CollapsibleTrigger />}>
-        <RepositoryIcon
-          repository={project.repositories.length === 1 ? project.repositories[0] : undefined}
-        />
+        <ProjectIcon project={project}>
+          <RepositoryIcon
+            repository={project.repositories.length === 1 ? project.repositories[0] : undefined}
+          />
+        </ProjectIcon>
         <span className="min-w-0 truncate">{project.name}</span>
         <IconChevronRight
           aria-hidden="true"
@@ -210,18 +213,20 @@ function MainNavigation({
           <SidebarGroupContent>
             <SidebarMenu>
               {view.status === "ready" &&
-                view.snapshot.projects.map((project) => (
-                  <ProjectEntry
-                    key={project.id}
-                    project={project}
-                    threads={view.snapshot.threads.filter(
-                      (thread) => thread.projectId === project.id && thread.archivedAt === null,
-                    )}
-                    activity={activity}
-                    open={openProjects.has(project.id)}
-                    onOpenChange={(open) => onProjectOpenChange(project.id, open)}
-                  />
-                ))}
+                view.snapshot.projects
+                  .filter((project) => project.archivedAt === null)
+                  .map((project) => (
+                    <ProjectEntry
+                      key={project.id}
+                      project={project}
+                      threads={view.snapshot.threads.filter(
+                        (thread) => thread.projectId === project.id && thread.archivedAt === null,
+                      )}
+                      activity={activity}
+                      open={openProjects.has(project.id)}
+                      onOpenChange={(open) => onProjectOpenChange(project.id, open)}
+                    />
+                  ))}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

@@ -53,9 +53,18 @@ export const RepositoryLocation = Repository.pipe(
 
 export type RepositoryLocation = typeof RepositoryLocation.Type;
 
+export const projectImageByteLimit = 192 * 1024;
+
+export const ProjectImage = Schema.String.pipe(
+  Schema.pattern(/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/),
+  Schema.maxLength(Math.ceil((projectImageByteLimit * 4) / 3) + 32),
+);
+
 export const Project = Schema.Struct({
   id: ProjectId,
   name: Schema.String,
+  image: Schema.NullOr(ProjectImage),
+  archivedAt: Schema.NullOr(Schema.String),
   repositories: Schema.Array(Repository),
 });
 
@@ -675,6 +684,17 @@ export function cloneFolderName(url: string): string {
       .at(-1) ?? "";
 
   return folderName(last.replace(/\.git$/i, ""), "repository");
+}
+
+export function remoteKey(url: string): string {
+  return url
+    .trim()
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, "")
+    .replace(/^[^@/]+@/, "")
+    .replace(/^([^/:]+):(?!\d+\/)/, "$1/")
+    .replace(/\.git\/?$/i, "")
+    .replace(/\/+$/, "")
+    .toLowerCase();
 }
 
 export const LocalTool = Schema.Struct({

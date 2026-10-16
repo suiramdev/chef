@@ -1,6 +1,7 @@
 import { IconCrossSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossSmall";
+import { IconImages1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImages1";
 import { IconLoader } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLoader";
-import { cloneFolderName, projectFolderName, type Project } from "@chef/domain";
+import { cloneFolderName, projectFolderName, remoteKey, type Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
 import {
@@ -16,9 +17,11 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { toast } from "sonner";
 
+import { ProjectIcon } from "../../../entities/project";
 import { RepositoryIcon } from "../../../entities/repository";
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
-import { remoteKey, type RepositoryDraft } from "../model/draft";
+import { projectImageFromFile } from "../lib/project-image";
+import type { RepositoryDraft } from "../model/draft";
 import { RepositoryPicker } from "./RepositoryPicker";
 
 export function ProjectDrawer({ project, trigger }: { project?: Project; trigger: ReactElement }) {
@@ -79,20 +82,24 @@ function ProjectForm({
   const navigate = useNavigate();
   const { view } = useDesktopState();
   const [name, setName] = useState(project?.name ?? "");
+  const [image, setImage] = useState(project?.image ?? null);
   const [drafts, setDrafts] = useState<ReadonlyArray<RepositoryDraft>>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{
     message: string;
-    field?: "name" | "source";
+    field?: "name" | "source" | "image";
     index?: number;
   }>();
 
   const nameInput = useRef<HTMLInputElement>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
+  const imageButton = useRef<HTMLButtonElement>(null);
   const rows = useRef<Array<HTMLLIElement | null>>([]);
 
   useEffect(() => {
     if (!error) return;
     if (error.field === "name") nameInput.current?.focus();
+    else if (error.field === "image") imageButton.current?.focus();
     else if (error.index !== undefined) rows.current[error.index]?.focus();
   }, [error]);
 
@@ -102,6 +109,8 @@ function ProjectForm({
   const folder = `${projectsDirectory}/${projectFolderName(name.trim() || project?.name || "")}`;
   const clones = drafts.filter((draft) => draft.source.type === "clone").length;
   const renamed = project !== undefined && name.trim() !== project.name;
+  const imageChanged = image !== (project?.image ?? null);
+  const unchanged = project !== undefined && !renamed && !imageChanged && drafts.length === 0;
 
   const attached = new Set(
     (project?.repositories ?? []).flatMap((repository) => [
@@ -134,7 +143,7 @@ function ProjectForm({
       return;
     }
 
-    if (project && !renamed && drafts.length === 0) return;
+    if (unchanged) return;
     setBusy(true);
     setError(undefined);
     const sources = drafts.map((draft) => draft.source);
@@ -142,11 +151,22 @@ function ProjectForm({
     try {
       let createdProjectId: string | undefined;
 
-      if (!project)
+      if (!project) {
         createdProjectId = (await desktop.createProject({ type: "create-project", name, sources }))
           .projectId;
-      else {
+
+        if (image)
+          await desktop
+            .request({ type: "set-project-image", projectId: createdProjectId, image })
+            .catch(() =>
+              toast.error("Couldn't save the project image. Choose it again from Edit project."),
+            );
+      } else {
         if (renamed) await desktop.request({ type: "rename-project", projectId: project.id, name });
+
+        if (imageChanged)
+          await desktop.request({ type: "set-project-image", projectId: project.id, image });
+
         if (sources.length > 0)
           await desktop.request({
             type: "attach-repositories",
@@ -160,7 +180,7 @@ function ProjectForm({
           ? "Project created"
           : sources.length > 0
             ? `${sources.length === 1 ? "Repository" : `${sources.length} repositories`} added to ${name.trim()}`
-            : "Project name saved",
+            : "Project saved",
       );
 
       if (!isCurrent()) return;
@@ -204,7 +224,7 @@ function ProjectForm({
         <SheetTitle>{project ? "Edit project" : "Add project"}</SheetTitle>
         <SheetDescription>
           {project
-            ? "Rename it or add repositories."
+            ? "Rename it, change its image or add repositories."
             : "Group the repositories behind one product."}
         </SheetDescription>
       </SheetHeader>
@@ -235,6 +255,70 @@ function ProjectForm({
             <span dir="rtl" title={folder} className="truncate text-left font-mono">
               <bdi>{folder}</bdi>
             </span>
+          </p>
+        </div>
+
+        <div className="space-y-2">
+          <span id="project-image-label" className="block text-sm font-medium">
+            Image
+          </span>
+          <div className="flex items-center gap-3">
+            <span
+              aria-hidden="true"
+              className="grid size-10 shrink-0 place-items-center rounded-lg border bg-muted/40 [&_img]:size-6 [&_svg]:size-5"
+            >
+              <ProjectIcon project={{ image }}>
+                <RepositoryIcon
+                  repository={
+                    project?.repositories.length === 1
+                      ? project.repositories[0]
+                      : !project && drafts.length === 1
+                        ? drafts[0]
+                        : undefined
+                  }
+                />
+              </ProjectIcon>
+            </span>
+            <Button
+              ref={imageButton}
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-describedby={error?.field === "image" ? "project-error" : "project-image-hint"}
+              onClick={() => imageInput.current?.click()}
+            >
+              <IconImages1 aria-hidden="true" />
+              {image ? "Change image" : "Choose image"}
+            </Button>
+            {image && (
+              <Button type="button" variant="ghost" size="sm" onClick={() => setImage(null)}>
+                Remove image
+              </Button>
+            )}
+            <input
+              ref={imageInput}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+              aria-labelledby="project-image-label"
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+
+                if (!file) return;
+                projectImageFromFile(file).then(
+                  (encoded) => {
+                    setImage(encoded);
+
+                    if (error?.field === "image") setError(undefined);
+                  },
+                  (failure: Error) => setError({ message: failure.message, field: "image" }),
+                );
+              }}
+            />
+          </div>
+          <p id="project-image-hint" className="text-xs text-muted-foreground">
+            Shown next to the project name. Chef crops it to a square.
           </p>
         </div>
 
@@ -312,12 +396,7 @@ function ProjectForm({
             {error.message}
           </p>
         )}
-        <Button
-          type="submit"
-          disabled={busy || (project !== undefined && !renamed && drafts.length === 0)}
-          size="lg"
-          className="w-full"
-        >
+        <Button type="submit" disabled={busy || unchanged} size="lg" className="w-full">
           {busy && <IconLoader aria-hidden="true" className="motion-safe:animate-spin" />}
           {submitLabel}
         </Button>

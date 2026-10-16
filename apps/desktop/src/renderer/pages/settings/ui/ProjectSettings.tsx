@@ -1,16 +1,21 @@
+import { IconArrowRotateCounterClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateCounterClockwise";
 import { IconChevronLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronLeft";
 import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
 import { IconPencilLine } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencilLine";
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
+import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
 import { Link } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { toast } from "sonner";
 
+import { ProjectIcon } from "../../../entities/project";
 import { RepositoryIcon } from "../../../entities/repository";
 import { ProjectDrawer } from "../../../features/manage-project";
 import { desktop, useDesktopState } from "../../../shared/api";
 import { repositorySummary } from "../lib/repositories";
+import { ProjectMenu, setProjectArchived } from "./ProjectActions";
+import { RelocateRepositoryDialog } from "./RelocateRepositoryDialog";
 import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
 
 const providerNames = {
@@ -60,23 +65,41 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
   return (
     <SettingsPage
       back={back}
-      title={project.name}
+      title={
+        project.archivedAt === null ? (
+          project.name
+        ) : (
+          <span className="flex flex-wrap items-center gap-2">
+            {project.name}
+            <Badge variant="secondary">Archived</Badge>
+          </span>
+        )
+      }
       description={repositorySummary(project)}
       icon={
         <span
           aria-hidden="true"
           className="grid size-10 shrink-0 place-items-center rounded-lg border bg-muted/40 [&_img]:size-6 [&_svg]:size-5"
         >
-          <RepositoryIcon
-            repository={project.repositories.length === 1 ? project.repositories[0] : undefined}
-          />
+          <ProjectIcon project={project}>
+            <RepositoryIcon
+              repository={project.repositories.length === 1 ? project.repositories[0] : undefined}
+            />
+          </ProjectIcon>
         </span>
       }
       actions={
         <>
-          <Button size="sm" render={<Link to="/" search={{ projectId: project.id }} />}>
-            New thread
-          </Button>
+          {project.archivedAt === null ? (
+            <Button size="sm" render={<Link to="/" search={{ projectId: project.id }} />}>
+              New thread
+            </Button>
+          ) : (
+            <Button size="sm" onClick={() => void setProjectArchived(project, false)}>
+              <IconArrowRotateCounterClockwise aria-hidden="true" />
+              Restore
+            </Button>
+          )}
           <ProjectDrawer
             key={project.id}
             project={project}
@@ -87,6 +110,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
               </Button>
             }
           />
+          <ProjectMenu project={project} />
         </>
       }
     >
@@ -133,7 +157,9 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
                       )}
                     </>
                   }
-                />
+                >
+                  <RelocateRepositoryDialog project={project} repository={repository} />
+                </SettingsRow>
               </li>
             ))}
           </ul>

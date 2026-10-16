@@ -50,7 +50,11 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   const { view } = useDesktopState();
   const navigate = useNavigate();
   const id = useId();
-  const projects = view.status === "ready" ? view.snapshot.projects : [];
+  const projects =
+    view.status === "ready"
+      ? view.snapshot.projects.filter((project) => project.archivedAt === null)
+      : [];
+
   const agentAccounts = view.status === "ready" ? view.snapshot.agentAccounts : [];
   const initialProject =
     projects.find((item) => item.id === initialProjectId) ??

@@ -1,6 +1,6 @@
 import { IconCheckmark1Small } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1Small";
 import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
-import { cloneFolderName, type ForgeHost, type ForgeProvider } from "@chef/domain";
+import { cloneFolderName, remoteKey, type ForgeHost, type ForgeProvider } from "@chef/domain";
 import type { ForgePage } from "@chef/protocol";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import { RepositoryIcon } from "../../../entities/repository";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { forgeProviders, useEnvironmentStore } from "../../../shared/model";
-import { remoteKey, type RepositoryDraft } from "../model/draft";
+import type { RepositoryDraft } from "../model/draft";
 
 type Tab = ForgeProvider | "local" | "url";
 

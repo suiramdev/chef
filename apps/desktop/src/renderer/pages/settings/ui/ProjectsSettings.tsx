@@ -1,10 +1,12 @@
 import { IconFolders } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolders";
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
+import type { Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { ProjectIcon } from "../../../entities/project";
 import { RepositoryIcon } from "../../../entities/repository";
 import { ProjectDrawer } from "../../../features/manage-project";
 import { useDesktopState } from "../../../shared/api";
@@ -27,6 +29,9 @@ export function ProjectsSettings() {
           ),
       )
     : projects;
+
+  const active = visible.filter((project) => project.archivedAt === null);
+  const archived = visible.filter((project) => project.archivedAt !== null);
 
   const newProject = (
     <ProjectDrawer
@@ -83,45 +88,64 @@ export function ProjectsSettings() {
               No projects match “{query.trim()}”.
             </p>
           ) : (
-            <ul aria-label="Projects" className="space-y-0.5 border-t pt-1.5">
-              {visible.map((project) => {
-                const summaryId = `project-${project.id}-repositories`;
-
-                return (
-                  <li key={project.id}>
-                    <Link
-                      to="/settings/projects/$projectId"
-                      params={{ projectId: project.id }}
-                      aria-label={project.name}
-                      aria-describedby={summaryId}
-                      className="grid min-h-11 grid-cols-2 items-center gap-4 rounded-md px-3 py-1.5 transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring"
-                    >
-                      <span className="flex min-w-0 items-center gap-3">
-                        <span
-                          aria-hidden="true"
-                          className="grid size-7 shrink-0 place-items-center rounded-md border bg-muted/40 [&_img]:size-4"
-                        >
-                          <RepositoryIcon
-                            repository={
-                              project.repositories.length === 1
-                                ? project.repositories[0]
-                                : undefined
-                            }
-                          />
-                        </span>
-                        <span className="truncate text-sm font-medium">{project.name}</span>
-                      </span>
-                      <span id={summaryId} className="truncate text-sm text-muted-foreground">
-                        {repositorySummary(project)}
-                      </span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
+            <>
+              {active.length > 0 && <ProjectList label="Projects" projects={active} />}
+              {archived.length > 0 && (
+                <section aria-labelledby="archived-projects" className="mt-8">
+                  <h2
+                    id="archived-projects"
+                    className="px-3 pb-2 text-xs font-medium text-muted-foreground"
+                  >
+                    Archived
+                  </h2>
+                  <ProjectList label="Archived projects" projects={archived} />
+                </section>
+              )}
+            </>
           )}
         </div>
       )}
     </SettingsPage>
+  );
+}
+
+function ProjectList({ label, projects }: { label: string; projects: ReadonlyArray<Project> }) {
+  return (
+    <ul aria-label={label} className="space-y-0.5 border-t pt-1.5">
+      {projects.map((project) => {
+        const summaryId = `project-${project.id}-repositories`;
+
+        return (
+          <li key={project.id}>
+            <Link
+              to="/settings/projects/$projectId"
+              params={{ projectId: project.id }}
+              aria-label={project.name}
+              aria-describedby={summaryId}
+              className="grid min-h-11 grid-cols-2 items-center gap-4 rounded-md px-3 py-1.5 transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <span className="flex min-w-0 items-center gap-3">
+                <span
+                  aria-hidden="true"
+                  className="grid size-7 shrink-0 place-items-center rounded-md border bg-muted/40 [&_img]:size-4"
+                >
+                  <ProjectIcon project={project}>
+                    <RepositoryIcon
+                      repository={
+                        project.repositories.length === 1 ? project.repositories[0] : undefined
+                      }
+                    />
+                  </ProjectIcon>
+                </span>
+                <span className="truncate text-sm font-medium">{project.name}</span>
+              </span>
+              <span id={summaryId} className="truncate text-sm text-muted-foreground">
+                {repositorySummary(project)}
+              </span>
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

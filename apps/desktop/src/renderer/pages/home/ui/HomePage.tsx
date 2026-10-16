@@ -38,7 +38,9 @@ export function HomePage({ initialProjectId }: { initialProjectId?: string }) {
   const draftKey = useLocation({ select: (location) => location.state.__TSR_key });
   const selectedProjectId =
     view.status === "ready" &&
-    view.snapshot.projects.some((project) => project.id === initialProjectId)
+    view.snapshot.projects.some(
+      (project) => project.id === initialProjectId && project.archivedAt === null,
+    )
       ? initialProjectId
       : null;
 

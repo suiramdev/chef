@@ -89,6 +89,19 @@ export interface Database {
     projectId: string,
     repositories: ReadonlyArray<RepositoryLocation>,
   ): Promise<void>;
+  relocateRepository(
+    projectId: string,
+    repositoryId: string,
+    repository: RepositoryLocation,
+  ): Promise<"relocated" | "missing" | "duplicate">;
+  setProjectImage(projectId: string, image: Project["image"]): Promise<boolean>;
+  setProjectArchived(projectId: string, archived: boolean): Promise<boolean>;
+  deleteProject(
+    projectId: string,
+  ): Promise<
+    | { status: "deleted"; threadIds: ReadonlyArray<string>; attachmentIds: ReadonlyArray<string> }
+    | { status: "missing" | "busy" }
+  >;
   selectProject(projectId: string | null): Promise<void>;
   selectThread(threadId: string): Promise<void>;
   updateThread(thread: Thread): Promise<void>;
@@ -192,6 +205,14 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`ALTER TABLE projects DROP COLUMN repository_path`;
               yield* sql`ALTER TABLE projects DROP COLUMN git_directory`;
             }
+
+            const projectColumns = yield* sql<{ name: string }>`PRAGMA table_info(projects)`;
+
+            if (!projectColumns.some((column) => column.name === "image"))
+              yield* sql`ALTER TABLE projects ADD COLUMN image TEXT`;
+
+            if (!projectColumns.some((column) => column.name === "archived_at"))
+              yield* sql`ALTER TABLE projects ADD COLUMN archived_at TEXT`;
 
             yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS repositories_project_identity ON repositories(project_id, id)`;
             const threadColumns = yield* sql<{ name: string }>`PRAGMA table_info(threads)`;
@@ -718,7 +739,9 @@ export async function openDatabase(filename: string): Promise<Database> {
           const projects = yield* sql<{
             id: string;
             name: string;
-          }>`SELECT id, name FROM projects ORDER BY name, id`;
+            image: string | null;
+            archivedAt: string | null;
+          }>`SELECT id, name, image, archived_at AS archivedAt FROM projects ORDER BY name, id`;
 
           const rows =
             yield* sql`SELECT id, project_id AS projectId, name, repository_path AS repositoryPath,
@@ -1028,6 +1051,98 @@ export async function openDatabase(filename: string): Promise<Database> {
 
               if (projects.length === 0) return yield* Effect.fail(new Error("Projet introuvable"));
               for (const repository of repositories) yield* insertRepository(projectId, repository);
+            }),
+          );
+        }),
+      ),
+    relocateRepository: (projectId, repositoryId, repository) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const duplicates = yield* sql`SELECT id FROM repositories
+                WHERE project_id = ${projectId} AND git_directory = ${repository.gitDirectory}
+                  AND id != ${repositoryId}`;
+
+              if (duplicates.length > 0) return "duplicate" as const;
+              const rows = yield* sql`UPDATE repositories SET name = ${repository.name},
+                  repository_path = ${repository.repositoryPath},
+                  git_directory = ${repository.gitDirectory}, remote_url = ${repository.remoteUrl},
+                  provider = ${repository.provider}, owner = ${repository.owner},
+                  avatar_url = ${repository.avatarUrl}
+                WHERE id = ${repositoryId} AND project_id = ${projectId} RETURNING id`;
+
+              return rows.length === 0 ? ("missing" as const) : ("relocated" as const);
+            }),
+          );
+        }),
+      ),
+    setProjectImage: (projectId, image) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows =
+            yield* sql`UPDATE projects SET image = ${image} WHERE id = ${projectId} RETURNING id`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    setProjectArchived: (projectId, archived) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = archived
+            ? yield* sql`UPDATE projects SET archived_at = COALESCE(archived_at, ${new Date().toISOString()})
+                WHERE id = ${projectId} RETURNING id`
+            : yield* sql`UPDATE projects SET archived_at = NULL WHERE id = ${projectId} RETURNING id`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    deleteProject: (projectId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const projects = yield* sql`SELECT id FROM projects WHERE id = ${projectId}`;
+
+              if (projects.length === 0) return { status: "missing" as const };
+              const threads = sql<{
+                id: string;
+              }>`SELECT id FROM threads WHERE project_id = ${projectId}`;
+
+              const busy = yield* sql`SELECT 1 FROM conversation_runs
+                WHERE thread_id IN (${threads})
+                  AND status IN ('preparing', 'running', 'awaiting-approval')
+                UNION ALL SELECT 1 FROM sessions
+                WHERE thread_id IN (${threads}) AND status = 'running' LIMIT 1`;
+
+              if (busy.length > 0) return { status: "busy" as const };
+              const threadIds = (yield* threads).map((row) => row.id);
+              const attachmentIds = (yield* sql<{ id: string }>`SELECT id FROM attachments
+                WHERE thread_id IN (${threads})`).map((row) => row.id);
+
+              yield* sql`UPDATE navigation SET project_id = NULL, thread_id = NULL
+                WHERE project_id = ${projectId} OR thread_id IN (${threads})`;
+
+              yield* sql`DELETE FROM terminal_events WHERE session_id IN (
+                SELECT id FROM sessions WHERE thread_id IN (${threads}))`;
+
+              yield* sql`DELETE FROM sessions WHERE thread_id IN (${threads})`;
+              yield* sql`DELETE FROM diff_sessions WHERE project_id = ${projectId}`;
+              yield* sql`DELETE FROM conversation_events WHERE thread_id IN (${threads})`;
+              yield* sql`DELETE FROM conversation_runs WHERE thread_id IN (${threads})`;
+              yield* sql`DELETE FROM attachments WHERE thread_id IN (${threads})`;
+              yield* sql`DELETE FROM thread_workspaces WHERE project_id = ${projectId}`;
+              yield* sql`DELETE FROM threads WHERE project_id = ${projectId}`;
+              yield* sql`DELETE FROM repositories WHERE project_id = ${projectId}`;
+              yield* sql`DELETE FROM projects WHERE id = ${projectId}`;
+
+              return { status: "deleted" as const, threadIds, attachmentIds };
             }),
           );
         }),

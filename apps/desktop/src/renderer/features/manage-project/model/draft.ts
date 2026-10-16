@@ -8,14 +8,3 @@ export interface RepositoryDraft {
   provider: ForgeProvider | null;
   avatarUrl: string | null;
 }
-
-export function remoteKey(url: string): string {
-  return url
-    .trim()
-    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, "")
-    .replace(/^[^@/]+@/, "")
-    .replace(/^([^/:]+):(?!\d+\/)/, "$1/")
-    .replace(/\.git\/?$/i, "")
-    .replace(/\/+$/, "")
-    .toLowerCase();
-}
