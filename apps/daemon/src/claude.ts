@@ -302,7 +302,7 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
               };
         },
         includePartialMessages: true,
-        systemPrompt: { type: "preset", preset: "claude_code" },
+        systemPrompt: request.systemPrompt ?? { type: "preset", preset: "claude_code" },
         spawnClaudeCodeProcess: ({ command, args, cwd, env }) => {
           const environment = Object.fromEntries(
             Object.entries(env).filter(

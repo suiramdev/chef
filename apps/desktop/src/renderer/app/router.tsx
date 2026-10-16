@@ -17,6 +17,7 @@ import {
   GeneralSettings,
   ProjectSettings,
   ProjectsSettings,
+  RephraseSettings,
 } from "../pages/settings";
 import { ThreadPage } from "../pages/thread";
 import { desktop } from "../shared/api";
@@ -94,6 +95,12 @@ const appearanceRoute = createRoute({
   component: AppearanceSettings,
 });
 
+const rephraseRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "rephrase",
+  component: RephraseSettings,
+});
+
 const projectsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "projects",
@@ -145,6 +152,7 @@ const routeTree = rootRoute.addChildren([
     settingsIndexRoute,
     generalRoute,
     appearanceRoute,
+    rephraseRoute,
     projectsRoute,
     projectRoute,
     accountsRoute,

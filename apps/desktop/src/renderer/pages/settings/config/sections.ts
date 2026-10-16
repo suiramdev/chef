@@ -2,6 +2,7 @@ import { IconArchive } from "@central-icons-react/round-outlined-radius-3-stroke
 import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
 import { IconCircleHalfFill } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleHalfFill";
 import { IconFolders } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolders";
+import { IconMagicWand } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagicWand";
 import { IconServer } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconServer";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 
@@ -10,6 +11,7 @@ export const settingsSections = [
   { to: "/settings/appearance", label: "Appearance", icon: IconCircleHalfFill },
   { to: "/settings/projects", label: "Projects", icon: IconFolders },
   { to: "/settings/accounts", label: "Provider", icon: IconServer },
+  { to: "/settings/rephrase", label: "Rephrase", icon: IconMagicWand },
   { to: "/settings/forges", label: "Source Control", icon: IconBranch },
   { to: "/settings/archived", label: "Archived threads", icon: IconArchive },
 ] as const;

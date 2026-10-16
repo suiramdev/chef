@@ -1,8 +1,11 @@
+import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
 import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
+import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
 import { IconCircleCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleCheck";
 import { IconCircleDotted } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDotted";
 import { IconCircleMinus } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleMinus";
 import { IconCircleX } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleX";
+import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import type {
   GitHubBranch,
   Project,
@@ -20,7 +23,18 @@ import {
   CollapsibleTrigger,
 } from "@chef/ui/components/collapsible";
 import { Input } from "@chef/ui/components/input";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemFooter,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from "@chef/ui/components/item";
+import { Spinner } from "@chef/ui/components/spinner";
 import { Textarea } from "@chef/ui/components/textarea";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { desktop, RequestError, userMessage } from "../../../shared/api";
@@ -74,13 +88,13 @@ function FoundPullRequest({
   checksLoaded: boolean;
 }) {
   return (
-    <div className="min-w-0 space-y-1.5">
+    <div className="min-w-0 space-y-1">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <a
           href={pullRequest.url}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex min-w-0 items-center gap-1 text-sm font-medium break-words underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+          className="inline-flex min-w-0 items-center gap-1 text-sm break-words underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
         >
           {`#${pullRequest.number} ${pullRequest.title}`}
           <IconArrowUpRight aria-hidden="true" className="size-3.5 shrink-0" />
@@ -149,6 +163,7 @@ function CreatePullRequest({
   base,
   defaultTitle,
   onCreated,
+  onCancel,
 }: {
   threadId: string;
   repositoryId: string;
@@ -156,9 +171,9 @@ function CreatePullRequest({
   base: GitHubBranch;
   defaultTitle: string;
   onCreated(pullRequest: PullRequest): void;
+  onCancel(): void;
 }) {
   const id = useId();
-  const [open, setOpen] = useState(false);
   const [title, setTitle] = useState(defaultTitle);
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
@@ -213,17 +228,10 @@ function CreatePullRequest({
     }
   }
 
-  if (!open)
-    return (
-      <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
-        Create pull request
-      </Button>
-    );
-
   return (
     <form
       aria-label="Create pull request"
-      className="space-y-2"
+      className="w-full space-y-3 border-t pt-3"
       onSubmit={(event) => void submit(event)}
     >
       <div className="space-y-1">
@@ -263,39 +271,106 @@ function CreatePullRequest({
       <p className="text-xs text-muted-foreground">
         {`Creating publishes this branch's current commits to ${head.repository}:${head.branch} with your Git credentials, then opens a pull request into ${base.repository}:${base.branch} with gh.`}
       </p>
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" disabled={busy}>
-          {busy ? "Creating pull request…" : "Create pull request"}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={busy}
-          onClick={() => {
-            setOpen(false);
-            setError(undefined);
-          }}
-        >
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
           Cancel
+        </Button>
+        <Button type="submit" size="sm" disabled={busy}>
+          {busy && <Spinner data-icon="inline-start" aria-hidden />}
+          {busy ? "Creating pull request…" : "Create pull request"}
         </Button>
       </div>
     </form>
   );
 }
 
-function WorkspaceResult({
+function statusIcon(result: WorkspacePullRequest["result"]) {
+  if (result.status === "found")
+    return result.pullRequest.state === "closed" ? (
+      <IconPullRequest aria-hidden="true" className="text-muted-foreground" />
+    ) : (
+      <IconPullRequest aria-hidden="true" className="text-primary" />
+    );
+
+  if (result.status === "unavailable")
+    return <IconCircleX aria-hidden="true" className="text-destructive" />;
+
+  if (result.status === "none")
+    return <IconPullRequest aria-hidden="true" className="text-muted-foreground" />;
+
+  return <IconCircleMinus aria-hidden="true" className="text-muted-foreground" />;
+}
+
+function WorkspaceRow({
   entry,
+  name,
   threadId,
   defaultTitle,
   justCreated,
   onCreated,
 }: {
   entry: WorkspacePullRequest;
+  name: string;
   threadId: string;
   defaultTitle: string;
   justCreated: boolean;
   onCreated(pullRequest: PullRequest): void;
+}) {
+  const [creating, setCreating] = useState(false);
+  const { result } = entry;
+  const creatable =
+    result.status === "none" &&
+    result.base !== null &&
+    (result.base.repository !== result.head.repository ||
+      result.base.branch !== result.head.branch);
+
+  return (
+    <Item role="listitem" variant="outline" size="sm">
+      <ItemMedia variant="icon" className="mt-0.5 self-start">
+        {statusIcon(result)}
+      </ItemMedia>
+      <ItemContent className="min-w-0">
+        <ItemTitle className="max-w-full">
+          <span className="truncate">{name}</span>
+          {entry.branch && (
+            <span className="inline-flex min-w-0 items-center gap-1 font-mono text-xs font-normal text-muted-foreground">
+              <IconBranch aria-hidden="true" className="size-3 shrink-0" />
+              <span className="truncate">{entry.branch}</span>
+            </span>
+          )}
+        </ItemTitle>
+        <WorkspaceStatus entry={entry} justCreated={justCreated} />
+      </ItemContent>
+      {creatable && !creating && (
+        <ItemActions>
+          <Button type="button" variant="outline" size="sm" onClick={() => setCreating(true)}>
+            Create pull request
+          </Button>
+        </ItemActions>
+      )}
+      {creatable && creating && result.status === "none" && result.base && (
+        <ItemFooter>
+          <CreatePullRequest
+            threadId={threadId}
+            repositoryId={entry.repositoryId}
+            head={result.head}
+            base={result.base}
+            defaultTitle={defaultTitle}
+            onCreated={onCreated}
+            onCancel={() => setCreating(false)}
+          />
+        </ItemFooter>
+      )}
+    </Item>
+  );
+}
+
+function WorkspaceStatus({
+  entry,
+  justCreated,
+}: {
+  entry: WorkspacePullRequest;
+  justCreated: boolean;
 }) {
   const { result } = entry;
 
@@ -309,40 +384,18 @@ function WorkspaceResult({
       </p>
     );
 
-  if (result.status === "none")
-    return (
-      <div className="space-y-2">
-        <p className="text-sm text-muted-foreground">
-          {`No pull request for ${entry.branch ?? "this branch"} on GitHub.`}
-        </p>
-        {result.base &&
-        result.base.repository === result.head.repository &&
-        result.base.branch === result.head.branch ? (
-          <p className="text-sm text-muted-foreground">
-            {`This branch is published as ${result.head.repository}'s default branch ${result.base.branch}. Create a separate branch for this work, then create its pull request.`}
-          </p>
-        ) : result.base ? (
-          <CreatePullRequest
-            threadId={threadId}
-            repositoryId={entry.repositoryId}
-            head={result.head}
-            base={result.base}
-            defaultTitle={defaultTitle}
-            onCreated={onCreated}
-          />
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            {`${result.head.repository} has no default branch to target, so a pull request can't be created here.`}
-          </p>
-        )}
-      </div>
-    );
-
   return (
     <p className="text-sm text-muted-foreground">
-      {result.status === "detached"
-        ? "This checkout has no branch (detached HEAD), so no pull request can match it."
-        : "This branch has no GitHub remote, so Chef can't look up its pull request."}
+      {result.status === "none"
+        ? !result.base
+          ? `${result.head.repository} has no default branch to target, so a pull request can't be created here.`
+          : result.base.repository === result.head.repository &&
+              result.base.branch === result.head.branch
+            ? `This branch is published as ${result.head.repository}'s default branch ${result.base.branch}. Create a separate branch for this work, then create its pull request.`
+            : "No pull request on GitHub yet."
+        : result.status === "detached"
+          ? "This checkout has no branch (detached HEAD), so no pull request can match it."
+          : "This branch has no GitHub remote, so Chef can't look up its pull request."}
     </p>
   );
 }
@@ -364,28 +417,44 @@ export function ThreadPullRequests({ thread, project }: { thread: Thread; projec
     if (state.loading) setCreated(undefined);
   }, [state.loading]);
 
-  if (thread.workspaces.length === 0) return null;
+  const visible = state.pullRequests?.filter(
+    (entry) =>
+      entry.changed || entry.result.status === "found" || entry.result.status === "unavailable",
+  );
+
+  if (thread.workspaces.length === 0 || (!state.error && !visible?.length)) return null;
+
   return (
-    <section aria-labelledby={headingId} className="min-w-0 space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section aria-labelledby={headingId} className="min-w-0 space-y-3">
+      <div className="flex items-center justify-between gap-2">
         <h2 id={headingId} className="text-sm font-semibold">
-          {thread.workspaces.length > 1 ? "Pull requests" : "Pull request"}
+          {(visible?.length ?? thread.workspaces.length) > 1 ? "Pull requests" : "Pull request"}
         </h2>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={state.loading}
-          onClick={() => setRequest((value) => value + 1)}
-        >
-          Refresh pull request
-        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Refresh pull request"
+                disabled={state.loading}
+                onClick={() => setRequest((value) => value + 1)}
+              />
+            }
+          >
+            {state.loading ? (
+              <Spinner aria-hidden="true" />
+            ) : (
+              <IconArrowRotateClockwise aria-hidden="true" />
+            )}
+          </TooltipTrigger>
+          <TooltipContent>Refresh from GitHub</TooltipContent>
+        </Tooltip>
       </div>
-      {state.loading && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Checking GitHub…
-        </p>
-      )}
+      <p role="status" className="sr-only">
+        {state.loading ? "Checking GitHub…" : ""}
+      </p>
       <p role="status" className="sr-only">
         {created ? `Pull request #${created.number} created.` : ""}
       </p>
@@ -394,40 +463,31 @@ export function ThreadPullRequests({ thread, project }: { thread: Thread; projec
           {state.error} Refresh to try again.
         </p>
       )}
-      {state.pullRequests && (
-        <ul aria-label="Pull requests by repository" className="space-y-3">
-          {state.pullRequests.map((entry, _, entries) => {
-            const name =
-              project.repositories.find((repository) => repository.id === entry.repositoryId)
-                ?.name ?? "Repository unavailable";
-
-            return (
-              <li key={entry.repositoryId} className="min-w-0 space-y-1">
-                {entries.length > 1 && (
-                  <p className="text-xs text-muted-foreground">
-                    {name}
-                    {entry.branch && <span className="font-mono">{` · ${entry.branch}`}</span>}
-                  </p>
-                )}
-                <WorkspaceResult
-                  entry={entry}
-                  threadId={thread.id}
-                  defaultTitle={thread.name}
-                  justCreated={
-                    entry.result.status === "found" &&
-                    entry.result.pullRequest.number === created?.number
-                  }
-                  onCreated={(pullRequest) => {
-                    setCreated(pullRequest);
-                    usePullRequestStore
-                      .getState()
-                      .pullRequestCreated(thread.id, entry.repositoryId, pullRequest);
-                  }}
-                />
-              </li>
-            );
-          })}
-        </ul>
+      {visible && (
+        <ItemGroup aria-label="Pull requests by repository">
+          {visible.map((entry) => (
+            <WorkspaceRow
+              key={entry.repositoryId}
+              entry={entry}
+              name={
+                project.repositories.find((repository) => repository.id === entry.repositoryId)
+                  ?.name ?? "Repository unavailable"
+              }
+              threadId={thread.id}
+              defaultTitle={thread.name}
+              justCreated={
+                entry.result.status === "found" &&
+                entry.result.pullRequest.number === created?.number
+              }
+              onCreated={(pullRequest) => {
+                setCreated(pullRequest);
+                usePullRequestStore
+                  .getState()
+                  .pullRequestCreated(thread.id, entry.repositoryId, pullRequest);
+              }}
+            />
+          ))}
+        </ItemGroup>
       )}
     </section>
   );

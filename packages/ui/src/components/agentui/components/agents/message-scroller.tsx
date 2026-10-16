@@ -222,6 +222,7 @@ export function MessageScroller({
         label: preview.label,
         description: preview.description,
         ariaLabel: `Go to ${sender} message ${index + 1} of ${messages.length}`,
+        tone: sender === "assistant" ? ("primary" as const) : undefined,
       };
     });
 
@@ -234,7 +235,8 @@ export function MessageScroller({
             item.id === nextItems[index]?.id &&
             item.label === nextItems[index]?.label &&
             item.description === nextItems[index]?.description &&
-            item.ariaLabel === nextItems[index]?.ariaLabel,
+            item.ariaLabel === nextItems[index]?.ariaLabel &&
+            item.tone === nextItems[index]?.tone,
         );
       return unchanged ? current : nextItems;
     });
@@ -468,7 +470,7 @@ export function MessageScroller({
           ? "[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           : "[scrollbar-gutter:stable]",
         viewportClassName,
-        navigation === "rail" && railAvailable && "pr-10",
+        navigation === "rail" && "px-10",
       )}
     >
       <div

@@ -833,3 +833,62 @@ export const DropFiles: Story = {
     await waitFor(() => expect(overlay).toBeVisible());
   },
 };
+
+function RephraseDemo() {
+  const editor = useRef<ComposerEditorHandle>(null);
+  const [busy, setBusy] = useState(false);
+
+  function rephrase() {
+    setBusy(true);
+    setTimeout(() => {
+      editor.current?.setValue({
+        text: "Add a Rephrase action to the composer that rewrites the prompt with AI, using attached images as context.",
+        mentions: [],
+      });
+
+      setBusy(false);
+    }, 600);
+  }
+
+  return (
+    <div className="w-full max-w-2xl">
+      <Composer>
+        <ComposerEditor
+          ref={editor}
+          aria-label="Message"
+          value={{ text: "add a btn to rephrase my prompt w/ ai + screenshot", mentions: [] }}
+          busy={busy}
+        />
+        <ComposerFooter>
+          <ComposerFooterStart>
+            <ComposerControl icon={<IconSparklesTwo />} disabled={busy} onClick={rephrase}>
+              Rephrase
+            </ComposerControl>
+          </ComposerFooterStart>
+          <ComposerFooterEnd>
+            <ComposerSubmit label="Send message" disabled={busy} />
+          </ComposerFooterEnd>
+        </ComposerFooter>
+      </Composer>
+    </div>
+  );
+}
+
+export const Rephrasing: Story = {
+  render: () => <RephraseDemo />,
+  play: async ({ canvas, canvasElement }) => {
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    const composer = canvasElement.querySelector<HTMLElement>("[data-slot=composer]")!;
+    await expect(getComputedStyle(composer).animationName).toBe("none");
+
+    await userEvent.click(canvas.getByRole("button", { name: "Rephrase" }));
+    await expect(input).toHaveAttribute("aria-busy", "true");
+    await expect(input).toHaveAttribute("contenteditable", "false");
+    await expect(input).not.toHaveAttribute("aria-disabled");
+    await expect(getComputedStyle(composer).animationName).toBe("composer-glow-pulse");
+
+    await waitFor(() => expect(input).toHaveTextContent(/Add a Rephrase action/));
+    await expect(input).not.toHaveAttribute("aria-busy");
+    await waitFor(() => expect(input).toHaveAttribute("contenteditable", "true"));
+  },
+};

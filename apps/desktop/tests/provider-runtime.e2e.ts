@@ -10,15 +10,40 @@ import { withDesktop } from "./desktop-fixture";
 
 type Launch = { model: string | null; effort: string | null; fastMode: boolean };
 
-type Spawn = { kind: "spawn"; executable: string; arguments: string[]; launch: Launch };
+type Spawn = {
+  kind: "spawn";
+  executable: string;
+  arguments: string[];
+  launch: Launch;
+  pid: number;
+};
 
-async function spawns(logFile: string) {
+type Prompt = { kind: "prompt"; prompt: string; pid: number };
+
+async function fixtureSpawns(logFile: string) {
   // SAFETY: the controlled fixture writes one JSON object per log line.
-  return (await readFile(logFile, "utf8"))
+  const log = (await readFile(logFile, "utf8"))
     .split("\n")
     .filter(Boolean)
-    .map((line) => JSON.parse(line) as { kind: string })
-    .filter((entry): entry is Spawn => entry.kind === "spawn");
+    .map((line) => JSON.parse(line) as { kind: string });
+
+  const titlePids = new Set(
+    log
+      .filter((entry): entry is Prompt => entry.kind === "prompt")
+      .filter((entry) => entry.prompt.includes("CHEF_TITLE_REQUEST"))
+      .map((entry) => entry.pid),
+  );
+
+  const all = log.filter((entry): entry is Spawn => entry.kind === "spawn");
+
+  return {
+    titles: all.filter((spawn) => titlePids.has(spawn.pid)),
+    others: all.filter((spawn) => !titlePids.has(spawn.pid)),
+  };
+}
+
+async function spawns(logFile: string) {
+  return (await fixtureSpawns(logFile)).others;
 }
 
 function request(window: Page, command: Command): Promise<Reply> {
@@ -338,6 +363,93 @@ test("The provider default model and effort drive runs that keep Default", async
   });
 });
 
+test("The title model setting names new Threads with its own model", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(120_000);
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
+    const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory,
+      CHEF_NODE_EXECUTABLE: process.execPath,
+      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+    });
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    const project = await request(window, {
+      type: "create-project",
+      name: "Titles",
+      sources: [],
+    });
+
+    if (project.type !== "project-created") throw new Error("Expected a real empty Project");
+    const claude = project.snapshot.agentAccounts.find(
+      (item) => item.harnessId === "claude" && item.configDirectory === null,
+    )!;
+
+    await window.evaluate(() => {
+      location.hash = "/settings/accounts";
+    });
+
+    await openDefaultClaudeAccount(window);
+    const defaults = window.getByRole("region", { name: "Default model", exact: true });
+    const titleModel = defaults.getByRole("combobox", { name: "Title model", exact: true });
+
+    await expect(titleModel).toHaveText("Same as default model (Fixture Opus)");
+
+    await titleModel.click();
+    await window.getByRole("option", { name: "Fixture Haiku", exact: true }).click();
+
+    await expect
+      .poll(async () => {
+        const reply = await request(window, { type: "snapshot" });
+
+        return reply.type === "snapshot"
+          ? reply.snapshot.agentAccountSettings.find((item) => item.agentAccountId === claude.id)
+              ?.titleModel
+          : undefined;
+      })
+      .toBe("fixture-haiku");
+
+    const started = await request(window, {
+      type: "start-conversation",
+      projectId: project.projectId,
+      agentAccountId: claude.id,
+      mode: "checkout",
+      prompt: "Name me",
+      context: { mentions: [], attachmentIds: [] },
+      model: null,
+      effort: null,
+      fastMode: false,
+      approvalMode: "ask",
+    });
+
+    if (started.type !== "conversation-started") throw new Error("Expected a started Thread");
+
+    await expect.poll(() => completedRuns(window, started.threadId), { timeout: 20_000 }).toBe(1);
+
+    const { titles, others } = await fixtureSpawns(fixture.logFile);
+
+    expect(titles.map((spawn) => spawn.launch)).toEqual([
+      { model: "fixture-haiku", effort: null, fastMode: false },
+    ]);
+
+    expect(others.length).toBeGreaterThan(0);
+    expect(others.every((spawn) => spawn.launch.model === null)).toBe(true);
+
+    const reply = await request(window, { type: "snapshot" });
+
+    if (reply.type !== "snapshot") throw new Error("Expected authoritative snapshot");
+
+    expect(reply.snapshot.threads.find((item) => item.id === started.threadId)?.name).toBe(
+      "Fixture conversation",
+    );
+  });
+});
+
 test("Model, effort and fast mode chosen per message reach each Run of the Thread", async () => {
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(90_000);
@@ -376,6 +488,7 @@ test("Model, effort and fast mode chosen per message reach each Run of the Threa
       model: "fixture-opus",
       effort: "high",
       fastMode: true,
+      approvalMode: "ask",
     });
 
     if (started.type !== "conversation-started") throw new Error("Expected a conversation");
@@ -392,6 +505,7 @@ test("Model, effort and fast mode chosen per message reach each Run of the Threa
         model: "fixture-haiku",
         effort: "low",
         fastMode: false,
+        approvalMode: "ask",
       }),
     ).toMatchObject({ type: "conversation-ack" });
 
@@ -427,6 +541,7 @@ test("Model, effort and fast mode chosen per message reach each Run of the Threa
       model: "fixture-haiku",
       effort: "low",
       fastMode: false,
+      approvalMode: "ask",
     });
   });
 });
@@ -556,8 +671,6 @@ test("The composer picks provider, model, effort and fast mode, then locks the p
     await expect(traits).toHaveAccessibleName("Model options: High effort, Fast mode on");
     await expect(traits).toHaveText("High · Fast");
 
-    await form.getByRole("button", { name: "Workspace: New worktree", exact: true }).click();
-    await window.getByRole("menuitemradio", { name: "Existing checkout", exact: true }).click();
     await form.getByLabel("Prompt", { exact: true }).fill("Plan the composer work");
     await form.getByRole("button", { name: "Start conversation", exact: true }).click();
 
@@ -568,10 +681,7 @@ test("The composer picks provider, model, effort and fast mode, then locks the p
     if (started.type !== "snapshot") throw new Error("Expected authoritative snapshot");
     const threadId = started.snapshot.threads[0]!.id;
 
-    expect(started.snapshot.threads[0]).toMatchObject({
-      agentAccountId: claude.id,
-      mode: "checkout",
-    });
+    expect(started.snapshot.threads[0]).toMatchObject({ agentAccountId: claude.id });
 
     await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(1);
 
@@ -780,6 +890,7 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
       model: null,
       effort: null,
       fastMode: false,
+      approvalMode: "ask",
     });
 
     if (started.type !== "conversation-started") throw new Error("Expected a conversation");
@@ -812,9 +923,7 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
             images?: Array<{ mediaType: string; data: string }>;
           },
       )
-      .filter(
-        (entry) => entry.kind === "prompt" && !entry.prompt?.includes("CHEF_METADATA_REQUEST"),
-      );
+      .filter((entry) => entry.kind === "prompt" && !entry.prompt?.includes("CHEF_TITLE_REQUEST"));
 
     expect(response?.images).toEqual([{ mediaType: "image/png", data: pixel }]);
     expect(response?.prompt).toContain(`\n\nUser prompt:\n${prompt}`);
@@ -848,11 +957,12 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
       projectId: created.projectId,
       agentAccountId: account.id,
       mode: "checkout",
-      prompt: "fixture:no-repositories",
+      prompt: "Discuss the product",
       context: { mentions: [], attachmentIds: [] },
       model: null,
       effort: null,
       fastMode: false,
+      approvalMode: "ask",
     });
 
     if (other.type !== "conversation-started") throw new Error("Expected a second conversation");
@@ -876,6 +986,7 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
         model: null,
         effort: null,
         fastMode: false,
+        approvalMode: "ask",
       }),
     ).toMatchObject({ type: "error", field: "attachment" });
   });

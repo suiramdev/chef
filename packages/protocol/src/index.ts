@@ -11,6 +11,7 @@ import {
   AgentAccountStatus,
   AgentAccountUsage,
   EffortLevel,
+  ApprovalMode,
   ForgeHost,
   ForgeHostname,
   ForgeProvider,
@@ -35,6 +36,7 @@ import {
   ThreadId,
   ThreadLayout,
   PullRequest,
+  RephraseSettings,
   WorkspacePullRequest,
   WorkspaceChanges,
   WorkspaceFileDiff,
@@ -53,6 +55,7 @@ export const Snapshot = Schema.Struct({
   projectsDirectory: Schema.String,
   disabledForgeHosts: Schema.Array(ForgeHost),
   agentAccountSettings: Schema.Array(AgentAccountSettings),
+  rephraseSettings: RephraseSettings,
 });
 
 export type Snapshot = typeof Snapshot.Type;
@@ -173,6 +176,12 @@ export const SnapshotCommand = Schema.Union(
     model: AgentAccountSettings.fields.defaultModel,
     effort: AgentAccountSettings.fields.defaultEffort,
   }),
+  Schema.Struct({ type: Schema.Literal("set-rephrase-settings"), settings: RephraseSettings }),
+  Schema.Struct({
+    type: Schema.Literal("set-agent-account-title-model"),
+    agentAccountId: Schema.UUID,
+    model: AgentAccountSettings.fields.titleModel,
+  }),
 );
 
 export type SnapshotCommand = typeof SnapshotCommand.Type;
@@ -203,9 +212,13 @@ export const StartConversationCommand = Schema.Struct({
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
   fastMode: Schema.Boolean,
+  approvalMode: ApprovalMode,
   mode: Schema.Literal("worktree", "checkout"),
   prompt: ConversationPrompt,
   context: PromptContext,
+  baseBranches: Schema.optional(
+    Schema.Array(Schema.Struct({ repositoryId: Schema.UUID, branch: Schema.NonEmptyString })),
+  ),
 });
 
 export type StartConversationCommand = typeof StartConversationCommand.Type;
@@ -217,6 +230,7 @@ export const SendMessageCommand = Schema.Struct({
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
   fastMode: Schema.Boolean,
+  approvalMode: ApprovalMode,
   context: PromptContext,
 });
 
@@ -244,6 +258,24 @@ export const ConversationCommand = Schema.Union(
 );
 
 export type ConversationCommand = typeof ConversationCommand.Type;
+
+export const RephrasePromptCommand = Schema.Struct({
+  type: Schema.Literal("rephrase-prompt"),
+  rephraseId: Schema.UUID,
+  agentAccountId: Schema.UUID,
+  prompt: ConversationPrompt,
+  context: PromptContext,
+});
+
+export type RephrasePromptCommand = typeof RephrasePromptCommand.Type;
+
+export const RephrasedMention = Schema.Struct({
+  start: Schema.Int.pipe(Schema.greaterThanOrEqualTo(0)),
+  end: Schema.Int.pipe(Schema.greaterThan(0)),
+  source: Schema.Int.pipe(Schema.greaterThanOrEqualTo(0)),
+});
+
+export type RephrasedMention = typeof RephrasedMention.Type;
 
 export const AgentAccountLoginCode = Schema.String.pipe(
   Schema.pattern(/^[^\r\n]*\S[^\r\n]*$/),
@@ -354,6 +386,11 @@ export const Command = Schema.Union(
     repositoryId: Schema.UUID,
   }),
   Schema.Struct({
+    type: Schema.Literal("repository-branches"),
+    projectId: ProjectId,
+    repositoryId: Schema.UUID,
+  }),
+  Schema.Struct({
     type: Schema.Literal("workspace-file-diff"),
     threadId: Schema.UUID,
     repositoryId: Schema.UUID,
@@ -384,6 +421,8 @@ export const Command = Schema.Union(
     threadId: Schema.NullOr(Schema.UUID),
     agentAccountId: Schema.UUID,
   }),
+  RephrasePromptCommand,
+  Schema.Struct({ type: Schema.Literal("cancel-rephrase"), rephraseId: Schema.UUID }),
   Schema.Struct({ type: Schema.Literal("tools") }),
   Schema.Struct({ type: Schema.Literal("update-harness"), harness: HarnessId }),
   Schema.Struct({ type: Schema.Literal("agent-account-models"), agentAccountId: Schema.UUID }),
@@ -490,6 +529,13 @@ export const Response = Schema.Union(
   }),
   Schema.Struct({
     id: Schema.String,
+    type: Schema.Literal("repository-branches"),
+    repositoryId: Schema.UUID,
+    current: Schema.NullOr(Schema.String),
+    branches: Schema.Array(Schema.String),
+  }),
+  Schema.Struct({
+    id: Schema.String,
     type: Schema.Literal("workspace-file-diff"),
     diff: WorkspaceFileDiff,
   }),
@@ -514,6 +560,13 @@ export const Response = Schema.Union(
     type: Schema.Literal("skills"),
     skills: Schema.Array(Skill),
   }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("prompt-rephrased"),
+    prompt: Schema.String,
+    mentions: Schema.Array(RephrasedMention),
+  }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("rephrase-cancelled") }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("error"),

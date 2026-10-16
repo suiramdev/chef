@@ -257,9 +257,11 @@ export function ThreadNavigationItem({
             className="flex shrink-0 items-center justify-end gap-1.5 text-sidebar-foreground/60 tabular-nums group-focus-within/menu-sub-item:invisible group-focus-within/menu-sub-item:w-12 group-hover/menu-sub-item:invisible group-hover/menu-sub-item:w-12 group-data-menu-open/menu-sub-item:invisible group-data-menu-open/menu-sub-item:w-12"
           >
             {showUnread && <span className="size-1.5 shrink-0 rounded-full bg-sidebar-primary" />}
-            <time dateTime={thread.lastActivityAt}>
-              {formatCompactRelativeTime(thread.lastActivityAt, now)}
-            </time>
+            {!activity && (
+              <time dateTime={thread.lastActivityAt}>
+                {formatCompactRelativeTime(thread.lastActivityAt, now)}
+              </time>
+            )}
           </span>
         </SidebarMenuSubButton>
         <ContextMenuContent>

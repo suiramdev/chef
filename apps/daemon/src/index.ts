@@ -1,5 +1,5 @@
 import type { Stats } from "node:fs";
-import { chmod, lstat, mkdir, open, readFile, realpath, rm, unlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readFile, realpath, rm, rmdir, unlink } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { connect } from "node:net";
 import { join, resolve, sep } from "node:path";
@@ -19,8 +19,9 @@ import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } fro
 import { inspectRepository, RepositoryError, withRepositories } from "./projects";
 import { listSkills, listWorkspaceFiles } from "./prompt-context";
 import { createPullRequest, threadPullRequests } from "./pull-requests";
+import { PromptRephraser } from "./rephrase";
 import { TerminalError, TerminalManager } from "./terminals";
-import { inspectThreadCheckout, removeThreadWorktree } from "./threads";
+import { inspectThreadCheckout, removeThreadWorktree, repositoryBranches } from "./threads";
 import { forgeStatus, listForgeRepositories, listTools, ToolError, updateHarness } from "./tools";
 
 initLogger({ env: { service: "chef-daemon" } });
@@ -233,6 +234,7 @@ const serve = (
     });
 
     yield* attempt(() => conversations.sweepAttachments());
+    const rephraser = new PromptRephraser(store, dataDir, accounts, conversations);
 
     async function readSnapshot(): Promise<Snapshot> {
       const snapshot = await store.snapshot();
@@ -255,6 +257,11 @@ const serve = (
     yield* Scope.addFinalizer(
       scope,
       Effect.promise(() => conversations.close()),
+    );
+
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.sync(() => rephraser.close()),
     );
 
     yield* Scope.addFinalizer(
@@ -367,6 +374,25 @@ const serve = (
             );
 
             send({ id, type: "thread-pull-requests", threadId: thread.id, pullRequests });
+
+            return;
+          }
+
+          if (command.type === "repository-branches") {
+            const repository = (yield* attempt(() => store.snapshot())).projects
+              .find((item) => item.id === command.projectId)
+              ?.repositories.find((item) => item.id === command.repositoryId);
+
+            if (!repository)
+              return yield* Effect.fail(
+                new RepositoryError("This Repository no longer belongs to the Project."),
+              );
+
+            const listed = yield* attempt(() =>
+              repositoryBranches(repository.repositoryPath, shutdownController.signal),
+            );
+
+            send({ id, type: "repository-branches", repositoryId: repository.id, ...listed });
 
             return;
           }
@@ -491,6 +517,20 @@ const serve = (
             );
 
             send({ id, type: "agent-account-login", login });
+
+            return;
+          }
+
+          if (command.type === "rephrase-prompt") {
+            const rephrased = yield* attempt(() => rephraser.rephrase(command));
+            send({ id, type: "prompt-rephrased", ...rephrased });
+
+            return;
+          }
+
+          if (command.type === "cancel-rephrase") {
+            rephraser.cancel(command.rephraseId);
+            send({ id, type: "rephrase-cancelled" });
 
             return;
           }
@@ -820,6 +860,13 @@ const serve = (
                 Effect.ignore(attempt(() => rm(directory, { recursive: true, force: true }))),
               { discard: true },
             );
+
+            yield* Effect.forEach(
+              deleted.threadIds,
+              (threadId) =>
+                Effect.ignore(attempt(() => rmdir(join(dataDir, "worktrees", threadId)))),
+              { discard: true },
+            );
           } else if (command.type === "select-project") {
             yield* attempt(() => store.selectProject(command.projectId));
           } else if (command.type === "select-thread") {
@@ -863,10 +910,14 @@ const serve = (
             );
           } else if (command.type === "set-agent-account-models") {
             yield* attempt(() => accounts.setModels(command.agentAccountId, command.models));
+          } else if (command.type === "set-rephrase-settings") {
+            yield* attempt(() => store.setRephraseSettings(command.settings));
           } else if (command.type === "set-agent-account-default") {
             yield* attempt(() =>
               accounts.setDefault(command.agentAccountId, command.model, command.effort),
             );
+          } else if (command.type === "set-agent-account-title-model") {
+            yield* attempt(() => accounts.setTitleModel(command.agentAccountId, command.model));
           }
 
           const snapshot = yield* attempt(readSnapshot);

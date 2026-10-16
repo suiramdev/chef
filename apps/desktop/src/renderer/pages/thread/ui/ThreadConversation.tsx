@@ -12,6 +12,7 @@ import { Link } from "@tanstack/react-router";
 import { Effect, Match } from "effect";
 import { useEffect, useRef, useState } from "react";
 
+import { ApprovalModeControl } from "../../../features/select-approval-mode";
 import {
   hasTraits,
   ModelSelector,
@@ -244,6 +245,8 @@ export function ThreadConversation({
     traits: { effort: thread.effort, fastMode: thread.fastMode },
   });
 
+  const [approvalMode, setApprovalMode] = useState(thread.approvalMode);
+
   const catalog = useAccountModels(thread.agentAccountId);
   const selectedModel =
     selection.model === null
@@ -291,6 +294,10 @@ export function ThreadConversation({
       traits: { effort: thread.effort, fastMode: thread.fastMode },
     });
   }, [thread.model, thread.effort, thread.fastMode]);
+
+  useEffect(() => {
+    setApprovalMode(thread.approvalMode);
+  }, [thread.approvalMode]);
 
   useEffect(() => {
     setPrompt(projectIndependentValue);
@@ -403,6 +410,7 @@ export function ThreadConversation({
             model: selection.model,
             effort: selection.traits.effort,
             fastMode: selection.traits.fastMode,
+            approvalMode,
           }),
         catch: (failure) => failure,
       }).pipe(
@@ -624,118 +632,127 @@ export function ThreadConversation({
           </div>
         )}
       </div>
-      <div className="mx-auto w-full max-w-3xl shrink-0 pt-0.5 pb-3">
-        {accountDisabled && (
-          <div className="mb-2 space-y-2">
-            <p role="status" className="text-xs text-muted-foreground">
-              This account is disabled in Chef. Enable it to send another message.
-            </p>
-            <div className="flex flex-wrap items-center gap-3">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={enabling || connectionLost}
-                onClick={() => void enableAccount()}
-              >
-                {enabling && <Spinner />}Enable account
-              </Button>
-              <Link to="/settings/accounts" className="text-xs underline underline-offset-4">
-                Provider settings
-              </Link>
-            </div>
-            {enableError && (
-              <p role="alert" className="text-sm text-destructive">
-                {enableError}
+      <div className="w-full shrink-0 px-10 pt-0.5 pb-3">
+        <div className="mx-auto w-full max-w-3xl">
+          {accountDisabled && (
+            <div className="mb-2 space-y-2">
+              <p role="status" className="text-xs text-muted-foreground">
+                This account is disabled in Chef. Enable it to send another message.
               </p>
-            )}
-          </div>
-        )}
-        {stopError && !connectionLost && (
-          <Alert variant="destructive" className="mb-2">
-            <AlertTitle>Unable to stop the agent</AlertTitle>
-            <AlertDescription>
-              {stopError} Reconnect if needed, then try Stop agent again.
-            </AlertDescription>
-          </Alert>
-        )}
-        <PromptComposer
-          ref={input}
-          value={prompt}
-          onValueChange={setPrompt}
-          attachments={attachments}
-          onAttachmentsChange={setAttachments}
-          projectId={project.id}
-          threadId={thread.id}
-          agentAccountId={thread.agentAccountId}
-          repositories={project.repositories}
-          onSubmit={() => void send()}
-          formLabel="Send message"
-          label="Message"
-          placeholder="Ask a follow-up…"
-          disabled={sending || !!conversation.error}
-          blocked={active || conversation.loading || accountDisabled}
-          error={error}
-          controls={
-            <>
-              <ModelSelector
-                value={
-                  thread.agentAccountId
-                    ? { agentAccountId: thread.agentAccountId, model: selection.model }
-                    : null
-                }
-                onValueChange={(choice, entry) =>
-                  setSelection((current) => ({
-                    model: choice.model,
-                    traits: supportedTraits(entry, current.traits),
-                  }))
-                }
-                lockedAccountId={thread.agentAccountId}
-                placeholder="Account unavailable"
-                disabled={sending || !thread.agentAccountId}
-              />
-              {hasTraits(selectedModel) && (
-                <>
-                  <ComposerControlSeparator />
-                  <TraitsControl
-                    model={selectedModel}
-                    value={selection.traits}
-                    defaultEffort={selection.model === null ? catalog.default.effort : null}
-                    onValueChange={(traits) => setSelection((current) => ({ ...current, traits }))}
-                    disabled={sending}
-                  />
-                </>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={enabling || connectionLost}
+                  onClick={() => void enableAccount()}
+                >
+                  {enabling && <Spinner />}Enable account
+                </Button>
+                <Link to="/settings/accounts" className="text-xs underline underline-offset-4">
+                  Provider settings
+                </Link>
+              </div>
+              {enableError && (
+                <p role="alert" className="text-sm text-destructive">
+                  {enableError}
+                </p>
               )}
-            </>
-          }
-          submit={
-            active || stopping ? (
+            </div>
+          )}
+          {stopError && !connectionLost && (
+            <Alert variant="destructive" className="mb-2">
+              <AlertTitle>Unable to stop the agent</AlertTitle>
+              <AlertDescription>
+                {stopError} Reconnect if needed, then try Stop agent again.
+              </AlertDescription>
+            </Alert>
+          )}
+          <PromptComposer
+            ref={input}
+            value={prompt}
+            onValueChange={setPrompt}
+            attachments={attachments}
+            onAttachmentsChange={setAttachments}
+            projectId={project.id}
+            threadId={thread.id}
+            agentAccountId={thread.agentAccountId}
+            repositories={project.repositories}
+            onSubmit={() => void send()}
+            formLabel="Send message"
+            label="Message"
+            placeholder="Ask a follow-up…"
+            disabled={sending || !!conversation.error}
+            blocked={active || conversation.loading || accountDisabled}
+            error={error}
+            controls={
               <>
-                <PromptSubmit
-                  mode="stop"
-                  label="Stop agent"
-                  busy={stopping}
-                  disabled={Boolean(stopReason)}
-                  aria-describedby={stopReason ? `stop-reason-${thread.id}` : undefined}
-                  onStop={() => void stop()}
+                <ModelSelector
+                  value={
+                    thread.agentAccountId
+                      ? { agentAccountId: thread.agentAccountId, model: selection.model }
+                      : null
+                  }
+                  onValueChange={(choice, entry) =>
+                    setSelection((current) => ({
+                      model: choice.model,
+                      traits: supportedTraits(entry, current.traits),
+                    }))
+                  }
+                  lockedAccountId={thread.agentAccountId}
+                  placeholder="Account unavailable"
+                  disabled={sending || !thread.agentAccountId}
                 />
-                {stopReason && (
-                  <span id={`stop-reason-${thread.id}`} className="sr-only">
-                    {stopReason}
-                  </span>
+                {hasTraits(selectedModel) && (
+                  <>
+                    <ComposerControlSeparator />
+                    <TraitsControl
+                      model={selectedModel}
+                      value={selection.traits}
+                      defaultEffort={selection.model === null ? catalog.default.effort : null}
+                      onValueChange={(traits) =>
+                        setSelection((current) => ({ ...current, traits }))
+                      }
+                      disabled={sending}
+                    />
+                  </>
                 )}
+                <ApprovalModeControl
+                  value={approvalMode}
+                  onValueChange={setApprovalMode}
+                  disabled={sending}
+                />
               </>
-            ) : (
-              <PromptSubmit
-                label="Send message"
-                busy={sending || conversation.loading}
-                disabled={
-                  sending || conversation.loading || !!conversation.error || accountDisabled
-                }
-              />
-            )
-          }
-        />
+            }
+            submit={
+              active || stopping ? (
+                <>
+                  <PromptSubmit
+                    mode="stop"
+                    label="Stop agent"
+                    busy={stopping}
+                    disabled={Boolean(stopReason)}
+                    aria-describedby={stopReason ? `stop-reason-${thread.id}` : undefined}
+                    onStop={() => void stop()}
+                  />
+                  {stopReason && (
+                    <span id={`stop-reason-${thread.id}`} className="sr-only">
+                      {stopReason}
+                    </span>
+                  )}
+                </>
+              ) : (
+                <PromptSubmit
+                  label="Send message"
+                  busy={sending || conversation.loading}
+                  disabled={
+                    sending || conversation.loading || !!conversation.error || accountDisabled
+                  }
+                />
+              )
+            }
+          />
+        </div>
       </div>
     </section>
   );

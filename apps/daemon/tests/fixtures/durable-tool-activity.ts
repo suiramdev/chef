@@ -50,6 +50,7 @@ function replay() {
                   model: null,
                   effort: null,
                   fastMode: false,
+                  approvalMode: "ask",
                   name: "Replay actual tools",
                   mode: "checkout",
                   workspaces: [],

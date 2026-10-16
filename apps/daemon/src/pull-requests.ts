@@ -426,8 +426,33 @@ function lookup(head: Head): Effect.Effect<Result> {
 }
 
 type ResolvedWorkspace =
-  | { kind: "published"; branch: string; head: Head }
-  | { kind: "stopped"; branch: string | null; result: Result };
+  | { kind: "published"; branch: string; changed: boolean; head: Head }
+  | { kind: "stopped"; branch: string | null; changed: boolean; result: Result };
+
+const gitOutput = (workspacePath: string, args: ReadonlyArray<string>) =>
+  attempt(() =>
+    execute("git", ["-C", workspacePath, ...args], { encoding: "utf8", timeout: 5000 }),
+  ).pipe(Effect.map(({ stdout }) => stdout.trim()));
+
+function workspaceChanged(workspacePath: string, branch: string | null): Effect.Effect<boolean> {
+  return Effect.gen(function* () {
+    if ((yield* gitOutput(workspacePath, ["status", "--porcelain=v1"])) !== "") return true;
+    if (!branch) return false;
+
+    const start = (yield* gitOutput(workspacePath, [
+      "reflog",
+      "show",
+      "--format=%H",
+      `refs/heads/${branch}`,
+    ]))
+      .split("\n")
+      .at(-1);
+
+    if (!start) return true;
+
+    return (yield* gitOutput(workspacePath, ["rev-list", "--count", `${start}..HEAD`])) !== "0";
+  }).pipe(Effect.orElseSucceed(() => true));
+}
 
 function resolveWorkspace(
   { workspacePath, branch: storedBranch }: Thread["workspaces"][number],
@@ -443,6 +468,7 @@ function resolveWorkspace(
       return {
         kind: "stopped",
         branch: storedBranch,
+        changed: true,
         result: unavailable(
           "failed",
           checkout.left instanceof RepositoryError
@@ -455,6 +481,7 @@ function resolveWorkspace(
       return {
         kind: "stopped",
         branch: storedBranch,
+        changed: true,
         result: unavailable(
           "failed",
           "This Thread checkout has moved. Restore its original path, then refresh.",
@@ -462,13 +489,17 @@ function resolveWorkspace(
       } as const;
 
     const { branch } = checkout.right;
+    const changed = yield* workspaceChanged(workspacePath, branch);
 
-    if (!branch) return { kind: "stopped", branch, result: { status: "detached" } } as const;
+    if (!branch)
+      return { kind: "stopped", branch, changed, result: { status: "detached" } } as const;
+
     const head = yield* branchHead(workspacePath, branch, repository);
 
     return Option.match(head, {
-      onNone: () => ({ kind: "stopped", branch, result: { status: "not-github" } }) as const,
-      onSome: (value) => ({ kind: "published", branch, head: value }) as const,
+      onNone: () =>
+        ({ kind: "stopped", branch, changed, result: { status: "not-github" } }) as const,
+      onSome: (value) => ({ kind: "published", branch, changed, head: value }) as const,
     });
   });
 }
@@ -493,12 +524,14 @@ export function threadPullRequests(
                   Effect.map((result) => ({
                     repositoryId: workspace.repositoryId,
                     branch: resolved.branch,
+                    changed: resolved.changed,
                     result,
                   })),
                 )
               : Effect.succeed({
                   repositoryId: workspace.repositoryId,
                   branch: resolved.branch,
+                  changed: resolved.changed,
                   result: resolved.result,
                 }),
           ),

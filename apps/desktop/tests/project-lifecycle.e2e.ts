@@ -239,6 +239,7 @@ test("deleting a Project after typing its name removes its threads and Chef work
       model: null,
       effort: null,
       fastMode: false,
+      approvalMode: "ask",
     });
 
     if (started.type !== "conversation-started") throw new Error("Expected conversation start");

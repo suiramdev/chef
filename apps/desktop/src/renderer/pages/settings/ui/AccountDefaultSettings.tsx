@@ -14,6 +14,7 @@ import { useEnvironmentStore } from "../../../shared/model";
 
 const HARNESS = "harness";
 const CLI = "cli";
+const DEFAULT = "default";
 
 export function AccountDefaultSettings({
   agentAccountId,
@@ -53,6 +54,19 @@ export function AccountDefaultSettings({
     ...levels.map((level) => ({ value: level, label: effortLabels[level] })),
   ];
 
+  const titleChoices = models.filter((model) => model.enabled || model.id === settings.titleModel);
+
+  const titleItems = [
+    {
+      value: DEFAULT,
+      label: `Same as default model (${fallback.model?.name ?? fallback.id ?? harnessLabel})`,
+    },
+    ...titleChoices.map((model) => ({ value: model.id, label: model.name })),
+    ...(settings.titleModel && !titleChoices.some((model) => model.id === settings.titleModel)
+      ? [{ value: settings.titleModel, label: settings.titleModel }]
+      : []),
+  ];
+
   async function persist(model: string | null, effort: EffortLevel | null) {
     if (savingRef.current) return;
     savingRef.current = true;
@@ -61,6 +75,22 @@ export function AccountDefaultSettings({
 
     try {
       await desktop.request({ type: "set-agent-account-default", agentAccountId, model, effort });
+    } catch (cause) {
+      setError(userMessage(cause));
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  async function persistTitle(model: string | null) {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setError(undefined);
+
+    try {
+      await desktop.request({ type: "set-agent-account-title-model", agentAccountId, model });
     } catch (cause) {
       setError(userMessage(cause));
     } finally {
@@ -85,6 +115,12 @@ export function AccountDefaultSettings({
     const effort = levels.find((level) => level === value) ?? null;
 
     if (effort !== settings.defaultEffort) void persist(settings.defaultModel, effort);
+  }
+
+  function changeTitleModel(value: string | null) {
+    const model = value === null || value === DEFAULT ? null : value;
+
+    if (model !== settings.titleModel) void persistTitle(model);
   }
 
   return (
@@ -161,6 +197,37 @@ export function AccountDefaultSettings({
             </Select>
           </div>
         )}
+        <div className="flex items-center gap-3 px-3 py-2.5">
+          <div className="min-w-0 flex-1">
+            <label htmlFor={`${id}-title-model`} className="block text-sm">
+              Title model
+            </label>
+            <div id={`${id}-title-model-description`} className="text-xs text-muted-foreground">
+              Names new conversations in the background.
+            </div>
+          </div>
+          <Select
+            items={titleItems}
+            value={settings.titleModel ?? DEFAULT}
+            disabled={saving}
+            onValueChange={changeTitleModel}
+          >
+            <SelectTrigger
+              id={`${id}-title-model`}
+              className="w-72 shrink-0"
+              aria-describedby={`${id}-title-model-description`}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {titleItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
       {error && (
         <p role="alert" className="text-xs text-destructive">

@@ -170,6 +170,7 @@ async function start(
     model: null,
     effort: null,
     fastMode: false,
+    approvalMode: "ask",
   });
 
   if (reply.type !== "conversation-started")
@@ -309,13 +310,18 @@ test("Thread header identifies only its actual workspaces, never its Project as 
     });
 
     const selected = await project(window, repositories);
+    const empty = await project(window, []);
 
-    for (const count of [0, 1, 2]) {
+    for (const [target, count] of [
+      [empty, 0],
+      [selected, 1],
+      [selected, 2],
+    ] as const) {
       const id = await start(
         window,
-        selected,
-        count === 0 ? "fixture:no-repositories Discuss the product" : "Review the selected code",
-        selected.repositories.slice(0, count).map((repository) => repository.id),
+        target,
+        count === 0 ? "Discuss the product" : "Review the selected code",
+        target.repositories.slice(0, count).map((repository) => repository.id),
       );
 
       const thread = await finished(window, id);
@@ -341,23 +347,27 @@ test("Thread header identifies only its actual workspaces, never its Project as 
       });
 
       await expect(header).toBeVisible();
-      await expect(header.getByRole("link", { name: selected.name, exact: true })).toBeVisible();
+      await expect(header.getByRole("link", { name: target.name, exact: true })).toBeVisible();
       await expect(stop).toHaveCount(0);
 
       if (count === 0) {
-        await expect(header.getByText(/no prepared repository workspace/i)).toBeVisible();
+        await expect(
+          header.getByText("This Project has no repositories.", { exact: true }),
+        ).toBeVisible();
       } else {
         await header.getByRole("button", { name: /^Thread workspaces:/ }).click();
 
         for (const workspace of thread.workspaces) {
           const branch = git(workspace.workspacePath, "branch", "--show-current");
-          const repository = selected.repositories.find(
+          const repository = target.repositories.find(
             (item) => item.id === workspace.repositoryId,
           )!;
 
           expect(workspace.branch).toBe(branch);
           await expect(workspaces.getByText(repository.name, { exact: true })).toBeVisible();
-          await expect(workspaces.getByText(branch, { exact: true })).toBeVisible();
+          await expect(workspaces.getByText(branch, { exact: true })).toHaveCount(
+            thread.workspaces.filter((item) => item.branch === branch).length,
+          );
         }
 
         await window.keyboard.press("Escape");
@@ -366,13 +376,13 @@ test("Thread header identifies only its actual workspaces, never its Project as 
       }
 
       await desktop.screenshot(test.info().outputPath(`thread-header-${count}-workspaces.png`));
-      await header.getByRole("link", { name: selected.name, exact: true }).focus();
+      await header.getByRole("link", { name: target.name, exact: true }).focus();
       await window.keyboard.press("Enter");
 
-      await expect(window).toHaveURL(new RegExp(`/settings/projects/${selected.id}$`));
+      await expect(window).toHaveURL(new RegExp(`/settings/projects/${target.id}$`));
       await expect(
         window.getByRole("heading", {
-          name: selected.name,
+          name: target.name,
           exact: true,
           level: 1,
         }),
@@ -383,7 +393,7 @@ test("Thread header identifies only its actual workspaces, never its Project as 
         exact: true,
       });
 
-      for (const repository of selected.repositories) {
+      for (const repository of target.repositories) {
         await expect(projectRepositories.getByText(repository.name, { exact: true })).toBeVisible();
       }
 
@@ -434,14 +444,25 @@ test("Thread changes read external edits from the selected workspace and never r
     }, thread.id);
 
     await addPane(window, "Changes");
-    const changes = window.getByRole("region", { name: "Git changes", exact: true });
+    const changes = window.getByRole("region", {
+      name: `${frontend.name} changes`,
+      exact: true,
+    });
+
+    const backendChanges = window.getByRole("region", {
+      name: `${backend.name} changes`,
+      exact: true,
+    });
+
+    await expect(window.getByRole("combobox", { name: "Workspace for Changes 1" })).toHaveCount(0);
+
+    await window.getByRole("tab", { name: new RegExp(`^${backend.name}`) }).click();
 
     await expect(
-      changes.getByText("Choose a workspace to review its changes.", { exact: true }),
+      backendChanges.getByText("No changes in this workspace.", { exact: true }),
     ).toBeVisible();
 
-    await window.getByRole("combobox", { name: "Workspace for Changes 1", exact: true }).click();
-    await window.getByRole("option", { name: frontend.name, exact: true }).click();
+    await window.getByRole("tab", { name: new RegExp(`^${frontend.name}`) }).click();
 
     await expect(changes.getByText("No changes in this workspace.", { exact: true })).toBeVisible();
 
@@ -677,6 +698,7 @@ test("Thread changes read external edits from the selected workspace and never r
     diff = await openFileDiff(changes, "scroll-boundary.txt");
 
     const changesPane = window.getByRole("region", { name: "Changes 1 pane", exact: true });
+    const gitChanges = changesPane.getByRole("region", { name: "Git changes", exact: true });
     const chatPane = window.getByRole("region", { name: "Chat pane", exact: true });
     const transcript = chatPane.getByRole("region", {
       name: "Conversation transcript",
@@ -697,13 +719,13 @@ test("Thread changes read external edits from the selected workspace and never r
       { width: 1280, height: 1100, zoom: 2, name: "200-percent" },
     ]) {
       await desktop.resize(viewport.width, viewport.height, viewport.zoom);
-      await expectNoPaneScrollAbove(changes, changesPane);
+      await expectNoPaneScrollAbove(gitChanges, changesPane);
       await expectNoPaneScrollAbove(transcript, chatPane);
       await expectReachableWithoutScrolling(draft);
       await expectReachableWithoutScrolling(send);
 
       await expect
-        .poll(() => changes.evaluate((element) => element.scrollHeight - element.clientHeight))
+        .poll(() => gitChanges.evaluate((element) => element.scrollHeight - element.clientHeight))
         .toBeGreaterThan(100);
 
       expect(
@@ -715,7 +737,7 @@ test("Thread changes read external edits from the selected workspace and never r
 
       await expect
         .poll(() =>
-          changes.evaluate(
+          gitChanges.evaluate(
             (element) => element.scrollHeight - element.scrollTop - element.clientHeight,
           ),
         )
@@ -729,7 +751,7 @@ test("Thread changes read external edits from the selected workspace and never r
 
       await longCode.press("Control+Home");
 
-      await expect.poll(() => changes.evaluate((element) => element.scrollTop)).toBeLessThan(2);
+      await expect.poll(() => gitChanges.evaluate((element) => element.scrollTop)).toBeLessThan(2);
     }
 
     await desktop.resize(1200, 800);
@@ -890,16 +912,14 @@ test("Thread changes read external edits from the selected workspace and never r
     await diff.scrollIntoViewIfNeeded();
     await desktop.screenshot(test.info().outputPath("thread-diff-deleted.png"));
 
-    await window.getByRole("combobox", { name: "Workspace for Changes 1", exact: true }).click();
-    await window.getByRole("option", { name: backend.name, exact: true }).click();
+    await window.getByRole("tab", { name: new RegExp(`^${backend.name}`) }).click();
 
     await expect(
-      changes.getByRole("button", { name: /^README\.txt — (Staged|Working tree)$/ }),
+      backendChanges.getByRole("button", { name: /^README\.txt — (Staged|Working tree)$/ }),
     ).toHaveCount(0);
 
-    await expect(diff).toHaveCount(0);
-
-    diff = await openFileDiff(changes, "backend.txt");
+    await backendChanges.getByRole("button", { name: "Refresh changes", exact: true }).click();
+    diff = await openFileDiff(backendChanges, "backend.txt");
 
     await expect(diff).toContainText(/Backend-only\schange/);
     await expect(diff).not.toContainText(/Edited\soutside\sChef/);
@@ -913,8 +933,8 @@ test("Thread changes read external edits from the selected workspace and never r
       "Edited line\r\nUnchanged line\r\n",
     );
 
-    await changes.getByRole("button", { name: "Refresh changes", exact: true }).click();
-    diff = await openFileDiff(changes, "README.txt");
+    await backendChanges.getByRole("button", { name: "Refresh changes", exact: true }).click();
+    diff = await openFileDiff(backendChanges, "README.txt");
 
     await expect(diff).toContainText(/Original\sline/);
     await expect(diff).toContainText(/Edited\sline/);
@@ -1057,13 +1077,13 @@ test("Thread changes read external edits from the selected workspace and never r
 
     expect(forbidden).toMatchObject({ type: "error" });
 
-    await changes.getByRole("button", { name: "Refresh changes", exact: true }).click();
+    await backendChanges.getByRole("button", { name: "Refresh changes", exact: true }).click();
 
     for (const file of boundaries)
-      await expectFileCounts(changes, file.path, file.additions, 0, file.staged);
+      await expectFileCounts(backendChanges, file.path, file.additions, 0, file.staged);
 
-    await expectFileCounts(changes, "link.txt", 1, 0);
-    const binaryCounts = fileDisclosure(changes, "binary.dat").row.getByRole("img", {
+    await expectFileCounts(backendChanges, "link.txt", 1, 0);
+    const binaryCounts = fileDisclosure(backendChanges, "binary.dat").row.getByRole("img", {
       name: "Line counts unavailable",
       exact: true,
     });
@@ -1071,7 +1091,7 @@ test("Thread changes read external edits from the selected workspace and never r
     await expect(binaryCounts).toBeVisible();
     await expect(binaryCounts).toHaveText("—");
 
-    diff = await openFileDiff(changes, "binary.dat");
+    diff = await openFileDiff(backendChanges, "binary.dat");
 
     await expect(diff).toContainText("This file contains binary or non-UTF-8 data.");
 
@@ -1109,7 +1129,7 @@ test("Thread changes read external edits from the selected workspace and never r
       message: "This file is too large to display (maximum 2 MiB). Review it in your local editor.",
     });
 
-    await changes.getByRole("button", { name: "Refresh changes", exact: true }).click();
+    await backendChanges.getByRole("button", { name: "Refresh changes", exact: true }).click();
 
     expect(
       (await workspaceChanges(window, threadId, backend.id)).find(
@@ -1117,8 +1137,8 @@ test("Thread changes read external edits from the selected workspace and never r
       )?.lineChanges,
     ).toEqual({ additions: 1, deletions: 0 });
 
-    await expectFileCounts(changes, "large.txt", 1, 0, true);
-    diff = await openFileDiff(changes, "large.txt", true);
+    await expectFileCounts(backendChanges, "large.txt", 1, 0, true);
+    diff = await openFileDiff(backendChanges, "large.txt", true);
 
     await expect(diff.getByRole("alert")).toContainText("This file is too large to display");
 
@@ -1132,15 +1152,15 @@ test("Thread changes read external edits from the selected workspace and never r
       )?.lineChanges,
     ).toBeNull();
 
-    await changes.getByRole("button", { name: "Refresh changes", exact: true }).click();
-    const largeCounts = fileDisclosure(changes, "large.txt").row.getByRole("img", {
+    await backendChanges.getByRole("button", { name: "Refresh changes", exact: true }).click();
+    const largeCounts = fileDisclosure(backendChanges, "large.txt").row.getByRole("img", {
       name: "Line counts unavailable",
       exact: true,
     });
 
     await expect(largeCounts).toHaveText("—");
 
-    const readableDiff = await openFileDiff(changes, "backend.txt");
+    const readableDiff = await openFileDiff(backendChanges, "backend.txt");
 
     await expect(readableDiff).toContainText(/Backend-only\schange/);
 
@@ -1150,8 +1170,8 @@ test("Thread changes read external edits from the selected workspace and never r
       "Working-tree-only change\nOnly working tree extra\n",
     );
 
-    await window.getByRole("combobox", { name: "Workspace for Changes 1", exact: true }).click();
-    await window.getByRole("option", { name: frontend.name, exact: true }).click();
+    await window.getByRole("tab", { name: new RegExp(`^${frontend.name}`) }).click();
+    await changes.getByRole("button", { name: "Refresh changes", exact: true }).click();
 
     await expect(
       changes.getByRole("button", { name: /^README\.txt — (Staged|Working tree)$/ }),
@@ -1392,11 +1412,18 @@ test("Thread changes read external edits from the selected workspace and never r
 
     await addPane(window, "Changes");
 
-    await expect(changes.getByText("No changes in this workspace.", { exact: true })).toBeVisible();
-    await expect(changes.getByRole("region", { name: "File diff", exact: true })).toHaveCount(0);
+    const cleanChanges = window.getByRole("region", { name: "Git changes", exact: true });
+
+    await expect(
+      cleanChanges.getByText("No changes in this workspace.", { exact: true }),
+    ).toBeVisible();
+
+    await expect(cleanChanges.getByRole("region", { name: "File diff", exact: true })).toHaveCount(
+      0,
+    );
 
     const empty = await project(window, []);
-    const emptyId = await start(window, empty, "fixture:no-repositories", []);
+    const emptyId = await start(window, empty, "Discuss the product", []);
     await finished(window, emptyId);
     await window.evaluate((id) => {
       location.hash = `/threads/${id}`;
@@ -1405,13 +1432,16 @@ test("Thread changes read external edits from the selected workspace and never r
     await addPane(window, "Changes");
 
     await expect(
-      changes.getByText(
+      cleanChanges.getByText(
         "This thread has no prepared workspace. Git changes need a Repository workspace.",
         { exact: true },
       ),
     ).toBeVisible();
 
-    await expect(changes.getByRole("region", { name: "File diff", exact: true })).toHaveCount(0);
+    await expect(cleanChanges.getByRole("region", { name: "File diff", exact: true })).toHaveCount(
+      0,
+    );
+
     expect(remoteRequests).toEqual([]);
   });
 });
@@ -1953,31 +1983,52 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
     );
 
     await addPane(window, "Changes");
-    await choose("Changes 1", "engine");
-    const diff = () => fileDisclosure(pane("Changes 1"), "README.txt").diff;
-    await openFileDiff(pane("Changes 1"), "README.txt");
+    const engineChanges = pane("Changes 1").getByRole("region", {
+      name: "engine changes",
+      exact: true,
+    });
+
+    const docsChanges = pane("Changes 1").getByRole("region", {
+      name: "docs changes",
+      exact: true,
+    });
+
+    const diff = () =>
+      fileDisclosure(
+        pane("Changes 1").getByRole("region", { name: "engine changes", exact: true }),
+        "README.txt",
+      ).diff;
+
+    const tab = (name: string) =>
+      pane("Changes 1").getByRole("tab", { name: new RegExp(`^${name}`) });
+
+    await tab("engine").click();
+    await openFileDiff(engineChanges, "README.txt");
 
     await expect(diff()).toContainText(/Panel\sedit/);
 
-    await choose("Changes 1", "docs");
+    await tab("docs").click();
 
-    await expect(diff()).toHaveCount(0);
+    await expect(diff()).toBeHidden();
+    await expect(fileDisclosure(docsChanges, "README.txt").diff).toHaveCount(0);
     await expect(
-      pane("Changes 1").getByText("No changes in this workspace.", { exact: true }),
+      docsChanges.getByText("No changes in this workspace.", { exact: true }),
     ).toBeVisible();
 
+    await tab("engine").click();
+
+    await expect(diff()).toContainText(/Panel\sedit/);
     await expect(
       pane("Terminal 1").getByRole("combobox", { name: "Workspace for Terminal 1", exact: true }),
     ).toHaveText("engine");
 
-    await choose("Changes 1", "engine");
-    const reviewTrigger = fileDisclosure(pane("Changes 1"), "README.txt").trigger;
-    await openFileDiff(pane("Changes 1"), "README.txt");
+    const reviewTrigger = fileDisclosure(engineChanges, "README.txt").trigger;
+    await openFileDiff(engineChanges, "README.txt");
     await reviewTrigger.click();
 
     await expect(reviewTrigger).toHaveAttribute("aria-expanded", "false");
 
-    await openFileDiff(pane("Changes 1"), "README.txt");
+    await openFileDiff(engineChanges, "README.txt");
 
     const review = (await snapshot(window)).sessions.find(
       (item): item is DiffSession =>
@@ -2422,9 +2473,8 @@ test("previous fixed Thread layout migrates its selected Changes, size and older
     }, thread.id);
 
     await addPane(window, "Changes");
-    await window.getByRole("combobox", { name: "Workspace for Changes 1", exact: true }).click();
-    await window.getByRole("option", { name: "engine", exact: true }).click();
-    const changes = () => window.getByRole("region", { name: "Git changes", exact: true });
+    await window.getByRole("tab", { name: /^engine/ }).click();
+    const changes = () => window.getByRole("region", { name: "engine changes", exact: true });
     const diff = () => fileDisclosure(changes(), "README.txt").diff;
     const reviewTrigger = fileDisclosure(changes(), "README.txt").trigger;
     await openFileDiff(changes(), "README.txt");
@@ -2635,6 +2685,7 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
             model: null,
             effort: null,
             fastMode: false,
+            approvalMode: "ask",
           });
 
           expect(followUp.type).toBe("conversation-ack");
@@ -2661,7 +2712,7 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
             .map((line) => JSON.parse(line));
 
           const turns = log.filter(
-            (entry) => entry.kind === "prompt" && !entry.prompt.includes("CHEF_METADATA_REQUEST"),
+            (entry) => entry.kind === "prompt" && !entry.prompt.includes("CHEF_TITLE_REQUEST"),
           );
 
           expect(turns).toHaveLength(2);
@@ -2765,28 +2816,97 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
   });
 });
 
-test("controlled CLI: general unmentioned and empty-Project conversations provision no Repository workspace", async () => {
+test("controlled CLI: a new worktree starts from the base branch chosen under the composer", async () => {
+  test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repository = path.join(desktop.directory, "engine");
+
+    await commitFixture(repository);
+    git(repository, "checkout", "-b", "release");
+    await writeFile(path.join(repository, "RELEASE.txt"), "Release work\n");
+    git(repository, "add", "RELEASE.txt");
+    commit(repository, "Release work");
+    const releaseHead = git(repository, "rev-parse", "HEAD");
+    git(repository, "checkout", "main");
+
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+    });
+
+    await project(window, [repository]);
+    await window.getByRole("link", { name: "New thread", exact: true }).click();
+    await window.getByRole("button", { name: "Base branch for engine: main", exact: true }).click();
+    await window.getByRole("menuitemradio", { name: "release", exact: true }).click();
+
+    await expect(
+      window.getByRole("button", { name: "Base branch for engine: release", exact: true }),
+    ).toBeVisible();
+
+    await window.getByRole("combobox", { name: "Prompt", exact: true }).fill("Discuss the product");
+    await window.getByRole("button", { name: "Start conversation", exact: true }).click();
+
+    await expect(window).toHaveURL(/#\/threads\/[0-9a-f-]+$/);
+
+    const threadId = new URL(window.url()).hash.split("/").at(-1)!;
+    const thread = await finished(window, threadId);
+    const workspace = thread.workspaces[0]!;
+
+    expect(git(workspace.workspacePath, "rev-parse", "HEAD")).toBe(releaseHead);
+    expect(git(repository, "branch", "--show-current")).toBe("main");
+  });
+});
+
+test("controlled CLI: a Thread groups its worktrees in one folder named after each Repository", async () => {
+  test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repositories = ["first", "second"].map((parent) =>
+      path.join(desktop.directory, parent, "engine"),
+    );
+
+    for (const repository of repositories) await commitFixture(repository);
+
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+    });
+
+    const selected = await project(window, repositories);
+    const threadId = await start(window, selected, "Discuss the product", []);
+    const thread = await finished(window, threadId);
+    const threadDirectory = path.join(await realpath(desktop.dataDirectory), "worktrees", threadId);
+
+    expect(thread.workspaces.map((workspace) => workspace.workspacePath).sort()).toEqual([
+      path.join(threadDirectory, "engine"),
+      path.join(threadDirectory, "engine-2"),
+    ]);
+
+    for (const workspace of thread.workspaces)
+      expect(git(workspace.workspacePath, "rev-parse", "--show-toplevel")).toBe(
+        workspace.workspacePath,
+      );
+  });
+});
+
+test("controlled CLI: unmentioned conversations prepare every Project repository and empty Projects provision none", async () => {
   await withDesktop(async (desktop) => {
     const fixture = await installClaudeFixture(desktop.directory);
     const repository = path.join(desktop.directory, "unused");
     await commitFixture(repository);
-    const before = git(repository, "for-each-ref", "--format=%(refname) %(objectname)");
     const window = await desktop.launch({
       PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
       CHEF_FIXTURE_LOG_FILE: fixture.logFile,
     });
 
     const populated = await project(window, [repository]);
-    const general = await start(
-      window,
-      populated,
-      "fixture:no-repositories Discuss the product",
-      [],
-    );
+    const general = await start(window, populated, "Discuss the product", [], "worktree");
+    const generalThread = await finished(window, general);
+    const [workspace] = generalThread.workspaces;
 
-    expect((await finished(window, general)).workspaces).toEqual([]);
-    expect(await workspaceEntries(desktop.dataDirectory)).toEqual([]);
-    expect(git(repository, "for-each-ref", "--format=%(refname) %(objectname)")).toBe(before);
+    expect(generalThread.workspaces).toHaveLength(1);
+    expect(workspace!.repositoryId).toBe(populated.repositories[0]!.id);
+    expect(workspace!.branch).toMatch(/^chef\/discuss-the-product-[0-9a-f]{4}$/);
+    expect(git(repository, "branch", "--list", workspace!.branch!)).not.toBe("");
 
     const empty = await project(window, []);
     const emptyId = await start(window, empty, "Discuss a plan in an empty Project", []);
@@ -2803,26 +2923,59 @@ test("controlled CLI: general unmentioned and empty-Project conversations provis
       .split("\n")
       .map((line) => JSON.parse(line));
 
-    const metadata = log.find(
-      (entry) => entry.kind === "prompt" && entry.prompt.includes("fixture:no-repositories"),
-    );
-
-    expect(metadata.prompt).toContain(populated.repositories[0]!.repositoryPath);
-
     const generalTurn = log.find(
       (entry) =>
-        entry.kind === "prompt" && entry.prompt.includes("User prompt:\nfixture:no-repositories"),
-    );
-
-    const conversationDirectory = await realpath(
-      path.join(desktop.dataDirectory, "conversations", general),
+        entry.kind === "prompt" && entry.prompt.includes("User prompt:\nDiscuss the product"),
     );
 
     expect({ cwd: generalTurn.cwd, pwd: generalTurn.pwd, gitRoot: generalTurn.gitRoot }).toEqual({
-      cwd: conversationDirectory,
-      pwd: conversationDirectory,
-      gitRoot: "none",
+      cwd: workspace!.workspacePath,
+      pwd: workspace!.workspacePath,
+      gitRoot: workspace!.workspacePath,
     });
+  });
+});
+
+test("controlled CLI: the Thread title arrives in the background while the response streams", async () => {
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const gate = path.join(desktop.directory, "title-gate");
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+      CHEF_FIXTURE_GATE: gate,
+      CHEF_FIXTURE_TITLE_GATE: "1",
+    });
+
+    const selected = await project(window, []);
+    const threadId = await start(window, selected, "Plan the launch", []);
+
+    await expect
+      .poll(
+        async () =>
+          (await events(window, threadId)).some(
+            (event) => event.type === "message-delta" && event.text.includes("Fixture streamed"),
+          ),
+        { timeout: 20000 },
+      )
+      .toBe(true);
+
+    expect((await snapshot(window)).threads.find((item) => item.id === threadId)?.name).toBe(
+      "New thread",
+    );
+
+    expect(
+      (await events(window, threadId)).filter((event) => event.type === "run-status").at(-1)
+        ?.status,
+    ).toBe("running");
+
+    await writeFile(`${gate}.title`, "");
+
+    expect((await finished(window, threadId)).name).toBe("Fixture conversation");
+
+    const failedTitle = await start(window, selected, "fixture:title-failure Plan the launch", []);
+
+    expect((await finished(window, failedTitle)).name).toBe("New thread");
   });
 });
 
@@ -2859,6 +3012,7 @@ test("controlled CLI: a single-workspace conversation runs its harness in that w
       model: null,
       effort: null,
       fastMode: false,
+      approvalMode: "ask",
     });
 
     await finished(window, threadId);
@@ -2868,7 +3022,7 @@ test("controlled CLI: a single-workspace conversation runs its harness in that w
       .map((line) => JSON.parse(line));
 
     const turns = log.filter(
-      (entry) => entry.kind === "prompt" && !entry.prompt.includes("CHEF_METADATA_REQUEST"),
+      (entry) => entry.kind === "prompt" && !entry.prompt.includes("CHEF_TITLE_REQUEST"),
     );
 
     expect(turns).toHaveLength(2);
@@ -2888,61 +3042,52 @@ test("controlled CLI: a single-workspace conversation runs its harness in that w
   });
 });
 
-for (const failure of [
-  "metadata-failure",
-  "invalid-metadata",
-  "invalid-branch",
-  "duplicate-branch",
-  "partial-rollback",
-] as const) {
-  test(`controlled CLI: ${failure} never leaves newly owned Git resources`, async () => {
-    await withDesktop(async (desktop) => {
-      const fixture = await installClaudeFixture(desktop.directory);
-      const first = path.join(desktop.directory, "first");
-      const second = path.join(desktop.directory, "second");
-      await commitFixture(first);
-      await commitFixture(second);
-      await writeFile(path.join(first, "README.txt"), "Dirty original\n");
-      const before = [first, second].map((repository) => ({
-        repository,
-        refs: git(repository, "for-each-ref", "--format=%(refname) %(objectname)"),
-        worktrees: git(repository, "worktree", "list", "--porcelain"),
-        status: git(repository, "status", "--porcelain=v1"),
-      }));
+test("controlled CLI: a failed second worktree rolls back every newly owned Git resource", async () => {
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const first = path.join(desktop.directory, "first");
+    const second = path.join(desktop.directory, "second");
+    await commitFixture(first);
+    await commitFixture(second);
+    await writeFile(path.join(first, "README.txt"), "Dirty original\n");
+    execFileSync("git", ["-C", second, "branch", "chef"]);
+    const before = [first, second].map((repository) => ({
+      repository,
+      refs: git(repository, "for-each-ref", "--format=%(refname) %(objectname)"),
+      worktrees: git(repository, "worktree", "list", "--porcelain"),
+      status: git(repository, "status", "--porcelain=v1"),
+    }));
 
-      const window = await desktop.launch({
-        PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      });
-
-      const selected = await project(window, [first, second]);
-      const ids =
-        failure === "partial-rollback"
-          ? selected.repositories.map((repository) => repository.id)
-          : [selected.repositories[0]!.id];
-
-      const id = await start(window, selected, `fixture:${failure}`, ids);
-
-      expect((await finished(window, id, "failed")).workspaces).toEqual([]);
-      expect(await workspaceEntries(desktop.dataDirectory)).toEqual([]);
-
-      for (const original of before) {
-        expect(git(original.repository, "for-each-ref", "--format=%(refname) %(objectname)")).toBe(
-          original.refs,
-        );
-
-        expect(git(original.repository, "worktree", "list", "--porcelain")).toBe(
-          original.worktrees,
-        );
-
-        expect(git(original.repository, "status", "--porcelain=v1")).toBe(original.status);
-      }
-
-      expect(
-        (await events(window, id)).filter((event) => event.type === "run-status").at(-1)?.message,
-      ).toBeTruthy();
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
     });
+
+    const selected = await project(window, [first, second]);
+    const id = await start(
+      window,
+      selected,
+      "Prepare both repositories",
+      selected.repositories.map((repository) => repository.id),
+    );
+
+    expect((await finished(window, id, "failed")).workspaces).toEqual([]);
+    expect(await workspaceEntries(desktop.dataDirectory)).toEqual([]);
+
+    for (const original of before) {
+      expect(git(original.repository, "for-each-ref", "--format=%(refname) %(objectname)")).toBe(
+        original.refs,
+      );
+
+      expect(git(original.repository, "worktree", "list", "--porcelain")).toBe(original.worktrees);
+
+      expect(git(original.repository, "status", "--porcelain=v1")).toBe(original.status);
+    }
+
+    expect(
+      (await events(window, id)).filter((event) => event.type === "run-status").at(-1)?.message,
+    ).toBeTruthy();
   });
-}
+});
 
 test("controlled CLI: checkout conversations preserve dirty/unborn/detached checkouts and distinct conversation identities", async () => {
   await withDesktop(async (desktop) => {
@@ -3031,6 +3176,7 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
           model: null,
           effort: null,
           fastMode: false,
+          approvalMode: "ask",
         })
       ).type,
     ).toBe("error");
@@ -3055,6 +3201,7 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
       model: null,
       effort: null,
       fastMode: false,
+      approvalMode: "ask",
     });
 
     await finished(window, id, "awaiting-approval");
@@ -3097,6 +3244,7 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
       model: null,
       effort: null,
       fastMode: false,
+      approvalMode: "ask",
     });
 
     await finished(window, id);
@@ -3425,6 +3573,7 @@ test("controlled CLI: stopping a parent stops its delegated children and every p
       model: null,
       effort: null,
       fastMode: false,
+      approvalMode: "ask",
     });
 
     await finished(window, threadId);
@@ -3583,6 +3732,7 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
       model: null,
       effort: null,
       fastMode: false,
+      approvalMode: "ask",
     });
 
     await expect
@@ -3963,6 +4113,7 @@ for (const stop of ["SIGTERM", "SIGKILL"] as const) {
               model: null,
               effort: null,
               fastMode: false,
+              approvalMode: "ask",
             });
 
             await finished(window, threadId);
@@ -4046,6 +4197,7 @@ test("controlled CLI: actual process-tree cancellation and bounded durable repla
       model: null,
       effort: null,
       fastMode: false,
+      approvalMode: "ask",
     });
 
     await finished(window, id);
@@ -4206,7 +4358,6 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
       PATH: fixture.binDirectory,
       CHEF_NODE_EXECUTABLE: process.execPath,
       CHEF_FIXTURE_GATE: gate,
-      CHEF_FIXTURE_METADATA_GATE: "1",
       CHEF_FIXTURE_CLAUDE_VERSION_GATE: versionGate,
     });
 
@@ -4237,9 +4388,7 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
 
     await expect(prompt).toBeFocused();
 
-    await prompt.fill(
-      "fixture:implicit:header-repository fixture:implicit:header-secondary fixture:approval-gated",
-    );
+    await prompt.fill("fixture:approval-gated");
 
     await window.keyboard.press("Tab");
 
@@ -4259,6 +4408,16 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
 
     await window.keyboard.press("Tab");
 
+    await expect(
+      window.getByRole("button", { name: "Approval mode: Ask", exact: true }),
+    ).toBeFocused();
+
+    await window.keyboard.press("Tab");
+
+    await expect(startButton).toBeFocused();
+
+    await window.keyboard.press("Tab");
+
     await expect(workspaceChoice).toBeFocused();
 
     await workspaceChoice.press("Enter");
@@ -4267,7 +4426,7 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
     await expect(workspaceChoice).toHaveAccessibleName("Workspace: Existing checkout");
 
     await workspaceChoice.focus();
-    await window.keyboard.press("Tab");
+    await window.keyboard.press("Shift+Tab");
 
     await expect(startButton).toBeFocused();
 
@@ -4287,9 +4446,7 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
             window.getByRole("status").filter({ hasText: /^Starting conversation…$/ }),
           ).toBeVisible();
 
-          await expect(prompt).toHaveText(
-            "fixture:implicit:header-repository fixture:implicit:header-secondary fixture:approval-gated",
-          );
+          await expect(prompt).toHaveText("fixture:approval-gated");
 
           expect((await snapshot(window)).threads).toHaveLength(0);
 
@@ -4302,11 +4459,6 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
           });
 
           await expect(stop).toBeEnabled();
-          await expect(
-            window.getByText("Workspaces are still being prepared.", {
-              exact: true,
-            }),
-          ).toBeVisible();
 
           const liveStatus = window.locator("header").getByRole("status");
 
@@ -4319,14 +4471,6 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
             name: "Message",
             exact: true,
           });
-
-          await desktop.screenshot(test.info().outputPath("thread-ui-preparing-workspace.png"));
-
-          await expect(
-            window.getByRole("button", { name: "Send message", exact: true }),
-          ).toHaveCount(0);
-
-          await writeFile(`${gate}.metadata`, "");
 
           await expect(liveStatus).toHaveText("Agent responding…");
 
@@ -4745,7 +4889,6 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
         Effect.ensuring(
           Effect.promise(async () => {
             await writeFile(`${versionGate}.released`, "");
-            await writeFile(`${gate}.metadata`, "");
             await writeFile(`${gate}.approval`, "");
           }),
         ),
@@ -4789,7 +4932,7 @@ test("New Thread onboarding and restored empty Thread offer real recovery destin
     await expect(window.getByRole("button", { name: "New project", exact: true })).toBeVisible();
 
     const selected = await project(window, []);
-    const threadId = await start(window, selected, "fixture:no-repositories", []);
+    const threadId = await start(window, selected, "Discuss the product", []);
     await finished(window, threadId);
     await desktop.close();
     await desktop.stopDaemon();
@@ -4863,6 +5006,12 @@ test("New Thread onboarding and restored empty Thread offer real recovery destin
 
     await window.keyboard.press("Tab");
 
+    await expect(
+      conversation.getByRole("button", { name: "Approval mode: Ask", exact: true }),
+    ).toBeFocused();
+
+    await window.keyboard.press("Tab");
+
     await expect(followup).toBeFocused();
     await expect(tooltip).toBeVisible();
 
@@ -4929,11 +5078,10 @@ test("New Thread onboarding and restored empty Thread offer real recovery destin
         exact: true,
       });
 
-      await prompt.fill("fixture:no-repositories");
+      await prompt.fill("Discuss the product");
 
       for (const [choice, popup] of [
         [form.getByRole("combobox", { name: "Project", exact: true }), window.getByRole("listbox")],
-        [form.getByRole("button", { name: /^Workspace: / }), window.getByRole("menu")],
         [
           form.getByRole("button", { name: /^Model: / }),
           window.getByRole("dialog", { name: "Choose model", exact: true }),
@@ -5034,13 +5182,7 @@ const gate = ${JSON.stringify(gitGate)};
     });
 
     const selected = await project(window, [repository]);
-    const threadId = await start(
-      window,
-      selected,
-      "fixture:implicit:refresh-recovery",
-      [],
-      "checkout",
-    );
+    const threadId = await start(window, selected, "Discuss the product", [], "checkout");
 
     await finished(window, threadId);
     await window.evaluate((id) => {

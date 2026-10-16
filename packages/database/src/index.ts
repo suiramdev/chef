@@ -14,6 +14,8 @@ import {
   type MessageContext,
   Project,
   ProjectId,
+  RephraseSettings,
+  defaultRephraseSettings,
   Repository,
   RepositoryLocation,
   Session,
@@ -65,10 +67,12 @@ export interface Database {
     lastThreadId: string | null;
     disabledForgeHosts: ReadonlyArray<ForgeHost>;
     agentAccountSettings: ReadonlyArray<AgentAccountSettings>;
+    rephraseSettings: RephraseSettings;
   }>;
+  setRephraseSettings(settings: RephraseSettings): Promise<void>;
   agentAccountSettings(agentAccountId: string): Promise<AgentAccountSettings>;
   setAgentAccountRuntime(
-    runtime: Omit<AgentAccountSettings, "models" | "defaultModel" | "defaultEffort">,
+    runtime: Omit<AgentAccountSettings, "models" | "defaultModel" | "defaultEffort" | "titleModel">,
   ): Promise<boolean>;
   setAgentAccountModels(
     agentAccountId: string,
@@ -78,6 +82,10 @@ export interface Database {
     agentAccountId: string,
     model: AgentAccountSettings["defaultModel"],
     effort: AgentAccountSettings["defaultEffort"],
+  ): Promise<boolean>;
+  setAgentAccountTitleModel(
+    agentAccountId: string,
+    model: AgentAccountSettings["titleModel"],
   ): Promise<boolean>;
   createAgentAccount(account: AgentAccount): Promise<boolean>;
   renameAgentAccount(id: string, name: string): Promise<boolean>;
@@ -106,6 +114,7 @@ export interface Database {
   selectThread(threadId: string): Promise<void>;
   updateThread(thread: Thread): Promise<void>;
   renameThread(threadId: string, name: string): Promise<boolean>;
+  nameThread(threadId: string, name: string): Promise<boolean>;
   setThreadArchived(threadId: string, archived: boolean): Promise<boolean>;
   setThreadRead(threadId: string, read: boolean): Promise<boolean>;
   setThreadLayout(threadId: string, layout: ThreadLayout): Promise<void>;
@@ -118,6 +127,7 @@ export interface Database {
   ): Promise<ReadonlyArray<ConversationEvent>>;
   stageAttachment(attachment: MessageAttachment): Promise<void>;
   threadAttachment(threadId: string, attachmentId: string): Promise<MessageAttachment | null>;
+  stagedAttachment(attachmentId: string): Promise<MessageAttachment | null>;
   discardUnsentAttachments(
     stagedBefore: Date,
     storedIds: ReadonlyArray<string>,
@@ -334,6 +344,10 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`ALTER TABLE threads ADD COLUMN fast_mode INTEGER NOT NULL DEFAULT 0
                 CHECK (fast_mode IN (0, 1))`;
 
+            if (!threadColumnsNow.some((column) => column.name === "approval_mode"))
+              yield* sql`ALTER TABLE threads ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'ask'
+                CHECK (approval_mode IN ('ask', 'auto'))`;
+
             if (!threadColumnsNow.some((column) => column.name === "last_activity_at")) {
               yield* sql`ALTER TABLE threads ADD COLUMN last_activity_at TEXT NOT NULL DEFAULT ''`;
               yield* sql`UPDATE threads SET last_activity_at = COALESCE(
@@ -368,6 +382,9 @@ export async function openDatabase(filename: string): Promise<Database> {
             if (!settingsColumns.some((column) => column.name === "default_effort"))
               yield* sql`ALTER TABLE agent_account_settings ADD COLUMN default_effort TEXT
                 CHECK (default_effort IN ('low', 'medium', 'high', 'xhigh', 'max'))`;
+
+            if (!settingsColumns.some((column) => column.name === "title_model"))
+              yield* sql`ALTER TABLE agent_account_settings ADD COLUMN title_model TEXT`;
 
             yield* sql`CREATE TABLE IF NOT EXISTS agent_account_models (
             agent_account_id TEXT NOT NULL REFERENCES agent_accounts(id) ON DELETE CASCADE,
@@ -540,6 +557,11 @@ export async function openDatabase(filename: string): Promise<Database> {
           PRIMARY KEY (provider, hostname)
         )`;
 
+            yield* sql`CREATE TABLE IF NOT EXISTS rephrase_settings (
+          singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+          settings TEXT NOT NULL
+        )`;
+
             yield* sql`CREATE TABLE IF NOT EXISTS approval_rules (
           repository_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
           rule TEXT NOT NULL,
@@ -690,9 +712,10 @@ export async function openDatabase(filename: string): Promise<Database> {
         autoCompactWindow: number | null;
         defaultModel: string | null;
         defaultEffort: string | null;
+        titleModel: string | null;
       }>`SELECT agent_account_id AS agentAccountId, binary_path AS binaryPath,
           launch_arguments AS launchArguments, auto_compact_window AS autoCompactWindow,
-          default_model AS defaultModel, default_effort AS defaultEffort
+          default_model AS defaultModel, default_effort AS defaultEffort, title_model AS titleModel
         FROM agent_account_settings`;
 
       const models = yield* sql<{
@@ -716,6 +739,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             autoCompactWindow: row?.autoCompactWindow ?? null,
             defaultModel: row?.defaultModel ?? null,
             defaultEffort: row?.defaultEffort ?? null,
+            titleModel: row?.titleModel ?? null,
             models: models
               .filter((model) => model.agentAccountId === agentAccountId)
               .map((model) => ({
@@ -763,6 +787,10 @@ export async function openDatabase(filename: string): Promise<Database> {
           const disabledForgeHosts =
             yield* sql`SELECT provider, hostname FROM disabled_forge_hosts ORDER BY provider, hostname`;
 
+          const [rephrase] = yield* sql<{
+            settings: string;
+          }>`SELECT settings FROM rephrase_settings WHERE singleton = 1`;
+
           const agentAccounts = yield* sql<{
             id: string;
             harnessId: string;
@@ -784,6 +812,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             model: string | null;
             effort: string | null;
             fastMode: number;
+            approvalMode: string;
             layout: string;
             lastActivityAt: string;
             lastReadAt: string | null;
@@ -791,6 +820,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           }>`
             SELECT id, project_id AS projectId, name, mode, harness_id AS harnessId,
               agent_account_id AS agentAccountId, model, effort, fast_mode AS fastMode,
+              approval_mode AS approvalMode,
               layout_json AS layout, last_activity_at AS lastActivityAt,
               last_read_at AS lastReadAt, archived_at AS archivedAt
             FROM threads ORDER BY name, id`;
@@ -864,6 +894,11 @@ export async function openDatabase(filename: string): Promise<Database> {
             agentAccountSettings: yield* readAgentAccountSettings(
               agentAccounts.map((account) => account.id),
             ),
+            rephraseSettings: rephrase
+              ? Schema.decodeUnknownOption(Schema.parseJson(RephraseSettings))(
+                  rephrase.settings,
+                ).pipe(Option.getOrElse(() => defaultRephraseSettings))
+              : defaultRephraseSettings,
           };
         }),
       ),
@@ -879,6 +914,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             models: [],
             defaultModel: null,
             defaultEffort: null,
+            titleModel: null,
           });
 
           const sql = yield* SqlClient.SqlClient;
@@ -892,6 +928,18 @@ export async function openDatabase(filename: string): Promise<Database> {
             RETURNING agent_account_id`;
 
           return rows.length !== 0;
+        }),
+      ),
+    setRephraseSettings: (input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const settings = Schema.encodeSync(Schema.parseJson(RephraseSettings))(
+            Schema.decodeUnknownSync(RephraseSettings)(input),
+          );
+
+          yield* sql`INSERT INTO rephrase_settings (singleton, settings) VALUES (1, ${settings})
+            ON CONFLICT(singleton) DO UPDATE SET settings = excluded.settings`;
         }),
       ),
     setAgentAccountDefault: (agentAccountId, model, effort) =>
@@ -908,6 +956,18 @@ export async function openDatabase(filename: string): Promise<Database> {
           return rows.length !== 0;
         }),
       ),
+    setAgentAccountTitleModel: (agentAccountId, model) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql`INSERT INTO agent_account_settings (agent_account_id, title_model)
+            SELECT id, ${model} FROM agent_accounts WHERE id = ${agentAccountId}
+            ON CONFLICT(agent_account_id) DO UPDATE SET title_model = excluded.title_model
+            RETURNING agent_account_id`;
+
+          return rows.length !== 0;
+        }),
+      ),
     setAgentAccountModels: (agentAccountId, input) =>
       runtime.runPromise(
         Effect.gen(function* () {
@@ -919,6 +979,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             models: input,
             defaultModel: null,
             defaultEffort: null,
+            titleModel: null,
           });
 
           if (new Set(models.map((model) => model.id)).size !== models.length)
@@ -1184,6 +1245,21 @@ export async function openDatabase(filename: string): Promise<Database> {
           return rows.length !== 0;
         }),
       ),
+    nameThread: (threadId, input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const name = yield* Effect.try({
+            try: () => Schema.decodeUnknownSync(Thread.fields.name)(input.trim()),
+            catch: () => new Error("Thread name must be nonblank"),
+          });
+
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql`UPDATE threads SET name = ${name}
+            WHERE id = ${threadId} AND name = ${defaultThreadName} RETURNING id`;
+
+          return rows.length !== 0;
+        }),
+      ),
     setThreadArchived: (threadId, archived) =>
       runtime.runPromise(
         Effect.gen(function* () {
@@ -1238,10 +1314,10 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                 if (create) {
                   yield* sql`INSERT INTO threads
-                (id, project_id, name, mode, harness_id, agent_account_id, model, effort, fast_mode, layout_json,
+                (id, project_id, name, mode, harness_id, agent_account_id, model, effort, fast_mode, approval_mode, layout_json,
                   last_activity_at, last_read_at, archived_at)
               VALUES (${thread.id}, ${thread.projectId}, ${thread.name}, ${thread.mode}, ${thread.harnessId},
-                ${thread.agentAccountId}, ${thread.model}, ${thread.effort}, ${thread.fastMode ? 1 : 0},
+                ${thread.agentAccountId}, ${thread.model}, ${thread.effort}, ${thread.fastMode ? 1 : 0}, ${thread.approvalMode},
                 ${JSON.stringify(thread.layout)}, ${thread.lastActivityAt}, ${thread.lastReadAt},
                 ${thread.archivedAt})`;
 
@@ -1267,7 +1343,8 @@ export async function openDatabase(filename: string): Promise<Database> {
                   const now = new Date().toISOString();
 
                   yield* sql`UPDATE threads SET model = ${thread.model}, effort = ${thread.effort},
-                    fast_mode = ${thread.fastMode ? 1 : 0}, last_activity_at = ${now}, last_read_at = ${now}
+                    fast_mode = ${thread.fastMode ? 1 : 0}, approval_mode = ${thread.approvalMode},
+                    last_activity_at = ${now}, last_read_at = ${now}
                     WHERE id = ${thread.id}`;
                 }
 
@@ -1328,6 +1405,21 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           yield* sql`INSERT INTO attachments (id, thread_id, name, media_type, size, created_at)
           VALUES (${staged.id}, NULL, ${staged.name}, ${staged.mediaType}, ${staged.size}, ${new Date().toISOString()})`;
+        }),
+      ),
+    stagedAttachment: (attachmentId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<{
+            id: string;
+            name: string;
+            mediaType: string;
+            size: number;
+          }>`SELECT id, name, media_type AS mediaType, size FROM attachments
+          WHERE id = ${attachmentId} AND thread_id IS NULL`;
+
+          return row ? Schema.decodeUnknownSync(MessageAttachment)(row) : null;
         }),
       ),
     threadAttachment: (threadId, attachmentId) =>

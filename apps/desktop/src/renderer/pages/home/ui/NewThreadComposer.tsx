@@ -1,18 +1,8 @@
-import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
-import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
+import type { ApprovalMode } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
-import { ComposerControl, ComposerControlSeparator } from "@chef/ui/components/composer";
+import { ComposerControlSeparator } from "@chef/ui/components/composer";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@chef/ui/components/dropdown-menu";
 import {
   Empty,
   EmptyContent,
@@ -25,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectValue } from "@chef/ui/compone
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { ApprovalModeControl } from "../../../features/select-approval-mode";
 import {
   ModelSelector,
   supportedTraits,
@@ -43,8 +34,7 @@ import {
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
-
-const workspaceModes = { worktree: "New worktree", checkout: "Existing checkout" };
+import { WorkspaceOptions, type WorkspaceMode } from "./WorkspaceOptions";
 
 export function NewThreadComposer({ initialProjectId }: { initialProjectId?: string }) {
   const { view } = useDesktopState();
@@ -64,13 +54,28 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   const [agentAccountId, setAgentAccountId] = useState<string | null>(null);
   const [prompt, setPrompt] = useState(emptyComposerValue);
   const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
-  const [mode, setMode] = useState<"worktree" | "checkout">("worktree");
+  const [mode, setMode] = useState<WorkspaceMode>("worktree");
+  const [baseBranches, setBaseBranches] = useState<Readonly<Record<string, string>>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; field: string }>();
   const project = projects.find((item) => item.id === projectId);
   const { accountStatuses, loadAccounts, refreshAccounts } = useEnvironmentStore();
   const [model, setModel] = useState<string | null>(null);
   const [traits, setTraits] = useState<ModelTraits>({ effort: null, fastMode: false });
+  const [approvalMode, setApprovalMode] = useState<ApprovalMode>("ask");
+
+  const mentionedRepositoryIds = [
+    ...new Set(
+      promptContext(prompt, attachments).mentions.flatMap(({ target }) =>
+        target.type === "skill" ? [] : [target.repositoryId],
+      ),
+    ),
+  ];
+
+  const preparedRepositoryIds =
+    mentionedRepositoryIds.length > 0
+      ? mentionedRepositoryIds
+      : (project?.repositories.map((repository) => repository.id) ?? []);
 
   const accountsLoading = agentAccounts.some(
     (account) =>
@@ -178,6 +183,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
     if (value === projectId) return;
     setPrompt(projectIndependentValue);
     setProjectId(value);
+    setBaseBranches({});
     setError(undefined);
   }
 
@@ -243,6 +249,13 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
         model,
         effort: traits.effort,
         fastMode: traits.fastMode,
+        approvalMode,
+        baseBranches:
+          mode === "worktree"
+            ? Object.entries(baseBranches)
+                .filter(([repositoryId]) => preparedRepositoryIds.includes(repositoryId))
+                .map(([repositoryId, branch]) => ({ repositoryId, branch }))
+            : [],
       });
 
       if (current.current)
@@ -346,33 +359,11 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
                 onValueChange={setTraits}
                 disabled={busy}
               />
-              <DropdownMenu>
-                <ComposerControl
-                  render={<DropdownMenuTrigger />}
-                  icon={mode === "worktree" ? <IconBranch /> : <IconFolder1 />}
-                  chevron
-                  disabled={busy}
-                  aria-label={`Workspace: ${workspaceModes[mode]}`}
-                >
-                  {workspaceModes[mode]}
-                </ComposerControl>
-                <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-48">
-                  <DropdownMenuGroup>
-                    <DropdownMenuLabel>Workspace</DropdownMenuLabel>
-                    <DropdownMenuRadioGroup
-                      value={mode}
-                      onValueChange={(value: "worktree" | "checkout") => setMode(value)}
-                    >
-                      <DropdownMenuRadioItem value="worktree" closeOnClick>
-                        {workspaceModes.worktree}
-                      </DropdownMenuRadioItem>
-                      <DropdownMenuRadioItem value="checkout" closeOnClick>
-                        {workspaceModes.checkout}
-                      </DropdownMenuRadioItem>
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <ApprovalModeControl
+                value={approvalMode}
+                onValueChange={setApprovalMode}
+                disabled={busy}
+              />
             </>
           }
           submit={
@@ -390,6 +381,21 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
             </>
           }
         />
+      )}
+      {project && project.repositories.length > 0 && (
+        <div className="mx-6 rounded-b-2xl border border-t-0 border-border/80 bg-muted/40 px-2 py-1 dark:border-border dark:bg-input/10">
+          <WorkspaceOptions
+            project={project}
+            repositoryIds={preparedRepositoryIds}
+            mode={mode}
+            onModeChange={setMode}
+            baseBranches={baseBranches}
+            onBaseBranchChange={(repositoryId, branch) =>
+              setBaseBranches((current) => ({ ...current, [repositoryId]: branch }))
+            }
+            disabled={busy}
+          />
+        </div>
       )}
       {error?.field === "project" && (
         <Alert id={`${id}-error`} variant="destructive">
