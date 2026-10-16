@@ -14,46 +14,81 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@chef/ui/components/popover";
+import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
 import type { CSSProperties } from "react";
 
 import type { ThreadUsageSummary } from "../model/thread-usage";
 
-const dollars = new Intl.NumberFormat("en-US", {
+const locale = "en-US";
+
+const currency = {
   style: "currency",
   currency: "USD",
   minimumFractionDigits: 2,
   maximumFractionDigits: 4,
-});
+} as const;
 
-const counts = new Intl.NumberFormat("en-US");
+const dollars = new Intl.NumberFormat(locale, currency);
 
 function costLabel(cost: number) {
   return cost > 0 && cost < 0.0001 ? "<$0.0001" : dollars.format(cost);
 }
 
-function durationLabel(duration: number | null) {
-  if (duration === null) return "Unavailable";
-  if (duration < 1000) return `${counts.format(duration)} ms`;
-  return `${counts.format(Math.round(duration / 1000))} s`;
-}
-
-function shareLabel(share: number) {
-  if (share > 0 && share < 0.01) return "<1%";
-  if (share > 0.99 && share < 1) return ">99%";
-
-  return `${Math.round(share * 100)}%`;
-}
-
-function AmountWithMutedSubCents({ label }: { label: string }) {
-  const cents = label.match(/^(\$[\d,]+\.\d{2})(\d+)$/);
-
-  if (!cents) return label;
+function Cost({ cost }: { cost: number }) {
+  const tiny = cost > 0 && cost < 0.0001;
 
   return (
-    <>
-      {cents[1]}
-      <span className="text-muted-foreground/70">{cents[2]}</span>
-    </>
+    <NumberFlow
+      value={tiny ? 0.0001 : cost}
+      prefix={tiny ? "<" : undefined}
+      locales={locale}
+      format={currency}
+    />
+  );
+}
+
+function Duration({ duration }: { duration: number | null }) {
+  if (duration === null) return "Unavailable";
+  if (duration < 1000) return <NumberFlow value={duration} suffix=" ms" locales={locale} />;
+  return <NumberFlow value={Math.round(duration / 1000)} suffix=" s" locales={locale} />;
+}
+
+function Share({ share }: { share: number }) {
+  const [prefix, value] =
+    share > 0 && share < 0.01
+      ? ["<", 0.01]
+      : share > 0.99 && share < 1
+        ? [">", 0.99]
+        : [undefined, share];
+
+  return (
+    <NumberFlow
+      value={value}
+      prefix={prefix}
+      locales={locale}
+      format={{ style: "percent", maximumFractionDigits: 0 }}
+    />
+  );
+}
+
+function AmountWithMutedSubCents({ cost }: { cost: number }) {
+  const [, cents, subCents] = costLabel(cost).match(/^\$([\d,]+\.\d{2})(\d+)$/) ?? [];
+
+  if (!cents || !subCents) return <Cost cost={cost} />;
+
+  return (
+    <NumberFlowGroup>
+      <NumberFlow
+        value={Number(cents.replaceAll(",", ""))}
+        locales={locale}
+        format={{ ...currency, maximumFractionDigits: 2 }}
+      />
+      <NumberFlow
+        value={Number(subCents)}
+        format={{ minimumIntegerDigits: subCents.length, useGrouping: false }}
+        className="text-muted-foreground/70"
+      />
+    </NumberFlowGroup>
   );
 }
 
@@ -63,10 +98,12 @@ const metricRow = "flex justify-between gap-3";
 
 export function ThreadUsage({
   usage,
+  modelNames,
   loading,
   error,
 }: {
   usage: ThreadUsageSummary;
+  modelNames: ReadonlyMap<string, string>;
   loading: boolean;
   error: string | undefined;
 }) {
@@ -90,7 +127,15 @@ export function ThreadUsage({
         aria-label={`Thread usage: ${amount}${state ? `, ${state.toLowerCase()}` : ""}`}
         title="Reported API-equivalent estimate, not your subscription invoice"
       >
-        <span className="tabular-nums">{usage.costUsd === null ? amount : `≈ ${amount}`}</span>
+        <span className="tabular-nums">
+          {usage.costUsd === null ? (
+            amount
+          ) : (
+            <>
+              ≈ <Cost cost={usage.costUsd} />
+            </>
+          )}
+        </span>
         {state && <span>· {state}</span>}
       </PopoverTrigger>
       <PopoverContent
@@ -112,7 +157,11 @@ export function ThreadUsage({
                       : "text-3xl/none font-semibold tracking-tight tabular-nums"
                   }
                 >
-                  <AmountWithMutedSubCents label={amount} />
+                  {usage.costUsd === null ? (
+                    amount
+                  ) : (
+                    <AmountWithMutedSubCents cost={usage.costUsd} />
+                  )}
                 </p>
                 {state && <Badge variant="secondary">{state}</Badge>}
               </div>
@@ -139,7 +188,7 @@ export function ThreadUsage({
                       !!model.costUsd && (
                         <div
                           key={model.model}
-                          className={`min-w-1 grow-(--share) rounded-full ${model.swatch}`}
+                          className={`min-w-1 grow-(--share) rounded-full transition-all duration-300 ease-out motion-reduce:transition-none ${model.swatch}`}
                           style={{ "--share": model.costUsd / pricedTotal } as CSSProperties} // SAFETY: CSSProperties omits custom properties.
                         />
                       ),
@@ -157,19 +206,19 @@ export function ThreadUsage({
                         />
                       )}
                       <span className="min-w-0 wrap-anywhere" title={model.model}>
-                        {model.model}
+                        {modelNames.get(model.model) ?? model.model}
                       </span>
                     </dt>
                     <dd className="shrink-0 text-right tabular-nums">
                       {showShares && model.costUsd !== null && (
                         <span className="mr-2 text-xs text-muted-foreground">
-                          {shareLabel(model.costUsd / pricedTotal)}
+                          <Share share={model.costUsd / pricedTotal} />
                         </span>
                       )}
                       {model.costUsd === null ? (
                         <span className="text-muted-foreground">Unavailable</span>
                       ) : (
-                        costLabel(model.costUsd)
+                        <Cost cost={model.costUsd} />
                       )}
                       {model.partial && model.costUsd !== null && (
                         <span className="block text-xs text-muted-foreground">Partial</span>
@@ -208,20 +257,24 @@ export function ThreadUsage({
                       <div key={label} className={metricRow}>
                         <dt className="text-muted-foreground">{label}</dt>
                         <dd className="shrink-0 text-right tabular-nums">
-                          {value == null ? "Unavailable" : counts.format(value)}
+                          {value == null ? (
+                            "Unavailable"
+                          ) : (
+                            <NumberFlow value={value} locales={locale} />
+                          )}
                         </dd>
                       </div>
                     ))}
                     <div className={`${metricRow} border-t border-border/60 pt-1.5`}>
                       <dt className="text-muted-foreground">Query duration</dt>
                       <dd className="shrink-0 text-right tabular-nums">
-                        {durationLabel(usage.durationMs)}
+                        <Duration duration={usage.durationMs} />
                       </dd>
                     </div>
                     <div className={metricRow}>
                       <dt className="text-muted-foreground">API duration</dt>
                       <dd className="shrink-0 text-right tabular-nums">
-                        {durationLabel(usage.apiDurationMs)}
+                        <Duration duration={usage.apiDurationMs} />
                       </dd>
                     </div>
                   </dl>
