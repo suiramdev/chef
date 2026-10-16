@@ -13,6 +13,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { PruneArchivedThreads } from "./PruneArchivedThreads";
 import { SettingsPage, settingsCard, SettingsRow } from "./SettingsLayout";
 
 const absoluteDate = new Intl.DateTimeFormat(undefined, {
@@ -51,6 +52,11 @@ export function ArchivedThreadsSettings() {
     <SettingsPage
       title="Archived threads"
       description="Archived threads are hidden from the sidebar. Restore one to bring it back."
+      actions={
+        archived.length > 0 && (
+          <PruneArchivedThreads threads={archived.map(({ thread }) => thread)} />
+        )
+      }
     >
       {archived.length === 0 ? (
         <Empty>

@@ -135,6 +135,10 @@ export const SnapshotCommand = Schema.Union(
     archived: Schema.Boolean,
   }),
   Schema.Struct({
+    type: Schema.Literal("prune-archived-threads"),
+    olderThanHours: Schema.NonNegative,
+  }),
+  Schema.Struct({
     type: Schema.Literal("set-thread-read"),
     threadId: ThreadId,
     read: Schema.Boolean,

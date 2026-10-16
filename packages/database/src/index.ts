@@ -124,6 +124,9 @@ export interface Database {
   renameThread(threadId: string, name: string): Promise<boolean>;
   nameThread(threadId: string, name: string): Promise<boolean>;
   setThreadArchived(threadId: string, archived: boolean): Promise<boolean>;
+  deleteArchivedThreads(
+    threadIds: ReadonlyArray<string>,
+  ): Promise<{ threadIds: ReadonlyArray<string>; attachmentIds: ReadonlyArray<string> }>;
   setThreadRead(threadId: string, read: boolean): Promise<boolean>;
   setThreadLayout(threadId: string, layout: ThreadLayout): Promise<void>;
   beginConversationRun(
@@ -1286,6 +1289,44 @@ export async function openDatabase(filename: string): Promise<Database> {
                   WHERE singleton = 1 AND thread_id = ${threadId}`;
 
               return rows.length !== 0;
+            }),
+          );
+        }),
+      ),
+    deleteArchivedThreads: (candidates) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          if (candidates.length === 0) return { threadIds: [], attachmentIds: [] };
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const threadIds = (yield* sql<{ id: string }>`SELECT id FROM threads
+                WHERE id IN ${sql.in(candidates)} AND archived_at IS NOT NULL
+                  AND id NOT IN (SELECT thread_id FROM conversation_runs
+                    WHERE status IN ('preparing', 'running', 'awaiting-approval'))
+                  AND id NOT IN (SELECT thread_id FROM sessions WHERE status = 'running')`).map(
+                (row) => row.id,
+              );
+
+              if (threadIds.length === 0) return { threadIds, attachmentIds: [] };
+              const threads = sql.in(threadIds);
+              const attachmentIds = (yield* sql<{ id: string }>`SELECT id FROM attachments
+                WHERE thread_id IN ${threads}`).map((row) => row.id);
+
+              yield* sql`UPDATE navigation SET thread_id = NULL WHERE thread_id IN ${threads}`;
+              yield* sql`DELETE FROM terminal_events WHERE session_id IN (
+                SELECT id FROM sessions WHERE thread_id IN ${threads})`;
+
+              yield* sql`DELETE FROM sessions WHERE thread_id IN ${threads}`;
+              yield* sql`DELETE FROM diff_sessions WHERE thread_id IN ${threads}`;
+              yield* sql`DELETE FROM conversation_events WHERE thread_id IN ${threads}`;
+              yield* sql`DELETE FROM conversation_runs WHERE thread_id IN ${threads}`;
+              yield* sql`DELETE FROM attachments WHERE thread_id IN ${threads}`;
+              yield* sql`DELETE FROM thread_workspaces WHERE thread_id IN ${threads}`;
+              yield* sql`DELETE FROM threads WHERE id IN ${threads}`;
+
+              return { threadIds, attachmentIds };
             }),
           );
         }),
