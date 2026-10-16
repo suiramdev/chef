@@ -32,6 +32,14 @@ import { SqlClient } from "@effect/sql";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { Cause, Effect, Exit, ManagedRuntime, Option, Runtime, Schema } from "effect";
 
+type RunUsageEvent = Extract<ConversationEvent, { type: "run-usage" }>;
+
+export type ActivityEvents = {
+  threadStarts: ReadonlyArray<string>;
+  prompts: ReadonlyArray<string>;
+  cumulativeUsage: ReadonlyArray<RunUsageEvent>;
+};
+
 type WithoutSequence<T> = T extends unknown ? Omit<T, "sequence" | "createdAt"> : never;
 
 export type ConversationEventInput = WithoutSequence<ConversationEvent>;
@@ -164,6 +172,7 @@ export interface Database {
   interruptTerminalSessions(): Promise<void>;
   setForgeHostEnabled(host: ForgeHost, enabled: boolean): Promise<void>;
   approvalRules(repositoryId: string): Promise<ReadonlyArray<ApprovalRule>>;
+  activityEvents(projectId: string | null, since: string): Promise<ActivityEvents>;
   addApprovalRule(repositoryId: string, rule: ApprovalRule): Promise<void>;
   close(): Promise<void>;
 }
@@ -1838,6 +1847,51 @@ export async function openDatabase(filename: string): Promise<Database> {
           // SAFETY: skip rows this build cannot read; an unknown rule must never grant anything.
           return rows.flatMap((row) =>
             Option.toArray(Schema.decodeUnknownOption(Schema.parseJson(ApprovalRule))(row.rule)),
+          );
+        }),
+      ),
+    activityEvents: (projectId, since) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const starts = yield* sql<{ createdAt: string }>`SELECT
+                json_extract(c.event, '$.createdAt') AS createdAt
+              FROM conversation_events c JOIN threads t ON t.id = c.thread_id
+              WHERE c.sequence = 1 AND (${projectId} IS NULL OR t.project_id = ${projectId})
+                AND json_extract(c.event, '$.createdAt') >= ${since}`;
+
+              const prompts = yield* sql<{ createdAt: string }>`SELECT
+                json_extract(c.event, '$.createdAt') AS createdAt
+              FROM conversation_events c
+                JOIN threads t ON t.id = c.thread_id
+                JOIN conversation_runs r ON r.id = c.run_id
+              WHERE r.parent_run_id IS NULL
+                AND (${projectId} IS NULL OR t.project_id = ${projectId})
+                AND json_extract(c.event, '$.type') = 'message-start'
+                AND json_extract(c.event, '$.role') = 'user'
+                AND json_extract(c.event, '$.createdAt') >= ${since}`;
+
+              const usage = yield* sql<{ event: string }>`SELECT c.event
+              FROM conversation_events c JOIN threads t ON t.id = c.thread_id
+              WHERE (${projectId} IS NULL OR t.project_id = ${projectId})
+                AND json_extract(c.event, '$.type') = 'run-usage'
+              ORDER BY c.thread_id, c.sequence`;
+
+              return {
+                threadStarts: starts.map((row) => row.createdAt),
+                prompts: prompts.map((row) => row.createdAt),
+                cumulativeUsage: usage.flatMap((row) => {
+                  const event = Schema.decodeUnknownSync(Schema.parseJson(ConversationEvent))(
+                    row.event,
+                  );
+
+                  return event.type === "run-usage" ? [event] : [];
+                }),
+              };
+            }),
           );
         }),
       ),

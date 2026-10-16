@@ -271,8 +271,8 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   }
 
   return (
-    <section aria-label="New thread" className="m-auto w-full max-w-3xl px-6 py-12">
-      <h1 className="mb-6 text-center text-3xl font-semibold tracking-tight text-balance">
+    <section aria-label="New thread" className="relative mx-auto w-full max-w-3xl px-6 pt-52 pb-6">
+      <h1 className="mb-6 text-center text-3xl font-semibold tracking-tight text-balance text-shadow-sm text-shadow-background">
         What are we cooking today in{" "}
         <Select
           items={projects.map((item) => ({ value: item.id, label: item.name }))}

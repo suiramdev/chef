@@ -5,7 +5,11 @@ import { useEffect, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState } from "../../../shared/api";
+import { useWallpaper } from "../model/wallpaper";
+import { ActivityOverview } from "./ActivityOverview";
+import { DitherHero } from "./DitherHero";
 import { NewThreadComposer } from "./NewThreadComposer";
+import { WallpaperMenu } from "./WallpaperMenu";
 
 function EmptyState({
   icon,
@@ -35,6 +39,7 @@ function EmptyState({
 
 export function HomePage({ initialProjectId }: { initialProjectId?: string }) {
   const { view } = useDesktopState();
+  const { wallpaper, choose, reset } = useWallpaper();
   const draftKey = useLocation({ select: (location) => location.state.__TSR_key });
   const selectedProjectId =
     view.status === "ready" &&
@@ -52,11 +57,20 @@ export function HomePage({ initialProjectId }: { initialProjectId?: string }) {
   }, [view.status, selectedProjectId]);
 
   if (view.status !== "ready") return null;
+  const projects = view.snapshot.projects.filter((project) => project.archivedAt === null);
+
   return (
-    <NewThreadComposer
-      key={`${draftKey}:${initialProjectId ?? ""}`}
-      initialProjectId={initialProjectId}
-    />
+    <div className="relative flex flex-1 flex-col">
+      <DitherHero wallpaper={wallpaper} />
+      <div className="absolute end-3 top-3 z-10">
+        <WallpaperMenu wallpaper={wallpaper} onChoose={choose} onReset={reset} />
+      </div>
+      <NewThreadComposer
+        key={`${draftKey}:${initialProjectId ?? ""}`}
+        initialProjectId={initialProjectId}
+      />
+      {projects.length > 0 && <ActivityOverview projects={projects} />}
+    </div>
   );
 }
 

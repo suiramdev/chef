@@ -11,6 +11,7 @@ import { Cause, Effect, Either, Exit, Match, Option, Schema, Scope } from "effec
 import { initLogger, log } from "evlog";
 import { WebSocketServer, type RawData } from "ws";
 
+import { activityDays, activitySince } from "./activity";
 import { AgentAccountLogins } from "./agent-account-login";
 import { AgentAccountError, AgentAccountManager } from "./agent-accounts";
 import { readWorkspaceChanges, readWorkspaceFileDiff } from "./changes";
@@ -374,6 +375,15 @@ const serve = (
             );
 
             send({ id, type: "thread-pull-requests", threadId: thread.id, pullRequests });
+
+            return;
+          }
+
+          if (command.type === "activity") {
+            const since = activitySince();
+            const events = yield* attempt(() => store.activityEvents(command.projectId, since));
+
+            send({ id, type: "activity", days: activityDays(events, since) });
 
             return;
           }
