@@ -14,6 +14,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@chef/ui/components/popover";
+import type { CSSProperties } from "react";
 
 import type { ThreadUsageSummary } from "../model/thread-usage";
 
@@ -36,6 +37,30 @@ function durationLabel(duration: number | null) {
   return `${counts.format(Math.round(duration / 1000))} s`;
 }
 
+function shareLabel(share: number) {
+  if (share > 0 && share < 0.01) return "<1%";
+  if (share > 0.99 && share < 1) return ">99%";
+
+  return `${Math.round(share * 100)}%`;
+}
+
+function AmountWithMutedSubCents({ label }: { label: string }) {
+  const cents = label.match(/^(\$[\d,]+\.\d{2})(\d+)$/);
+
+  if (!cents) return label;
+
+  return (
+    <>
+      {cents[1]}
+      <span className="text-muted-foreground/70">{cents[2]}</span>
+    </>
+  );
+}
+
+const swatches = ["bg-chart-2", "bg-chart-1", "bg-chart-4", "bg-chart-3", "bg-chart-5"];
+
+const metricRow = "flex justify-between gap-3";
+
 export function ThreadUsage({
   usage,
   loading,
@@ -48,6 +73,15 @@ export function ThreadUsage({
   const partial = usage.partial || loading || !!error;
   const amount = usage.costUsd === null ? "Cost unavailable" : costLabel(usage.costUsd);
   const state = error ? "Stale" : loading ? "Loading" : partial ? "Partial" : null;
+  const models = usage.modelCosts
+    .map((model, index) => ({
+      ...model,
+      swatch: swatches[index % swatches.length],
+    }))
+    .sort((a, b) => (b.costUsd ?? -1) - (a.costUsd ?? -1));
+
+  const pricedTotal = models.reduce((sum, model) => sum + (model.costUsd ?? 0), 0);
+  const showShares = pricedTotal > 0 && models.filter((model) => model.costUsd).length > 1;
 
   return (
     <Popover>
@@ -59,48 +93,84 @@ export function ThreadUsage({
         <span className="tabular-nums">{usage.costUsd === null ? amount : `≈ ${amount}`}</span>
         {state && <span>· {state}</span>}
       </PopoverTrigger>
-      <PopoverContent align="end" className="max-h-(--available-height) max-w-(--available-width)">
-        <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain">
-          <PopoverHeader>
-            <PopoverTitle>Thread usage</PopoverTitle>
-            <PopoverDescription>API-equivalent estimate · USD</PopoverDescription>
-          </PopoverHeader>
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <p
-                className={
-                  usage.costUsd === null
-                    ? "text-lg font-semibold"
-                    : "text-3xl font-semibold tracking-tight tabular-nums"
-                }
-              >
-                {amount}
-              </p>
-              {state && <Badge variant="secondary">{state}</Badge>}
+      <PopoverContent
+        align="end"
+        className="max-h-(--available-height) w-80 max-w-(--available-width)"
+      >
+        <div className="-m-2.5 min-h-0 overflow-y-auto overscroll-contain">
+          <div className="space-y-3 p-4">
+            <PopoverHeader>
+              <PopoverTitle>Thread usage</PopoverTitle>
+              <PopoverDescription>API-equivalent estimate · USD</PopoverDescription>
+            </PopoverHeader>
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <p
+                  className={
+                    usage.costUsd === null
+                      ? "text-lg font-semibold"
+                      : "text-3xl/none font-semibold tracking-tight tabular-nums"
+                  }
+                >
+                  <AmountWithMutedSubCents label={amount} />
+                </p>
+                {state && <Badge variant="secondary">{state}</Badge>}
+              </div>
+              {(partial || usage.costUsd === null) && (
+                <p role="status" className="text-xs text-pretty text-muted-foreground">
+                  {error
+                    ? "History could not sync. Showing last reported usage."
+                    : loading
+                      ? "Loading history. Totals may be incomplete."
+                      : usage.costUsd === null
+                        ? "No cost reported. Missing usage is not zero."
+                        : "Some queries have no complete report."}
+                </p>
+              )}
             </div>
-            {(partial || usage.costUsd === null) && (
-              <p role="status" className="text-xs text-muted-foreground">
-                {error
-                  ? "History could not sync. Showing last reported usage."
-                  : loading
-                    ? "Loading history. Totals may be incomplete."
-                    : usage.costUsd === null
-                      ? "No cost reported. Missing usage is not zero."
-                      : "Some queries have no complete report."}
-              </p>
-            )}
           </div>
-          {usage.modelCosts.length > 0 && (
-            <div className="space-y-2">
+          {models.length > 0 && (
+            <div className="space-y-3 border-t border-border/60 p-4">
               <p className="text-xs font-medium text-muted-foreground">Cost by model</p>
+              {showShares && (
+                <div aria-hidden="true" className="flex h-1.5 gap-0.5 overflow-hidden rounded-full">
+                  {models.map(
+                    (model) =>
+                      !!model.costUsd && (
+                        <div
+                          key={model.model}
+                          className={`min-w-1 grow-(--share) rounded-full ${model.swatch}`}
+                          style={{ "--share": model.costUsd / pricedTotal } as CSSProperties} // SAFETY: CSSProperties omits custom properties.
+                        />
+                      ),
+                  )}
+                </div>
+              )}
               <dl className="space-y-2">
-                {usage.modelCosts.map((model) => (
+                {models.map((model) => (
                   <div key={model.model} className="flex items-start justify-between gap-3">
-                    <dt className="min-w-0 wrap-anywhere" title={model.model}>
-                      {model.model}
+                    <dt className="flex min-w-0 items-start gap-2">
+                      {showShares && (
+                        <span
+                          aria-hidden="true"
+                          className={`mt-1.5 size-2 shrink-0 rounded-full ${model.swatch}`}
+                        />
+                      )}
+                      <span className="min-w-0 wrap-anywhere" title={model.model}>
+                        {model.model}
+                      </span>
                     </dt>
                     <dd className="shrink-0 text-right tabular-nums">
-                      {model.costUsd === null ? "Unavailable" : costLabel(model.costUsd)}
+                      {showShares && model.costUsd !== null && (
+                        <span className="mr-2 text-xs text-muted-foreground">
+                          {shareLabel(model.costUsd / pricedTotal)}
+                        </span>
+                      )}
+                      {model.costUsd === null ? (
+                        <span className="text-muted-foreground">Unavailable</span>
+                      ) : (
+                        costLabel(model.costUsd)
+                      )}
                       {model.partial && model.costUsd !== null && (
                         <span className="block text-xs text-muted-foreground">Partial</span>
                       )}
@@ -110,66 +180,68 @@ export function ThreadUsage({
               </dl>
             </div>
           )}
-          <Collapsible>
-            <CollapsibleTrigger
-              className="w-full"
-              render={<Button type="button" variant="ghost" size="sm" />}
-            >
-              <span className="flex flex-1 items-center justify-between gap-2">
-                More info
-                <IconChevronRight
-                  aria-hidden="true"
-                  className="size-4 shrink-0 in-data-panel-open:rotate-90"
-                />
-              </span>
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <div className="space-y-4 pt-3">
-                <dl className="space-y-2">
-                  {(
-                    [
-                      ["Input tokens", usage.tokens?.inputTokens],
-                      ["Output tokens", usage.tokens?.outputTokens],
-                      ["Cache read tokens", usage.tokens?.cacheReadTokens],
-                      ["Cache write tokens", usage.tokens?.cacheWriteTokens],
-                    ] as const
-                  ).map(([label, value]) => (
-                    <div key={label} className="flex justify-between gap-3">
-                      <dt>{label}</dt>
+          <div className="border-t border-border/60 p-1.5">
+            <Collapsible>
+              <CollapsibleTrigger
+                className="w-full"
+                render={<Button type="button" variant="ghost" size="sm" />}
+              >
+                <span className="flex flex-1 items-center justify-between gap-2">
+                  More info
+                  <IconChevronRight
+                    aria-hidden="true"
+                    className="size-4 shrink-0 transition-transform duration-200 ease-out in-data-panel-open:rotate-90 motion-reduce:transition-none"
+                  />
+                </span>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <div className="space-y-4 px-2.5 pt-2 pb-2.5">
+                  <dl className="space-y-1.5">
+                    {(
+                      [
+                        ["Input tokens", usage.tokens?.inputTokens],
+                        ["Output tokens", usage.tokens?.outputTokens],
+                        ["Cache read tokens", usage.tokens?.cacheReadTokens],
+                        ["Cache write tokens", usage.tokens?.cacheWriteTokens],
+                      ] as const
+                    ).map(([label, value]) => (
+                      <div key={label} className={metricRow}>
+                        <dt className="text-muted-foreground">{label}</dt>
+                        <dd className="shrink-0 text-right tabular-nums">
+                          {value == null ? "Unavailable" : counts.format(value)}
+                        </dd>
+                      </div>
+                    ))}
+                    <div className={`${metricRow} border-t border-border/60 pt-1.5`}>
+                      <dt className="text-muted-foreground">Query duration</dt>
                       <dd className="shrink-0 text-right tabular-nums">
-                        {value == null ? "Unavailable" : counts.format(value)}
+                        {durationLabel(usage.durationMs)}
                       </dd>
                     </div>
-                  ))}
-                  <div className="flex justify-between gap-3">
-                    <dt>Query duration</dt>
-                    <dd className="shrink-0 text-right tabular-nums">
-                      {durationLabel(usage.durationMs)}
-                    </dd>
+                    <div className={metricRow}>
+                      <dt className="text-muted-foreground">API duration</dt>
+                      <dd className="shrink-0 text-right tabular-nums">
+                        {durationLabel(usage.apiDurationMs)}
+                      </dd>
+                    </div>
+                  </dl>
+                  <div className="space-y-2 text-xs/relaxed text-pretty text-muted-foreground">
+                    <p>SDK-reported estimate, not a subscription invoice or an amount owed.</p>
+                    <p>
+                      Includes preparation and delegated agents. Resumed session totals are counted
+                      once. Durations sum queries, not elapsed thread time.
+                    </p>
+                    <p>
+                      {usage.reportedQueries} of {usage.queryCount} known queries reported across{" "}
+                      {usage.runCount} {usage.runCount === 1 ? "run" : "runs"}.
+                      {usage.tokensPartial ? " Token counts may be incomplete." : ""} Missing
+                      reports cannot be reconstructed and are not zero.
+                    </p>
                   </div>
-                  <div className="flex justify-between gap-3">
-                    <dt>API duration</dt>
-                    <dd className="shrink-0 text-right tabular-nums">
-                      {durationLabel(usage.apiDurationMs)}
-                    </dd>
-                  </div>
-                </dl>
-                <div className="space-y-2 text-xs text-muted-foreground">
-                  <p>SDK-reported estimate, not a subscription invoice or an amount owed.</p>
-                  <p>
-                    Includes preparation and delegated agents. Resumed session totals are counted
-                    once. Durations sum queries, not elapsed thread time.
-                  </p>
-                  <p>
-                    {usage.reportedQueries} of {usage.queryCount} known queries reported across{" "}
-                    {usage.runCount} {usage.runCount === 1 ? "run" : "runs"}.
-                    {usage.tokensPartial ? " Token counts may be incomplete." : ""} Missing reports
-                    cannot be reconstructed and are not zero.
-                  </p>
                 </div>
-              </div>
-            </CollapsibleContent>
-          </Collapsible>
+              </CollapsibleContent>
+            </Collapsible>
+          </div>
         </div>
       </PopoverContent>
     </Popover>
