@@ -19,6 +19,7 @@ export interface AgentApprovalRequest {
   input: string;
   callId?: string;
   questions?: readonly ApprovalQuestion[];
+  plan?: string;
   action?: AgentApprovalAction;
   signal: AbortSignal;
 }
@@ -57,6 +58,7 @@ export interface AgentRequest {
   model: string | null;
   effort: EffortLevel | null;
   fastMode: boolean;
+  planMode?: boolean;
   launchArguments: readonly string[];
   autoCompactWindow: number | null;
   prompt: string;

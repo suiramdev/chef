@@ -140,4 +140,50 @@ describe("conversation Run outcome projection", () => {
       }),
     ]);
   });
+
+  test("a running child reports its start, tool count and latest tool without adding tools to the parent activity", () => {
+    const { events, append } = history();
+    append("parent", { type: "run-status", status: "running", message: null });
+    append("child", {
+      type: "run-started",
+      parentRunId: "parent",
+      task: "Inspect the repository",
+      tools: ["Read", "Grep"],
+    });
+
+    const tool = (callId: string, toolName: string, status: "running" | "completed") =>
+      append("child", {
+        type: "tool-activity",
+        callId,
+        toolName,
+        status,
+        operation:
+          toolName === "Read" ? { path: "src/main.ts" } : { pattern: "projectConversation" },
+      });
+
+    tool("read", "Read", "running");
+    tool("read", "Read", "completed");
+    tool("grep", "Grep", "running");
+    tool("read", "Read", "completed");
+
+    const working = projectConversation(events);
+
+    expect(working.entries.filter((entry) => entry.kind === "delegation")).toEqual([
+      expect.objectContaining({
+        status: "running",
+        startedAt: "2026-10-06",
+        toolCalls: 2,
+        latestTool: {
+          callId: "grep",
+          toolName: "Grep",
+          status: "running",
+          operation: { pattern: "projectConversation" },
+        },
+      }),
+    ]);
+
+    expect(working.entries.filter((entry) => entry.kind === "activity")).toEqual([
+      expect.objectContaining({ id: "parent", tools: [] }),
+    ]);
+  });
 });

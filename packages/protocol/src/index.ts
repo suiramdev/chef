@@ -214,6 +214,7 @@ export const StartConversationCommand = Schema.Struct({
   effort: Schema.NullOr(EffortLevel),
   fastMode: Schema.Boolean,
   approvalMode: ApprovalMode,
+  planMode: Schema.optional(Schema.Boolean),
   mode: Schema.Literal("worktree", "checkout"),
   prompt: ConversationPrompt,
   context: PromptContext,
@@ -232,6 +233,7 @@ export const SendMessageCommand = Schema.Struct({
   effort: Schema.NullOr(EffortLevel),
   fastMode: Schema.Boolean,
   approvalMode: ApprovalMode,
+  planMode: Schema.optional(Schema.Boolean),
   context: PromptContext,
 });
 

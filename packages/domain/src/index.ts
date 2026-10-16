@@ -331,6 +331,7 @@ export const Thread = Schema.Struct({
   effort: Schema.NullOr(EffortLevel),
   fastMode: Schema.Boolean,
   approvalMode: ApprovalMode,
+  planMode: Schema.Boolean,
   name: Schema.NonEmptyString,
   mode: Schema.Literal("worktree", "checkout"),
   workspaces: Schema.Array(ThreadWorkspace),
@@ -630,6 +631,7 @@ export const ConversationEvent = Schema.Union(
     callId: Schema.optional(Schema.NonEmptyString.pipe(Schema.maxLength(256))),
     input: Schema.String,
     questions: Schema.optional(Schema.Array(ApprovalQuestion)),
+    plan: Schema.optional(Schema.String),
     alwaysAllow: Schema.optional(Schema.Struct({ label: Schema.NonEmptyString })),
   }),
   Schema.Struct({

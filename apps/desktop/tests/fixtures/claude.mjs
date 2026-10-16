@@ -1205,6 +1205,27 @@ async function user(message) {
     return;
   }
 
+  if (prompt.includes("fixture:plan")) {
+    const requestId = randomUUID();
+    pending.set(requestId, false);
+    output({
+      type: "control_request",
+      request_id: requestId,
+      request: {
+        subtype: "can_use_tool",
+        tool_name: "ExitPlanMode",
+        tool_use_id: randomUUID(),
+        input: {
+          plan: "## Fixture plan\n\n1. Read the pantry inventory.\n2. Restock the flour.",
+          planFilePath: "/fixture/plans/pantry.md",
+        },
+        permission_suggestions: [],
+      },
+    });
+
+    return;
+  }
+
   if (prompt.includes("fixture:approval") || prompt.includes("fixture:questions")) {
     if (prompt.includes("fixture:approval-gated")) await released("approval");
     const requestId = randomUUID();

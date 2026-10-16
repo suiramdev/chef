@@ -125,6 +125,7 @@ export interface Database {
   nameThread(threadId: string, name: string): Promise<boolean>;
   setThreadArchived(threadId: string, archived: boolean): Promise<boolean>;
   setThreadRead(threadId: string, read: boolean): Promise<boolean>;
+  setThreadPlanMode(threadId: string, planMode: boolean): Promise<boolean>;
   setThreadLayout(threadId: string, layout: ThreadLayout): Promise<void>;
   beginConversationRun(
     thread: Thread,
@@ -356,6 +357,10 @@ export async function openDatabase(filename: string): Promise<Database> {
             if (!threadColumnsNow.some((column) => column.name === "approval_mode"))
               yield* sql`ALTER TABLE threads ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'ask'
                 CHECK (approval_mode IN ('ask', 'auto'))`;
+
+            if (!threadColumnsNow.some((column) => column.name === "plan_mode"))
+              yield* sql`ALTER TABLE threads ADD COLUMN plan_mode INTEGER NOT NULL DEFAULT 0
+                CHECK (plan_mode IN (0, 1))`;
 
             if (!threadColumnsNow.some((column) => column.name === "last_activity_at")) {
               yield* sql`ALTER TABLE threads ADD COLUMN last_activity_at TEXT NOT NULL DEFAULT ''`;
@@ -822,6 +827,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             effort: string | null;
             fastMode: number;
             approvalMode: string;
+            planMode: number;
             layout: string;
             lastActivityAt: string;
             lastReadAt: string | null;
@@ -829,7 +835,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           }>`
             SELECT id, project_id AS projectId, name, mode, harness_id AS harnessId,
               agent_account_id AS agentAccountId, model, effort, fast_mode AS fastMode,
-              approval_mode AS approvalMode,
+              approval_mode AS approvalMode, plan_mode AS planMode,
               layout_json AS layout, last_activity_at AS lastActivityAt,
               last_read_at AS lastReadAt, archived_at AS archivedAt
             FROM threads ORDER BY name, id`;
@@ -870,9 +876,10 @@ export async function openDatabase(filename: string): Promise<Database> {
               agentAccounts.map((account) => ({ ...account, enabled: account.enabled === 1 })),
             ),
             threads: Schema.decodeUnknownSync(Schema.Array(Thread))(
-              threads.map(({ layout, fastMode, ...thread }) => ({
+              threads.map(({ layout, fastMode, planMode, ...thread }) => ({
                 ...thread,
                 fastMode: fastMode === 1,
+                planMode: planMode === 1,
                 workspaces: byThread.get(thread.id) ?? [],
                 layout: Schema.decodeUnknownSync(Schema.parseJson(ThreadLayout))(layout),
               })),
@@ -1301,6 +1308,16 @@ export async function openDatabase(filename: string): Promise<Database> {
           return rows.length !== 0;
         }),
       ),
+    setThreadPlanMode: (threadId, planMode) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows =
+            yield* sql`UPDATE threads SET plan_mode = ${planMode ? 1 : 0} WHERE id = ${threadId} RETURNING id`;
+
+          return rows.length !== 0;
+        }),
+      ),
     beginConversationRun: (input, runId, prompt, create, requested) =>
       runtime
         .runPromiseExit(
@@ -1323,11 +1340,11 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                 if (create) {
                   yield* sql`INSERT INTO threads
-                (id, project_id, name, mode, harness_id, agent_account_id, model, effort, fast_mode, approval_mode, layout_json,
+                (id, project_id, name, mode, harness_id, agent_account_id, model, effort, fast_mode, approval_mode, plan_mode, layout_json,
                   last_activity_at, last_read_at, archived_at)
               VALUES (${thread.id}, ${thread.projectId}, ${thread.name}, ${thread.mode}, ${thread.harnessId},
                 ${thread.agentAccountId}, ${thread.model}, ${thread.effort}, ${thread.fastMode ? 1 : 0}, ${thread.approvalMode},
-                ${JSON.stringify(thread.layout)}, ${thread.lastActivityAt}, ${thread.lastReadAt},
+                ${thread.planMode ? 1 : 0}, ${JSON.stringify(thread.layout)}, ${thread.lastActivityAt}, ${thread.lastReadAt},
                 ${thread.archivedAt})`;
 
                   yield* saveWorkspaces(thread);
@@ -1353,6 +1370,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                   yield* sql`UPDATE threads SET model = ${thread.model}, effort = ${thread.effort},
                     fast_mode = ${thread.fastMode ? 1 : 0}, approval_mode = ${thread.approvalMode},
+                    plan_mode = ${thread.planMode ? 1 : 0},
                     last_activity_at = ${now}, last_read_at = ${now}
                     WHERE id = ${thread.id}`;
                 }
