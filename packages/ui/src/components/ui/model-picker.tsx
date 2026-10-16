@@ -342,14 +342,12 @@ function ModelPickerPanel({
   )
   const selectedKey = value ? rowKey(value.providerId, value.modelId) : null
 
-  const [activeKey, setActiveKey] = React.useState<string | null>(null)
-  React.useEffect(() => {
-    setActiveKey((current) => {
-      if (current && enabledRows.some((row) => row.key === current)) return current
-      const selected = enabledRows.find((row) => row.key === selectedKey)
-      return (selected ?? enabledRows[0])?.key ?? null
-    })
-  }, [enabledRows, selectedKey])
+  const [chosenKey, setActiveKey] = React.useState<string | null>(null)
+  const activeKey = React.useMemo(() => {
+    if (chosenKey && enabledRows.some((row) => row.key === chosenKey)) return chosenKey
+    const selected = enabledRows.find((row) => row.key === selectedKey)
+    return (selected ?? enabledRows[0])?.key ?? null
+  }, [chosenKey, enabledRows, selectedKey])
 
   const optionId = (key: string) =>
     `${baseId}-option-${rows.findIndex((row) => row.key === key)}`
