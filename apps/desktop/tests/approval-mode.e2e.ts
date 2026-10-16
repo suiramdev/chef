@@ -73,21 +73,17 @@ test("auto-approve runs a Thread's commands without approval cards, survives res
     await picker.getByRole("button", { name: /^Claude/ }).click();
     await picker.getByRole("option", { name: "Default (Fixture Opus)", exact: true }).click();
 
-    const newThreadMode = form.getByRole("button", { name: "Approval mode: Ask", exact: true });
-
-    await expect(newThreadMode).toHaveText("Ask");
-
-    await newThreadMode.click();
-
-    await expect(
-      window.getByRole("menuitemradio", { name: "Ask before actions", exact: true }),
-    ).toBeChecked();
-
-    await window.getByRole("menuitemradio", { name: "Auto-approve actions", exact: true }).click();
     const autoMode = form.getByRole("button", { name: "Approval mode: Auto", exact: true });
 
-    await expect(autoMode).toBeVisible();
     await expect(autoMode).toHaveText("Auto");
+
+    await autoMode.click();
+
+    await expect(
+      window.getByRole("menuitemradio", { name: "Auto-approve actions", exact: true }),
+    ).toBeChecked();
+
+    await window.keyboard.press("Escape");
 
     await window.evaluate(() => {
       document.body.dataset.sawAwaitingApproval = "false";

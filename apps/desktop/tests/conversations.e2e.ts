@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, rename, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { installClaudeFixture } from "./claude-fixture";
 import {
@@ -56,10 +56,20 @@ async function openControlledConversation(
   const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
   await picker.getByRole("button", { name: /^Claude/ }).click();
   await picker.getByRole("option", { name: "Default (Fixture Opus)", exact: true }).click();
+  await askBeforeActions(window);
   await window.getByLabel("Prompt", { exact: true }).fill(prompt);
   await window.getByRole("button", { name: "Start conversation", exact: true }).click();
 
   return { window, gate, launchEnvironment };
+}
+
+async function askBeforeActions(window: Page) {
+  await window.getByRole("button", { name: "Approval mode: Auto", exact: true }).click();
+  await window.getByRole("menuitemradio", { name: "Ask before actions", exact: true }).click();
+
+  await expect(
+    window.getByRole("button", { name: "Approval mode: Ask", exact: true }),
+  ).toBeVisible();
 }
 
 async function expectReachable(control: Locator) {
@@ -759,6 +769,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
     await picker.getByRole("button", { name: /^Claude/ }).click();
     await picker.getByRole("option", { name: "Default (Fixture Opus)", exact: true }).click();
+    await askBeforeActions(window);
     const initial = "fixture:approval";
     await window.getByLabel("Prompt", { exact: true }).fill(initial);
     const executable = path.join(fixture.binDirectory, "claude");

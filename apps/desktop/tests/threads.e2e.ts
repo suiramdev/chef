@@ -2857,6 +2857,43 @@ test("controlled CLI: a new worktree starts from the base branch chosen under th
   });
 });
 
+test("controlled CLI: a new worktree starts from main even when the checkout is on another branch", async () => {
+  test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repository = path.join(desktop.directory, "engine");
+
+    await commitFixture(repository);
+    const mainHead = git(repository, "rev-parse", "HEAD");
+    git(repository, "checkout", "-b", "release");
+    await writeFile(path.join(repository, "RELEASE.txt"), "Release work\n");
+    git(repository, "add", "RELEASE.txt");
+    commit(repository, "Release work");
+
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+    });
+
+    await project(window, [repository]);
+    await window.getByRole("link", { name: "New thread", exact: true }).click();
+
+    await expect(
+      window.getByRole("button", { name: "Base branch for engine: main", exact: true }),
+    ).toBeVisible();
+
+    await window.getByRole("combobox", { name: "Prompt", exact: true }).fill("Discuss the product");
+    await window.getByRole("button", { name: "Start conversation", exact: true }).click();
+
+    await expect(window).toHaveURL(/#\/threads\/[0-9a-f-]+$/);
+
+    const threadId = new URL(window.url()).hash.split("/").at(-1)!;
+    const thread = await finished(window, threadId);
+
+    expect(git(thread.workspaces[0]!.workspacePath, "rev-parse", "HEAD")).toBe(mainHead);
+    expect(git(repository, "branch", "--show-current")).toBe("release");
+  });
+});
+
 test("controlled CLI: a Thread groups its worktrees in one folder named after each Repository", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
   await withDesktop(async (desktop) => {
@@ -4407,6 +4444,13 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
     await expect(traitsChoice).toBeFocused();
 
     await window.keyboard.press("Tab");
+
+    await expect(
+      window.getByRole("button", { name: "Approval mode: Auto", exact: true }),
+    ).toBeFocused();
+
+    await window.keyboard.press("Enter");
+    await window.getByRole("menuitemradio", { name: "Ask before actions", exact: true }).click();
 
     await expect(
       window.getByRole("button", { name: "Approval mode: Ask", exact: true }),

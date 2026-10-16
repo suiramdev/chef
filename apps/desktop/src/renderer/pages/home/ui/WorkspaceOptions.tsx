@@ -22,6 +22,8 @@ const workspaceModes: Record<WorkspaceMode, string> = {
   checkout: "Existing checkout",
 };
 
+const defaultBaseBranch = "main";
+
 type Branches =
   | { status: "ready"; current: string | null; branches: ReadonlyArray<string> }
   | { status: "error"; message: string };
@@ -54,11 +56,14 @@ export function WorkspaceOptions({
     for (const repositoryId of repositoryKey.split(",").filter(Boolean))
       void desktop.repositoryBranches(projectId, repositoryId).then(
         (listed) => {
-          if (current)
-            setBranches((previous) => ({
-              ...previous,
-              [repositoryId]: { status: "ready", ...listed },
-            }));
+          if (!current) return;
+          setBranches((previous) => ({
+            ...previous,
+            [repositoryId]: { status: "ready", ...listed },
+          }));
+
+          if (listed.branches.includes(defaultBaseBranch))
+            onBaseBranchChange(repositoryId, defaultBaseBranch);
         },
         (cause) => {
           if (current)

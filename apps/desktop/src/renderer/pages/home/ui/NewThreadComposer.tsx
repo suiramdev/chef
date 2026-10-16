@@ -58,7 +58,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   const { accountStatuses, loadAccounts, refreshAccounts } = useEnvironmentStore();
   const [model, setModel] = useState<string | null>(null);
   const [traits, setTraits] = useState<ModelTraits>({ effort: null, fastMode: false });
-  const [approvalMode, setApprovalMode] = useState<ApprovalMode>("ask");
+  const [approvalMode, setApprovalMode] = useState<ApprovalMode>("auto");
 
   const mentionedRepositoryIds = [
     ...new Set(
