@@ -10,6 +10,7 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { createConnection } from "node:net";
 import path from "node:path";
 
@@ -496,11 +497,15 @@ test("migrated Claude Thread recalls old native memory only in its original prof
       { encoding: "utf8" },
     );
 
-    await symlink(
-      path.resolve(process.cwd(), "../../node_modules"),
-      path.join(desktop.directory, "node_modules"),
-      "dir",
+    const nodeModulesHoldingSqlite = path.dirname(
+      path.dirname(
+        createRequire(path.join(process.cwd(), "package.json")).resolve(
+          "better-sqlite3/package.json",
+        ),
+      ),
     );
+
+    await symlink(nodeModulesHoldingSqlite, path.join(desktop.directory, "node_modules"), "dir");
 
     const seeded = Schema.decodeUnknownSync(Schema.parseJson(LegacySeed))(
       execFileSync(
