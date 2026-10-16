@@ -730,7 +730,7 @@ async function user(message) {
 
     result(
       "",
-      { title: "Fixture conversation" },
+      { title: "Fixture conversation", branch: "fixture-change" },
       false,
       context.prompt.includes("fixture:usage-gated")
         ? {

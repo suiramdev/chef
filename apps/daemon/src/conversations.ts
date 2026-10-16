@@ -51,13 +51,23 @@ export class ConversationError extends Error {
   }
 }
 
-const Title = Schema.Struct({ title: Schema.NonEmptyString.pipe(Schema.maxLength(100)) });
+const Title = Schema.Struct({
+  title: Schema.NonEmptyString.pipe(Schema.maxLength(100)),
+  branch: Schema.String.pipe(Schema.maxLength(100)),
+});
 
 const titleSchema = {
   type: "object",
   additionalProperties: false,
-  required: ["title"],
-  properties: { title: { type: "string", minLength: 1, maxLength: 100 } },
+  required: ["title", "branch"],
+  properties: {
+    title: { type: "string", minLength: 1, maxLength: 100 },
+    branch: {
+      type: "string",
+      maxLength: 100,
+      description: "Short kebab-case English slug naming the code change, distinct from the title.",
+    },
+  },
 };
 
 type EventBody<T = ConversationEventInput> = T extends unknown
@@ -872,12 +882,13 @@ export class ConversationManager {
     };
   }
 
-  private title(
+  private titleAndBranch(
     run: LiveRun,
     agent: ResolvedAgentAccount,
     cwd: string,
     prompt: string,
-  ): Promise<void> {
+    rename: boolean,
+  ): Promise<string | null> {
     return runPromise(
       attempt(async () => {
         const result = await runAgent({
@@ -895,7 +906,7 @@ export class ConversationManager {
           signal: run.controller.signal,
           schema: titleSchema,
           systemPrompt:
-            "You name software conversations. Reply with a concise title of at most six words describing the user's request.",
+            "You name software conversations. Reply with two independent names. title: a concise title of at most six words describing the user's request, in the user's language. branch: a short Git branch slug of two to four lowercase English words in kebab-case naming the code change itself, at most 30 characters, without prefix. The branch is not the title rewritten: pick the few words a developer would use for the change (for example, title \"Utiliser le modèle des titres pour les branches\" gives branch ai-branch-names).",
           onUsage: (report, sessionId) =>
             this.emit(run, [{ type: "run-usage", phase: "metadata", sessionId, report }]),
           onApproval: async () => ({
@@ -905,16 +916,21 @@ export class ConversationManager {
           prompt: `Name this conversation from the user's first message. Return only the structured result.\nCHEF_TITLE_REQUEST\n${JSON.stringify({ prompt: prompt.slice(0, 4000) })}`,
         });
 
-        const name = Schema.decodeUnknownSync(Title)(result.structuredOutput).title.trim();
+        const { title, branch } = Schema.decodeUnknownSync(Title)(result.structuredOutput);
+        const name = title.trim();
 
-        if (name && (await this.database.nameThread(run.thread.id, name))) {
+        if (rename && name && (await this.database.nameThread(run.thread.id, name))) {
           run.thread = { ...run.thread, name };
           await this.callbacks.snapshotChanged();
         }
+
+        return branch;
       }).pipe(
         Effect.catchAll((cause) =>
           Effect.sync(() => {
             if (!run.controller.signal.aborted) this.callbacks.reportError(cause);
+
+            return null;
           }),
         ),
       ),
@@ -940,7 +956,7 @@ export class ConversationManager {
 
     let assistantStarted = false;
     const messageId = randomUUID();
-    let titling: Promise<void> = Promise.resolve();
+    let titling: Promise<string | null> = Promise.resolve(null);
 
     return runPromise(
       attempt(async () => {
@@ -948,7 +964,6 @@ export class ConversationManager {
         await mkdir(directory, { recursive: true, mode: 0o700 });
         const cwd = await realpath(directory);
 
-        if (run.thread.name === defaultThreadName) titling = this.title(run, agent, cwd, prompt);
         const session = await this.database.conversationSession(run.thread.id);
 
         const planned =
@@ -963,7 +978,12 @@ export class ConversationManager {
           (id) => !prepared.some((workspace) => workspace.repositoryId === id),
         );
 
-        const branch = run.thread.mode === "worktree" ? threadBranch(prompt) : null;
+        const needsBranch = run.thread.mode === "worktree" && newRepositories.length > 0;
+        const rename = run.thread.name === defaultThreadName;
+
+        if (rename || needsBranch) titling = this.titleAndBranch(run, agent, cwd, prompt, rename);
+
+        const branch = needsBranch ? threadBranch((await titling) || prompt) : null;
 
         const acquire = async (index: number): Promise<void> => {
           run.controller.signal.throwIfAborted();
@@ -1306,9 +1326,9 @@ export class ConversationManager {
   }
 }
 
-function threadBranch(prompt: string): string {
+function threadBranch(summary: string): string {
   const words =
-    prompt
+    summary
       .normalize("NFKD")
       .replace(/[\u0300-\u036f]/g, "")
       .toLowerCase()
@@ -1319,7 +1339,7 @@ function threadBranch(prompt: string): string {
   for (const word of words.slice(0, 6)) {
     const next = slug ? `${slug}-${word}` : word;
 
-    if (next.length > 40) break;
+    if (next.length > 30) break;
     slug = next;
   }
 

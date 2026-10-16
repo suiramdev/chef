@@ -2905,7 +2905,7 @@ test("controlled CLI: unmentioned conversations prepare every Project repository
 
     expect(generalThread.workspaces).toHaveLength(1);
     expect(workspace!.repositoryId).toBe(populated.repositories[0]!.id);
-    expect(workspace!.branch).toMatch(/^chef\/discuss-the-product-[0-9a-f]{4}$/);
+    expect(workspace!.branch).toMatch(/^chef\/fixture-change-[0-9a-f]{4}$/);
     expect(git(repository, "branch", "--list", workspace!.branch!)).not.toBe("");
 
     const empty = await project(window, []);

@@ -130,7 +130,7 @@ async function run(message) {
   });
 
   if (prompt.includes("CHEF_TITLE_REQUEST\n")) {
-    complete({ title: "Controlled conversation" });
+    complete({ title: "Controlled conversation", branch: "controlled-change" });
 
     return;
   }
