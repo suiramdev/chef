@@ -461,6 +461,16 @@ export const ThreadActivity = Schema.Struct({
 
 export type ThreadActivity = typeof ThreadActivity.Type;
 
+export const ActivityDay = Schema.Struct({
+  date: Schema.String.pipe(Schema.pattern(/^\d{4}-\d{2}-\d{2}$/)),
+  threads: Schema.Int.pipe(Schema.nonNegative()),
+  prompts: Schema.Int.pipe(Schema.nonNegative()),
+  durationMs: Schema.Number.pipe(Schema.finite(), Schema.nonNegative()),
+  costUsd: Schema.NullOr(Schema.Number.pipe(Schema.finite(), Schema.nonNegative())),
+});
+
+export type ActivityDay = typeof ActivityDay.Type;
+
 export const ApprovalQuestion = Schema.Struct({
   question: Schema.String,
   options: Schema.Array(Schema.Struct({ label: Schema.String, description: Schema.String })),

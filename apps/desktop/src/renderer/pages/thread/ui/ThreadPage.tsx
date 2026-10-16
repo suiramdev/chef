@@ -23,6 +23,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { useAccountModels } from "../../../features/select-model";
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
 import { useConversation } from "../model/use-conversation";
 import { statusLabels, ThreadConversation } from "./ThreadConversation";
@@ -123,6 +124,7 @@ function ConversationWorkspace({
   sessions: ReadonlyArray<Session>;
 }) {
   const conversation = useConversation(thread.id);
+  const catalog = useAccountModels(thread.agentAccountId);
   const { view, connectionLost } = useDesktopState();
   const account =
     view.status === "ready"
@@ -162,6 +164,7 @@ function ConversationWorkspace({
       costDetails={
         <ThreadUsage
           usage={conversation.usage}
+          modelNames={new Map(catalog.all.map((model) => [model.id, model.name]))}
           loading={conversation.loading}
           error={conversation.error}
         />

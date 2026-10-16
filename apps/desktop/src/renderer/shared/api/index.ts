@@ -1,4 +1,5 @@
 import {
+  type ActivityDay,
   AgentAccountLogin,
   TerminalEvent,
   ConversationEvent,
@@ -196,6 +197,13 @@ export const desktop = {
       throw new Error("Unexpected response from the local service");
 
     return response.pullRequest;
+  },
+  activity: async (projectId: string | null): Promise<ReadonlyArray<ActivityDay>> => {
+    const response = await send({ type: "activity", projectId });
+
+    if (response.type !== "activity") throw new Error("Unexpected response from the local service");
+
+    return response.days;
   },
   repositoryBranches: async (
     projectId: string,

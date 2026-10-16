@@ -4,3 +4,18 @@
 @theme inline {
   --color-favorite: var(--color-amber-500);
 }
+
+:root {
+  --gain: var(--color-emerald-600);
+  --loss: var(--color-rose-600);
+}
+
+.dark {
+  --gain: var(--color-emerald-400);
+  --loss: var(--color-rose-400);
+}
+
+@theme inline {
+  --color-gain: var(--gain);
+  --color-loss: var(--loss);
+}

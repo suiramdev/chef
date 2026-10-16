@@ -1,4 +1,5 @@
 import {
+  ActivityDay,
   attachmentByteLimit,
   attachmentCountLimit,
   FileReference,
@@ -428,6 +429,7 @@ export const Command = Schema.Union(
   Schema.Struct({ type: Schema.Literal("agent-account-models"), agentAccountId: Schema.UUID }),
   Schema.Struct({ type: Schema.Literal("forge-repositories"), query: ForgeQuery }),
   Schema.Struct({ type: Schema.Literal("forge-status"), provider: ForgeProvider }),
+  Schema.Struct({ type: Schema.Literal("activity"), projectId: Schema.NullOr(ProjectId) }),
 );
 
 export type Command = typeof Command.Type;
@@ -526,6 +528,11 @@ export const Response = Schema.Union(
     id: Schema.String,
     type: Schema.Literal("workspace-changes"),
     changes: WorkspaceChanges,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("activity"),
+    days: Schema.Array(ActivityDay),
   }),
   Schema.Struct({
     id: Schema.String,
