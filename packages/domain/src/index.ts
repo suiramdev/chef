@@ -408,6 +408,47 @@ export const WorkspacePullRequest = Schema.Struct({
 
 export type WorkspacePullRequest = typeof WorkspacePullRequest.Type;
 
+export const ForgeItemRelation = Schema.Literal("review-requested", "assigned", "authored");
+
+export type ForgeItemRelation = typeof ForgeItemRelation.Type;
+
+export const ForgeItem = Schema.Struct({
+  kind: Schema.Literal("pull-request", "issue"),
+  hostname: ForgeHostname,
+  repository: Schema.String,
+  projectId: Schema.NullOr(ProjectId),
+  number: Schema.Int,
+  title: Schema.String,
+  body: Schema.String,
+  url: Schema.String,
+  author: Schema.NullOr(Schema.String),
+  draft: Schema.Boolean,
+  labels: Schema.Array(Schema.Struct({ name: Schema.String, color: Schema.String })),
+  comments: Schema.Int,
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+  relations: Schema.Array(ForgeItemRelation),
+  branch: Schema.NullOr(Schema.String),
+  checks: Schema.NullOr(Schema.Literal("pending", "success", "failure")),
+  review: Schema.NullOr(Schema.Literal("approved", "changes-requested", "review-required")),
+});
+
+export type ForgeItem = typeof ForgeItem.Type;
+
+export const ForgeItems = Schema.Struct({
+  repositories: Schema.Int,
+  items: Schema.Array(ForgeItem),
+  problems: Schema.Array(
+    Schema.Struct({
+      hostname: ForgeHostname,
+      reason: Schema.Literal("missing-cli", "sign-in", "failed"),
+      message: Schema.String,
+    }),
+  ),
+});
+
+export type ForgeItems = typeof ForgeItems.Type;
+
 export const ChangedFile = Schema.Struct({
   path: Schema.NonEmptyString,
   originalPath: Schema.NullOr(Schema.NonEmptyString),

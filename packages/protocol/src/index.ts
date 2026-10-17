@@ -16,6 +16,7 @@ import {
   ApprovalMode,
   ForgeHost,
   ForgeHostname,
+  ForgeItems,
   ForgeProvider,
   ForgeRepository,
   ForgeStatus,
@@ -462,6 +463,7 @@ export const Command = Schema.Union(
   Schema.Struct({ type: Schema.Literal("forge-status"), provider: ForgeProvider }),
   Schema.Struct({ type: Schema.Literal("activity"), projectId: Schema.NullOr(ProjectId) }),
   Schema.Struct({ type: Schema.Literal("spending") }),
+  Schema.Struct({ type: Schema.Literal("forge-items") }),
 );
 
 export type Command = typeof Command.Type;
@@ -578,6 +580,7 @@ export const Response = Schema.Union(
     days: Schema.Array(ActivityDay),
   }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("spending"), spending: Spending }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("forge-items"), forgeItems: ForgeItems }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("repository-branches"),

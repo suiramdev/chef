@@ -12,7 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/ta
 import { Textarea } from "@chef/ui/components/textarea";
 import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
-import { ResponseMarkdown } from "./conversation-transcript";
+import { ResponseMarkdown } from "../../../shared/ui/markdown";
 
 type Edit = { text: string; start: number; end: number; select: [number, number] };
 

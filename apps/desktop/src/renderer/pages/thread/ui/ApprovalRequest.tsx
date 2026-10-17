@@ -21,7 +21,7 @@ import { Effect, Option, Schema } from "effect";
 import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
-import { ResponseMarkdown } from "./conversation-transcript";
+import { ResponseMarkdown } from "../../../shared/ui/markdown";
 
 type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
 

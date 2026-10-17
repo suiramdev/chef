@@ -7,6 +7,7 @@ import {
   type AgentAccountStatus,
   type AgentAccountUsage,
   type FileReference,
+  type ForgeItems,
   type ForgeProvider,
   type ForgeStatus,
   type HarnessId,
@@ -242,6 +243,14 @@ export const desktop = {
     if (response.type !== "spending") throw new Error("Unexpected response from the local service");
 
     return response.spending;
+  },
+  forgeItems: async (): Promise<ForgeItems> => {
+    const response = await send({ type: "forge-items" });
+
+    if (response.type !== "forge-items")
+      throw new Error("Unexpected response from the local service");
+
+    return response.forgeItems;
   },
   repositoryBranches: async (
     projectId: string,

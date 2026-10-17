@@ -24,6 +24,7 @@ import {
 } from "../../../features/select-model";
 import { PlanModeControl } from "../../../features/toggle-plan-mode";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import {
   emptyComposerValue,
   projectIndependentValue,
@@ -37,7 +38,7 @@ import type { Delegation, PrimaryActivity } from "../model/conversation-projecti
 import { cookingPhrase } from "../model/cooking-phrases";
 import type { ConversationState } from "../model/use-conversation";
 import { ApprovalRequest } from "./ApprovalRequest";
-import { Message, ResponseMarkdown } from "./conversation-transcript";
+import { Message } from "./conversation-transcript";
 import { MessageAttachments } from "./MessageAttachments";
 import { delegationEntryId, RunningSubagents } from "./RunningSubagents";
 import { UserMessageText } from "./UserMessageText";
@@ -215,14 +216,14 @@ function PrimaryRunActivity({ activity }: { activity: PrimaryActivity }) {
         status={active ? "working" : "complete"}
         maxHeight={208}
         activeLabel={
-          activity.status === "awaiting-approval"
-            ? statusLabels["awaiting-approval"]
-            : (
-                <span className="inline-flex items-center gap-1.5">
-                  <IconPan aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-                  {cookingPhrase(activity.id)}
-                </span>
-              )
+          activity.status === "awaiting-approval" ? (
+            statusLabels["awaiting-approval"]
+          ) : (
+            <span className="inline-flex items-center gap-1.5">
+              <IconPan aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+              {cookingPhrase(activity.id)}
+            </span>
+          )
         }
         summary={summary}
       />

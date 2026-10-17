@@ -38,11 +38,14 @@ import {
 } from "../../../shared/ui/prompt-composer";
 import { WorkspaceOptions, type WorkspaceMode } from "./WorkspaceOptions";
 
+const seededVisits = new Set<string>();
+
 export function NewThreadComposer({ initialProjectId }: { initialProjectId?: string }) {
   const { view } = useDesktopState();
   const navigate = useNavigate();
   const tab = usePageTab();
   const visit = useLocation({ select: (location) => location.state.__TSR_key });
+  const seededPrompt = useLocation({ select: (location) => location.state.newThreadPrompt });
   const id = useId();
   const projects =
     view.status === "ready"
@@ -152,6 +155,16 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
       current.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (seededPrompt === undefined || !visit || seededVisits.has(visit)) return;
+    seededVisits.add(visit);
+    setProjectId(initialProject?.id ?? null);
+    setPrompt({ text: seededPrompt, mentions: [] });
+    setAttachments([]);
+    setError(undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visit]);
 
   useEffect(() => {
     if (!document.activeElement?.closest('[role="tablist"]')) composer.current?.focus();

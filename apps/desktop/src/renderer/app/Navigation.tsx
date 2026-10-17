@@ -3,6 +3,7 @@ import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-s
 import { IconEditSmall1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEditSmall1";
 import { IconPieChart1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPieChart1";
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
+import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import { IconSettingsSliderHor } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsSliderHor";
 import type { Project, Thread, ThreadActivity } from "@chef/domain";
@@ -182,6 +183,17 @@ function MainNavigation({
           <SidebarMenu>
             <SidebarMenuItem>
               <NewThread disabled={view.status !== "ready"} />
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                size="sm"
+                tooltip="Pull requests & issues"
+                isActive={pathname === "/pull-requests"}
+                render={<Link to="/pull-requests" onClick={() => setOpenMobile(false)} />}
+              >
+                <IconPullRequest aria-hidden="true" />
+                <span>Pull requests & issues</span>
+              </SidebarMenuButton>
             </SidebarMenuItem>
             <SidebarMenuItem>
               <SidebarMenuButton

@@ -4,6 +4,7 @@ declare module "@tanstack/history" {
   interface HistoryState {
     replacesTab?: string;
     newThreadDraft?: string;
+    newThreadPrompt?: string;
   }
 }
 
