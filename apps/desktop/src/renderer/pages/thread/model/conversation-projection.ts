@@ -34,6 +34,11 @@ export type Delegation = {
   latestTool: DelegatedTool | null;
 };
 
+export type ActivityStep =
+  | { kind: "tool"; callId: string }
+  | { kind: "narration"; id: string; text: string }
+  | { kind: "thinking"; id: string; text: string };
+
 export type PrimaryActivity = {
   kind: "activity";
   id: string;
@@ -43,6 +48,7 @@ export type PrimaryActivity = {
   tools: Array<
     { -readonly [Key in keyof ToolActivity]: ToolActivity[Key] } & { awaitingApproval: boolean }
   >;
+  steps: ActivityStep[];
 };
 
 type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
@@ -57,6 +63,63 @@ export type ConversationProjection = {
 
 const terminal = (status: ConversationStatus) =>
   ["completed", "failed", "cancelled", "interrupted"].includes(status);
+
+function foldWorkIntoOneActivityPerRun(
+  entries: ConversationProjection["entries"],
+): ConversationProjection["entries"] {
+  const runsThatWorked = new Set(
+    entries.flatMap((entry) =>
+      entry.kind === "activity" && entry.steps.length > 0 ? [entry.runId] : [],
+    ),
+  );
+
+  const folded = new Map<string, PrimaryActivity>();
+  const result: ConversationProjection["entries"] = [];
+
+  for (const entry of entries) {
+    const part =
+      (entry.kind === "activity" || (entry.kind === "message" && entry.interim)) &&
+      runsThatWorked.has(entry.runId)
+        ? entry
+        : undefined;
+
+    if (!part) {
+      result.push(entry);
+
+      continue;
+    }
+
+    let activity = folded.get(part.runId);
+
+    if (!activity) {
+      activity = {
+        kind: "activity",
+        id: `${part.runId}:activity`,
+        runId: part.runId,
+        status: part.kind === "activity" ? part.status : "running",
+        settled: true,
+        tools: [],
+        steps: [],
+      };
+
+      folded.set(part.runId, activity);
+      result.push(activity);
+    }
+
+    if (part.kind === "message") {
+      activity.steps.push({ kind: "narration", id: part.id, text: part.text });
+
+      continue;
+    }
+
+    activity.status = part.status;
+    activity.settled &&= part.settled;
+    activity.tools.push(...part.tools);
+    activity.steps.push(...part.steps);
+  }
+
+  return result;
+}
 
 export function projectConversation(
   events: ReadonlyArray<ConversationEvent>,
@@ -94,6 +157,7 @@ export function projectConversation(
       status: groups.at(-1)?.status ?? "running",
       settled: false,
       tools: [],
+      steps: [],
     };
 
     groups.push(activity);
@@ -140,9 +204,26 @@ export function projectConversation(
             awaitingApproval: false,
           };
 
-          activityFor(event.runId).tools.push(started);
+          const activity = activityFor(event.runId);
+          activity.tools.push(started);
+          activity.steps.push({ kind: "tool", callId: event.callId });
           tools.set(key, started);
         }
+
+        break;
+      }
+      case "thinking-delta": {
+        if (delegation) break;
+        const activity = activityFor(event.runId);
+        const last = activity.steps.at(-1);
+
+        if (last?.kind === "thinking") last.text += event.text;
+        else
+          activity.steps.push({
+            kind: "thinking",
+            id: `${activity.id}:${activity.steps.length}`,
+            text: event.text,
+          });
 
         break;
       }
@@ -274,10 +355,10 @@ export function projectConversation(
   }
 
   return {
-    entries: entries.filter(
+    entries: foldWorkIntoOneActivityPerRun(entries).filter(
       (entry) =>
         entry.kind !== "activity" ||
-        entry.tools.length > 0 ||
+        entry.steps.length > 0 ||
         (!entry.settled && !terminal(entry.status)),
     ),
     approvals: [...approvals.values()],

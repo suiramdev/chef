@@ -170,6 +170,10 @@ test("auto-approve runs a Thread's commands without approval cards, survives res
 
     await expect(approval).toBeVisible({ timeout: 20_000 });
     await expect(approval.locator("pre")).toHaveText("printf approval-check");
+    await expect(activity.last().getByRole("status")).toHaveText("Waiting for your approval");
+
+    await activity.last().getByRole("button", { expanded: false }).click();
+
     await expect(activity.last().getByRole("listitem")).toContainText("Waiting for your approval");
 
     expect(

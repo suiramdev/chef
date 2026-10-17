@@ -657,6 +657,11 @@ export const ConversationEvent = Schema.Union(
   }),
   Schema.Struct({
     ...ConversationIdentity,
+    type: Schema.Literal("thinking-delta"),
+    text: Schema.String,
+  }),
+  Schema.Struct({
+    ...ConversationIdentity,
     type: Schema.Literal("message-end"),
     messageId: Schema.UUID,
   }),
