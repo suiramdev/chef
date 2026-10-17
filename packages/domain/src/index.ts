@@ -591,6 +591,13 @@ export const FileReference = Schema.Struct({
 
 export type FileReference = typeof FileReference.Type;
 
+export const WorkspaceEntry = Schema.Struct({
+  ...FileReference.fields,
+  kind: Schema.Literal("file", "folder"),
+});
+
+export type WorkspaceEntry = typeof WorkspaceEntry.Type;
+
 export const SkillName = Schema.String.pipe(
   Schema.pattern(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/),
   Schema.maxLength(128),
@@ -607,10 +614,16 @@ export type Skill = typeof Skill.Type;
 export const MentionTarget = Schema.Union(
   Schema.Struct({ type: Schema.Literal("repository"), repositoryId: Schema.UUID }),
   Schema.Struct({ type: Schema.Literal("file"), ...FileReference.fields }),
+  Schema.Struct({ type: Schema.Literal("folder"), ...FileReference.fields }),
   Schema.Struct({ type: Schema.Literal("skill"), name: SkillName }),
+  Schema.Struct({ type: Schema.Literal("thread"), threadId: ThreadId }),
 );
 
 export type MentionTarget = typeof MentionTarget.Type;
+
+export function mentionedRepositoryId(target: MentionTarget): string | null {
+  return target.type === "skill" || target.type === "thread" ? null : target.repositoryId;
+}
 
 export const PromptMention = Schema.Struct({
   start: Schema.Int.pipe(Schema.greaterThanOrEqualTo(0)),

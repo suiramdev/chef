@@ -16,7 +16,9 @@ import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke
 import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall"
 import { IconCrossMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossMedium"
 import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText"
+import { IconBubbleText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleText"
 import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1"
+import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen"
 import { IconPaperclip2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPaperclip2"
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo"
 import { IconStop } from "@central-icons-react/round-filled-radius-3-stroke-2/IconStop"
@@ -330,7 +332,7 @@ function ComposerChip({
   )
 }
 
-type ComposerMentionKind = "repository" | "file" | "skill"
+type ComposerMentionKind = "repository" | "folder" | "file" | "skill" | "thread"
 
 type ComposerMentionData = {
   key: string
@@ -344,8 +346,10 @@ type ComposerMentionData = {
 
 const mentionIcons: Record<ComposerMentionKind, React.ReactNode> = {
   repository: <IconFolder1 aria-hidden="true" />,
+  folder: <IconFolderOpen aria-hidden="true" />,
   file: <IconFileText aria-hidden="true" />,
   skill: <IconSparklesTwo aria-hidden="true" />,
+  thread: <IconBubbleText aria-hidden="true" />,
 }
 
 type ComposerMentionProps = Omit<

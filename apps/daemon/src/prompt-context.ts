@@ -2,7 +2,7 @@ import { open, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { type FileReference, type Skill, SkillName } from "@chef/domain";
+import { type Skill, SkillName, type WorkspaceEntry } from "@chef/domain";
 import { Effect, Option, Schema } from "effect";
 
 import { attempt, noneOnErrorCode, runPromise } from "./errors";
@@ -16,6 +16,7 @@ const maxDescriptionLength = 1024;
 
 interface WorkspaceFile {
   path: string;
+  kind: WorkspaceEntry["kind"];
   lowerPath: string;
   lowerName: string;
 }
@@ -55,15 +56,34 @@ async function listFiles(root: string): Promise<WorkspaceFile[]> {
     },
   );
 
-  return stdout
-    .toString("utf8")
-    .split("\0")
-    .flatMap((path) => {
-      if (path.length === 0 || path.length > maxPathLength) return [];
-      const lowerPath = path.toLowerCase();
+  const entries: WorkspaceFile[] = [];
+  const folders = new Set<string>();
+  const entry = (path: string, kind: WorkspaceEntry["kind"]) => {
+    const lowerPath = path.toLowerCase();
+    const lowerName = lowerPath.slice(lowerPath.lastIndexOf("/") + 1);
 
-      return [{ path, lowerPath, lowerName: lowerPath.slice(lowerPath.lastIndexOf("/") + 1) }];
+    entries.push({
+      path,
+      kind,
+      lowerPath: kind === "folder" ? `${lowerPath}/` : lowerPath,
+      lowerName,
     });
+  };
+
+  for (const path of stdout.toString("utf8").split("\0")) {
+    if (path.length === 0 || path.length > maxPathLength) continue;
+    entry(path, "file");
+
+    for (let end = path.lastIndexOf("/"); end > 0; end = path.lastIndexOf("/", end - 1)) {
+      const folder = path.slice(0, end);
+
+      if (folders.has(folder)) break;
+      folders.add(folder);
+      entry(folder, "folder");
+    }
+  }
+
+  return entries;
 }
 
 function cachedFiles(root: string): Promise<WorkspaceFile[]> {
@@ -109,7 +129,7 @@ export async function listWorkspaceFiles(
   roots: ReadonlyArray<{ repositoryId: string; path: string }>,
   query: string,
   limit = 50,
-): Promise<FileReference[]> {
+): Promise<WorkspaceEntry[]> {
   const needle = query.trim().toLowerCase();
 
   if (needle.length === 0 || roots.length === 0) return [];
@@ -119,7 +139,7 @@ export async function listWorkspaceFiles(
 
   if (failure && listed.every((result) => result.status === "rejected")) throw failure.reason;
 
-  const matches: Array<{ repositoryId: string; path: string; rank: number }> = [];
+  const matches: Array<WorkspaceEntry & { rank: number }> = [];
 
   listed.forEach((result, index) => {
     if (result.status === "rejected") return;
@@ -128,7 +148,8 @@ export async function listWorkspaceFiles(
     for (const file of result.value) {
       const score = rank(file, needle);
 
-      if (score !== null) matches.push({ repositoryId, path: file.path, rank: score });
+      if (score !== null)
+        matches.push({ repositoryId, path: file.path, kind: file.kind, rank: score });
     }
   });
 
@@ -140,7 +161,7 @@ export async function listWorkspaceFiles(
         (left.path < right.path ? -1 : left.path > right.path ? 1 : 0),
     )
     .slice(0, limit)
-    .map(({ repositoryId, path }) => ({ repositoryId, path }));
+    .map(({ rank: _rank, ...entry }) => entry);
 }
 
 function scalar(head: string, continuation: readonly string[]): string {

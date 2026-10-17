@@ -1,7 +1,9 @@
 import { IconStop } from "@central-icons-react/round-filled-radius-3-stroke-2/IconStop";
+import { IconBubbleText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleText";
 import { IconFileBend } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileBend";
 import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText";
 import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
+import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
 import { IconMagicWand } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagicWand";
 import { IconPaperclip2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPaperclip2";
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
@@ -13,6 +15,8 @@ import {
   type MessageAttachment,
   type Repository,
   type Skill,
+  type Thread,
+  type WorkspaceEntry,
 } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
 import { Button } from "@chef/ui/components/button";
@@ -113,6 +117,36 @@ export function fileMention(file: FileReference, repository: Repository): Compos
   };
 }
 
+export function folderMention(folder: FileReference, repository: Repository): ComposerMentionData {
+  return {
+    key: `folder:${folder.repositoryId}:${folder.path}`,
+    kind: "folder",
+    text: `@${basename(folder.path)}`,
+    label: basename(folder.path),
+    title: repository.name,
+    description: folder.path,
+    payload: {
+      target: { type: "folder", repositoryId: folder.repositoryId, path: folder.path },
+      projectScoped: true,
+    } satisfies MentionPayload,
+  };
+}
+
+export function threadMention(thread: Pick<Thread, "id" | "name">): ComposerMentionData {
+  return {
+    key: `thread:${thread.id}`,
+    kind: "thread",
+    text: `#${thread.name}`,
+    label: thread.name,
+    title: thread.name,
+    description: "Thread",
+    payload: {
+      target: { type: "thread", threadId: thread.id },
+      projectScoped: true,
+    } satisfies MentionPayload,
+  };
+}
+
 export function skillMention(skill: Skill): ComposerMentionData {
   return {
     key: `skill:${skill.name}`,
@@ -142,6 +176,9 @@ export function sentMention(
       payload: { target, projectScoped: false } satisfies MentionPayload,
     };
 
+  if (target.type === "thread")
+    return threadMention({ id: target.threadId, name: text.replace(/^#/, "") || "Thread" });
+
   const repository = repositories.find((item) => item.id === target.repositoryId);
 
   if (target.type === "repository")
@@ -157,10 +194,10 @@ export function sentMention(
         };
 
   return repository
-    ? fileMention(target, repository)
+    ? (target.type === "folder" ? folderMention : fileMention)(target, repository)
     : {
-        key: `file:${target.repositoryId}:${target.path}`,
-        kind: "file",
+        key: `${target.type}:${target.repositoryId}:${target.path}`,
+        kind: target.type,
         text,
         label: basename(target.path),
         title: target.path,
@@ -257,7 +294,7 @@ function carriesFiles(transfer: DataTransfer) {
 
 type MenuItem = {
   key: string;
-  group: "Actions" | "Repositories" | "Files" | "Skills";
+  group: "Actions" | "Repositories" | "Folders" | "Files" | "Skills" | "Threads";
   icon: ReactNode;
   label: string;
   description: string;
@@ -276,6 +313,7 @@ function mentionItem(
 }
 
 const fileResultLimit = 8;
+const threadResultLimit = 8;
 
 export function PromptSubmit(props: ComposerSubmitProps) {
   return (
@@ -346,7 +384,7 @@ export function PromptComposer({
   const [dragging, setDragging] = useState(false);
   const [fileResults, setFileResults] = useState<{
     scope: string;
-    files: ReadonlyArray<FileReference>;
+    files: ReadonlyArray<WorkspaceEntry>;
   }>();
 
   const [skillResults, setSkillResults] = useState<{
@@ -434,6 +472,18 @@ export function PromptComposer({
 
   const rephraseBlocked = disabled || rephrasing || !value.text.trim();
 
+  const mentionableThreads =
+    view.status === "ready" && projectId !== null
+      ? view.snapshot.threads
+          .filter(
+            (thread) =>
+              thread.projectId === projectId &&
+              thread.id !== threadId &&
+              thread.archivedAt === null,
+          )
+          .toSorted((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt))
+      : [];
+
   function menuItems(current: ComposerTrigger, draft: ComposerEditorValue) {
     const mentioned = new Set(draft.mentions.map(({ mention }) => mention.key));
     const items: MenuItem[] = [];
@@ -458,30 +508,50 @@ export function PromptComposer({
           );
       }
 
-      const files =
+      const entries =
         current.query !== "" && fileResults?.scope === fileScope ? fileResults.files : [];
 
-      const firstFile = items.length;
+      for (const kind of ["folder", "file"] as const) {
+        const first = items.length;
 
-      for (const file of files) {
-        if (items.length - firstFile === fileResultLimit) break;
-        const repository = repositories.find((item) => item.id === file.repositoryId);
+        for (const entry of entries) {
+          if (items.length - first === fileResultLimit) break;
+          const repository = repositories.find((item) => item.id === entry.repositoryId);
 
-        if (!repository) continue;
-        const mention = fileMention(file, repository);
+          if (entry.kind !== kind || !repository) continue;
+          const mention =
+            kind === "folder" ? folderMention(entry, repository) : fileMention(entry, repository);
 
-        if (!mentioned.has(mention.key))
+          if (!mentioned.has(mention.key))
+            items.push(
+              mentionItem(
+                kind === "folder" ? "Folders" : "Files",
+                kind === "folder" ? <IconFolderOpen /> : <IconFileText />,
+                `${repository.name}/${entry.path}`,
+                "start",
+                mention,
+              ),
+            );
+        }
+      }
+    }
+
+    if (current.character === "#")
+      for (const thread of mentionableThreads) {
+        if (items.length === threadResultLimit) break;
+        const mention = threadMention(thread);
+
+        if (!mentioned.has(mention.key) && thread.name.toLocaleLowerCase().includes(query))
           items.push(
             mentionItem(
-              "Files",
-              <IconFileText />,
-              `${repository.name}/${file.path}`,
-              "start",
+              "Threads",
+              <IconBubbleText />,
+              thread.workspaces.flatMap((workspace) => workspace.branch ?? []).join(", "),
+              "end",
               mention,
             ),
           );
       }
-    }
 
     if (
       current.character === "/" &&
@@ -514,7 +584,9 @@ export function PromptComposer({
   const listed = items.length > 0;
 
   const active = Math.min(cursor, Math.max(0, items.length - 1));
-  const groups = (["Actions", "Repositories", "Files", "Skills"] as const).flatMap((group) => {
+  const groups = (
+    ["Actions", "Repositories", "Folders", "Files", "Skills", "Threads"] as const
+  ).flatMap((group) => {
     const entries = items.flatMap((item, index) => (item.group === group ? [{ item, index }] : []));
 
     return entries.length > 0 ? [{ group, entries }] : [];
@@ -763,7 +835,13 @@ export function PromptComposer({
         <ComposerMenuPopover open={listed} getAnchorRect={() => trigger?.getAnchorRect() ?? null}>
           <ComposerMenu
             id={`${id}-menu`}
-            aria-label={trigger?.character === "/" ? "Skills and actions" : "Context suggestions"}
+            aria-label={
+              trigger?.character === "/"
+                ? "Skills and actions"
+                : trigger?.character === "#"
+                  ? "Threads"
+                  : "Context suggestions"
+            }
           >
             {groups.map(({ group, entries }) => (
               <ComposerMenuGroup key={group} label={group}>
@@ -892,8 +970,8 @@ export function PromptComposer({
       />
       <p id={`${id}-help`} className="sr-only">
         {repositories.length > 0
-          ? "Type @ to mention a repository or file, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line."
-          : "Type / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line. You can add repositories to this Project in Settings."}
+          ? "Type @ to mention a repository, folder or file, # to mention another thread, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line."
+          : "Type # to mention another thread, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line. You can add repositories to this Project in Settings."}
         {rephraseAvailable &&
           " Type /rephrase or use the Rephrase button to rewrite your prompt with AI."}
       </p>

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, rename, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -3003,5 +3003,183 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
 
     await expect(draft).toHaveText("");
     await expect(tray).toHaveCount(0);
+  });
+});
+
+test("the composer mentions a folder with @ and another Thread with #, and the agent receives both", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(90_000);
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
+    const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
+    const repository = path.join(desktop.directory, "projects", "kitchen");
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", repository, ...args], {
+        env: {
+          ...Object.fromEntries(
+            Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
+          ),
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_CONFIG_SYSTEM: "/dev/null",
+          GIT_CONFIG_NOSYSTEM: "1",
+        },
+      });
+
+    await mkdir(path.join(repository, "packages", "ui"), { recursive: true });
+    git("init", "--initial-branch=main");
+    await writeFile(path.join(repository, "packages", "ui", "button.ts"), "export {};\n");
+    git("add", ".");
+    git(
+      "-c",
+      "user.name=Chef test",
+      "-c",
+      "user.email=test@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-m",
+      "Fixture",
+    );
+
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory,
+      CHEF_NODE_EXECUTABLE: process.execPath,
+      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+    });
+
+    const created = await window.evaluate(
+      (source) =>
+        globalThis.window.chef.request({
+          type: "create-project",
+          name: "Kitchen",
+          sources: [{ type: "local", path: source }],
+        }),
+      repository,
+    );
+
+    if (created.type !== "project-created") throw new Error("Expected a Project");
+    const account = created.snapshot.agentAccounts.find(
+      (item) => item.harnessId === "claude" && item.configDirectory === null,
+    );
+
+    if (!account) throw new Error("Expected an account");
+    const start = (prompt: string) =>
+      window.evaluate((command) => globalThis.window.chef.request(command), {
+        type: "start-conversation",
+        projectId: created.projectId,
+        agentAccountId: account.id,
+        mode: "checkout",
+        prompt,
+        model: null,
+        effort: null,
+        fastMode: false,
+        approvalMode: "ask",
+        context: { mentions: [], attachmentIds: [] },
+      } as const);
+
+    const earlier = await start("Taste the soup base");
+
+    if (earlier.type !== "conversation-started") throw new Error("Expected a conversation");
+    const current = await start("Plan the menu");
+
+    if (current.type !== "conversation-started") throw new Error("Expected a conversation");
+    await window.evaluate(
+      (threadId) =>
+        globalThis.window.chef.request({ type: "rename-thread", threadId, name: "Soup tasting" }),
+      earlier.threadId,
+    );
+
+    for (const threadId of [earlier.threadId, current.threadId]) {
+      await window.evaluate((id) => {
+        location.hash = `/threads/${id}`;
+      }, threadId);
+
+      await expect(
+        window.getByRole("article", { name: "claude message", exact: true }).first(),
+      ).toContainText("Fixture streamed reply.");
+    }
+
+    const form = window.getByRole("form", { name: "Send message", exact: true });
+    const draft = form.getByLabel("Message", { exact: true });
+    const mention = (kind: string) =>
+      draft.locator(`[data-slot="composer-mention"][data-kind="${kind}"]`);
+
+    await expect(form.getByRole("button", { name: "Send message", exact: true })).toBeEnabled();
+    await expect(
+      window.getByRole("article", { name: "You message", exact: true }).first(),
+    ).toContainText("Plan the menu");
+
+    await draft.click();
+    await draft.pressSequentially("Restyle @packages/ui");
+    await window
+      .getByRole("listbox", { name: "Context suggestions", exact: true })
+      .getByRole("group", { name: "Folders", exact: true })
+      .getByRole("option", { name: /kitchen\/packages\/ui$/ })
+      .click();
+
+    await expect(mention("folder")).toContainText("ui");
+    await expect(draft).not.toContainText("@packages");
+
+    await draft.pressSequentially("like #soup");
+    const threads = window.getByRole("listbox", { name: "Threads", exact: true });
+
+    await expect(threads.getByRole("option")).toHaveCount(1);
+    await expect(threads.getByRole("option", { name: /^Soup tasting/ })).toBeVisible();
+
+    await draft.press("Enter");
+
+    await expect(mention("thread")).toContainText("Soup tasting");
+    await expect(draft).not.toContainText("#soup");
+
+    await draft.pressSequentially("#plan");
+
+    await expect(threads).toHaveCount(0);
+
+    for (let index = 0; index < "#plan".length; index += 1) await draft.press("Backspace");
+
+    await desktop.screenshot(test.info().outputPath("folder-and-thread-mentions.png"));
+    await draft.press("Enter");
+
+    const sent = window.getByRole("article", { name: "You message", exact: true }).nth(1);
+    const sentMentions = sent.locator('[data-slot="composer-mention"]');
+
+    await expect(sentMentions).toHaveCount(2);
+    await expect(sentMentions.nth(0)).toHaveAttribute("data-kind", "folder");
+    await expect(sentMentions.nth(1)).toHaveAttribute("data-kind", "thread");
+    await expect(sentMentions.nth(1)).toContainText("Soup tasting");
+
+    // SAFETY: the controlled CLI writes one JSON record per line with these fields.
+    const prompts = async () =>
+      (await readFile(fixture.logFile, "utf8"))
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as { kind: string; prompt?: string })
+        .flatMap((entry) => (entry.kind === "prompt" && entry.prompt ? [entry.prompt] : []));
+
+    await expect
+      .poll(async () => (await prompts()).some((item) => item.includes("Restyle")))
+      .toBe(true);
+
+    const prompt = (await prompts()).findLast((item) => item.includes("Restyle"))!;
+
+    expect(prompt).toMatch(
+      /- "@ui" means the folder \S+\/kitchen\/packages\/ui \(Repository kitchen\)/,
+    );
+
+    const transcript =
+      /- "#Soup tasting" means the other Chef Thread "Soup tasting"; its conversation so far is in (\S+\.md)/.exec(
+        prompt,
+      )?.[1];
+
+    expect(transcript).toBeDefined();
+
+    const recorded = await readFile(transcript!, "utf8");
+
+    expect(recorded).toContain("Taste the soup base");
+    expect(recorded).toContain("Fixture streamed reply.");
+    expect(recorded).not.toContain("Plan the menu");
   });
 });

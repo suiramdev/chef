@@ -1,7 +1,9 @@
 import { IconAsterisk } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAsterisk";
 import { IconBrain } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBrain";
+import { IconBubbleText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleText";
 import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText";
 import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
+import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
 import { IconLightning } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLightning";
 import { IconPaperclip2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPaperclip2";
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
@@ -146,6 +148,33 @@ const files: ComposerMentionData[] = [
   payload: { type: "file", repositoryId: file.repository, path: file.path },
 }));
 
+const folders: ComposerMentionData[] = [
+  { repository: "chef-web", path: "packages/ui" },
+  { repository: "chef-daemon", path: "src/agents" },
+].map((folder) => ({
+  key: `folder:${folder.repository}:${folder.path}`,
+  kind: "folder",
+  text: `@${basename(folder.path)}`,
+  label: basename(folder.path),
+  title: folder.repository,
+  description: folder.path,
+  payload: { type: "folder", repositoryId: folder.repository, path: folder.path },
+}));
+
+const threads: ComposerMentionData[] = [
+  { id: "t1", name: "Fix the login redirect" },
+  { id: "t2", name: "Polish the settings page" },
+  { id: "t3", name: "Draft the release notes" },
+].map((thread) => ({
+  key: `thread:${thread.id}`,
+  kind: "thread",
+  text: `#${thread.name}`,
+  label: thread.name,
+  title: thread.name,
+  description: "Thread",
+  payload: { type: "thread", threadId: thread.id },
+}));
+
 const skills: ComposerMentionData[] = [
   { name: "better-ui", description: "Polish UI details: radius, depth, icons, hit areas" },
   { name: "code-review", description: "Review the current branch against repository standards" },
@@ -162,8 +191,10 @@ const skills: ComposerMentionData[] = [
 
 const mentionIcons = {
   repository: <IconFolder1 />,
+  folder: <IconFolderOpen />,
   file: <IconFileText />,
   skill: <IconSparklesTwo />,
+  thread: <IconBubbleText />,
 };
 
 const mainFile = files[0]!;
@@ -184,26 +215,43 @@ function sentence(
   return { text, mentions };
 }
 
-type MenuGroup = { label: "Repositories" | "Files" | "Skills"; options: ComposerMentionData[] };
+type MenuGroup = {
+  label: "Repositories" | "Folders" | "Files" | "Skills" | "Threads";
+  options: ComposerMentionData[];
+};
 
 function menuGroups(trigger: NonNullable<ComposerTrigger>): MenuGroup[] {
   const needle = trigger.query.toLowerCase();
   const groups: MenuGroup[] =
     trigger.character === "/"
       ? [{ label: "Skills", options: skills.filter((skill) => skill.label.includes(needle)) }]
-      : [
-          {
-            label: "Repositories",
-            options: repositories.filter((repository) => repository.label.includes(needle)),
-          },
-          {
-            label: "Files",
-            options:
-              needle.length === 0
-                ? []
-                : files.filter((file) => file.description!.toLowerCase().includes(needle)),
-          },
-        ];
+      : trigger.character === "#"
+        ? [
+            {
+              label: "Threads",
+              options: threads.filter((thread) => thread.label.toLowerCase().includes(needle)),
+            },
+          ]
+        : [
+            {
+              label: "Repositories",
+              options: repositories.filter((repository) => repository.label.includes(needle)),
+            },
+            {
+              label: "Folders",
+              options:
+                needle.length === 0
+                  ? []
+                  : folders.filter((folder) => folder.description!.toLowerCase().includes(needle)),
+            },
+            {
+              label: "Files",
+              options:
+                needle.length === 0
+                  ? []
+                  : files.filter((file) => file.description!.toLowerCase().includes(needle)),
+            },
+          ];
 
   return groups.filter((group) => group.options.length > 0);
 }
@@ -375,7 +423,7 @@ function InlineComposerDemo({
             aria-expanded={open}
             aria-controls={open ? `${id}-menu` : undefined}
             aria-activedescendant={open ? optionId(options[activeIndex]!) : undefined}
-            placeholder="Ask Chef… @ to mention, / for skills"
+            placeholder="Ask Chef… @ to mention, / for skills, # for threads"
             onChange={setValue}
             onSubmit={send}
             onPasteFiles={attach}
@@ -402,7 +450,13 @@ function InlineComposerDemo({
           <ComposerMenuPopover open={open} getAnchorRect={() => trigger?.getAnchorRect() ?? null}>
             <ComposerMenu
               id={`${id}-menu`}
-              aria-label={trigger?.character === "/" ? "Skills" : "Mentions"}
+              aria-label={
+                trigger?.character === "/"
+                  ? "Skills"
+                  : trigger?.character === "#"
+                    ? "Threads"
+                    : "Mentions"
+              }
             >
               {groups.map((group) => (
                 <ComposerMenuGroup key={group.label} label={group.label}>
@@ -414,7 +468,9 @@ function InlineComposerDemo({
                       icon={mentionIcons[option.kind]}
                       label={option.label}
                       description={option.description}
-                      truncate={option.kind === "skill" ? "end" : "start"}
+                      truncate={
+                        option.kind === "skill" || option.kind === "thread" ? "end" : "start"
+                      }
                       onClick={() => choose(option)}
                     />
                   ))}
@@ -664,6 +720,56 @@ export const PickSkill: Story = {
       text: "Fix the card /better-ui ",
       mentions: [{ start: 13, end: 23, key: betterUi.key }],
     });
+  },
+};
+
+export const PickFolder: Story = {
+  render: () => <InlineComposerDemo initialValue={sentence`Restyle `} autoFocus />,
+  play: async ({ canvas, canvasElement }) => {
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    const body = within(canvasElement.ownerDocument.body);
+
+    await userEvent.keyboard("@packages/ui");
+    const menu = await body.findByRole("listbox", { name: "Mentions" });
+    const group = within(menu).getByRole("group", { name: "Folders" });
+    await userEvent.click(within(group).getByRole("option", { name: /packages\/ui/ }));
+
+    await waitFor(() => expect(body.queryByRole("listbox")).not.toBeInTheDocument());
+    await expect(input).toHaveFocus();
+    await expect(input.querySelector('[data-kind="folder"]')).toHaveTextContent("ui");
+    await expectSerialized(canvas, {
+      text: "Restyle @ui ",
+      mentions: [{ start: 8, end: 11, key: folders[0]!.key }],
+    });
+  },
+};
+
+export const PickThread: Story = {
+  render: () => <InlineComposerDemo initialValue={sentence`Continue from `} autoFocus />,
+  play: async ({ canvas, canvasElement }) => {
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    const body = within(canvasElement.ownerDocument.body);
+
+    await userEvent.keyboard("#");
+    const menu = await body.findByRole("listbox", { name: "Threads" });
+    await expect(within(menu).getAllByRole("option")).toHaveLength(3);
+
+    await userEvent.keyboard("pol");
+    await waitFor(() => expect(within(menu).getAllByRole("option")).toHaveLength(1));
+    await userEvent.keyboard("{Enter}");
+
+    await waitFor(() => expect(body.queryByRole("listbox")).not.toBeInTheDocument());
+    await expect(input.querySelector('[data-kind="thread"]')).toHaveTextContent(
+      "Polish the settings page",
+    );
+
+    await expectSerialized(canvas, {
+      text: "Continue from #Polish the settings page ",
+      mentions: [{ start: 14, end: 39, key: threads[1]!.key }],
+    });
+
+    await userEvent.keyboard("# heading");
+    await expect(body.queryByRole("listbox")).not.toBeInTheDocument();
   },
 };
 

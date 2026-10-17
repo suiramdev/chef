@@ -28,7 +28,10 @@ const tokenPattern = /⟦(\d+)⟧/g;
 
 function describe(target: MentionTarget): string {
   if (target.type === "skill") return `the skill "${target.name}"`;
-  if (target.type === "file") return `the file ${target.path}`;
+  if (target.type === "file" || target.type === "folder")
+    return `the ${target.type} ${target.path}`;
+
+  if (target.type === "thread") return "another conversation thread";
 
   return "a repository";
 }

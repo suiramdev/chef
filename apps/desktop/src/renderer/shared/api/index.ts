@@ -6,7 +6,6 @@ import {
   type AgentAccountModels,
   type AgentAccountStatus,
   type AgentAccountUsage,
-  type FileReference,
   type ForgeProvider,
   type ForgeStatus,
   type HarnessId,
@@ -18,6 +17,7 @@ import {
   type TerminalSession,
   type WorkspacePullRequest,
   type WorkspaceChanges,
+  type WorkspaceEntry,
   type WorkspaceFileDiff,
 } from "@chef/domain";
 import {
@@ -332,7 +332,7 @@ export const desktop = {
   },
   searchFiles: async (
     query: Omit<Extract<Command, { type: "search-files" }>, "type">,
-  ): Promise<ReadonlyArray<FileReference>> => {
+  ): Promise<ReadonlyArray<WorkspaceEntry>> => {
     const response = await send({ type: "search-files", ...query });
 
     if (response.type !== "files") throw new Error("Unexpected response from the local service");

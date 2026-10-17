@@ -17,6 +17,7 @@ import {
   type EffortLevel,
   type MessageAttachment,
   type MessageContext,
+  mentionedRepositoryId,
   type Project,
   type Thread,
   type ThreadActivity,
@@ -105,6 +106,7 @@ const maxActiveChildren = 2;
 
 const delegationTaskLimit = 8000;
 const delegationResultLimit = 8000;
+const transcriptCharacterLimit = 200_000;
 
 const unsentAttachmentRetention = 24 * 60 * 60 * 1000;
 const messagesApiImageBase64Limit = 5_000_000;
@@ -534,6 +536,46 @@ export class ConversationManager {
     );
   }
 
+  private async transcript(thread: Thread): Promise<string> {
+    const children = new Set<string>();
+    const messages = new Map<string, { role: string; text: string }>();
+    let cursor = 0;
+
+    for (;;) {
+      const replay = await this.database.conversationReplay(thread.id, cursor);
+
+      for (const event of replay.events) {
+        if (event.type === "run-started") children.add(event.runId);
+        if (children.has(event.runId)) continue;
+        if (event.type === "message-start")
+          messages.set(event.messageId, { role: event.role, text: "" });
+        else if (event.type === "message-delta") {
+          const message = messages.get(event.messageId);
+
+          if (message) message.text += event.text;
+        }
+      }
+
+      if (replay.cursor >= replay.watermark || replay.events.length === 0) break;
+      cursor = replay.cursor;
+    }
+
+    const body = [...messages.values()]
+      .filter((message) => message.text.trim())
+      .map(
+        (message) =>
+          `## ${message.role === "user" ? "User" : "Assistant"}\n\n${message.text.trim()}`,
+      )
+      .join("\n\n");
+
+    const kept =
+      body.length > transcriptCharacterLimit
+        ? `(Earlier messages omitted.)\n\n${body.slice(-transcriptCharacterLimit)}`
+        : body;
+
+    return `# Chef Thread ${JSON.stringify(thread.name)}\n\n${kept || "(No messages yet.)"}\n`;
+  }
+
   private async attachedContext(
     thread: Thread,
     project: Project,
@@ -558,6 +600,10 @@ export class ConversationManager {
 
     const meanings = new Map<string, string>();
     const skillBodies: string[] = [];
+    const directories: string[] = [];
+    const threads = request.mentions.some(({ target }) => target.type === "thread")
+      ? (await this.database.snapshot()).threads
+      : [];
 
     for (const mention of request.mentions) {
       const text = JSON.stringify(prompt.slice(mention.start, mention.end));
@@ -572,15 +618,50 @@ export class ConversationManager {
           key,
           `- ${text} means the Repository ${repository.name}, whose workspace is ${root}`,
         );
-      } else if (target.type === "file") {
+      } else if (target.type === "file" || target.type === "folder") {
         const { repository, root } = workspaceOf(target.repositoryId);
         const path = resolve(root, target.path);
         const inside = relative(root, path);
 
         if (!inside || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside))
-          throw new ConversationError("A mentioned file is outside its Repository.", "context");
+          throw new ConversationError(
+            `A mentioned ${target.type} is outside its Repository.`,
+            "context",
+          );
 
-        meanings.set(key, `- ${text} means the file ${path} (Repository ${repository.name})`);
+        meanings.set(
+          key,
+          `- ${text} means the ${target.type} ${path} (Repository ${repository.name})`,
+        );
+      } else if (target.type === "thread") {
+        const mentioned = threads.find((item) => item.id === target.threadId);
+
+        if (!mentioned)
+          throw new ConversationError("A mentioned Thread no longer exists.", "context");
+
+        const directory = join(this.dataDirectory, "thread-mentions", thread.id);
+        const path = join(directory, `${mentioned.id}.md`);
+        await mkdir(directory, { recursive: true, mode: 0o700 });
+        await writeFile(path, await this.transcript(mentioned), { mode: 0o600 });
+
+        if (!directories.includes(directory)) directories.push(directory);
+
+        const workspaces = mentioned.workspaces.flatMap((workspace) => {
+          const repository = project.repositories.find(
+            (item) => item.id === workspace.repositoryId,
+          );
+
+          return repository
+            ? [
+                `${repository.name} at ${workspace.workspacePath}${workspace.branch ? ` on branch ${workspace.branch}` : ""}`,
+              ]
+            : [];
+        });
+
+        meanings.set(
+          key,
+          `- ${text} means the other Chef Thread ${JSON.stringify(mentioned.name)}; its conversation so far is in ${path}${workspaces.length ? `, and its workspaces are ${workspaces.join("; ")}` : ""}`,
+        );
       } else {
         const skill = skills.find((item) => item.name === target.name);
 
@@ -617,7 +698,6 @@ export class ConversationManager {
     const images: Array<Promise<AgentImage>> = [];
     const imageNames: string[] = [];
     const attached: string[] = [];
-    const directories: string[] = [];
 
     for (const attachment of request.attachments) {
       const directory = join(root, attachment.id);
@@ -684,20 +764,42 @@ export class ConversationManager {
         );
 
       previousEnd = end;
+      const repositoryId = mentionedRepositoryId(target);
 
-      if (target.type !== "skill" && !projectRepositoryIds.has(target.repositoryId))
+      if (repositoryId !== null && !projectRepositoryIds.has(repositoryId))
         throw new ConversationError(
-          "Mention Repositories and files belonging to this Project.",
+          "Mention Repositories, folders and files belonging to this Project.",
           "context",
         );
 
       if (
-        target.type === "file" &&
+        (target.type === "file" || target.type === "folder") &&
         target.path
           .split("/")
           .some((segment) => ["", ".", ".."].includes(segment) || segment.includes("\0"))
       )
-        throw new ConversationError("Mention files by their path inside a Repository.", "context");
+        throw new ConversationError(
+          "Mention folders and files by their path inside a Repository.",
+          "context",
+        );
+    }
+
+    const threadIds = new Set(
+      mentions.flatMap(({ target }) => (target.type === "thread" ? [target.threadId] : [])),
+    );
+
+    if (threadIds.size > 0) {
+      const { threads } = await this.database.snapshot();
+
+      for (const threadId of threadIds)
+        if (
+          threadId === thread.id ||
+          !threads.some((item) => item.id === threadId && item.projectId === project.id)
+        )
+          throw new ConversationError(
+            "Mention other Threads that still belong to this Project.",
+            "context",
+          );
     }
 
     if (new Set(attachmentIds).size !== attachmentIds.length)
@@ -967,11 +1069,7 @@ export class ConversationManager {
     baseBranches: ReadonlyMap<string, string>,
   ): Promise<void> {
     const repositoryIds = [
-      ...new Set(
-        request.mentions.flatMap(({ target }) =>
-          target.type === "skill" ? [] : [target.repositoryId],
-        ),
-      ),
+      ...new Set(request.mentions.flatMap(({ target }) => mentionedRepositoryId(target) ?? [])),
     ];
 
     let assistantStarted = false;

@@ -56,7 +56,7 @@ type ComposerEditorValue = {
 }
 
 type ComposerTrigger = {
-  character: "@" | "/"
+  character: "@" | "/" | "#"
   query: string
   getAnchorRect(): DOMRect | null
 } | null
@@ -196,7 +196,7 @@ function $writeValue(value: ComposerEditorValue): ParagraphNode {
 }
 
 type ActiveTrigger = {
-  character: "@" | "/"
+  character: "@" | "/" | "#"
   query: string
   key: NodeKey
   start: number
@@ -205,6 +205,7 @@ type ActiveTrigger = {
 
 const mentionTrigger = /(?:^|[\s\p{P}])@([^\s@]*)$/u
 const skillTrigger = /(?:^|\s)\/([^\s/]*)$/u
+const threadTrigger = /(?:^|\s)#([^\s#]*)$/u
 
 function $readTrigger(): ActiveTrigger | null {
   const selection = $getSelection()
@@ -225,6 +226,7 @@ function $readTrigger(): ActiveTrigger | null {
   for (const [character, pattern] of [
     ["@", mentionTrigger],
     ["/", skillTrigger],
+    ["#", threadTrigger],
   ] as const) {
     const match = pattern.exec(before)
     if (match === null) continue

@@ -3,7 +3,7 @@ import {
   Spending,
   attachmentByteLimit,
   attachmentCountLimit,
-  FileReference,
+  WorkspaceEntry,
   MessageAttachment,
   MessageContext,
   Skill,
@@ -604,7 +604,7 @@ export const Response = Schema.Union(
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("files"),
-    files: Schema.Array(FileReference).pipe(Schema.maxItems(50)),
+    files: Schema.Array(WorkspaceEntry).pipe(Schema.maxItems(50)),
   }),
   Schema.Struct({
     id: Schema.String,
