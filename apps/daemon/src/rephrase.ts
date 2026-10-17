@@ -194,6 +194,9 @@ export class PromptRephraser {
           schema: rephrasedSchema,
           prompt: instructions.join("\n"),
           images,
+          onUsage: async (report) => {
+            if (report) await this.database.recordRephraseUsage(report);
+          },
           onApproval: async () => ({
             decision: "deny",
             message: "Rephrasing can't use tools.",

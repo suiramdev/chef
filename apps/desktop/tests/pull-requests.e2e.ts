@@ -337,7 +337,7 @@ test("a Thread shows the GitHub pull request of its published branch and all its
 
           await expect(sidebarThread).toContainText(firstBranch);
           await expect(sidebarThread).toContainText("+1");
-          await expect(sidebarThread).toContainText("#12");
+          await expect(sidebarThread).not.toContainText("#12");
 
           await desktop.screenshot(
             path.join(test.info().outputDir, "sidebar-thread-pull-request.png"),

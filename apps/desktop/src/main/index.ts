@@ -239,7 +239,8 @@ async function requestDaemon(command: Command): Promise<Reply> {
   let timeout = 10000;
 
   if (clones > 0) timeout = 60000 + 120000 * Math.ceil(clones / 3);
-  else if (command.type === "delete-project") timeout = 120000;
+  else if (command.type === "delete-project" || command.type === "prune-archived-threads")
+    timeout = 120000;
   else if (command.type === "forge-repositories" || command.type === "relocate-repository")
     timeout = 30000;
   else if (command.type === "forge-status") timeout = 50000;

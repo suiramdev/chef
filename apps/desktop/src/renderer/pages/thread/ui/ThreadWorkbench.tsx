@@ -80,7 +80,6 @@ export function ThreadWorkbench({
   sessions,
   children,
   prompt,
-  accountDetails,
   costDetails,
   runStatus,
   workspaceSummary,
@@ -91,7 +90,6 @@ export function ThreadWorkbench({
   sessions: ReadonlyArray<Session>;
   children: (workbench: { showPullRequests(): void }) => ReactNode;
   prompt?: ThreadPrompt;
-  accountDetails?: ReactNode;
   costDetails?: ReactNode;
   runStatus?: (showChat: (targetId: string) => void) => ReactNode;
   workspaceSummary?: ReactNode;
@@ -456,7 +454,6 @@ export function ThreadWorkbench({
           </div>
         </div>
         <div className="ml-auto flex min-w-0 items-center gap-1">
-          {accountDetails}
           {costDetails}
           <Button
             ref={addButton}

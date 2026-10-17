@@ -19,6 +19,8 @@ type ConversationMessage = {
   context: MessageContext | null;
 };
 
+type DelegatedTool = Pick<ToolActivity, "callId" | "toolName" | "status" | "operation">;
+
 export type Delegation = {
   kind: "delegation";
   id: string;
@@ -27,6 +29,9 @@ export type Delegation = {
   status: ConversationStatus;
   statusMessage: string | null;
   text: string;
+  startedAt: string;
+  toolCalls: number;
+  latestTool: DelegatedTool | null;
 };
 
 export type PrimaryActivity = {
@@ -59,6 +64,7 @@ export function projectConversation(
   const entries: ConversationProjection["entries"] = [];
   const segments = new Map<string, ConversationMessage[]>();
   const delegations = new Map<string, Delegation>();
+  const delegatedCalls = new Set<string>();
   const approvals = new Map<string, Approval>();
   const activities = new Map<string, PrimaryActivity[]>();
   const latest = new Map<string, ConversationMessage | PrimaryActivity>();
@@ -105,7 +111,20 @@ export function projectConversation(
 
     switch (event.type) {
       case "tool-activity": {
-        if (delegation) break;
+        if (delegation) {
+          const { callId, toolName, status, operation } = event;
+
+          if (delegation.latestTool?.callId === callId)
+            delegation.latestTool = { ...delegation.latestTool, status, operation };
+          else if (!delegatedCalls.has(`${event.runId}:${callId}`)) {
+            delegatedCalls.add(`${event.runId}:${callId}`);
+            delegation.toolCalls += 1;
+            delegation.latestTool = { callId, toolName, status, operation };
+          }
+
+          break;
+        }
+
         const key = `${event.runId}:${event.callId}`;
         const tool = tools.get(key);
 
@@ -136,6 +155,9 @@ export function projectConversation(
           status: "running",
           statusMessage: null,
           text: "",
+          startedAt: event.createdAt,
+          toolCalls: 0,
+          latestTool: null,
         };
 
         entries.push(started);

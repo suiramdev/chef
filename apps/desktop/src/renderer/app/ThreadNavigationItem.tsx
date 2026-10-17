@@ -10,7 +10,6 @@ import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-
 import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import { IconPullRequestClosedSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequestClosedSimple";
 import { isThreadUnread, type PullRequest, type Thread, type ThreadActivity } from "@chef/domain";
-import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
 import {
   ContextMenu,
@@ -53,12 +52,16 @@ const activityLabels: Record<ActivityStatus, string> = {
 
 const pullRequestStates: Record<
   PullRequest["state"],
-  { label: string; variant: "default" | "secondary" | "outline"; Icon: typeof IconPullRequest }
+  { label: string; color: string; Icon: typeof IconPullRequest }
 > = {
-  open: { label: "Open", variant: "secondary", Icon: IconPullRequest },
-  draft: { label: "Draft", variant: "outline", Icon: IconPullRequest },
-  merged: { label: "Merged", variant: "default", Icon: IconMerged },
-  closed: { label: "Closed", variant: "outline", Icon: IconPullRequestClosedSimple },
+  open: { label: "Open", color: "text-diff-added-foreground", Icon: IconPullRequest },
+  draft: { label: "Draft", color: "text-sidebar-foreground/50", Icon: IconPullRequest },
+  merged: { label: "Merged", color: "text-sidebar-primary", Icon: IconMerged },
+  closed: {
+    label: "Closed",
+    color: "text-sidebar-foreground/50",
+    Icon: IconPullRequestClosedSimple,
+  },
 };
 
 const statusChangeFade =
@@ -104,17 +107,18 @@ function useFoundPullRequests(thread: Thread): ReadonlyArray<PullRequest> {
   );
 }
 
-function PullRequestBadge({ pullRequests }: { pullRequests: ReadonlyArray<PullRequest> }) {
-  const [first, ...others] = pullRequests;
+function PullRequestIcon({ pullRequests }: { pullRequests: ReadonlyArray<PullRequest> }) {
+  const [first] = pullRequests;
 
   if (!first) return null;
-  const { variant, Icon } = pullRequestStates[first.state];
+  const { color, Icon } = pullRequestStates[first.state];
 
   return (
     <Tooltip>
-      <TooltipTrigger render={<Badge variant={variant} aria-hidden="true" />}>
-        <Icon data-icon="inline-start" />
-        {others.length > 0 ? `#${first.number} +${others.length}` : `#${first.number}`}
+      <TooltipTrigger
+        render={<span aria-hidden="true" className="flex size-3.5 shrink-0 items-center" />}
+      >
+        <Icon key={first.state} className={`size-3.5 ${color} ${statusChangeFade}`} />
       </TooltipTrigger>
       <TooltipContent side="right">
         <div className="space-y-0.5">
@@ -227,14 +231,18 @@ export function ThreadNavigationItem({
             />
           }
         >
-          <span aria-hidden="true" className="flex size-3.5 shrink-0 items-center">
-            {workspace &&
-              (thread.mode === "checkout" ? (
-                <IconHome className="size-3.5" />
-              ) : (
-                <IconForkCode className="size-3.5" />
-              ))}
-          </span>
+          {pullRequests.length > 0 ? (
+            <PullRequestIcon pullRequests={pullRequests} />
+          ) : (
+            <span aria-hidden="true" className="flex size-3.5 shrink-0 items-center">
+              {workspace &&
+                (thread.mode === "checkout" ? (
+                  <IconHome className="size-3.5" />
+                ) : (
+                  <IconForkCode className="size-3.5" />
+                ))}
+            </span>
+          )}
           <span
             className={
               showUnread ? "min-w-0 flex-auto truncate font-medium" : "min-w-0 flex-auto truncate"
@@ -250,12 +258,11 @@ export function ThreadNavigationItem({
               {otherWorkspaces.length > 0 ? `${branch} +${otherWorkspaces.length}` : branch}
             </span>
           )}
-          {pullRequests.length > 0 && <PullRequestBadge pullRequests={pullRequests} />}
-          <ActivityIndicator status={activity} />
           <span
             aria-hidden="true"
             className="flex shrink-0 items-center justify-end gap-1.5 text-sidebar-foreground/60 tabular-nums group-focus-within/menu-sub-item:invisible group-focus-within/menu-sub-item:w-12 group-hover/menu-sub-item:invisible group-hover/menu-sub-item:w-12 group-data-menu-open/menu-sub-item:invisible group-data-menu-open/menu-sub-item:w-12"
           >
+            <ActivityIndicator status={activity} />
             {showUnread && <span className="size-1.5 shrink-0 rounded-full bg-sidebar-primary" />}
             {!activity && (
               <time dateTime={thread.lastActivityAt}>

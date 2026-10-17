@@ -27,6 +27,7 @@ import {
   updatePullRequest,
 } from "./pull-requests";
 import { PromptRephraser } from "./rephrase";
+import { spending } from "./spending";
 import { TerminalError, TerminalManager } from "./terminals";
 import { inspectThreadCheckout, removeThreadWorktree, repositoryBranches } from "./threads";
 import { forgeStatus, listForgeRepositories, listTools, ToolError, updateHarness } from "./tools";
@@ -256,6 +257,53 @@ const serve = (
       };
     }
 
+    const busyThreadIds = (snapshot: Snapshot) =>
+      new Set([
+        ...snapshot.activity.map((entry) => entry.threadId),
+        ...snapshot.sessions.flatMap((session) =>
+          session.kind === "terminal" && session.status === "running" ? [session.threadId] : [],
+        ),
+      ]);
+
+    const removeThreadWorktrees = (threads: ReadonlyArray<Snapshot["threads"][number]>) =>
+      Effect.gen(function* () {
+        const worktreesRoot = yield* attempt(() => realpath(join(dataDir, "worktrees"))).pipe(
+          noneOnErrorCode("ENOENT"),
+        );
+
+        if (Option.isSome(worktreesRoot))
+          for (const thread of threads)
+            for (const workspace of thread.mode === "worktree" ? thread.workspaces : [])
+              if (workspace.workspacePath.startsWith(worktreesRoot.value + sep))
+                yield* attempt(() =>
+                  removeThreadWorktree(workspace.workspacePath, shutdownController.signal),
+                );
+      });
+
+    const removeThreadData = (deleted: {
+      threadIds: ReadonlyArray<string>;
+      attachmentIds: ReadonlyArray<string>;
+    }) =>
+      Effect.gen(function* () {
+        yield* Effect.forEach(
+          [
+            ...deleted.attachmentIds.map((attachmentId) =>
+              join(dataDir, "attachments", attachmentId),
+            ),
+            ...deleted.threadIds.map((threadId) => join(dataDir, "conversations", threadId)),
+          ],
+          (directory) =>
+            Effect.ignore(attempt(() => rm(directory, { recursive: true, force: true }))),
+          { discard: true },
+        );
+
+        yield* Effect.forEach(
+          deleted.threadIds,
+          (threadId) => Effect.ignore(attempt(() => rmdir(join(dataDir, "worktrees", threadId)))),
+          { discard: true },
+        );
+      });
+
     yield* Scope.addFinalizer(
       scope,
       Effect.promise(() => terminals.close()),
@@ -423,6 +471,16 @@ const serve = (
             const events = yield* attempt(() => store.activityEvents(command.projectId, since));
 
             send({ id, type: "activity", days: activityDays(events, since) });
+
+            return;
+          }
+
+          if (command.type === "spending") {
+            const usage = yield* attempt(() => store.generationUsage());
+            const { threads } = yield* attempt(() => store.snapshot());
+            const names = new Map(threads.map((thread) => [thread.id, thread.name]));
+
+            send({ id, type: "spending", spending: spending(usage, names) });
 
             return;
           }
@@ -861,34 +919,15 @@ const serve = (
               return yield* Effect.fail(new RepositoryError("This project no longer exists."));
 
             const threads = snapshot.threads.filter((thread) => thread.projectId === project.id);
-            const threadIds = new Set(threads.map((thread) => thread.id));
+            const busyThreads = busyThreadIds(snapshot);
             const busy = new RepositoryError(
               "An agent or terminal is still running in this project. Stop it, then delete the project.",
             );
 
-            if (
-              snapshot.activity.some((entry) => threadIds.has(entry.threadId)) ||
-              snapshot.sessions.some(
-                (session) =>
-                  session.kind === "terminal" &&
-                  session.status === "running" &&
-                  threadIds.has(session.threadId),
-              )
-            )
+            if (threads.some((thread) => busyThreads.has(thread.id)))
               return yield* Effect.fail(busy);
 
-            const worktreesRoot = yield* attempt(() => realpath(join(dataDir, "worktrees"))).pipe(
-              noneOnErrorCode("ENOENT"),
-            );
-
-            if (Option.isSome(worktreesRoot))
-              for (const thread of threads)
-                for (const workspace of thread.mode === "worktree" ? thread.workspaces : [])
-                  if (workspace.workspacePath.startsWith(worktreesRoot.value + sep))
-                    yield* attempt(() =>
-                      removeThreadWorktree(workspace.workspacePath, shutdownController.signal),
-                    );
-
+            yield* removeThreadWorktrees(threads);
             const deleted = yield* attempt(() => store.deleteProject(project.id));
 
             if (deleted.status !== "deleted")
@@ -898,23 +937,24 @@ const serve = (
                   : new RepositoryError("This project no longer exists."),
               );
 
-            yield* Effect.forEach(
-              [
-                ...deleted.attachmentIds.map((attachmentId) =>
-                  join(dataDir, "attachments", attachmentId),
-                ),
-                ...deleted.threadIds.map((threadId) => join(dataDir, "conversations", threadId)),
-              ],
-              (directory) =>
-                Effect.ignore(attempt(() => rm(directory, { recursive: true, force: true }))),
-              { discard: true },
+            yield* removeThreadData(deleted);
+          } else if (command.type === "prune-archived-threads") {
+            const snapshot = yield* attempt(readSnapshot);
+            const cutoff = new Date(
+              Date.now() - command.olderThanHours * 60 * 60_000,
+            ).toISOString();
+
+            const busyThreads = busyThreadIds(snapshot);
+            const threads = snapshot.threads.filter(
+              (thread) =>
+                thread.archivedAt !== null &&
+                thread.archivedAt <= cutoff &&
+                !busyThreads.has(thread.id),
             );
 
-            yield* Effect.forEach(
-              deleted.threadIds,
-              (threadId) =>
-                Effect.ignore(attempt(() => rmdir(join(dataDir, "worktrees", threadId)))),
-              { discard: true },
+            yield* removeThreadWorktrees(threads);
+            yield* removeThreadData(
+              yield* attempt(() => store.deleteArchivedThreads(threads.map((thread) => thread.id))),
             );
           } else if (command.type === "select-project") {
             yield* attempt(() => store.selectProject(command.projectId));

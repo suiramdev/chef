@@ -2,6 +2,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import {
+  access,
   mkdir,
   readFile,
   readdir,
@@ -5612,5 +5613,93 @@ test("sidebar Threads show last activity and unread state, rename from the conte
     }, openedId);
 
     await expect(sidebar.getByRole("link", { name: "Dessert service", exact: true })).toBeVisible();
+  });
+});
+
+test("controlled CLI: Prune deletes only threads archived longer ago than the chosen hours, with their worktrees", async () => {
+  test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repository = path.join(desktop.directory, "kitchen");
+    await commitFixture(repository);
+    const environment = { PATH: fixture.binDirectory + path.delimiter + process.env.PATH };
+    let window = await desktop.launch(environment);
+    const selected = await project(window, [repository]);
+    const ids = [];
+
+    for (const prompt of ["Plan the starter", "Plan the main", "Plan the dessert"])
+      ids.push(await start(window, selected, prompt, []));
+
+    const [oldest, older, recent] = await Promise.all(ids.map((id) => finished(window, id)));
+
+    for (const thread of [oldest!, older!, recent!])
+      await request(window, { type: "set-thread-archived", threadId: thread.id, archived: true });
+
+    await desktop.close();
+    await desktop.stopDaemon();
+    execFileSync(process.execPath, [
+      "--input-type=module",
+      "-e",
+      `
+      import { DatabaseSync } from 'node:sqlite';
+      const [filename, oldest, older] = process.argv.slice(1);
+      const db = new DatabaseSync(filename);
+      const hoursAgo = (hours) => new Date(Date.now() - hours * 3600000).toISOString();
+      db.prepare('UPDATE threads SET archived_at = ? WHERE id = ?').run(hoursAgo(48), oldest);
+      db.prepare('UPDATE threads SET archived_at = ? WHERE id = ?').run(hoursAgo(3), older);
+      db.close();
+    `,
+      path.join(desktop.dataDirectory, "chef.sqlite"),
+      oldest!.id,
+      older!.id,
+    ]);
+
+    window = await desktop.launch(environment);
+    await window.evaluate(() => {
+      location.hash = "/settings/archived";
+    });
+
+    await window.getByRole("button", { name: "Prune", exact: true }).click();
+    const dialog = window.getByRole("alertdialog", { name: "Prune archived threads?" });
+    const hours = dialog.getByLabel("Archived more than", { exact: true });
+    const confirm = dialog.getByRole("button", { name: /^Prune/ });
+
+    await expect(hours).toHaveValue("24");
+    await expect(hours).toHaveAccessibleDescription(
+      "1 thread of 3 will be deleted, with the 1 worktree Chef created for them.",
+    );
+
+    await expect(confirm).toHaveText("Prune 1 thread");
+
+    await hours.fill("");
+
+    await expect(confirm).toBeDisabled();
+
+    await hours.fill("100");
+
+    await expect(hours).toHaveAccessibleDescription("No archived thread is older than 100 hours.");
+    await expect(confirm).toBeDisabled();
+
+    await hours.fill("2");
+
+    await expect(confirm).toHaveText("Prune 2 threads");
+
+    await confirm.click();
+
+    await expect(dialog).toBeHidden();
+    await expect(window.getByText("2 archived threads pruned", { exact: true })).toBeVisible();
+
+    const archived = window.getByRole("list", { name: "Archived threads", exact: true });
+
+    await expect(archived.getByRole("listitem")).toHaveCount(1);
+    await expect(archived).toContainText(recent!.name);
+    expect((await snapshot(window)).threads.map((thread) => thread.id)).toEqual([recent!.id]);
+
+    for (const thread of [oldest!, older!]) {
+      await expect(access(thread.workspaces[0]!.workspacePath)).rejects.toThrow();
+      expect(git(repository, "branch", "--list", thread.workspaces[0]!.branch!)).not.toBe("");
+    }
+
+    await expect(access(recent!.workspaces[0]!.workspacePath)).resolves.toBeUndefined();
   });
 });

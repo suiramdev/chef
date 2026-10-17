@@ -1,5 +1,6 @@
 import {
   ActivityDay,
+  Spending,
   attachmentByteLimit,
   attachmentCountLimit,
   FileReference,
@@ -136,6 +137,10 @@ export const SnapshotCommand = Schema.Union(
     archived: Schema.Boolean,
   }),
   Schema.Struct({
+    type: Schema.Literal("prune-archived-threads"),
+    olderThanHours: Schema.NonNegative,
+  }),
+  Schema.Struct({
     type: Schema.Literal("set-thread-read"),
     threadId: ThreadId,
     read: Schema.Boolean,
@@ -215,6 +220,7 @@ export const StartConversationCommand = Schema.Struct({
   effort: Schema.NullOr(EffortLevel),
   fastMode: Schema.Boolean,
   approvalMode: ApprovalMode,
+  planMode: Schema.optional(Schema.Boolean),
   mode: Schema.Literal("worktree", "checkout"),
   prompt: ConversationPrompt,
   context: PromptContext,
@@ -233,6 +239,7 @@ export const SendMessageCommand = Schema.Struct({
   effort: Schema.NullOr(EffortLevel),
   fastMode: Schema.Boolean,
   approvalMode: ApprovalMode,
+  planMode: Schema.optional(Schema.Boolean),
   context: PromptContext,
 });
 
@@ -454,6 +461,7 @@ export const Command = Schema.Union(
   Schema.Struct({ type: Schema.Literal("forge-repositories"), query: ForgeQuery }),
   Schema.Struct({ type: Schema.Literal("forge-status"), provider: ForgeProvider }),
   Schema.Struct({ type: Schema.Literal("activity"), projectId: Schema.NullOr(ProjectId) }),
+  Schema.Struct({ type: Schema.Literal("spending") }),
 );
 
 export type Command = typeof Command.Type;
@@ -569,6 +577,7 @@ export const Response = Schema.Union(
     type: Schema.Literal("activity"),
     days: Schema.Array(ActivityDay),
   }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("spending"), spending: Spending }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("repository-branches"),

@@ -137,6 +137,7 @@ function storedAttachmentName(name: string): string {
 
 interface PendingApproval {
   questions?: readonly ApprovalQuestion[];
+  plan: boolean;
   remembered?: RememberableApproval;
   resolve(result: AgentApprovalDecision): void;
 }
@@ -190,6 +191,7 @@ export class ConversationManager {
       effort: command.effort,
       fastMode: command.fastMode,
       approvalMode: command.approvalMode,
+      planMode: command.planMode ?? false,
       workspaces: [],
       layout: defaultThreadLayout,
       lastActivityAt: createdAt,
@@ -255,6 +257,7 @@ export class ConversationManager {
           effort: command.effort,
           fastMode: command.fastMode,
           approvalMode: command.approvalMode,
+          planMode: command.planMode ?? false,
         };
 
         await this.reserve(next, project, agent, command.prompt, command.context, false, new Map());
@@ -339,6 +342,12 @@ export class ConversationManager {
         if (remembered)
           await this.database.addApprovalRule(remembered.repositoryId, remembered.rule);
 
+        if (approval.plan && decision === "allow" && root) {
+          await this.database.setThreadPlanMode(threadId, false);
+          root.thread = { ...root.thread, planMode: false };
+          await this.callbacks.snapshotChanged();
+        }
+
         await this.emit(run, [
           { type: "approval-resolved", approvalId, decision },
           {
@@ -351,7 +360,12 @@ export class ConversationManager {
         approval.resolve(
           decision === "allow"
             ? { decision: "allow", answers }
-            : { decision: "deny", message: "The user denied this request." },
+            : {
+                decision: "deny",
+                message: approval.plan
+                  ? "The user wants to keep planning. Stop and wait for their feedback before revising the plan."
+                  : "The user denied this request.",
+              },
         );
       }).pipe(
         Effect.tapError((cause) =>
@@ -815,7 +829,7 @@ export class ConversationManager {
   }
 
   private permission(run: LiveRun, scope?: ApprovalScope): AgentRequest["onApproval"] {
-    return async ({ toolName, input, signal, callId, questions, action }) => {
+    return async ({ toolName, input, signal, callId, questions, plan, action }) => {
       const remembered = scope && action ? await rememberableApproval(scope, action) : null;
       const allowed =
         remembered !== null &&
@@ -824,7 +838,8 @@ export class ConversationManager {
       if (run.controller.signal.aborted || signal.aborted)
         return { decision: "deny", message: "This run has stopped.", interrupt: true };
 
-      if (!questions && (run.parent ?? run).thread.approvalMode === "auto")
+      // SAFETY: auto mode approves actions, never the user's own decisions: questions and plans always ask.
+      if (!questions && plan === undefined && (run.parent ?? run).thread.approvalMode === "auto")
         return { decision: "allow" };
 
       if (allowed) return { decision: "allow" };
@@ -834,6 +849,7 @@ export class ConversationManager {
 
       const approval: PendingApproval = {
         questions,
+        plan: plan !== undefined,
         remembered: remembered ?? undefined,
         resolve: pending.resolve,
       };
@@ -859,12 +875,16 @@ export class ConversationManager {
               callId: callId && callId.length <= 256 ? callId : undefined,
               input,
               questions,
+              plan,
               alwaysAllow: remembered ? { label: remembered.label } : undefined,
             },
             {
               type: "run-status",
               status: "awaiting-approval",
-              message: "Claude Code needs your decision before continuing.",
+              message:
+                plan === undefined
+                  ? "Claude Code needs your decision before continuing."
+                  : "Claude Code finished planning. Review the plan before it continues.",
             },
           ]);
 
@@ -1096,6 +1116,7 @@ export class ConversationManager {
           model,
           effort,
           fastMode: run.thread.fastMode,
+          planMode: run.thread.planMode,
           launchArguments: agent.launchArguments,
           autoCompactWindow: agent.autoCompactWindow,
           cwd: workingDirectory,
@@ -1252,6 +1273,8 @@ export class ConversationManager {
           model: launch.model,
           effort: launch.effort,
           fastMode: launch.fastMode,
+          // SAFETY: a child delegated while its parent plans stays read-only, like its parent.
+          planMode: parent.thread.planMode,
           launchArguments: launch.launchArguments,
           autoCompactWindow: launch.autoCompactWindow,
           cwd: launch.cwd,

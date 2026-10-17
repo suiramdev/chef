@@ -14,6 +14,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@chef/ui/components/popover";
+import { Skeleton } from "@chef/ui/components/skeleton";
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
 import type { CSSProperties } from "react";
 
@@ -110,6 +111,7 @@ export function ThreadUsage({
   const partial = usage.partial || loading || !!error;
   const amount = usage.costUsd === null ? "Cost unavailable" : costLabel(usage.costUsd);
   const state = error ? "Stale" : loading ? "Loading" : partial ? "Partial" : null;
+  const restoring = loading && !error;
   const models = usage.modelCosts
     .map((model, index) => ({
       ...model,
@@ -124,19 +126,29 @@ export function ThreadUsage({
     <Popover>
       <PopoverTrigger
         render={<Button type="button" variant="ghost" size="sm" />}
-        aria-label={`Thread usage: ${amount}${state ? `, ${state.toLowerCase()}` : ""}`}
+        aria-label={
+          restoring
+            ? "Thread usage: loading"
+            : `Thread usage: ${amount}${state ? `, ${state.toLowerCase()}` : ""}`
+        }
         title="Reported API-equivalent estimate, not your subscription invoice"
       >
-        <span className="tabular-nums">
-          {usage.costUsd === null ? (
-            amount
-          ) : (
-            <>
-              ≈ <Cost cost={usage.costUsd} />
-            </>
-          )}
-        </span>
-        {state && <span>· {state}</span>}
+        {restoring ? (
+          <Skeleton aria-hidden="true" className="h-3.5 w-14" />
+        ) : (
+          <>
+            <span className="tabular-nums motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200">
+              {usage.costUsd === null ? (
+                amount
+              ) : (
+                <>
+                  ≈ <Cost cost={usage.costUsd} />
+                </>
+              )}
+            </span>
+            {state && <span>· {state}</span>}
+          </>
+        )}
       </PopoverTrigger>
       <PopoverContent
         align="end"

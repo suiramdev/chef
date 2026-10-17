@@ -15,6 +15,7 @@ import {
   Project,
   ProjectId,
   RephraseSettings,
+  RunUsage,
   defaultRephraseSettings,
   Repository,
   RepositoryLocation,
@@ -38,6 +39,11 @@ export type ActivityEvents = {
   threadStarts: ReadonlyArray<string>;
   prompts: ReadonlyArray<string>;
   cumulativeUsage: ReadonlyArray<RunUsageEvent>;
+};
+
+export type GenerationUsage = {
+  threadUsage: ReadonlyArray<RunUsageEvent>;
+  rephrases: ReadonlyArray<{ createdAt: string; report: RunUsage }>;
 };
 
 type WithoutSequence<T> = T extends unknown ? Omit<T, "sequence" | "createdAt"> : never;
@@ -124,7 +130,11 @@ export interface Database {
   renameThread(threadId: string, name: string): Promise<boolean>;
   nameThread(threadId: string, name: string): Promise<boolean>;
   setThreadArchived(threadId: string, archived: boolean): Promise<boolean>;
+  deleteArchivedThreads(
+    threadIds: ReadonlyArray<string>,
+  ): Promise<{ threadIds: ReadonlyArray<string>; attachmentIds: ReadonlyArray<string> }>;
   setThreadRead(threadId: string, read: boolean): Promise<boolean>;
+  setThreadPlanMode(threadId: string, planMode: boolean): Promise<boolean>;
   setThreadLayout(threadId: string, layout: ThreadLayout): Promise<void>;
   beginConversationRun(
     thread: Thread,
@@ -173,6 +183,8 @@ export interface Database {
   setForgeHostEnabled(host: ForgeHost, enabled: boolean): Promise<void>;
   approvalRules(repositoryId: string): Promise<ReadonlyArray<ApprovalRule>>;
   activityEvents(projectId: string | null, since: string): Promise<ActivityEvents>;
+  recordRephraseUsage(report: RunUsage): Promise<void>;
+  generationUsage(): Promise<GenerationUsage>;
   addApprovalRule(repositoryId: string, rule: ApprovalRule): Promise<void>;
   close(): Promise<void>;
 }
@@ -356,6 +368,10 @@ export async function openDatabase(filename: string): Promise<Database> {
             if (!threadColumnsNow.some((column) => column.name === "approval_mode"))
               yield* sql`ALTER TABLE threads ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'ask'
                 CHECK (approval_mode IN ('ask', 'auto'))`;
+
+            if (!threadColumnsNow.some((column) => column.name === "plan_mode"))
+              yield* sql`ALTER TABLE threads ADD COLUMN plan_mode INTEGER NOT NULL DEFAULT 0
+                CHECK (plan_mode IN (0, 1))`;
 
             if (!threadColumnsNow.some((column) => column.name === "last_activity_at")) {
               yield* sql`ALTER TABLE threads ADD COLUMN last_activity_at TEXT NOT NULL DEFAULT ''`;
@@ -569,6 +585,12 @@ export async function openDatabase(filename: string): Promise<Database> {
             yield* sql`CREATE TABLE IF NOT EXISTS rephrase_settings (
           singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
           settings TEXT NOT NULL
+        )`;
+
+            yield* sql`CREATE TABLE IF NOT EXISTS rephrase_usage (
+          id TEXT PRIMARY KEY,
+          created_at TEXT NOT NULL,
+          report TEXT NOT NULL
         )`;
 
             yield* sql`CREATE TABLE IF NOT EXISTS approval_rules (
@@ -822,6 +844,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             effort: string | null;
             fastMode: number;
             approvalMode: string;
+            planMode: number;
             layout: string;
             lastActivityAt: string;
             lastReadAt: string | null;
@@ -829,7 +852,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           }>`
             SELECT id, project_id AS projectId, name, mode, harness_id AS harnessId,
               agent_account_id AS agentAccountId, model, effort, fast_mode AS fastMode,
-              approval_mode AS approvalMode,
+              approval_mode AS approvalMode, plan_mode AS planMode,
               layout_json AS layout, last_activity_at AS lastActivityAt,
               last_read_at AS lastReadAt, archived_at AS archivedAt
             FROM threads ORDER BY name, id`;
@@ -870,9 +893,10 @@ export async function openDatabase(filename: string): Promise<Database> {
               agentAccounts.map((account) => ({ ...account, enabled: account.enabled === 1 })),
             ),
             threads: Schema.decodeUnknownSync(Schema.Array(Thread))(
-              threads.map(({ layout, fastMode, ...thread }) => ({
+              threads.map(({ layout, fastMode, planMode, ...thread }) => ({
                 ...thread,
                 fastMode: fastMode === 1,
+                planMode: planMode === 1,
                 workspaces: byThread.get(thread.id) ?? [],
                 layout: Schema.decodeUnknownSync(Schema.parseJson(ThreadLayout))(layout),
               })),
@@ -1290,6 +1314,44 @@ export async function openDatabase(filename: string): Promise<Database> {
           );
         }),
       ),
+    deleteArchivedThreads: (candidates) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          if (candidates.length === 0) return { threadIds: [], attachmentIds: [] };
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const threadIds = (yield* sql<{ id: string }>`SELECT id FROM threads
+                WHERE id IN ${sql.in(candidates)} AND archived_at IS NOT NULL
+                  AND id NOT IN (SELECT thread_id FROM conversation_runs
+                    WHERE status IN ('preparing', 'running', 'awaiting-approval'))
+                  AND id NOT IN (SELECT thread_id FROM sessions WHERE status = 'running')`).map(
+                (row) => row.id,
+              );
+
+              if (threadIds.length === 0) return { threadIds, attachmentIds: [] };
+              const threads = sql.in(threadIds);
+              const attachmentIds = (yield* sql<{ id: string }>`SELECT id FROM attachments
+                WHERE thread_id IN ${threads}`).map((row) => row.id);
+
+              yield* sql`UPDATE navigation SET thread_id = NULL WHERE thread_id IN ${threads}`;
+              yield* sql`DELETE FROM terminal_events WHERE session_id IN (
+                SELECT id FROM sessions WHERE thread_id IN ${threads})`;
+
+              yield* sql`DELETE FROM sessions WHERE thread_id IN ${threads}`;
+              yield* sql`DELETE FROM diff_sessions WHERE thread_id IN ${threads}`;
+              yield* sql`DELETE FROM conversation_events WHERE thread_id IN ${threads}`;
+              yield* sql`DELETE FROM conversation_runs WHERE thread_id IN ${threads}`;
+              yield* sql`DELETE FROM attachments WHERE thread_id IN ${threads}`;
+              yield* sql`DELETE FROM thread_workspaces WHERE thread_id IN ${threads}`;
+              yield* sql`DELETE FROM threads WHERE id IN ${threads}`;
+
+              return { threadIds, attachmentIds };
+            }),
+          );
+        }),
+      ),
     setThreadRead: (threadId, read) =>
       runtime.runPromise(
         Effect.gen(function* () {
@@ -1297,6 +1359,16 @@ export async function openDatabase(filename: string): Promise<Database> {
           const rows = read
             ? yield* sql`UPDATE threads SET last_read_at = last_activity_at WHERE id = ${threadId} RETURNING id`
             : yield* sql`UPDATE threads SET last_read_at = NULL WHERE id = ${threadId} RETURNING id`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    setThreadPlanMode: (threadId, planMode) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows =
+            yield* sql`UPDATE threads SET plan_mode = ${planMode ? 1 : 0} WHERE id = ${threadId} RETURNING id`;
 
           return rows.length !== 0;
         }),
@@ -1323,11 +1395,11 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                 if (create) {
                   yield* sql`INSERT INTO threads
-                (id, project_id, name, mode, harness_id, agent_account_id, model, effort, fast_mode, approval_mode, layout_json,
+                (id, project_id, name, mode, harness_id, agent_account_id, model, effort, fast_mode, approval_mode, plan_mode, layout_json,
                   last_activity_at, last_read_at, archived_at)
               VALUES (${thread.id}, ${thread.projectId}, ${thread.name}, ${thread.mode}, ${thread.harnessId},
                 ${thread.agentAccountId}, ${thread.model}, ${thread.effort}, ${thread.fastMode ? 1 : 0}, ${thread.approvalMode},
-                ${JSON.stringify(thread.layout)}, ${thread.lastActivityAt}, ${thread.lastReadAt},
+                ${thread.planMode ? 1 : 0}, ${JSON.stringify(thread.layout)}, ${thread.lastActivityAt}, ${thread.lastReadAt},
                 ${thread.archivedAt})`;
 
                   yield* saveWorkspaces(thread);
@@ -1353,6 +1425,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                   yield* sql`UPDATE threads SET model = ${thread.model}, effort = ${thread.effort},
                     fast_mode = ${thread.fastMode ? 1 : 0}, approval_mode = ${thread.approvalMode},
+                    plan_mode = ${thread.planMode ? 1 : 0},
                     last_activity_at = ${now}, last_read_at = ${now}
                     WHERE id = ${thread.id}`;
                 }
@@ -1890,6 +1963,51 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                   return event.type === "run-usage" ? [event] : [];
                 }),
+              };
+            }),
+          );
+        }),
+      ),
+    recordRephraseUsage: (report) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const encoded = Schema.encodeSync(Schema.parseJson(RunUsage))(report);
+
+          yield* sql`INSERT INTO rephrase_usage (id, created_at, report)
+            VALUES (${randomUUID()}, ${new Date().toISOString()}, ${encoded})`;
+        }),
+      ),
+    generationUsage: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const usage = yield* sql<{ event: string }>`SELECT event FROM conversation_events
+              WHERE json_extract(event, '$.type') = 'run-usage'
+              ORDER BY thread_id, sequence`;
+
+              const rephrases = yield* sql<{ createdAt: string; report: string }>`SELECT
+                created_at AS createdAt, report FROM rephrase_usage ORDER BY created_at`;
+
+              return {
+                threadUsage: usage.flatMap((row) => {
+                  const event = Schema.decodeUnknownSync(Schema.parseJson(ConversationEvent))(
+                    row.event,
+                  );
+
+                  return event.type === "run-usage" ? [event] : [];
+                }),
+                // SAFETY: skip reports this build cannot read; they only feed estimates.
+                rephrases: rephrases.flatMap((row) =>
+                  Option.toArray(
+                    Schema.decodeUnknownOption(Schema.parseJson(RunUsage))(row.report).pipe(
+                      Option.map((report) => ({ createdAt: row.createdAt, report })),
+                    ),
+                  ),
+                ),
               };
             }),
           );

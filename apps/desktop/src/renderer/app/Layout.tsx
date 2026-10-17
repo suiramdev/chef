@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { desktop, DesktopStateContext, type DesktopView } from "../shared/api";
 import { useEnvironmentStore } from "../shared/model";
+import { SubscriptionQuotaWidget } from "../widgets/subscription-quota";
 import { Navigation } from "./Navigation";
 import { PageTabBar, PageTabPanels, usePageTabsSync } from "./PageTabs";
 
@@ -160,6 +161,12 @@ export function Layout() {
             )}
           </div>
         </SidebarInset>
+        {view.status === "ready" && (
+          <SubscriptionQuotaWidget
+            accounts={view.snapshot.agentAccounts}
+            connected={!connectionLost}
+          />
+        )}
       </SidebarProvider>
     </DesktopStateContext.Provider>
   );

@@ -21,6 +21,7 @@ import {
   useAccountModels,
   type ModelTraits,
 } from "../../../features/select-model";
+import { PlanModeControl } from "../../../features/toggle-plan-mode";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import {
   emptyComposerValue,
@@ -32,10 +33,12 @@ import {
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import type { Delegation, PrimaryActivity } from "../model/conversation-projection";
+import { cookingPhrase } from "../model/cooking-phrases";
 import type { ConversationState } from "../model/use-conversation";
 import { ApprovalRequest } from "./ApprovalRequest";
 import { Message, ResponseMarkdown } from "./conversation-transcript";
 import { MessageAttachments } from "./MessageAttachments";
+import { delegationEntryId, RunningSubagents } from "./RunningSubagents";
 import { UserMessageText } from "./UserMessageText";
 
 export const statusLabels = {
@@ -59,8 +62,11 @@ const delegationStatusLabels: Record<Delegation["status"], string> = {
   interrupted: "Interrupted",
 };
 
+const isActive = (status: Delegation["status"] | "idle") =>
+  ["preparing", "running", "awaiting-approval"].includes(status);
+
 function DelegatedRun({ delegation }: { delegation: Delegation }) {
-  const active = ["preparing", "running", "awaiting-approval"].includes(delegation.status);
+  const active = isActive(delegation.status);
   const label = `Delegated task · ${delegationStatusLabels[delegation.status]}`;
   const items: AgentActivityItem[] = [
     {
@@ -83,7 +89,12 @@ function DelegatedRun({ delegation }: { delegation: Delegation }) {
     });
 
   return (
-    <section aria-label="Delegated task" className="min-w-0">
+    <section
+      id={delegationEntryId(delegation.id)}
+      tabIndex={-1}
+      aria-label="Delegated task"
+      className="min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
       <AgentActivity
         items={items}
         status={active ? "working" : "complete"}
@@ -205,7 +216,7 @@ function PrimaryRunActivity({ activity }: { activity: PrimaryActivity }) {
         activeLabel={
           activity.status === "awaiting-approval"
             ? statusLabels["awaiting-approval"]
-            : `Agent working · ${count}`
+            : cookingPhrase(activity.id)
         }
         summary={summary}
       />
@@ -249,6 +260,7 @@ export function ThreadConversation({
   });
 
   const [approvalMode, setApprovalMode] = useState(thread.approvalMode);
+  const [planMode, setPlanMode] = useState(thread.planMode);
 
   const catalog = useAccountModels(thread.agentAccountId);
   const selectedModel =
@@ -259,7 +271,11 @@ export function ThreadConversation({
   const [stopping, setStopping] = useState(false);
   const [stopError, setStopError] = useState<string>();
   const cancelling = useRef(false);
-  const active = ["preparing", "running", "awaiting-approval"].includes(conversation.status);
+  const active = isActive(conversation.status);
+  const runningDelegations = conversation.entries.filter(
+    (entry): entry is Delegation => entry.kind === "delegation" && isActive(entry.status),
+  );
+
   const stopReason = connectionLost
     ? "Reconnect before stopping the agent."
     : conversation.loading
@@ -301,6 +317,10 @@ export function ThreadConversation({
   useEffect(() => {
     setApprovalMode(thread.approvalMode);
   }, [thread.approvalMode]);
+
+  useEffect(() => {
+    setPlanMode(thread.planMode);
+  }, [thread.planMode]);
 
   useEffect(() => {
     setPrompt(projectIndependentValue);
@@ -414,6 +434,7 @@ export function ThreadConversation({
             effort: selection.traits.effort,
             fastMode: selection.traits.fastMode,
             approvalMode,
+            planMode,
           }),
         catch: (failure) => failure,
       }).pipe(
@@ -675,6 +696,7 @@ export function ThreadConversation({
               </AlertDescription>
             </Alert>
           )}
+          {runningDelegations.length > 0 && <RunningSubagents delegations={runningDelegations} />}
           <PromptComposer
             ref={input}
             value={prompt}
@@ -729,6 +751,7 @@ export function ThreadConversation({
                   onValueChange={setApprovalMode}
                   disabled={sending}
                 />
+                <PlanModeControl value={planMode} onValueChange={setPlanMode} disabled={sending} />
               </>
             }
             submit={
