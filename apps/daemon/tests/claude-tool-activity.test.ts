@@ -10,6 +10,7 @@ import {
   startMessage,
   stream,
   text,
+  thinking,
   toolInput,
   toolResult,
   toolStart,
@@ -664,5 +665,37 @@ describe("Claude tool activity through the official SDK and controlled CLI", () 
     expect(observed.activities).toEqual([
       { callId: "unfinished", toolName: "Bash", status: "pending", operation: {} },
     ]);
+  });
+
+  test("forwards top-level thinking once, separately from text, and ignores a child's thinking", async () => {
+    const observed = recorder();
+    const thoughts: string[] = [];
+    const signature = "controlled-signature";
+
+    await withControlledClaude(async (run) => {
+      await run(
+        {
+          steps: [
+            startMessage("msg-streamed"),
+            thinking("Weigh "),
+            thinking("the options."),
+            thinking("Child reasoning.", "native-parent"),
+            text("Answer."),
+            assistant("msg-streamed", [
+              { type: "thinking", thinking: "Weigh the options.", signature },
+              { type: "text", text: "Answer." },
+            ]),
+            assistant("msg-unstreamed", [
+              { type: "thinking", thinking: "Then check again.", signature },
+              { type: "text", text: " Checked." },
+            ]),
+          ],
+        },
+        { ...observed, onThinking: async (value) => void thoughts.push(value) },
+      );
+    });
+
+    expect(thoughts).toEqual(["Weigh ", "the options.", "Then check again."]);
+    expect(observed.texts).toEqual(["Answer.", " Checked."]);
   });
 });

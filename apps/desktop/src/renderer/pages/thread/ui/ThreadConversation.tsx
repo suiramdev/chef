@@ -4,6 +4,7 @@ import type { Project, Thread } from "@chef/domain";
 import { AgentActivity, type AgentActivityItem } from "@chef/ui/agentui/agent-activity";
 import { MessageScroller } from "@chef/ui/agentui/message-scroller";
 import { StreamingResponse } from "@chef/ui/agentui/streaming-response";
+import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import { ComposerControlSeparator } from "@chef/ui/components/composer";
@@ -35,7 +36,7 @@ import {
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import type { Delegation, PrimaryActivity } from "../model/conversation-projection";
-import { cookingPhrase } from "../model/cooking-phrases";
+import { useCookingPhrase } from "../model/cooking-phrases";
 import type { ConversationState } from "../model/use-conversation";
 import { ApprovalRequest } from "./ApprovalRequest";
 import { Message } from "./conversation-transcript";
@@ -100,6 +101,7 @@ function DelegatedRun({ delegation }: { delegation: Delegation }) {
       <AgentActivity
         items={items}
         status={active ? "working" : "complete"}
+        expandWhileWorking={false}
         activeLabel={label}
         summary={label}
       />
@@ -142,22 +144,49 @@ function PrimaryRunActivity({ activity }: { activity: PrimaryActivity }) {
   const failed = activity.tools.filter((tool) => tool.status === "failed").length;
   const unresolved = activity.tools.length - completed - failed;
   const count = `${activity.tools.length} ${activity.tools.length === 1 ? "tool" : "tools"}`;
-  const summary = [
-    count,
-    ...(completed ? [`${completed} completed`] : []),
-    ...(failed ? [`${failed} failed`] : []),
-    ...(unresolved
-      ? [
-          Match.value(activity.status).pipe(
-            Match.when("cancelled", () => "Stopped"),
-            Match.when("interrupted", () => "Interrupted"),
-            Match.orElse(() => `${unresolved} without a result`),
-          ),
-        ]
-      : []),
-  ].join(" · ");
+  const phrase = useCookingPhrase(activity.runId, active, activity.steps.length);
+  const summary =
+    activity.tools.length === 0
+      ? "Thought process"
+      : [
+          count,
+          ...(completed ? [`${completed} completed`] : []),
+          ...(failed ? [`${failed} failed`] : []),
+          ...(unresolved
+            ? [
+                Match.value(activity.status).pipe(
+                  Match.when("cancelled", () => "Stopped"),
+                  Match.when("interrupted", () => "Interrupted"),
+                  Match.orElse(() => `${unresolved} without a result`),
+                ),
+              ]
+            : []),
+        ].join(" · ");
 
-  const items: AgentActivityItem[] = activity.tools.map((tool) => {
+  const tools = new Map(activity.tools.map((tool) => [tool.callId, tool]));
+
+  const items = activity.steps.flatMap((step): AgentActivityItem[] => {
+    if (step.kind === "narration")
+      return [{ id: step.id, type: "text", content: <ResponseMarkdown text={step.text} /> }];
+
+    if (step.kind === "thinking")
+      return [
+        {
+          id: step.id,
+          type: "text",
+          content: (
+            <div className="space-y-0.5">
+              <p className="text-xs font-medium">Thinking</p>
+              <p className="whitespace-pre-wrap break-words italic">{step.text}</p>
+            </div>
+          ),
+        },
+      ];
+
+    const tool = tools.get(step.callId);
+
+    if (!tool) return [];
+
     const terminal = tool.status === "completed" || tool.status === "failed";
     const label = terminal
       ? tool.status === "failed"
@@ -184,29 +213,32 @@ function PrimaryRunActivity({ activity }: { activity: PrimaryActivity }) {
       .filter(Boolean)
       .join("\n");
 
-    return {
-      id: tool.callId,
-      type: "step",
-      status: tool.status === "completed" ? "complete" : active && !terminal ? "active" : "pending",
-      label: (
-        <div className="min-w-0">
-          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-            <span className="break-words">{tool.toolName}</span>
-            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-              {tool.status === "failed" && (
-                <IconExclamationTriangle aria-hidden="true" className="size-3.5" />
-              )}
-              {label}
+    return [
+      {
+        id: tool.callId,
+        type: "step",
+        status:
+          tool.status === "completed" ? "complete" : active && !terminal ? "active" : "pending",
+        label: (
+          <div className="min-w-0">
+            <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <span className="break-words">{tool.toolName}</span>
+              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                {tool.status === "failed" && (
+                  <IconExclamationTriangle aria-hidden="true" className="size-3.5" />
+                )}
+                {label}
+              </span>
             </span>
-          </span>
-          {detail && (
-            <p className="font-mono text-xs whitespace-pre-wrap break-words text-muted-foreground">
-              {detail}
-            </p>
-          )}
-        </div>
-      ),
-    };
+            {detail && (
+              <p className="font-mono text-xs whitespace-pre-wrap break-words text-muted-foreground">
+                {detail}
+              </p>
+            )}
+          </div>
+        ),
+      },
+    ];
   });
 
   return (
@@ -214,16 +246,28 @@ function PrimaryRunActivity({ activity }: { activity: PrimaryActivity }) {
       <AgentActivity
         items={items}
         status={active ? "working" : "complete"}
+        expandWhileWorking={false}
         maxHeight={208}
-        activeLabel={
-          activity.status === "awaiting-approval" ? (
-            statusLabels["awaiting-approval"]
-          ) : (
-            <span className="inline-flex items-center gap-1.5">
-              <IconPan aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-              {cookingPhrase(activity.id)}
-            </span>
-          )
+        activeLabel={statusLabels["awaiting-approval"]}
+        renderWorkingStatus={
+          activity.status === "awaiting-approval"
+            ? undefined
+            : () => (
+                <span className="inline-flex items-center gap-1.5">
+                  <IconPan aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span
+                    key={phrase}
+                    aria-hidden="true"
+                    className="inline-flex transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity"
+                  >
+                    <ThinkingShimmer>{phrase}</ThinkingShimmer>
+                  </span>
+                  <span className="sr-only">Agent working</span>
+                  {activity.tools.length > 0 && (
+                    <ThinkingShimmer className="tabular-nums">· {count}</ThinkingShimmer>
+                  )}
+                </span>
+              )
         }
         summary={summary}
       />
@@ -504,21 +548,17 @@ export function ThreadConversation({
             Match.value(entry).pipe(
               Match.discriminatorsExhaustive("kind")({
                 activity: (activity) =>
-                  activity.tools.length > 0 ? (
+                  activity.steps.length > 0 ? (
                     <PrimaryRunActivity key={activity.id} activity={activity} />
                   ) : null,
                 delegation: (delegation) => (
                   <DelegatedRun key={delegation.id} delegation={delegation} />
                 ),
                 message: (message) =>
-                  message.interim ? (
-                    <div key={message.id} data-slot="narration" className="text-muted-foreground">
-                      <ResponseMarkdown text={message.text} />
-                    </div>
-                  ) : message.role === "assistant" &&
-                    !message.text &&
-                    active &&
-                    !message.complete ? null : (
+                  message.role === "assistant" &&
+                  !message.text &&
+                  active &&
+                  !message.complete ? null : (
                     <Message
                       key={message.id}
                       from={message.role}

@@ -72,6 +72,7 @@ export interface AgentRequest {
   systemPrompt?: string;
   onSession?(sessionId: string): Promise<void>;
   onText?(text: string): Promise<void>;
+  onThinking?(text: string): Promise<void>;
   onToolActivity?(activity: ToolActivity): Promise<void>;
   onUsage?(report: RunUsage | null, sessionId: string | null): Promise<void>;
   onApproval(request: AgentApprovalRequest): Promise<AgentApprovalDecision>;

@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 export const cookingPhrases = [
   "Simmering",
   "Sautéing",
@@ -53,10 +55,27 @@ export const cookingPhrases = [
   "Yes, chef",
 ] as const;
 
-export function cookingPhrase(key: string) {
+const phraseStride = 7;
+const idlePhraseInterval = 6000;
+
+export function cookingPhrase(key: string, turn = 0) {
   let hash = 0;
 
   for (const char of key) hash = (hash * 31 + char.charCodeAt(0)) | 0;
 
-  return `${cookingPhrases[Math.abs(hash) % cookingPhrases.length]}…`;
+  return `${cookingPhrases[(Math.abs(hash) + turn * phraseStride) % cookingPhrases.length]}…`;
+}
+
+export function useCookingPhrase(key: string, active: boolean, steps: number) {
+  const [idleTurns, setIdleTurns] = useState(0);
+
+  useEffect(() => {
+    if (!active) return;
+
+    const timer = setInterval(() => setIdleTurns((current) => current + 1), idlePhraseInterval);
+
+    return () => clearInterval(timer);
+  }, [active, steps]);
+
+  return cookingPhrase(key, steps + idleTurns);
 }

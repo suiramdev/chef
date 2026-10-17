@@ -1,6 +1,5 @@
 import { IconClaudeai } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconClaudeai";
 import type { AgentAccount } from "@chef/domain";
-import { Badge } from "@chef/ui/components/badge";
 import {
   Popover,
   PopoverContent,
@@ -10,7 +9,6 @@ import {
 } from "@chef/ui/components/popover";
 import { Progress } from "@chef/ui/components/progress";
 import { Spinner } from "@chef/ui/components/spinner";
-import NumberFlow from "@number-flow/react";
 import { useEffect, useState } from "react";
 
 import { formatCompactRelativeTime, useMinuteClock } from "../../../shared/lib/relative-time";
@@ -29,62 +27,67 @@ const rotateEvery = 15_000;
 
 const percent = (utilization: number) => `${Math.round(utilization)}%`;
 
-function Percent({ value }: { value: number }) {
-  return <NumberFlow value={Math.round(value)} suffix="%" locales="en-US" />;
-}
-
 function WindowRow({ window, now }: { window: QuotaWindow; now: number }) {
   const reset = formatReset(window.resetsAt, now);
 
   return (
-    <li className="space-y-1">
-      <div className="flex items-center gap-3">
-        <span className="w-18 shrink-0 truncate text-xs text-muted-foreground" title={window.label}>
-          {window.label}
-        </span>
-        {window.utilization === null ? (
-          <span className="text-xs text-muted-foreground">Unavailable</span>
-        ) : (
-          <>
-            <Progress value={window.utilization} aria-label={window.label} className="flex-1" />
-            <span className="w-10 shrink-0 text-right text-xs font-medium tabular-nums">
-              <Percent value={window.utilization} />
-            </span>
-          </>
+    <li>
+      <div className="flex items-baseline gap-2">
+        <span className="min-w-0 truncate">{window.label}</span>
+        {reset && (
+          <time
+            dateTime={window.resetsAt ?? undefined}
+            className="ml-auto shrink-0 text-xs text-muted-foreground"
+          >
+            {reset}
+          </time>
         )}
-      </div>
-      {reset && (
-        <time
-          dateTime={window.resetsAt ?? undefined}
-          className="block pl-21 text-xs text-muted-foreground"
+        <span
+          className={`w-9 shrink-0 text-right font-medium ${reset ? "" : "ml-auto"} ${window.utilization === null ? "text-muted-foreground" : ""}`}
         >
-          {reset}
-        </time>
+          {window.utilization === null ? "–" : percent(window.utilization)}
+        </span>
+      </div>
+      {window.utilization !== null && (
+        <Progress value={window.utilization} aria-label={window.label} className="mt-2" />
       )}
     </li>
   );
 }
 
-function SubscriptionDetails({ quota, now }: { quota: SubscriptionQuota; now: number }) {
+function SubscriptionDetails({
+  quota,
+  now,
+  titled,
+}: {
+  quota: SubscriptionQuota;
+  now: number;
+  titled: boolean;
+}) {
   const { account, usage, error } = quota;
   const windows = usage?.status === "available" ? usage.windows : [];
   const headingId = `subscription-quota-${account.id}`;
 
   return (
     <section
-      aria-labelledby={headingId}
+      aria-labelledby={titled ? headingId : undefined}
+      aria-label={titled ? undefined : account.name}
       className="space-y-3 border-t border-border/60 px-4 py-3.5"
     >
-      <div className="flex items-center justify-between gap-3">
-        <h3 id={headingId} className="min-w-0 truncate text-sm font-medium">
-          {account.name}
-        </h3>
-        {usage?.subscriptionType && (
-          <Badge variant="secondary">{planName(usage.subscriptionType)}</Badge>
-        )}
-      </div>
+      {titled && (
+        <div className="flex items-baseline justify-between gap-3">
+          <h3 id={headingId} className="min-w-0 truncate font-medium">
+            {account.name}
+          </h3>
+          {usage?.subscriptionType && (
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {planName(usage.subscriptionType)}
+            </span>
+          )}
+        </div>
+      )}
       {windows.length > 0 ? (
-        <ul className="space-y-2.5">
+        <ul className="space-y-3.5">
           {windows.map((window) => (
             <WindowRow key={window.id} window={window} now={now} />
           ))}
@@ -134,13 +137,17 @@ export function SubscriptionQuotaWidget({
 
   const tightest = tightestWindow(quotas);
   const rotating = slides.length > 1;
-  const tightestReset = tightest && formatReset(tightest.window.resetsAt, now);
+  const several = subscriptions.length > 1;
+  const summary = several
+    ? `${subscriptions.length} subscriptions`
+    : planName(shown.usage.subscriptionType);
+
   const updated =
     readAt === undefined
       ? null
       : now - readAt < 60_000
-        ? "Updated just now"
-        : `Updated ${formatCompactRelativeTime(new Date(readAt).toISOString(), now)} ago`;
+        ? "Just now"
+        : `${formatCompactRelativeTime(new Date(readAt).toISOString(), now)} ago`;
 
   return (
     <div
@@ -172,14 +179,12 @@ export function SubscriptionQuotaWidget({
         >
           <span
             key={shown.account.id}
-            className="flex items-center gap-2 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200"
+            className="flex items-center gap-2 leading-none motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200"
           >
             <IconClaudeai aria-hidden="true" className="size-3.5 shrink-0" />
             {rotating && <span className="max-w-28 truncate">{shown.account.name}</span>}
             <Progress value={primary.utilization} className="w-20" />
-            <span className="min-w-8 text-right font-medium tabular-nums">
-              <Percent value={primary.utilization} />
-            </span>
+            <span className="min-w-7 text-right font-medium">{percent(primary.utilization)}</span>
           </span>
         </PopoverTrigger>
         <PopoverContent
@@ -189,58 +194,49 @@ export function SubscriptionQuotaWidget({
           className="max-h-(--available-height) w-80 max-w-(--available-width)"
         >
           <div className="-m-2.5 min-h-0 overflow-y-auto overscroll-contain">
-            <div className="flex items-center gap-3 px-4 pt-4 pb-3">
-              <span
-                aria-hidden="true"
-                className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-foreground [&_svg]:size-4"
-              >
-                <IconClaudeai />
-              </span>
+            <div className="flex items-center gap-2.5 px-4 py-3">
+              <IconClaudeai aria-hidden="true" className="size-4 shrink-0" />
               <div className="min-w-0 flex-1">
                 <PopoverTitle>Claude usage</PopoverTitle>
-                <PopoverDescription>
-                  {subscriptions.length}{" "}
-                  {subscriptions.length === 1 ? "subscription" : "subscriptions"}
-                </PopoverDescription>
+                <PopoverDescription>{summary}</PopoverDescription>
               </div>
+              <p
+                role="status"
+                className="flex shrink-0 items-center gap-1.5 self-start text-xs text-muted-foreground"
+              >
+                {loading ? (
+                  <>
+                    <span className="motion-reduce:hidden">
+                      <Spinner aria-hidden="true" />
+                    </span>
+                    Refreshing…
+                  </>
+                ) : (
+                  updated
+                )}
+              </p>
             </div>
-            {tightest && (
-              <div className="px-4 pb-4">
-                <div className="rounded-lg bg-muted/60 px-3 py-2.5">
-                  <p className="text-xs text-muted-foreground">Closest to its limit</p>
-                  <div className="mt-1 flex items-end justify-between gap-3">
-                    <p className="min-w-0 text-sm">
-                      <span className="block truncate font-medium">{tightest.account.name}</span>
-                      <span className="block text-xs text-muted-foreground">
-                        {tightest.window.label}
-                        {tightestReset && ` · ${tightestReset}`}
-                      </span>
-                    </p>
-                    <p className="shrink-0 text-3xl/none font-semibold tracking-tight tabular-nums">
-                      <Percent value={tightest.window.utilization} />
-                    </p>
-                  </div>
-                </div>
+            {several && tightest && (
+              <div className="flex items-baseline justify-between gap-3 border-t border-border/60 px-4 py-3">
+                <p className="min-w-0">
+                  <span className="block text-xs text-muted-foreground">Closest to its limit</span>
+                  <span className="block truncate">
+                    {tightest.account.name} · {tightest.window.label}
+                  </span>
+                </p>
+                <p className="shrink-0 text-2xl/none font-semibold tracking-tight">
+                  {percent(tightest.window.utilization)}
+                </p>
               </div>
             )}
             {subscriptions.map((quota) => (
-              <SubscriptionDetails key={quota.account.id} quota={quota} now={now} />
+              <SubscriptionDetails
+                key={quota.account.id}
+                quota={quota}
+                now={now}
+                titled={several}
+              />
             ))}
-            <p
-              role="status"
-              className="flex items-center gap-2 border-t border-border/60 px-4 py-2.5 text-xs text-muted-foreground"
-            >
-              {loading ? (
-                <>
-                  <span className="motion-reduce:hidden">
-                    <Spinner aria-hidden="true" />
-                  </span>
-                  Refreshing…
-                </>
-              ) : (
-                updated
-              )}
-            </p>
           </div>
         </PopoverContent>
       </Popover>
