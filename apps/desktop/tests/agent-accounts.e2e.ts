@@ -2220,6 +2220,137 @@ test("native subscription quotas stay profile-scoped, refresh honestly and never
   });
 });
 
+test("subscription quota widget rotates through subscriptions and summarizes them on hover", async () => {
+  test.skip(process.platform === "win32", "Controlled native Claude transport uses POSIX");
+  test.setTimeout(120_000);
+
+  await withDesktop(async (desktop) => {
+    const { fixture, environment } = await controlledEnvironment(desktop.directory);
+    const executable = path.join(fixture.binDirectory, "claude");
+    const launchEnvironment = {
+      ...environment,
+      HOME: path.join(desktop.directory, "home"),
+      CLAUDE_CONFIG_DIR: path.join(desktop.directory, "claude"),
+      ANTHROPIC_CONFIG_DIR: path.join(desktop.directory, "anthropic"),
+      CLAUDE_SECURESTORAGE_CONFIG_DIR: path.join(desktop.directory, "claude-secure-storage"),
+    };
+
+    await mkdir(launchEnvironment.HOME, { recursive: true });
+
+    const native = (args: string[], profile: Record<string, string | undefined>) =>
+      execFileSync(executable, args, { env: profile });
+
+    const quota = (fiveHour: number, weekly: number) => ({
+      subscription_type: "max",
+      rate_limits_available: true,
+      rate_limits: {
+        five_hour: { utilization: fiveHour, resets_at: "2030-01-01T05:00:00Z" },
+        seven_day: { utilization: weekly, resets_at: "2030-01-07T00:00:00Z" },
+      },
+    });
+
+    native(["--fixture-connect-api"], launchEnvironment);
+    const window = await desktop.launch(launchEnvironment);
+
+    await desktop.resize(1440, 900);
+
+    const widget = window.getByRole("button", { name: /^Subscription quota, / });
+
+    await expect(widget).toHaveCount(0);
+
+    for (const [name, fiveHour, weekly] of [
+      ["Work", 12, 30],
+      ["Personal", 81, 40],
+    ] as const) {
+      const reply = await request(window, {
+        type: "create-agent-account",
+        harnessId: "claude",
+        name,
+      });
+
+      if (reply.type === "error") throw new Error(reply.message);
+      const account = (await snapshot(window)).agentAccounts.find((value) => value.name === name);
+
+      if (!account?.configDirectory) throw new Error("Expected a private native profile");
+      const env = {
+        ...launchEnvironment,
+        CLAUDE_CONFIG_DIR: account.configDirectory,
+        ANTHROPIC_CONFIG_DIR: path.join(account.configDirectory, "anthropic"),
+        CLAUDE_SECURESTORAGE_CONFIG_DIR: undefined,
+      };
+
+      native(
+        ["--fixture-connect-subscription", `${name.toLowerCase()}@example.invalid`, "max"],
+        env,
+      );
+
+      native(["--fixture-usage", JSON.stringify({ response: quota(fiveHour, weekly) })], env);
+    }
+
+    await window.evaluate(() => {
+      location.hash = "/settings/accounts";
+    });
+
+    await window.getByRole("button", { name: "Refresh providers", exact: true }).click();
+
+    const work = "Subscription quota, Work: 5-hour 12%, Weekly 30%. Show all subscriptions.";
+    const personal =
+      "Subscription quota, Personal: 5-hour 81%, Weekly 40%. Show all subscriptions.";
+
+    await expect(widget).toHaveAccessibleName(/^Subscription quota, (Work|Personal): /);
+
+    const first = await widget.getAttribute("aria-label");
+    const second = first === work ? personal : work;
+
+    const box = await widget.boundingBox();
+    const viewport = await window.evaluate(() => ({
+      width: globalThis.innerWidth,
+      height: globalThis.innerHeight,
+    }));
+
+    if (!box) throw new Error("Expected a visible quota widget");
+
+    expect(viewport.width - (box.x + box.width)).toBeLessThan(32);
+    expect(viewport.height - (box.y + box.height)).toBeLessThan(32);
+    await expect(widget.getByText("Claude Max")).toBeVisible();
+
+    await expect(widget).toHaveAccessibleName(second, { timeout: 25_000 });
+    await expect(widget).toHaveAccessibleName(first ?? "", { timeout: 25_000 });
+
+    await widget.hover();
+
+    const details = window.getByRole("dialog", { name: "Subscriptions" });
+
+    await expect(details).toBeVisible();
+    await expect(details.getByText("2 subscriptions", { exact: true })).toBeVisible();
+    await expect(details.getByText("Closest to its limit")).toBeVisible();
+    await expect(details.getByText("Personal · 5-hour")).toBeVisible();
+    await expect(details.getByRole("heading", { name: "Work" })).toBeVisible();
+    await expect(details.getByRole("heading", { name: "Personal" })).toBeVisible();
+    await expect(details.getByRole("heading")).toHaveCount(3);
+    await expect(details.getByText(/^Resets /).first()).toBeVisible();
+
+    await window.mouse.move(0, 0);
+
+    await expect(details).toBeHidden();
+
+    await widget.focus();
+    await window.keyboard.press("Enter");
+
+    await expect(details).toBeVisible();
+
+    await window.keyboard.press("Escape");
+
+    await expect(details).toBeHidden();
+    await expect(widget).toBeFocused();
+
+    await desktop.resize(900, 700);
+
+    await expect(widget.getByText("Claude Max")).toBeHidden();
+    await expect(widget).toBeVisible();
+  });
+});
+
 test("account activation persists without replacing a chosen identity or cancelling its accepted native Run", async () => {
   test.skip(process.platform === "win32", "Controlled native transport uses POSIX");
   test.setTimeout(120_000);
