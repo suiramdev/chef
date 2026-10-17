@@ -85,6 +85,43 @@ export const WorkingToComplete: Story = {
   },
 };
 
+function CollapsedActivityExample() {
+  const [complete, setComplete] = useState(false);
+
+  return (
+    <div className="grid w-full max-w-xl gap-4">
+      <AgentActivity
+        items={complete ? items : items.slice(0, 2)}
+        status={complete ? "complete" : "working"}
+        expandWhileWorking={false}
+        activeLabel="Reviewing component exports"
+        summary="Component review completed"
+      />
+      <Button disabled={complete} onClick={() => setComplete(true)}>
+        Receive completed run
+      </Button>
+    </div>
+  );
+}
+
+export const CollapsedWhileWorking: Story = {
+  render: () => <CollapsedActivityExample />,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("status")).toHaveTextContent("Reviewing component exports");
+    const live = canvas.getByRole("button", { name: "Reviewing component exports" });
+    await expect(live).toHaveAttribute("aria-expanded", "false");
+    await expect(canvas.queryByText("Allowed tools: Read, Grep, Glob.")).not.toBeVisible();
+
+    await userEvent.click(live);
+    await expect(live).toHaveAttribute("aria-expanded", "true");
+    await waitFor(() => expect(canvas.getByText("Allowed tools: Read, Grep, Glob.")).toBeVisible());
+
+    await userEvent.click(canvas.getByRole("button", { name: "Receive completed run" }));
+    const trigger = canvas.getByRole("button", { name: "Component review completed" });
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  },
+};
+
 export const Completed: Story = {
   play: async ({ canvas }) => {
     const trigger = canvas.getByRole("button", { name: "Component review completed" });

@@ -19,9 +19,9 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { useState, type ReactNode } from "react";
 
 import { usePullRequestStore } from "../../../shared/model";
+import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import type { ThreadPrompt } from "../model/use-thread-prompt";
 import { useThreadPullRequests } from "../model/use-thread-pull-requests";
-import { ResponseMarkdown } from "./conversation-transcript";
 import { EditPullRequestDialog, MergePullRequest } from "./pull-request-actions";
 import {
   ChecksList,

@@ -167,7 +167,7 @@ const failedConclusions: Record<string, true> = {
   STALE: true,
 };
 
-const httpsUrl = (url: string | null): string | null =>
+export const httpsUrl = (url: string | null): string | null =>
   url && URL.canParse(url) && new URL(url).protocol === "https:" ? url : null;
 
 function checkFrom(check: typeof CheckRun.Type | typeof StatusContext.Type): PullRequestCheck {
@@ -206,7 +206,7 @@ const unavailable = (
   message,
 });
 
-function parseGitHubRemote(
+export function parseGitHubRemote(
   remote: string,
 ): Option.Option<{ hostname: string; owner: string; name: string }> {
   const scp = /^(?:[^@/\s]+@)?([^:/\s]+):(?!\/)(.+)$/.exec(remote);
@@ -293,7 +293,7 @@ function branchHead(
   });
 }
 
-const graphql = (hostname: string, fields: ReadonlyArray<string>) =>
+export const graphql = (hostname: string, fields: ReadonlyArray<string>) =>
   attempt(() =>
     execute("gh", ["api", "graphql", "--hostname", hostname, ...fields.flatMap((f) => ["-f", f])], {
       encoding: "utf8",
@@ -403,7 +403,7 @@ function commandFailure(cause: unknown) {
   return { output, errors };
 }
 
-function failureKind(
+export function failureKind(
   cause: unknown,
 ): "missing-cli" | "sign-in" | "not-found" | "exists" | "failed" {
   const { output, errors } = commandFailure(cause);

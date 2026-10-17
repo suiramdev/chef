@@ -1256,6 +1256,12 @@ export class ConversationManager {
                 { type: "message-delta", messageId, text: text.slice(offset, offset + 16384) },
               ]);
           },
+          onThinking: async (text) => {
+            for (let offset = 0; offset < text.length; offset += 16384)
+              await this.emit(run, [
+                { type: "thinking-delta", text: text.slice(offset, offset + 16384) },
+              ]);
+          },
         });
 
         await Promise.allSettled([...run.children.values()].map((child) => child.finished));

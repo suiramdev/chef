@@ -67,7 +67,7 @@ export interface AgentActivityProps {
   items: AgentActivityItem[];
   /** Expected activity kind before the first streamed item arrives. */
   contentType?: AgentActivityContentType;
-  /** Current run phase. Active runs always stay expanded. */
+  /** Current run phase. Active runs stay expanded unless `expandWhileWorking` is false. */
   status?: AgentActivityStatus;
   /** Elapsed run time, in seconds. Used by the step-only summary. */
   duration?: number;
@@ -79,6 +79,8 @@ export interface AgentActivityProps {
   onOpenChange?: (open: boolean) => void;
   /** Collapse the disclosure when status changes from working to complete. */
   collapseOnComplete?: boolean;
+  /** Keep the activity open while working. When false, the live header is a collapsed toggle. */
+  expandWhileWorking?: boolean;
   /** Optional label shown while the run is active. */
   activeLabel?: ReactNode;
   /** Optional completed summary. Derived from the item types by default. */

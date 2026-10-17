@@ -144,7 +144,7 @@ describe("conversation Run outcome projection", () => {
     ]);
   });
 
-  test("a Run's text and tools stay in the order the agent produced them", () => {
+  test("a Run folds its narration, thinking and tools into one activity in the order the agent produced them", () => {
     const { events, append, message } = history();
     const tool = (callId: string, status: "running" | "completed") =>
       append("run", {
@@ -156,6 +156,8 @@ describe("conversation Run outcome projection", () => {
       });
 
     append("run", { type: "run-status", status: "running", message: null });
+    append("run", { type: "thinking-delta", text: "Where is " });
+    append("run", { type: "thinking-delta", text: "the entry point?" });
     message("run", "response", "I explore first.");
     tool("read-a", "running");
     tool("read-b", "running");
@@ -169,7 +171,11 @@ describe("conversation Run outcome projection", () => {
         entry.kind === "activity"
           ? {
               settled: entry.settled,
-              tools: entry.tools.map((item) => `${item.callId}:${item.status}`),
+              steps: entry.steps.map((step) =>
+                step.kind === "tool"
+                  ? `${step.callId}:${entry.tools.find((item) => item.callId === step.callId)?.status}`
+                  : `${step.kind}:${step.text}`,
+              ),
             }
           : entry.kind === "message"
             ? { text: entry.text, interim: entry.interim }
@@ -177,19 +183,53 @@ describe("conversation Run outcome projection", () => {
       );
 
     expect(shape()).toEqual([
-      { text: "I explore first.", interim: true },
-      { settled: true, tools: ["read-a:completed", "read-b:completed"] },
-      { text: "Then I edit.", interim: true },
-      { settled: false, tools: ["read-c:running"] },
+      {
+        settled: false,
+        steps: [
+          "thinking:Where is the entry point?",
+          "narration:I explore first.",
+          "read-a:completed",
+          "read-b:completed",
+          "narration:Then I edit.",
+          "read-c:running",
+        ],
+      },
     ]);
 
     append("run", { type: "message-delta", messageId: "response", text: "Done." });
+
+    expect(shape()).toEqual([
+      expect.objectContaining({ settled: true }),
+      { text: "Done.", interim: false },
+    ]);
+
+    append("run", { type: "thinking-delta", text: "One more check." });
+    tool("read-d", "running");
+
+    expect(shape()).toEqual([
+      {
+        settled: false,
+        steps: [
+          "thinking:Where is the entry point?",
+          "narration:I explore first.",
+          "read-a:completed",
+          "read-b:completed",
+          "narration:Then I edit.",
+          "read-c:running",
+          "narration:Done.",
+          "thinking:One more check.",
+          "read-d:running",
+        ],
+      },
+    ]);
+
+    append("run", { type: "message-delta", messageId: "response", text: "All set." });
     append("run", { type: "message-end", messageId: "response" });
     append("run", { type: "run-status", status: "completed", message: null });
 
-    expect(shape().slice(-2)).toEqual([
-      { settled: true, tools: ["read-c:running"] },
-      { text: "Done.", interim: false },
+    expect(shape()).toEqual([
+      expect.objectContaining({ settled: true }),
+      { text: "All set.", interim: false },
     ]);
   });
 

@@ -1,0 +1,10 @@
+/* Rows get hover feedback only, no motion: the list is scanned and navigated many times a day. */
+[data-item-row] {
+  transition: background-color 150ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  [data-item-row]:not([aria-current="true"]):hover {
+    background-color: color-mix(in oklch, var(--muted) 60%, transparent);
+  }
+}

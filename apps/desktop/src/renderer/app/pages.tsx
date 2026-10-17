@@ -2,10 +2,12 @@ import { IconChatBubble7 } from "@central-icons-react/round-outlined-radius-3-st
 import { IconCompassRound } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCompassRound";
 import { IconEditSmall1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEditSmall1";
 import { IconPieChart1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPieChart1";
+import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 
 import { AnalyticsPage } from "../pages/analytics";
 import { HomePage, NotFoundPage } from "../pages/home";
+import { PullRequestsPage } from "../pages/pull-requests";
 import {
   AgentAccountsSettings,
   AppearanceSettings,
@@ -33,6 +35,8 @@ export function renderPage(match: PageMatch) {
       return <HomePage initialProjectId={match.search.projectId} />;
     case "/threads/$threadId":
       return <ThreadPage threadId={match.paramsError ? "" : match.params.threadId} />;
+    case "/pull-requests":
+      return <PullRequestsPage />;
     case "/analytics":
       return <AnalyticsPage />;
     case "/settings/general":
@@ -65,6 +69,7 @@ export function pageTitle(match: PageMatch, view: DesktopView) {
       "Thread"
     );
 
+  if (match.routeId === "/pull-requests") return "Pull requests & issues";
   if (match.routeId === "/analytics") return "Analytics";
 
   return match.routeId.startsWith("/settings") ? "Settings" : "Page not found";
@@ -76,11 +81,13 @@ export function PageIcon({ match }: { match: PageMatch }) {
       ? IconEditSmall1
       : match.routeId === "/threads/$threadId"
         ? IconChatBubble7
-        : match.routeId === "/analytics"
-          ? IconPieChart1
-          : match.routeId.startsWith("/settings")
-            ? IconSettingsGear2
-            : IconCompassRound;
+        : match.routeId === "/pull-requests"
+          ? IconPullRequest
+          : match.routeId === "/analytics"
+            ? IconPieChart1
+            : match.routeId.startsWith("/settings")
+              ? IconSettingsGear2
+              : IconCompassRound;
 
   return <Icon aria-hidden="true" className="size-3.5 shrink-0" />;
 }

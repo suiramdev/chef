@@ -19,6 +19,7 @@ export type WireInput =
 
 export type WireContent =
   | { type: "text"; text: string }
+  | { type: "thinking"; thinking: string; signature: string }
   | { type: "tool_use"; id: string; name: string; input: WireInput }
   | { type: "tool_result"; tool_use_id: string; is_error?: boolean; content: string };
 
@@ -41,7 +42,8 @@ type WireEvent =
       index: number;
       delta:
         | { type: "input_json_delta"; partial_json: string }
-        | { type: "text_delta"; text: string };
+        | { type: "text_delta"; text: string }
+        | { type: "thinking_delta"; thinking: string };
     }
   | { type: "content_block_stop"; index: number };
 
@@ -183,6 +185,13 @@ export function toolInput(partial_json: string, index = 0, parent: string | null
 
 export function text(text: string) {
   return stream({ type: "content_block_delta", index: 9, delta: { type: "text_delta", text } });
+}
+
+export function thinking(thinking: string, parent: string | null = null) {
+  return stream(
+    { type: "content_block_delta", index: 8, delta: { type: "thinking_delta", thinking } },
+    parent,
+  );
 }
 
 export function assistant(

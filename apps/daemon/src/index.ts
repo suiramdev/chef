@@ -17,6 +17,7 @@ import { AgentAccountError, AgentAccountManager } from "./agent-accounts";
 import { readWorkspaceChanges, readWorkspaceFileDiff } from "./changes";
 import { ConversationError, ConversationManager } from "./conversations";
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
+import { forgeItems } from "./forge-items";
 import { inspectRepository, RepositoryError, withRepositories } from "./projects";
 import { listSkills, listWorkspaceFiles } from "./prompt-context";
 import {
@@ -481,6 +482,15 @@ const serve = (
             const names = new Map(threads.map((thread) => [thread.id, thread.name]));
 
             send({ id, type: "spending", spending: spending(usage, names) });
+
+            return;
+          }
+
+          if (command.type === "forge-items") {
+            const { projects, disabledForgeHosts } = yield* attempt(() => store.snapshot());
+            const items = yield* attempt(() => forgeItems(projects, disabledForgeHosts));
+
+            send({ id, type: "forge-items", forgeItems: items });
 
             return;
           }

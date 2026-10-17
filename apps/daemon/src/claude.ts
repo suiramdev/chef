@@ -115,6 +115,7 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
   request.signal.addEventListener("abort", abort, { once: true });
 
   const streamed = new Set<string>();
+  const streamedThinking = new Set<string>();
   let messageId: string | undefined;
   let sessionId: string | undefined;
   let result: SDKResultSuccess | undefined;
@@ -459,11 +460,22 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
             if (messageId) streamed.add(messageId);
             await request.onText?.(message.event.delta.text);
           }
+
+          if (
+            message.event.type === "content_block_delta" &&
+            message.event.delta.type === "thinking_delta"
+          ) {
+            if (messageId) streamedThinking.add(messageId);
+            await request.onThinking?.(message.event.delta.thinking);
+          }
         } else if (
           message.type === "assistant" &&
           (message.parent_tool_use_id === null || message.parent_tool_use_id === undefined)
         ) {
           for (const block of message.message.content) {
+            if (block.type === "thinking" && !streamedThinking.has(message.message.id))
+              await request.onThinking?.(block.thinking);
+
             if (block.type === "text" && !streamed.has(message.message.id))
               await request.onText?.(block.text);
 
