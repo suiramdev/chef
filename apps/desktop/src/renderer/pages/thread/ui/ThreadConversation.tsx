@@ -123,7 +123,9 @@ function DelegatedRun({ delegation }: { delegation: Delegation }) {
 }
 
 function PrimaryRunActivity({ activity }: { activity: PrimaryActivity }) {
-  const active = ["preparing", "running", "awaiting-approval"].includes(activity.status);
+  const active =
+    !activity.settled && ["preparing", "running", "awaiting-approval"].includes(activity.status);
+
   const completed = activity.tools.filter((tool) => tool.status === "completed").length;
   const failed = activity.tools.filter((tool) => tool.status === "failed").length;
   const unresolved = activity.tools.length - completed - failed;
@@ -480,10 +482,14 @@ export function ThreadConversation({
                   <DelegatedRun key={delegation.id} delegation={delegation} />
                 ),
                 message: (message) =>
-                  message.role === "assistant" &&
-                  !message.text &&
-                  active &&
-                  !message.complete ? null : (
+                  message.interim ? (
+                    <div key={message.id} data-slot="narration" className="text-muted-foreground">
+                      <ResponseMarkdown text={message.text} />
+                    </div>
+                  ) : message.role === "assistant" &&
+                    !message.text &&
+                    active &&
+                    !message.complete ? null : (
                     <Message
                       key={message.id}
                       from={message.role}

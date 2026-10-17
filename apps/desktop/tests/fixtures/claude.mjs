@@ -939,6 +939,23 @@ async function user(message) {
     return;
   }
 
+  if (prompt.includes("fixture:interleaved")) {
+    startMessage();
+    delta("I read the entry point first.");
+    toolStart("interleaved-read", "Read", 1);
+    toolInput("interleaved-read", "Read", { file_path: "/workspace/src/main.ts" }, 1);
+    toolResult("interleaved-read");
+    startMessage();
+    delta("Then I search for its callers.");
+    toolStart("interleaved-grep", "Grep", 1);
+    toolInput("interleaved-grep", "Grep", { pattern: "bootstrap", path: "/workspace/src" }, 1);
+    toolResult("interleaved-grep");
+    startMessage();
+    await complete("The entry point has one caller.");
+
+    return;
+  }
+
   if (prompt.includes("fixture:primary-cancel")) {
     toolStart("primary-cancel", "Bash");
     toolInput("primary-cancel", "Bash", { command: "sleep 3600" });

@@ -2411,6 +2411,47 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
   });
 });
 
+test("a primary Run's text and tool groups render in the order the agent produced them, also after replay", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(120_000);
+  await withDesktop(async (desktop) => {
+    const { window } = await openControlledConversation(desktop, "fixture:interleaved");
+    const log = window
+      .getByRole("region", { name: "Conversation transcript", exact: true })
+      .getByRole("log");
+
+    const sections = log.locator(
+      ':scope > article[data-from="assistant"], :scope > [data-slot="narration"], :scope > section[aria-label="Agent activity"]',
+    );
+
+    const answers = log.locator('article[data-from="assistant"]');
+
+    const expected = [
+      "I read the entry point first.",
+      "Read",
+      "Then I search for its callers.",
+      "Grep",
+      "The entry point has one caller.",
+    ];
+
+    for (const reload of [false, true]) {
+      if (reload) await window.reload();
+
+      await expect(sections).toHaveCount(expected.length);
+
+      for (const [index, text] of expected.entries())
+        await expect(sections.nth(index)).toContainText(text);
+
+      await expect(answers).toHaveCount(1);
+      await expect(answers).toContainText("The entry point has one caller.");
+    }
+
+    await desktop.screenshot(
+      path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, "interleaved.png"),
+    );
+  });
+});
+
 test("primary tool approval shows its correlated wait and denial remains a failed result after parent success", async () => {
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);

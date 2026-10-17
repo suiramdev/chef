@@ -15,6 +15,7 @@ type ConversationMessage = {
   text: string;
   complete: boolean;
   responseError: boolean;
+  interim: boolean;
   context: MessageContext | null;
 };
 
@@ -31,7 +32,9 @@ export type Delegation = {
 export type PrimaryActivity = {
   kind: "activity";
   id: string;
+  runId: string;
   status: ConversationStatus;
+  settled: boolean;
   tools: Array<
     { -readonly [Key in keyof ToolActivity]: ToolActivity[Key] } & { awaitingApproval: boolean }
   >;
@@ -54,20 +57,42 @@ export function projectConversation(
   events: ReadonlyArray<ConversationEvent>,
 ): ConversationProjection {
   const entries: ConversationProjection["entries"] = [];
-  const byId = new Map<string, ConversationMessage>();
+  const segments = new Map<string, ConversationMessage[]>();
   const delegations = new Map<string, Delegation>();
   const approvals = new Map<string, Approval>();
-  const activities = new Map<string, PrimaryActivity>();
+  const activities = new Map<string, PrimaryActivity[]>();
+  const latest = new Map<string, ConversationMessage | PrimaryActivity>();
   const tools = new Map<string, PrimaryActivity["tools"][number]>();
 
-  function activityFor(runId: string) {
-    let activity = activities.get(runId);
+  function follow(runId: string, segment: ConversationMessage | PrimaryActivity) {
+    const previous = latest.get(runId);
 
-    if (!activity) {
-      activity = { kind: "activity", id: runId, status: "running", tools: [] };
-      activities.set(runId, activity);
-      entries.push(activity);
-    }
+    if (previous?.kind === "message") {
+      previous.complete = true;
+      previous.interim = true;
+    } else if (previous) previous.settled = true;
+
+    latest.set(runId, segment);
+    entries.push(segment);
+  }
+
+  function activityFor(runId: string) {
+    const last = entries.at(-1);
+
+    if (last?.kind === "activity" && last.runId === runId) return last;
+    const groups = activities.get(runId) ?? [];
+    const activity: PrimaryActivity = {
+      kind: "activity",
+      id: `${runId}:${groups.length}`,
+      runId,
+      status: groups.at(-1)?.status ?? "running",
+      settled: false,
+      tools: [],
+    };
+
+    groups.push(activity);
+    activities.set(runId, groups);
+    follow(runId, activity);
 
     return activity;
   }
@@ -81,7 +106,6 @@ export function projectConversation(
     switch (event.type) {
       case "tool-activity": {
         if (delegation) break;
-        const activity = activityFor(event.runId);
         const key = `${event.runId}:${event.callId}`;
         const tool = tools.get(key);
 
@@ -97,7 +121,7 @@ export function projectConversation(
             awaitingApproval: false,
           };
 
-          activity.tools.push(started);
+          activityFor(event.runId).tools.push(started);
           tools.set(key, started);
         }
 
@@ -129,35 +153,58 @@ export function projectConversation(
           text: "",
           complete: false,
           responseError: false,
+          interim: false,
           context: event.role === "user" ? (event.context ?? null) : null,
         };
 
-        entries.push(message);
-        byId.set(message.id, message);
-        const activity = activities.get(event.runId);
+        segments.set(message.id, [message]);
 
-        if (event.role === "user" && activity) {
-          const index = entries.indexOf(activity);
-          entries.splice(index, 1);
+        if (event.role === "assistant") {
+          follow(event.runId, message);
+
+          break;
+        }
+
+        entries.push(message);
+
+        for (const activity of activities.get(event.runId) ?? []) {
+          entries.splice(entries.indexOf(activity), 1);
           entries.push(activity);
         }
 
         break;
       }
       case "message-delta": {
-        if (delegation) delegation.text += event.text;
-        else {
-          const message = byId.get(event.messageId);
+        if (delegation) {
+          delegation.text += event.text;
 
-          if (message) message.text += event.text;
+          break;
         }
+
+        const list = segments.get(event.messageId);
+        let segment = list?.at(-1);
+
+        if (!list || !segment) break;
+
+        if (segment.role === "assistant" && entries.at(-1) !== segment) {
+          segment = {
+            ...segment,
+            id: `${event.messageId}:${list.length}`,
+            text: "",
+            complete: false,
+            interim: false,
+          };
+
+          list.push(segment);
+          follow(event.runId, segment);
+        }
+
+        segment.text += event.text;
 
         break;
       }
       case "message-end": {
-        const message = byId.get(event.messageId);
-
-        if (message) message.complete = true;
+        for (const segment of segments.get(event.messageId) ?? []) segment.complete = true;
         break;
       }
       case "run-status":
@@ -174,8 +221,8 @@ export function projectConversation(
 
         status = event.status;
         statusMessage = event.message;
-        const activity = activities.get(event.runId);
-        if (activity) activity.status = event.status;
+        const groups = activities.get(event.runId);
+        if (groups) for (const activity of groups) activity.status = event.status;
         else if (!terminal(event.status)) activityFor(event.runId).status = event.status;
         if (terminal(status)) {
           approvals.clear();
@@ -206,7 +253,10 @@ export function projectConversation(
 
   return {
     entries: entries.filter(
-      (entry) => entry.kind !== "activity" || entry.tools.length > 0 || !terminal(entry.status),
+      (entry) =>
+        entry.kind !== "activity" ||
+        entry.tools.length > 0 ||
+        (!entry.settled && !terminal(entry.status)),
     ),
     approvals: [...approvals.values()],
     status,
