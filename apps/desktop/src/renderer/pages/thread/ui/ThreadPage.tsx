@@ -26,6 +26,7 @@ import { toast } from "sonner";
 import { useAccountModels } from "../../../features/select-model";
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
 import { useConversation } from "../model/use-conversation";
+import { useThreadPrompt } from "../model/use-thread-prompt";
 import { statusLabels, ThreadConversation } from "./ThreadConversation";
 import { ThreadPullRequests } from "./ThreadPullRequests";
 import { ThreadUsage } from "./ThreadUsage";
@@ -107,9 +108,11 @@ export function ThreadPage({ threadId }: { threadId: string }) {
       sessions={sessions}
       workspaceSummary={<WorkspaceSummary thread={thread} project={project} />}
     >
-      <section className="mx-auto w-full max-w-6xl px-6 py-6">
-        <ThreadPullRequests thread={thread} project={project} />
-      </section>
+      {({ showPullRequests }) => (
+        <section className="mx-auto w-full max-w-6xl px-6 py-6">
+          <ThreadPullRequests thread={thread} project={project} onDetails={showPullRequests} />
+        </section>
+      )}
     </ThreadWorkbench>
   );
 }
@@ -125,6 +128,7 @@ function ConversationWorkspace({
 }) {
   const conversation = useConversation(thread.id);
   const catalog = useAccountModels(thread.agentAccountId);
+  const prompt = useThreadPrompt(thread, conversation);
   const { view, connectionLost } = useDesktopState();
   const account =
     view.status === "ready"
@@ -142,6 +146,7 @@ function ConversationWorkspace({
       thread={thread}
       project={project}
       sessions={sessions}
+      prompt={prompt}
       workspaceReason={
         conversation.status === "preparing"
           ? "Workspaces are still being prepared."
@@ -197,7 +202,23 @@ function ConversationWorkspace({
         </>
       )}
     >
-      <ThreadConversation thread={thread} project={project} conversation={conversation} />
+      {({ showPullRequests }) => (
+        <ThreadConversation
+          thread={thread}
+          project={project}
+          conversation={conversation}
+          pullRequests={
+            thread.workspaces.length > 0 && (
+              <ThreadPullRequests
+                thread={thread}
+                project={project}
+                prompt={prompt}
+                onDetails={showPullRequests}
+              />
+            )
+          }
+        />
+      )}
     </ThreadWorkbench>
   );
 }

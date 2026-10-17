@@ -225,7 +225,7 @@ export type ThreadWorkspace = typeof ThreadWorkspace.Type;
 
 export const ThreadPane = Schema.Struct({
   id: Schema.NonEmptyString.pipe(Schema.maxLength(64)),
-  kind: Schema.Literal("chat", "terminal", "changes"),
+  kind: Schema.Literal("chat", "terminal", "changes", "pull-request"),
   repositoryId: Schema.NullOr(Schema.UUID),
   sessionId: Schema.NullOr(Schema.UUID),
 });
@@ -356,19 +356,34 @@ export const PullRequestCheck = Schema.Struct({
 
 export type PullRequestCheck = typeof PullRequestCheck.Type;
 
+export const GitHubBranch = Schema.Struct({ repository: Schema.String, branch: Schema.String });
+
+export type GitHubBranch = typeof GitHubBranch.Type;
+
+export const PullRequestMergeMethod = Schema.Literal("squash", "merge", "rebase");
+
+export type PullRequestMergeMethod = typeof PullRequestMergeMethod.Type;
+
 export const PullRequest = Schema.Struct({
   number: Schema.Int,
   title: Schema.String,
+  body: Schema.String,
   url: Schema.String,
   state: Schema.Literal("open", "draft", "merged", "closed"),
+  baseRepository: Schema.NullOr(Schema.String),
+  baseBranch: Schema.String,
+  headBranch: Schema.String,
+  headCommit: Schema.String,
+  mergeable: Schema.Literal("mergeable", "conflicting", "unknown"),
+  mergeState: Schema.Literal("clean", "blocked", "behind", "unstable", "dirty", "draft", "unknown"),
+  mergeMethods: Schema.Array(PullRequestMergeMethod),
+  additions: Schema.Int,
+  deletions: Schema.Int,
+  changedFiles: Schema.Int,
   checks: Schema.Array(PullRequestCheck),
 });
 
 export type PullRequest = typeof PullRequest.Type;
-
-export const GitHubBranch = Schema.Struct({ repository: Schema.String, branch: Schema.String });
-
-export type GitHubBranch = typeof GitHubBranch.Type;
 
 export const WorkspacePullRequest = Schema.Struct({
   repositoryId: Schema.UUID,

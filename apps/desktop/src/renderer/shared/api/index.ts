@@ -205,6 +205,36 @@ export const desktop = {
 
     return response.days;
   },
+  updatePullRequest: async (
+    command: Extract<Command, { type: "update-pull-request" }>,
+  ): Promise<PullRequest> => {
+    const response = await send(command);
+
+    if (response.type !== "pull-request-updated")
+      throw new Error("Unexpected response from the local service");
+
+    return response.pullRequest;
+  },
+  mergePullRequest: async (
+    command: Extract<Command, { type: "merge-pull-request" }>,
+  ): Promise<PullRequest> => {
+    const response = await send(command);
+
+    if (response.type !== "pull-request-updated")
+      throw new Error("Unexpected response from the local service");
+
+    return response.pullRequest;
+  },
+  pullRequestBranches: async (
+    command: Extract<Command, { type: "pull-request-branches" }>,
+  ): Promise<ReadonlyArray<string>> => {
+    const response = await send(command);
+
+    if (response.type !== "pull-request-branches")
+      throw new Error("Unexpected response from the local service");
+
+    return response.branches;
+  },
   repositoryBranches: async (
     projectId: string,
     repositoryId: string,

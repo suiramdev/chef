@@ -20,6 +20,11 @@ const Variables = Schema.Struct({
   ref: Schema.optional(Schema.String),
   id: Schema.optional(Schema.String),
   after: Schema.optional(Schema.String),
+  title: Schema.optional(Schema.String),
+  body: Schema.optional(Schema.String),
+  base: Schema.optional(Schema.String),
+  method: Schema.optional(Schema.String),
+  expected: Schema.optional(Schema.String),
 });
 
 type Variables = typeof Variables.Type;
@@ -90,15 +95,32 @@ function pullRequest(
   state: "OPEN" | "CLOSED" | "MERGED",
   checks: unknown[],
   endCursor: string | null,
+  fields: Partial<Record<"title" | "body" | "mergeable" | "mergeStateStatus", string>> = {},
 ) {
   return {
     id: `PR_${number}`,
     number,
     title: `Fixture change ${number}`,
+    body: "",
     url: `https://github.com/octo/engine/pull/${number}`,
     state,
     isDraft: false,
+    baseRepository: {
+      nameWithOwner: "octo/engine",
+      mergeCommitAllowed: true,
+      squashMergeAllowed: true,
+      rebaseMergeAllowed: true,
+    },
+    baseRefName: "trunk",
+    headRefName: "published",
+    headRefOid: "c0ffee12",
+    mergeable: "MERGEABLE",
+    mergeStateStatus: "CLEAN",
+    additions: 12,
+    deletions: 3,
+    changedFiles: 2,
     ...contexts(checks, endCursor),
+    ...fields,
   };
 }
 
@@ -308,7 +330,9 @@ test("a Thread shows the GitHub pull request of its published branch and all its
           const firstBranch = workspaces[0]?.branch ?? "";
 
           await expect(sidebarThread).toHaveAccessibleDescription(
-            `Branch ${firstBranch} and 1 more repository in a worktree. Pull request #12 open`,
+            new RegExp(
+              `^Branch ${firstBranch} and 1 more repository in a worktree\\. Pull request #12 open\\. Last activity `,
+            ),
           );
 
           await expect(sidebarThread).toContainText(firstBranch);
@@ -331,11 +355,15 @@ test("a Thread shows the GitHub pull request of its published branch and all its
             { id: "PR_12", after: "page-2" },
           ]);
 
-          await section
-            .getByRole("button", { name: "Checks: 1 failed · 1 pending · 2 passed", exact: true })
-            .click();
+          await expect(
+            section.getByText("Checks: 1 failed · 1 pending · 2 passed", { exact: true }),
+          ).toBeVisible();
 
-          const checks = section.getByRole("list", { name: "Checks for #12", exact: true });
+          await expect(section.getByText(/^Conflicts with/)).toHaveCount(0);
+
+          await section.getByRole("button", { name: "Details for #12", exact: true }).click();
+          const details = window.getByRole("region", { name: "Pull request details", exact: true });
+          const checks = details.getByRole("list", { name: "Checks for #12", exact: true });
 
           await expect(checks.getByRole("listitem")).toHaveText([
             /^build\s*Passed$/,
@@ -350,6 +378,13 @@ test("a Thread shows the GitHub pull request of its published branch and all its
           );
 
           await expect(checks.getByRole("link", { name: "deploy" })).toHaveCount(0);
+          await expect(details.getByText("No conflicts with trunk", { exact: true })).toBeVisible();
+          await expect(
+            details.getByRole("button", { name: "Refresh pull request", exact: true }),
+          ).toBeEnabled();
+
+          await desktop.screenshot(path.join(test.info().outputDir, "pull-request-details.png"));
+          await window.getByRole("tab", { name: "Chat", exact: true }).click();
 
           const refresh = section.getByRole("button", {
             name: "Refresh pull request",
@@ -442,8 +477,155 @@ test("a Thread shows the GitHub pull request of its published branch and all its
           await rm(workspace.workspacePath);
           await rename(moved, workspace.workspacePath);
 
+          let current = pullRequest(
+            12,
+            "OPEN",
+            [check("build", "SUCCESS", "https://github.com/octo/engine/actions/runs/1")],
+            null,
+            { mergeable: "CONFLICTING", mergeStateStatus: "DIRTY" },
+          );
+
+          const payload = (mutation: string) => ({
+            status: 200,
+            body: { data: { [mutation]: { pullRequest: current } } },
+          });
+
+          respond = (variables) => {
+            if (variables.method !== undefined) {
+              current = { ...current, state: "MERGED" };
+
+              return payload("mergePullRequest");
+            }
+
+            if (variables.title !== undefined) {
+              current = {
+                ...current,
+                title: variables.title,
+                body: variables.body ?? "",
+                baseRefName: variables.base ?? current.baseRefName,
+                mergeable: "MERGEABLE",
+                mergeStateStatus: "CLEAN",
+              };
+
+              return payload("updatePullRequest");
+            }
+
+            return variables.owner === "octo"
+              ? {
+                  status: 200,
+                  body: {
+                    data: {
+                      repository: {
+                        defaultBranchRef: { name: "trunk" },
+                        refs: { nodes: [{ name: "release" }, { name: "trunk" }] },
+                      },
+                    },
+                  },
+                }
+              : headReply([current], []);
+          };
+
+          await refresh.click();
+
+          await expect(message("Conflicts with trunk")).toBeVisible();
+
+          await desktop.screenshot(path.join(test.info().outputDir, "pull-request-conflict.png"));
+
+          await section.getByRole("button", { name: "Details for #12", exact: true }).click();
+
+          await expect(details.getByText("Conflicts with trunk", { exact: true })).toBeVisible();
+          await expect(
+            details.getByRole("button", { name: "Merge pull request", exact: true }),
+          ).toBeDisabled();
+
+          await details.getByRole("button", { name: "Fix conflicts", exact: true }).click();
+
+          await expect(
+            window
+              .getByRole("log", { name: "Messages", exact: true })
+              .getByText(
+                "Merge the latest octo/engine's trunk into published, resolve every conflict",
+              ),
+          ).toBeVisible();
+
+          await expect
+            .poll(async () => {
+              const snapshot = await request(window, { type: "snapshot" });
+
+              return snapshot.type === "snapshot" ? snapshot.snapshot.activity.length : undefined;
+            })
+            .toBe(0);
+
+          await window.getByRole("tab", { name: "Pull request", exact: true }).click();
+          await details.getByRole("button", { name: "Edit", exact: true }).click();
+          const dialog = window.getByRole("dialog", { name: "Edit pull request #12", exact: true });
+          const title = dialog.getByLabel("Title", { exact: true });
+          const description = dialog.getByLabel("Description", { exact: true });
+          const base = dialog.getByRole("combobox", { name: "Base branch", exact: true });
+
+          await expect(title).toHaveValue("Fixture change 12");
+          await expect(base).toBeEnabled();
+
+          await title.fill("Ship the engine");
+          await description.fill("Adds ");
+          await description.press("End");
+          await description.press("ControlOrMeta+b");
+          await description.pressSequentially("the engine");
+
+          await expect(description).toHaveValue("Adds **the engine**");
+
+          await dialog.getByRole("tab", { name: "Preview", exact: true }).click();
+
+          await expect(dialog.locator("strong", { hasText: "the engine" })).toBeVisible();
+
+          await base.fill("rel");
+          await dialog.page().getByRole("option", { name: "release", exact: true }).click();
+          await desktop.screenshot(path.join(test.info().outputDir, "pull-request-edit.png"));
+          await dialog.getByRole("button", { name: "Save changes", exact: true }).click();
+
+          await expect(dialog).toHaveCount(0);
+          await expect(
+            details.getByRole("heading", { name: "Ship the engine", exact: true }),
+          ).toBeVisible();
+
+          await expect(details.getByText("octo/engine:release", { exact: true })).toBeVisible();
+          await expect(
+            details.getByText("No conflicts with release", { exact: true }),
+          ).toBeVisible();
+
+          expect(lookups.filter((variables) => variables.title !== undefined)).toEqual([
+            {
+              id: "PR_12",
+              title: "Ship the engine",
+              body: "Adds **the engine**",
+              base: "release",
+            },
+          ]);
+
+          await details.getByRole("button", { name: "Merge pull request", exact: true }).click();
+          const confirm = window.getByRole("alertdialog", {
+            name: "Merge #12 into release?",
+            exact: true,
+          });
+
+          await expect(confirm.getByRole("radio", { name: "Squash and merge" })).toBeChecked();
+
+          await confirm.getByRole("radio", { name: "Create a merge commit" }).click();
+          await confirm.getByRole("button", { name: "Create a merge commit", exact: true }).click();
+
+          await expect(confirm).toHaveCount(0);
+          await expect(details.getByText("Merged", { exact: true })).toBeVisible();
+          await expect(
+            details.getByRole("button", { name: "Merge pull request", exact: true }),
+          ).toHaveCount(0);
+
+          expect(lookups.filter((variables) => variables.method !== undefined)).toEqual([
+            { id: "PR_12", method: "MERGE", expected: "c0ffee12" },
+          ]);
+
           await desktop.close();
           await desktop.stopDaemon();
+          const offline = lookups.length;
           const withoutGh = path.join(desktop.directory, "without-gh");
           await mkdir(withoutGh);
           await symlink(process.execPath, path.join(withoutGh, "node"));
@@ -467,11 +649,11 @@ test("a Thread shows the GitHub pull request of its published branch and all its
 
           await expect(
             window
-              .getByRole("region", { name: "Pull requests", exact: true })
+              .getByRole("region", { name: "Pull request details", exact: true })
               .getByText("Install GitHub CLI (gh) to see pull requests.", { exact: true }),
           ).toBeVisible();
 
-          expect(lookups).toHaveLength(before);
+          expect(lookups).toHaveLength(offline);
         }),
       catch: (error) => error,
     }).pipe(

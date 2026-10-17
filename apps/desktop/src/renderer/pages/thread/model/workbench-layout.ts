@@ -74,6 +74,7 @@ export function placePane(
 
 export function paneTitle(pane: ThreadPane, panes: ThreadLayout["panes"]): string {
   if (pane.kind === "chat") return "Chat";
+  if (pane.kind === "pull-request") return "Pull request";
   const number =
     panes.filter((item) => item.kind === pane.kind).findIndex((item) => item.id === pane.id) + 1;
 

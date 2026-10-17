@@ -10,7 +10,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/compo
 import { Spinner } from "@chef/ui/components/spinner";
 import { Link } from "@tanstack/react-router";
 import { Effect, Match } from "effect";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ApprovalModeControl } from "../../../features/select-approval-mode";
 import {
@@ -36,7 +36,6 @@ import type { ConversationState } from "../model/use-conversation";
 import { ApprovalRequest } from "./ApprovalRequest";
 import { Message, ResponseMarkdown } from "./conversation-transcript";
 import { MessageAttachments } from "./MessageAttachments";
-import { ThreadPullRequests } from "./ThreadPullRequests";
 import { UserMessageText } from "./UserMessageText";
 
 export const statusLabels = {
@@ -218,10 +217,12 @@ export function ThreadConversation({
   thread,
   project,
   conversation,
+  pullRequests,
 }: {
   thread: Thread;
   project: Project;
   conversation: ConversationState;
+  pullRequests?: ReactNode;
 }) {
   const { view, connectionLost } = useDesktopState();
   const account =
@@ -470,7 +471,7 @@ export function ThreadConversation({
               conversation.status === "running",
           }}
         >
-          {thread.workspaces.length > 0 && <ThreadPullRequests thread={thread} project={project} />}
+          {pullRequests}
           {conversation.entries.map((entry) =>
             Match.value(entry).pipe(
               Match.discriminatorsExhaustive("kind")({

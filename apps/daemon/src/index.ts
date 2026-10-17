@@ -19,7 +19,13 @@ import { ConversationError, ConversationManager } from "./conversations";
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
 import { inspectRepository, RepositoryError, withRepositories } from "./projects";
 import { listSkills, listWorkspaceFiles } from "./prompt-context";
-import { createPullRequest, threadPullRequests } from "./pull-requests";
+import {
+  createPullRequest,
+  mergePullRequest,
+  pullRequestBranches,
+  threadPullRequests,
+  updatePullRequest,
+} from "./pull-requests";
 import { PromptRephraser } from "./rephrase";
 import { TerminalError, TerminalManager } from "./terminals";
 import { inspectThreadCheckout, removeThreadWorktree, repositoryBranches } from "./threads";
@@ -345,7 +351,13 @@ const serve = (
             return;
           }
 
-          if (command.type === "thread-pull-requests" || command.type === "create-pull-request") {
+          if (
+            command.type === "thread-pull-requests" ||
+            command.type === "create-pull-request" ||
+            command.type === "update-pull-request" ||
+            command.type === "merge-pull-request" ||
+            command.type === "pull-request-branches"
+          ) {
             const snapshot = yield* attempt(() => store.snapshot());
             const thread = snapshot.threads.find((item) => item.id === command.threadId);
 
@@ -366,6 +378,33 @@ const serve = (
                 repositoryId: command.repositoryId,
                 pullRequest,
               });
+
+              return;
+            }
+
+            if (command.type === "update-pull-request" || command.type === "merge-pull-request") {
+              const pullRequest = yield* attempt(() =>
+                command.type === "update-pull-request"
+                  ? updatePullRequest(thread, repositories, command, shutdownController.signal)
+                  : mergePullRequest(thread, repositories, command, shutdownController.signal),
+              );
+
+              send({
+                id,
+                type: "pull-request-updated",
+                repositoryId: command.repositoryId,
+                pullRequest,
+              });
+
+              return;
+            }
+
+            if (command.type === "pull-request-branches") {
+              const branches = yield* attempt(() =>
+                pullRequestBranches(thread, repositories, command, shutdownController.signal),
+              );
+
+              send({ id, type: "pull-request-branches", branches });
 
               return;
             }

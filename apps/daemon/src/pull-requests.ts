@@ -1,6 +1,7 @@
 import type {
   PullRequest,
   PullRequestCheck,
+  PullRequestMergeMethod,
   Repository,
   Thread,
   WorkspacePullRequest,
@@ -51,9 +52,26 @@ const PullRequestFields = {
   id: Schema.String,
   number: Schema.Int,
   title: Schema.String,
+  body: Schema.String,
   url: Schema.String,
   state: Schema.Literal("OPEN", "CLOSED", "MERGED"),
   isDraft: Schema.Boolean,
+  baseRepository: Schema.NullOr(
+    Schema.Struct({
+      nameWithOwner: Schema.String,
+      mergeCommitAllowed: Schema.Boolean,
+      squashMergeAllowed: Schema.Boolean,
+      rebaseMergeAllowed: Schema.Boolean,
+    }),
+  ),
+  baseRefName: Schema.String,
+  headRefName: Schema.String,
+  headRefOid: Schema.String,
+  mergeable: Schema.Literal("MERGEABLE", "CONFLICTING", "UNKNOWN"),
+  mergeStateStatus: Schema.String,
+  additions: Schema.Int,
+  deletions: Schema.Int,
+  changedFiles: Schema.Int,
 };
 
 const PullRequestNode = Schema.Struct({ ...PullRequestFields, commits: LastCommit });
@@ -109,8 +127,11 @@ const contextFields = `nodes {
 }
 pageInfo { hasNextPage endCursor }`;
 
+const pullRequestFieldList =
+  "id number title body url state isDraft baseRepository { nameWithOwner mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed } baseRefName headRefName headRefOid mergeable mergeStateStatus additions deletions changedFiles";
+
 const pullRequestFragment = `fragment pullRequest on PullRequest {
-  id number title url state isDraft
+  ${pullRequestFieldList}
   commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { ${contextFields} } } } } }
 }`;
 
@@ -315,6 +336,16 @@ function allChecks(
   });
 }
 
+const mergeStates: Partial<Record<string, PullRequest["mergeState"]>> = {
+  CLEAN: "clean",
+  HAS_HOOKS: "clean",
+  BLOCKED: "blocked",
+  BEHIND: "behind",
+  UNSTABLE: "unstable",
+  DIRTY: "dirty",
+  DRAFT: "draft",
+};
+
 function pullRequestMetadata(
   node: Omit<typeof PullRequestNode.Type, "commits">,
   checks: ReadonlyArray<PullRequestCheck>,
@@ -329,19 +360,38 @@ function pullRequestMetadata(
   return Effect.succeed({
     number: node.number,
     title: node.title,
+    body: node.body,
     url,
     state: Match.value(node.state).pipe(
       Match.when("MERGED", () => "merged" as const),
       Match.when("CLOSED", () => "closed" as const),
       Match.orElse(() => (node.isDraft ? ("draft" as const) : ("open" as const))),
     ),
+    baseRepository: node.baseRepository?.nameWithOwner ?? null,
+    baseBranch: node.baseRefName,
+    headBranch: node.headRefName,
+    headCommit: node.headRefOid,
+    mergeable: Match.value(node.mergeable).pipe(
+      Match.when("MERGEABLE", () => "mergeable" as const),
+      Match.when("CONFLICTING", () => "conflicting" as const),
+      Match.orElse(() => "unknown" as const),
+    ),
+    mergeState: mergeStates[node.mergeStateStatus] ?? "unknown",
+    mergeMethods: node.baseRepository
+      ? [
+          ...(node.baseRepository.squashMergeAllowed ? (["squash"] as const) : []),
+          ...(node.baseRepository.mergeCommitAllowed ? (["merge"] as const) : []),
+          ...(node.baseRepository.rebaseMergeAllowed ? (["rebase"] as const) : []),
+        ]
+      : [],
+    additions: node.additions,
+    deletions: node.deletions,
+    changedFiles: node.changedFiles,
     checks,
   });
 }
 
-function failureKind(
-  cause: unknown,
-): "missing-cli" | "sign-in" | "not-found" | "exists" | "failed" {
+function commandFailure(cause: unknown) {
   const output = Schema.decodeUnknownOption(CommandOutput)(cause).pipe(
     Option.getOrElse(() => ({ stdout: undefined, stderr: undefined })),
   );
@@ -349,6 +399,14 @@ function failureKind(
   const errors = Schema.decodeUnknownOption(GraphQLErrors)(output.stdout ?? "").pipe(
     Option.match({ onNone: () => [], onSome: ({ errors }) => errors }),
   );
+
+  return { output, errors };
+}
+
+function failureKind(
+  cause: unknown,
+): "missing-cli" | "sign-in" | "not-found" | "exists" | "failed" {
+  const { output, errors } = commandFailure(cause);
 
   if (hasErrorCode(cause, "ENOENT")) return "missing-cli";
   if ((isSystemError(cause) && cause.code === 4) || /HTTP 401/.test(output.stderr ?? ""))
@@ -567,6 +625,33 @@ const CreatedPullRequest = Schema.parseJson(
   }),
 );
 
+const UpdatedPullRequest = Schema.parseJson(
+  Schema.Struct({
+    data: Schema.Struct({
+      updatePullRequest: Schema.Struct({ pullRequest: PullRequestNode }),
+    }),
+  }),
+);
+
+const MergedPullRequest = Schema.parseJson(
+  Schema.Struct({
+    data: Schema.Struct({
+      mergePullRequest: Schema.Struct({ pullRequest: PullRequestNode }),
+    }),
+  }),
+);
+
+const BaseBranches = Schema.parseJson(
+  Schema.Struct({
+    data: Schema.Struct({
+      repository: Schema.Struct({
+        defaultBranchRef: DefaultBranch,
+        refs: Schema.Struct({ nodes: Schema.Array(Schema.Struct({ name: Schema.String })) }),
+      }),
+    }),
+  }),
+);
+
 const repositoryQuery = `query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
     id
@@ -577,23 +662,51 @@ const repositoryQuery = `query($owner: String!, $name: String!) {
 
 const createMutation = `mutation($repositoryId: ID!, $baseRefName: String!, $headRefName: String!, $headRepositoryId: ID, $title: String!, $body: String!) {
   createPullRequest(input: { repositoryId: $repositoryId, baseRefName: $baseRefName, headRefName: $headRefName, headRepositoryId: $headRepositoryId, title: $title, body: $body }) {
-    pullRequest { id number title url state isDraft }
+    pullRequest { ${pullRequestFieldList} }
   }
 }`;
 
-const creating = new Set<string>();
+const updateMutation = `mutation($id: ID!, $title: String!, $body: String!, $base: String!) {
+  updatePullRequest(input: { pullRequestId: $id, title: $title, body: $body, baseRefName: $base }) {
+    pullRequest { ...pullRequest }
+  }
+}
+${pullRequestFragment}`;
 
-export function createPullRequest(
-  thread: Thread,
-  repositories: ReadonlyArray<Repository>,
-  command: { repositoryId: string; title: string; body: string },
-  signal: AbortSignal,
-): Promise<PullRequest> {
-  const workspace = thread.workspaces.find((item) => item.repositoryId === command.repositoryId);
+const mergeMutation = `mutation($id: ID!, $method: PullRequestMergeMethod!, $expected: GitObjectID!) {
+  mergePullRequest(input: { pullRequestId: $id, mergeMethod: $method, expectedHeadOid: $expected }) {
+    pullRequest { ...pullRequest }
+  }
+}
+${pullRequestFragment}`;
+
+const branchesQuery = `query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    defaultBranchRef { name }
+    refs(refPrefix: "refs/heads/", first: 100, orderBy: { field: TAG_COMMIT_DATE, direction: DESC }) { nodes { name } }
+  }
+}`;
+
+type Action = "create" | "update" | "merge" | "load";
+
+const mergeLabels: Record<PullRequestMergeMethod, string> = {
+  squash: "squash",
+  merge: "merge commit",
+  rebase: "rebase",
+};
+
+const busy = new Set<string>();
+
+function threadWorkspace(thread: Thread, repositoryId: string): Thread["workspaces"][number] {
+  const workspace = thread.workspaces.find((item) => item.repositoryId === repositoryId);
 
   if (!workspace)
     throw new RepositoryError("This Repository isn't part of the Thread.", "repository");
 
+  return workspace;
+}
+
+function validTitle(command: { title: string; body: string }): string {
   const title = command.title.trim();
 
   if (!title || title.length > 256)
@@ -605,40 +718,146 @@ export function createPullRequest(
       "body",
     );
 
-  const key = `${thread.id}:${workspace.repositoryId}`;
+  return title;
+}
 
-  if (creating.has(key))
-    throw new RepositoryError("This pull request is already being created.", "repository");
+function claim(thread: Thread, repositoryId: string, message: string): string {
+  const key = `${thread.id}:${repositoryId}`;
 
-  creating.add(key);
+  if (busy.has(key)) throw new RepositoryError(message, "repository");
+  busy.add(key);
+
+  return key;
+}
+
+function publishedHead(
+  workspace: Thread["workspaces"][number],
+  repositories: ReadonlyArray<Repository>,
+  signal: AbortSignal,
+  action: Action,
+): Effect.Effect<{ head: Head; branch: string }, RepositoryError> {
+  return resolveWorkspace(
+    workspace,
+    repositories.find((item) => item.id === workspace.repositoryId),
+    signal,
+  ).pipe(
+    Effect.flatMap((resolved) =>
+      resolved.kind === "published"
+        ? Effect.succeed(resolved)
+        : Effect.fail(
+            new RepositoryError(
+              Match.value(resolved.result).pipe(
+                Match.when({ status: "unavailable" }, ({ message }) => message),
+                Match.when({ status: "detached" }, () =>
+                  action === "create"
+                    ? "Check out a branch before creating a pull request."
+                    : "Check out the pull request's branch to manage it from Chef.",
+                ),
+                Match.orElse(
+                  () =>
+                    `This branch has no GitHub remote, so Chef can't ${action} its pull request.`,
+                ),
+              ),
+              "repository",
+            ),
+          ),
+    ),
+  );
+}
+
+function currentPullRequest(
+  workspace: Thread["workspaces"][number],
+  repositories: ReadonlyArray<Repository>,
+  number: number,
+  signal: AbortSignal,
+  action: Action,
+  onHost: (hostname: string) => void,
+) {
+  return Effect.gen(function* () {
+    const { head } = yield* publishedHead(workspace, repositories, signal, action);
+    onHost(head.hostname);
+    const { data } = yield* graphql(head.hostname, [
+      `query=${headQuery}`,
+      `owner=${head.owner}`,
+      `name=${head.name}`,
+      `ref=${head.ref}`,
+    ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknown(HeadPullRequests)(stdout)));
+
+    const node = data.repository.ref?.open.nodes[0] ?? data.repository.ref?.latest.nodes[0];
+
+    if (node?.number !== number)
+      return yield* Effect.fail(
+        new RepositoryError(
+          `Pull request #${number} no longer belongs to this branch. Refresh to see its current pull request.`,
+          "repository",
+        ),
+      );
+
+    return { head, node };
+  });
+}
+
+function actionFailure(cause: unknown, hostname: string, action: Action): RepositoryError {
+  if (cause instanceof RepositoryError) return cause;
+  const message = commandFailure(cause).errors.find((error) => error.message)?.message;
+
+  return new RepositoryError(
+    Match.value(failureKind(cause)).pipe(
+      Match.when("missing-cli", () => `Install GitHub CLI (gh) to ${action} pull requests.`),
+      Match.when(
+        "sign-in",
+        () => `Sign in with gh auth login --hostname ${hostname} to ${action} pull requests.`,
+      ),
+      Match.when(
+        "exists",
+        () => "A pull request already exists for this branch. Refresh to see it.",
+      ),
+      Match.when(
+        "not-found",
+        () =>
+          "GitHub can't find this repository with your gh sign-in. Check the remote and your access.",
+      ),
+      Match.orElse(() =>
+        Match.value(action).pipe(
+          Match.when(
+            "create",
+            () =>
+              "GitHub couldn't create the pull request. Check that the branch has commits to propose, then try again.",
+          ),
+          Match.when("update", () =>
+            message
+              ? `GitHub couldn't save the pull request: ${message}`
+              : "GitHub couldn't save the pull request. Check that the base branch exists and that you can edit it, then try again.",
+          ),
+          Match.when("merge", () =>
+            message
+              ? `GitHub couldn't merge the pull request: ${message}`
+              : "GitHub couldn't merge the pull request. Refresh to check its merge status, then try again.",
+          ),
+          Match.orElse(
+            () => "Couldn't load branches from GitHub. Check your connection, then try again.",
+          ),
+        ),
+      ),
+    ),
+    "repository",
+  );
+}
+
+export function createPullRequest(
+  thread: Thread,
+  repositories: ReadonlyArray<Repository>,
+  command: { repositoryId: string; title: string; body: string },
+  signal: AbortSignal,
+): Promise<PullRequest> {
+  const workspace = threadWorkspace(thread, command.repositoryId);
+  const title = validTitle(command);
+  const key = claim(thread, workspace.repositoryId, "This pull request is already being created.");
   let hostname = "github.com";
 
   return runPromise(
     Effect.gen(function* () {
-      const resolved = yield* resolveWorkspace(
-        workspace,
-        repositories.find((item) => item.id === workspace.repositoryId),
-        signal,
-      );
-
-      if (resolved.kind === "stopped")
-        return yield* Effect.fail(
-          new RepositoryError(
-            Match.value(resolved.result).pipe(
-              Match.when({ status: "unavailable" }, ({ message }) => message),
-              Match.when(
-                { status: "detached" },
-                () => "Check out a branch before creating a pull request.",
-              ),
-              Match.orElse(
-                () => "This branch has no GitHub remote, so Chef can't create its pull request.",
-              ),
-            ),
-            "repository",
-          ),
-        );
-
-      const { head, branch } = resolved;
+      const { head, branch } = yield* publishedHead(workspace, repositories, signal, "create");
       hostname = head.hostname;
       const target = yield* graphql(head.hostname, [
         `query=${repositoryQuery}`,
@@ -696,40 +915,166 @@ export function createPullRequest(
 
       return yield* pullRequestMetadata(created.data.createPullRequest.pullRequest, []);
     }).pipe(
-      Effect.catchAll((cause) =>
-        Effect.fail(
-          cause instanceof RepositoryError
-            ? cause
-            : new RepositoryError(
-                Match.value(failureKind(cause)).pipe(
-                  Match.when(
-                    "missing-cli",
-                    () => "Install GitHub CLI (gh) to create pull requests.",
-                  ),
-                  Match.when(
-                    "sign-in",
-                    () =>
-                      `Sign in with gh auth login --hostname ${hostname} to create pull requests.`,
-                  ),
-                  Match.when(
-                    "exists",
-                    () => "A pull request already exists for this branch. Refresh to see it.",
-                  ),
-                  Match.when(
-                    "not-found",
-                    () =>
-                      "GitHub can't find this repository with your gh sign-in. Check the remote and your access.",
-                  ),
-                  Match.orElse(
-                    () =>
-                      "GitHub couldn't create the pull request. Check that the branch has commits to propose, then try again.",
-                  ),
-                ),
-                "repository",
-              ),
-        ),
-      ),
-      Effect.ensuring(Effect.sync(() => creating.delete(key))),
+      Effect.catchAll((cause) => Effect.fail(actionFailure(cause, hostname, "create"))),
+      Effect.ensuring(Effect.sync(() => busy.delete(key))),
     ),
+  );
+}
+
+export function updatePullRequest(
+  thread: Thread,
+  repositories: ReadonlyArray<Repository>,
+  command: { repositoryId: string; number: number; title: string; body: string; base: string },
+  signal: AbortSignal,
+): Promise<PullRequest> {
+  const workspace = threadWorkspace(thread, command.repositoryId);
+  const title = validTitle(command);
+  const key = claim(thread, workspace.repositoryId, "This pull request is already being saved.");
+  let hostname = "github.com";
+
+  return runPromise(
+    Effect.gen(function* () {
+      const { head, node: current } = yield* currentPullRequest(
+        workspace,
+        repositories,
+        command.number,
+        signal,
+        "update",
+        (value) => (hostname = value),
+      );
+
+      const updated = yield* graphql(head.hostname, [
+        `query=${updateMutation}`,
+        `id=${current.id}`,
+        `title=${title}`,
+        `body=${command.body}`,
+        `base=${command.base}`,
+      ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknown(UpdatedPullRequest)(stdout)));
+
+      const node = updated.data.updatePullRequest.pullRequest;
+
+      return yield* allChecks(head.hostname, node).pipe(
+        Effect.flatMap((checks) => pullRequestMetadata(node, checks)),
+      );
+    }).pipe(
+      Effect.catchAll((cause) => Effect.fail(actionFailure(cause, hostname, "update"))),
+      Effect.ensuring(Effect.sync(() => busy.delete(key))),
+    ),
+  );
+}
+
+export function mergePullRequest(
+  thread: Thread,
+  repositories: ReadonlyArray<Repository>,
+  command: {
+    repositoryId: string;
+    number: number;
+    headCommit: string;
+    method: PullRequestMergeMethod;
+  },
+  signal: AbortSignal,
+): Promise<PullRequest> {
+  const workspace = threadWorkspace(thread, command.repositoryId);
+  const key = claim(thread, workspace.repositoryId, "This pull request is already being merged.");
+  let hostname = "github.com";
+
+  return runPromise(
+    Effect.gen(function* () {
+      const { head, node: current } = yield* currentPullRequest(
+        workspace,
+        repositories,
+        command.number,
+        signal,
+        "merge",
+        (value) => (hostname = value),
+      );
+
+      if (current.headRefOid !== command.headCommit)
+        return yield* Effect.fail(
+          new RepositoryError(
+            `New commits reached #${command.number} since you loaded it. Refresh and review them, then merge.`,
+            "repository",
+          ),
+        );
+
+      const allowed = {
+        squash: current.baseRepository?.squashMergeAllowed,
+        merge: current.baseRepository?.mergeCommitAllowed,
+        rebase: current.baseRepository?.rebaseMergeAllowed,
+      }[command.method];
+
+      if (!allowed)
+        return yield* Effect.fail(
+          new RepositoryError(
+            `${current.baseRepository?.nameWithOwner ?? "The base repository"} doesn't allow ${mergeLabels[command.method]} merges. Choose another merge method.`,
+            "repository",
+          ),
+        );
+
+      const merged = yield* graphql(head.hostname, [
+        `query=${mergeMutation}`,
+        `id=${current.id}`,
+        `method=${command.method.toUpperCase()}`,
+        `expected=${command.headCommit}`,
+      ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknown(MergedPullRequest)(stdout)));
+
+      const node = merged.data.mergePullRequest.pullRequest;
+
+      return yield* allChecks(head.hostname, node).pipe(
+        Effect.flatMap((checks) => pullRequestMetadata(node, checks)),
+      );
+    }).pipe(
+      Effect.catchAll((cause) => Effect.fail(actionFailure(cause, hostname, "merge"))),
+      Effect.ensuring(Effect.sync(() => busy.delete(key))),
+    ),
+  );
+}
+
+export function pullRequestBranches(
+  thread: Thread,
+  repositories: ReadonlyArray<Repository>,
+  command: { repositoryId: string; number: number },
+  signal: AbortSignal,
+): Promise<ReadonlyArray<string>> {
+  const workspace = threadWorkspace(thread, command.repositoryId);
+  let hostname = "github.com";
+
+  return runPromise(
+    Effect.gen(function* () {
+      const { head, node } = yield* currentPullRequest(
+        workspace,
+        repositories,
+        command.number,
+        signal,
+        "load",
+        (value) => (hostname = value),
+      );
+
+      const [owner = "", name = ""] = node.baseRepository?.nameWithOwner.split("/") ?? [];
+
+      if (!owner || !name)
+        return yield* Effect.fail(
+          new RepositoryError(
+            "GitHub didn't report this pull request's base repository. Refresh to try again.",
+            "repository",
+          ),
+        );
+
+      const { repository } = (yield* graphql(head.hostname, [
+        `query=${branchesQuery}`,
+        `owner=${owner}`,
+        `name=${name}`,
+      ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknown(BaseBranches)(stdout)))).data;
+
+      const sameRepository = owner === head.owner && name === head.name;
+
+      return [
+        ...new Set([
+          node.baseRefName,
+          ...(repository.defaultBranchRef ? [repository.defaultBranchRef.name] : []),
+          ...repository.refs.nodes.map((ref) => ref.name),
+        ]),
+      ].filter((branch) => !(sameRepository && branch === node.headRefName));
+    }).pipe(Effect.catchAll((cause) => Effect.fail(actionFailure(cause, hostname, "load")))),
   );
 }

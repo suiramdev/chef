@@ -6,6 +6,7 @@ import { IconDifferenceModified } from "@central-icons-react/round-outlined-radi
 import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
 import { IconDotGrid2x3 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid2x3";
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
+import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import type {
   DiffSession,
   Project,
@@ -53,6 +54,7 @@ import { createPortal } from "react-dom";
 import { desktop, userMessage, useDesktopState } from "../../../shared/api";
 import { TabStrip } from "../../../shared/ui/tab-strip";
 import { usePaneDrag } from "../model/use-pane-drag";
+import type { ThreadPrompt } from "../model/use-thread-prompt";
 import {
   closePane,
   groupTitle,
@@ -62,6 +64,7 @@ import {
   type PanePlacement,
 } from "../model/workbench-layout";
 import { ThreadChanges } from "./ThreadChanges";
+import { ThreadPullRequestPage } from "./ThreadPullRequestPage";
 import { ThreadTerminal } from "./ThreadTerminal";
 
 const previewClasses: Record<PanePlacement, string> = {
@@ -76,6 +79,7 @@ export function ThreadWorkbench({
   project,
   sessions,
   children,
+  prompt,
   accountDetails,
   costDetails,
   runStatus,
@@ -85,7 +89,8 @@ export function ThreadWorkbench({
   thread: Thread;
   project: Project;
   sessions: ReadonlyArray<Session>;
-  children: ReactNode;
+  children: (workbench: { showPullRequests(): void }) => ReactNode;
+  prompt?: ThreadPrompt;
   accountDetails?: ReactNode;
   costDetails?: ReactNode;
   runStatus?: (showChat: (targetId: string) => void) => ReactNode;
@@ -229,7 +234,6 @@ export function ThreadWorkbench({
   function existingTab(kind: ThreadPane["kind"]) {
     const current = latest.current;
 
-    if (kind === "chat") return current.panes.find((tab) => tab.kind === "chat");
     if (kind === "terminal")
       return current.panes.find(
         (tab) =>
@@ -238,7 +242,7 @@ export function ThreadWorkbench({
           !current.groups.some((group) => group.tabIds.includes(tab.id)),
       );
 
-    return current.panes.find((tab) => tab.kind === "changes");
+    return current.panes.find((tab) => tab.kind === kind);
   }
 
   function addTab(groupId: string, kind: ThreadPane["kind"]) {
@@ -251,15 +255,16 @@ export function ThreadWorkbench({
     showTab(groupId, { id: crypto.randomUUID(), kind, repositoryId, sessionId: null });
   }
 
-  function showChat(targetId: string) {
+  function showSingleton(kind: "chat" | "pull-request", targetId?: string) {
     const current = latest.current;
     const currentVisible = visiblePaneIds(current);
-    const tab = current.panes.findLast((item) => item.kind === "chat");
+    const tab = current.panes.findLast((item) => item.kind === kind);
     const owner = tab && current.groups.find((group) => group.tabIds.includes(tab.id));
 
     if (owner && tab) {
       if (!currentVisible.has(owner.id)) reveal(owner.id);
       selectTab(owner.id, tab.id);
+      focusPane(owner.id);
     } else {
       let group = current.groups.find((item) => currentVisible.has(item.id));
 
@@ -270,9 +275,10 @@ export function ThreadWorkbench({
 
       if (!group) return;
       if (tab) showTab(group.id, tab);
-      else addTab(group.id, "chat");
+      else addTab(group.id, kind);
     }
 
+    if (!targetId) return;
     requestAnimationFrame(() => {
       const node = document.getElementById(targetId);
 
@@ -428,7 +434,7 @@ export function ThreadWorkbench({
             <h1 className="min-w-0 truncate text-sm font-semibold" title={thread.name}>
               {thread.name}
             </h1>
-            {runStatus?.(showChat)}
+            {runStatus?.((targetId) => showSingleton("chat", targetId))}
           </div>
           <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
             <Link
@@ -548,7 +554,9 @@ export function ThreadWorkbench({
                         ? IconChatBubble7
                         : tab.kind === "changes"
                           ? IconDifferenceModified
-                          : IconConsole;
+                          : tab.kind === "pull-request"
+                            ? IconPullRequest
+                            : IconConsole;
 
                     return (
                       <div
@@ -749,6 +757,12 @@ export function ThreadWorkbench({
                           Icon: IconDifferenceModified,
                         },
                         {
+                          kind: "pull-request",
+                          label: "Pull request",
+                          description: "Review checks and edit the PR",
+                          Icon: IconPullRequest,
+                        },
+                        {
                           kind: "terminal",
                           label: "Terminal",
                           description: "Run a command",
@@ -859,7 +873,14 @@ export function ThreadWorkbench({
               </div>
             )}
             {pane.kind === "chat" ? (
-              children
+              children({ showPullRequests: () => showSingleton("pull-request") })
+            ) : pane.kind === "pull-request" ? (
+              <ThreadPullRequestPage
+                thread={thread}
+                project={project}
+                prompt={prompt}
+                onPromptSent={() => showSingleton("chat")}
+              />
             ) : (
               <div
                 className={`flex min-h-0 min-w-0 flex-1 flex-col ${pane.kind === "changes" ? "" : "gap-3 p-3"}`}
