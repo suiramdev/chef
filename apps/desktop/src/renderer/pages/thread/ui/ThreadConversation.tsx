@@ -1,3 +1,4 @@
+import { IconPan } from "@central-icons-react/round-filled-radius-3-stroke-2/IconPan";
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import type { Project, Thread } from "@chef/domain";
 import { AgentActivity, type AgentActivityItem } from "@chef/ui/agentui/agent-activity";
@@ -205,7 +206,12 @@ function PrimaryRunActivity({ activity }: { activity: PrimaryActivity }) {
         activeLabel={
           activity.status === "awaiting-approval"
             ? statusLabels["awaiting-approval"]
-            : cookingPhrase(activity.id)
+            : (
+                <span className="inline-flex items-center gap-1.5">
+                  <IconPan aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+                  {cookingPhrase(activity.id)}
+                </span>
+              )
         }
         summary={summary}
       />
