@@ -2234,7 +2234,7 @@ test("subscription quota widget rotates through subscriptions and summarizes the
 
     await desktop.resize(1440, 900);
 
-    const widget = window.getByRole("button", { name: /^Subscription quota, / });
+    const widget = window.getByRole("button", { name: /^Claude usage, / });
 
     await expect(widget).toHaveCount(0);
 
@@ -2273,38 +2273,43 @@ test("subscription quota widget rotates through subscriptions and summarizes the
 
     await window.getByRole("button", { name: "Refresh providers", exact: true }).click();
 
-    const work = "Subscription quota, Work: 5-hour 12%, Weekly 30%. Show all subscriptions.";
-    const personal =
-      "Subscription quota, Personal: 5-hour 81%, Weekly 40%. Show all subscriptions.";
+    const work = "Claude usage, Work: 5-hour 12%. Show all subscriptions.";
+    const personal = "Claude usage, Personal: 5-hour 81%. Show all subscriptions.";
 
-    await expect(widget).toHaveAccessibleName(/^Subscription quota, (Work|Personal): /);
+    await expect(widget).toHaveAccessibleName(/^Claude usage, (Work|Personal): /);
 
     const first = await widget.getAttribute("aria-label");
     const second = first === work ? personal : work;
 
     const box = await widget.boundingBox();
+    const panel = await window.locator("#main-content").boundingBox();
     const viewport = await window.evaluate(() => ({
       width: globalThis.innerWidth,
       height: globalThis.innerHeight,
     }));
 
-    if (!box) throw new Error("Expected a visible quota widget");
+    if (!box || !panel) throw new Error("Expected a visible quota widget below the main panel");
 
-    expect(viewport.width - (box.x + box.width)).toBeLessThan(32);
-    expect(viewport.height - (box.y + box.height)).toBeLessThan(32);
-    await expect(widget.getByText("Claude Max")).toBeVisible();
+    expect(box.y).toBeGreaterThanOrEqual(panel.y + panel.height);
+    expect(viewport.width - (box.x + box.width)).toBeLessThan(24);
+    expect(viewport.height - (box.y + box.height)).toBeLessThan(8);
 
     await expect(widget).toHaveAccessibleName(second, { timeout: 25_000 });
     await expect(widget).toHaveAccessibleName(first ?? "", { timeout: 25_000 });
 
     await widget.hover();
 
-    const details = window.getByRole("dialog", { name: "Subscriptions" });
+    const details = window.getByRole("dialog", { name: "Claude usage" });
 
     await expect(details).toBeVisible();
     await expect(details.getByText("2 subscriptions", { exact: true })).toBeVisible();
     await expect(details.getByText("Closest to its limit")).toBeVisible();
-    await expect(details.getByText("Personal · 5-hour")).toBeVisible();
+    await expect(
+      details
+        .getByRole("region", { name: "Personal" })
+        .getByRole("progressbar", { name: "5-hour" }),
+    ).toHaveAttribute("aria-valuenow", "81");
+
     await expect(details.getByRole("heading", { name: "Work" })).toBeVisible();
     await expect(details.getByRole("heading", { name: "Personal" })).toBeVisible();
     await expect(details.getByRole("heading")).toHaveCount(3);
@@ -2323,11 +2328,6 @@ test("subscription quota widget rotates through subscriptions and summarizes the
 
     await expect(details).toBeHidden();
     await expect(widget).toBeFocused();
-
-    await desktop.resize(900, 700);
-
-    await expect(widget.getByText("Claude Max")).toBeHidden();
-    await expect(widget).toBeVisible();
   });
 });
 

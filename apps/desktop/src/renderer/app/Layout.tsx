@@ -160,13 +160,13 @@ export function Layout() {
               <PageTabPanels />
             )}
           </div>
+          {view.status === "ready" && (
+            <SubscriptionQuotaWidget
+              accounts={view.snapshot.agentAccounts}
+              connected={!connectionLost}
+            />
+          )}
         </SidebarInset>
-        {view.status === "ready" && (
-          <SubscriptionQuotaWidget
-            accounts={view.snapshot.agentAccounts}
-            connected={!connectionLost}
-          />
-        )}
       </SidebarProvider>
     </DesktopStateContext.Provider>
   );
