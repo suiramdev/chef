@@ -225,7 +225,7 @@ export type ThreadWorkspace = typeof ThreadWorkspace.Type;
 
 export const ThreadPane = Schema.Struct({
   id: Schema.NonEmptyString.pipe(Schema.maxLength(64)),
-  kind: Schema.Literal("chat", "terminal", "changes"),
+  kind: Schema.Literal("chat", "terminal", "changes", "pull-request"),
   repositoryId: Schema.NullOr(Schema.UUID),
   sessionId: Schema.NullOr(Schema.UUID),
 });
@@ -331,6 +331,7 @@ export const Thread = Schema.Struct({
   effort: Schema.NullOr(EffortLevel),
   fastMode: Schema.Boolean,
   approvalMode: ApprovalMode,
+  planMode: Schema.Boolean,
   name: Schema.NonEmptyString,
   mode: Schema.Literal("worktree", "checkout"),
   workspaces: Schema.Array(ThreadWorkspace),
@@ -356,19 +357,34 @@ export const PullRequestCheck = Schema.Struct({
 
 export type PullRequestCheck = typeof PullRequestCheck.Type;
 
+export const GitHubBranch = Schema.Struct({ repository: Schema.String, branch: Schema.String });
+
+export type GitHubBranch = typeof GitHubBranch.Type;
+
+export const PullRequestMergeMethod = Schema.Literal("squash", "merge", "rebase");
+
+export type PullRequestMergeMethod = typeof PullRequestMergeMethod.Type;
+
 export const PullRequest = Schema.Struct({
   number: Schema.Int,
   title: Schema.String,
+  body: Schema.String,
   url: Schema.String,
   state: Schema.Literal("open", "draft", "merged", "closed"),
+  baseRepository: Schema.NullOr(Schema.String),
+  baseBranch: Schema.String,
+  headBranch: Schema.String,
+  headCommit: Schema.String,
+  mergeable: Schema.Literal("mergeable", "conflicting", "unknown"),
+  mergeState: Schema.Literal("clean", "blocked", "behind", "unstable", "dirty", "draft", "unknown"),
+  mergeMethods: Schema.Array(PullRequestMergeMethod),
+  additions: Schema.Int,
+  deletions: Schema.Int,
+  changedFiles: Schema.Int,
   checks: Schema.Array(PullRequestCheck),
 });
 
 export type PullRequest = typeof PullRequest.Type;
-
-export const GitHubBranch = Schema.Struct({ repository: Schema.String, branch: Schema.String });
-
-export type GitHubBranch = typeof GitHubBranch.Type;
 
 export const WorkspacePullRequest = Schema.Struct({
   repositoryId: Schema.UUID,
@@ -511,6 +527,34 @@ export const RunUsage = Schema.Struct({
 
 export type RunUsage = typeof RunUsage.Type;
 
+export const GenerationKind = Schema.Literal("reply", "title", "delegation", "rephrase");
+
+export type GenerationKind = typeof GenerationKind.Type;
+
+const Cost = Schema.Number.pipe(Schema.finite(), Schema.nonNegative());
+const Count = Schema.Int.pipe(Schema.nonNegative());
+
+export const Spending = Schema.Struct({
+  costUsd: Cost,
+  since: Schema.NullOr(Schema.String),
+  generations: Schema.Array(Schema.Struct({ kind: GenerationKind, costUsd: Cost, count: Count })),
+  threads: Schema.Struct({
+    count: Count,
+    priciest: Schema.NullOr(
+      Schema.Struct({ threadId: ThreadId, name: Schema.String, costUsd: Cost }),
+    ),
+  }),
+  models: Schema.Array(Schema.Struct({ model: Schema.String, costUsd: Cost })),
+  tokens: Schema.Struct({
+    inputTokens: Count,
+    outputTokens: Count,
+    cacheReadTokens: Count,
+    cacheWriteTokens: Count,
+  }),
+});
+
+export type Spending = typeof Spending.Type;
+
 export const ToolOperation = Schema.Struct({
   command: Schema.optional(Schema.String.pipe(Schema.maxLength(1024))),
   path: Schema.optional(Schema.String.pipe(Schema.maxLength(1024))),
@@ -630,6 +674,7 @@ export const ConversationEvent = Schema.Union(
     callId: Schema.optional(Schema.NonEmptyString.pipe(Schema.maxLength(256))),
     input: Schema.String,
     questions: Schema.optional(Schema.Array(ApprovalQuestion)),
+    plan: Schema.optional(Schema.String),
     alwaysAllow: Schema.optional(Schema.Struct({ label: Schema.NonEmptyString })),
   }),
   Schema.Struct({

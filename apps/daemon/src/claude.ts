@@ -47,6 +47,7 @@ const ApprovalTarget = Schema.Struct({
 });
 
 const decodeApprovalTarget = Schema.decodeUnknownOption(ApprovalTarget);
+const decodePlan = Schema.decodeUnknownOption(Schema.Struct({ plan: Schema.String }));
 const chefAskTools: ReadonlySet<string> = new Set(["Bash", "Edit", "Write", "NotebookEdit"]);
 
 function approvalAction(
@@ -247,7 +248,7 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
         additionalDirectories: request.directories,
         resume: request.resume ?? undefined,
         abortController: controller,
-        permissionMode: "default",
+        permissionMode: request.planMode ? "plan" : "default",
         // SAFETY: load only user settings; workspace .claude settings can add hooks that run shell commands unapproved.
         settingSources: ["user"],
         disallowedTools: ["Task", "Agent"],
@@ -271,6 +272,11 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
             !permission.suppressAlwaysAllowRule &&
             !permission.blockedPath;
 
+          const plan =
+            toolName === "ExitPlanMode"
+              ? Option.match(decodePlan(input), { onNone: () => "", onSome: ({ plan }) => plan })
+              : undefined;
+
           const decision = await request.onApproval({
             toolName,
             input: JSON.stringify(input),
@@ -280,6 +286,7 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
               toolName === "AskUserQuestion"
                 ? Schema.decodeUnknownSync(Schema.Array(ApprovalQuestion))(input.questions)
                 : undefined,
+            plan,
             action: rememberable
               ? Option.getOrUndefined(
                   decodeApprovalTarget(input).pipe(
@@ -294,6 +301,10 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
                 behavior: "allow",
                 updatedInput:
                   toolName === "AskUserQuestion" ? { ...input, answers: decision.answers } : input,
+                updatedPermissions:
+                  plan === undefined
+                    ? undefined
+                    : [{ type: "setMode", mode: "default", destination: "session" }],
               }
             : {
                 behavior: "deny",

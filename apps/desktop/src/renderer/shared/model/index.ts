@@ -5,5 +5,5 @@ export {
   type AgentAccountStatusLoad,
   type AgentAccountLoginLoad,
 } from "./environment";
-export { usePullRequestStore, workspacesKey, type ThreadPullRequestsLoad } from "./pull-requests";
+export { usePullRequestStore, workspacesKey } from "./pull-requests";
 export { PageTabContext, usePageTab } from "./page-tab";

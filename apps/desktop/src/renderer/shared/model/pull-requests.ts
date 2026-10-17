@@ -9,6 +9,7 @@ export interface ThreadPullRequestsLoad {
   loading: boolean;
   error?: string;
   stale: boolean;
+  created: ReadonlyArray<string>;
 }
 
 const freshFor = 60_000;
@@ -22,6 +23,7 @@ type PullRequestState = {
   threads: Partial<Record<string, ThreadPullRequestsLoad>>;
   load(threadId: string, workspaces: string, maxAge?: number): void;
   pullRequestCreated(threadId: string, repositoryId: string, pullRequest: PullRequest): void;
+  pullRequestUpdated(threadId: string, repositoryId: string, pullRequest: PullRequest): void;
   observeThreads(threadIds: ReadonlyArray<string>, active: ReadonlySet<string>): void;
   revalidate(): void;
 };
@@ -46,6 +48,18 @@ export const usePullRequestStore = create<PullRequestState>()((set, get) => {
     });
   }
 
+  function found(
+    current: ThreadPullRequestsLoad,
+    repositoryId: string,
+    pullRequest: PullRequest,
+  ): ThreadPullRequestsLoad["pullRequests"] {
+    return current.pullRequests?.map((entry) =>
+      entry.repositoryId === repositoryId
+        ? { ...entry, result: { status: "found", pullRequest } }
+        : entry,
+    );
+  }
+
   return {
     threads: {},
     load(threadId, workspaces, maxAge = Infinity) {
@@ -67,6 +81,7 @@ export const usePullRequestStore = create<PullRequestState>()((set, get) => {
             pullRequests: current?.workspaces === workspaces ? current.pullRequests : undefined,
             loading: true,
             stale: false,
+            created: [],
           },
         },
       }));
@@ -90,11 +105,14 @@ export const usePullRequestStore = create<PullRequestState>()((set, get) => {
     },
     pullRequestCreated(threadId, repositoryId, pullRequest) {
       update(threadId, (current) => ({
-        pullRequests: current.pullRequests?.map((entry) =>
-          entry.repositoryId === repositoryId
-            ? { ...entry, result: { status: "found", pullRequest } }
-            : entry,
-        ),
+        pullRequests: found(current, repositoryId, pullRequest),
+        created: [...current.created, repositoryId],
+      }));
+    },
+    pullRequestUpdated(threadId, repositoryId, pullRequest) {
+      update(threadId, (current) => ({
+        pullRequests: found(current, repositoryId, pullRequest),
+        created: current.created.filter((id) => id !== repositoryId),
       }));
     },
     observeThreads(threadIds, active) {

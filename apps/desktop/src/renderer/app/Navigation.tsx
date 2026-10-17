@@ -1,6 +1,7 @@
 import { IconArrowLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowLeft";
 import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
 import { IconEditSmall1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEditSmall1";
+import { IconPieChart1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPieChart1";
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import { IconSettingsSliderHor } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsSliderHor";
@@ -167,6 +168,7 @@ function MainNavigation({
   onProjectOpenChange(projectId: string, open: boolean): void;
 }) {
   const { setOpenMobile } = useSidebar();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const activity = new Map(
     view.status === "ready"
       ? view.snapshot.activity.map((entry) => [entry.threadId, entry.status] as const)
@@ -180,6 +182,17 @@ function MainNavigation({
           <SidebarMenu>
             <SidebarMenuItem>
               <NewThread disabled={view.status !== "ready"} />
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                size="sm"
+                tooltip="Analytics"
+                isActive={pathname === "/analytics"}
+                render={<Link to="/analytics" onClick={() => setOpenMobile(false)} />}
+              >
+                <IconPieChart1 aria-hidden="true" />
+                <span>Analytics</span>
+              </SidebarMenuButton>
             </SidebarMenuItem>
             <SidebarMenuItem>
               <SidebarMenuButton

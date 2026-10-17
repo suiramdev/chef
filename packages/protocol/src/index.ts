@@ -1,5 +1,6 @@
 import {
   ActivityDay,
+  Spending,
   attachmentByteLimit,
   attachmentCountLimit,
   FileReference,
@@ -37,6 +38,7 @@ import {
   ThreadId,
   ThreadLayout,
   PullRequest,
+  PullRequestMergeMethod,
   RephraseSettings,
   WorkspacePullRequest,
   WorkspaceChanges,
@@ -135,6 +137,10 @@ export const SnapshotCommand = Schema.Union(
     archived: Schema.Boolean,
   }),
   Schema.Struct({
+    type: Schema.Literal("prune-archived-threads"),
+    olderThanHours: Schema.NonNegative,
+  }),
+  Schema.Struct({
     type: Schema.Literal("set-thread-read"),
     threadId: ThreadId,
     read: Schema.Boolean,
@@ -214,6 +220,7 @@ export const StartConversationCommand = Schema.Struct({
   effort: Schema.NullOr(EffortLevel),
   fastMode: Schema.Boolean,
   approvalMode: ApprovalMode,
+  planMode: Schema.optional(Schema.Boolean),
   mode: Schema.Literal("worktree", "checkout"),
   prompt: ConversationPrompt,
   context: PromptContext,
@@ -232,6 +239,7 @@ export const SendMessageCommand = Schema.Struct({
   effort: Schema.NullOr(EffortLevel),
   fastMode: Schema.Boolean,
   approvalMode: ApprovalMode,
+  planMode: Schema.optional(Schema.Boolean),
   context: PromptContext,
 });
 
@@ -382,6 +390,29 @@ export const Command = Schema.Union(
     body: Schema.String,
   }),
   Schema.Struct({
+    type: Schema.Literal("update-pull-request"),
+    threadId: Schema.UUID,
+    repositoryId: Schema.UUID,
+    number: Schema.Int,
+    title: Schema.String,
+    body: Schema.String,
+    base: Schema.NonEmptyString,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("merge-pull-request"),
+    threadId: Schema.UUID,
+    repositoryId: Schema.UUID,
+    number: Schema.Int,
+    headCommit: Schema.NonEmptyString,
+    method: PullRequestMergeMethod,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("pull-request-branches"),
+    threadId: Schema.UUID,
+    repositoryId: Schema.UUID,
+    number: Schema.Int,
+  }),
+  Schema.Struct({
     type: Schema.Literal("workspace-changes"),
     threadId: Schema.UUID,
     repositoryId: Schema.UUID,
@@ -430,6 +461,7 @@ export const Command = Schema.Union(
   Schema.Struct({ type: Schema.Literal("forge-repositories"), query: ForgeQuery }),
   Schema.Struct({ type: Schema.Literal("forge-status"), provider: ForgeProvider }),
   Schema.Struct({ type: Schema.Literal("activity"), projectId: Schema.NullOr(ProjectId) }),
+  Schema.Struct({ type: Schema.Literal("spending") }),
 );
 
 export type Command = typeof Command.Type;
@@ -526,6 +558,17 @@ export const Response = Schema.Union(
   }),
   Schema.Struct({
     id: Schema.String,
+    type: Schema.Literal("pull-request-updated"),
+    repositoryId: Schema.UUID,
+    pullRequest: PullRequest,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("pull-request-branches"),
+    branches: Schema.Array(Schema.String),
+  }),
+  Schema.Struct({
+    id: Schema.String,
     type: Schema.Literal("workspace-changes"),
     changes: WorkspaceChanges,
   }),
@@ -534,6 +577,7 @@ export const Response = Schema.Union(
     type: Schema.Literal("activity"),
     days: Schema.Array(ActivityDay),
   }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("spending"), spending: Spending }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("repository-branches"),

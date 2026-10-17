@@ -83,7 +83,7 @@ describe("conversation Run outcome projection", () => {
     },
   );
 
-  test("a failed child retains its output and outcome without failing or ending its working parent response", () => {
+  test("a failed child retains its output and outcome without failing or ending its working parent response, which resumes after it", () => {
     const { events, append, message } = history();
     append("parent", { type: "run-status", status: "running", message: null });
     message("parent", "parent-response", "Parent is still working.");
@@ -124,12 +124,15 @@ describe("conversation Run outcome projection", () => {
     const completed = projectConversation(events);
 
     expect(completed.status).toBe("completed");
+    expect(completed.entries.map((entry) => entry.kind)).toEqual([
+      "message",
+      "delegation",
+      "message",
+    ]);
+
     expect(responses(events)).toEqual([
-      {
-        text: "Parent is still working. Parent finished independently.",
-        complete: true,
-        responseError: false,
-      },
+      { text: "Parent is still working.", complete: true, responseError: false },
+      { text: " Parent finished independently.", complete: true, responseError: false },
     ]);
 
     expect(completed.entries.filter((entry) => entry.kind === "delegation")).toEqual([
@@ -138,6 +141,101 @@ describe("conversation Run outcome projection", () => {
         status: "failed",
         statusMessage: "Child execution failed.",
       }),
+    ]);
+  });
+
+  test("a Run's text and tools stay in the order the agent produced them", () => {
+    const { events, append, message } = history();
+    const tool = (callId: string, status: "running" | "completed") =>
+      append("run", {
+        type: "tool-activity",
+        callId,
+        toolName: "Read",
+        status,
+        operation: { path: `/workspace/${callId}.ts` },
+      });
+
+    append("run", { type: "run-status", status: "running", message: null });
+    message("run", "response", "I explore first.");
+    tool("read-a", "running");
+    tool("read-b", "running");
+    tool("read-a", "completed");
+    append("run", { type: "message-delta", messageId: "response", text: "Then I edit." });
+    tool("read-b", "completed");
+    tool("read-c", "running");
+
+    const shape = () =>
+      projectConversation(events).entries.map((entry) =>
+        entry.kind === "activity"
+          ? {
+              settled: entry.settled,
+              tools: entry.tools.map((item) => `${item.callId}:${item.status}`),
+            }
+          : entry.kind === "message"
+            ? { text: entry.text, interim: entry.interim }
+            : entry.kind,
+      );
+
+    expect(shape()).toEqual([
+      { text: "I explore first.", interim: true },
+      { settled: true, tools: ["read-a:completed", "read-b:completed"] },
+      { text: "Then I edit.", interim: true },
+      { settled: false, tools: ["read-c:running"] },
+    ]);
+
+    append("run", { type: "message-delta", messageId: "response", text: "Done." });
+    append("run", { type: "message-end", messageId: "response" });
+    append("run", { type: "run-status", status: "completed", message: null });
+
+    expect(shape().slice(-2)).toEqual([
+      { settled: true, tools: ["read-c:running"] },
+      { text: "Done.", interim: false },
+    ]);
+  });
+
+  test("a running child reports its start, tool count and latest tool without adding tools to the parent activity", () => {
+    const { events, append } = history();
+    append("parent", { type: "run-status", status: "running", message: null });
+    append("child", {
+      type: "run-started",
+      parentRunId: "parent",
+      task: "Inspect the repository",
+      tools: ["Read", "Grep"],
+    });
+
+    const tool = (callId: string, toolName: string, status: "running" | "completed") =>
+      append("child", {
+        type: "tool-activity",
+        callId,
+        toolName,
+        status,
+        operation:
+          toolName === "Read" ? { path: "src/main.ts" } : { pattern: "projectConversation" },
+      });
+
+    tool("read", "Read", "running");
+    tool("read", "Read", "completed");
+    tool("grep", "Grep", "running");
+    tool("read", "Read", "completed");
+
+    const working = projectConversation(events);
+
+    expect(working.entries.filter((entry) => entry.kind === "delegation")).toEqual([
+      expect.objectContaining({
+        status: "running",
+        startedAt: "2026-10-06",
+        toolCalls: 2,
+        latestTool: {
+          callId: "grep",
+          toolName: "Grep",
+          status: "running",
+          operation: { pattern: "projectConversation" },
+        },
+      }),
+    ]);
+
+    expect(working.entries.filter((entry) => entry.kind === "activity")).toEqual([
+      expect.objectContaining({ runId: "parent", tools: [] }),
     ]);
   });
 });

@@ -758,9 +758,25 @@ async function user(message) {
 
     if (process.env.CHEF_FIXTURE_REPHRASE_GATE === "1") await released("rephrase");
 
-    result("", {
-      prompt: `Rephrased with ${images.length} image(s): ${original.replace("tidy", "clean up")}`,
-    });
+    result(
+      "",
+      {
+        prompt: `Rephrased with ${images.length} image(s): ${original.replace("tidy", "clean up")}`,
+      },
+      false,
+      {
+        total_cost_usd: 0.02,
+        modelUsage: {
+          "claude-haiku-4-5-20251001": {
+            costUSD: 0.02,
+            inputTokens: 30,
+            outputTokens: 12,
+            cacheReadInputTokens: 0,
+            cacheCreationInputTokens: 0,
+          },
+        },
+      },
+    );
 
     return;
   }
@@ -935,6 +951,23 @@ async function user(message) {
     await released("primary-answer");
     startMessage();
     await complete("The primary response arrived after the tool results.");
+
+    return;
+  }
+
+  if (prompt.includes("fixture:interleaved")) {
+    startMessage();
+    delta("I read the entry point first.");
+    toolStart("interleaved-read", "Read", 1);
+    toolInput("interleaved-read", "Read", { file_path: "/workspace/src/main.ts" }, 1);
+    toolResult("interleaved-read");
+    startMessage();
+    delta("Then I search for its callers.");
+    toolStart("interleaved-grep", "Grep", 1);
+    toolInput("interleaved-grep", "Grep", { pattern: "bootstrap", path: "/workspace/src" }, 1);
+    toolResult("interleaved-grep");
+    startMessage();
+    await complete("The entry point has one caller.");
 
     return;
   }
@@ -1201,6 +1234,27 @@ async function user(message) {
     text += "Live edge complete.";
     delta("Live edge complete.");
     await complete(text, true);
+
+    return;
+  }
+
+  if (prompt.includes("fixture:plan")) {
+    const requestId = randomUUID();
+    pending.set(requestId, false);
+    output({
+      type: "control_request",
+      request_id: requestId,
+      request: {
+        subtype: "can_use_tool",
+        tool_name: "ExitPlanMode",
+        tool_use_id: randomUUID(),
+        input: {
+          plan: "## Fixture plan\n\n1. Read the pantry inventory.\n2. Restock the flour.",
+          planFilePath: "/fixture/plans/pantry.md",
+        },
+        permission_suggestions: [],
+      },
+    });
 
     return;
   }

@@ -6,6 +6,7 @@ import { IconFileText } from "@central-icons-react/round-outlined-radius-3-strok
 import { IconGlobe } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconGlobe";
 import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
 import { IconPencilLine } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencilLine";
+import { IconPlan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlan";
 import { IconShield } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShield";
 import type { ConversationEvent } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
@@ -20,6 +21,7 @@ import { Effect, Option, Schema } from "effect";
 import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
+import { ResponseMarkdown } from "./conversation-transcript";
 
 type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
 
@@ -143,6 +145,7 @@ export function ApprovalRequest({ threadId, approval }: { threadId: string; appr
   }
 
   const questions = approval.questions ?? [];
+  const plan = approval.plan;
   const delegation =
     approval.toolName === "mcp__chef__delegate"
       ? Option.getOrUndefined(Schema.decodeUnknownOption(DelegationInput)(approval.input))
@@ -152,9 +155,11 @@ export function ApprovalRequest({ threadId, approval }: { threadId: string; appr
   const known = tools.find((tool) => tool.names.includes(approval.toolName));
   const { title, icon: ToolIcon } = questions.length
     ? { title: "The agent has a question", icon: IconBubbleQuestion }
-    : delegation
-      ? { title: "Approve a delegated task", icon: IconAgent }
-      : (known ?? { title: `Use ${approval.toolName}`, icon: IconShield });
+    : plan !== undefined
+      ? { title: "Review the plan", icon: IconPlan }
+      : delegation
+        ? { title: "Approve a delegated task", icon: IconAgent }
+        : (known ?? { title: `Use ${approval.toolName}`, icon: IconShield });
 
   const target =
     toolInput?.command ??
@@ -180,7 +185,11 @@ export function ApprovalRequest({ threadId, approval }: { threadId: string; appr
         </span>
         <div className="min-w-0 flex-1 pt-px">
           <h2 className="text-sm leading-5 font-semibold">{title}</h2>
-          {delegation ? (
+          {plan !== undefined ? (
+            <p className="text-xs leading-5 text-muted-foreground">
+              Approve to turn off plan mode and let the agent carry it out.
+            </p>
+          ) : delegation ? (
             <p className="text-xs leading-5 text-muted-foreground">
               {delegation.tools
                 ? `Tools: ${delegation.tools.join(", ") || "none"}`
@@ -195,7 +204,22 @@ export function ApprovalRequest({ threadId, approval }: { threadId: string; appr
           )}
         </div>
       </header>
-      {delegation ? (
+      {plan !== undefined ? (
+        <div
+          role="region"
+          aria-label="Proposed plan"
+          tabIndex={0}
+          className="max-h-96 overflow-y-auto overscroll-contain rounded-sm bg-muted px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          {plan.trim() ? (
+            <ResponseMarkdown text={plan} />
+          ) : (
+            <p className="text-muted-foreground">
+              The agent didn't include the plan text. Check Request details before approving.
+            </p>
+          )}
+        </div>
+      ) : delegation ? (
         <p className="rounded-sm bg-muted px-2.5 py-2 text-sm leading-6 whitespace-pre-wrap break-words">
           {delegation.task}
         </p>
@@ -304,7 +328,8 @@ export function ApprovalRequest({ threadId, approval }: { threadId: string; appr
             disabled={busy}
             onClick={() => void respond("deny")}
           >
-            {pending === "deny" && <Spinner />}Deny
+            {pending === "deny" && <Spinner />}
+            {plan !== undefined ? "Keep planning" : "Deny"}
           </Button>
           {alwaysAllow && (
             <Button
@@ -319,7 +344,7 @@ export function ApprovalRequest({ threadId, approval }: { threadId: string; appr
           )}
           <Button type="button" disabled={busy} onClick={() => void respond("allow")}>
             {pending === "once" && <Spinner />}
-            {questions.length ? "Send answers" : "Allow once"}
+            {questions.length ? "Send answers" : plan !== undefined ? "Approve plan" : "Allow once"}
           </Button>
         </div>
       </footer>

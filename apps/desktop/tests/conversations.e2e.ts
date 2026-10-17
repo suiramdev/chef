@@ -1130,6 +1130,54 @@ test("Thread usage preserves reported model costs across resume and exposes opti
   });
 });
 
+test("Analytics totals thread replies, titles and rephrases, and links the priciest thread", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(120_000);
+  await withDesktop(async (desktop) => {
+    const { window, gate } = await openControlledConversation(desktop, "fixture:usage-gated");
+
+    await writeFile(`${gate}.usage-initial`, "");
+
+    await expect(
+      window.getByRole("status").filter({ hasText: /^Response complete$/ }),
+    ).toBeVisible();
+
+    const message = window.getByLabel("Message", { exact: true });
+
+    await message.fill("tidy the readme");
+    await window.getByRole("button", { name: "Rephrase prompt", exact: true }).click();
+
+    await expect(message).toContainText("clean up the readme");
+
+    await window.getByRole("link", { name: "Analytics", exact: true }).click();
+    const page = window.getByRole("region", { name: "Analytics", exact: true });
+    const row = (label: string) => page.getByRole("listitem").filter({ hasText: label });
+
+    await expect(page.getByText("Across 1 thread", { exact: false })).toBeVisible();
+    await expect(page.getByText("$1.02", { exact: true })).toBeAttached();
+    await expect(row("Thread replies")).toContainText("$0.75");
+    await expect(row("Titles and branch names")).toContainText("1 thread named for you");
+    await expect(row("Titles and branch names")).toContainText("$0.25");
+    await expect(row("Rephrasing")).toContainText("1 prompt polished");
+    await expect(row("Rephrasing")).toContainText("$0.02");
+    await expect(row("Sub-agents")).toContainText("None yet");
+    await expect(page.getByText("Sonnet 4.5", { exact: true })).toBeVisible();
+
+    await expect(page.getByRole("region", { name: "Nice to know", exact: true })).toBeVisible();
+    await expect(page.getByText("A typical thread", { exact: true })).toBeVisible();
+
+    await window.waitForFunction(() =>
+      document.getAnimations().every((animation) => animation.playState === "finished"),
+    );
+
+    await desktop.screenshot(test.info().outputPath("analytics.png"));
+
+    await page.getByRole("link", { name: /Priciest thread.*\$1\.00/ }).click();
+
+    await expect(window.getByRole("button", { name: /^Thread usage: \$1\.00/ })).toBeVisible();
+  });
+});
+
 test("controlled SDK Markdown renders partial fences, safe formatted answers, and accessible reflow", async () => {
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
@@ -2408,6 +2456,47 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     await expect(restored.last().getByRole("listitem")).not.toContainText("Completed");
 
     await desktop.screenshot(proof("primary-tool-interrupted-after-restart.png"));
+  });
+});
+
+test("a primary Run's text and tool groups render in the order the agent produced them, also after replay", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(120_000);
+  await withDesktop(async (desktop) => {
+    const { window } = await openControlledConversation(desktop, "fixture:interleaved");
+    const log = window
+      .getByRole("region", { name: "Conversation transcript", exact: true })
+      .getByRole("log");
+
+    const sections = log.locator(
+      ':scope > article[data-from="assistant"], :scope > [data-slot="narration"], :scope > section[aria-label="Agent activity"]',
+    );
+
+    const answers = log.locator('article[data-from="assistant"]');
+
+    const expected = [
+      "I read the entry point first.",
+      "Read",
+      "Then I search for its callers.",
+      "Grep",
+      "The entry point has one caller.",
+    ];
+
+    for (const reload of [false, true]) {
+      if (reload) await window.reload();
+
+      await expect(sections).toHaveCount(expected.length);
+
+      for (const [index, text] of expected.entries())
+        await expect(sections.nth(index)).toContainText(text);
+
+      await expect(answers).toHaveCount(1);
+      await expect(answers).toContainText("The entry point has one caller.");
+    }
+
+    await desktop.screenshot(
+      path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, "interleaved.png"),
+    );
   });
 });
 

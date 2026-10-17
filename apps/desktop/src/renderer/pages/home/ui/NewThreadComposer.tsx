@@ -24,6 +24,7 @@ import {
   useAccountModels,
   type ModelTraits,
 } from "../../../features/select-model";
+import { PlanModeControl } from "../../../features/toggle-plan-mode";
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore, usePageTab } from "../../../shared/model";
 import {
@@ -67,6 +68,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   const [model, setModel] = useState<string | null>(null);
   const [traits, setTraits] = useState<ModelTraits>({ effort: null, fastMode: false });
   const [approvalMode, setApprovalMode] = useState<ApprovalMode>("auto");
+  const [planMode, setPlanMode] = useState(false);
 
   const mentionedRepositoryIds = [
     ...new Set(
@@ -258,6 +260,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
         effort: traits.effort,
         fastMode: traits.fastMode,
         approvalMode,
+        planMode,
         baseBranches:
           mode === "worktree"
             ? Object.entries(baseBranches)
@@ -385,6 +388,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
                 onValueChange={setApprovalMode}
                 disabled={busy}
               />
+              <PlanModeControl value={planMode} onValueChange={setPlanMode} disabled={busy} />
             </>
           }
           submit={

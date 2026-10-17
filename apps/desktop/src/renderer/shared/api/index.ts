@@ -14,6 +14,7 @@ import {
   type MessageAttachment,
   type PullRequest,
   type Skill,
+  type Spending,
   type TerminalSession,
   type WorkspacePullRequest,
   type WorkspaceChanges,
@@ -204,6 +205,43 @@ export const desktop = {
     if (response.type !== "activity") throw new Error("Unexpected response from the local service");
 
     return response.days;
+  },
+  updatePullRequest: async (
+    command: Extract<Command, { type: "update-pull-request" }>,
+  ): Promise<PullRequest> => {
+    const response = await send(command);
+
+    if (response.type !== "pull-request-updated")
+      throw new Error("Unexpected response from the local service");
+
+    return response.pullRequest;
+  },
+  mergePullRequest: async (
+    command: Extract<Command, { type: "merge-pull-request" }>,
+  ): Promise<PullRequest> => {
+    const response = await send(command);
+
+    if (response.type !== "pull-request-updated")
+      throw new Error("Unexpected response from the local service");
+
+    return response.pullRequest;
+  },
+  pullRequestBranches: async (
+    command: Extract<Command, { type: "pull-request-branches" }>,
+  ): Promise<ReadonlyArray<string>> => {
+    const response = await send(command);
+
+    if (response.type !== "pull-request-branches")
+      throw new Error("Unexpected response from the local service");
+
+    return response.branches;
+  },
+  spending: async (): Promise<Spending> => {
+    const response = await send({ type: "spending" });
+
+    if (response.type !== "spending") throw new Error("Unexpected response from the local service");
+
+    return response.spending;
   },
   repositoryBranches: async (
     projectId: string,

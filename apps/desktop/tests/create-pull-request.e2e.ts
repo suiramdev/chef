@@ -39,10 +39,24 @@ const createdPullRequest = {
   id: "PR_21",
   number: 21,
   title: "Ship engine",
+  body: "Adds the engine.",
   url: "https://github.com/octo/engine/pull/21",
   state: "OPEN",
   isDraft: false,
-  commits: { nodes: [{ commit: { statusCheckRollup: null } }] },
+  baseRepository: {
+    nameWithOwner: "octo/engine",
+    mergeCommitAllowed: true,
+    squashMergeAllowed: true,
+    rebaseMergeAllowed: false,
+  },
+  baseRefName: "trunk",
+  headRefName: "feature",
+  headRefOid: "c0ffee",
+  mergeable: "UNKNOWN",
+  mergeStateStatus: "UNKNOWN",
+  additions: 1,
+  deletions: 0,
+  changedFiles: 1,
 };
 
 test("a Thread creates its branch's GitHub pull request through the real gh, pushing to the fork and targeting its parent, without inventing one on failure", async () => {
