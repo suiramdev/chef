@@ -84,6 +84,7 @@ export function ThreadWorkbench({
   runStatus,
   workspaceSummary,
   workspaceReason,
+  changesRevision,
 }: {
   thread: Thread;
   project: Project;
@@ -94,6 +95,7 @@ export function ThreadWorkbench({
   runStatus?: (showChat: (targetId: string) => void) => ReactNode;
   workspaceSummary?: ReactNode;
   workspaceReason?: string;
+  changesRevision?: string;
 }) {
   const { refresh } = useDesktopState();
   const [layout, setLayout] = useState(thread.layout);
@@ -893,7 +895,9 @@ export function ThreadWorkbench({
                     project={project}
                     sessions={diffs}
                     selected={pane.repositoryId}
+                    revision={changesRevision}
                     onSelect={(repositoryId) => changeWorkspace(pane.id, repositoryId)}
+                    onShowPullRequest={() => showSingleton("pull-request")}
                   />
                 ) : repositoryId ? (
                   pane.sessionId && !session ? (

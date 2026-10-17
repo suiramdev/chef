@@ -466,8 +466,38 @@ export const ChangedFile = Schema.Struct({
 
 export type ChangedFile = typeof ChangedFile.Type;
 
+export const WorkspaceBranch = Schema.Struct({
+  name: Schema.NullOr(Schema.NonEmptyString),
+  upstream: Schema.NullOr(Schema.NonEmptyString),
+  publishRemote: Schema.NullOr(Schema.NonEmptyString),
+  ahead: Schema.NonNegativeInt,
+  behind: Schema.NonNegativeInt,
+  lastCommit: Schema.NullOr(
+    Schema.Struct({ hash: Schema.NonEmptyString, subject: Schema.String, message: Schema.String }),
+  ),
+});
+
+export type WorkspaceBranch = typeof WorkspaceBranch.Type;
+
+export const WorkspaceGitAction = Schema.Union(
+  Schema.Struct({
+    kind: Schema.Literal("stage", "unstage", "discard"),
+    paths: Schema.Array(Schema.NonEmptyString).pipe(Schema.minItems(1), Schema.maxItems(10_000)),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("commit"),
+    message: Schema.String.pipe(Schema.maxLength(65_536)),
+    amend: Schema.Boolean,
+    push: Schema.Boolean,
+  }),
+  Schema.Struct({ kind: Schema.Literal("push", "pull", "fetch") }),
+);
+
+export type WorkspaceGitAction = typeof WorkspaceGitAction.Type;
+
 export const WorkspaceChanges = Schema.Struct({
   repositoryId: Schema.UUID,
+  branch: WorkspaceBranch,
   files: Schema.Array(
     Schema.Struct({
       ...ChangedFile.fields,

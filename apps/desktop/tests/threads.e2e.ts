@@ -5703,3 +5703,118 @@ test("controlled CLI: Prune deletes only threads archived longer ago than the ch
     await expect(access(recent!.workspaces[0]!.workspacePath)).resolves.toBeUndefined();
   });
 });
+
+test("Git panel stages, discards, commits, publishes and pulls a Thread workspace", async () => {
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repository = path.join(desktop.directory, "app");
+    const remote = path.join(desktop.directory, "app-remote.git");
+
+    await commitFixture(repository);
+    git(desktop.directory, "init", "--bare", "--initial-branch=main", remote);
+    git(repository, "remote", "add", "origin", remote);
+    git(repository, "push", "--quiet", "origin", "main");
+
+    for (const [key, value] of [
+      ["user.name", "Chef test"],
+      ["user.email", "test@example.invalid"],
+      ["commit.gpgsign", "false"],
+      ["core.hooksPath", "/dev/null"],
+    ] as const)
+      git(repository, "config", key, value);
+
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+    });
+
+    await window.route(/^https?:\/\//, (route) => route.abort());
+
+    const selected = await project(window, [repository]);
+    const threadId = await start(window, selected, "Work on the app", [
+      selected.repositories[0]!.id,
+    ]);
+
+    const thread = await finished(window, threadId);
+    const workspace = thread.workspaces[0]!;
+    const branch = workspace.branch!;
+    const head = () => git(workspace.workspacePath, "rev-parse", "HEAD");
+
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, thread.id);
+
+    await addPane(window, "Changes");
+    const changes = window.getByRole("region", { name: "Git changes", exact: true });
+
+    await expect(changes.getByText("No changes in this workspace.", { exact: true })).toBeVisible();
+    await expect(changes.getByText("· Not published", { exact: true })).toBeVisible();
+
+    await writeFile(path.join(workspace.workspacePath, "README.txt"), "Edited in the panel\n");
+    await writeFile(path.join(workspace.workspacePath, "notes.txt"), "Notes\n");
+    await writeFile(path.join(workspace.workspacePath, "scratch.txt"), "Throwaway\n");
+    await changes.getByRole("button", { name: "Refresh changes", exact: true }).click();
+
+    const readme = fileDisclosure(changes, "README.txt");
+    await readme.row.hover();
+    await changes.getByRole("button", { name: "Stage README.txt", exact: true }).click();
+
+    await expect(fileDisclosure(changes, "README.txt", true).trigger).toBeVisible();
+    await expect(changes.getByText("1 staged change.", { exact: false })).toBeVisible();
+
+    await changes
+      .getByRole("button", { name: "Discard changes to scratch.txt", exact: true })
+      .click();
+
+    const confirm = window.getByRole("alertdialog", { name: "Discard changes to scratch.txt?" });
+    await confirm.getByRole("button", { name: "Discard", exact: true }).click();
+
+    await expect(fileDisclosure(changes, "scratch.txt").trigger).toHaveCount(0);
+    await expect(access(path.join(workspace.workspacePath, "scratch.txt"))).rejects.toThrow();
+
+    await desktop.screenshot(test.info().outputPath("git-panel-dirty.png"));
+
+    const message = changes.getByRole("textbox", { name: "Commit message", exact: true });
+    await message.fill("Update readme");
+    await message.press("ControlOrMeta+Enter");
+
+    await expect(message).toHaveValue("");
+    expect(git(workspace.workspacePath, "log", "-1", "--format=%s")).toBe("Update readme");
+    await expect(fileDisclosure(changes, "notes.txt").trigger).toBeVisible();
+    await expect(changes.getByRole("button", { name: "Commit all", exact: true })).toBeDisabled();
+
+    await message.fill("Add notes");
+    await changes.getByRole("button", { name: "More commit actions", exact: true }).click();
+    await window.getByRole("menuitem", { name: "Commit all and push", exact: true }).click();
+
+    await expect(changes.getByText("No changes in this workspace.", { exact: true })).toBeVisible();
+    await expect(changes.getByTitle(`origin/${branch}`, { exact: true })).toHaveText("origin");
+    expect(git(remote, "rev-parse", `refs/heads/${branch}`)).toBe(head());
+    expect(git(workspace.workspacePath, "log", "-2", "--format=%s").split("\n")).toEqual([
+      "Add notes",
+      "Update readme",
+    ]);
+
+    await expect(changes.getByRole("textbox", { name: "Commit message" })).toHaveCount(0);
+
+    const teammate = path.join(desktop.directory, "teammate");
+    git(desktop.directory, "clone", "--quiet", "--branch", branch, remote, teammate);
+    await writeFile(path.join(teammate, "teammate.txt"), "From a teammate\n");
+    git(teammate, "add", "teammate.txt");
+    commit(teammate, "Teammate change");
+    git(teammate, "push", "--quiet", "origin", branch);
+
+    await changes.getByRole("button", { name: "More Git actions", exact: true }).click();
+    await window.getByRole("menuitem", { name: "Fetch", exact: true }).click();
+    await changes.getByRole("button", { name: "Pull 1", exact: true }).click();
+
+    await expect(changes.getByRole("status").getByText("Pulled.", { exact: true })).toBeAttached();
+    expect(head()).toBe(git(teammate, "rev-parse", "HEAD"));
+    await expect(changes.getByRole("button", { name: /^(Pull|Push) / })).toHaveCount(0);
+    await expect(
+      access(path.join(workspace.workspacePath, "teammate.txt")),
+    ).resolves.toBeUndefined();
+
+    await desktop.screenshot(test.info().outputPath("git-panel.png"));
+  });
+});

@@ -5,6 +5,7 @@ import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import type {
   ChangedFile,
   ThreadWorkspace,
+  WorkspaceBranch,
   WorkspaceChanges,
   WorkspaceFileDiff,
 } from "@chef/domain";
@@ -17,18 +18,19 @@ import { execute } from "./tools";
 const maxFileBytes = 2 * 1024 * 1024;
 const maxStatusBytes = 16 * 1024 * 1024;
 
-async function git(
+export async function git(
   workspacePath: string,
   args: string[],
   signal: AbortSignal,
   maxBuffer = maxFileBytes,
+  timeout = 5000,
 ): Promise<Buffer> {
   const { stdout } = await execute(
     "git",
     ["--literal-pathspecs", "-C", workspacePath, "-c", "core.fsmonitor=false", ...args],
     {
       encoding: "buffer",
-      timeout: 5000,
+      timeout,
       maxBuffer,
       signal,
       killSignal: "SIGKILL",
@@ -40,6 +42,7 @@ async function git(
         ),
         GIT_OPTIONAL_LOCKS: "0",
         GIT_TERMINAL_PROMPT: "0",
+        GCM_INTERACTIVE: "never",
       },
     },
   );
@@ -47,7 +50,10 @@ async function git(
   return stdout;
 }
 
-async function assertWorkspace(workspace: ThreadWorkspace, signal: AbortSignal): Promise<void> {
+export async function assertWorkspace(
+  workspace: ThreadWorkspace,
+  signal: AbortSignal,
+): Promise<void> {
   if ((await realpath(workspace.workspacePath)) !== workspace.workspacePath)
     throw new RepositoryError(
       "This Thread checkout has moved. Restore its original path, then refresh.",
@@ -70,7 +76,7 @@ const statuses: Readonly<Record<string, ChangedFile["status"]>> = {
   C: "copied",
 };
 
-async function changedFiles(
+export async function changedFiles(
   workspace: ThreadWorkspace,
   signal: AbortSignal,
 ): Promise<ChangedFile[]> {
@@ -330,6 +336,71 @@ async function workspaceLineChanges(
   return enriched;
 }
 
+export async function gitText(
+  workspacePath: string,
+  args: string[],
+  signal: AbortSignal,
+): Promise<string> {
+  return runPromise(
+    attempt(() => git(workspacePath, args, signal)).pipe(
+      Effect.map((output) => output.toString("utf8").trim()),
+      Effect.orElseSucceed(() => ""),
+    ),
+  );
+}
+
+export async function publishRemote(
+  workspacePath: string,
+  branch: string,
+  signal: AbortSignal,
+): Promise<string | null> {
+  const configured =
+    (await gitText(workspacePath, ["config", "--get", `branch.${branch}.pushRemote`], signal)) ||
+    (await gitText(workspacePath, ["config", "--get", "remote.pushDefault"], signal)) ||
+    (await gitText(workspacePath, ["config", "--get", `branch.${branch}.remote`], signal));
+
+  if (configured && configured !== ".") return configured;
+  const remotes = (await gitText(workspacePath, ["remote"], signal)).split("\n").filter(Boolean);
+
+  return remotes.includes("origin") ? "origin" : remotes.length === 1 ? remotes[0]! : null;
+}
+
+async function readBranch(
+  workspace: ThreadWorkspace,
+  signal: AbortSignal,
+): Promise<WorkspaceBranch> {
+  const path = workspace.workspacePath;
+  const name =
+    (await gitText(path, ["symbolic-ref", "--quiet", "--short", "HEAD"], signal)) || null;
+
+  const upstream = name
+    ? (await gitText(
+        path,
+        ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
+        signal,
+      )) || null
+    : null;
+
+  const [ahead = 0, behind = 0] = upstream
+    ? (await gitText(path, ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"], signal))
+        .split(/\s+/)
+        .map((count) => (/^\d+$/.test(count) ? Number(count) : 0))
+    : [];
+
+  const [hash, subject = "", message = ""] = (
+    await gitText(path, ["log", "-1", "--format=%H%x00%s%x00%B"], signal)
+  ).split("\0");
+
+  return {
+    name,
+    upstream,
+    publishRemote: name && !upstream ? await publishRemote(path, name, signal) : null,
+    ahead,
+    behind,
+    lastCommit: hash ? { hash, subject, message: message.trim() } : null,
+  };
+}
+
 export function readWorkspaceChanges(
   workspace: ThreadWorkspace,
   signal: AbortSignal,
@@ -340,6 +411,7 @@ export function readWorkspaceChanges(
 
       return {
         repositoryId: workspace.repositoryId,
+        branch: await readBranch(workspace, signal),
         files: await workspaceLineChanges(workspace, files, signal),
       };
     }).pipe(

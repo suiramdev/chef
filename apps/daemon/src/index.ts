@@ -32,6 +32,7 @@ import { spending } from "./spending";
 import { TerminalError, TerminalManager } from "./terminals";
 import { inspectThreadCheckout, removeThreadWorktree, repositoryBranches } from "./threads";
 import { forgeStatus, listForgeRepositories, listTools, ToolError, updateHarness } from "./tools";
+import { runWorkspaceGit } from "./workspace-git";
 
 initLogger({ env: { service: "chef-daemon" } });
 
@@ -514,7 +515,11 @@ const serve = (
             return;
           }
 
-          if (command.type === "workspace-changes" || command.type === "workspace-file-diff") {
+          if (
+            command.type === "workspace-changes" ||
+            command.type === "workspace-file-diff" ||
+            command.type === "workspace-git"
+          ) {
             const thread = (yield* attempt(() => store.snapshot())).threads.find(
               (item) => item.id === command.threadId,
             );
@@ -528,9 +533,11 @@ const serve = (
                 new RepositoryError("This Thread has no such Repository workspace."),
               );
 
-            if (command.type === "workspace-changes") {
+            if (command.type === "workspace-changes" || command.type === "workspace-git") {
               const changes = yield* attempt(() =>
-                readWorkspaceChanges(workspace, shutdownController.signal),
+                command.type === "workspace-git"
+                  ? runWorkspaceGit(workspace, command.action, shutdownController.signal)
+                  : readWorkspaceChanges(workspace, shutdownController.signal),
               );
 
               send({ id, type: "workspace-changes", changes });

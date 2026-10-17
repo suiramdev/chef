@@ -11,14 +11,14 @@ export type ThreadPullRequests = {
   refresh(): void;
 };
 
-export function useThreadPullRequests(thread: Thread): ThreadPullRequests {
+export function useThreadPullRequests(thread: Thread, maxAge = 0): ThreadPullRequests {
   const workspaces = workspacesKey(thread);
   const load = usePullRequestStore((store) => store.threads[thread.id]);
   const current = load?.workspaces === workspaces ? load : undefined;
 
   useEffect(() => {
-    if (workspaces) usePullRequestStore.getState().load(thread.id, workspaces, 0);
-  }, [thread.id, workspaces]);
+    if (workspaces) usePullRequestStore.getState().load(thread.id, workspaces, maxAge);
+  }, [thread.id, workspaces, maxAge]);
 
   return {
     loading: current?.loading ?? true,

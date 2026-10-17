@@ -1,55 +1,41 @@
-import { IconArrowRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRight";
 import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
-import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
-import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
-import { IconCircleDotted } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDotted";
-import { IconDifferenceModified } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDifferenceModified";
-import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
-import { IconMinusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMinusMedium";
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
-import { IconSquareBehindSquare1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSquareBehindSquare1";
 import type {
-  ChangedFile,
   DiffSession,
   Project,
   Thread,
   WorkspaceChanges as WorkspaceChangesData,
-  WorkspaceFileDiff,
+  WorkspaceGitAction,
+  WorkspacePullRequest,
 } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@chef/ui/components/collapsible";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
-import { FileDiffViewer } from "./FileDiffViewer";
+import { usePullRequestStore, workspacesKey } from "../../../shared/model";
+import { useThreadPullRequests } from "../model/use-thread-pull-requests";
+import { ChangedFileRow, fileKey, type FileChange } from "./ChangedFileRow";
+import {
+  BranchBar,
+  CommitBox,
+  DiscardDialog,
+  LastCommit,
+  PullRequestStatus,
+} from "./git-panel-parts";
 
-const fileStatuses: Record<
-  ChangedFile["status"],
-  { label: string; Icon: typeof IconPlusMedium; color: string }
-> = {
-  added: { label: "Added", Icon: IconPlusMedium, color: "text-diff-added-foreground" },
-  modified: {
-    label: "Modified",
-    Icon: IconDifferenceModified,
-    color: "text-diff-modified-foreground",
-  },
-  deleted: { label: "Deleted", Icon: IconMinusMedium, color: "text-diff-removed-foreground" },
-  renamed: { label: "Renamed", Icon: IconArrowRight, color: "text-diff-moved-foreground" },
-  copied: { label: "Copied", Icon: IconSquareBehindSquare1, color: "text-diff-moved-foreground" },
-  untracked: { label: "Untracked", Icon: IconCircleDotted, color: "text-diff-added-foreground" },
-  conflicted: { label: "Conflicted", Icon: IconExclamationTriangle, color: "text-destructive" },
+type WorkspaceLabel = { name: string };
+
+type Pending = { kind: WorkspaceGitAction["kind"]; paths?: ReadonlySet<string> };
+
+const doneMessages: Record<WorkspaceGitAction["kind"], string> = {
+  stage: "Staged.",
+  unstage: "Unstaged.",
+  discard: "Changes discarded.",
+  commit: "Committed.",
+  push: "Pushed.",
+  pull: "Pulled.",
+  fetch: "Fetched.",
 };
-
-function fileKey(file: { path: string; staged: boolean }) {
-  return `${file.staged}:${file.path}`;
-}
-
-type WorkspaceLabel = { name: string; branch: string | null };
 
 function ChangesPlaceholder() {
   return (
@@ -70,18 +56,27 @@ export function ThreadChanges({
   project,
   sessions,
   selected,
+  revision,
   onSelect,
+  onShowPullRequest,
 }: {
   thread: Thread;
   project: Project;
   sessions: ReadonlyArray<DiffSession>;
   selected: string | null;
+  revision?: string;
   onSelect(repositoryId: string): void;
+  onShowPullRequest(): void;
 }) {
   const [counts, setCounts] = useState<Readonly<Record<string, number>>>({});
+  const pullRequests = useThreadPullRequests(thread, 60_000);
   const active = thread.workspaces.some((workspace) => workspace.repositoryId === selected)
     ? selected
     : (thread.workspaces[0]?.repositoryId ?? null);
+
+  const repositoryName = (repositoryId: string) =>
+    project.repositories.find((repository) => repository.id === repositoryId)?.name ??
+    "Repository unavailable";
 
   const workspaceChanges = (workspace: Thread["workspaces"][number], label?: WorkspaceLabel) => (
     <WorkspaceChanges
@@ -89,7 +84,15 @@ export function ThreadChanges({
       threadId={thread.id}
       repositoryId={workspace.repositoryId}
       label={label}
+      revision={revision}
       session={sessions.find((item) => item.repositoryId === workspace.repositoryId)}
+      pullRequest={pullRequests.pullRequests?.find(
+        (entry) => entry.repositoryId === workspace.repositoryId,
+      )}
+      onShowPullRequest={onShowPullRequest}
+      onBranchChanged={() =>
+        usePullRequestStore.getState().load(thread.id, workspacesKey(thread), 0)
+      }
       onCount={(count) =>
         setCounts((current) =>
           current[workspace.repositoryId] === count
@@ -131,9 +134,7 @@ export function ThreadChanges({
 
                 return (
                   <TabsTrigger key={workspace.repositoryId} value={workspace.repositoryId}>
-                    {project.repositories.find(
-                      (repository) => repository.id === workspace.repositoryId,
-                    )?.name ?? "Repository unavailable"}
+                    {repositoryName(workspace.repositoryId)}
                     {count !== undefined && count > 0 && (
                       <span className="text-xs tabular-nums text-muted-foreground">{count}</span>
                     )}
@@ -145,13 +146,7 @@ export function ThreadChanges({
           {thread.workspaces.map((workspace) => (
             <TabsContent key={workspace.repositoryId} value={workspace.repositoryId} keepMounted>
               <div className="px-3 pt-1 pb-3">
-                {workspaceChanges(workspace, {
-                  name:
-                    project.repositories.find(
-                      (repository) => repository.id === workspace.repositoryId,
-                    )?.name ?? "Repository unavailable",
-                  branch: workspace.branch,
-                })}
+                {workspaceChanges(workspace, { name: repositoryName(workspace.repositoryId) })}
               </div>
             </TabsContent>
           ))}
@@ -173,12 +168,6 @@ function WorkspaceHeading({
       <h2 className={label ? "sr-only" : "text-sm font-semibold"}>
         {label ? `${label.name} changes` : "Git changes"}
       </h2>
-      {label?.branch && (
-        <span className="flex min-w-0 items-center gap-1 font-mono text-xs text-muted-foreground">
-          <IconBranch aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="truncate">{label.branch}</span>
-        </span>
-      )}
       {children}
     </div>
   );
@@ -188,13 +177,21 @@ function WorkspaceChanges({
   threadId,
   repositoryId,
   label,
+  revision,
   session,
+  pullRequest,
+  onShowPullRequest,
+  onBranchChanged,
   onCount,
 }: {
   threadId: string;
   repositoryId: string;
   label: WorkspaceLabel | undefined;
+  revision: string | undefined;
   session?: DiffSession;
+  pullRequest: WorkspacePullRequest | undefined;
+  onShowPullRequest(): void;
+  onBranchChanged(): void;
   onCount(count: number): void;
 }) {
   const [error, setError] = useState<string>();
@@ -214,7 +211,16 @@ function WorkspaceChanges({
 
   if (session)
     return (
-      <WorkspaceChangesView key={session.id} session={session} label={label} onCount={onCount} />
+      <WorkspaceChangesView
+        key={session.id}
+        session={session}
+        label={label}
+        revision={revision}
+        pullRequest={pullRequest}
+        onShowPullRequest={onShowPullRequest}
+        onBranchChanged={onBranchChanged}
+        onCount={onCount}
+      />
     );
 
   return (
@@ -236,65 +242,134 @@ function WorkspaceChanges({
   );
 }
 
+function nextExpanded(
+  previous: ReadonlySet<string> | undefined,
+  files: ReadonlyArray<FileChange>,
+  initial: DiffSession["file"],
+): ReadonlySet<string> {
+  if (!previous) {
+    const first =
+      files.find((file) => file.path === initial?.path && file.staged === initial.staged) ??
+      files[0];
+
+    return new Set(first ? [fileKey(first)] : []);
+  }
+
+  const keys = new Set(files.map(fileKey));
+  const movedPaths = new Set(
+    [...previous].filter((key) => !keys.has(key)).map((key) => key.slice(key.indexOf(":") + 1)),
+  );
+
+  return new Set(
+    files.filter((file) => previous.has(fileKey(file)) || movedPaths.has(file.path)).map(fileKey),
+  );
+}
+
 function WorkspaceChangesView({
   session,
   label,
+  revision,
+  pullRequest,
+  onShowPullRequest,
+  onBranchChanged,
   onCount,
 }: {
   session: DiffSession;
   label: WorkspaceLabel | undefined;
+  revision: string | undefined;
+  pullRequest: WorkspacePullRequest | undefined;
+  onShowPullRequest(): void;
+  onBranchChanged(): void;
   onCount(count: number): void;
 }) {
   const { threadId, repositoryId } = session;
   const [refresh, setRefresh] = useState(0);
+  const [version, setVersion] = useState(0);
   const [reading, setReading] = useState(true);
+  const [pending, setPending] = useState<Pending>();
   const [selectionError, setSelectionError] = useState<string>();
+  const [actionError, setActionError] = useState<string>();
+  const [announcement, setAnnouncement] = useState("");
+  const [discarding, setDiscarding] = useState<ReadonlyArray<FileChange>>();
   const [expanded, setExpanded] = useState<ReadonlySet<string>>();
   const [initialSelection] = useState(session.file);
+  const latest = useRef(0);
+  const busy = useRef(false);
   const [state, setState] = useState<
     | { status: "loading" }
-    | { status: "ready"; files: WorkspaceChangesData["files"] }
+    | { status: "ready"; changes: WorkspaceChangesData }
     | { status: "error"; message: string }
   >({ status: "loading" });
 
+  function receive(changes: WorkspaceChangesData) {
+    setExpanded((previous) => nextExpanded(previous, changes.files, initialSelection));
+    setState({ status: "ready", changes });
+    setVersion((value) => value + 1);
+  }
+
   useEffect(() => {
-    let current = true;
+    const ticket = ++latest.current;
     setReading(true);
     setSelectionError(undefined);
     void desktop.workspaceChanges(threadId, repositoryId).then(
       (changes) => {
-        if (!current) return;
-        setExpanded((previous) => {
-          if (previous) {
-            return new Set(changes.files.map(fileKey).filter((key) => previous.has(key)));
-          }
-
-          const initial =
-            changes.files.find(
-              (file) =>
-                file.path === initialSelection?.path && file.staged === initialSelection.staged,
-            ) ?? changes.files[0];
-
-          return new Set(initial ? [fileKey(initial)] : []);
-        });
-
-        setState({ status: "ready", files: changes.files });
+        if (ticket !== latest.current) return;
+        receive(changes);
         setReading(false);
       },
       (cause) => {
-        if (current) {
-          setState({ status: "error", message: userMessage(cause) });
-          setReading(false);
-        }
+        if (ticket !== latest.current) return;
+        setState({ status: "error", message: userMessage(cause) });
+        setReading(false);
       },
     );
+  }, [threadId, repositoryId, refresh, revision]);
 
-    return () => {
-      current = false;
+  useEffect(() => {
+    const onFocus = () => {
+      if (!busy.current) setRefresh((value) => value + 1);
     };
-  }, [threadId, repositoryId, refresh, initialSelection]);
 
-  function toggle(file: ChangedFile, open: boolean) {
+    window.addEventListener("focus", onFocus);
+
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
+
+  async function act(action: WorkspaceGitAction): Promise<boolean> {
+    if (busy.current) return false;
+    busy.current = true;
+    latest.current++;
+    setPending({
+      kind: action.kind,
+      paths:
+        action.kind === "stage" || action.kind === "unstage" || action.kind === "discard"
+          ? new Set(action.paths)
+          : undefined,
+    });
+
+    setActionError(undefined);
+    setAnnouncement("");
+
+    try {
+      receive(await desktop.workspaceGit(threadId, repositoryId, action));
+      setReading(false);
+      setAnnouncement(doneMessages[action.kind]);
+
+      if (action.kind === "commit" || action.kind === "push" || action.kind === "pull")
+        onBranchChanged();
+
+      return true;
+    } catch (cause) {
+      setActionError(userMessage(cause));
+
+      return false;
+    } finally {
+      busy.current = false;
+      setPending(undefined);
+    }
+  }
+
+  function toggle(file: FileChange, open: boolean) {
     setExpanded((previous) => {
       const next = new Set(previous);
 
@@ -315,107 +390,190 @@ function WorkspaceChangesView({
       .catch((cause) => setSelectionError(userMessage(cause)));
   }
 
-  const files = state.status === "ready" ? state.files : [];
+  const changes = state.status === "ready" ? state.changes : undefined;
+  const files = changes?.files ?? [];
+  const staged = files.filter((file) => file.staged);
+  const unstaged = files.filter((file) => !file.staged);
+  const discardable = unstaged.filter((file) => file.status !== "conflicted");
   const allExpanded = files.length > 0 && files.every((file) => expanded?.has(fileKey(file)));
   const anyExpanded = files.some((file) => expanded?.has(fileKey(file)));
-
-  const count = state.status === "ready" ? files.length : undefined;
+  const locked = reading || pending !== undefined;
+  const count = changes ? files.length : undefined;
 
   useEffect(() => {
     if (count !== undefined) onCount(count);
   }, [count, onCount]);
 
+  const paths = (group: ReadonlyArray<FileChange>) => [...new Set(group.map((file) => file.path))];
+
   return (
     <section
       aria-label={label ? `${label.name} changes` : undefined}
-      aria-busy={reading}
+      aria-busy={reading || pending !== undefined}
       className="min-w-0 space-y-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
-        <WorkspaceHeading label={label}>
-          {count !== undefined && (
-            <span className="shrink-0 text-xs text-muted-foreground">
-              {count} {count === 1 ? "change" : "changes"}
-            </span>
-          )}
-        </WorkspaceHeading>
-        <div className="flex items-center gap-1">
-          {files.length > 1 && (
-            <>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={reading || allExpanded}
-                onClick={() => setExpanded(new Set(files.map(fileKey)))}
-              >
-                Expand all
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={reading || !anyExpanded}
-                onClick={() => setExpanded(new Set())}
-              >
-                Collapse all
-              </Button>
-            </>
-          )}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Refresh changes"
-            title="Refresh changes"
-            disabled={reading}
-            onClick={() => setRefresh((value) => value + 1)}
-          >
-            <IconArrowRotateClockwise aria-hidden="true" />
-          </Button>
+      <header className="space-y-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <WorkspaceHeading label={label}>
+            {count !== undefined && (
+              <span className="shrink-0 text-xs text-muted-foreground">
+                {count} {count === 1 ? "change" : "changes"}
+              </span>
+            )}
+          </WorkspaceHeading>
         </div>
-      </div>
+        {changes && (
+          <BranchBar
+            branch={changes.branch}
+            pending={pending?.kind}
+            disabled={locked}
+            onAction={(kind) => void act({ kind })}
+            refresh={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Refresh changes"
+                title="Refresh changes"
+                disabled={locked}
+                onClick={() => setRefresh((value) => value + 1)}
+              >
+                <IconArrowRotateClockwise aria-hidden="true" />
+              </Button>
+            }
+          />
+        )}
+        <PullRequestStatus entry={pullRequest} onShow={onShowPullRequest} />
+        {changes && files.length === 0 && <LastCommit branch={changes.branch} />}
+        {changes && files.length > 0 && (
+          <CommitBox
+            staged={staged.length}
+            unstaged={unstaged.length}
+            branch={changes.branch}
+            pending={pending?.kind}
+            disabled={locked}
+            onCommit={(options) => act({ kind: "commit", ...options })}
+          />
+        )}
+      </header>
       {reading && (
         <p role="status" className="sr-only">
           Reading Git changes…
         </p>
       )}
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
       {state.status === "loading" && <ChangesPlaceholder />}
+      {actionError && (
+        <p role="alert" className="text-sm text-destructive">
+          {actionError}
+        </p>
+      )}
       {selectionError && (
         <p role="alert" className="text-sm text-destructive">
           {selectionError}
         </p>
       )}
       {state.status === "error" && (
-        <p role="alert" className="text-sm text-destructive">
-          {state.message}
-        </p>
+        <div className="space-y-2">
+          <p role="alert" className="text-sm text-destructive">
+            {state.message}
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={reading}
+            onClick={() => setRefresh((value) => value + 1)}
+          >
+            Refresh changes
+          </Button>
+        </div>
       )}
-      {state.status === "ready" &&
+      {changes &&
         (files.length === 0 ? (
           <div className="rounded-lg border border-dashed px-4 py-8 text-center">
             <p className="text-sm font-medium">No changes in this workspace.</p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Refresh after editing to review your changes here.
+              Edits made by you or the agent show up here.
             </p>
           </div>
         ) : (
-          <div aria-label="Changed files" className="space-y-5">
-            {[true, false].map((staged) => {
-              const group = files.filter((file) => file.staged === staged);
+          <div aria-label="Changed files" className="space-y-4">
+            {files.length > 1 && (
+              <div className="flex justify-end gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  disabled={reading || allExpanded}
+                  onClick={() => setExpanded(new Set(files.map(fileKey)))}
+                >
+                  Expand all
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  disabled={reading || !anyExpanded}
+                  onClick={() => setExpanded(new Set())}
+                >
+                  Collapse all
+                </Button>
+              </div>
+            )}
+            {[true, false].map((isStaged) => {
+              const group = isStaged ? staged : unstaged;
 
               if (group.length === 0) return null;
-              const label = staged ? "Staged" : "Working tree";
+              const title = isStaged ? "Staged" : "Working tree";
 
               return (
-                <section key={label} aria-label={`${label} files`} className="space-y-2">
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-xs font-medium text-muted-foreground">{label}</h3>
+                <section key={title} aria-label={`${title} files`} className="space-y-1.5">
+                  <div className="flex min-h-6 items-center gap-2">
+                    <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
                     <span className="text-xs tabular-nums text-muted-foreground">
                       {group.length}
                     </span>
+                    <div className="ml-auto flex items-center gap-1">
+                      {isStaged ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          disabled={locked}
+                          onClick={() => void act({ kind: "unstage", paths: paths(group) })}
+                        >
+                          Unstage all
+                        </Button>
+                      ) : (
+                        <>
+                          {discardable.length > 0 && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="xs"
+                              disabled={locked}
+                              onClick={() => setDiscarding(discardable)}
+                            >
+                              Discard all
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            disabled={locked}
+                            onClick={() => void act({ kind: "stage", paths: paths(group) })}
+                          >
+                            Stage all
+                          </Button>
+                        </>
+                      )}
+                    </div>
                   </div>
-                  <ul className="space-y-2">
+                  <ul className="divide-y overflow-hidden rounded-lg border">
                     {group.map((file) => (
                       <ChangedFileRow
                         key={fileKey(file)}
@@ -423,8 +581,13 @@ function WorkspaceChangesView({
                         repositoryId={repositoryId}
                         file={file}
                         open={expanded?.has(fileKey(file)) ?? false}
-                        refresh={refresh}
+                        version={version}
+                        busy={pending?.paths?.has(file.path) ?? false}
+                        disabled={locked}
                         onOpenChange={(value) => toggle(file, value)}
+                        onStage={() => void act({ kind: "stage", paths: [file.path] })}
+                        onUnstage={() => void act({ kind: "unstage", paths: [file.path] })}
+                        onDiscard={() => setDiscarding([file])}
                       />
                     ))}
                   </ul>
@@ -433,162 +596,17 @@ function WorkspaceChangesView({
             })}
           </div>
         ))}
+      <DiscardDialog
+        files={discarding}
+        onCancel={() => setDiscarding(undefined)}
+        onConfirm={() => {
+          const targets = discarding;
+
+          setDiscarding(undefined);
+
+          if (targets) void act({ kind: "discard", paths: paths(targets) });
+        }}
+      />
     </section>
-  );
-}
-
-function ChangedFileRow({
-  threadId,
-  repositoryId,
-  file,
-  open,
-  refresh,
-  onOpenChange,
-}: {
-  threadId: string;
-  repositoryId: string;
-  file: WorkspaceChangesData["files"][number];
-  open: boolean;
-  refresh: number;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const [state, setState] = useState<
-    | { status: "loading" }
-    | { status: "ready"; diff: WorkspaceFileDiff }
-    | { status: "error"; message: string }
-  >({ status: "loading" });
-
-  const [reading, setReading] = useState(false);
-  const loadedRefresh = useRef<number | undefined>(undefined);
-
-  useEffect(() => {
-    if (!open || loadedRefresh.current === refresh) return;
-    let current = true;
-    setReading(true);
-    void desktop.workspaceFileDiff(threadId, repositoryId, file.path, file.staged).then(
-      (diff) => {
-        if (!current) return;
-        loadedRefresh.current = refresh;
-        setState({ status: "ready", diff });
-        setReading(false);
-      },
-      (cause) => {
-        if (!current) return;
-        loadedRefresh.current = refresh;
-        setState({ status: "error", message: userMessage(cause) });
-        setReading(false);
-      },
-    );
-
-    return () => {
-      current = false;
-    };
-  }, [threadId, repositoryId, file.path, file.staged, open, refresh]);
-
-  const separator = file.path.lastIndexOf("/");
-  const directory = file.path.slice(0, separator + 1);
-  const name = file.path.slice(separator + 1);
-  const { Icon, label, color } = fileStatuses[file.status];
-  const countsLabel = file.lineChanges
-    ? `${file.lineChanges.additions} added lines, ${file.lineChanges.deletions} removed lines`
-    : "Line counts unavailable";
-
-  return (
-    <li className="min-w-0 overflow-hidden rounded-lg border bg-card">
-      <Collapsible open={open} onOpenChange={onOpenChange}>
-        <CollapsibleTrigger
-          aria-label={`${file.path} — ${file.staged ? "Staged" : "Working tree"}`}
-          title={file.path}
-          render={
-            <button
-              type="button"
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-            />
-          }
-        >
-          <IconChevronRight
-            aria-hidden="true"
-            className={`size-4 shrink-0 text-muted-foreground ${open ? "rotate-90" : ""}`}
-          />
-          <span className="flex min-w-0 flex-1 items-baseline gap-2">
-            <span className="truncate">{name}</span>
-            {directory && (
-              <span className="truncate text-xs font-normal text-muted-foreground">
-                {directory}
-              </span>
-            )}
-          </span>
-          <span
-            role="img"
-            aria-label={countsLabel}
-            title={countsLabel}
-            className="flex shrink-0 items-center gap-2 text-xs font-normal tabular-nums"
-          >
-            {file.lineChanges ? (
-              <>
-                <span className="text-diff-added-foreground">+{file.lineChanges.additions}</span>
-                <span className="text-diff-removed-foreground">−{file.lineChanges.deletions}</span>
-              </>
-            ) : (
-              <span className="text-muted-foreground">—</span>
-            )}
-          </span>
-          <span role="img" aria-label={label} title={label} className={`shrink-0 ${color}`}>
-            <Icon aria-hidden="true" className="size-4" />
-          </span>
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          {open && (
-            <section
-              aria-label="File diff"
-              aria-busy={reading}
-              className="min-w-0 space-y-2 border-t"
-            >
-              {file.originalPath && (
-                <p className="px-3 pt-3 text-xs break-all text-muted-foreground">
-                  {file.originalPath} → {file.path}
-                </p>
-              )}
-              <p className="sr-only">
-                {file.staged
-                  ? "Staged changes: HEAD → index"
-                  : "Working tree changes: index → file"}
-              </p>
-              {reading && (
-                <p role="status" className="sr-only">
-                  Reading file diff…
-                </p>
-              )}
-              {state.status === "loading" && (
-                <div aria-hidden="true" className="space-y-3 px-3 py-4">
-                  <div className="h-2 w-2/3 rounded-sm bg-muted" />
-                  <div className="h-2 w-1/2 rounded-sm bg-muted" />
-                  <div className="h-2 w-3/4 rounded-sm bg-muted" />
-                </div>
-              )}
-              {state.status === "error" && (
-                <p role="alert" className="px-3 py-4 text-sm text-destructive">
-                  {state.message}
-                </p>
-              )}
-              {state.status === "ready" &&
-                (state.diff.original === null || state.diff.modified === null ? (
-                  <p className="px-3 py-4 text-sm text-muted-foreground">
-                    This file contains binary or non-UTF-8 data. Review it in your local editor.
-                  </p>
-                ) : state.diff.original === "" && state.diff.modified === "" ? (
-                  <p className="px-3 py-4 text-sm text-muted-foreground">This file is empty.</p>
-                ) : (
-                  <FileDiffViewer
-                    file={state.diff.file}
-                    original={state.diff.original}
-                    modified={state.diff.modified}
-                  />
-                ))}
-            </section>
-          )}
-        </CollapsibleContent>
-      </Collapsible>
-    </li>
   );
 }

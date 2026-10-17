@@ -139,6 +139,7 @@ function ConversationWorkspace({
       project={project}
       sessions={sessions}
       prompt={prompt}
+      changesRevision={conversation.status}
       workspaceReason={
         conversation.status === "preparing"
           ? "Workspaces are still being prepared."

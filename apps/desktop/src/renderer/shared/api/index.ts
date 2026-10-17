@@ -20,6 +20,7 @@ import {
   type WorkspaceChanges,
   type WorkspaceEntry,
   type WorkspaceFileDiff,
+  type WorkspaceGitAction,
 } from "@chef/domain";
 import {
   decodeResponse,
@@ -265,6 +266,18 @@ export const desktop = {
   },
   workspaceChanges: async (threadId: string, repositoryId: string): Promise<WorkspaceChanges> => {
     const response = await send({ type: "workspace-changes", threadId, repositoryId });
+
+    if (response.type !== "workspace-changes")
+      throw new Error("Unexpected response from the local service");
+
+    return response.changes;
+  },
+  workspaceGit: async (
+    threadId: string,
+    repositoryId: string,
+    action: WorkspaceGitAction,
+  ): Promise<WorkspaceChanges> => {
+    const response = await send({ type: "workspace-git", threadId, repositoryId, action });
 
     if (response.type !== "workspace-changes")
       throw new Error("Unexpected response from the local service");

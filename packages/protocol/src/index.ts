@@ -44,6 +44,7 @@ import {
   WorkspacePullRequest,
   WorkspaceChanges,
   WorkspaceFileDiff,
+  WorkspaceGitAction,
 } from "@chef/domain";
 import { Schema } from "effect";
 
@@ -417,6 +418,12 @@ export const Command = Schema.Union(
     type: Schema.Literal("workspace-changes"),
     threadId: Schema.UUID,
     repositoryId: Schema.UUID,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("workspace-git"),
+    threadId: Schema.UUID,
+    repositoryId: Schema.UUID,
+    action: WorkspaceGitAction,
   }),
   Schema.Struct({
     type: Schema.Literal("repository-branches"),
