@@ -63,6 +63,8 @@ const analyticsRoute = createRoute({ getParentRoute: () => rootRoute, path: "ana
 
 const pullRequestsRoute = createRoute({ getParentRoute: () => rootRoute, path: "pull-requests" });
 
+const draftsRoute = createRoute({ getParentRoute: () => rootRoute, path: "drafts" });
+
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "settings" });
 
 const settingsIndexRoute = createRoute({
@@ -128,6 +130,7 @@ const routeTree = rootRoute.addChildren([
   homeRoute,
   threadRoute,
   pullRequestsRoute,
+  draftsRoute,
   analyticsRoute,
   settingsRoute.addChildren([
     settingsIndexRoute,

@@ -33,6 +33,7 @@ import {
   PromptComposer,
   promptContext,
   PromptSubmit,
+  storedComposerValue,
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
@@ -46,6 +47,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   const tab = usePageTab();
   const visit = useLocation({ select: (location) => location.state.__TSR_key });
   const seededPrompt = useLocation({ select: (location) => location.state.newThreadPrompt });
+  const seededDraftId = useLocation({ select: (location) => location.state.newThreadDraftId });
   const id = useId();
   const projects =
     view.status === "ready"
@@ -61,6 +63,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   const projectId = chosenProjectId ?? initialProject?.id ?? null;
   const [agentAccountId, setAgentAccountId] = useState<string | null>(null);
   const [prompt, setPrompt] = useState(emptyComposerValue);
+  const [draftId, setDraftId] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
   const [mode, setMode] = useState<WorkspaceMode>("worktree");
   const [baseBranches, setBaseBranches] = useState<Readonly<Record<string, string>>>({});
@@ -157,10 +160,21 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   }, []);
 
   useEffect(() => {
-    if (seededPrompt === undefined || !visit || seededVisits.has(visit)) return;
+    const draft =
+      view.status === "ready" && seededDraftId !== undefined
+        ? view.snapshot.drafts.find((item) => item.id === seededDraftId)
+        : undefined;
+
+    if ((seededPrompt === undefined && !draft) || !visit || seededVisits.has(visit)) return;
     seededVisits.add(visit);
     setProjectId(initialProject?.id ?? null);
-    setPrompt({ text: seededPrompt, mentions: [] });
+    setDraftId(draft && draft.projectId === initialProject?.id ? draft.id : null);
+    setPrompt(
+      draft
+        ? storedComposerValue(draft.prompt, draft.mentions, initialProject?.repositories ?? [])
+        : { text: seededPrompt ?? "", mentions: [] },
+    );
+
     setAttachments([]);
     setError(undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -206,6 +220,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
     if (value === projectId) return;
     setPrompt(projectIndependentValue);
     setProjectId(value);
+    setDraftId(null);
     setBaseBranches({});
     setError(undefined);
   }
@@ -269,6 +284,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
         mode,
         prompt: prompt.text,
         context: promptContext(prompt, attachments),
+        draftId: draftId ?? undefined,
         model,
         effort: traits.effort,
         fastMode: traits.fastMode,
@@ -291,6 +307,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
       else {
         setPrompt(emptyComposerValue);
         setAttachments([]);
+        setDraftId(null);
         toast.success("Conversation started", {
           action: {
             label: "Open",

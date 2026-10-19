@@ -688,6 +688,12 @@ const serve = (
 
           if (command.type === "start-conversation") {
             const thread = yield* attempt(() => conversations.start(command));
+
+            const { draftId } = command;
+
+            if (draftId)
+              yield* attempt(() => store.markDraftLaunched(draftId, thread.id)).pipe(Effect.ignore);
+
             const snapshot = yield* attempt(() => readSnapshot());
             send({ id, type: "conversation-started", threadId: thread.id, snapshot });
             broadcast({ type: "snapshot-changed", snapshot });
@@ -766,6 +772,7 @@ const serve = (
 
           let createdProjectId: string | undefined;
           let createdAgentAccountId: string | undefined;
+          let createdDraftId: string | undefined;
 
           if (command.type === "create-agent-account") {
             createdAgentAccountId = yield* attempt(() =>
@@ -997,6 +1004,25 @@ const serve = (
 
             if (!updated)
               return yield* Effect.fail(new RepositoryError("This Thread no longer exists."));
+          } else if (command.type === "create-draft") {
+            const { type: _, projectId, ...draft } = command;
+            const created = yield* attempt(() => store.createDraft({ ...draft, projectId }));
+
+            if (!created)
+              return yield* Effect.fail(
+                new RepositoryError("This project no longer exists or is archived.", "project"),
+              );
+
+            createdDraftId = created;
+          } else if (command.type === "update-draft" || command.type === "delete-draft") {
+            const updated = yield* attempt(() =>
+              command.type === "update-draft"
+                ? store.updateDraft(command.draftId, command)
+                : store.deleteDraft(command.draftId),
+            );
+
+            if (!updated)
+              return yield* Effect.fail(new RepositoryError("This draft no longer exists."));
           } else if (command.type === "set-thread-layout") {
             yield* attempt(() => store.setThreadLayout(command.threadId, command.layout));
           } else if (command.type === "open-diff") {
@@ -1036,7 +1062,9 @@ const serve = (
               }
             : createdProjectId
               ? { id, type: "project-created", snapshot, projectId: createdProjectId }
-              : { id, type: "snapshot", snapshot };
+              : createdDraftId
+                ? { id, type: "draft-created", snapshot, draftId: createdDraftId }
+                : { id, type: "snapshot", snapshot };
 
           send(response);
 

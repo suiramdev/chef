@@ -31,6 +31,8 @@ import {
   ProjectImage,
   ProjectName,
   DiffSession,
+  Draft,
+  DraftId,
   Session,
   TerminalEvent,
   TerminalSession,
@@ -54,6 +56,7 @@ export const Snapshot = Schema.Struct({
   agentAccounts: Schema.Array(AgentAccount),
   threads: Schema.Array(Thread),
   sessions: Schema.Array(Session),
+  drafts: Schema.Array(Draft),
   activity: Schema.Array(ThreadActivity),
   lastProjectId: Schema.NullOr(ProjectId),
   lastThreadId: Schema.NullOr(ThreadId),
@@ -187,6 +190,17 @@ export const SnapshotCommand = Schema.Union(
   }),
   Schema.Struct({ type: Schema.Literal("set-rephrase-settings"), settings: RephraseSettings }),
   Schema.Struct({
+    type: Schema.Literal("create-draft"),
+    projectId: ProjectId,
+    ...Draft.pick("title", "prompt", "mentions").fields,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("update-draft"),
+    draftId: DraftId,
+    ...Draft.pick("title", "prompt", "mentions").fields,
+  }),
+  Schema.Struct({ type: Schema.Literal("delete-draft"), draftId: DraftId }),
+  Schema.Struct({
     type: Schema.Literal("set-agent-account-title-model"),
     agentAccountId: Schema.UUID,
     model: AgentAccountSettings.fields.titleModel,
@@ -226,6 +240,7 @@ export const StartConversationCommand = Schema.Struct({
   mode: Schema.Literal("worktree", "checkout"),
   prompt: ConversationPrompt,
   context: PromptContext,
+  draftId: Schema.optional(DraftId),
   baseBranches: Schema.optional(
     Schema.Array(Schema.Struct({ repositoryId: Schema.UUID, branch: Schema.NonEmptyString })),
   ),
@@ -508,6 +523,12 @@ export const Response = Schema.Union(
     type: Schema.Literal("project-created"),
     snapshot: Snapshot,
     projectId: ProjectId,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("draft-created"),
+    snapshot: Snapshot,
+    draftId: DraftId,
   }),
   Schema.Struct({
     id: Schema.String,

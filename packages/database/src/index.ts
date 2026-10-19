@@ -8,6 +8,7 @@ import {
   defaultThreadLayout,
   defaultThreadName,
   DiffSession,
+  Draft,
   ForgeHost,
   Machine,
   MessageAttachment,
@@ -54,6 +55,8 @@ export type ConversationRunContext = Omit<MessageContext, "attachments"> & {
   attachmentIds: ReadonlyArray<string>;
 };
 
+export type DraftContent = Pick<Draft, "title" | "prompt" | "mentions">;
+
 export class AgentAccountDisabledError extends Error {
   readonly field = "account";
 
@@ -77,6 +80,7 @@ export interface Database {
     agentAccounts: ReadonlyArray<AgentAccount>;
     threads: ReadonlyArray<Thread>;
     sessions: ReadonlyArray<Session>;
+    drafts: ReadonlyArray<Draft>;
     lastProjectId: string | null;
     lastThreadId: string | null;
     disabledForgeHosts: ReadonlyArray<ForgeHost>;
@@ -136,6 +140,10 @@ export interface Database {
   setThreadRead(threadId: string, read: boolean): Promise<boolean>;
   setThreadPlanMode(threadId: string, planMode: boolean): Promise<boolean>;
   setThreadLayout(threadId: string, layout: ThreadLayout): Promise<void>;
+  createDraft(draft: DraftContent & { projectId: string }): Promise<string | null>;
+  updateDraft(draftId: string, draft: DraftContent): Promise<boolean>;
+  deleteDraft(draftId: string): Promise<boolean>;
+  markDraftLaunched(draftId: string, threadId: string): Promise<boolean>;
   beginConversationRun(
     thread: Thread,
     runId: string,
@@ -190,6 +198,12 @@ export interface Database {
 }
 
 const StoredRepository = Schema.Struct({ ...Repository.fields, projectId: ProjectId });
+
+const DraftContent = Draft.pick("title", "prompt", "mentions");
+
+function decodeDraftContent(input: DraftContent): DraftContent {
+  return Schema.decodeUnknownSync(DraftContent)({ ...input, title: input.title.trim() });
+}
 
 export async function openDatabase(filename: string): Promise<Database> {
   const runtime = ManagedRuntime.make(SqliteClient.layer({ filename }));
@@ -600,6 +614,18 @@ export async function openDatabase(filename: string): Promise<Database> {
           PRIMARY KEY (repository_id, rule)
         )`;
 
+            yield* sql`CREATE TABLE IF NOT EXISTS drafts (
+          id TEXT PRIMARY KEY,
+          project_id TEXT NOT NULL REFERENCES projects(id),
+          title TEXT NOT NULL,
+          prompt TEXT NOT NULL,
+          mentions_json TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          launched_thread_id TEXT REFERENCES threads(id),
+          launched_at TEXT
+        )`;
+
             const [version] = yield* sql<{ user_version: number }>`PRAGMA user_version`;
 
             if (version?.user_version === 0) {
@@ -887,7 +913,25 @@ export async function openDatabase(filename: string): Promise<Database> {
           }>`SELECT id, thread_id AS threadId, repository_id AS repositoryId, path, staged
             FROM diff_sessions ORDER BY rowid`;
 
+          const drafts = yield* sql<{
+            id: string;
+            projectId: string;
+            title: string;
+            prompt: string;
+            mentions: string;
+            createdAt: string;
+            updatedAt: string;
+            launchedThreadId: string | null;
+            launchedAt: string | null;
+          }>`SELECT id, project_id AS projectId, title, prompt, mentions_json AS mentions,
+              created_at AS createdAt, updated_at AS updatedAt,
+              launched_thread_id AS launchedThreadId, launched_at AS launchedAt
+            FROM drafts ORDER BY created_at DESC, id`;
+
           return {
+            drafts: Schema.decodeUnknownSync(Schema.Array(Draft))(
+              drafts.map((draft) => ({ ...draft, mentions: JSON.parse(draft.mentions) })),
+            ),
             machine: Schema.decodeUnknownSync(Machine)(machine),
             agentAccounts: Schema.decodeUnknownSync(Schema.Array(AgentAccount))(
               agentAccounts.map((account) => ({ ...account, enabled: account.enabled === 1 })),
@@ -1232,6 +1276,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`DELETE FROM conversation_runs WHERE thread_id IN (${threads})`;
               yield* sql`DELETE FROM attachments WHERE thread_id IN (${threads})`;
               yield* sql`DELETE FROM thread_workspaces WHERE project_id = ${projectId}`;
+              yield* sql`DELETE FROM drafts WHERE project_id = ${projectId}`;
               yield* sql`DELETE FROM threads WHERE project_id = ${projectId}`;
               yield* sql`DELETE FROM repositories WHERE project_id = ${projectId}`;
               yield* sql`DELETE FROM projects WHERE id = ${projectId}`;
@@ -1345,6 +1390,9 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`DELETE FROM conversation_runs WHERE thread_id IN ${threads}`;
               yield* sql`DELETE FROM attachments WHERE thread_id IN ${threads}`;
               yield* sql`DELETE FROM thread_workspaces WHERE thread_id IN ${threads}`;
+              yield* sql`UPDATE drafts SET launched_thread_id = NULL
+                WHERE launched_thread_id IN ${threads}`;
+
               yield* sql`DELETE FROM threads WHERE id IN ${threads}`;
 
               return { threadIds, attachmentIds };
@@ -1369,6 +1417,58 @@ export async function openDatabase(filename: string): Promise<Database> {
           const sql = yield* SqlClient.SqlClient;
           const rows =
             yield* sql`UPDATE threads SET plan_mode = ${planMode ? 1 : 0} WHERE id = ${threadId} RETURNING id`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    createDraft: (input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const draft = decodeDraftContent(input);
+          const sql = yield* SqlClient.SqlClient;
+          const id = randomUUID();
+          const now = new Date().toISOString();
+          const rows = yield* sql`INSERT INTO drafts
+            (id, project_id, title, prompt, mentions_json, created_at, updated_at)
+            SELECT ${id}, id, ${draft.title}, ${draft.prompt}, ${JSON.stringify(draft.mentions)}, ${now}, ${now}
+            FROM projects WHERE id = ${input.projectId} AND archived_at IS NULL
+            RETURNING id`;
+
+          return rows.length === 0 ? null : id;
+        }),
+      ),
+    updateDraft: (draftId, input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const draft = decodeDraftContent(input);
+          const sql = yield* SqlClient.SqlClient;
+          const rows =
+            yield* sql`UPDATE drafts SET title = ${draft.title}, prompt = ${draft.prompt},
+              mentions_json = ${JSON.stringify(draft.mentions)}, updated_at = ${new Date().toISOString()}
+            WHERE id = ${draftId} RETURNING id`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    deleteDraft: (draftId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql`DELETE FROM drafts WHERE id = ${draftId} RETURNING id`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    markDraftLaunched: (draftId, threadId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql`UPDATE drafts SET launched_thread_id = threads.id,
+              launched_at = ${new Date().toISOString()}
+            FROM threads
+            WHERE drafts.id = ${draftId} AND threads.id = ${threadId}
+              AND threads.project_id = drafts.project_id
+            RETURNING drafts.id`;
 
           return rows.length !== 0;
         }),

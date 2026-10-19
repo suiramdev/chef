@@ -5,6 +5,7 @@ declare module "@tanstack/history" {
     replacesTab?: string;
     newThreadDraft?: string;
     newThreadPrompt?: string;
+    newThreadDraftId?: string;
   }
 }
 

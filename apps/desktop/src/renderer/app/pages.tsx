@@ -1,11 +1,13 @@
 import { IconChatBubble7 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChatBubble7";
 import { IconCompassRound } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCompassRound";
 import { IconEditSmall1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEditSmall1";
+import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
 import { IconPieChart1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPieChart1";
 import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 
 import { AnalyticsPage } from "../pages/analytics";
+import { DraftsPage } from "../pages/drafts";
 import { HomePage, NotFoundPage } from "../pages/home";
 import { PullRequestsPage } from "../pages/pull-requests";
 import {
@@ -37,6 +39,8 @@ export function renderPage(match: PageMatch) {
       return <ThreadPage threadId={match.paramsError ? "" : match.params.threadId} />;
     case "/pull-requests":
       return <PullRequestsPage />;
+    case "/drafts":
+      return <DraftsPage />;
     case "/analytics":
       return <AnalyticsPage />;
     case "/settings/general":
@@ -70,6 +74,7 @@ export function pageTitle(match: PageMatch, view: DesktopView) {
     );
 
   if (match.routeId === "/pull-requests") return "Pull requests & issues";
+  if (match.routeId === "/drafts") return "Drafts";
   if (match.routeId === "/analytics") return "Analytics";
 
   return match.routeId.startsWith("/settings") ? "Settings" : "Page not found";
@@ -83,11 +88,13 @@ export function PageIcon({ match }: { match: PageMatch }) {
         ? IconChatBubble7
         : match.routeId === "/pull-requests"
           ? IconPullRequest
-          : match.routeId === "/analytics"
-            ? IconPieChart1
-            : match.routeId.startsWith("/settings")
-              ? IconSettingsGear2
-              : IconCompassRound;
+          : match.routeId === "/drafts"
+            ? IconNoteText
+            : match.routeId === "/analytics"
+              ? IconPieChart1
+              : match.routeId.startsWith("/settings")
+                ? IconSettingsGear2
+                : IconCompassRound;
 
   return <Icon aria-hidden="true" className="size-3.5 shrink-0" />;
 }

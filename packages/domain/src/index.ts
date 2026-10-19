@@ -713,6 +713,28 @@ export const MessageContext = Schema.Struct({
 
 export type MessageContext = typeof MessageContext.Type;
 
+export const DraftId = Schema.UUID;
+
+export const draftTitleLimit = 120;
+
+export const draftPromptLimit = 16384;
+
+export const Draft = Schema.Struct({
+  id: DraftId,
+  projectId: ProjectId,
+  title: Schema.String.pipe(Schema.pattern(/\S/), Schema.maxLength(draftTitleLimit)),
+  prompt: Schema.String.pipe(Schema.maxLength(draftPromptLimit)),
+  mentions: MessageContext.fields.mentions,
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+  launchedThreadId: Schema.NullOr(ThreadId),
+  launchedAt: Schema.NullOr(Schema.String),
+});
+
+export type Draft = typeof Draft.Type;
+
+export const defaultDraftTitle = "Untitled draft";
+
 export const ConversationEvent = Schema.Union(
   Schema.Struct({
     ...ConversationIdentity,

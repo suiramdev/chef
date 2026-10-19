@@ -114,6 +114,16 @@ export const desktop = {
 
     return response;
   },
+  createDraft: async (
+    command: Extract<SnapshotCommand, { type: "create-draft" }>,
+  ): Promise<{ draftId: string; snapshot: Snapshot }> => {
+    const response = await send(command);
+
+    if (response.type !== "draft-created")
+      throw new Error("Unexpected response from the local service");
+
+    return response;
+  },
   startConversation: async (command: StartConversationCommand) => {
     const response = await send(command);
 

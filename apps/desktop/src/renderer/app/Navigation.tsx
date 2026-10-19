@@ -1,6 +1,7 @@
 import { IconArrowLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowLeft";
 import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
 import { IconEditSmall1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEditSmall1";
+import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
 import { IconPieChart1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPieChart1";
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
 import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
@@ -193,6 +194,17 @@ function MainNavigation({
               >
                 <IconPullRequest aria-hidden="true" />
                 <span>Pull requests & issues</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                size="sm"
+                tooltip="Drafts"
+                isActive={pathname === "/drafts"}
+                render={<Link to="/drafts" onClick={() => setOpenMobile(false)} />}
+              >
+                <IconNoteText aria-hidden="true" />
+                <span>Drafts</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
             <SidebarMenuItem>

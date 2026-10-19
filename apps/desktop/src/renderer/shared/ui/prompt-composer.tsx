@@ -206,6 +206,21 @@ export function sentMention(
       };
 }
 
+export function storedComposerValue(
+  text: string,
+  mentions: PromptContext["mentions"],
+  repositories: ReadonlyArray<Repository>,
+): ComposerEditorValue {
+  return {
+    text,
+    mentions: mentions.map(({ start, end, target }) => ({
+      start,
+      end,
+      mention: sentMention(target, text.slice(start, end), repositories),
+    })),
+  };
+}
+
 export function promptContext(
   value: ComposerEditorValue,
   attachments: ReadonlyArray<ComposerAttachment>,
@@ -340,8 +355,10 @@ export function PromptComposer({
   placeholder,
   disabled = false,
   blocked = false,
+  attachable = true,
   error,
   autoFocus = false,
+  submitVerb = "send",
   controls,
   submit,
 }: {
@@ -360,8 +377,10 @@ export function PromptComposer({
   placeholder: string;
   disabled?: boolean;
   blocked?: boolean;
+  attachable?: boolean;
   error?: string;
   autoFocus?: boolean;
+  submitVerb?: string;
   controls?: ReactNode;
   submit: ReactNode;
 }) {
@@ -713,7 +732,7 @@ export function PromptComposer({
   }
 
   function attach(files: ReadonlyArray<File>) {
-    if (disabled || rephrasing || files.length === 0) return;
+    if (!attachable || disabled || rephrasing || files.length === 0) return;
     const room = attachmentCountLimit - attachments.length;
     const problems: string[] = [];
     const accepted: File[] = [];
@@ -787,12 +806,12 @@ export function PromptComposer({
     >
       <Composer
         onDragEnter={(event) => {
-          if (disabled || rephrasing || !carriesFiles(event.dataTransfer)) return;
+          if (!attachable || disabled || rephrasing || !carriesFiles(event.dataTransfer)) return;
           event.preventDefault();
           setDragging(true);
         }}
         onDragOver={(event) => {
-          if (disabled || rephrasing || !carriesFiles(event.dataTransfer)) return;
+          if (!attachable || disabled || rephrasing || !carriesFiles(event.dataTransfer)) return;
           event.preventDefault();
           event.dataTransfer.dropEffect = "copy";
         }}
@@ -900,19 +919,21 @@ export function PromptComposer({
         )}
         <ComposerFooter>
           <ComposerFooterStart>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <ComposerControl
-                    icon={<IconPaperclip2 />}
-                    aria-label="Attach files"
-                    disabled={disabled}
-                    onClick={() => picker.current?.click()}
-                  />
-                }
-              />
-              <TooltipContent>Attach files</TooltipContent>
-            </Tooltip>
+            {attachable && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <ComposerControl
+                      icon={<IconPaperclip2 />}
+                      aria-label="Attach files"
+                      disabled={disabled}
+                      onClick={() => picker.current?.click()}
+                    />
+                  }
+                />
+                <TooltipContent>Attach files</TooltipContent>
+              </Tooltip>
+            )}
             {rephraseAvailable && (
               <Tooltip>
                 <TooltipTrigger
@@ -970,8 +991,12 @@ export function PromptComposer({
       />
       <p id={`${id}-help`} className="sr-only">
         {repositories.length > 0
-          ? "Type @ to mention a repository, folder or file, # to mention another thread, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line."
-          : "Type # to mention another thread, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line. You can add repositories to this Project in Settings."}
+          ? "Type @ to mention a repository, folder or file, # to mention another thread, or / to mention a skill."
+          : "Type # to mention another thread, or / to mention a skill."}
+        {attachable &&
+          " Attach files with the paperclip button, by dropping them, or by pasting them."}
+        {` Enter to ${submitVerb}, Shift+Enter for a new line.`}
+        {repositories.length === 0 && " You can add repositories to this Project in Settings."}
         {rephraseAvailable &&
           " Type /rephrase or use the Rephrase button to rewrite your prompt with AI."}
       </p>
