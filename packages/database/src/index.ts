@@ -625,6 +625,13 @@ export async function openDatabase(filename: string): Promise<Database> {
           launched_at TEXT
         )`;
 
+            const draftColumns = yield* sql<{ name: string }>`PRAGMA table_info(drafts)`;
+
+            if (draftColumns.some((column) => column.name === "prompt")) {
+              yield* sql`ALTER TABLE drafts RENAME COLUMN prompt TO body`;
+              yield* sql`ALTER TABLE drafts DROP COLUMN mentions_json`;
+            }
+
             const [version] = yield* sql<{ user_version: number }>`PRAGMA user_version`;
 
             if (version?.user_version === 0) {
