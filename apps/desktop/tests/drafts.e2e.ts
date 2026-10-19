@@ -68,11 +68,14 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
       "Fixture",
     );
 
+    const gate = path.join(desktop.directory, "draft-gate");
     const environment = {
       PATH: fixture.binDirectory,
       CHEF_NODE_EXECUTABLE: process.execPath,
       CHEF_FIXTURE_PID_FILE: fixture.pidFile,
       CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+      CHEF_FIXTURE_GATE: gate,
+      CHEF_FIXTURE_DRAFT_GATE: "1",
     };
 
     let window = await desktop.launch(environment);
@@ -93,24 +96,29 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     await window.getByRole("link", { name: "Drafts", exact: true }).click();
 
     await expect(window.getByRole("heading", { name: "Drafts", level: 1 })).toBeVisible();
-    await expect(window.getByText("No drafts yet")).toBeVisible();
+    await expect(window.getByText("No drafts yet.")).toBeVisible();
+    await expect(window.getByText("Write down your first feature idea")).toBeVisible();
 
-    await window.getByRole("button", { name: "New draft", exact: true }).click();
-    const editor = () => window.getByRole("complementary", { name: "Draft", exact: true });
-    const title = () => editor().getByLabel("Title · Kitchen", { exact: true });
+    await window.getByRole("button", { name: "New draft", exact: true }).first().click();
+    const editor = () => window.getByRole("region", { name: "Draft editor", exact: true });
+    const title = () => editor().getByRole("textbox", { name: "Title", exact: true });
+    const body = () => editor().getByRole("textbox", { name: "Draft", exact: true });
+    const saved = () => editor().getByText("Saved", { exact: true });
+    const launch = () => editor().getByRole("button", { name: "Launch", exact: true });
 
     await expect(title()).toBeFocused();
 
     await title().fill("Salt reduction");
-    const body = () => editor().getByRole("textbox", { name: "Draft", exact: true });
+    await title().press("Enter");
 
-    await body().click();
+    await expect(body()).toBeFocused();
+
     await window.keyboard.type("# Goal");
     await window.keyboard.press("Enter");
     await window.keyboard.type("Use less salt everywhere");
 
     await expect(body().getByRole("heading", { level: 1, name: "Goal" })).toBeVisible();
-    await expect(editor().getByText(/^Saved · edited/)).toBeVisible();
+    await expect(saved()).toBeVisible();
 
     const second = await request(window, {
       type: "create-draft",
@@ -138,36 +146,43 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     await expect(body()).not.toContainText("Plate the dish");
 
     const ask = () => editor().getByRole("region", { name: "Ask AI", exact: true });
+    const instruction = () => ask().getByRole("combobox", { name: "Instruction", exact: true });
+    const glow = () => editor().locator('[data-slot="markdown-document"]');
 
-    await editor()
-      .getByRole("button", { name: /^Ask AI/ })
-      .click();
+    await editor().getByRole("button", { name: "Ask AI", exact: true }).click();
 
     await expect(ask()).toContainText("the whole draft");
+    await expect(instruction()).toBeFocused();
 
-    await ask().getByLabel("Instruction", { exact: true }).fill("Cover edge cases");
-    await ask().getByLabel("Instruction", { exact: true }).press("Enter");
+    await instruction().fill("Cover edge cases");
+    await instruction().press("Enter");
 
-    await expect(ask().getByRole("region", { name: "AI suggestion" })).toContainText(
-      "Acceptance criteria",
+    await expect(glow()).toHaveAttribute("data-assist", "working");
+    await expect(body()).toHaveAttribute("aria-busy", "true");
+    await expect(launch()).toBeDisabled();
+
+    await writeFile(`${gate}.draft`, "");
+
+    await expect(ask().getByRole("status")).toHaveText(
+      "Applied “Cover edge cases” to the whole draft",
     );
 
-    await expect(editor().getByRole("button", { name: "Launch", exact: true })).toBeDisabled();
+    await expect(body().getByRole("checkbox", { name: "Cover edge cases" })).toBeVisible();
 
-    await ask().getByRole("button", { name: "Replace draft", exact: true }).click();
+    await ask().getByRole("button", { name: /^Done/ }).click();
 
     await expect(ask()).toHaveCount(0);
-    await expect(body().getByRole("checkbox", { name: "Cover edge cases" })).toBeVisible();
-    await expect(editor().getByRole("button", { name: "Launch", exact: true })).toBeEnabled();
+    await expect(launch()).toBeEnabled();
     await expect(body()).toHaveAttribute("contenteditable", "true");
-    await expect
-      .poll(
-        async () =>
-          (await snapshotOf(window)).drafts.find((item) => item.title === "Salt reduction")?.body,
-      )
-      .toBe(
-        "# Goal\n\nUse less salt everywhere\n\n## Acceptance criteria\n\n- [ ] Cover edge cases",
-      );
+    await expect(glow()).not.toHaveAttribute("data-assist", /./);
+
+    const withCriteria =
+      "# Goal\n\nUse less salt everywhere\n\n## Acceptance criteria\n\n- [ ] Cover edge cases";
+
+    const savedBody = async () =>
+      (await snapshotOf(window)).drafts.find((item) => item.title === "Salt reduction")?.body;
+
+    await expect.poll(savedBody).toBe(withCriteria);
 
     const assisted = (await readFile(fixture.logFile, "utf8"))
       .split("\n")
@@ -182,19 +197,19 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
 
     await expect(ask()).toContainText("the selection");
 
-    await ask().getByRole("button", { name: "Make it more concise", exact: true }).click();
+    await ask().getByRole("button", { name: "Improve writing", exact: true }).click();
 
-    await expect(ask().getByRole("region", { name: "AI suggestion" })).toContainText(
-      "USE LESS SALT EVERYWHERE (Make it more concise)",
-    );
-
-    await ask().getByRole("button", { name: "Replace selection", exact: true }).click();
-
-    await expect(body()).toContainText("USE LESS SALT EVERYWHERE (Make it more concise)");
+    await expect(body()).toContainText("USE LESS SALT EVERYWHERE (Improve writing)");
     await expect(body()).not.toContainText("Use less salt everywhere");
     await expect(body().getByRole("heading", { level: 1, name: "Goal" })).toBeVisible();
-    await expect(body().getByRole("checkbox", { name: "Cover edge cases" })).toBeVisible();
-    await expect(editor().getByText(/^Saved · edited/)).toBeVisible();
+
+    await ask().getByRole("button", { name: "Undo", exact: true }).click();
+
+    await expect(ask()).toHaveCount(0);
+    await expect(body()).toContainText("Use less salt everywhere");
+    await expect(body()).not.toContainText("USE LESS SALT");
+    await expect.poll(savedBody).toBe(withCriteria);
+    await expect(saved()).toBeVisible();
 
     await desktop.close();
     await desktop.stopDaemon();
@@ -202,12 +217,13 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     await window.emulateMedia({ reducedMotion: "reduce" });
     await window.getByRole("link", { name: "Drafts", exact: true }).click();
 
+    await expect(window.getByText("Pick a draft to keep writing")).toBeVisible();
     await expect(row("Salt reduction")).toBeVisible();
     await expect(row("Plating")).toBeVisible();
 
     await row("Salt reduction").click();
 
-    await expect(body()).toContainText("USE LESS SALT EVERYWHERE (Make it more concise)");
+    await expect(body().getByRole("checkbox", { name: "Cover edge cases" })).toBeVisible();
 
     await row("Plating").click();
     await editor().getByRole("button", { name: "Launch", exact: true }).click();

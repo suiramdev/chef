@@ -55,6 +55,7 @@ import {
 import { $setBlocksType } from "@lexical/selection"
 import {
   $createParagraphNode,
+  $getRoot,
   $getSelection,
   $isRangeSelection,
   $setSelection,
@@ -64,7 +65,7 @@ import {
 } from "lexical"
 import { cn } from "cn"
 
-import { ComposerMenu, ComposerMenuItem } from "./composer"
+import { ComposerMenu, ComposerMenuItem, ComposerSparkles } from "./composer"
 
 const transformers: Transformer[] = [CHECK_LIST, ...TRANSFORMERS]
 
@@ -264,25 +265,60 @@ function BlockMenu({
 }
 
 type MarkdownDocumentHandle = {
-  focus(): void
+  focus(position?: "end"): void
   setMarkdown(markdown: string): void
-  /** Remembers the current selection and returns it as markdown, or null when nothing is selected. */
+  /** Remembers and highlights the current selection, returning it as markdown, or null when nothing is selected. */
   markSelection(): string | null
   /** Replaces the selection remembered by `markSelection` with the given markdown. */
   replaceMarkedSelection(markdown: string): void
+  releaseSelection(): void
+}
+
+const markedHighlight = "chef-marked-selection"
+
+function highlights() {
+  if (typeof CSS === "undefined" || !("highlights" in CSS)) return null
+
+  // SAFETY: HighlightRegistry is a maplike registry; some TS DOM libs omit its Map methods.
+  return CSS.highlights as unknown as Map<string, Highlight>
+}
+
+function highlightDomSelection() {
+  const selection = window.getSelection()
+
+  if (!selection || selection.rangeCount === 0) return
+  highlights()?.set(markedHighlight, new Highlight(selection.getRangeAt(0).cloneRange()))
+}
+
+function clearHighlight() {
+  highlights()?.delete(markedHighlight)
 }
 
 function DocumentBridge({
   handle,
   onChange,
+  onMarkedChange,
   readOnly,
 }: {
   handle: React.Ref<MarkdownDocumentHandle> | undefined
   onChange: React.RefObject<((markdown: string) => void) | undefined>
+  onMarkedChange(marked: boolean): void
   readOnly: boolean
 }) {
   const [editor] = useLexicalComposerContext()
   const marked = React.useRef<BaseSelection | null>(null)
+
+  const setMarked = React.useCallback(
+    (selection: BaseSelection | null) => {
+      marked.current = selection
+
+      if (selection === null) clearHighlight()
+      onMarkedChange(selection !== null)
+    },
+    [onMarkedChange]
+  )
+
+  React.useEffect(() => clearHighlight, [])
 
   React.useEffect(() => {
     editor.setEditable(!readOnly)
@@ -320,40 +356,52 @@ function DocumentBridge({
   React.useImperativeHandle(
     handle,
     () => ({
-      focus: () => editor.focus(),
-      setMarkdown: (markdown) =>
+      focus: (position) => {
+        if (position === "end") editor.update(() => $getRoot().selectEnd())
+        editor.focus()
+      },
+      setMarkdown: (markdown) => {
+        setMarked(null)
         editor.update(() => {
           $convertFromMarkdownString(markdown, transformers)
-          marked.current = null
-        }),
-      markSelection: () =>
-        editor.getEditorState().read(() => {
+        })
+      },
+      markSelection: () => {
+        const markdown = editor.getEditorState().read(() => {
           const selection = $getSelection()
 
-          if (!$isRangeSelection(selection) || selection.isCollapsed()) {
-            marked.current = null
-
+          if (!$isRangeSelection(selection) || selection.isCollapsed())
             return null
-          }
 
           marked.current = selection.clone()
 
           return $convertSelectionToMarkdownString(transformers, selection)
-        }),
-      replaceMarkedSelection: (markdown) =>
-        editor.update(() => {
-          const range = marked.current
+        })
 
-          if (!range) return
-          marked.current = null
+        if (markdown === null) setMarked(null)
+        else {
+          setMarked(marked.current)
+          highlightDomSelection()
+        }
+
+        return markdown
+      },
+      replaceMarkedSelection: (markdown) => {
+        const range = marked.current
+
+        if (!range) return
+        setMarked(null)
+        editor.update(() => {
           const selection = range.clone()
           $setSelection(selection)
           selection.insertNodes(
             $generateNodesFromMarkdownString(markdown, transformers)
           )
-        }),
+        })
+      },
+      releaseSelection: () => setMarked(null),
     }),
-    [editor]
+    [editor, setMarked]
   )
 
   return null
@@ -365,6 +413,8 @@ type MarkdownDocumentProps = {
   onChange?: (markdown: string) => void
   placeholder?: string
   readOnly?: boolean
+  /** AI work on the document: `working` locks it with the rephrase glow, `landed` plays the reveal once. */
+  assist?: "idle" | "working" | "landed"
   autoFocus?: boolean
   id?: string
   className?: string
@@ -379,6 +429,7 @@ function MarkdownDocument({
   onChange,
   placeholder,
   readOnly = false,
+  assist = "idle",
   autoFocus = false,
   id,
   className,
@@ -387,6 +438,8 @@ function MarkdownDocument({
   "aria-describedby": ariaDescribedBy,
 }: MarkdownDocumentProps) {
   const onChangeRef = React.useRef(onChange)
+  const [hasMarked, setHasMarked] = React.useState(false)
+  const locked = readOnly || assist === "working"
 
   React.useLayoutEffect(() => {
     onChangeRef.current = onChange
@@ -424,7 +477,7 @@ function MarkdownDocument({
           <div
             aria-hidden="true"
             data-slot="markdown-document-placeholder"
-            className="pointer-events-none absolute inset-x-0 top-0 my-1.5 text-base leading-relaxed text-muted-foreground/70 select-none"
+            className="pointer-events-none absolute inset-x-4 top-4 my-1.5 text-base leading-relaxed text-muted-foreground/60 select-none"
           >
             {placeholder}
           </div>
@@ -436,8 +489,9 @@ function MarkdownDocument({
     <LexicalComposer initialConfig={initialConfig}>
       <div
         data-slot="markdown-document"
-        data-readonly={readOnly || undefined}
-        className={cn("relative w-full data-readonly:opacity-60", className)}
+        data-assist={assist === "idle" ? undefined : assist}
+        data-assist-scope={hasMarked ? "selection" : "document"}
+        className={cn("relative -m-4 rounded-2xl p-4", className)}
       >
         <RichTextPlugin
           contentEditable={
@@ -448,6 +502,7 @@ function MarkdownDocument({
               ariaLabelledBy={ariaLabelledBy}
               ariaDescribedBy={ariaDescribedBy}
               ariaMultiline
+              aria-busy={assist === "working" || undefined}
               {...placeholderProps}
               className="min-h-40 text-base leading-relaxed wrap-break-word text-foreground outline-none"
             />
@@ -459,12 +514,22 @@ function MarkdownDocument({
         <CheckListPlugin />
         <LinkPlugin />
         <MarkdownShortcutPlugin transformers={transformers} />
-        {!readOnly && <BlockMenuPlugin />}
+        {!locked && <BlockMenuPlugin />}
         {autoFocus ? <AutoFocusPlugin /> : null}
         <DocumentBridge
           handle={ref}
           onChange={onChangeRef}
-          readOnly={readOnly}
+          onMarkedChange={setHasMarked}
+          readOnly={locked}
+        />
+        <ComposerSparkles
+          state={
+            assist === "working"
+              ? "active"
+              : assist === "landed"
+                ? "done"
+                : "idle"
+          }
         />
       </div>
     </LexicalComposer>

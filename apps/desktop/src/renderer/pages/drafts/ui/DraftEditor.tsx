@@ -1,5 +1,8 @@
 import { IconArrowLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowLeft";
 import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp";
+import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
+import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
+import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import { defaultDraftTitle, draftTitleLimit, type Draft, type Project } from "@chef/domain";
@@ -14,23 +17,25 @@ import {
   AlertDialogTitle,
 } from "@chef/ui/components/alert-dialog";
 import { Button } from "@chef/ui/components/button";
-import { Input } from "@chef/ui/components/input";
 import { Kbd } from "@chef/ui/components/kbd";
 import {
   MarkdownDocument,
   type MarkdownDocumentHandle,
 } from "@chef/ui/components/markdown-document";
 import { Spinner } from "@chef/ui/components/spinner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { formatCompactRelativeTime } from "../../../shared/lib/relative-time";
-import { AskAiPanel, type AskAiScope } from "./AskAiPanel";
+import { AskAiBar } from "./AskAiBar";
 
 type Content = { title: string; body: string };
 
 type SaveState = { status: "saved" | "saving" } | { status: "error"; message: string };
+
+type Assist = "idle" | "working" | "landed";
 
 const saveDelay = 500;
 
@@ -38,6 +43,12 @@ const askShortcut = navigator.platform.startsWith("Mac") ? "⌘J" : "Ctrl+J";
 
 function contentOf(title: string, body: string): Content {
   return { title: title.trim() || defaultDraftTitle, body };
+}
+
+function ago(timestamp: string, now: number) {
+  const relative = formatCompactRelativeTime(timestamp, Math.max(now, Date.parse(timestamp)));
+
+  return relative === "now" ? "just now" : `${relative} ago`;
 }
 
 export function DraftEditor({
@@ -55,15 +66,13 @@ export function DraftEditor({
   onClose(): void;
   onDeleted(): void;
 }) {
-  const id = useId();
   const navigate = useNavigate();
   const { view, refresh } = useDesktopState();
-  const [title, setTitle] = useState(draft.title);
-  const [body, setBody] = useState(draft.body);
-  const [ask, setAsk] = useState<AskAiScope | null>(null);
-  const [aiBusy, setAiBusy] = useState(false);
   const editor = useRef<MarkdownDocumentHandle>(null);
-
+  const [title, setTitle] = useState(draft.title === defaultDraftTitle ? "" : draft.title);
+  const [body, setBody] = useState(draft.body);
+  const [ask, setAsk] = useState<{ selection: string | null } | null>(null);
+  const [assist, setAssist] = useState<Assist>("idle");
   const [save, setSave] = useState<SaveState>({ status: "saved" });
   const [launchError, setLaunchError] = useState<string>();
   const [launching, setLaunching] = useState(false);
@@ -71,7 +80,8 @@ export function DraftEditor({
   const [deleting, setDeleting] = useState(false);
   const [fresh] = useState(draft.title === defaultDraftTitle && draft.body === "");
   const pending = useRef<Content | null>(null);
-  const applyingAi = useRef(false);
+  const saveNow = useRef(false);
+  const beforeAi = useRef<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const snapshot = view.status === "ready" ? view.snapshot : undefined;
   const agentAccountId =
@@ -112,40 +122,64 @@ export function DraftEditor({
   }
 
   useEffect(() => {
-    const save = () => void flush();
-    window.addEventListener("pagehide", save);
+    const persist = () => void flush();
+    window.addEventListener("pagehide", persist);
 
     return () => {
-      window.removeEventListener("pagehide", save);
-      save();
+      window.removeEventListener("pagehide", persist);
+      persist();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    if (assist !== "landed") return;
+    const settle = setTimeout(() => setAssist("idle"), 1000);
+
+    return () => clearTimeout(settle);
+  }, [assist]);
+
+  const changeWorking = useCallback(
+    (working: boolean) =>
+      setAssist((current) => (working ? "working" : current === "working" ? "idle" : current)),
+    [],
+  );
+
   function openAsk() {
-    if (ask) return;
+    if (ask || assist === "working") return;
     setAsk({ selection: editor.current?.markSelection() ?? null });
   }
 
   function closeAsk() {
     setAsk(null);
+    beforeAi.current = null;
+    editor.current?.releaseSelection();
     requestAnimationFrame(() => editor.current?.focus());
   }
 
-  function accept(markdown: string) {
-    applyingAi.current = true;
+  function applyAi(markdown: string) {
+    beforeAi.current = body;
+    saveNow.current = true;
 
     if (ask?.selection) editor.current?.replaceMarkedSelection(markdown);
     else editor.current?.setMarkdown(markdown);
 
-    closeAsk();
+    setAssist("landed");
   }
 
-  const changeAiBusy = useCallback((busy: boolean) => setAiBusy(busy), []);
+  function undoAi() {
+    if (beforeAi.current !== null) {
+      saveNow.current = true;
+      editor.current?.setMarkdown(beforeAi.current);
+    }
+
+    closeAsk();
+  }
 
   async function launch() {
     if (!body.trim()) {
       setLaunchError("Write the draft before launching it.");
+      editor.current?.focus();
 
       return;
     }
@@ -184,144 +218,175 @@ export function DraftEditor({
     }
   }
 
-  return (
-    <div className="flex flex-col gap-5 px-6 pt-6 pb-16">
-      <div className="flex items-center justify-between gap-2">
-        <Button variant="ghost" size="sm" className="lg:hidden" onClick={onClose}>
-          <IconArrowLeft aria-hidden="true" />
-          Drafts
-        </Button>
-        <span className="text-xs text-muted-foreground" role="status">
-          {save.status === "saving"
-            ? "Saving…"
-            : save.status === "saved"
-              ? `Saved · edited ${formatCompactRelativeTime(draft.updatedAt, now)}`
-              : ""}
-        </span>
-        <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-keyshortcuts={askShortcut === "⌘J" ? "Meta+J" : "Control+J"}
-            disabled={ask !== null}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={openAsk}
-          >
-            <IconSparklesTwo aria-hidden="true" />
-            Ask AI
-            <Kbd>{askShortcut}</Kbd>
-          </Button>
-          <Button
-            size="sm"
-            disabled={launching || aiBusy || view.status !== "ready"}
-            onClick={() => void launch()}
-          >
-            {launching ? <Spinner /> : <IconArrowUp aria-hidden="true" />}
-            Launch
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Delete draft ${draft.title}`}
-            onClick={() => setConfirmDelete(true)}
-          >
-            <IconTrashCan aria-hidden="true" />
-          </Button>
-        </div>
-      </div>
+  const shownTitle = title.trim() || defaultDraftTitle;
 
-      <div className="flex flex-col gap-1.5">
+  return (
+    <div
+      className="flex min-h-full flex-col"
+      onKeyDown={(event) => {
+        if (event.key.toLowerCase() !== "j" || !(event.metaKey || event.ctrlKey)) return;
+        event.preventDefault();
+        openAsk();
+      }}
+    >
+      <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-1 border-b border-border/60 bg-background/80 px-3 backdrop-blur-md">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="lg:hidden"
+          aria-label="Back to drafts"
+          onClick={onClose}
+        >
+          <IconArrowLeft aria-hidden="true" />
+        </Button>
+        <nav
+          aria-label="Breadcrumb"
+          className="flex min-w-0 flex-1 items-center gap-1 px-1 text-sm text-muted-foreground"
+        >
+          <IconFolder1 aria-hidden="true" className="size-4 shrink-0" />
+          <span className="max-w-40 truncate">{project.name}</span>
+          <IconChevronRight aria-hidden="true" className="size-3.5 shrink-0" />
+          <span aria-current="page" className="truncate text-foreground">
+            {shownTitle}
+          </span>
+        </nav>
+        <span role="status" className="px-2 text-xs text-muted-foreground tabular-nums">
+          {save.status === "saving" ? "Saving…" : save.status === "saved" ? "Saved" : ""}
+        </span>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-keyshortcuts={askShortcut === "⌘J" ? "Meta+J" : "Control+J"}
+                disabled={assist === "working"}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={openAsk}
+              >
+                <IconSparklesTwo aria-hidden="true" />
+                Ask AI
+              </Button>
+            }
+          />
+          <TooltipContent>
+            Rewrite the selection or the whole draft <Kbd>{askShortcut}</Kbd>
+          </TooltipContent>
+        </Tooltip>
+        <Button
+          size="sm"
+          disabled={launching || assist === "working" || view.status !== "ready"}
+          onClick={() => void launch()}
+        >
+          {launching ? <Spinner /> : <IconArrowUp aria-hidden="true" />}
+          Launch
+        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Delete draft ${shownTitle}`}
+                onClick={() => setConfirmDelete(true)}
+              >
+                <IconTrashCan aria-hidden="true" />
+              </Button>
+            }
+          />
+          <TooltipContent>Delete draft</TooltipContent>
+        </Tooltip>
+      </header>
+
+      <article className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-8 pt-14 pb-12 sm:px-12">
         <h2 ref={headingRef} tabIndex={-1} className="sr-only">
-          {draft.title}
+          {shownTitle}
         </h2>
-        <label htmlFor={`${id}-title`} className="text-xs font-medium text-muted-foreground">
-          {`Title · ${project.name}`}
-        </label>
-        <Input
-          id={`${id}-title`}
+        <input
+          aria-label="Title"
           value={title}
           maxLength={draftTitleLimit}
           placeholder={defaultDraftTitle}
+          autoFocus={fresh}
           onChange={(event) => {
             setTitle(event.target.value);
             schedule(event.target.value, body);
           }}
           onBlur={() => void flush()}
-          autoFocus={fresh}
-          onFocus={(event) => fresh && event.currentTarget.select()}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" && event.key !== "ArrowDown") return;
+            event.preventDefault();
+            editor.current?.focus();
+          }}
+          className="w-full bg-transparent text-4xl leading-tight font-semibold tracking-tight text-foreground outline-none placeholder:text-muted-foreground/40"
         />
-      </div>
-
-      {save.status === "error" && (
-        <p role="alert" className="text-sm text-destructive">
-          {`Couldn’t save this draft. ${save.message}`}
+        <p className="mt-3 mb-8 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+          <span>{`Edited ${ago(draft.updatedAt, now)}`}</span>
+          {draft.launchedAt && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>{`Launched ${ago(draft.launchedAt, now)}`}</span>
+              {launchedThread && (
+                <Link
+                  to="/threads/$threadId"
+                  params={{ threadId: launchedThread.id }}
+                  className="inline-flex items-center gap-0.5 rounded-sm text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {`Open “${launchedThread.name}”`}
+                  <IconArrowUpRight aria-hidden="true" className="size-3.5" />
+                </Link>
+              )}
+            </>
+          )}
         </p>
-      )}
 
-      {launchError && (
-        <p role="alert" className="text-sm text-destructive">
-          {launchError}
-        </p>
-      )}
+        {(save.status === "error" || launchError) && (
+          <p role="alert" className="mb-4 text-sm text-destructive">
+            {launchError ?? (save.status === "error" && `Couldn’t save. ${save.message}`)}
+          </p>
+        )}
 
-      {ask && (
-        <AskAiPanel
-          scope={ask}
-          body={body}
-          projectId={project.id}
-          agentAccountId={agentAccountId}
-          onBusyChange={changeAiBusy}
-          onAccept={accept}
-          onClose={closeAsk}
-        />
-      )}
-
-      <div
-        onKeyDown={(event) => {
-          if (event.key.toLowerCase() !== "j" || !(event.metaKey || event.ctrlKey)) return;
-          event.preventDefault();
-          openAsk();
-        }}
-      >
         <MarkdownDocument
           ref={editor}
           defaultValue={draft.body}
+          assist={assist}
           onChange={(next) => {
             setBody(next);
             setLaunchError(undefined);
             schedule(title, next);
 
-            if (!applyingAi.current) return;
-            applyingAi.current = false;
+            if (!saveNow.current) return;
+            saveNow.current = false;
             void flush();
           }}
-          readOnly={aiBusy}
           placeholder={`Describe the feature. Type / for blocks, ${askShortcut} to ask AI.`}
           aria-label="Draft"
         />
-      </div>
+        <div
+          aria-hidden="true"
+          className="min-h-24 flex-1 cursor-text"
+          onMouseDown={(event) => {
+            event.preventDefault();
+            editor.current?.focus("end");
+          }}
+        />
+      </article>
 
-      <p className="text-sm text-pretty text-muted-foreground">
-        Launch opens a new thread with this draft as its prompt. Pick the provider, model and
-        workspace, then send. The draft stays here.
-      </p>
-
-      {draft.launchedAt && (
-        <p className="text-sm text-muted-foreground">
-          {`Launched ${formatCompactRelativeTime(draft.launchedAt, now)} ago`}
-          {launchedThread && (
-            <>
-              {" · "}
-              <Link
-                to="/threads/$threadId"
-                params={{ threadId: launchedThread.id }}
-                className="text-foreground underline-offset-4 hover:underline"
-              >
-                {`Open “${launchedThread.name}”`}
-              </Link>
-            </>
-          )}
-        </p>
+      {ask && (
+        <div className="pointer-events-none sticky bottom-0 z-30 px-6 pb-6">
+          <div className="pointer-events-auto mx-auto w-full max-w-2xl">
+            <AskAiBar
+              selection={ask.selection}
+              body={body}
+              projectId={project.id}
+              agentAccountId={agentAccountId}
+              onWorkingChange={changeWorking}
+              onApply={applyAi}
+              onUndo={undoAi}
+              onClose={closeAsk}
+            />
+          </div>
+        </div>
       )}
 
       <AlertDialog
@@ -330,7 +395,7 @@ export function DraftEditor({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete “{draft.title}”?</AlertDialogTitle>
+            <AlertDialogTitle>Delete “{shownTitle}”?</AlertDialogTitle>
             <AlertDialogDescription>
               The draft is removed for good. Threads it already started stay.
             </AlertDialogDescription>

@@ -3,12 +3,13 @@ import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-
 import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
 import { IconPlusSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusSmall";
 import { defaultDraftTitle, type Draft, type Project } from "@chef/domain";
-import { Alert, AlertDescription } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
 import {
@@ -21,8 +22,9 @@ import {
 } from "@chef/ui/components/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@chef/ui/components/input-group";
 import { Kbd } from "@chef/ui/components/kbd";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { formatCompactRelativeTime, useMinuteClock } from "../../../shared/lib/relative-time";
@@ -34,6 +36,17 @@ function isTyping(target: EventTarget | null) {
     target instanceof HTMLElement &&
     (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
   );
+}
+
+function previewOf(draft: Draft) {
+  const lines = draft.body
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !line.startsWith("```"));
+
+  const line = lines.find((item) => !item.startsWith("#")) ?? lines[0];
+
+  return line?.replace(/^(#{1,6}|[-*+] \[[ x]\]|[-*+]|\d+\.|>)\s+/i, "");
 }
 
 function DraftRow({
@@ -49,11 +62,6 @@ function DraftRow({
   focusable: boolean;
   onSelect(): void;
 }) {
-  const preview = draft.body
-    .split("\n")
-    .map((line) => line.replace(/^\s*(#{1,6}|[-*+]|\d+\.|>|- \[[ x]\])\s+/i, "").trim())
-    .find((line) => line !== "" && !line.startsWith("```"));
-
   return (
     <li>
       <button
@@ -62,7 +70,7 @@ function DraftRow({
         aria-current={selected || undefined}
         tabIndex={focusable ? 0 : -1}
         onClick={onSelect}
-        className="flex w-full flex-col gap-1 rounded-lg px-3 py-2.5 text-start outline-none focus-visible:outline-2 focus-visible:outline-ring aria-[current=true]:bg-muted"
+        className="flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current=true]:bg-muted hover:bg-muted/60 motion-safe:transition-colors motion-safe:duration-150"
       >
         <span className="flex items-baseline gap-2">
           <span className="min-w-0 flex-1 truncate text-sm font-medium">{draft.title}</span>
@@ -73,7 +81,9 @@ function DraftRow({
             {formatCompactRelativeTime(draft.updatedAt, now)}
           </time>
         </span>
-        <span className="truncate text-xs text-muted-foreground">{preview ?? "Empty draft"}</span>
+        <span className="truncate text-xs text-muted-foreground">
+          {previewOf(draft) ?? "Empty draft"}
+        </span>
       </button>
     </li>
   );
@@ -139,7 +149,7 @@ function DraftGroups({
 
   function rows(drafts: ReadonlyArray<Draft>) {
     return (
-      <ul className="flex flex-col">
+      <ul className="flex flex-col gap-px">
         {drafts.map((draft) => (
           <DraftRow
             key={draft.id}
@@ -155,7 +165,7 @@ function DraftGroups({
   }
 
   return (
-    <div ref={list} onKeyDown={move} className="flex flex-col gap-6">
+    <div ref={list} onKeyDown={move} className="flex flex-col gap-5">
       {groups.map((group) => {
         const open = openLaunched.has(group.project.id);
 
@@ -163,15 +173,15 @@ function DraftGroups({
           <section key={group.project.id} aria-labelledby={`draft-group-${group.project.id}`}>
             <h2
               id={`draft-group-${group.project.id}`}
-              className="mb-1 flex items-center gap-1.5 px-3 text-xs font-medium text-muted-foreground"
+              className="mb-1 flex items-center gap-1.5 px-2.5 text-xs font-medium text-muted-foreground"
             >
-              {group.project.name}
+              <span className="truncate">{group.project.name}</span>
               <span className="tabular-nums">{group.pending.length}</span>
             </h2>
             {group.pending.length > 0 ? (
               rows(group.pending)
             ) : (
-              <p className="px-3 py-1.5 text-xs text-muted-foreground">
+              <p className="px-2.5 py-1 text-xs text-muted-foreground">
                 Every draft here has been launched.
               </p>
             )}
@@ -205,41 +215,57 @@ function DraftGroups({
 function NewDraftButton({
   projects,
   busy,
+  compact,
   onCreate,
 }: {
   projects: ReadonlyArray<Project>;
   busy: boolean;
+  compact: boolean;
   onCreate(project: Project): void;
 }) {
-  if (projects.length <= 1)
-    return (
+  const trigger = (props: { onClick?(): void }): ReactElement =>
+    compact ? (
       <Button
-        size="sm"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="New draft"
         disabled={busy || projects.length === 0}
-        onClick={() => projects[0] && onCreate(projects[0])}
+        {...props}
       >
+        <IconPlusSmall aria-hidden="true" />
+      </Button>
+    ) : (
+      <Button size="sm" disabled={busy || projects.length === 0} {...props}>
         <IconPlusSmall aria-hidden="true" />
         New draft
       </Button>
     );
 
+  if (projects.length <= 1) {
+    const button = trigger({ onClick: () => projects[0] && onCreate(projects[0]) });
+
+    return compact ? (
+      <Tooltip>
+        <TooltipTrigger render={button} />
+        <TooltipContent>New draft</TooltipContent>
+      </Tooltip>
+    ) : (
+      button
+    );
+  }
+
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button size="sm" disabled={busy}>
-            <IconPlusSmall aria-hidden="true" />
-            New draft
-            <IconChevronDownSmall aria-hidden="true" />
-          </Button>
-        }
-      />
-      <DropdownMenuContent align="end" className="w-52">
-        {projects.map((project) => (
-          <DropdownMenuItem key={project.id} onClick={() => onCreate(project)}>
-            {project.name}
-          </DropdownMenuItem>
-        ))}
+      <DropdownMenuTrigger render={trigger({})} />
+      <DropdownMenuContent align={compact ? "end" : "center"} className="w-56">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>New draft in</DropdownMenuLabel>
+          {projects.map((project) => (
+            <DropdownMenuItem key={project.id} onClick={() => onCreate(project)}>
+              {project.name}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -265,6 +291,8 @@ export function DraftsPage() {
     (sum, group) => sum + group.pending.length + group.launched.length,
     0,
   );
+
+  const open = selected !== undefined && selectedProject !== undefined;
 
   useEffect(() => {
     function focusFilter(event: globalThis.KeyboardEvent) {
@@ -316,129 +344,83 @@ export function DraftsPage() {
     }
   }
 
+  const newDraft = (compact: boolean) => (
+    <NewDraftButton projects={projects} busy={creating} compact={compact} onCreate={create} />
+  );
+
   return (
     <div className="flex min-h-0 flex-1">
       <section
         aria-labelledby="drafts-title"
-        className={`min-w-0 flex-1 flex-col overflow-y-auto ${selected ? "hidden lg:flex" : "flex"}`}
+        className={`min-h-0 w-full shrink-0 flex-col border-border/60 lg:flex lg:w-72 lg:border-e xl:w-80 ${open ? "hidden" : "flex"}`}
       >
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-6 pt-10 pb-16">
-          <header className="flex flex-col gap-1">
-            <div className="flex items-center justify-between gap-3">
-              <h1 id="drafts-title" className="text-xl font-semibold tracking-tight">
-                Drafts
-              </h1>
-              <NewDraftButton projects={projects} busy={creating} onCreate={create} />
-            </div>
-            <p className="text-sm text-pretty text-muted-foreground">
-              Keep feature ideas apart, and launch an agent on any of them when you’re ready.
-            </p>
-          </header>
-
-          {error && (
-            <Alert variant="destructive" role="alert">
-              <AlertDescription>{`Couldn’t create the draft. ${error}`}</AlertDescription>
-            </Alert>
-          )}
-
-          {view.status === "ready" && projects.length === 0 ? (
-            <Empty>
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <IconNoteText />
-                </EmptyMedia>
-                <EmptyTitle>Add a project first</EmptyTitle>
-                <EmptyDescription>
-                  Each draft belongs to a project, so its agent knows which repositories to work in.
-                </EmptyDescription>
-              </EmptyHeader>
-              <EmptyContent>
-                <Button variant="outline" size="sm" render={<Link to="/settings/projects" />}>
-                  Open projects
-                </Button>
-              </EmptyContent>
-            </Empty>
-          ) : total === 0 ? (
-            view.status === "ready" && (
-              <Empty>
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <IconNoteText />
-                  </EmptyMedia>
-                  <EmptyTitle>No drafts yet</EmptyTitle>
-                  <EmptyDescription>
-                    Write down a feature idea now and start an agent on it later.
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            )
+        <header className="flex h-12 shrink-0 items-center justify-between gap-2 ps-4 pe-2">
+          <h1 id="drafts-title" className="text-sm font-semibold">
+            Drafts
+          </h1>
+          {newDraft(true)}
+        </header>
+        <div className="px-3 pb-2">
+          <InputGroup>
+            <InputGroupAddon>
+              <IconMagnifyingGlass aria-hidden="true" />
+            </InputGroupAddon>
+            <InputGroupInput
+              ref={filter}
+              type="search"
+              aria-label="Filter drafts by title or text"
+              placeholder="Filter"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && query) {
+                  event.preventDefault();
+                  setQuery("");
+                } else if (event.key === "ArrowDown") {
+                  event.preventDefault();
+                  document.querySelector<HTMLElement>("[data-draft-row][tabindex='0']")?.focus();
+                }
+              }}
+            />
+            <InputGroupAddon align="inline-end">
+              <Kbd>/</Kbd>
+            </InputGroupAddon>
+          </InputGroup>
+        </div>
+        {error && (
+          <p role="alert" className="px-4 pb-2 text-xs text-destructive">
+            {`Couldn’t create the draft. ${error}`}
+          </p>
+        )}
+        <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pt-2 pb-6">
+          {groups.length > 0 ? (
+            <DraftGroups
+              groups={groups}
+              now={now}
+              selectedId={open ? selectedId : null}
+              onSelect={select}
+              onEscape={close}
+            />
           ) : (
-            <>
-              <InputGroup className="max-w-64">
-                <InputGroupAddon>
-                  <IconMagnifyingGlass aria-hidden="true" />
-                </InputGroupAddon>
-                <InputGroupInput
-                  ref={filter}
-                  type="search"
-                  aria-label="Filter drafts by title or prompt"
-                  placeholder="Filter"
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape" && query) {
-                      event.preventDefault();
-                      setQuery("");
-                    } else if (event.key === "ArrowDown") {
-                      event.preventDefault();
-                      document
-                        .querySelector<HTMLElement>("[data-draft-row][tabindex='0']")
-                        ?.focus();
-                    }
-                  }}
-                />
-                <InputGroupAddon align="inline-end">
-                  <Kbd>/</Kbd>
-                </InputGroupAddon>
-              </InputGroup>
-
-              {groups.length > 0 ? (
-                <DraftGroups
-                  groups={groups}
-                  now={now}
-                  selectedId={selected ? selectedId : null}
-                  onSelect={select}
-                  onEscape={close}
-                />
-              ) : (
-                <Empty>
-                  <EmptyHeader>
-                    <EmptyTitle>{`Nothing matches “${query.trim()}”`}</EmptyTitle>
-                    <EmptyDescription>Try a word from a draft’s title or prompt.</EmptyDescription>
-                  </EmptyHeader>
-                  <EmptyContent>
-                    <Button variant="outline" size="sm" onClick={() => setQuery("")}>
-                      Clear filter
-                    </Button>
-                  </EmptyContent>
-                </Empty>
-              )}
-            </>
+            view.status === "ready" && (
+              <p className="px-2.5 py-1 text-sm text-pretty text-muted-foreground">
+                {total === 0 ? "No drafts yet." : `Nothing matches “${query.trim()}”.`}
+              </p>
+            )
           )}
         </div>
       </section>
 
-      {selected && selectedProject && (
-        <aside
-          data-draft-editor
-          aria-label="Draft"
-          className="flex min-w-0 flex-1 flex-col overflow-y-auto border-border/60 lg:max-w-2xl lg:border-s"
-          onKeyDown={(event) => {
-            if (event.key !== "Escape" || isTyping(event.target)) return;
-            event.preventDefault();
-            close();
-          }}
-        >
+      <section
+        aria-label="Draft editor"
+        className={`min-w-0 flex-1 overflow-y-auto ${open ? "block" : "hidden lg:block"}`}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || isTyping(event.target) || event.defaultPrevented) return;
+          event.preventDefault();
+          close();
+        }}
+      >
+        {open ? (
           <DraftEditor
             key={selected.id}
             draft={selected}
@@ -448,8 +430,41 @@ export function DraftsPage() {
             onClose={close}
             onDeleted={() => setSelectedId(null)}
           />
-        </aside>
-      )}
+        ) : (
+          view.status === "ready" && (
+            <div className="flex min-h-full items-center justify-center p-8">
+              <Empty>
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <IconNoteText />
+                  </EmptyMedia>
+                  <EmptyTitle>
+                    {projects.length === 0
+                      ? "Add a project first"
+                      : total === 0
+                        ? "Write down your first feature idea"
+                        : "Pick a draft to keep writing"}
+                  </EmptyTitle>
+                  <EmptyDescription>
+                    {projects.length === 0
+                      ? "Each draft belongs to a project, so its agent knows which code to work in."
+                      : "Shape the spec in markdown, polish it with AI, then launch an agent on it when it’s ready."}
+                  </EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent>
+                  {projects.length === 0 ? (
+                    <Button variant="outline" size="sm" render={<Link to="/settings/projects" />}>
+                      Open projects
+                    </Button>
+                  ) : (
+                    newDraft(false)
+                  )}
+                </EmptyContent>
+              </Empty>
+            </div>
+          )
+        )}
+      </section>
     </div>
   );
 }
