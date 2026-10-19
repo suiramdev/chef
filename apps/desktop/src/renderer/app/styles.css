@@ -1,8 +1,18 @@
 @import "@chef/ui/styles.css";
 @source "../";
 
+@custom-variant mac (&:where([data-platform="darwin"] *));
+
 @theme inline {
   --color-favorite: var(--color-amber-500);
+}
+
+[data-title-bar] {
+  -webkit-app-region: drag;
+}
+
+[data-title-bar] :is(a, button, input, [role="tab"], [role="tablist"]) {
+  -webkit-app-region: no-drag;
 }
 
 :root {

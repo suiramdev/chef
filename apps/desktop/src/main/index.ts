@@ -6,8 +6,10 @@ import { createConnection } from "node:net";
 import path from "node:path";
 
 import { Command, decodeCommand, decodeResponse, type Reply, type Request } from "@chef/protocol";
-import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from "electron";
 import WebSocket from "ws";
+
+import appIcon from "../../assets/chef.png?asset";
 
 const pending = new Map<
   string,
@@ -282,6 +284,13 @@ async function requestDaemon(command: Command): Promise<Reply> {
   return promise;
 }
 
+const titleBarHeight = 40;
+const windowButtonHeight = 16;
+
+function windowButtonPosition(zoomFactor: number): Electron.Point {
+  return { x: 14, y: Math.round((titleBarHeight * zoomFactor - windowButtonHeight) / 2) };
+}
+
 function createWindow(): void {
   const hidden = process.env.CHEF_HIDE_WINDOW === "1";
   const window = new BrowserWindow({
@@ -290,7 +299,10 @@ function createWindow(): void {
     minWidth: 720,
     minHeight: 520,
     show: false,
-    backgroundColor: "#f7f6f2",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0a0a0a" : "#ffffff",
+    icon: appIcon,
+    titleBarStyle: process.platform === "darwin" ? "hidden" : "default",
+    trafficLightPosition: windowButtonPosition(1),
     webPreferences: {
       preload: path.join(__dirname, "../preload/index.js"),
       contextIsolation: true,
@@ -302,6 +314,14 @@ function createWindow(): void {
 
   if (hidden) app.dock?.hide();
   else window.once("ready-to-show", () => window.show());
+
+  if (process.platform === "darwin") {
+    const alignWindowButtons = () =>
+      window.setWindowButtonPosition(windowButtonPosition(window.webContents.getZoomFactor()));
+
+    window.webContents.on("did-finish-load", alignWindowButtons);
+    window.webContents.ipc.on("chef:zoom-changed", alignWindowButtons);
+  }
 
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (URL.canParse(url) && ["https:", "http:", "mailto:"].includes(new URL(url).protocol))
@@ -337,6 +357,8 @@ ipcMain.handle("chef:choose-directory", async (event) => {
 });
 
 void app.whenReady().then(() => {
+  if (!app.isPackaged) app.dock?.setIcon(appIcon);
+
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

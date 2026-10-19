@@ -1,8 +1,10 @@
+import { execFile } from "node:child_process";
 import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { release, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 import packager from "@electron/packager";
 
@@ -161,6 +163,15 @@ try {
     name: "Chef",
     appVersion: desktopManifest.version,
     electronVersion,
+    icon:
+      process.platform === "darwin"
+        ? [
+            path.join(desktopDir, "assets", "chef.icns"),
+            ...((await hasActool())
+              ? [path.join(desktopDir, "assets", "composer", "Chef.icon")]
+              : []),
+          ]
+        : path.join(desktopDir, "assets", process.platform === "win32" ? "chef.ico" : "chef.png"),
     platform: process.platform,
     arch: process.arch,
     asar: true,
@@ -178,4 +189,18 @@ try {
   for (const outputPath of outputPaths) console.log(`Packaged Chef: ${outputPath}`);
 } finally {
   await rm(stagingDir, { recursive: true, force: true });
+}
+
+async function hasActool() {
+  if (Number(release().split(".")[0]) < 25) return false;
+
+  try {
+    await promisify(execFile)("actool", ["--version"]);
+
+    return true;
+  } catch {
+    console.warn("actool not found (install Xcode 26); packaging Chef with chef.icns only.");
+
+    return false;
+  }
 }

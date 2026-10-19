@@ -60,6 +60,7 @@ export class RequestError extends Error {
 declare global {
   interface Window {
     chef: {
+      platform: NodeJS.Platform;
       request(command: Command): Promise<Reply>;
       chooseDirectory(): Promise<string | null>;
       onSnapshotChange(listener: (snapshot: Snapshot) => void): () => void;

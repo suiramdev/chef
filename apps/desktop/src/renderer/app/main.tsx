@@ -12,6 +12,8 @@ const root = document.getElementById("root");
 
 if (!root) throw new Error("Renderer root is missing");
 
+document.documentElement.dataset.platform = window.chef.platform;
+
 createRoot(root).render(
   <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
     <TooltipProvider delay={400}>

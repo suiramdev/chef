@@ -31,6 +31,7 @@ import {
 import { Link, useLocation } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
+import chefLogo from "../../../assets/chef.svg";
 import { ProjectIcon } from "../entities/project";
 import { RepositoryIcon } from "../entities/repository";
 import { ProjectDrawer } from "../features/manage-project";
@@ -141,19 +142,14 @@ function ChefHeader() {
   const { setOpenMobile } = useSidebar();
 
   return (
-    <SidebarHeader className="h-10 justify-center">
+    <SidebarHeader data-title-bar className="h-10 justify-center mac:h-18 mac:justify-end">
       <Link
         to="/"
         aria-label="Chef home"
         onClick={() => setOpenMobile(false)}
         className="flex h-6 items-center gap-2 rounded-md px-1 text-base font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-ring"
       >
-        <span
-          aria-hidden="true"
-          className="grid size-6 shrink-0 place-items-center rounded-md bg-primary text-xs text-primary-foreground"
-        >
-          c
-        </span>
+        <img src={chefLogo} alt="" className="size-6 shrink-0" />
         <span className="group-data-[collapsible=icon]:hidden">chef.</span>
       </Link>
     </SidebarHeader>

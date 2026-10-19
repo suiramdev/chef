@@ -102,7 +102,10 @@ export function Layout() {
         </button>
         <Navigation view={view} />
         <SidebarInset className="min-h-0 min-w-0">
-          <header className="flex h-10 min-w-0 shrink-0 items-center gap-2 px-2">
+          <header
+            data-title-bar
+            className="flex h-10 min-w-0 shrink-0 items-center gap-2 px-2 mac:max-md:pl-20 mac:md:[.peer[data-collapsible=icon]~*_&]:pl-8"
+          >
             <SidebarTrigger aria-label="Toggle sidebar" />
             {view.status === "ready" && <PageTabBar view={view} />}
           </header>

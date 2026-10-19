@@ -4,7 +4,21 @@ import { contextBridge, ipcRenderer } from "electron";
 
 type ConnectionState = { connected: boolean };
 
+function watchZoom(): void {
+  matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
+    "change",
+    () => {
+      ipcRenderer.send("chef:zoom-changed");
+      watchZoom();
+    },
+    { once: true },
+  );
+}
+
+watchZoom();
+
 contextBridge.exposeInMainWorld("chef", {
+  platform: process.platform,
   request: (command: Command): Promise<Reply> => ipcRenderer.invoke("chef:command", command),
   chooseDirectory: (): Promise<string | null> => ipcRenderer.invoke("chef:choose-directory"),
   onSnapshotChange: (listener: (snapshot: Snapshot) => void): (() => void) => {
