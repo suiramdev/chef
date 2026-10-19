@@ -28,6 +28,7 @@ import {
   type Command,
   type AgentAccountLoginCommand,
   type CreateProjectCommand,
+  type ImproveDraftCommand,
   type RephrasedMention,
   type RephrasePromptCommand,
   type StartConversationCommand,
@@ -387,6 +388,20 @@ export const desktop = {
       throw new Error("Unexpected response from the local service");
 
     return response;
+  },
+  improveDraft: async (command: Omit<ImproveDraftCommand, "type">): Promise<string> => {
+    const response = await send({ type: "improve-draft", ...command });
+
+    if (response.type !== "draft-improved")
+      throw new Error("Unexpected response from the local service");
+
+    return response.markdown;
+  },
+  cancelDraftImprovement: async (requestId: string): Promise<void> => {
+    const response = await send({ type: "cancel-draft-improvement", requestId });
+
+    if (response.type !== "draft-improvement-cancelled")
+      throw new Error("Unexpected response from the local service");
   },
   cancelRephrase: async (rephraseId: string): Promise<void> => {
     const response = await send({ type: "cancel-rephrase", rephraseId });

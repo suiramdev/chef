@@ -16,6 +16,7 @@ import { AgentAccountLogins } from "./agent-account-login";
 import { AgentAccountError, AgentAccountManager } from "./agent-accounts";
 import { readWorkspaceChanges, readWorkspaceFileDiff } from "./changes";
 import { ConversationError, ConversationManager } from "./conversations";
+import { DraftAssistant } from "./draft-assistant";
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
 import { forgeItems } from "./forge-items";
 import { inspectRepository, RepositoryError, withRepositories } from "./projects";
@@ -245,6 +246,7 @@ const serve = (
 
     yield* attempt(() => conversations.sweepAttachments());
     const rephraser = new PromptRephraser(store, dataDir, accounts, conversations);
+    const draftAssistant = new DraftAssistant(store, dataDir, accounts);
 
     async function readSnapshot(): Promise<Snapshot> {
       const snapshot = await store.snapshot();
@@ -319,6 +321,11 @@ const serve = (
     yield* Scope.addFinalizer(
       scope,
       Effect.sync(() => rephraser.close()),
+    );
+
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.sync(() => draftAssistant.close()),
     );
 
     yield* Scope.addFinalizer(
@@ -648,6 +655,20 @@ const serve = (
           if (command.type === "rephrase-prompt") {
             const rephrased = yield* attempt(() => rephraser.rephrase(command));
             send({ id, type: "prompt-rephrased", ...rephrased });
+
+            return;
+          }
+
+          if (command.type === "improve-draft") {
+            const markdown = yield* attempt(() => draftAssistant.improve(command));
+            send({ id, type: "draft-improved", markdown });
+
+            return;
+          }
+
+          if (command.type === "cancel-draft-improvement") {
+            draftAssistant.cancel(command.requestId);
+            send({ id, type: "draft-improvement-cancelled" });
 
             return;
           }

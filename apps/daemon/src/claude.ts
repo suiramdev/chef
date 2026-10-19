@@ -382,7 +382,7 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
 
       if (request.tools) options.tools = [...request.tools];
       if (request.schema) {
-        options.tools = [];
+        options.tools = request.tools ? [...request.tools] : [];
         options.outputFormat = { type: "json_schema", schema: request.schema };
       }
 

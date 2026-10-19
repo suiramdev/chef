@@ -11,7 +11,7 @@ export function matches(draft: Draft, query: string) {
 
   return (
     draft.title.toLocaleLowerCase().includes(needle) ||
-    draft.prompt.toLocaleLowerCase().includes(needle)
+    draft.body.toLocaleLowerCase().includes(needle)
   );
 }
 

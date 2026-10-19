@@ -192,12 +192,12 @@ export const SnapshotCommand = Schema.Union(
   Schema.Struct({
     type: Schema.Literal("create-draft"),
     projectId: ProjectId,
-    ...Draft.pick("title", "prompt", "mentions").fields,
+    ...Draft.pick("title", "body").fields,
   }),
   Schema.Struct({
     type: Schema.Literal("update-draft"),
     draftId: DraftId,
-    ...Draft.pick("title", "prompt", "mentions").fields,
+    ...Draft.pick("title", "body").fields,
   }),
   Schema.Struct({ type: Schema.Literal("delete-draft"), draftId: DraftId }),
   Schema.Struct({
@@ -294,6 +294,18 @@ export const RephrasePromptCommand = Schema.Struct({
 });
 
 export type RephrasePromptCommand = typeof RephrasePromptCommand.Type;
+
+export const ImproveDraftCommand = Schema.Struct({
+  type: Schema.Literal("improve-draft"),
+  requestId: Schema.UUID,
+  projectId: ProjectId,
+  agentAccountId: Schema.UUID,
+  body: Draft.fields.body,
+  selection: Schema.NullOr(Draft.fields.body),
+  instruction: Schema.String.pipe(Schema.pattern(/\S/), Schema.maxLength(2000)),
+});
+
+export type ImproveDraftCommand = typeof ImproveDraftCommand.Type;
 
 export const RephrasedMention = Schema.Struct({
   start: Schema.Int.pipe(Schema.greaterThanOrEqualTo(0)),
@@ -478,6 +490,8 @@ export const Command = Schema.Union(
   }),
   RephrasePromptCommand,
   Schema.Struct({ type: Schema.Literal("cancel-rephrase"), rephraseId: Schema.UUID }),
+  ImproveDraftCommand,
+  Schema.Struct({ type: Schema.Literal("cancel-draft-improvement"), requestId: Schema.UUID }),
   Schema.Struct({ type: Schema.Literal("tools") }),
   Schema.Struct({ type: Schema.Literal("update-harness"), harness: HarnessId }),
   Schema.Struct({ type: Schema.Literal("agent-account-models"), agentAccountId: Schema.UUID }),
@@ -649,6 +663,12 @@ export const Response = Schema.Union(
     mentions: Schema.Array(RephrasedMention),
   }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("rephrase-cancelled") }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("draft-improved"),
+    markdown: Draft.fields.body,
+  }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("draft-improvement-cancelled") }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("error"),

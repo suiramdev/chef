@@ -753,6 +753,24 @@ async function user(message) {
     return;
   }
 
+  if (prompt.includes("\n<draft>\n")) {
+    const between = (tag) => prompt.split(`\n<${tag}>\n`)[1]?.split(`\n</${tag}>`)[0];
+    const instruction = between("instruction");
+    const selection = between("selection");
+
+    await record({ kind: "draft", cwd: process.cwd(), arguments: process.argv.slice(2) });
+
+    if (process.env.CHEF_FIXTURE_DRAFT_GATE === "1") await released("draft");
+
+    result("", {
+      markdown: selection
+        ? `${selection.toUpperCase()} (${instruction})`
+        : `${between("draft")}\n\n## Acceptance criteria\n\n- [ ] ${instruction}`,
+    });
+
+    return;
+  }
+
   if (prompt.includes("\n<prompt>\n")) {
     const original = prompt.split("\n<prompt>\n")[1].split("\n</prompt>")[0];
 

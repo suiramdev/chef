@@ -49,7 +49,10 @@ function DraftRow({
   focusable: boolean;
   onSelect(): void;
 }) {
-  const preview = draft.prompt.trim().split("\n")[0];
+  const preview = draft.body
+    .split("\n")
+    .map((line) => line.replace(/^\s*(#{1,6}|[-*+]|\d+\.|>|- \[[ x]\])\s+/i, "").trim())
+    .find((line) => line !== "" && !line.startsWith("```"));
 
   return (
     <li>
@@ -70,7 +73,7 @@ function DraftRow({
             {formatCompactRelativeTime(draft.updatedAt, now)}
           </time>
         </span>
-        <span className="truncate text-xs text-muted-foreground">{preview || "No prompt yet"}</span>
+        <span className="truncate text-xs text-muted-foreground">{preview ?? "Empty draft"}</span>
       </button>
     </li>
   );
@@ -301,8 +304,7 @@ export function DraftsPage() {
         type: "create-draft",
         projectId: project.id,
         title: defaultDraftTitle,
-        prompt: "",
-        mentions: [],
+        body: "",
       });
 
       setQuery("");

@@ -1,4 +1,6 @@
 import { IconArrowLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowLeft";
+import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp";
+import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import { defaultDraftTitle, draftTitleLimit, type Draft, type Project } from "@chef/domain";
 import {
@@ -12,33 +14,30 @@ import {
   AlertDialogTitle,
 } from "@chef/ui/components/alert-dialog";
 import { Button } from "@chef/ui/components/button";
-import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
 import { Input } from "@chef/ui/components/input";
+import { Kbd } from "@chef/ui/components/kbd";
+import {
+  MarkdownDocument,
+  type MarkdownDocumentHandle,
+} from "@chef/ui/components/markdown-document";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { formatCompactRelativeTime } from "../../../shared/lib/relative-time";
-import {
-  PromptComposer,
-  promptContext,
-  PromptSubmit,
-  storedComposerValue,
-} from "../../../shared/ui/prompt-composer";
+import { AskAiPanel, type AskAiScope } from "./AskAiPanel";
 
-type Content = { title: string; prompt: string; mentions: Draft["mentions"] };
+type Content = { title: string; body: string };
 
 type SaveState = { status: "saved" | "saving" } | { status: "error"; message: string };
 
 const saveDelay = 500;
 
-function contentOf(title: string, value: ComposerEditorValue): Content {
-  return {
-    title: title.trim() || defaultDraftTitle,
-    prompt: value.text,
-    mentions: promptContext(value, []).mentions,
-  };
+const askShortcut = navigator.platform.startsWith("Mac") ? "⌘J" : "Ctrl+J";
+
+function contentOf(title: string, body: string): Content {
+  return { title: title.trim() || defaultDraftTitle, body };
 }
 
 export function DraftEditor({
@@ -60,20 +59,24 @@ export function DraftEditor({
   const navigate = useNavigate();
   const { view, refresh } = useDesktopState();
   const [title, setTitle] = useState(draft.title);
-  const [value, setValue] = useState(() =>
-    storedComposerValue(draft.prompt, draft.mentions, project.repositories),
-  );
+  const [body, setBody] = useState(draft.body);
+  const [ask, setAsk] = useState<AskAiScope | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  const editor = useRef<MarkdownDocumentHandle>(null);
 
   const [save, setSave] = useState<SaveState>({ status: "saved" });
   const [launchError, setLaunchError] = useState<string>();
   const [launching, setLaunching] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [fresh] = useState(draft.title === defaultDraftTitle && draft.prompt === "");
+  const [fresh] = useState(draft.title === defaultDraftTitle && draft.body === "");
   const pending = useRef<Content | null>(null);
+  const applyingAi = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const snapshot = view.status === "ready" ? view.snapshot : undefined;
-  const agentAccountId = snapshot?.agentAccounts.find((account) => account.enabled)?.id ?? null;
+  const agentAccountId =
+    snapshot?.agentAccounts.find((account) => account.enabled && account.harnessId === "claude")
+      ?.id ?? null;
 
   const launchedThread = draft.launchedThreadId
     ? snapshot?.threads.find((thread) => thread.id === draft.launchedThreadId)
@@ -101,24 +104,48 @@ export function DraftEditor({
     }
   }
 
-  function schedule(nextTitle: string, nextValue: ComposerEditorValue) {
-    pending.current = contentOf(nextTitle, nextValue);
+  function schedule(nextTitle: string, nextBody: string) {
+    pending.current = contentOf(nextTitle, nextBody);
     setSave({ status: "saving" });
     clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), saveDelay);
   }
 
-  useEffect(
-    () => () => {
-      void flush();
-    },
+  useEffect(() => {
+    const save = () => void flush();
+    window.addEventListener("pagehide", save);
+
+    return () => {
+      window.removeEventListener("pagehide", save);
+      save();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
+  }, []);
+
+  function openAsk() {
+    if (ask) return;
+    setAsk({ selection: editor.current?.markSelection() ?? null });
+  }
+
+  function closeAsk() {
+    setAsk(null);
+    requestAnimationFrame(() => editor.current?.focus());
+  }
+
+  function accept(markdown: string) {
+    applyingAi.current = true;
+
+    if (ask?.selection) editor.current?.replaceMarkedSelection(markdown);
+    else editor.current?.setMarkdown(markdown);
+
+    closeAsk();
+  }
+
+  const changeAiBusy = useCallback((busy: boolean) => setAiBusy(busy), []);
 
   async function launch() {
-    if (!value.text.trim()) {
-      setLaunchError("Write a prompt before launching this draft.");
+    if (!body.trim()) {
+      setLaunchError("Write the draft before launching it.");
 
       return;
     }
@@ -171,14 +198,36 @@ export function DraftEditor({
               ? `Saved · edited ${formatCompactRelativeTime(draft.updatedAt, now)}`
               : ""}
         </span>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Delete draft ${draft.title}`}
-          onClick={() => setConfirmDelete(true)}
-        >
-          <IconTrashCan aria-hidden="true" />
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-keyshortcuts={askShortcut === "⌘J" ? "Meta+J" : "Control+J"}
+            disabled={ask !== null}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={openAsk}
+          >
+            <IconSparklesTwo aria-hidden="true" />
+            Ask AI
+            <Kbd>{askShortcut}</Kbd>
+          </Button>
+          <Button
+            size="sm"
+            disabled={launching || aiBusy || view.status !== "ready"}
+            onClick={() => void launch()}
+          >
+            {launching ? <Spinner /> : <IconArrowUp aria-hidden="true" />}
+            Launch
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Delete draft ${draft.title}`}
+            onClick={() => setConfirmDelete(true)}
+          >
+            <IconTrashCan aria-hidden="true" />
+          </Button>
+        </div>
       </div>
 
       <div className="flex flex-col gap-1.5">
@@ -195,7 +244,7 @@ export function DraftEditor({
           placeholder={defaultDraftTitle}
           onChange={(event) => {
             setTitle(event.target.value);
-            schedule(event.target.value, value);
+            schedule(event.target.value, body);
           }}
           onBlur={() => void flush()}
           autoFocus={fresh}
@@ -209,38 +258,52 @@ export function DraftEditor({
         </p>
       )}
 
-      <PromptComposer
-        value={value}
-        onValueChange={(next) => {
-          setValue(next);
-          setLaunchError(undefined);
-          schedule(title, next);
+      {launchError && (
+        <p role="alert" className="text-sm text-destructive">
+          {launchError}
+        </p>
+      )}
+
+      {ask && (
+        <AskAiPanel
+          scope={ask}
+          body={body}
+          projectId={project.id}
+          agentAccountId={agentAccountId}
+          onBusyChange={changeAiBusy}
+          onAccept={accept}
+          onClose={closeAsk}
+        />
+      )}
+
+      <div
+        onKeyDown={(event) => {
+          if (event.key.toLowerCase() !== "j" || !(event.metaKey || event.ctrlKey)) return;
+          event.preventDefault();
+          openAsk();
         }}
-        attachments={[]}
-        onAttachmentsChange={() => undefined}
-        attachable={false}
-        projectId={project.id}
-        threadId={null}
-        agentAccountId={agentAccountId}
-        repositories={project.repositories}
-        onSubmit={() => void launch()}
-        formLabel="Draft prompt"
-        label="Prompt"
-        placeholder="Describe the feature. Mention files with @, threads with #, skills with /."
-        submitVerb="launch"
-        error={launchError}
-        submit={
-          <PromptSubmit
-            label="Launch in a new thread"
-            busy={launching}
-            disabled={launching || view.status !== "ready"}
-          />
-        }
-      />
+      >
+        <MarkdownDocument
+          ref={editor}
+          defaultValue={draft.body}
+          onChange={(next) => {
+            setBody(next);
+            setLaunchError(undefined);
+            schedule(title, next);
+
+            if (!applyingAi.current) return;
+            applyingAi.current = false;
+            void flush();
+          }}
+          readOnly={aiBusy}
+          placeholder={`Describe the feature. Type / for blocks, ${askShortcut} to ask AI.`}
+          aria-label="Draft"
+        />
+      </div>
 
       <p className="text-sm text-pretty text-muted-foreground">
-        Launching opens a new thread with this prompt. Pick the provider, model and workspace, then
-        send. The draft stays here.
+        Launch opens a new thread with this draft as its prompt. Pick the provider, model and
+        workspace, then send. The draft stays here.
       </p>
 
       {draft.launchedAt && (
@@ -269,7 +332,7 @@ export function DraftEditor({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete “{draft.title}”?</AlertDialogTitle>
             <AlertDialogDescription>
-              The draft and its prompt are removed for good. Threads it already started stay.
+              The draft is removed for good. Threads it already started stay.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -33,7 +33,6 @@ import {
   PromptComposer,
   promptContext,
   PromptSubmit,
-  storedComposerValue,
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
@@ -169,11 +168,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
     seededVisits.add(visit);
     setProjectId(initialProject?.id ?? null);
     setDraftId(draft && draft.projectId === initialProject?.id ? draft.id : null);
-    setPrompt(
-      draft
-        ? storedComposerValue(draft.prompt, draft.mentions, initialProject?.repositories ?? [])
-        : { text: seededPrompt ?? "", mentions: [] },
-    );
+    setPrompt({ text: draft?.body ?? seededPrompt ?? "", mentions: [] });
 
     setAttachments([]);
     setError(undefined);

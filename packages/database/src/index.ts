@@ -55,7 +55,7 @@ export type ConversationRunContext = Omit<MessageContext, "attachments"> & {
   attachmentIds: ReadonlyArray<string>;
 };
 
-export type DraftContent = Pick<Draft, "title" | "prompt" | "mentions">;
+export type DraftContent = Pick<Draft, "title" | "body">;
 
 export class AgentAccountDisabledError extends Error {
   readonly field = "account";
@@ -199,7 +199,7 @@ export interface Database {
 
 const StoredRepository = Schema.Struct({ ...Repository.fields, projectId: ProjectId });
 
-const DraftContent = Draft.pick("title", "prompt", "mentions");
+const DraftContent = Draft.pick("title", "body");
 
 function decodeDraftContent(input: DraftContent): DraftContent {
   return Schema.decodeUnknownSync(DraftContent)({ ...input, title: input.title.trim() });
@@ -618,8 +618,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           id TEXT PRIMARY KEY,
           project_id TEXT NOT NULL REFERENCES projects(id),
           title TEXT NOT NULL,
-          prompt TEXT NOT NULL,
-          mentions_json TEXT NOT NULL,
+          body TEXT NOT NULL,
           created_at TEXT NOT NULL,
           updated_at TEXT NOT NULL,
           launched_thread_id TEXT REFERENCES threads(id),
@@ -917,21 +916,18 @@ export async function openDatabase(filename: string): Promise<Database> {
             id: string;
             projectId: string;
             title: string;
-            prompt: string;
-            mentions: string;
+            body: string;
             createdAt: string;
             updatedAt: string;
             launchedThreadId: string | null;
             launchedAt: string | null;
-          }>`SELECT id, project_id AS projectId, title, prompt, mentions_json AS mentions,
+          }>`SELECT id, project_id AS projectId, title, body,
               created_at AS createdAt, updated_at AS updatedAt,
               launched_thread_id AS launchedThreadId, launched_at AS launchedAt
             FROM drafts ORDER BY created_at DESC, id`;
 
           return {
-            drafts: Schema.decodeUnknownSync(Schema.Array(Draft))(
-              drafts.map((draft) => ({ ...draft, mentions: JSON.parse(draft.mentions) })),
-            ),
+            drafts: Schema.decodeUnknownSync(Schema.Array(Draft))(drafts),
             machine: Schema.decodeUnknownSync(Machine)(machine),
             agentAccounts: Schema.decodeUnknownSync(Schema.Array(AgentAccount))(
               agentAccounts.map((account) => ({ ...account, enabled: account.enabled === 1 })),
@@ -1429,8 +1425,8 @@ export async function openDatabase(filename: string): Promise<Database> {
           const id = randomUUID();
           const now = new Date().toISOString();
           const rows = yield* sql`INSERT INTO drafts
-            (id, project_id, title, prompt, mentions_json, created_at, updated_at)
-            SELECT ${id}, id, ${draft.title}, ${draft.prompt}, ${JSON.stringify(draft.mentions)}, ${now}, ${now}
+            (id, project_id, title, body, created_at, updated_at)
+            SELECT ${id}, id, ${draft.title}, ${draft.body}, ${now}, ${now}
             FROM projects WHERE id = ${input.projectId} AND archived_at IS NULL
             RETURNING id`;
 
@@ -1442,9 +1438,8 @@ export async function openDatabase(filename: string): Promise<Database> {
         Effect.gen(function* () {
           const draft = decodeDraftContent(input);
           const sql = yield* SqlClient.SqlClient;
-          const rows =
-            yield* sql`UPDATE drafts SET title = ${draft.title}, prompt = ${draft.prompt},
-              mentions_json = ${JSON.stringify(draft.mentions)}, updated_at = ${new Date().toISOString()}
+          const rows = yield* sql`UPDATE drafts SET title = ${draft.title}, body = ${draft.body},
+              updated_at = ${new Date().toISOString()}
             WHERE id = ${draftId} RETURNING id`;
 
           return rows.length !== 0;

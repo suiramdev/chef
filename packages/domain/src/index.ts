@@ -717,14 +717,13 @@ export const DraftId = Schema.UUID;
 
 export const draftTitleLimit = 120;
 
-export const draftPromptLimit = 16384;
+export const draftBodyLimit = 16384;
 
 export const Draft = Schema.Struct({
   id: DraftId,
   projectId: ProjectId,
   title: Schema.String.pipe(Schema.pattern(/\S/), Schema.maxLength(draftTitleLimit)),
-  prompt: Schema.String.pipe(Schema.maxLength(draftPromptLimit)),
-  mentions: MessageContext.fields.mentions,
+  body: Schema.String.pipe(Schema.maxLength(draftBodyLimit)),
   createdAt: Schema.String,
   updatedAt: Schema.String,
   launchedThreadId: Schema.NullOr(ThreadId),
