@@ -78,7 +78,12 @@ try {
 
   await writeFile(
     path.join(appDir, "package.json"),
-    JSON.stringify({ name: "chef", version: desktopManifest.version, main: "dist/main/index.js" }),
+    JSON.stringify({
+      name: "chef",
+      desktopName: "chef.desktop",
+      version: desktopManifest.version,
+      main: "dist/main/index.js",
+    }),
   );
 
   await cp(path.join(daemonDir, "dist"), path.join(resourcesDir, "dist"), {

@@ -46,5 +46,6 @@
     "playwright": "^1.55.0",
     "tailwindcss": "^4.1.12",
     "vite": "^7.1.3"
-  }
+  },
+  "desktopName": "chef-dev.desktop"
 }
