@@ -19,6 +19,7 @@ import {
   ProjectSettings,
   ProjectsSettings,
   RephraseSettings,
+  SkillsSettings,
 } from "../pages/settings";
 import { ThreadPage } from "../pages/thread";
 import type { DesktopView } from "../shared/api";
@@ -49,6 +50,8 @@ export function renderPage(match: PageMatch) {
       return <AppearanceSettings />;
     case "/settings/rephrase":
       return <RephraseSettings />;
+    case "/settings/skills":
+      return <SkillsSettings />;
     case "/settings/projects":
       return <ProjectsSettings />;
     case "/settings/projects/$projectId":

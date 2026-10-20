@@ -90,6 +90,11 @@ const rephraseRoute = createRoute({
   path: "rephrase",
 });
 
+const skillsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "skills",
+});
+
 const projectsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "projects",
@@ -137,6 +142,7 @@ const routeTree = rootRoute.addChildren([
     generalRoute,
     appearanceRoute,
     rephraseRoute,
+    skillsRoute,
     projectsRoute,
     projectRoute,
     accountsRoute,

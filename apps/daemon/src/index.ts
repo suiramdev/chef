@@ -30,6 +30,19 @@ import {
   updatePullRequest,
 } from "./pull-requests";
 import { PromptRephraser } from "./rephrase";
+import {
+  createSkill,
+  deleteSkill,
+  installSkills,
+  readSkillDocument,
+  removeSkill,
+  repositorySkillLocation,
+  SkillError,
+  skillCatalog,
+  updateSkill,
+  updateSkills,
+  userSkillLocation,
+} from "./skills";
 import { spending } from "./spending";
 import { TerminalError, TerminalManager } from "./terminals";
 import { inspectThreadCheckout, removeThreadWorktree, repositoryBranches } from "./threads";
@@ -567,6 +580,84 @@ const serve = (
 
               send({ id, type: "workspace-file-diff", diff });
             }
+
+            return;
+          }
+
+          if (
+            command.type === "skill-catalog" ||
+            command.type === "read-skill" ||
+            command.type === "create-skill" ||
+            command.type === "update-skill" ||
+            command.type === "delete-skill" ||
+            command.type === "install-skill" ||
+            command.type === "update-skills" ||
+            command.type === "remove-skill"
+          ) {
+            const snapshot = yield* attempt(() => store.snapshot());
+            const account = yield* attempt(() => accounts.account(command.agentAccountId));
+            const signal = shutdownController.signal;
+
+            if (command.type !== "skill-catalog") {
+              const { target } = command;
+              const repository =
+                target.type === "repository"
+                  ? snapshot.projects
+                      .find((item) => item.id === target.projectId)
+                      ?.repositories.find((item) => item.id === target.repositoryId)
+                  : undefined;
+
+              if (target.type === "repository" && !repository)
+                return yield* Effect.fail(
+                  new RepositoryError("This Repository no longer belongs to the Project."),
+                );
+
+              const location = repository
+                ? repositorySkillLocation(repository.repositoryPath, account.configDirectory)
+                : userSkillLocation(account.configDirectory);
+
+              if (command.type === "read-skill") {
+                const document = yield* attempt(() => readSkillDocument(location, command.name));
+                send({ id, type: "skill-document", document });
+
+                return;
+              }
+
+              yield* attempt(() =>
+                Match.value(command).pipe(
+                  Match.when({ type: "create-skill" }, (input) => createSkill(location, input)),
+                  Match.when({ type: "update-skill" }, (input) => updateSkill(location, input)),
+                  Match.when({ type: "delete-skill" }, ({ name }) => deleteSkill(location, name)),
+                  Match.when({ type: "install-skill" }, ({ source }) =>
+                    installSkills(location, source, signal),
+                  ),
+                  Match.when({ type: "update-skills" }, ({ names }) =>
+                    updateSkills(location, names, signal),
+                  ),
+                  Match.when({ type: "remove-skill" }, ({ name }) =>
+                    removeSkill(location, name, signal),
+                  ),
+                  Match.exhaustive,
+                ),
+              );
+            }
+
+            const catalog = yield* attempt(() =>
+              skillCatalog({
+                configDirectory: account.configDirectory,
+                repositories: snapshot.projects
+                  .filter((project) => project.archivedAt === null)
+                  .flatMap((project) =>
+                    project.repositories.map((repository) => ({
+                      projectId: project.id,
+                      repositoryId: repository.id,
+                      path: repository.repositoryPath,
+                    })),
+                  ),
+              }),
+            );
+
+            send({ id, type: "skill-catalog", catalog });
 
             return;
           }
@@ -1136,6 +1227,7 @@ const serve = (
                   !(
                     cause instanceof RepositoryError ||
                     cause instanceof ToolError ||
+                    cause instanceof SkillError ||
                     cause instanceof TerminalError ||
                     cause instanceof ConversationError ||
                     cause instanceof AgentAccountError ||
@@ -1150,6 +1242,7 @@ const serve = (
                   message:
                     cause instanceof RepositoryError ||
                     cause instanceof ToolError ||
+                    cause instanceof SkillError ||
                     cause instanceof TerminalError ||
                     cause instanceof ConversationError ||
                     cause instanceof AgentAccountError ||
@@ -1158,6 +1251,7 @@ const serve = (
                       : "Couldn't process the request. Check the fields and try again.",
                   field:
                     cause instanceof RepositoryError ||
+                    cause instanceof SkillError ||
                     cause instanceof ConversationError ||
                     cause instanceof AgentAccountError ||
                     cause instanceof AgentAccountDisabledError

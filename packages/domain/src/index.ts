@@ -675,13 +675,75 @@ export const SkillName = Schema.String.pipe(
   Schema.maxLength(128),
 );
 
+export const skillDescriptionLimit = 1024;
+
 export const Skill = Schema.Struct({
   name: SkillName,
-  description: Schema.String.pipe(Schema.maxLength(1024)),
+  description: Schema.String.pipe(Schema.maxLength(skillDescriptionLimit)),
   scope: Schema.Literal("user", "project"),
 });
 
 export type Skill = typeof Skill.Type;
+
+export const SkillDescription = Skill.fields.description;
+
+export const skillContentLimit = 60_000;
+
+export const SkillContent = Schema.String.pipe(Schema.maxLength(skillContentLimit));
+
+export const SkillSource = Schema.Union(
+  Schema.Struct({ type: Schema.Literal("local") }),
+  Schema.Struct({ type: Schema.Literal("skills.sh"), origin: Schema.String }),
+);
+
+export type SkillSource = typeof SkillSource.Type;
+
+export const InstalledSkill = Schema.Struct({
+  ...Skill.fields,
+  source: SkillSource,
+  directory: Schema.String,
+});
+
+export type InstalledSkill = typeof InstalledSkill.Type;
+
+export const SkillTarget = Schema.Union(
+  Schema.Struct({ type: Schema.Literal("user") }),
+  Schema.Struct({
+    type: Schema.Literal("repository"),
+    projectId: ProjectId,
+    repositoryId: Schema.UUID,
+  }),
+);
+
+export type SkillTarget = typeof SkillTarget.Type;
+
+export const SkillCatalog = Schema.Struct({
+  user: Schema.Struct({ directory: Schema.String, skills: Schema.Array(InstalledSkill) }),
+  repositories: Schema.Array(
+    Schema.Struct({
+      projectId: ProjectId,
+      repositoryId: Schema.UUID,
+      directory: Schema.String,
+      skills: Schema.Array(InstalledSkill),
+    }),
+  ),
+  skillsCli: Schema.Literal("available", "missing"),
+});
+
+export type SkillCatalog = typeof SkillCatalog.Type;
+
+export const SkillDocument = Schema.Struct({
+  name: SkillName,
+  description: SkillDescription,
+  content: SkillContent,
+});
+
+export type SkillDocument = typeof SkillDocument.Type;
+
+export const SkillsSource = Schema.String.pipe(
+  Schema.pattern(/^[^-\s]\S*$/),
+  Schema.maxLength(2048),
+);
 
 export const MentionTarget = Schema.Union(
   Schema.Struct({ type: Schema.Literal("repository"), repositoryId: Schema.UUID }),

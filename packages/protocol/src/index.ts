@@ -7,6 +7,13 @@ import {
   MessageAttachment,
   MessageContext,
   Skill,
+  SkillCatalog,
+  SkillContent,
+  SkillDescription,
+  SkillDocument,
+  SkillName,
+  SkillsSource,
+  SkillTarget,
   ConversationEvent,
   AgentAccount,
   AgentAccountLogin,
@@ -420,8 +427,40 @@ export const TerminalReplay = Schema.Struct({
 
 export type TerminalReplay = typeof TerminalReplay.Type;
 
+const SkillRequest = { agentAccountId: Schema.UUID, target: SkillTarget };
+
+export const SkillCommand = Schema.Union(
+  Schema.Struct({ type: Schema.Literal("skill-catalog"), agentAccountId: Schema.UUID }),
+  Schema.Struct({ type: Schema.Literal("read-skill"), ...SkillRequest, name: SkillName }),
+  Schema.Struct({
+    type: Schema.Literal("create-skill"),
+    ...SkillRequest,
+    name: SkillName,
+    description: SkillDescription,
+    content: SkillContent,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("update-skill"),
+    ...SkillRequest,
+    name: SkillName,
+    description: SkillDescription,
+    content: SkillContent,
+  }),
+  Schema.Struct({ type: Schema.Literal("delete-skill"), ...SkillRequest, name: SkillName }),
+  Schema.Struct({ type: Schema.Literal("install-skill"), ...SkillRequest, source: SkillsSource }),
+  Schema.Struct({
+    type: Schema.Literal("update-skills"),
+    ...SkillRequest,
+    names: Schema.Array(SkillName).pipe(Schema.maxItems(200)),
+  }),
+  Schema.Struct({ type: Schema.Literal("remove-skill"), ...SkillRequest, name: SkillName }),
+);
+
+export type SkillCommand = typeof SkillCommand.Type;
+
 export const Command = Schema.Union(
   SnapshotCommand,
+  SkillCommand,
   CreateProjectCommand,
   ConversationCommand,
   AgentAccountLoginCommand,
@@ -674,6 +713,16 @@ export const Response = Schema.Union(
     id: Schema.String,
     type: Schema.Literal("skills"),
     skills: Schema.Array(Skill),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("skill-catalog"),
+    catalog: SkillCatalog,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("skill-document"),
+    document: SkillDocument,
   }),
   Schema.Struct({
     id: Schema.String,

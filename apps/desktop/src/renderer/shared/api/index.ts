@@ -14,6 +14,8 @@ import {
   type MessageAttachment,
   type PullRequest,
   type Skill,
+  type SkillCatalog,
+  type SkillDocument,
   type Spending,
   type TerminalSession,
   type WorkspacePullRequest,
@@ -38,6 +40,7 @@ import {
   type ForgeQuery,
   type Reply,
   type RequestField,
+  type SkillCommand,
   type SnapshotCommand,
   type TerminalCommand,
   type TerminalReplay,
@@ -388,6 +391,34 @@ export const desktop = {
 
     if (response.type !== "skills") throw new Error("Unexpected response from the local service");
     return response.skills;
+  },
+  skillCatalog: async (agentAccountId: string): Promise<SkillCatalog> => {
+    const response = await send({ type: "skill-catalog", agentAccountId });
+
+    if (response.type !== "skill-catalog")
+      throw new Error("Unexpected response from the local service");
+
+    return response.catalog;
+  },
+  readSkill: async (
+    query: Omit<Extract<SkillCommand, { type: "read-skill" }>, "type">,
+  ): Promise<SkillDocument> => {
+    const response = await send({ type: "read-skill", ...query });
+
+    if (response.type !== "skill-document")
+      throw new Error("Unexpected response from the local service");
+
+    return response.document;
+  },
+  changeSkills: async (
+    command: Exclude<SkillCommand, { type: "skill-catalog" | "read-skill" }>,
+  ): Promise<SkillCatalog> => {
+    const response = await send(command);
+
+    if (response.type !== "skill-catalog")
+      throw new Error("Unexpected response from the local service");
+
+    return response.catalog;
   },
   rephrasePrompt: async (
     command: Omit<RephrasePromptCommand, "type">,

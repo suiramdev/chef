@@ -285,19 +285,25 @@ const skillsIn = (directory: string, scope: Skill["scope"]) =>
     Effect.map((skills) => skills.flatMap((skill) => Option.toArray(skill))),
   );
 
+export const userSkillsDirectory = (configDirectory: string | null) =>
+  join(configDirectory ?? process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "skills");
+
+export const repositorySkillsDirectory = (repositoryPath: string) =>
+  join(repositoryPath, ".claude", "skills");
+
+export const locateSkillsIn = (directory: string, scope: Skill["scope"]) =>
+  runPromise(skillsIn(directory, scope));
+
 function locateSkills(input: {
   configDirectory: string | null;
   repositoryPaths: readonly string[];
 }): Promise<LocatedSkill[]> {
-  const userDirectory =
-    input.configDirectory ?? process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
-
   return runPromise(
     Effect.all(
       [
-        skillsIn(join(userDirectory, "skills"), "user"),
+        skillsIn(userSkillsDirectory(input.configDirectory), "user"),
         ...input.repositoryPaths.map((path) =>
-          skillsIn(join(path, ".claude", "skills"), "project"),
+          skillsIn(repositorySkillsDirectory(path), "project"),
         ),
       ],
       { concurrency: "unbounded" },
