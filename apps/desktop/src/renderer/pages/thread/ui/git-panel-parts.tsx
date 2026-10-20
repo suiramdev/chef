@@ -4,7 +4,10 @@ import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-
 import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
 import { IconCloudUpload } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCloudUpload";
 import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
+import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
+import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import type { WorkspaceBranch, WorkspaceGitAction, WorkspacePullRequest } from "@chef/domain";
+import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -23,11 +26,17 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
-import { Kbd } from "@chef/ui/components/kbd";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupTextarea,
+} from "@chef/ui/components/input-group";
+import { Kbd, KbdGroup } from "@chef/ui/components/kbd";
 import { Spinner } from "@chef/ui/components/spinner";
-import { Textarea } from "@chef/ui/components/textarea";
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 
+import { desktop, userMessage } from "../../../shared/api";
 import type { FileChange } from "./ChangedFileRow";
 import {
   ChecksSummary,
@@ -37,6 +46,9 @@ import {
 } from "./pull-request-parts";
 
 type Kind = WorkspaceGitAction["kind"];
+
+const modifier = navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl";
+const subjectLimit = 72;
 
 const busyLabels: Partial<Record<Kind, string>> = {
   push: "Pushing…",
@@ -56,18 +68,22 @@ function syncAction(branch: WorkspaceBranch): { kind: "push" | "pull"; label: st
   return null;
 }
 
-export function BranchBar({
+export function BranchCard({
   branch,
+  pullRequest,
   pending,
   disabled,
   refresh,
   onAction,
+  onShowPullRequest,
 }: {
   branch: WorkspaceBranch;
+  pullRequest: WorkspacePullRequest | undefined;
   pending: Kind | undefined;
   disabled: boolean;
   refresh: ReactNode;
   onAction(kind: "push" | "pull" | "fetch"): void;
+  onShowPullRequest(): void;
 }) {
   const sync = syncAction(branch);
   const SyncIcon = !sync
@@ -81,113 +97,123 @@ export function BranchBar({
   const syncing = pending === "push" || pending === "pull" || pending === "fetch";
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-      <div className="flex min-w-0 flex-1 items-center gap-2 text-xs text-muted-foreground">
-        <IconBranch aria-hidden="true" className="size-3.5 shrink-0" />
-        {branch.name ? (
-          <span className="truncate font-mono text-foreground" title={branch.name}>
-            {branch.name}
-          </span>
-        ) : (
-          <span className="truncate">Detached HEAD</span>
-        )}
-        {branch.upstream ? (
-          <>
-            <span aria-hidden="true">→</span>
-            <span className="sr-only">tracking</span>
-            <span className="shrink-0 truncate font-mono" title={branch.upstream}>
-              {branch.name && branch.upstream.endsWith(`/${branch.name}`)
-                ? branch.upstream.slice(0, -branch.name.length - 1)
-                : branch.upstream}
-            </span>
-            {(branch.ahead > 0 || branch.behind > 0) && (
-              <span
-                role="img"
-                aria-label={`${branch.ahead} to push, ${branch.behind} to pull`}
-                className="flex shrink-0 items-center gap-1.5 tabular-nums"
-              >
-                {branch.ahead > 0 && (
-                  <span className="inline-flex items-center">
-                    <IconArrowUp aria-hidden="true" className="size-3" />
-                    {branch.ahead}
+    <div className="divide-y rounded-lg border">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <div className="flex min-w-0 items-center gap-2 text-sm">
+            <IconBranch aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            {branch.name ? (
+              <span className="truncate font-mono text-xs font-medium" title={branch.name}>
+                {branch.name}
+              </span>
+            ) : (
+              <span className="truncate text-muted-foreground">Detached HEAD</span>
+            )}
+            {branch.upstream ? (
+              <span className="flex min-w-0 shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                <span aria-hidden="true">→</span>
+                <span className="sr-only">tracking</span>
+                <span className="truncate font-mono" title={branch.upstream}>
+                  {branch.name && branch.upstream.endsWith(`/${branch.name}`)
+                    ? branch.upstream.slice(0, -branch.name.length - 1)
+                    : branch.upstream}
+                </span>
+                {branch.ahead > 0 || branch.behind > 0 ? (
+                  <span
+                    role="img"
+                    aria-label={`${branch.ahead} to push, ${branch.behind} to pull`}
+                    className="flex shrink-0 items-center gap-1.5 tabular-nums"
+                  >
+                    {branch.ahead > 0 && (
+                      <span className="inline-flex items-center">
+                        <IconArrowUp aria-hidden="true" className="size-3" />
+                        {branch.ahead}
+                      </span>
+                    )}
+                    {branch.behind > 0 && (
+                      <span className="inline-flex items-center">
+                        <IconArrowDown aria-hidden="true" className="size-3" />
+                        {branch.behind}
+                      </span>
+                    )}
                   </span>
-                )}
-                {branch.behind > 0 && (
-                  <span className="inline-flex items-center">
-                    <IconArrowDown aria-hidden="true" className="size-3" />
-                    {branch.behind}
-                  </span>
+                ) : (
+                  <span className="shrink-0">· Up to date</span>
                 )}
               </span>
-            )}
-          </>
-        ) : (
-          branch.name && <span className="shrink-0">· Not published</span>
-        )}
-      </div>
-      <div className="flex shrink-0 items-center gap-1">
-        {sync && SyncIcon && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={disabled}
-            onClick={() => onAction(sync.kind)}
-          >
-            {syncing && pending === sync.kind ? (
-              <Spinner data-icon="inline-start" aria-hidden="true" />
             ) : (
-              <SyncIcon data-icon="inline-start" aria-hidden="true" />
+              branch.name && (
+                <span className="shrink-0 text-xs text-muted-foreground">· Not published</span>
+              )
             )}
-            {syncing && pending === sync.kind ? busyLabels[sync.kind] : sync.label}
-          </Button>
-        )}
-        {syncing && pending !== sync?.kind && (
-          <span className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
-            <Spinner aria-hidden="true" />
-            {busyLabels[pending]}
-          </span>
-        )}
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="More Git actions"
-                title="More Git actions"
-                disabled={disabled}
-              />
-            }
-          >
-            <IconDotGrid1x3Horizontal aria-hidden="true" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-44">
-            <DropdownMenuItem
-              disabled={!branch.upstream && !branch.publishRemote}
-              onClick={() => onAction("fetch")}
+          </div>
+          <LastCommit branch={branch} />
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {syncing && pending !== sync?.kind && (
+            <span className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
+              <Spinner aria-hidden="true" />
+              {busyLabels[pending]}
+            </span>
+          )}
+          {sync && SyncIcon && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={disabled}
+              onClick={() => onAction(sync.kind)}
             >
-              Fetch
-            </DropdownMenuItem>
-            <DropdownMenuItem disabled={!branch.upstream} onClick={() => onAction("pull")}>
-              Pull
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={!branch.name || (!branch.upstream && !branch.publishRemote)}
-              onClick={() => onAction("push")}
+              {syncing && pending === sync.kind ? (
+                <Spinner data-icon="inline-start" aria-hidden="true" />
+              ) : (
+                <SyncIcon data-icon="inline-start" aria-hidden="true" />
+              )}
+              {syncing && pending === sync.kind ? busyLabels[sync.kind] : sync.label}
+            </Button>
+          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="More Git actions"
+                  title="More Git actions"
+                  disabled={disabled}
+                />
+              }
             >
-              {branch.upstream ? "Push" : "Publish branch"}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        {refresh}
+              <IconDotGrid1x3Horizontal aria-hidden="true" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem
+                disabled={!branch.upstream && !branch.publishRemote}
+                onClick={() => onAction("fetch")}
+              >
+                Fetch
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={!branch.upstream} onClick={() => onAction("pull")}>
+                Pull
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={!branch.name || (!branch.upstream && !branch.publishRemote)}
+                onClick={() => onAction("push")}
+              >
+                {branch.upstream ? "Push" : "Publish branch"}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {refresh}
+        </div>
       </div>
+      <PullRequestRow entry={pullRequest} onShow={onShowPullRequest} />
     </div>
   );
 }
 
-export function PullRequestStatus({
+function PullRequestRow({
   entry,
   onShow,
 }: {
@@ -201,7 +227,7 @@ export function PullRequestStatus({
     const { pullRequest } = result;
 
     return (
-      <div className="flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-sm">
+      <div className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm">
         <span className="flex shrink-0 [&_svg]:size-4">
           <PullRequestStateIcon pullRequest={pullRequest} />
         </span>
@@ -218,7 +244,7 @@ export function PullRequestStatus({
         </span>
         <Button
           type="button"
-          variant="ghost"
+          variant="outline"
           size="sm"
           aria-label={`View pull request #${pullRequest.number}`}
           onClick={onShow}
@@ -232,9 +258,10 @@ export function PullRequestStatus({
   if (!creatableBranches(result)) return null;
 
   return (
-    <div className="flex min-w-0 items-center gap-2 rounded-lg border border-dashed px-2.5 py-1.5 text-sm">
+    <div className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm">
+      <IconPullRequest aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1 truncate text-muted-foreground">No pull request yet</span>
-      <Button type="button" variant="ghost" size="sm" onClick={onShow}>
+      <Button type="button" variant="outline" size="sm" onClick={onShow}>
         Create pull request
       </Button>
     </div>
@@ -242,6 +269,8 @@ export function PullRequestStatus({
 }
 
 export function CommitBox({
+  threadId,
+  repositoryId,
   staged,
   unstaged,
   branch,
@@ -249,6 +278,8 @@ export function CommitBox({
   disabled,
   onCommit,
 }: {
+  threadId: string;
+  repositoryId: string;
   staged: number;
   unstaged: number;
   branch: WorkspaceBranch;
@@ -258,13 +289,29 @@ export function CommitBox({
 }) {
   const id = useId();
   const [message, setMessage] = useState("");
+  const [writing, setWriting] = useState(false);
+  const [writeError, setWriteError] = useState<string>();
+  const request = useRef<string | null>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const all = staged === 0;
   const files = all ? unstaged : staged;
   const committing = pending === "commit";
   const canPush = Boolean(branch.name && (branch.upstream || branch.publishRemote));
   const alreadyPushed = Boolean(branch.upstream) && branch.ahead === 0;
   const canAmend = branch.lastCommit !== null && !alreadyPushed;
-  const ready = !disabled && !committing && files > 0 && message.trim() !== "";
+  const ready = !disabled && !committing && !writing && files > 0 && message.trim() !== "";
+  const subject = message.split("\n", 1)[0]!.trim().length;
+
+  useEffect(
+    () => () => {
+      const active = request.current;
+
+      request.current = null;
+
+      if (active) void desktop.cancelCommitMessage(active).catch(() => undefined);
+    },
+    [],
+  );
 
   async function commit(options: { amend: boolean; push: boolean }) {
     if (await onCommit({ message, ...options })) setMessage("");
@@ -276,34 +323,125 @@ export function CommitBox({
     if (ready) void commit({ amend: false, push: false });
   }
 
+  async function generate() {
+    if (request.current) return;
+    const requestId = crypto.randomUUID();
+
+    request.current = requestId;
+    setWriting(true);
+    setWriteError(undefined);
+
+    try {
+      const written = await desktop.generateCommitMessage({
+        requestId,
+        threadId,
+        repositoryId,
+        draft: message,
+      });
+
+      if (request.current !== requestId) return;
+      setMessage(written);
+      requestAnimationFrame(() => {
+        const field = input.current;
+
+        if (!field) return;
+        field.focus();
+        field.setSelectionRange(field.value.length, field.value.length);
+      });
+    } catch (cause) {
+      if (request.current === requestId) setWriteError(userMessage(cause));
+    } finally {
+      if (request.current === requestId) {
+        request.current = null;
+        setWriting(false);
+      }
+    }
+  }
+
+  function stop() {
+    const active = request.current;
+
+    request.current = null;
+    setWriting(false);
+
+    if (active) void desktop.cancelCommitMessage(active).catch(() => undefined);
+  }
+
   return (
     <form aria-label="Commit" onSubmit={submit} className="space-y-2">
       <label htmlFor={`${id}-message`} className="sr-only">
         Commit message
       </label>
-      <Textarea
-        id={`${id}-message`}
-        aria-describedby={`${id}-hint`}
-        placeholder={branch.name ? `Message for ${branch.name}` : "Commit message"}
-        value={message}
-        disabled={disabled}
-        onChange={(event) => setMessage(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) submit(event);
-        }}
-        className="max-h-48 min-h-14"
-      />
-      <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-        <p id={`${id}-hint`} className="min-w-0 flex-1 text-xs text-muted-foreground">
-          {files === 0
-            ? "Nothing to commit."
-            : all
-              ? `Nothing staged — commits all ${unstaged} ${unstaged === 1 ? "change" : "changes"}.`
-              : `${staged} staged ${staged === 1 ? "change" : "changes"}.`}{" "}
-          {files > 0 && (
-            <span className="whitespace-nowrap">
-              <Kbd>⌘</Kbd> <Kbd>↵</Kbd>
+      <InputGroup>
+        <InputGroupTextarea
+          ref={input}
+          id={`${id}-message`}
+          aria-describedby={`${id}-hint`}
+          aria-busy={writing || undefined}
+          placeholder="Summary on the first line, details below"
+          value={message}
+          readOnly={writing || committing}
+          onChange={(event) => setMessage(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) submit(event);
+          }}
+          className="max-h-60 min-h-16"
+        />
+        <InputGroupAddon align="block-end">
+          {writing ? (
+            <>
+              <span role="status" className="flex min-w-0 items-center gap-1.5 text-xs">
+                <IconSparklesTwo aria-hidden="true" className="size-3.5 shrink-0" />
+                <ThinkingShimmer className="truncate">Writing a commit message…</ThinkingShimmer>
+              </span>
+              <InputGroupButton size="xs" onClick={stop}>
+                Stop
+              </InputGroupButton>
+            </>
+          ) : (
+            <InputGroupButton
+              size="xs"
+              aria-label="Generate commit message"
+              title={
+                message.trim()
+                  ? "Rewrite this message from the changes, keeping what you wrote"
+                  : "Write a message from the changes with AI"
+              }
+              disabled={committing || files === 0}
+              onClick={() => void generate()}
+            >
+              <IconSparklesTwo data-icon="inline-start" aria-hidden="true" />
+              Generate
+            </InputGroupButton>
+          )}
+          {subject > 50 && (
+            <span
+              title={`Keep the first line under ${subjectLimit} characters`}
+              className={`ml-auto text-xs tabular-nums ${subject > subjectLimit ? "text-destructive" : "text-muted-foreground"}`}
+            >
+              {subject}/{subjectLimit}
             </span>
+          )}
+        </InputGroupAddon>
+      </InputGroup>
+      <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+        <p
+          id={`${id}-hint`}
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"
+        >
+          <span>
+            {files === 0
+              ? "Nothing to commit."
+              : all
+                ? `Nothing staged — commits all ${unstaged} ${unstaged === 1 ? "change" : "changes"}.`
+                : `${staged} staged ${staged === 1 ? "change" : "changes"}.`}
+          </span>
+          {files > 0 && (
+            <KbdGroup>
+              <Kbd>{modifier}</Kbd>
+              <Kbd>↵</Kbd>
+              <span className="sr-only">to commit</span>
+            </KbdGroup>
           )}
         </p>
         <ButtonGroup>
@@ -318,7 +456,7 @@ export function CommitBox({
                   type="button"
                   size="icon-sm"
                   aria-label="More commit actions"
-                  disabled={disabled || committing}
+                  disabled={disabled || committing || writing}
                 />
               }
             >
@@ -342,21 +480,28 @@ export function CommitBox({
           </DropdownMenu>
         </ButtonGroup>
       </div>
-      <LastCommit branch={branch} />
+      {writeError && (
+        <p role="alert" className="text-xs text-destructive">
+          {writeError}
+        </p>
+      )}
     </form>
   );
 }
 
-export function LastCommit({ branch }: { branch: WorkspaceBranch }) {
+function LastCommit({ branch }: { branch: WorkspaceBranch }) {
   if (!branch.lastCommit) return null;
   const pushed = Boolean(branch.upstream) && branch.ahead === 0;
 
   return (
-    <p className="truncate text-xs text-muted-foreground" title={branch.lastCommit.message}>
+    <p
+      className="flex min-w-0 items-center gap-1.5 pl-6 text-xs text-muted-foreground"
+      title={branch.lastCommit.message}
+    >
       <span className="sr-only">Last commit: </span>
-      <span className="font-mono">{branch.lastCommit.hash.slice(0, 7)}</span>{" "}
-      {branch.lastCommit.subject}
-      {pushed ? "" : " · not pushed"}
+      <span className="shrink-0 font-mono">{branch.lastCommit.hash.slice(0, 7)}</span>
+      <span className="min-w-0 truncate">{branch.lastCommit.subject}</span>
+      {!pushed && <span className="shrink-0">· not pushed</span>}
     </p>
   );
 }

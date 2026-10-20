@@ -307,6 +307,16 @@ export const ImproveDraftCommand = Schema.Struct({
 
 export type ImproveDraftCommand = typeof ImproveDraftCommand.Type;
 
+export const GenerateCommitMessageCommand = Schema.Struct({
+  type: Schema.Literal("generate-commit-message"),
+  requestId: Schema.UUID,
+  threadId: Schema.UUID,
+  repositoryId: Schema.UUID,
+  draft: Schema.String.pipe(Schema.maxLength(65_536)),
+});
+
+export type GenerateCommitMessageCommand = typeof GenerateCommitMessageCommand.Type;
+
 export const RephrasedMention = Schema.Struct({
   start: Schema.Int.pipe(Schema.greaterThanOrEqualTo(0)),
   end: Schema.Int.pipe(Schema.greaterThan(0)),
@@ -492,6 +502,8 @@ export const Command = Schema.Union(
   Schema.Struct({ type: Schema.Literal("cancel-rephrase"), rephraseId: Schema.UUID }),
   ImproveDraftCommand,
   Schema.Struct({ type: Schema.Literal("cancel-draft-improvement"), requestId: Schema.UUID }),
+  GenerateCommitMessageCommand,
+  Schema.Struct({ type: Schema.Literal("cancel-commit-message"), requestId: Schema.UUID }),
   Schema.Struct({ type: Schema.Literal("tools") }),
   Schema.Struct({ type: Schema.Literal("update-harness"), harness: HarnessId }),
   Schema.Struct({ type: Schema.Literal("agent-account-models"), agentAccountId: Schema.UUID }),
@@ -669,6 +681,12 @@ export const Response = Schema.Union(
     markdown: Draft.fields.body,
   }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("draft-improvement-cancelled") }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("commit-message-generated"),
+    message: Schema.String.pipe(Schema.maxLength(65_536)),
+  }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("commit-message-cancelled") }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("error"),

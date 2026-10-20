@@ -15,6 +15,7 @@ import { activityDays, activitySince } from "./activity";
 import { AgentAccountLogins } from "./agent-account-login";
 import { AgentAccountError, AgentAccountManager } from "./agent-accounts";
 import { readWorkspaceChanges, readWorkspaceFileDiff } from "./changes";
+import { CommitMessageWriter } from "./commit-message";
 import { ConversationError, ConversationManager } from "./conversations";
 import { DraftAssistant } from "./draft-assistant";
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
@@ -247,6 +248,7 @@ const serve = (
     yield* attempt(() => conversations.sweepAttachments());
     const rephraser = new PromptRephraser(store, dataDir, accounts, conversations);
     const draftAssistant = new DraftAssistant(store, dataDir, accounts);
+    const commitMessages = new CommitMessageWriter(store, dataDir, accounts);
 
     async function readSnapshot(): Promise<Snapshot> {
       const snapshot = await store.snapshot();
@@ -326,6 +328,11 @@ const serve = (
     yield* Scope.addFinalizer(
       scope,
       Effect.sync(() => draftAssistant.close()),
+    );
+
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.sync(() => commitMessages.close()),
     );
 
     yield* Scope.addFinalizer(
@@ -669,6 +676,20 @@ const serve = (
           if (command.type === "cancel-draft-improvement") {
             draftAssistant.cancel(command.requestId);
             send({ id, type: "draft-improvement-cancelled" });
+
+            return;
+          }
+
+          if (command.type === "generate-commit-message") {
+            const message = yield* attempt(() => commitMessages.write(command));
+            send({ id, type: "commit-message-generated", message });
+
+            return;
+          }
+
+          if (command.type === "cancel-commit-message") {
+            commitMessages.cancel(command.requestId);
+            send({ id, type: "commit-message-cancelled" });
 
             return;
           }

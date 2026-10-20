@@ -5736,6 +5736,7 @@ test("Git panel stages, discards, commits, publishes and pulls a Thread workspac
     const window = await desktop.launch({
       PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
       CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+      CHEF_FIXTURE_GATE: path.join(desktop.directory, "gate"),
     });
 
     await window.route(/^https?:\/\//, (route) => route.abort());
@@ -5785,6 +5786,22 @@ test("Git panel stages, discards, commits, publishes and pulls a Thread workspac
     await desktop.screenshot(test.info().outputPath("git-panel-dirty.png"));
 
     const message = changes.getByRole("textbox", { name: "Commit message", exact: true });
+    const generate = changes.getByRole("button", { name: "Generate commit message", exact: true });
+    const commitPrompts = async () =>
+      (await readFile(fixture.logFile, "utf8"))
+        .split("\n")
+        .filter((line) => line.includes('"kind":"commit-message"'));
+
+    await generate.click();
+
+    await expect(message).toHaveValue("Update README.txt\n\nFollows Fixture");
+    await expect(message).toBeFocused();
+
+    const [stagedPrompt] = await commitPrompts();
+
+    expect(stagedPrompt).toContain("Edited in the panel");
+    expect(stagedPrompt).not.toContain("notes.txt");
+
     await message.fill("Update readme");
     await message.press("ControlOrMeta+Enter");
 
@@ -5792,6 +5809,28 @@ test("Git panel stages, discards, commits, publishes and pulls a Thread workspac
     expect(git(workspace.workspacePath, "log", "-1", "--format=%s")).toBe("Update readme");
     await expect(fileDisclosure(changes, "notes.txt").trigger).toBeVisible();
     await expect(changes.getByRole("button", { name: "Commit all", exact: true })).toBeDisabled();
+
+    await message.fill("hold");
+    await generate.click();
+
+    const writing = changes.getByRole("status").getByText("Writing a commit message…");
+
+    await expect(writing).toBeVisible();
+    await expect(message).not.toBeEditable();
+
+    await changes.getByRole("button", { name: "Stop", exact: true }).click();
+
+    await expect(writing).toHaveCount(0);
+    await expect(message).toHaveValue("hold");
+    await expect(message).toBeEditable();
+    await expect(generate).toBeEnabled();
+    await expect(changes.getByRole("alert")).toHaveCount(0);
+
+    await message.fill("docs");
+    await generate.click();
+
+    await expect(message).toHaveValue("docs: Add notes.txt\n\nFollows Update readme");
+    expect((await commitPrompts())[1]).toContain("--- new file notes.txt\\nNotes");
 
     await message.fill("Add notes");
     await changes.getByRole("button", { name: "More commit actions", exact: true }).click();

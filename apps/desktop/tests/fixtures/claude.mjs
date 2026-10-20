@@ -753,6 +753,23 @@ async function user(message) {
     return;
   }
 
+  if (prompt.includes("\n<changes>\n")) {
+    const between = (tag) => prompt.split(`\n<${tag}>\n`)[1]?.split(`\n</${tag}>`)[0];
+    const [status, ...path] = between("files").split("\n")[0].split(" ");
+    const draft = between("draft");
+
+    await record({ kind: "commit-message", prompt });
+
+    if (draft === "hold") await released("commit");
+
+    result("", {
+      subject: `${draft ? `${draft}: ` : ""}${status === "untracked" ? "Add" : "Update"} ${path.join(" ")}`,
+      body: `Follows ${between("recent-commits")?.split("\n")[0] ?? "no history"}`,
+    });
+
+    return;
+  }
+
   if (prompt.includes("\n<draft>\n")) {
     const between = (tag) => prompt.split(`\n<${tag}>\n`)[1]?.split(`\n</${tag}>`)[0];
     const instruction = between("instruction");

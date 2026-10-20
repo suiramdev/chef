@@ -131,6 +131,9 @@ export function ChangedFileRow({
               aria-hidden="true"
               className={`size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
             />
+            <span role="img" aria-label={label} title={label} className={`flex shrink-0 ${color}`}>
+              <Icon aria-hidden="true" className="size-3.5" />
+            </span>
             <span className="flex min-w-0 flex-1 items-baseline gap-2">
               <span className="truncate font-medium">{name}</span>
               {directory && (
@@ -156,7 +159,7 @@ export function ChangedFileRow({
             </span>
           </CollapsibleTrigger>
           <div
-            className={`flex shrink-0 items-center transition-opacity duration-100 ease-out motion-reduce:transition-none ${busy ? "" : "pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 pointer-fine:group-focus-within/row:opacity-100"}`}
+            className={`flex shrink-0 items-center pr-1.5 transition-opacity duration-100 ease-out motion-reduce:transition-none ${busy ? "" : "pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 pointer-fine:group-focus-within/row:opacity-100"}`}
           >
             {busy ? (
               <span className="flex size-6 items-center justify-center">
@@ -207,14 +210,6 @@ export function ChangedFileRow({
               </>
             )}
           </div>
-          <span
-            role="img"
-            aria-label={label}
-            title={label}
-            className={`flex w-7 shrink-0 justify-center ${color}`}
-          >
-            <Icon aria-hidden="true" className="size-3.5" />
-          </span>
         </div>
         <CollapsibleContent>
           {open && (

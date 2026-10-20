@@ -1,4 +1,6 @@
 import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
+import { IconChevronGrabberVertical } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronGrabberVertical";
+import { IconChevronGrabberVerticalToward } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronGrabberVerticalToward";
 import type {
   DiffSession,
   Project,
@@ -9,19 +11,13 @@ import type {
 } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
 import { usePullRequestStore, workspacesKey } from "../../../shared/model";
 import { useThreadPullRequests } from "../model/use-thread-pull-requests";
 import { ChangedFileRow, fileKey, type FileChange } from "./ChangedFileRow";
-import {
-  BranchBar,
-  CommitBox,
-  DiscardDialog,
-  LastCommit,
-  PullRequestStatus,
-} from "./git-panel-parts";
+import { BranchCard, CommitBox, DiscardDialog } from "./git-panel-parts";
 
 type WorkspaceLabel = { name: string };
 
@@ -156,20 +152,11 @@ export function ThreadChanges({
   );
 }
 
-function WorkspaceHeading({
-  label,
-  children,
-}: {
-  label: WorkspaceLabel | undefined;
-  children?: ReactNode;
-}) {
+function WorkspaceHeading({ label }: { label: WorkspaceLabel | undefined }) {
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-2">
-      <h2 className={label ? "sr-only" : "text-sm font-semibold"}>
-        {label ? `${label.name} changes` : "Git changes"}
-      </h2>
-      {children}
-    </div>
+    <h2 className={label ? "sr-only" : "text-sm font-semibold"}>
+      {label ? `${label.name} changes` : "Git changes"}
+    </h2>
   );
 }
 
@@ -413,21 +400,13 @@ function WorkspaceChangesView({
       className="min-w-0 space-y-4"
     >
       <header className="space-y-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <WorkspaceHeading label={label}>
-            {count !== undefined && (
-              <span className="shrink-0 text-xs text-muted-foreground">
-                {count} {count === 1 ? "change" : "changes"}
-              </span>
-            )}
-          </WorkspaceHeading>
-        </div>
+        <WorkspaceHeading label={label} />
         {changes && (
-          <BranchBar
+          <BranchCard
             branch={changes.branch}
+            pullRequest={pullRequest}
             pending={pending?.kind}
             disabled={locked}
-            onAction={(kind) => void act({ kind })}
             refresh={
               <Button
                 type="button"
@@ -441,12 +420,14 @@ function WorkspaceChangesView({
                 <IconArrowRotateClockwise aria-hidden="true" />
               </Button>
             }
+            onAction={(kind) => void act({ kind })}
+            onShowPullRequest={onShowPullRequest}
           />
         )}
-        <PullRequestStatus entry={pullRequest} onShow={onShowPullRequest} />
-        {changes && files.length === 0 && <LastCommit branch={changes.branch} />}
         {changes && files.length > 0 && (
           <CommitBox
+            threadId={threadId}
+            repositoryId={repositoryId}
             staged={staged.length}
             unstaged={unstaged.length}
             branch={changes.branch}
@@ -500,29 +481,37 @@ function WorkspaceChangesView({
             </p>
           </div>
         ) : (
-          <div aria-label="Changed files" className="space-y-4">
-            {files.length > 1 && (
-              <div className="flex justify-end gap-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  disabled={reading || allExpanded}
-                  onClick={() => setExpanded(new Set(files.map(fileKey)))}
-                >
-                  Expand all
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  disabled={reading || !anyExpanded}
-                  onClick={() => setExpanded(new Set())}
-                >
-                  Collapse all
-                </Button>
-              </div>
-            )}
+          <div aria-label="Changed files" className="space-y-3">
+            <div className="flex min-h-7 items-center gap-2 border-t pt-3">
+              <h3 className="text-sm font-medium">Changes</h3>
+              <span className="text-xs tabular-nums text-muted-foreground">{files.length}</span>
+              {files.length > 1 && (
+                <div className="ml-auto flex items-center gap-0.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Expand all"
+                    title="Expand all"
+                    disabled={reading || allExpanded}
+                    onClick={() => setExpanded(new Set(files.map(fileKey)))}
+                  >
+                    <IconChevronGrabberVertical aria-hidden="true" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Collapse all"
+                    title="Collapse all"
+                    disabled={reading || !anyExpanded}
+                    onClick={() => setExpanded(new Set())}
+                  >
+                    <IconChevronGrabberVerticalToward aria-hidden="true" />
+                  </Button>
+                </div>
+              )}
+            </div>
             {[true, false].map((isStaged) => {
               const group = isStaged ? staged : unstaged;
 
@@ -532,7 +521,7 @@ function WorkspaceChangesView({
               return (
                 <section key={title} aria-label={`${title} files`} className="space-y-1.5">
                   <div className="flex min-h-6 items-center gap-2">
-                    <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
+                    <h4 className="text-xs font-medium text-muted-foreground">{title}</h4>
                     <span className="text-xs tabular-nums text-muted-foreground">
                       {group.length}
                     </span>
