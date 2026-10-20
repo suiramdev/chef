@@ -2,7 +2,6 @@ import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-
 import { isThreadUnread, type Project, type Session, type Thread } from "@chef/domain";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
-import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
 import {
   Empty,
@@ -162,7 +161,7 @@ function ConversationWorkspace({
                 ? statusLabels["awaiting-approval"]
                 : statusLabels[conversation.status]}
           </span>
-          {approval ? (
+          {approval && (
             <Button
               variant="secondary"
               size="sm"
@@ -172,15 +171,6 @@ function ConversationWorkspace({
             >
               Review approval
             </Button>
-          ) : (
-            (conversation.loading ||
-              (conversation.status !== "completed" && conversation.status !== "idle")) && (
-              <Badge variant="secondary">
-                {conversation.loading
-                  ? "Restoring conversation…"
-                  : statusLabels[conversation.status]}
-              </Badge>
-            )
           )}
         </>
       )}
