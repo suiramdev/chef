@@ -12,7 +12,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/compo
 import { Spinner } from "@chef/ui/components/spinner";
 import { Link } from "@tanstack/react-router";
 import { Effect, Match } from "effect";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { ApprovalModeControl } from "../../../features/select-approval-mode";
 import {
@@ -275,6 +275,204 @@ function PrimaryRunActivity({ activity }: { activity: PrimaryActivity }) {
   );
 }
 
+const ConversationTranscript = memo(function ConversationTranscript({
+  thread,
+  project,
+  conversation,
+  active,
+  connectionLost,
+  pullRequests,
+  onFollowChange,
+  viewportRef,
+}: {
+  thread: Thread;
+  project: Project;
+  conversation: ConversationState;
+  active: boolean;
+  connectionLost: boolean;
+  pullRequests?: ReactNode;
+  onFollowChange(following: boolean): void;
+  viewportRef: RefObject<HTMLElement | null>;
+}) {
+  const responseIssue = Match.value(conversation.status).pipe(
+    Match.when("failed", () => "Response failed"),
+    Match.when("interrupted", () => "Response interrupted"),
+    Match.orElse(() => undefined),
+  );
+
+  return (
+    <MessageScroller
+      className="h-full"
+      navigation="rail"
+      contentClassName="mx-auto w-full max-w-3xl space-y-7 py-1"
+      smooth={false}
+      onFollowChange={onFollowChange}
+      viewportRef={viewportRef}
+      viewportProps={{
+        role: "region",
+        "aria-label": "Conversation transcript",
+        tabIndex: 0,
+      }}
+      contentProps={{
+        role: "log",
+        "aria-label": "Messages",
+        "aria-live": "polite",
+        "aria-relevant": "additions text",
+        "aria-busy":
+          conversation.loading ||
+          conversation.status === "preparing" ||
+          conversation.status === "running",
+      }}
+    >
+      {pullRequests}
+      {conversation.entries.map((entry) =>
+        Match.value(entry).pipe(
+          Match.discriminatorsExhaustive("kind")({
+            activity: (activity) =>
+              activity.steps.length > 0 ? (
+                <PrimaryRunActivity key={activity.id} activity={activity} />
+              ) : null,
+            delegation: (delegation) => (
+              <DelegatedRun key={delegation.id} delegation={delegation} />
+            ),
+            message: (message) =>
+              message.role === "assistant" &&
+              !message.text &&
+              active &&
+              !message.complete ? null : (
+                <Message
+                  key={message.id}
+                  from={message.role}
+                  label={message.role === "user" ? "You" : (thread.harnessId ?? "Agent")}
+                  context={
+                    message.context && (
+                      <MessageAttachments
+                        threadId={thread.id}
+                        attachments={message.context.attachments}
+                      />
+                    )
+                  }
+                >
+                  {message.role === "assistant" ? (
+                    <StreamingResponse
+                      status={
+                        message.responseError
+                          ? "error"
+                          : active && !message.complete
+                            ? "streaming"
+                            : "complete"
+                      }
+                      announce={false}
+                      showActions={false}
+                    >
+                      <ResponseMarkdown
+                        text={message.text}
+                        streaming={
+                          active &&
+                          !message.complete &&
+                          !message.responseError &&
+                          !conversation.loading &&
+                          !conversation.error
+                        }
+                      />
+                      {!message.text && (
+                        <p className="text-muted-foreground">
+                          {active && !message.complete
+                            ? "Waiting for the agent…"
+                            : "No response text was returned."}
+                        </p>
+                      )}
+                    </StreamingResponse>
+                  ) : (
+                    <UserMessageText
+                      text={message.text}
+                      mentions={message.context?.mentions ?? []}
+                      repositories={project.repositories}
+                    />
+                  )}
+                </Message>
+              ),
+          }),
+        ),
+      )}
+      {conversation.loading && (
+        <div className="flex items-center justify-center gap-2">
+          <span className="motion-reduce:hidden">
+            <Spinner aria-hidden="true" />
+          </span>
+          Restoring conversation…
+        </div>
+      )}
+      {!conversation.loading &&
+        !conversation.error &&
+        !active &&
+        conversation.entries.length === 0 && (
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>
+                <h2>No messages yet</h2>
+              </EmptyTitle>
+              <EmptyDescription>Send a message to continue this conversation.</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        )}
+      {conversation.statusMessage &&
+        conversation.status !== "awaiting-approval" &&
+        !responseIssue &&
+        !conversation.error && <p className="text-sm break-words">{conversation.statusMessage}</p>}
+      {!connectionLost && !conversation.loading && (responseIssue || conversation.error) && (
+        <Alert variant="destructive">
+          <IconExclamationTriangle aria-hidden="true" />
+          <AlertTitle>
+            <h2>{conversation.error ? "Conversation history unavailable" : responseIssue}</h2>
+          </AlertTitle>
+          <AlertDescription>
+            <p>
+              {conversation.error
+                ? "Retry loading the transcript before sending another message."
+                : conversation.status === "interrupted"
+                  ? "The response was interrupted. Send a message to continue."
+                  : "Review the error details, then send a message when ready."}
+            </p>
+            {(conversation.statusMessage || conversation.error) && (
+              <details>
+                <summary className="cursor-pointer focus-visible:outline-2 focus-visible:outline-ring">
+                  Error details
+                </summary>
+                <div
+                  role="region"
+                  aria-label="Technical error details"
+                  tabIndex={0}
+                  className="mt-2 max-h-40 overflow-y-auto overscroll-contain break-words focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  {conversation.statusMessage && (
+                    <pre className="font-mono whitespace-pre-wrap break-words">
+                      {conversation.statusMessage}
+                    </pre>
+                  )}
+                  {conversation.error && conversation.error !== conversation.statusMessage && (
+                    <pre className="font-mono whitespace-pre-wrap break-words">
+                      {conversation.error}
+                    </pre>
+                  )}
+                </div>
+              </details>
+            )}
+            {conversation.error && (
+              <Button type="button" variant="outline" size="sm" onClick={conversation.retry}>
+                Retry conversation
+              </Button>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
+      {conversation.approvals.map((approval) => (
+        <ApprovalRequest key={approval.approvalId} threadId={thread.id} approval={approval} />
+      ))}
+    </MessageScroller>
+  );
+});
+
 export function ThreadConversation({
   thread,
   project,
@@ -336,12 +534,6 @@ export function ThreadConversation({
         : stopping
           ? "Waiting for the agent to stop."
           : undefined;
-
-  const responseIssue = Match.value(conversation.status).pipe(
-    Match.when("failed", () => "Response failed"),
-    Match.when("interrupted", () => "Response interrupted"),
-    Match.orElse(() => undefined),
-  );
 
   useEffect(() => {
     mounted.current = true;
@@ -520,177 +712,16 @@ export function ThreadConversation({
       aria-label="Thread conversation"
     >
       <div className="relative min-h-0 flex-1">
-        <MessageScroller
-          className="h-full"
-          navigation="rail"
-          contentClassName="mx-auto w-full max-w-3xl space-y-7 py-1"
-          smooth={false}
+        <ConversationTranscript
+          thread={thread}
+          project={project}
+          conversation={conversation}
+          active={active}
+          connectionLost={connectionLost}
+          pullRequests={pullRequests}
           onFollowChange={setFollowing}
           viewportRef={viewport}
-          viewportProps={{
-            role: "region",
-            "aria-label": "Conversation transcript",
-            tabIndex: 0,
-          }}
-          contentProps={{
-            role: "log",
-            "aria-label": "Messages",
-            "aria-live": "polite",
-            "aria-relevant": "additions text",
-            "aria-busy":
-              conversation.loading ||
-              conversation.status === "preparing" ||
-              conversation.status === "running",
-          }}
-        >
-          {pullRequests}
-          {conversation.entries.map((entry) =>
-            Match.value(entry).pipe(
-              Match.discriminatorsExhaustive("kind")({
-                activity: (activity) =>
-                  activity.steps.length > 0 ? (
-                    <PrimaryRunActivity key={activity.id} activity={activity} />
-                  ) : null,
-                delegation: (delegation) => (
-                  <DelegatedRun key={delegation.id} delegation={delegation} />
-                ),
-                message: (message) =>
-                  message.role === "assistant" &&
-                  !message.text &&
-                  active &&
-                  !message.complete ? null : (
-                    <Message
-                      key={message.id}
-                      from={message.role}
-                      label={message.role === "user" ? "You" : (thread.harnessId ?? "Agent")}
-                      context={
-                        message.context && (
-                          <MessageAttachments
-                            threadId={thread.id}
-                            attachments={message.context.attachments}
-                          />
-                        )
-                      }
-                    >
-                      {message.role === "assistant" ? (
-                        <StreamingResponse
-                          status={
-                            message.responseError
-                              ? "error"
-                              : active && !message.complete
-                                ? "streaming"
-                                : "complete"
-                          }
-                          announce={false}
-                          showActions={false}
-                        >
-                          <ResponseMarkdown
-                            text={message.text}
-                            streaming={
-                              active &&
-                              !message.complete &&
-                              !message.responseError &&
-                              !conversation.loading &&
-                              !conversation.error
-                            }
-                          />
-                          {!message.text && (
-                            <p className="text-muted-foreground">
-                              {active && !message.complete
-                                ? "Waiting for the agent…"
-                                : "No response text was returned."}
-                            </p>
-                          )}
-                        </StreamingResponse>
-                      ) : (
-                        <UserMessageText
-                          text={message.text}
-                          mentions={message.context?.mentions ?? []}
-                          repositories={project.repositories}
-                        />
-                      )}
-                    </Message>
-                  ),
-              }),
-            ),
-          )}
-          {conversation.loading && (
-            <div className="flex items-center justify-center gap-2">
-              <span className="motion-reduce:hidden">
-                <Spinner aria-hidden="true" />
-              </span>
-              Restoring conversation…
-            </div>
-          )}
-          {!conversation.loading &&
-            !conversation.error &&
-            !active &&
-            conversation.entries.length === 0 && (
-              <Empty>
-                <EmptyHeader>
-                  <EmptyTitle>
-                    <h2>No messages yet</h2>
-                  </EmptyTitle>
-                  <EmptyDescription>Send a message to continue this conversation.</EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            )}
-          {conversation.statusMessage &&
-            conversation.status !== "awaiting-approval" &&
-            !responseIssue &&
-            !conversation.error && (
-              <p className="text-sm break-words">{conversation.statusMessage}</p>
-            )}
-          {!connectionLost && !conversation.loading && (responseIssue || conversation.error) && (
-            <Alert variant="destructive">
-              <IconExclamationTriangle aria-hidden="true" />
-              <AlertTitle>
-                <h2>{conversation.error ? "Conversation history unavailable" : responseIssue}</h2>
-              </AlertTitle>
-              <AlertDescription>
-                <p>
-                  {conversation.error
-                    ? "Retry loading the transcript before sending another message."
-                    : conversation.status === "interrupted"
-                      ? "The response was interrupted. Send a message to continue."
-                      : "Review the error details, then send a message when ready."}
-                </p>
-                {(conversation.statusMessage || conversation.error) && (
-                  <details>
-                    <summary className="cursor-pointer focus-visible:outline-2 focus-visible:outline-ring">
-                      Error details
-                    </summary>
-                    <div
-                      role="region"
-                      aria-label="Technical error details"
-                      tabIndex={0}
-                      className="mt-2 max-h-40 overflow-y-auto overscroll-contain break-words focus-visible:outline-2 focus-visible:outline-ring"
-                    >
-                      {conversation.statusMessage && (
-                        <pre className="font-mono whitespace-pre-wrap break-words">
-                          {conversation.statusMessage}
-                        </pre>
-                      )}
-                      {conversation.error && conversation.error !== conversation.statusMessage && (
-                        <pre className="font-mono whitespace-pre-wrap break-words">
-                          {conversation.error}
-                        </pre>
-                      )}
-                    </div>
-                  </details>
-                )}
-                {conversation.error && (
-                  <Button type="button" variant="outline" size="sm" onClick={conversation.retry}>
-                    Retry conversation
-                  </Button>
-                )}
-              </AlertDescription>
-            </Alert>
-          )}
-          {conversation.approvals.map((approval) => (
-            <ApprovalRequest key={approval.approvalId} threadId={thread.id} approval={approval} />
-          ))}
-        </MessageScroller>
+        />
         {!following && (
           <div className="absolute bottom-2 left-1/2 -translate-x-1/2">
             <Button

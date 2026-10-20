@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -123,7 +123,7 @@ function fragmentProse(node: MarkdownNode, text: string, boundaries: number[]) {
   });
 }
 
-export function ResponseMarkdown({
+export const ResponseMarkdown = memo(function ResponseMarkdown({
   text,
   streaming = false,
 }: {
@@ -231,4 +231,4 @@ export function ResponseMarkdown({
       </Markdown>
     </div>
   );
-}
+});
