@@ -4434,6 +4434,12 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
 
     await window.keyboard.press("Tab");
 
+    await expect(
+      window.getByRole("button", { name: "Rephrase prompt", exact: true }),
+    ).toBeFocused();
+
+    await window.keyboard.press("Tab");
+
     await expect(accountChoice).toBeFocused();
 
     const traitsChoice = window.getByRole("button", { name: /^Model options: / });
@@ -4456,6 +4462,10 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
     await expect(
       window.getByRole("button", { name: "Approval mode: Ask", exact: true }),
     ).toBeFocused();
+
+    await window.keyboard.press("Tab");
+
+    await expect(window.getByRole("button", { name: "Plan mode", exact: true })).toBeFocused();
 
     await window.keyboard.press("Tab");
 
