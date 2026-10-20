@@ -13,7 +13,7 @@ import { ProjectIcon } from "../../../entities/project";
 import { RepositoryIcon } from "../../../entities/repository";
 import { ProjectDrawer } from "../../../features/manage-project";
 import { desktop, useDesktopState } from "../../../shared/api";
-import { repositorySummary } from "../lib/repositories";
+import { remoteLabel, repositorySummary } from "../lib/repositories";
 import { BaseBranchSetting } from "./BaseBranchSetting";
 import { ProjectMenu, setProjectArchived } from "./ProjectActions";
 import { RelocateRepositoryDialog } from "./RelocateRepositoryDialog";
@@ -117,7 +117,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
     >
       <SettingsSection
         title="Repositories"
-        description="Local checkouts in this project. Their files stay where they are."
+        description="Local checkouts in this project. New worktrees start from each one’s base branch, and pull requests target it."
         action={
           <ProjectDrawer
             key={`${project.id}-attach`}
@@ -148,20 +148,23 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
                   title={repository.name}
                   description={
                     <>
-                      <span className="block font-mono break-all">{repository.repositoryPath}</span>
+                      <span className="block truncate" title={repository.repositoryPath}>
+                        {repository.repositoryPath}
+                      </span>
                       {repository.remoteUrl && (
-                        <span className="mt-0.5 block break-all">
-                          {repository.provider ? providerNames[repository.provider] : "Git"}
-                          {repository.owner ? ` · ${repository.owner}` : ""} ·{" "}
-                          {repository.remoteUrl}
+                        <span className="block truncate" title={repository.remoteUrl}>
+                          {repository.provider && `${providerNames[repository.provider]} · `}
+                          {remoteLabel(repository.remoteUrl)}
                         </span>
                       )}
                     </>
                   }
                 >
-                  <RelocateRepositoryDialog project={project} repository={repository} />
+                  <div className="flex shrink-0 items-center gap-1">
+                    <BaseBranchSetting projectId={project.id} repository={repository} />
+                    <RelocateRepositoryDialog project={project} repository={repository} />
+                  </div>
                 </SettingsRow>
-                <BaseBranchSetting projectId={project.id} repository={repository} />
               </li>
             ))}
           </ul>

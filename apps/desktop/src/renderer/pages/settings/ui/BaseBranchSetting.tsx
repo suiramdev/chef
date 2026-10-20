@@ -1,3 +1,4 @@
+import { IconBranchSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranchSimple";
 import type { Repository } from "@chef/domain";
 import {
   Select,
@@ -6,7 +7,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@chef/ui/components/select";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { desktop, userMessage } from "../../../shared/api";
 
@@ -24,9 +26,7 @@ export function BaseBranchSetting({
   projectId: string;
   repository: Repository;
 }) {
-  const id = useId();
   const [branches, setBranches] = useState<Branches>({ status: "loading" });
-  const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
 
@@ -51,8 +51,10 @@ export function BaseBranchSetting({
   const listed = branches.status === "ready" ? branches.branches : [];
   const gitDefault = branches.status === "ready" ? branches.defaultBranch : null;
   const items = [
-    { value: GIT_DEFAULT, label: gitDefault ? `Git default (${gitDefault})` : "Git default" },
-    ...listed.map((branch) => ({ value: branch, label: branch })),
+    { value: GIT_DEFAULT, label: gitDefault ? `${gitDefault} (default)` : "Git default" },
+    ...listed
+      .filter((branch) => branch !== gitDefault)
+      .map((branch) => ({ value: branch, label: branch })),
     ...(repository.baseBranch && !listed.includes(repository.baseBranch)
       ? [{ value: repository.baseBranch, label: `${repository.baseBranch} (missing)` }]
       : []),
@@ -64,7 +66,6 @@ export function BaseBranchSetting({
     if (branch === repository.baseBranch || savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
-    setError(undefined);
 
     try {
       await desktop.request({
@@ -74,56 +75,44 @@ export function BaseBranchSetting({
         branch,
       });
     } catch (cause) {
-      setError(userMessage(cause));
+      toast.error(`Couldn't change the base branch of ${repository.name}`, {
+        description: userMessage(cause),
+      });
     } finally {
       savingRef.current = false;
       setSaving(false);
     }
   }
 
-  const description =
-    branches.status === "error"
-      ? branches.message
-      : "New worktrees start from it, and pull requests target it.";
-
   return (
-    <div className="px-4 pb-3 pl-15">
-      <div className="flex items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <label htmlFor={`${id}-branch`} className="block text-sm">
-            Base branch
-          </label>
-          <div id={`${id}-description`} className="text-xs text-muted-foreground">
-            {description}
-          </div>
-        </div>
-        <Select
-          items={items}
-          value={repository.baseBranch ?? GIT_DEFAULT}
-          disabled={saving || branches.status !== "ready"}
-          onValueChange={(value: string | null) => void change(value)}
-        >
-          <SelectTrigger
-            id={`${id}-branch`}
-            className="w-56 shrink-0"
-            aria-describedby={`${id}-description`}
-          >
+    <Select
+      items={items}
+      value={repository.baseBranch ?? GIT_DEFAULT}
+      disabled={saving || branches.status !== "ready"}
+      onValueChange={(value: string | null) => void change(value)}
+    >
+      <SelectTrigger
+        size="sm"
+        aria-label={`Base branch of ${repository.name}`}
+        title={branches.status === "error" ? branches.message : undefined}
+        className="w-44 shrink-0"
+      >
+        <IconBranchSimple aria-hidden="true" className="text-muted-foreground" />
+        <span className="min-w-0 flex-1 truncate text-left">
+          {branches.status === "error" ? (
+            <span className="text-muted-foreground">Branches unavailable</span>
+          ) : (
             <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {items.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      {error && (
-        <p role="alert" className="mt-1 text-xs text-destructive">
-          {error}
-        </p>
-      )}
-    </div>
+          )}
+        </span>
+      </SelectTrigger>
+      <SelectContent>
+        {items.map((item) => (
+          <SelectItem key={item.value} value={item.value}>
+            {item.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }

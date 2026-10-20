@@ -13,6 +13,7 @@ import {
 import { Field, FieldDescription, FieldError, FieldLabel } from "@chef/ui/components/field";
 import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -36,19 +37,26 @@ export function RelocateRepositoryDialog({
         setOpen(next);
       }}
     >
-      <DialogTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-label={`Change location of ${repository.name}`}
-          />
-        }
-      >
-        <IconFolderOpen aria-hidden="true" />
-        Change location
-      </DialogTrigger>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <DialogTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Change location of ${repository.name}`}
+                  className="text-muted-foreground"
+                />
+              }
+            />
+          }
+        >
+          <IconFolderOpen aria-hidden="true" />
+        </TooltipTrigger>
+        <TooltipContent>Change location</TooltipContent>
+      </Tooltip>
       <DialogContent>
         <RelocateRepositoryForm
           key={session}
