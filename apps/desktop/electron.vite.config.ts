@@ -21,6 +21,7 @@ const reportListeningPort: Plugin = {
 export default defineConfig({
   main: {
     build: {
+      externalizeDeps: false,
       outDir: "dist/main",
       rollupOptions: {
         external: ["bufferutil", "utf-8-validate"],
@@ -29,6 +30,7 @@ export default defineConfig({
   },
   preload: {
     build: {
+      externalizeDeps: false,
       outDir: "dist/preload",
     },
   },

@@ -343,6 +343,8 @@ ipcMain.handle("chef:command", (_event, command: typeof Command.Encoded) =>
   requestDaemon(decodeCommand(command)),
 );
 
+let lastChosenParent: string | undefined;
+
 ipcMain.handle("chef:choose-directory", async (event) => {
   const window = BrowserWindow.fromWebContents(event.sender);
 
@@ -350,10 +352,15 @@ ipcMain.handle("chef:choose-directory", async (event) => {
   const result = await dialog.showOpenDialog(window, {
     title: "Choose a folder",
     buttonLabel: "Choose this folder",
+    defaultPath: lastChosenParent ?? app.getPath("home"),
     properties: ["openDirectory", "createDirectory"],
   });
 
-  return result.canceled ? null : (result.filePaths[0] ?? null);
+  const chosen = result.canceled ? null : (result.filePaths[0] ?? null);
+
+  if (chosen) lastChosenParent = path.dirname(chosen);
+
+  return chosen;
 });
 
 void app.whenReady().then(() => {

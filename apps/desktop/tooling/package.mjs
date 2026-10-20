@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import packager from "@electron/packager";
+import { packager } from "@electron/packager";
 
 const desktopDir = fileURLToPath(new URL("../", import.meta.url));
 const daemonDir = path.resolve(desktopDir, "../daemon");
