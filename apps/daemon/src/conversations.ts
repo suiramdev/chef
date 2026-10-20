@@ -41,7 +41,7 @@ import {
 } from "./approval-rules";
 import { attempt, runPromise } from "./errors";
 import { resolveSkill, type LocatedSkill } from "./prompt-context";
-import { inspectThreadCheckout, withWorktree } from "./threads";
+import { inspectThreadCheckout, projectBaseBranch, withWorktree } from "./threads";
 
 export class ConversationError extends Error {
   constructor(
@@ -1128,7 +1128,8 @@ export class ConversationManager {
             await withWorktree(
               repository,
               branch!,
-              baseBranches.get(repository.id) ?? null,
+              baseBranches.get(repository.id) ??
+                (await projectBaseBranch(repository, run.controller.signal)),
               join(this.dataDirectory, "worktrees", run.thread.id),
               async (workspace) => {
                 prepared.push(workspace);

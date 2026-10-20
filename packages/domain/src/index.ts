@@ -42,12 +42,13 @@ export const Repository = Schema.Struct({
   provider: Schema.NullOr(ForgeProvider),
   owner: Schema.NullOr(Schema.String),
   avatarUrl: Schema.NullOr(Schema.String),
+  baseBranch: Schema.NullOr(Schema.String),
 });
 
 export type Repository = typeof Repository.Type;
 
 export const RepositoryLocation = Repository.pipe(
-  Schema.omit("id"),
+  Schema.omit("id", "baseBranch"),
   Schema.extend(Schema.Struct({ gitDirectory: Schema.String })),
 );
 

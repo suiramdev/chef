@@ -119,6 +119,12 @@ export const SnapshotCommand = Schema.Union(
     path: Schema.NonEmptyString,
   }),
   Schema.Struct({
+    type: Schema.Literal("set-repository-base-branch"),
+    projectId: ProjectId,
+    repositoryId: Schema.UUID,
+    branch: Schema.NullOr(Schema.NonEmptyString),
+  }),
+  Schema.Struct({
     type: Schema.Literal("set-project-image"),
     projectId: ProjectId,
     image: Schema.NullOr(ProjectImage),
@@ -628,6 +634,7 @@ export const Response = Schema.Union(
     type: Schema.Literal("repository-branches"),
     repositoryId: Schema.UUID,
     current: Schema.NullOr(Schema.String),
+    defaultBranch: Schema.NullOr(Schema.String),
     branches: Schema.Array(Schema.String),
   }),
   Schema.Struct({

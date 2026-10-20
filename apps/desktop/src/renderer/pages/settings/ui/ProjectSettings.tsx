@@ -14,6 +14,7 @@ import { RepositoryIcon } from "../../../entities/repository";
 import { ProjectDrawer } from "../../../features/manage-project";
 import { desktop, useDesktopState } from "../../../shared/api";
 import { repositorySummary } from "../lib/repositories";
+import { BaseBranchSetting } from "./BaseBranchSetting";
 import { ProjectMenu, setProjectArchived } from "./ProjectActions";
 import { RelocateRepositoryDialog } from "./RelocateRepositoryDialog";
 import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
@@ -160,6 +161,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
                 >
                   <RelocateRepositoryDialog project={project} repository={repository} />
                 </SettingsRow>
+                <BaseBranchSetting projectId={project.id} repository={repository} />
               </li>
             ))}
           </ul>

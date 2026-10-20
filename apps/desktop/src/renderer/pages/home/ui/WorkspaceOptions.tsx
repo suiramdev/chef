@@ -22,10 +22,13 @@ const workspaceModes: Record<WorkspaceMode, string> = {
   checkout: "Existing checkout",
 };
 
-const defaultBaseBranch = "main";
-
 type Branches =
-  | { status: "ready"; current: string | null; branches: ReadonlyArray<string> }
+  | {
+      status: "ready";
+      current: string | null;
+      defaultBranch: string | null;
+      branches: ReadonlyArray<string>;
+    }
   | { status: "error"; message: string };
 
 export function WorkspaceOptions({
@@ -47,13 +50,17 @@ export function WorkspaceOptions({
 }) {
   const [branches, setBranches] = useState<Readonly<Record<string, Branches>>>({});
   const projectId = project.id;
-  const repositoryKey = project.repositories.map((repository) => repository.id).join(",");
+  const repositoryKey = project.repositories
+    .map((repository) => `${repository.id}:${repository.baseBranch ?? ""}`)
+    .join(",");
 
   useEffect(() => {
     let current = true;
     setBranches({});
 
-    for (const repositoryId of repositoryKey.split(",").filter(Boolean))
+    for (const repository of project.repositories) {
+      const repositoryId = repository.id;
+
       void desktop.repositoryBranches(projectId, repositoryId).then(
         (listed) => {
           if (!current) return;
@@ -62,8 +69,11 @@ export function WorkspaceOptions({
             [repositoryId]: { status: "ready", ...listed },
           }));
 
-          if (listed.branches.includes(defaultBaseBranch))
-            onBaseBranchChange(repositoryId, defaultBaseBranch);
+          const base = [repository.baseBranch, listed.defaultBranch].find(
+            (branch) => branch !== null && listed.branches.includes(branch),
+          );
+
+          if (base) onBaseBranchChange(repositoryId, base);
         },
         (cause) => {
           if (current)
@@ -73,6 +83,7 @@ export function WorkspaceOptions({
             }));
         },
       );
+    }
 
     return () => {
       current = false;

@@ -948,6 +948,19 @@ const serve = (
                   "source",
                 ),
               );
+          } else if (command.type === "set-repository-base-branch") {
+            if (
+              !(yield* attempt(() =>
+                store.setRepositoryBaseBranch(
+                  command.projectId,
+                  command.repositoryId,
+                  command.branch,
+                ),
+              ))
+            )
+              return yield* Effect.fail(
+                new RepositoryError("This repository is no longer in the project."),
+              );
           } else if (command.type === "set-project-image") {
             if (!(yield* attempt(() => store.setProjectImage(command.projectId, command.image))))
               return yield* Effect.fail(new RepositoryError("This project no longer exists."));
