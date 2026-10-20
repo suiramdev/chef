@@ -899,6 +899,24 @@ async function user(message) {
     return;
   }
 
+  if (prompt.includes("fixture:screenshot")) {
+    const screenshot = process.env.CHEF_FIXTURE_SCREENSHOT;
+
+    await complete(
+      [
+        "Here is the capture:",
+        "",
+        `![Settings preview](<${screenshot}>)`,
+        "",
+        "![Missing capture](/chef-fixture-missing/capture.png)",
+        "",
+        `Quoted as code: \`![Quoted capture](<${screenshot}>)\``,
+      ].join("\n"),
+    );
+
+    return;
+  }
+
   if (prompt.includes("fixture:failure")) {
     delta("Fixture partial answer. ");
     result("Controlled execution failure", undefined, true);

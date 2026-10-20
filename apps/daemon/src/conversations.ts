@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   AttachmentUnavailableError,
@@ -10,6 +11,7 @@ import {
 import {
   type ApprovalQuestion,
   attachmentByteLimit,
+  attachmentCountLimit,
   type ConversationEvent,
   type ConversationStatus,
   defaultThreadLayout,
@@ -17,6 +19,7 @@ import {
   type EffortLevel,
   type MessageAttachment,
   type MessageContext,
+  type MessageImage,
   mentionedRepositoryId,
   type Project,
   type Thread,
@@ -125,6 +128,32 @@ function sniffImage(bytes: Buffer): AgentImage["mediaType"] | null {
   if (header.startsWith("RIFF") && header.slice(8, 12) === "WEBP") return "image/webp";
 
   return null;
+}
+
+const markdownImagePattern = /!\[[^\]\n]*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+"[^"\n]*")?\s*\)/g;
+
+function localImagePaths(text: string): string[] {
+  const prose = text.replace(/```[\s\S]*?(?:```|$)/g, "").replace(/`[^`\n]*`/g, "");
+  const paths = new Set<string>();
+
+  for (const [, bracketed, bare] of prose.matchAll(markdownImagePattern)) {
+    const path = localImagePath(bracketed ?? bare ?? "");
+
+    if (path) paths.add(path);
+    if (paths.size >= attachmentCountLimit) break;
+  }
+
+  return [...paths];
+}
+
+function localImagePath(source: string): string | null {
+  return Effect.try(() =>
+    source.startsWith("file://") ? fileURLToPath(source) : decodeURI(source),
+  ).pipe(
+    Effect.map((path) => (isAbsolute(path) ? path : null)),
+    Effect.orElseSucceed(() => null),
+    Effect.runSync,
+  );
 }
 
 function storedAttachmentName(name: string): string {
@@ -431,6 +460,14 @@ export class ConversationManager {
       size: bytes.length,
     };
 
+    return this.storeAttachment(attachment, bytes);
+  }
+
+  private storeAttachment(
+    attachment: MessageAttachment,
+    bytes: Buffer,
+    threadId?: string,
+  ): Promise<MessageAttachment> {
     const directory = join(this.dataDirectory, "attachments", attachment.id);
 
     return runPromise(
@@ -441,7 +478,7 @@ export class ConversationManager {
           mode: 0o600,
         });
 
-        await this.database.stageAttachment(attachment);
+        await this.database.stageAttachment(attachment, threadId);
 
         return attachment;
       }).pipe(
@@ -450,6 +487,47 @@ export class ConversationManager {
         ),
       ),
     );
+  }
+
+  private async keepEmbeddedImages(threadId: string, text: string): Promise<MessageImage[]> {
+    const kept = await Promise.all(
+      localImagePaths(text).map((source) =>
+        runPromise(
+          attempt(async (): Promise<MessageImage | null> => {
+            const file = await stat(source);
+
+            if (!file.isFile() || file.size > attachmentByteLimit) return null;
+            const bytes = await readFile(source);
+            const mediaType = sniffImage(bytes);
+
+            if (!mediaType) return null;
+
+            const attachment = await this.storeAttachment(
+              {
+                id: randomUUID(),
+                name: basename(source).slice(0, 255) || "image",
+                mediaType,
+                size: bytes.length,
+              },
+              bytes,
+              threadId,
+            );
+
+            return { source, attachment };
+          }).pipe(Effect.orElseSucceed(() => null)),
+        ),
+      ),
+    );
+
+    return kept.filter((image) => image !== null);
+  }
+
+  private async endResponse(run: LiveRun, messageId: string, text: string) {
+    const images = await this.keepEmbeddedImages(run.thread.id, text);
+
+    return images.length
+      ? { type: "message-end" as const, messageId, images }
+      : { type: "message-end" as const, messageId };
   }
 
   async attachmentContent(
@@ -1073,6 +1151,7 @@ export class ConversationManager {
     ];
 
     let assistantStarted = false;
+    let response = "";
     const messageId = randomUUID();
     let titling: Promise<string | null> = Promise.resolve(null);
 
@@ -1243,7 +1322,7 @@ export class ConversationManager {
           }),
           onSession: (id) =>
             this.database.setConversationSession(run.thread.id, id, workingDirectory),
-          prompt: `${context}\nTo hand a self-contained task to a supervised child run, use only Chef's delegate tool.${attached.section}\n\nUser prompt:\n${prompt}`,
+          prompt: `${context}\nTo hand a self-contained task to a supervised child run, use only Chef's delegate tool.\nTo show the user a local image, such as a screenshot you captured, embed it in your reply as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${attached.section}\n\nUser prompt:\n${prompt}`,
           images: attached.images,
           onText: async (text) => {
             if (!text) return;
@@ -1251,6 +1330,8 @@ export class ConversationManager {
               await this.emit(run, [{ type: "message-start", messageId, role: "assistant" }]);
               assistantStarted = true;
             }
+
+            response += text;
 
             for (let offset = 0; offset < text.length; offset += 16384)
               await this.emit(run, [
@@ -1267,7 +1348,9 @@ export class ConversationManager {
 
         await Promise.allSettled([...run.children.values()].map((child) => child.finished));
 
-        if (assistantStarted) await this.emit(run, [{ type: "message-end", messageId }]);
+        if (assistantStarted)
+          await this.emit(run, [await this.endResponse(run, messageId, response)]);
+
         await titling;
         await this.emit(run, [{ type: "run-status", status: "completed", message: null }]);
       }).pipe(
@@ -1277,7 +1360,7 @@ export class ConversationManager {
             await titling;
 
             await this.emit(run, [
-              ...(assistantStarted ? [{ type: "message-end" as const, messageId }] : []),
+              ...(assistantStarted ? [await this.endResponse(run, messageId, response)] : []),
               {
                 type: "run-status",
                 status: run.controller.signal.aborted

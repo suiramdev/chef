@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -1185,6 +1185,76 @@ test("Analytics totals thread replies, titles and rephrases, and links the prici
     await page.getByRole("link", { name: /Priciest thread.*\$1\.00/ }).click();
 
     await expect(window.getByRole("button", { name: /^Thread usage: \$1\.00/ })).toBeVisible();
+  });
+});
+
+test("a response shows the local screenshots it embeds, and keeps them once the files are gone", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(120_000);
+  await withDesktop(async (desktop) => {
+    const screenshot = path.join(desktop.directory, "agent captures", "settings preview.png");
+
+    await mkdir(path.dirname(screenshot), { recursive: true });
+    await writeFile(
+      screenshot,
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAkCAIAAAC2bqvFAAAAU0lEQVR4nO3PUQkAIBTAwBfHiEY0liH8OITBAtxm7fN1wwUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1owWMXW6CotXLrFqsAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    );
+
+    const { window, launchEnvironment } = await openControlledConversation(
+      desktop,
+      "fixture:screenshot",
+      { CHEF_FIXTURE_SCREENSHOT: screenshot },
+    );
+
+    const reply = (page: Page) =>
+      page
+        .getByRole("log", { name: "Messages", exact: true })
+        .getByRole("article", { name: "claude message", exact: true });
+
+    const capture = (page: Page) =>
+      reply(page).getByRole("img", { name: "Settings preview", exact: true });
+
+    await expect(
+      window.getByRole("status").filter({ hasText: /^Response complete$/ }),
+    ).toBeVisible();
+
+    await expect(capture(window)).toBeVisible();
+    await expect
+      .poll(() => capture(window).evaluate((image: HTMLImageElement) => image.naturalWidth))
+      .toBe(64);
+
+    await expect(
+      reply(window).getByText("[Image: Missing capture]", { exact: true }),
+    ).toBeVisible();
+
+    await expect(reply(window).getByRole("img")).toHaveCount(1);
+    await expect(reply(window).locator("code")).toContainText("![Quoted capture]");
+
+    await reply(window).getByRole("button", { name: "Open image Settings preview" }).click();
+    const viewer = window.getByRole("dialog", { name: "Settings preview", exact: true });
+
+    await expect(viewer).toContainText("settings preview.png");
+    await expect(viewer.getByRole("img", { name: "Settings preview", exact: true })).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("response-screenshot-viewer.png"));
+    await window.keyboard.press("Escape");
+
+    await expect(viewer).toBeHidden();
+
+    await rm(screenshot);
+    await desktop.close();
+    await desktop.stopDaemon();
+    const reopened = await desktop.launch(launchEnvironment);
+
+    await expect(capture(reopened)).toBeVisible();
+    await expect
+      .poll(() => capture(reopened).evaluate((image: HTMLImageElement) => image.naturalWidth))
+      .toBe(64);
+
+    await desktop.screenshot(test.info().outputPath("response-screenshot-after-restart.png"));
   });
 });
 

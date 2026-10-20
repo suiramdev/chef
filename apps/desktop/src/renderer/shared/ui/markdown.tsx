@@ -1,12 +1,22 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import Markdown, { type Components } from "react-markdown";
+import { Schema } from "effect";
+import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import Markdown, { type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 const markdownPlugins = [remarkGfm];
 
-function safeLink(url: string) {
-  // SAFETY: only http(s)/mailto links; model output must not reach app routes or other URL schemes.
-  return /^(https?:\/\/|mailto:)/i.test(url) ? url : undefined;
+export type MarkdownImageRenderer = (source: string, alt: string) => ReactNode;
+
+// SAFETY: links stay http(s)/mailto only; image sources are only ever displayed through `renderImage`.
+const safeLink: UrlTransform = (url, key, node) =>
+  (key === "src" && node.tagName === "img") || /^(https?:\/\/|mailto:)/i.test(url)
+    ? url
+    : undefined;
+
+const isImageSource = Schema.is(Schema.NonEmptyString);
+
+function ImagePlaceholder({ alt }: { alt?: string }) {
+  return <span className="text-muted-foreground">{alt ? `[Image: ${alt}]` : "[Image]"}</span>;
 }
 
 const markdownComponents: Components = {
@@ -60,9 +70,7 @@ const markdownComponents: Components = {
       <span>{children}</span>
     ),
   // SAFETY: never fetch remote images; loading them can leak transcript access.
-  img: ({ alt }) => (
-    <span className="text-muted-foreground">{alt ? `[Image: ${alt}]` : "[Image]"}</span>
-  ),
+  img: ({ alt }) => <ImagePlaceholder alt={alt} />,
   table: ({ children }) => (
     <div
       role="region"
@@ -126,9 +134,11 @@ function fragmentProse(node: MarkdownNode, text: string, boundaries: number[]) {
 export const ResponseMarkdown = memo(function ResponseMarkdown({
   text,
   streaming = false,
+  renderImage,
 }: {
   text: string;
   streaming?: boolean;
+  renderImage?: MarkdownImageRenderer;
 }) {
   const [source, setSource] = useState<{ text: string; streaming: boolean; boundaries: number[] }>({
     text,
@@ -165,6 +175,18 @@ export const ResponseMarkdown = memo(function ResponseMarkdown({
       },
     ],
     [text, boundaries, streaming],
+  );
+
+  const components = useMemo<Components>(
+    () =>
+      renderImage
+        ? {
+            ...markdownComponents,
+            img: ({ src, alt }) =>
+              (isImageSource(src) && renderImage(src, alt ?? "")) || <ImagePlaceholder alt={alt} />,
+          }
+        : markdownComponents,
+    [renderImage],
   );
 
   useLayoutEffect(() => {
@@ -225,7 +247,7 @@ export const ResponseMarkdown = memo(function ResponseMarkdown({
         rehypePlugins={plugins}
         skipHtml
         urlTransform={safeLink}
-        components={markdownComponents}
+        components={components}
       >
         {text}
       </Markdown>

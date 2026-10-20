@@ -2,6 +2,7 @@ import type {
   ConversationEvent,
   ConversationStatus,
   MessageContext,
+  MessageImage,
   ToolActivity,
 } from "@chef/domain";
 
@@ -17,6 +18,7 @@ type ConversationMessage = {
   responseError: boolean;
   interim: boolean;
   context: MessageContext | null;
+  images: ReadonlyArray<MessageImage>;
 };
 
 type DelegatedTool = Pick<ToolActivity, "callId" | "toolName" | "status" | "operation">;
@@ -258,6 +260,7 @@ export function projectConversation(
           responseError: false,
           interim: false,
           context: event.role === "user" ? (event.context ?? null) : null,
+          images: [],
         };
 
         segments.set(message.id, [message]);
@@ -307,7 +310,11 @@ export function projectConversation(
         break;
       }
       case "message-end": {
-        for (const segment of segments.get(event.messageId) ?? []) segment.complete = true;
+        for (const segment of segments.get(event.messageId) ?? []) {
+          segment.complete = true;
+          segment.images = event.images ?? [];
+        }
+
         break;
       }
       case "run-status":

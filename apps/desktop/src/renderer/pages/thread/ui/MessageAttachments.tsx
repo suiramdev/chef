@@ -1,13 +1,22 @@
 import { IconFileBend } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileBend";
-import type { MessageAttachment } from "@chef/domain";
+import type { MessageAttachment, MessageImage } from "@chef/domain";
 import { Attachment, AttachmentMedia } from "@chef/ui/components/attachment";
 import { ComposerChip } from "@chef/ui/components/composer";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@chef/ui/components/dialog";
 import { Skeleton } from "@chef/ui/components/skeleton";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { desktop } from "../../../shared/api";
 import { formatByteSize } from "../../../shared/lib/format-bytes";
 import { ImageAttachment } from "../../../shared/ui/image-attachment";
+import type { MarkdownImageRenderer } from "../../../shared/ui/markdown";
 
 const previews = new Map<string, string>();
 const maxCachedPreviews = 32;
@@ -98,7 +107,7 @@ type Preview = { status: "loading" } | { status: "ready"; src: string } | { stat
 
 type ThumbnailProps = { threadId: string; attachment: MessageAttachment };
 
-function ImageThumbnail({ threadId, attachment }: ThumbnailProps) {
+function usePreview(threadId: string, attachment: MessageAttachment) {
   const [preview, setPreview] = useState<Preview>(() => {
     const src = cachedPreview(attachment.id);
 
@@ -125,6 +134,12 @@ function ImageThumbnail({ threadId, attachment }: ThumbnailProps) {
       current = false;
     };
   }, [threadId, attachment.id, pending]);
+
+  return [preview, setPreview] as const;
+}
+
+function ImageThumbnail({ threadId, attachment }: ThumbnailProps) {
+  const [preview, setPreview] = usePreview(threadId, attachment);
 
   if (preview.status === "loading")
     return (
@@ -165,5 +180,86 @@ function ImageThumbnail({ threadId, attachment }: ThumbnailProps) {
       size={attachment.size}
       onError={() => setPreview({ status: "error" })}
     />
+  );
+}
+
+function imagePath(source: string) {
+  try {
+    return source.startsWith("file://") ? decodeURI(new URL(source).pathname) : decodeURI(source);
+  } catch {
+    return source;
+  }
+}
+
+export function useResponseImages(
+  threadId: string,
+  images: ReadonlyArray<MessageImage>,
+): MarkdownImageRenderer | undefined {
+  const render = useCallback<MarkdownImageRenderer>(
+    (source, alt) => {
+      const path = imagePath(source);
+      const image = images.find((item) => item.source === path);
+
+      return image ? (
+        <ResponseImage
+          key={`${threadId}:${image.attachment.id}`}
+          threadId={threadId}
+          attachment={image.attachment}
+          alt={alt}
+        />
+      ) : null;
+    },
+    [threadId, images],
+  );
+
+  return images.length > 0 ? render : undefined;
+}
+
+function ResponseImage({ threadId, attachment, alt }: ThumbnailProps & { alt: string }) {
+  const [preview, setPreview] = usePreview(threadId, attachment);
+  const label = alt || attachment.name;
+
+  if (preview.status === "loading")
+    return (
+      <Skeleton
+        role="img"
+        aria-label={`${label} (loading)`}
+        className="my-3 block aspect-video w-full max-w-lg"
+      />
+    );
+
+  if (preview.status === "error")
+    return <span className="text-muted-foreground">[Image unavailable: {label}]</span>;
+
+  return (
+    <Dialog>
+      <DialogTrigger
+        render={
+          <button
+            type="button"
+            aria-label={`Open image ${label}`}
+            className="my-3 block max-w-full cursor-zoom-in rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
+          />
+        }
+      >
+        <img
+          src={preview.src}
+          alt={label}
+          decoding="async"
+          draggable={false}
+          onError={() => setPreview({ status: "error" })}
+          className="max-h-96 max-w-full rounded-lg border border-border object-contain"
+        />
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-5xl">
+        <DialogHeader>
+          <DialogTitle>{label}</DialogTitle>
+          <DialogDescription>
+            {attachment.name} · {formatByteSize(attachment.size)}
+          </DialogDescription>
+        </DialogHeader>
+        <img src={preview.src} alt={label} className="mx-auto max-h-160 max-w-full rounded-lg object-contain" />
+      </DialogContent>
+    </Dialog>
   );
 }

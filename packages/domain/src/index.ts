@@ -656,6 +656,13 @@ export const MessageAttachment = Schema.Struct({
 
 export type MessageAttachment = typeof MessageAttachment.Type;
 
+export const MessageImage = Schema.Struct({
+  source: Schema.NonEmptyString.pipe(Schema.maxLength(4096)),
+  attachment: MessageAttachment,
+});
+
+export type MessageImage = typeof MessageImage.Type;
+
 export const FileReference = Schema.Struct({
   repositoryId: Schema.UUID,
   path: Schema.NonEmptyString.pipe(Schema.maxLength(1024)),
@@ -770,6 +777,7 @@ export const ConversationEvent = Schema.Union(
     ...ConversationIdentity,
     type: Schema.Literal("message-end"),
     messageId: Schema.UUID,
+    images: Schema.optional(Schema.Array(MessageImage).pipe(Schema.maxItems(attachmentCountLimit))),
   }),
   Schema.Struct({
     ...ConversationIdentity,

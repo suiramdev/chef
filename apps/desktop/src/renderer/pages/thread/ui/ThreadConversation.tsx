@@ -1,6 +1,6 @@
 import { IconPan } from "@central-icons-react/round-filled-radius-3-stroke-2/IconPan";
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
-import type { Project, Thread } from "@chef/domain";
+import type { MessageImage, Project, Thread } from "@chef/domain";
 import { AgentActivity, type AgentActivityItem } from "@chef/ui/agentui/agent-activity";
 import { MessageScroller } from "@chef/ui/agentui/message-scroller";
 import { StreamingResponse } from "@chef/ui/agentui/streaming-response";
@@ -40,7 +40,7 @@ import { useCookingPhrase } from "../model/cooking-phrases";
 import type { ConversationState } from "../model/use-conversation";
 import { ApprovalRequest } from "./ApprovalRequest";
 import { Message } from "./conversation-transcript";
-import { MessageAttachments } from "./MessageAttachments";
+import { MessageAttachments, useResponseImages } from "./MessageAttachments";
 import { delegationEntryId, RunningSubagents } from "./RunningSubagents";
 import { UserMessageText } from "./UserMessageText";
 
@@ -279,6 +279,22 @@ function PrimaryRunActivity({ activity }: { activity: PrimaryActivity }) {
   );
 }
 
+function AssistantMarkdown({
+  threadId,
+  images,
+  text,
+  streaming,
+}: {
+  threadId: string;
+  images: ReadonlyArray<MessageImage>;
+  text: string;
+  streaming: boolean;
+}) {
+  const renderImage = useResponseImages(threadId, images);
+
+  return <ResponseMarkdown text={text} streaming={streaming} renderImage={renderImage} />;
+}
+
 const ConversationTranscript = memo(function ConversationTranscript({
   thread,
   project,
@@ -369,7 +385,9 @@ const ConversationTranscript = memo(function ConversationTranscript({
                       announce={false}
                       showActions={false}
                     >
-                      <ResponseMarkdown
+                      <AssistantMarkdown
+                        threadId={thread.id}
+                        images={message.images}
                         text={message.text}
                         streaming={
                           active &&

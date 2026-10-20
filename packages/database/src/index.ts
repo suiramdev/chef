@@ -156,7 +156,7 @@ export interface Database {
     create: boolean,
     context: ConversationRunContext,
   ): Promise<ReadonlyArray<ConversationEvent>>;
-  stageAttachment(attachment: MessageAttachment): Promise<void>;
+  stageAttachment(attachment: MessageAttachment, threadId?: string): Promise<void>;
   threadAttachment(threadId: string, attachmentId: string): Promise<MessageAttachment | null>;
   stagedAttachment(attachmentId: string): Promise<MessageAttachment | null>;
   discardUnsentAttachments(
@@ -1602,14 +1602,14 @@ export async function openDatabase(filename: string): Promise<Database> {
             onFailure: (cause) => Promise.reject(Cause.squash(cause)),
           }),
         ),
-    stageAttachment: (attachment) =>
+    stageAttachment: (attachment, threadId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const staged = Schema.decodeUnknownSync(MessageAttachment)(attachment);
 
           yield* sql`INSERT INTO attachments (id, thread_id, name, media_type, size, created_at)
-          VALUES (${staged.id}, NULL, ${staged.name}, ${staged.mediaType}, ${staged.size}, ${new Date().toISOString()})`;
+          VALUES (${staged.id}, ${threadId ?? null}, ${staged.name}, ${staged.mediaType}, ${staged.size}, ${new Date().toISOString()})`;
         }),
       ),
     stagedAttachment: (attachmentId) =>
