@@ -301,7 +301,7 @@ export function DraftEditor({
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="flex min-h-full flex-col">
-          <article className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-8 pt-14 pb-12 sm:px-12">
+          <article className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-14 pt-14 pb-12">
             <h2 ref={headingRef} tabIndex={-1} className="sr-only">
               {shownTitle}
             </h2>
@@ -353,6 +353,8 @@ export function DraftEditor({
               ref={editor}
               defaultValue={draft.body}
               assist={assist}
+              onAsk={openAsk}
+              askShortcut={askShortcut}
               onChange={(next) => {
                 setBody(next);
                 setLaunchError(undefined);

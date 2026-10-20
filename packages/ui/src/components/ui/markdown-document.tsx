@@ -11,6 +11,7 @@ import { IconListBullets } from "@central-icons-react/round-outlined-radius-3-st
 import { IconNumberedList } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNumberedList"
 import { IconOpenQuote1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconOpenQuote1"
 import { IconParagraph } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconParagraph"
+import { IconTable } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTable"
 import { $createCodeNode, CodeNode } from "@lexical/code"
 import { AutoLinkNode, LinkNode } from "@lexical/link"
 import {
@@ -54,6 +55,12 @@ import {
 } from "@lexical/rich-text"
 import { $setBlocksType } from "@lexical/selection"
 import {
+  INSERT_TABLE_COMMAND,
+  TableCellNode,
+  TableNode,
+  TableRowNode,
+} from "@lexical/table"
+import {
   $createParagraphNode,
   $getRoot,
   $getSelection,
@@ -66,8 +73,18 @@ import {
 import { cn } from "cn"
 
 import { ComposerMenu, ComposerMenuItem, ComposerSparkles } from "./composer"
+import { BlockHandlePlugin } from "./markdown-document-blocks"
+import {
+  MarkdownTablePlugin,
+  tableTheme,
+  tableTransformer,
+} from "./markdown-document-table"
 
-const transformers: Transformer[] = [CHECK_LIST, ...TRANSFORMERS]
+const transformers: Transformer[] = [
+  tableTransformer(() => transformers),
+  CHECK_LIST,
+  ...TRANSFORMERS,
+]
 
 const theme = {
   paragraph: "my-1.5",
@@ -101,6 +118,7 @@ const theme = {
     highlight: "rounded-sm bg-chart-4/30",
     code: "rounded bg-muted px-1 py-0.5 font-mono text-[0.9em]",
   },
+  ...tableTheme,
 }
 
 class BlockOption extends MenuOption {
@@ -180,6 +198,17 @@ const blockOptions = [
   ),
 ]
 
+const insertOptions = [
+  ...blockOptions,
+  new BlockOption("Table", ["grid", "columns", "rows"], <IconTable />, (editor) =>
+    editor.dispatchCommand(INSERT_TABLE_COMMAND, {
+      rows: "3",
+      columns: "3",
+      includeHeaders: { rows: true, columns: false },
+    })
+  ),
+]
+
 function BlockMenuPlugin() {
   const [editor] = useLexicalComposerContext()
   const [query, setQuery] = React.useState<string | null>(null)
@@ -191,7 +220,7 @@ function BlockMenuPlugin() {
   const options = React.useMemo(() => {
     const needle = query?.toLocaleLowerCase() ?? ""
 
-    return blockOptions.filter(
+    return insertOptions.filter(
       (option) =>
         option.label.toLocaleLowerCase().includes(needle) ||
         option.keywords.some((keyword) => keyword.includes(needle))
@@ -415,6 +444,9 @@ type MarkdownDocumentProps = {
   readOnly?: boolean
   /** AI work on the document: `working` locks it with the rephrase glow, `landed` plays the reveal once. */
   assist?: "idle" | "working" | "landed"
+  /** Adds Ask AI to the block menu; the block is selected before it is called. */
+  onAsk?: () => void
+  askShortcut?: string
   autoFocus?: boolean
   id?: string
   className?: string
@@ -430,6 +462,8 @@ function MarkdownDocument({
   placeholder,
   readOnly = false,
   assist = "idle",
+  onAsk,
+  askShortcut,
   autoFocus = false,
   id,
   className,
@@ -439,6 +473,7 @@ function MarkdownDocument({
 }: MarkdownDocumentProps) {
   const onChangeRef = React.useRef(onChange)
   const [hasMarked, setHasMarked] = React.useState(false)
+  const [anchor, setAnchor] = React.useState<HTMLDivElement | null>(null)
   const locked = readOnly || assist === "working"
 
   React.useLayoutEffect(() => {
@@ -456,6 +491,9 @@ function MarkdownDocument({
       CodeNode,
       LinkNode,
       AutoLinkNode,
+      TableNode,
+      TableRowNode,
+      TableCellNode,
     ],
     editable: !readOnly,
     editorState: defaultValue
@@ -477,7 +515,7 @@ function MarkdownDocument({
           <div
             aria-hidden="true"
             data-slot="markdown-document-placeholder"
-            className="pointer-events-none absolute inset-x-4 top-4 my-1.5 text-base leading-relaxed text-muted-foreground/60 select-none"
+            className="pointer-events-none absolute start-12 end-0 top-0 my-1.5 text-base leading-relaxed text-muted-foreground/60 select-none"
           >
             {placeholder}
           </div>
@@ -493,22 +531,33 @@ function MarkdownDocument({
         data-assist-scope={hasMarked ? "selection" : "document"}
         className={cn("relative -m-4 rounded-2xl p-4", className)}
       >
-        <RichTextPlugin
-          contentEditable={
-            <ContentEditable
-              id={id}
-              data-slot="markdown-document-input"
-              ariaLabel={ariaLabel}
-              ariaLabelledBy={ariaLabelledBy}
-              ariaDescribedBy={ariaDescribedBy}
-              ariaMultiline
-              aria-busy={assist === "working" || undefined}
-              {...placeholderProps}
-              className="min-h-40 text-base leading-relaxed wrap-break-word text-foreground outline-none"
-            />
-          }
-          ErrorBoundary={LexicalErrorBoundary}
-        />
+        <div ref={setAnchor} className="relative -ms-12 ps-12">
+          <RichTextPlugin
+            contentEditable={
+              <ContentEditable
+                id={id}
+                data-slot="markdown-document-input"
+                ariaLabel={ariaLabel}
+                ariaLabelledBy={ariaLabelledBy}
+                ariaDescribedBy={ariaDescribedBy}
+                ariaMultiline
+                aria-busy={assist === "working" || undefined}
+                {...placeholderProps}
+                className="min-h-40 text-base leading-relaxed wrap-break-word text-foreground outline-none"
+              />
+            }
+            ErrorBoundary={LexicalErrorBoundary}
+          />
+          <MarkdownTablePlugin anchor={anchor} />
+        </div>
+        {anchor && !locked && (
+          <BlockHandlePlugin
+            anchor={anchor}
+            options={blockOptions}
+            onAsk={onAsk}
+            askShortcut={askShortcut}
+          />
+        )}
         <HistoryPlugin />
         <ListPlugin />
         <CheckListPlugin />
