@@ -1,5 +1,6 @@
 import { IconArrowLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowLeft";
 import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
+import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
 import { IconEditSmall1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEditSmall1";
 import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
 import { IconPieChart1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPieChart1";
@@ -15,6 +16,12 @@ import {
   CollapsibleTrigger,
 } from "@chef/ui/components/collapsible";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@chef/ui/components/dropdown-menu";
+import {
   Sidebar,
   SidebarContent,
   SidebarGroup,
@@ -22,12 +29,12 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
-  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
   useSidebar,
 } from "@chef/ui/components/sidebar";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
@@ -55,6 +62,7 @@ function ProjectEntry({
 }) {
   const { state, isMobile, setOpen: setSidebarOpen, setOpenMobile } = useSidebar();
   const pathname = useLocation({ select: (location) => location.pathname });
+  const [menuOpen, setMenuOpen] = useState(false);
 
   return (
     <Collapsible
@@ -67,32 +75,80 @@ function ProjectEntry({
       }}
       render={<SidebarMenuItem />}
     >
-      <SidebarMenuButton size="sm" tooltip={project.name} render={<CollapsibleTrigger />}>
-        <ProjectIcon project={project}>
-          <RepositoryIcon
-            repository={project.repositories.length === 1 ? project.repositories[0] : undefined}
+      <div className="group/project-row relative" data-menu-open={menuOpen ? "" : undefined}>
+        <SidebarMenuButton size="sm" tooltip={project.name} render={<CollapsibleTrigger />}>
+          <ProjectIcon project={project}>
+            <RepositoryIcon
+              repository={project.repositories.length === 1 ? project.repositories[0] : undefined}
+            />
+          </ProjectIcon>
+          <span className="min-w-0 truncate">{project.name}</span>
+          <IconChevronRight
+            aria-hidden="true"
+            className="size-1.5! text-sidebar-foreground group-focus-within/project-row:me-12 group-hover/project-row:me-12 group-data-menu-open/project-row:me-12 group-data-panel-open/menu-button:rotate-90 group-data-[collapsible=icon]:hidden"
           />
-        </ProjectIcon>
-        <span className="min-w-0 truncate">{project.name}</span>
-        <IconChevronRight
-          aria-hidden="true"
-          className="size-1.5! text-sidebar-foreground group-data-panel-open/menu-button:rotate-90 group-data-[collapsible=icon]:hidden"
-        />
-      </SidebarMenuButton>
-      <SidebarMenuAction
-        showOnHover
-        title="Project settings"
-        render={
-          <Link
-            to="/settings/projects/$projectId"
-            params={{ projectId: project.id }}
-            aria-label={`${project.name} settings`}
-            onClick={() => setOpenMobile(false)}
-          />
-        }
-      >
-        <IconSettingsSliderHor aria-hidden="true" />
-      </SidebarMenuAction>
+        </SidebarMenuButton>
+        <div className="absolute top-0.5 right-1 hidden items-center gap-0.5 group-focus-within/project-row:flex group-hover/project-row:flex group-data-menu-open/project-row:flex group-data-[collapsible=icon]:hidden!">
+          <DropdownMenu onOpenChange={setMenuOpen}>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={`More actions for ${project.name}`}
+                      />
+                    }
+                  />
+                }
+              >
+                <IconDotGrid1x3Horizontal aria-hidden="true" />
+              </TooltipTrigger>
+              <TooltipContent>More actions</TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent className="w-44">
+              <DropdownMenuItem
+                render={
+                  <Link
+                    to="/settings/projects/$projectId"
+                    params={{ projectId: project.id }}
+                    onClick={() => setOpenMobile(false)}
+                  />
+                }
+              >
+                <IconSettingsSliderHor aria-hidden="true" />
+                Project settings
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={`New thread in ${project.name}`}
+                  render={
+                    <Link
+                      to="/"
+                      search={{ projectId: project.id }}
+                      state={() => ({ newThreadDraft: crypto.randomUUID() })}
+                      onClick={() => setOpenMobile(false)}
+                    />
+                  }
+                />
+              }
+            >
+              <IconPlusMedium aria-hidden="true" />
+            </TooltipTrigger>
+            <TooltipContent>New thread</TooltipContent>
+          </Tooltip>
+        </div>
+      </div>
       <CollapsibleContent className="group-data-[collapsible=icon]:hidden">
         {threads.length === 0 ? (
           <p className="py-1 pr-2 pl-7 text-xs text-sidebar-foreground/60">No threads yet</p>
