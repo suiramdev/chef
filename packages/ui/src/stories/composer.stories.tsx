@@ -854,6 +854,62 @@ export const PastePlainText: Story = {
   },
 };
 
+export const InlineMarkdown: Story = {
+  render: () => <InlineComposerDemo autoFocus />,
+  play: async ({ canvas }) => {
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    await waitFor(() => expect(input).toHaveFocus());
+
+    await userEvent.keyboard("Publish a **major** from `beta` now");
+
+    await expect(within(input).getByText("major").closest("strong")).not.toBeNull();
+    await expect(within(input).getByText("beta").closest("code")).not.toBeNull();
+    await expect(input).not.toHaveTextContent("**");
+    await expect(input).not.toHaveTextContent("`");
+    await expectSerialized(canvas, {
+      text: "Publish a **major** from `beta` now",
+      mentions: [],
+    });
+
+    await userEvent.keyboard("{Control>}a{/Control}{Control>}b{/Control}");
+    await expectSerialized(canvas, {
+      text: "**Publish a major from `beta` now**",
+      mentions: [],
+    });
+  },
+};
+
+export const InlineMarkdownValue: Story = {
+  render: () => (
+    <InlineComposerDemo
+      initialValue={sentence`Sync ${mainFile} to **main** with \`dev\`\n\`\`\`\n**raw**\n\`\`\``}
+      autoFocus
+    />
+  ),
+  play: async ({ canvas }) => {
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    await waitFor(() => expect(input).toHaveFocus());
+
+    await expect(within(input).getByText("main").closest("strong")).not.toBeNull();
+    await expect(within(input).getByText("dev").closest("code")).not.toBeNull();
+    await expect(input).toHaveTextContent("**raw**");
+    await expectSerialized(canvas, {
+      text: "Sync @main.tsx to **main** with `dev`\n```\n**raw**\n```",
+      mentions: [{ start: 5, end: 14, key: mainFile.key }],
+    });
+
+    await userEvent.keyboard("{Control>}a{/Control}{Backspace}");
+    const text = new DataTransfer();
+    text.setData("text/plain", "Keep `main` **green**");
+    input.dispatchEvent(
+      new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: text }),
+    );
+
+    await expectSerialized(canvas, { text: "Keep `main` **green**", mentions: [] });
+    await expect(within(input).getByText("green").closest("strong")).not.toBeNull();
+  },
+};
+
 export const ImeComposition: Story = {
   render: () => <InlineComposerDemo initialValue={sentence`Translate `} autoFocus />,
   play: async ({ canvas }) => {
