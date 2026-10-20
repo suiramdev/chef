@@ -1,3 +1,4 @@
+import { IconArrowRotateCounterClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateCounterClockwise";
 import { IconChatBubble7 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChatBubble7";
 import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
 import { IconConsole } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconConsole";
@@ -5,6 +6,7 @@ import { IconCrossSmall } from "@central-icons-react/round-outlined-radius-3-str
 import { IconDifferenceModified } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDifferenceModified";
 import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
 import { IconDotGrid2x3 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid2x3";
+import { IconLayoutColumn } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLayoutColumn";
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
 import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import type {
@@ -650,17 +652,22 @@ export function ThreadWorkbench({
                       disabled={visible.size >= 32}
                       onClick={() => addPane(group.id, "right")}
                     >
+                      <IconLayoutColumn aria-hidden="true" />
                       Split right
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       disabled={visible.size >= 32}
                       onClick={() => addPane(group.id, "below")}
                     >
+                      <IconLayoutColumn aria-hidden="true" className="rotate-90" />
                       Split below
                     </DropdownMenuItem>
                     {closed.length > 0 && (
                       <DropdownMenuSub>
-                        <DropdownMenuSubTrigger>Reopen closed tab</DropdownMenuSubTrigger>
+                        <DropdownMenuSubTrigger>
+                          <IconArrowRotateCounterClockwise aria-hidden="true" />
+                          Reopen closed tab
+                        </DropdownMenuSubTrigger>
                         <DropdownMenuSubContent>
                           {closed.map((tab) => (
                             <DropdownMenuItem key={tab.id} onClick={() => showTab(group.id, tab)}>
@@ -676,7 +683,10 @@ export function ThreadWorkbench({
                           session.id !== selected.sessionId && session.repositoryId !== null,
                       ) && (
                         <DropdownMenuSub>
-                          <DropdownMenuSubTrigger>Saved terminals</DropdownMenuSubTrigger>
+                          <DropdownMenuSubTrigger>
+                            <IconConsole aria-hidden="true" />
+                            Saved terminals
+                          </DropdownMenuSubTrigger>
                           <DropdownMenuSubContent>
                             {terminals
                               .filter(
@@ -714,6 +724,7 @@ export function ThreadWorkbench({
                         addButton.current?.focus();
                       }}
                     >
+                      <IconCrossSmall aria-hidden="true" />
                       Close pane
                     </DropdownMenuItem>
                   </DropdownMenuContent>
