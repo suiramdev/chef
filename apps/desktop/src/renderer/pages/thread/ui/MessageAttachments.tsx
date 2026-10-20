@@ -1,20 +1,13 @@
 import { IconFileBend } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileBend";
 import type { MessageAttachment } from "@chef/domain";
-import { Attachment, AttachmentMedia, AttachmentTrigger } from "@chef/ui/components/attachment";
+import { Attachment, AttachmentMedia } from "@chef/ui/components/attachment";
 import { ComposerChip } from "@chef/ui/components/composer";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@chef/ui/components/dialog";
 import { Skeleton } from "@chef/ui/components/skeleton";
 import { useEffect, useState } from "react";
 
 import { desktop } from "../../../shared/api";
 import { formatByteSize } from "../../../shared/lib/format-bytes";
+import { ImageAttachment } from "../../../shared/ui/image-attachment";
 
 const previews = new Map<string, string>();
 const maxCachedPreviews = 32;
@@ -166,31 +159,11 @@ function ImageThumbnail({ threadId, attachment }: ThumbnailProps) {
     );
 
   return (
-    <Dialog>
-      <Attachment size="xs" orientation="vertical" className="w-16">
-        <AttachmentMedia variant="image">
-          <img
-            src={preview.src}
-            alt=""
-            decoding="async"
-            onError={() => setPreview({ status: "error" })}
-          />
-        </AttachmentMedia>
-        <DialogTrigger
-          render={<AttachmentTrigger aria-label={`Open image ${attachment.name}`} />}
-        />
-      </Attachment>
-      <DialogContent className="sm:max-w-4xl">
-        <DialogHeader>
-          <DialogTitle>{attachment.name}</DialogTitle>
-          <DialogDescription>{formatByteSize(attachment.size)}</DialogDescription>
-        </DialogHeader>
-        <img
-          src={preview.src}
-          alt={attachment.name}
-          className="max-h-96 w-full rounded-lg object-contain"
-        />
-      </DialogContent>
-    </Dialog>
+    <ImageAttachment
+      name={attachment.name}
+      src={preview.src}
+      size={attachment.size}
+      onError={() => setPreview({ status: "error" })}
+    />
   );
 }

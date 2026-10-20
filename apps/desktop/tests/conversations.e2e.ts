@@ -3013,11 +3013,16 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
       ),
     });
 
-    const image = tray.getByRole("listitem").filter({ hasText: "plating.png" });
+    const images = form.getByRole("list", { name: "Attached images", exact: true });
+    const image = images.locator('[data-slot="attachment"]');
 
-    await expect(image).toBeVisible();
+    await expect(
+      images.getByRole("button", { name: "Open image plating.png", exact: true }),
+    ).toBeVisible();
+
     await expect(image).not.toHaveAttribute("aria-busy", "true");
     await expect(image.locator("img")).toHaveAttribute("src", /^blob:/);
+    await expect(tray).toHaveCount(0);
 
     await desktop.screenshot(test.info().outputPath("follow-up-inline-mentions.png"));
 
@@ -3039,7 +3044,7 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
     ).toBeVisible();
 
     await expect(draft).toHaveText("");
-    await expect(tray).toHaveCount(0);
+    await expect(images).toHaveCount(0);
   });
 });
 

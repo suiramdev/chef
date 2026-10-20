@@ -1,6 +1,11 @@
 "use client"
 
 import * as React from "react"
+import {
+  BOLD_STAR,
+  INLINE_CODE,
+  registerMarkdownShortcuts,
+} from "@lexical/markdown"
 import { AutoFocusPlugin } from "@lexical/react/LexicalAutoFocusPlugin"
 import { LexicalComposer } from "@lexical/react/LexicalComposer"
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext"
@@ -26,6 +31,7 @@ import {
   COMMAND_PRIORITY_HIGH,
   DecoratorNode,
   FOCUS_COMMAND,
+  FORMAT_TEXT_COMMAND,
   KEY_ARROW_DOWN_COMMAND,
   KEY_ARROW_UP_COMMAND,
   KEY_ENTER_COMMAND,
@@ -39,10 +45,12 @@ import {
   type ParagraphNode,
   type SerializedLexicalNode,
   type Spread,
+  type TextNode,
 } from "lexical"
 import { cn } from "cn"
 
 import { ComposerMention, type ComposerMentionData } from "./composer"
+import { ScrollArea } from "./scroll-area"
 
 type ComposerEditorMention = {
   start: number
@@ -141,6 +149,31 @@ function $isComposerMentionNode(
   return node instanceof ComposerMentionNode
 }
 
+const markdownShortcuts = [BOLD_STAR, INLINE_CODE]
+
+const theme = {
+  text: {
+    bold: "font-semibold",
+    code: "rounded bg-muted px-1 py-0.5 font-mono text-[0.9em]",
+  },
+}
+
+// Same fence rules as CommonMark code spans, so `$appendText` reads it back.
+function inlineCode(text: string) {
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length))
+  const fence = "`".repeat(longest + 1)
+  const padded =
+    text.includes("`") || (/^\s/.test(text) && /\s$/.test(text))
+      ? ` ${text} `
+      : text
+  return fence + padded + fence
+}
+
+function bold(markdown: string) {
+  const [, lead, core, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(markdown)!
+  return core ? `${lead}**${core}**${trail}` : markdown
+}
+
 function $readValue(): ComposerEditorValue {
   let text = ""
   const mentions: ComposerEditorMention[] = []
@@ -154,7 +187,26 @@ function $readValue(): ComposerEditorValue {
         return
       }
 
+      let boldRun = ""
+      const closeBold = () => {
+        text += bold(boldRun)
+        boldRun = ""
+      }
+
       for (const child of block.getChildren()) {
+        if ($isTextNode(child) && child.isSimpleText()) {
+          const content = child.getTextContent()
+          const markdown = child.hasFormat("code") ? inlineCode(content) : content
+          if (child.hasFormat("bold")) {
+            boldRun += markdown
+            continue
+          }
+          closeBold()
+          text += markdown
+          continue
+        }
+
+        closeBold()
         if ($isComposerMentionNode(child)) {
           const mention = child.__mention
           mentions.push({
@@ -165,26 +217,78 @@ function $readValue(): ComposerEditorValue {
         }
         text += child.getTextContent()
       }
+      closeBold()
     })
 
   return { text, mentions }
 }
 
-function $appendText(paragraph: ParagraphNode, text: string) {
+const inlineMarkdown =
+  /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)|\*\*(?=\S)(.+?)(?<=\S)\*\*/g
+
+function $parseInline(line: string, format: "bold" | null = null) {
+  const nodes: TextNode[] = []
+  const append = (text: string, ...formats: Array<"bold" | "code" | null>) => {
+    if (text.length === 0) return
+    const node = $createTextNode(text)
+    for (const entry of formats) if (entry) node.toggleFormat(entry)
+    nodes.push(node)
+  }
+
+  let cursor = 0
+  for (const match of line.matchAll(inlineMarkdown)) {
+    append(line.slice(cursor, match.index), format)
+    const [source, , code, strong] = match
+    if (code !== undefined) {
+      const stripped =
+        code.length > 2 && /^ [\s\S]* $/.test(code) && code.trim() !== ""
+          ? code.slice(1, -1)
+          : code
+      append(stripped, format, "code")
+    } else if (format === null) {
+      nodes.push(...$parseInline(strong!, "bold"))
+    } else {
+      append(source, format)
+    }
+    cursor = match.index + source.length
+  }
+  append(line.slice(cursor), format)
+  return nodes
+}
+
+function $parseText(text: string): LexicalNode[] {
+  const nodes: LexicalNode[] = []
+  let fenced = false
+
   text.split("\n").forEach((line, index) => {
-    if (index > 0) paragraph.append($createLineBreakNode())
-    if (line.length > 0) paragraph.append($createTextNode(line))
+    if (index > 0) nodes.push($createLineBreakNode())
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced
+    if (line.length === 0) return
+    if (fenced || /^\s*(```|~~~)/.test(line)) {
+      nodes.push($createTextNode(line))
+    } else {
+      nodes.push(...$parseInline(line))
+    }
   })
+
+  return nodes
+}
+
+function $appendText(paragraph: ParagraphNode, text: string) {
+  paragraph.append(...$parseText(text))
 }
 
 function $writeValue(value: ComposerEditorValue): ParagraphNode {
   const root = $getRoot()
   root.clear()
   const paragraph = $createParagraphNode()
+  const written = new Set<string>()
   let cursor = 0
 
   for (const entry of [...value.mentions].sort((a, b) => a.start - b.start)) {
     if (entry.start < cursor || entry.end < entry.start) continue
+    if (written.has(entry.mention.key)) continue
+    written.add(entry.mention.key)
     $appendText(paragraph, value.text.slice(cursor, entry.start))
     paragraph.append(new ComposerMentionNode(entry.mention))
     cursor = entry.end
@@ -337,6 +441,14 @@ function ComposerEditorBridge({
             }
 
             const selection = $getSelection()
+            const duplicate = $readValue().mentions.some(
+              (entry) => entry.mention.key === mention.key
+            )
+            if (duplicate) {
+              if (active && $isRangeSelection(selection)) selection.removeText()
+              return
+            }
+
             if ($isRangeSelection(selection)) {
               selection.insertNodes([node])
             } else {
@@ -422,6 +534,7 @@ function ComposerEditorBridge({
     syncTrigger(isFocused(editor))
 
     return mergeRegister(
+      registerMarkdownShortcuts(editor, markdownShortcuts),
       editor.registerUpdateListener(({ editorState }) => {
         const next = editorState.read(() => $readValue())
         const changed =
@@ -495,14 +608,35 @@ function ComposerEditorBridge({
       editor.registerCommand(
         PASTE_COMMAND,
         (event) => {
-          const onPasteFiles = callbacks.current.onPasteFiles
-          if (!onPasteFiles || !("clipboardData" in event)) return false
+          if (!("clipboardData" in event)) return false
 
+          const onPasteFiles = callbacks.current.onPasteFiles
           const files = Array.from(event.clipboardData?.files ?? [])
-          if (files.length === 0) return false
+          if (onPasteFiles && files.length > 0) {
+            event.preventDefault()
+            onPasteFiles(files)
+            return true
+          }
+
+          const text = event.clipboardData?.getData("text/plain") ?? ""
+          const selection = $getSelection()
+          if (text.search(inlineMarkdown) < 0 || !$isRangeSelection(selection)) {
+            return false
+          }
 
           event.preventDefault()
-          onPasteFiles(files)
+          selection.insertNodes($parseText(text.replace(/\r\n?/g, "\n")))
+          return true
+        },
+        COMMAND_PRIORITY_HIGH
+      ),
+      editor.registerCommand(
+        FORMAT_TEXT_COMMAND,
+        (format) => {
+          const selection = $getSelection()
+          if (format !== "bold" || !$isRangeSelection(selection)) return false
+
+          selection.formatText(format)
           return true
         },
         COMMAND_PRIORITY_HIGH
@@ -547,6 +681,7 @@ function ComposerEditor({
   const [initialConfig] = React.useState(() => ({
     namespace: "ChefComposer",
     nodes: [ComposerMentionNode],
+    theme,
     editable: !disabled,
     editorState: value
       ? () => {
@@ -583,25 +718,30 @@ function ComposerEditor({
       >
         <PlainTextPlugin
           contentEditable={
-            <ContentEditable
-              id={id}
-              data-slot="composer-input"
-              data-disabled={disabled || undefined}
-              aria-busy={busy || undefined}
-              role="combobox"
-              aria-haspopup="listbox"
-              aria-disabled={disabled || undefined}
-              ariaAutoComplete="list"
-              ariaLabel={ariaLabel}
-              ariaLabelledBy={ariaLabelledBy}
-              ariaDescribedBy={ariaDescribedBy}
-              ariaInvalid={ariaInvalid}
-              ariaExpanded={ariaExpanded}
-              ariaControls={ariaControls}
-              ariaActiveDescendant={ariaActiveDescendant}
-              {...placeholderProps}
-              className="block max-h-72 min-h-16 w-full overflow-y-auto bg-transparent px-4 pt-4 pb-2 text-base leading-relaxed wrap-break-word whitespace-pre-wrap text-card-foreground outline-none aria-disabled:cursor-not-allowed md:text-sm"
-            />
+            <ScrollArea
+              className="flex max-h-72 flex-col"
+              viewportProps={{ tabIndex: -1 }}
+            >
+              <ContentEditable
+                id={id}
+                data-slot="composer-input"
+                data-disabled={disabled || undefined}
+                aria-busy={busy || undefined}
+                role="combobox"
+                aria-haspopup="listbox"
+                aria-disabled={disabled || undefined}
+                ariaAutoComplete="list"
+                ariaLabel={ariaLabel}
+                ariaLabelledBy={ariaLabelledBy}
+                ariaDescribedBy={ariaDescribedBy}
+                ariaInvalid={ariaInvalid}
+                ariaExpanded={ariaExpanded}
+                ariaControls={ariaControls}
+                ariaActiveDescendant={ariaActiveDescendant}
+                {...placeholderProps}
+                className="block min-h-16 w-full bg-transparent px-4 pt-4 pb-2 text-base leading-relaxed wrap-break-word whitespace-pre-wrap text-card-foreground outline-none aria-disabled:cursor-not-allowed md:text-sm"
+              />
+            </ScrollArea>
           }
           ErrorBoundary={LexicalErrorBoundary}
         />

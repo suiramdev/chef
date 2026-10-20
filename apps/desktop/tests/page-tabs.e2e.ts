@@ -103,5 +103,15 @@ test("page tabs keep the New thread and follow-up drafts while switching to Sett
 
     await expect(tabs.getByRole("tab")).toHaveCount(2);
     await expect(prompt).toHaveText("");
+
+    await tab("New thread").click({ button: "middle" });
+
+    await expect(tabs.getByRole("tab")).toHaveCount(1);
+    await expect(message).toHaveText("Season it twice");
+
+    await window.getByRole("tab", { name: "Chat", exact: true }).click({ button: "middle" });
+
+    await expect(window.getByRole("tab", { name: "Chat", exact: true })).toHaveCount(0);
+    await expect(followUp).toBeHidden();
   });
 });

@@ -22,6 +22,7 @@ import {
 } from "@chef/ui/components/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@chef/ui/components/input-group";
 import { Kbd } from "@chef/ui/components/kbd";
+import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
@@ -392,28 +393,30 @@ export function DraftsPage() {
             {`Couldn’t create the draft. ${error}`}
           </p>
         )}
-        <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pt-2 pb-6">
-          {groups.length > 0 ? (
-            <DraftGroups
-              groups={groups}
-              now={now}
-              selectedId={open ? selectedId : null}
-              onSelect={select}
-              onEscape={close}
-            />
-          ) : (
-            view.status === "ready" && (
-              <p className="px-2.5 py-1 text-sm text-pretty text-muted-foreground">
-                {total === 0 ? "No drafts yet." : `Nothing matches “${query.trim()}”.`}
-              </p>
-            )
-          )}
-        </div>
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="px-1.5 pt-2 pb-6">
+            {groups.length > 0 ? (
+              <DraftGroups
+                groups={groups}
+                now={now}
+                selectedId={open ? selectedId : null}
+                onSelect={select}
+                onEscape={close}
+              />
+            ) : (
+              view.status === "ready" && (
+                <p className="px-2.5 py-1 text-sm text-pretty text-muted-foreground">
+                  {total === 0 ? "No drafts yet." : `Nothing matches “${query.trim()}”.`}
+                </p>
+              )
+            )}
+          </div>
+        </ScrollArea>
       </section>
 
       <section
         aria-label="Draft editor"
-        className={`min-w-0 flex-1 overflow-y-auto ${open ? "block" : "hidden lg:block"}`}
+        className={`min-w-0 flex-1 flex-col ${open ? "flex" : "hidden lg:flex"}`}
         onKeyDown={(event) => {
           if (event.key !== "Escape" || isTyping(event.target) || event.defaultPrevented) return;
           event.preventDefault();
@@ -432,7 +435,7 @@ export function DraftsPage() {
           />
         ) : (
           view.status === "ready" && (
-            <div className="flex min-h-full items-center justify-center p-8">
+            <div className="flex flex-1 items-center justify-center p-8">
               <Empty>
                 <EmptyHeader>
                   <EmptyMedia variant="icon">

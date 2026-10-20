@@ -1,3 +1,4 @@
+import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -8,7 +9,6 @@ import {
   EmptyTitle,
 } from "@chef/ui/components/empty";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@chef/ui/components/sidebar";
-import { Spinner } from "@chef/ui/components/spinner";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { desktop, DesktopStateContext, type DesktopView } from "../shared/api";
@@ -137,11 +137,8 @@ export function Layout() {
               </section>
             )}
             {view.status === "loading" ? (
-              <div role="status" className="flex flex-1 items-center justify-center gap-2 p-8">
-                <span className="motion-reduce:hidden">
-                  <Spinner aria-hidden="true" />
-                </span>
-                Connecting to your local workspace…
+              <div role="status" className="flex flex-1 items-center justify-center p-8">
+                <ThinkingShimmer>Connecting to your local workspace…</ThinkingShimmer>
               </div>
             ) : view.status === "error" ? (
               <Empty>

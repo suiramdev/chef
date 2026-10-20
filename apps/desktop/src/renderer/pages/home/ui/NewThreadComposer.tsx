@@ -1,4 +1,5 @@
 import { type ApprovalMode, mentionedRepositoryId } from "@chef/domain";
+import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import { ComposerControlSeparator } from "@chef/ui/components/composer";
@@ -419,8 +420,8 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
           submit={
             <>
               {busy && (
-                <span role="status" className="text-xs text-muted-foreground">
-                  Starting conversation…
+                <span role="status" className="text-xs">
+                  <ThinkingShimmer>Starting conversation…</ThinkingShimmer>
                 </span>
               )}
               <PromptSubmit

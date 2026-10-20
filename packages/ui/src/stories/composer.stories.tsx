@@ -702,6 +702,26 @@ export const MentionKeyboard: Story = {
   },
 };
 
+export const MentionOnce: Story = {
+  render: () => <InlineComposerDemo initialValue={sentence`Explain how @comp`} autoFocus />,
+  play: async ({ canvas, canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+
+    await body.findByRole("listbox", { name: "Mentions" });
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() => expect(body.queryByRole("listbox")).not.toBeInTheDocument());
+
+    await userEvent.keyboard("and @comp");
+    await body.findByRole("listbox", { name: "Mentions" });
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() => expect(body.queryByRole("listbox")).not.toBeInTheDocument());
+    await expectSerialized(canvas, {
+      text: "Explain how @composer.tsx and ",
+      mentions: [{ start: 12, end: 25, key: files[1]!.key }],
+    });
+  },
+};
+
 export const PickSkill: Story = {
   render: () => <InlineComposerDemo initialValue={sentence`Fix the card `} autoFocus />,
   play: async ({ canvas, canvasElement }) => {
@@ -851,6 +871,62 @@ export const PastePlainText: Story = {
     const tray = await canvas.findByRole("list", { name: "Attachments" });
     await expect(within(tray).getByRole("listitem")).toHaveTextContent("pasted.png");
     await expectSerialized(canvas, { text: "Note: bold words\nsecond line", mentions: [] });
+  },
+};
+
+export const InlineMarkdown: Story = {
+  render: () => <InlineComposerDemo autoFocus />,
+  play: async ({ canvas }) => {
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    await waitFor(() => expect(input).toHaveFocus());
+
+    await userEvent.keyboard("Publish a **major** from `beta` now");
+
+    await expect(within(input).getByText("major").closest("strong")).not.toBeNull();
+    await expect(within(input).getByText("beta").closest("code")).not.toBeNull();
+    await expect(input).not.toHaveTextContent("**");
+    await expect(input).not.toHaveTextContent("`");
+    await expectSerialized(canvas, {
+      text: "Publish a **major** from `beta` now",
+      mentions: [],
+    });
+
+    await userEvent.keyboard("{Control>}a{/Control}{Control>}b{/Control}");
+    await expectSerialized(canvas, {
+      text: "**Publish a major from `beta` now**",
+      mentions: [],
+    });
+  },
+};
+
+export const InlineMarkdownValue: Story = {
+  render: () => (
+    <InlineComposerDemo
+      initialValue={sentence`Sync ${mainFile} to **main** with \`dev\`\n\`\`\`\n**raw**\n\`\`\``}
+      autoFocus
+    />
+  ),
+  play: async ({ canvas }) => {
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    await waitFor(() => expect(input).toHaveFocus());
+
+    await expect(within(input).getByText("main").closest("strong")).not.toBeNull();
+    await expect(within(input).getByText("dev").closest("code")).not.toBeNull();
+    await expect(input).toHaveTextContent("**raw**");
+    await expectSerialized(canvas, {
+      text: "Sync @main.tsx to **main** with `dev`\n```\n**raw**\n```",
+      mentions: [{ start: 5, end: 14, key: mainFile.key }],
+    });
+
+    await userEvent.keyboard("{Control>}a{/Control}{Backspace}");
+    const text = new DataTransfer();
+    text.setData("text/plain", "Keep `main` **green**");
+    input.dispatchEvent(
+      new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: text }),
+    );
+
+    await expectSerialized(canvas, { text: "Keep `main` **green**", mentions: [] });
+    await expect(within(input).getByText("green").closest("strong")).not.toBeNull();
   },
 };
 

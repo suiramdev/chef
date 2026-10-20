@@ -60,6 +60,7 @@ import {
 
 import { desktop, useDesktopState, userMessage } from "../api";
 import { formatByteSize } from "../lib/format-bytes";
+import { ImageAttachment } from "./image-attachment";
 
 export type ComposerAttachment = {
   key: string;
@@ -716,36 +717,42 @@ export function PromptComposer({
     if (disabled || rephrasing || files.length === 0) return;
     const room = attachmentCountLimit - attachments.length;
     const problems: string[] = [];
-    const accepted: File[] = [];
+    const accepted: Array<{ file: File; entry: ComposerAttachment }> = [];
 
     for (const file of files) {
-      if (file.size > attachmentByteLimit)
+      const name = (file.name || "attachment").slice(-255);
+      const mediaType = file.type || "application/octet-stream";
+      const attached = [...attachments, ...accepted.map(({ entry }) => entry)].some(
+        (item) => item.name === name && item.size === file.size && item.mediaType === mediaType,
+      );
+
+      if (attached) problems.push(`${file.name || "This file"} is already attached.`);
+      else if (file.size > attachmentByteLimit)
         problems.push(
           `${file.name || "This file"} is larger than ${formatByteSize(attachmentByteLimit)}.`,
         );
-      else if (accepted.length < room) accepted.push(file);
+      else if (accepted.length < room)
+        accepted.push({
+          file,
+          entry: {
+            key: crypto.randomUUID(),
+            name,
+            mediaType,
+            size: file.size,
+            preview: mediaType.startsWith("image/") ? URL.createObjectURL(file) : null,
+            status: "pending",
+            error: null,
+            attachment: null,
+          },
+        });
       else if (!problems.includes(`You can attach up to ${attachmentCountLimit} files.`))
         problems.push(`You can attach up to ${attachmentCountLimit} files.`);
     }
 
-    const entries = accepted.map((file) => ({
-      file,
-      entry: {
-        key: crypto.randomUUID(),
-        name: (file.name || "attachment").slice(-255),
-        mediaType: file.type || "application/octet-stream",
-        size: file.size,
-        preview: file.type.startsWith("image/") ? URL.createObjectURL(file) : null,
-        status: "pending",
-        error: null,
-        attachment: null,
-      } satisfies ComposerAttachment,
-    }));
-
-    onAttachmentsChange((current) => [...current, ...entries.map((item) => item.entry)]);
+    onAttachmentsChange((current) => [...current, ...accepted.map((item) => item.entry)]);
     setNotice(problems.length > 0 ? problems.join(" ") : undefined);
 
-    for (const { entry, file } of entries) stage(entry, file);
+    for (const { entry, file } of accepted) stage(entry, file);
   }
 
   function removal(item: ComposerAttachment) {
@@ -762,6 +769,11 @@ export function PromptComposer({
   }
 
   const issue = error ?? notice;
+  const attachedImages = attachments.filter(
+    (item) => item.preview !== null && item.status !== "error",
+  );
+
+  const attachedFiles = attachments.filter((item) => !attachedImages.includes(item));
 
   return (
     <form
@@ -809,9 +821,27 @@ export function PromptComposer({
           editor.current?.focus();
         }}
       >
-        {attachments.length > 0 && (
+        {attachedImages.length > 0 && (
+          <ul aria-label="Attached images" className="flex flex-wrap gap-2 px-3 pt-3">
+            {attachedImages.map((item) => (
+              <li
+                key={item.key}
+                className="transition duration-150 ease-out starting:opacity-0 motion-safe:starting:scale-96"
+              >
+                <ImageAttachment
+                  name={item.name}
+                  src={item.preview!}
+                  size={item.size}
+                  pending={item.status === "pending"}
+                  {...removal(item)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+        {attachedFiles.length > 0 && (
           <ComposerContext aria-label="Attachments">
-            {attachments.map((item) => (
+            {attachedFiles.map((item) => (
               <ComposerChip
                 key={item.key}
                 icon={<IconFileBend />}
