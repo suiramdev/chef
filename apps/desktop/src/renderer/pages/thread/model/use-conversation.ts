@@ -1,5 +1,5 @@
 import type { ConversationEvent } from "@chef/domain";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
 import { projectConversation, type ConversationProjection } from "./conversation-projection";
@@ -10,17 +10,28 @@ export function useConversation(threadId: string): ConversationState {
   const [error, setError] = useState<string>();
   const [generation, setGeneration] = useState(0);
   const retry = useCallback(() => setGeneration((value) => value + 1), []);
+  const historySurvivingHiddenTab = useRef<History>(undefined);
 
   useEffect(() => {
     let active = true;
     let reading = false;
     let readAgain = false;
-    let cursor = 0;
     const pending = new Map<number, ConversationEvent>();
-    const committed: ConversationEvent[] = [];
-    setEvents([]);
-    setLoading(true);
-    setError(undefined);
+    const kept = historySurvivingHiddenTab.current;
+    const state: History =
+      kept?.threadId === threadId && kept.generation === generation
+        ? kept
+        : { threadId, generation, cursor: 0, committed: [] };
+
+    if (state !== kept) {
+      historySurvivingHiddenTab.current = state;
+      setEvents([]);
+      setLoading(true);
+      setError(undefined);
+    }
+
+    const committed = state.committed;
+    let cursor = state.cursor;
 
     function flush() {
       let changed = false;
@@ -34,6 +45,8 @@ export function useConversation(threadId: string): ConversationState {
         changed = true;
       }
 
+      state.cursor = cursor;
+
       if (active && changed) setEvents([...committed]);
     }
 
@@ -46,7 +59,8 @@ export function useConversation(threadId: string): ConversationState {
       }
 
       reading = true;
-      setLoading(true);
+
+      if (cursor === 0) setLoading(true);
 
       try {
         do {
@@ -114,6 +128,13 @@ export function useConversation(threadId: string): ConversationState {
 
   return { ...projection, loading, error, retry };
 }
+
+type History = {
+  threadId: string;
+  generation: number;
+  cursor: number;
+  committed: ConversationEvent[];
+};
 
 export type ConversationState = ConversationProjection & {
   loading: boolean;
