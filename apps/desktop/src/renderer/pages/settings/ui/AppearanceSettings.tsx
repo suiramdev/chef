@@ -6,6 +6,7 @@ import { Toggle } from "@chef/ui/components/toggle";
 import { useTheme } from "next-themes";
 
 import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
+import { WallpaperSettings } from "./WallpaperSettings";
 
 const themes = [
   { value: "light", label: "Light", icon: IconSun },
@@ -43,6 +44,11 @@ export function AppearanceSettings() {
               ))}
             </div>
           </SettingsRow>
+        </div>
+      </SettingsSection>
+      <SettingsSection title="Wallpaper">
+        <div className={settingsCard}>
+          <WallpaperSettings />
         </div>
       </SettingsSection>
     </SettingsPage>

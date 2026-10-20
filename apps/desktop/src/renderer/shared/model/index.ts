@@ -7,3 +7,10 @@ export {
 } from "./environment";
 export { usePullRequestStore, workspacesKey } from "./pull-requests";
 export { PageTabContext, usePageTab } from "./page-tab";
+export {
+  useWallpaper,
+  WallpaperError,
+  wallpaperTypes,
+  type Wallpaper,
+  type WallpaperKind,
+} from "./wallpaper";

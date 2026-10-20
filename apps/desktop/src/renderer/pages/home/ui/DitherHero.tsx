@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import type { Wallpaper } from "../../../shared/model";
 import { DitherRenderer } from "../lib/dither";
-import type { Wallpaper } from "../model/wallpaper";
 
 const dotPitchInCssPixels = 4;
 
