@@ -16,6 +16,7 @@ import {
   CollapsibleTrigger,
 } from "@chef/ui/components/collapsible";
 import { Input } from "@chef/ui/components/input";
+import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Effect, Option, Schema } from "effect";
 import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent } from "react";
@@ -205,19 +206,21 @@ export function ApprovalRequest({ threadId, approval }: { threadId: string; appr
         </div>
       </header>
       {plan !== undefined ? (
-        <div
-          role="region"
-          aria-label="Proposed plan"
-          tabIndex={0}
-          className="max-h-96 overflow-y-auto overscroll-contain rounded-sm bg-muted px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          {plan.trim() ? (
-            <ResponseMarkdown text={plan} />
-          ) : (
-            <p className="text-muted-foreground">
-              The agent didn't include the plan text. Check Request details before approving.
-            </p>
-          )}
+        <div className="overflow-hidden rounded-sm bg-muted">
+          <ScrollArea
+            className="flex max-h-96 flex-col"
+            viewportProps={{ role: "region", "aria-label": "Proposed plan" }}
+          >
+            <div className="px-3 py-2 text-sm">
+              {plan.trim() ? (
+                <ResponseMarkdown text={plan} />
+              ) : (
+                <p className="text-muted-foreground">
+                  The agent didn't include the plan text. Check Request details before approving.
+                </p>
+              )}
+            </div>
+          </ScrollArea>
         </div>
       ) : delegation ? (
         <p className="rounded-sm bg-muted px-2.5 py-2 text-sm leading-6 whitespace-pre-wrap break-words">
@@ -225,9 +228,13 @@ export function ApprovalRequest({ threadId, approval }: { threadId: string; appr
         </p>
       ) : (
         target && (
-          <pre className="max-h-40 overflow-auto overscroll-contain rounded-sm bg-muted px-2.5 py-2 font-mono text-xs leading-5 whitespace-pre-wrap break-all focus-visible:outline-2 focus-visible:outline-ring">
-            {target}
-          </pre>
+          <div className="overflow-hidden rounded-sm bg-muted">
+            <ScrollArea className="flex max-h-40 flex-col">
+              <pre className="px-2.5 py-2 font-mono text-xs leading-5 whitespace-pre-wrap break-all">
+                {target}
+              </pre>
+            </ScrollArea>
+          </div>
         )
       )}
       {questions.map((question, index) => (
@@ -302,12 +309,13 @@ export function ApprovalRequest({ threadId, approval }: { threadId: string; appr
           Request details
         </CollapsibleTrigger>
         <CollapsibleContent>
-          <pre
-            tabIndex={0}
-            className="mt-1.5 max-h-64 overflow-auto overscroll-contain rounded-sm bg-muted px-2.5 py-2 font-mono text-xs leading-5 whitespace-pre-wrap break-words focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            {approval.input}
-          </pre>
+          <div className="mt-1.5 overflow-hidden rounded-sm bg-muted">
+            <ScrollArea className="flex max-h-64 flex-col">
+              <pre className="px-2.5 py-2 font-mono text-xs leading-5 whitespace-pre-wrap break-words">
+                {approval.input}
+              </pre>
+            </ScrollArea>
+          </div>
         </CollapsibleContent>
       </Collapsible>
       {error && (

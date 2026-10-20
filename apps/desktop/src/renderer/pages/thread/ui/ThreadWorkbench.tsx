@@ -36,6 +36,7 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "@chef/ui/components/resizable";
+import { ScrollArea } from "@chef/ui/components/scroll-area";
 import {
   Select,
   SelectContent,
@@ -748,87 +749,89 @@ export function ThreadWorkbench({
                   />
                 </div>
               ) : (
-                <div className="flex min-h-0 flex-1 flex-col items-center gap-5 overflow-y-auto p-6">
-                  <div className="text-center">
-                    <h2 className="text-sm font-medium">Add to your workspace</h2>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Choose a tool for this tab.
-                    </p>
-                  </div>
-                  <div className="flex w-full max-w-xs flex-col gap-2">
-                    {(
-                      [
-                        {
-                          kind: "chat",
-                          label: "Chat",
-                          description: "Continue the thread",
-                          Icon: IconChatBubble7,
-                        },
-                        {
-                          kind: "changes",
-                          label: "Changes",
-                          description: "Review your diffs",
-                          Icon: IconDifferenceModified,
-                        },
-                        {
-                          kind: "pull-request",
-                          label: "Pull request",
-                          description: "Review checks and edit the PR",
-                          Icon: IconPullRequest,
-                        },
-                        {
-                          kind: "terminal",
-                          label: "Terminal",
-                          description: "Run a command",
-                          Icon: IconConsole,
-                        },
-                      ] as const
-                    ).map(({ kind, label, description, Icon }) => (
-                      <button
-                        key={kind}
-                        type="button"
-                        aria-label={`Add ${label} tab`}
-                        disabled={layout.panes.length >= 32 && !existingTab(kind)}
-                        onClick={() => addTab(group.id, kind)}
-                        className="flex w-full items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-left hover:bg-accent active:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
-                      >
-                        <Icon
-                          aria-hidden="true"
-                          className="size-5 shrink-0 text-muted-foreground"
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-medium">{label}</span>
-                          <span className="mt-0.5 block text-xs text-muted-foreground">
-                            {description}
+                <ScrollArea className="min-h-0 flex-1">
+                  <div className="flex flex-col items-center gap-5 p-6">
+                    <div className="text-center">
+                      <h2 className="text-sm font-medium">Add to your workspace</h2>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Choose a tool for this tab.
+                      </p>
+                    </div>
+                    <div className="flex w-full max-w-xs flex-col gap-2">
+                      {(
+                        [
+                          {
+                            kind: "chat",
+                            label: "Chat",
+                            description: "Continue the thread",
+                            Icon: IconChatBubble7,
+                          },
+                          {
+                            kind: "changes",
+                            label: "Changes",
+                            description: "Review your diffs",
+                            Icon: IconDifferenceModified,
+                          },
+                          {
+                            kind: "pull-request",
+                            label: "Pull request",
+                            description: "Review checks and edit the PR",
+                            Icon: IconPullRequest,
+                          },
+                          {
+                            kind: "terminal",
+                            label: "Terminal",
+                            description: "Run a command",
+                            Icon: IconConsole,
+                          },
+                        ] as const
+                      ).map(({ kind, label, description, Icon }) => (
+                        <button
+                          key={kind}
+                          type="button"
+                          aria-label={`Add ${label} tab`}
+                          disabled={layout.panes.length >= 32 && !existingTab(kind)}
+                          onClick={() => addTab(group.id, kind)}
+                          className="flex w-full items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-left hover:bg-accent active:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+                        >
+                          <Icon
+                            aria-hidden="true"
+                            className="size-5 shrink-0 text-muted-foreground"
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-medium">{label}</span>
+                            <span className="mt-0.5 block text-xs text-muted-foreground">
+                              {description}
+                            </span>
                           </span>
-                        </span>
-                        <IconChevronRight
-                          aria-hidden="true"
-                          className="size-4 shrink-0 text-muted-foreground"
-                        />
-                      </button>
-                    ))}
+                          <IconChevronRight
+                            aria-hidden="true"
+                            className="size-4 shrink-0 text-muted-foreground"
+                          />
+                        </button>
+                      ))}
+                    </div>
+                    {closed.length > 0 && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger render={<Button variant="ghost" size="sm" />}>
+                          Reopen closed tab
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent>
+                          {closed.map((tab) => (
+                            <DropdownMenuItem key={tab.id} onClick={() => showTab(group.id, tab)}>
+                              Reopen {paneTitle(tab, layout.panes)}
+                            </DropdownMenuItem>
+                          ))}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
+                    {layout.panes.length >= 32 && (
+                      <p role="status" className="text-xs text-muted-foreground">
+                        32 tabs saved. Reopen a saved tab to continue.
+                      </p>
+                    )}
                   </div>
-                  {closed.length > 0 && (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger render={<Button variant="ghost" size="sm" />}>
-                        Reopen closed tab
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent>
-                        {closed.map((tab) => (
-                          <DropdownMenuItem key={tab.id} onClick={() => showTab(group.id, tab)}>
-                            Reopen {paneTitle(tab, layout.panes)}
-                          </DropdownMenuItem>
-                        ))}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  )}
-                  {layout.panes.length >= 32 && (
-                    <p role="status" className="text-xs text-muted-foreground">
-                      32 tabs saved. Reopen a saved tab to continue.
-                    </p>
-                  )}
-                </div>
+                </ScrollArea>
               )}
             </section>,
             hostFor(group.id),

@@ -19,6 +19,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@chef/ui/components/popover";
+import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -274,73 +275,75 @@ function WorkspaceSummary({ thread, project }: { thread: Thread; project: Projec
         align="start"
         className="max-h-(--available-height) w-96 max-w-(--available-width)"
       >
-        <section
-          aria-label="Thread workspaces"
-          className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-1"
+        <ScrollArea
+          className="flex min-h-0 flex-col"
+          viewportProps={{ role: "region", "aria-label": "Thread workspaces" }}
         >
-          <div className="flex items-center justify-between gap-2">
-            <PopoverHeader>
-              <PopoverTitle>Workspaces</PopoverTitle>
-            </PopoverHeader>
-            <Button
-              variant="outline"
-              size="sm"
-              aria-label="Refresh"
-              aria-busy={inspection.pending}
-              disabled={inspection.pending || connectionLost}
-              onClick={() => setRefresh((value) => value + 1)}
-            >
-              {inspection.pending ? "Refreshing…" : "Refresh"}
-            </Button>
+          <div className="space-y-3 p-1">
+            <div className="flex items-center justify-between gap-2">
+              <PopoverHeader>
+                <PopoverTitle>Workspaces</PopoverTitle>
+              </PopoverHeader>
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label="Refresh"
+                aria-busy={inspection.pending}
+                disabled={inspection.pending || connectionLost}
+                onClick={() => setRefresh((value) => value + 1)}
+              >
+                {inspection.pending ? "Refreshing…" : "Refresh"}
+              </Button>
+            </div>
+            {thread.mode === "checkout" && (
+              <Alert role="note">
+                <AlertTitle>Existing checkout</AlertTitle>
+                <AlertDescription>
+                  Changes affect the existing checkout directly, including uncommitted files.
+                  Opening this Thread does not discard or stage existing changes.
+                </AlertDescription>
+              </Alert>
+            )}
+            {showError && (
+              <Alert variant="destructive">
+                <AlertTitle>Unable to refresh workspaces</AlertTitle>
+                <AlertDescription>
+                  <p>{inspection.error}</p>
+                  <p>
+                    {inspection.source === "request"
+                      ? "The last known branch is retained. Check the checkout location, then use Refresh again."
+                      : "The last known branch is retained. Check the local service, then try Refresh again."}
+                  </p>
+                </AlertDescription>
+              </Alert>
+            )}
+            <dl aria-label="Repository workspaces" className="grid min-w-0 gap-4 text-xs">
+              {workspaces.map((workspace) => (
+                <div key={workspace.repositoryId} className="min-w-0 space-y-2">
+                  {(
+                    [
+                      ["Repository", workspace.repositoryName],
+                      ["Branch", workspace.branch ?? "Detached HEAD"],
+                      ["Mode", thread.mode === "checkout" ? "Existing checkout" : "New worktree"],
+                    ] as const
+                  ).map(([label, value]) => (
+                    <div key={label} className="flex min-w-0 justify-between gap-3">
+                      <dt className="shrink-0 text-muted-foreground">{label}</dt>
+                      <dd className="min-w-0 break-all text-right">{value}</dd>
+                    </div>
+                  ))}
+                  <Input
+                    readOnly
+                    aria-label={`Workspace path for ${workspace.repositoryName}`}
+                    title="Select this path, then press Command+C or Control+C to copy."
+                    value={workspace.workspacePath}
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                </div>
+              ))}
+            </dl>
           </div>
-          {thread.mode === "checkout" && (
-            <Alert role="note">
-              <AlertTitle>Existing checkout</AlertTitle>
-              <AlertDescription>
-                Changes affect the existing checkout directly, including uncommitted files. Opening
-                this Thread does not discard or stage existing changes.
-              </AlertDescription>
-            </Alert>
-          )}
-          {showError && (
-            <Alert variant="destructive">
-              <AlertTitle>Unable to refresh workspaces</AlertTitle>
-              <AlertDescription>
-                <p>{inspection.error}</p>
-                <p>
-                  {inspection.source === "request"
-                    ? "The last known branch is retained. Check the checkout location, then use Refresh again."
-                    : "The last known branch is retained. Check the local service, then try Refresh again."}
-                </p>
-              </AlertDescription>
-            </Alert>
-          )}
-          <dl aria-label="Repository workspaces" className="grid min-w-0 gap-4 text-xs">
-            {workspaces.map((workspace) => (
-              <div key={workspace.repositoryId} className="min-w-0 space-y-2">
-                {(
-                  [
-                    ["Repository", workspace.repositoryName],
-                    ["Branch", workspace.branch ?? "Detached HEAD"],
-                    ["Mode", thread.mode === "checkout" ? "Existing checkout" : "New worktree"],
-                  ] as const
-                ).map(([label, value]) => (
-                  <div key={label} className="flex min-w-0 justify-between gap-3">
-                    <dt className="shrink-0 text-muted-foreground">{label}</dt>
-                    <dd className="min-w-0 break-all text-right">{value}</dd>
-                  </div>
-                ))}
-                <Input
-                  readOnly
-                  aria-label={`Workspace path for ${workspace.repositoryName}`}
-                  title="Select this path, then press Command+C or Control+C to copy."
-                  value={workspace.workspacePath}
-                  onFocus={(event) => event.currentTarget.select()}
-                />
-              </div>
-            ))}
-          </dl>
-        </section>
+        </ScrollArea>
       </PopoverContent>
     </Popover>
   );

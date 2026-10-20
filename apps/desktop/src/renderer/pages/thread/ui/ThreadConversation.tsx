@@ -9,6 +9,7 @@ import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import { ComposerControlSeparator } from "@chef/ui/components/composer";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
+import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Link } from "@tanstack/react-router";
 import { Effect, Match } from "effect";
@@ -117,14 +118,16 @@ function DelegatedRun({ delegation }: { delegation: Delegation }) {
               <summary className="cursor-pointer text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
                 Error details
               </summary>
-              <pre
-                role="region"
-                aria-label="Delegated task error details"
-                tabIndex={0}
-                className="mt-2 max-h-40 overflow-auto rounded-md border border-border bg-muted p-2 font-mono text-xs leading-5 whitespace-pre-wrap break-words focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                {delegation.statusMessage}
-              </pre>
+              <div className="mt-2 overflow-hidden rounded-md border border-border bg-muted">
+                <ScrollArea
+                  className="flex max-h-40 flex-col"
+                  viewportProps={{ role: "region", "aria-label": "Delegated task error details" }}
+                >
+                  <pre className="p-2 font-mono text-xs leading-5 whitespace-pre-wrap break-words">
+                    {delegation.statusMessage}
+                  </pre>
+                </ScrollArea>
+              </div>
             </details>
           </div>
         ) : (
@@ -450,11 +453,9 @@ const ConversationTranscript = memo(function ConversationTranscript({
                 <summary className="cursor-pointer focus-visible:outline-2 focus-visible:outline-ring">
                   Error details
                 </summary>
-                <div
-                  role="region"
-                  aria-label="Technical error details"
-                  tabIndex={0}
-                  className="mt-2 max-h-40 overflow-y-auto overscroll-contain break-words focus-visible:outline-2 focus-visible:outline-ring"
+                <ScrollArea
+                  className="mt-2 flex max-h-40 flex-col break-words"
+                  viewportProps={{ role: "region", "aria-label": "Technical error details" }}
                 >
                   {conversation.statusMessage && (
                     <pre className="font-mono whitespace-pre-wrap break-words">
@@ -466,7 +467,7 @@ const ConversationTranscript = memo(function ConversationTranscript({
                       {conversation.error}
                     </pre>
                   )}
-                </div>
+                </ScrollArea>
               </details>
             )}
             {conversation.error && (

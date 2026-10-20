@@ -4,6 +4,7 @@ import { IconLoader } from "@central-icons-react/round-outlined-radius-3-stroke-
 import { cloneFolderName, projectFolderName, remoteKey, type Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
+import { ScrollArea } from "@chef/ui/components/scroll-area";
 import {
   Sheet,
   SheetContent,
@@ -229,166 +230,165 @@ function ProjectForm({
         </SheetDescription>
       </SheetHeader>
 
-      <fieldset
-        disabled={busy}
-        className="min-h-0 min-w-0 flex-1 space-y-7 overflow-y-auto overscroll-contain px-4 pb-4"
-      >
-        <div className="space-y-2">
-          <label htmlFor="project-name" className="text-sm font-medium">
-            Project name
-          </label>
-          <Input
-            ref={nameInput}
-            id="project-name"
-            value={name}
-            aria-invalid={error?.field === "name"}
-            aria-describedby={error?.field === "name" ? "project-error" : "project-folder"}
-            onChange={(event) => {
-              setName(event.target.value);
-
-              if (error?.field === "name") setError(undefined);
-            }}
-            placeholder="For example, my product"
-          />
-          <p id="project-folder" className="flex min-w-0 gap-1 text-xs text-muted-foreground">
-            <span className="shrink-0">Clones go to</span>
-            <span dir="rtl" title={folder} className="truncate text-left font-mono">
-              <bdi>{folder}</bdi>
-            </span>
-          </p>
-        </div>
-
-        <div className="space-y-2">
-          <span id="project-image-label" className="block text-sm font-medium">
-            Image
-          </span>
-          <div className="flex items-center gap-3">
-            <span
-              aria-hidden="true"
-              className="grid size-10 shrink-0 place-items-center rounded-lg border bg-muted/40 [&_img]:size-6 [&_svg]:size-5"
-            >
-              <ProjectIcon project={{ image }}>
-                <RepositoryIcon
-                  repository={
-                    project?.repositories.length === 1
-                      ? project.repositories[0]
-                      : !project && drafts.length === 1
-                        ? drafts[0]
-                        : undefined
-                  }
-                />
-              </ProjectIcon>
-            </span>
-            <Button
-              ref={imageButton}
-              type="button"
-              variant="outline"
-              size="sm"
-              aria-describedby={error?.field === "image" ? "project-error" : "project-image-hint"}
-              onClick={() => imageInput.current?.click()}
-            >
-              <IconImages1 aria-hidden="true" />
-              {image ? "Change image" : "Choose image"}
-            </Button>
-            {image && (
-              <Button type="button" variant="ghost" size="sm" onClick={() => setImage(null)}>
-                Remove image
-              </Button>
-            )}
-            <input
-              ref={imageInput}
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
-              aria-labelledby="project-image-label"
-              hidden
+      <ScrollArea className="min-h-0 min-w-0 flex-1">
+        <fieldset disabled={busy} className="min-w-0 space-y-7 px-4 pb-4">
+          <div className="space-y-2">
+            <label htmlFor="project-name" className="text-sm font-medium">
+              Project name
+            </label>
+            <Input
+              ref={nameInput}
+              id="project-name"
+              value={name}
+              aria-invalid={error?.field === "name"}
+              aria-describedby={error?.field === "name" ? "project-error" : "project-folder"}
               onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = "";
+                setName(event.target.value);
 
-                if (!file) return;
-                projectImageFromFile(file).then(
-                  (encoded) => {
-                    setImage(encoded);
-
-                    if (error?.field === "image") setError(undefined);
-                  },
-                  (failure: Error) => setError({ message: failure.message, field: "image" }),
-                );
+                if (error?.field === "name") setError(undefined);
               }}
+              placeholder="For example, my product"
             />
-          </div>
-          <p id="project-image-hint" className="text-xs text-muted-foreground">
-            Shown next to the project name. Chef crops it to a square.
-          </p>
-        </div>
-
-        <section aria-labelledby="repositories-heading" className="space-y-3">
-          <div className="flex items-baseline justify-between gap-3">
-            <h3 id="repositories-heading" className="text-sm font-medium">
-              {project ? "Add repositories" : "Repositories"}
-            </h3>
-            {drafts.length > 0 && (
-              <span className="text-xs text-muted-foreground tabular-nums">
-                {drafts.length} selected
+            <p id="project-folder" className="flex min-w-0 gap-1 text-xs text-muted-foreground">
+              <span className="shrink-0">Clones go to</span>
+              <span dir="rtl" title={folder} className="truncate text-left font-mono">
+                <bdi>{folder}</bdi>
               </span>
-            )}
+            </p>
           </div>
 
-          {drafts.length > 0 ? (
-            <ul aria-label="Selected repositories" className="divide-y rounded-lg border">
-              {drafts.map((draft, index) => {
-                const failed = error?.index === index;
+          <div className="space-y-2">
+            <span id="project-image-label" className="block text-sm font-medium">
+              Image
+            </span>
+            <div className="flex items-center gap-3">
+              <span
+                aria-hidden="true"
+                className="grid size-10 shrink-0 place-items-center rounded-lg border bg-muted/40 [&_img]:size-6 [&_svg]:size-5"
+              >
+                <ProjectIcon project={{ image }}>
+                  <RepositoryIcon
+                    repository={
+                      project?.repositories.length === 1
+                        ? project.repositories[0]
+                        : !project && drafts.length === 1
+                          ? drafts[0]
+                          : undefined
+                    }
+                  />
+                </ProjectIcon>
+              </span>
+              <Button
+                ref={imageButton}
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-describedby={error?.field === "image" ? "project-error" : "project-image-hint"}
+                onClick={() => imageInput.current?.click()}
+              >
+                <IconImages1 aria-hidden="true" />
+                {image ? "Change image" : "Choose image"}
+              </Button>
+              {image && (
+                <Button type="button" variant="ghost" size="sm" onClick={() => setImage(null)}>
+                  Remove image
+                </Button>
+              )}
+              <input
+                ref={imageInput}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+                aria-labelledby="project-image-label"
+                hidden
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
 
-                return (
-                  <li
-                    key={draft.key}
-                    ref={(element) => {
-                      rows.current[index] = element;
-                    }}
-                    tabIndex={failed ? -1 : undefined}
-                    aria-invalid={failed || undefined}
-                    aria-describedby={failed ? "project-error" : undefined}
-                    data-failed={failed}
-                    className="flex items-center gap-3 py-2 pr-1.5 pl-3 outline-none first:rounded-t-lg last:rounded-b-lg data-[failed=true]:bg-destructive/10 focus-visible:ring-3 focus-visible:ring-ring/50"
-                  >
-                    <RepositoryIcon repository={draft} />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm">{draft.label}</p>
-                      <p
-                        dir="rtl"
-                        className="truncate text-left font-mono text-xs text-muted-foreground"
-                      >
-                        <bdi>
-                          {draft.source.type === "local"
-                            ? draft.source.path
-                            : `${folder}/${cloneFolderName(draft.source.url)}`}
-                        </bdi>
-                      </p>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`Remove ${draft.label}`}
-                      onClick={() => toggle(draft)}
-                    >
-                      <IconCrossSmall aria-hidden="true" />
-                    </Button>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="text-sm leading-6 text-muted-foreground">
-              {project
-                ? `${project.repositories.length === 1 ? "1 repository" : `${project.repositories.length} repositories`} already in this project. Pick more below.`
-                : "Pick repositories below, or create an empty project and add them later."}
+                  if (!file) return;
+                  projectImageFromFile(file).then(
+                    (encoded) => {
+                      setImage(encoded);
+
+                      if (error?.field === "image") setError(undefined);
+                    },
+                    (failure: Error) => setError({ message: failure.message, field: "image" }),
+                  );
+                }}
+              />
+            </div>
+            <p id="project-image-hint" className="text-xs text-muted-foreground">
+              Shown next to the project name. Chef crops it to a square.
             </p>
-          )}
+          </div>
 
-          <RepositoryPicker selected={selected} attached={attached} onToggle={toggle} />
-        </section>
-      </fieldset>
+          <section aria-labelledby="repositories-heading" className="space-y-3">
+            <div className="flex items-baseline justify-between gap-3">
+              <h3 id="repositories-heading" className="text-sm font-medium">
+                {project ? "Add repositories" : "Repositories"}
+              </h3>
+              {drafts.length > 0 && (
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {drafts.length} selected
+                </span>
+              )}
+            </div>
+
+            {drafts.length > 0 ? (
+              <ul aria-label="Selected repositories" className="divide-y rounded-lg border">
+                {drafts.map((draft, index) => {
+                  const failed = error?.index === index;
+
+                  return (
+                    <li
+                      key={draft.key}
+                      ref={(element) => {
+                        rows.current[index] = element;
+                      }}
+                      tabIndex={failed ? -1 : undefined}
+                      aria-invalid={failed || undefined}
+                      aria-describedby={failed ? "project-error" : undefined}
+                      data-failed={failed}
+                      className="flex items-center gap-3 py-2 pr-1.5 pl-3 outline-none first:rounded-t-lg last:rounded-b-lg data-[failed=true]:bg-destructive/10 focus-visible:ring-3 focus-visible:ring-ring/50"
+                    >
+                      <RepositoryIcon repository={draft} />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm">{draft.label}</p>
+                        <p
+                          dir="rtl"
+                          className="truncate text-left font-mono text-xs text-muted-foreground"
+                        >
+                          <bdi>
+                            {draft.source.type === "local"
+                              ? draft.source.path
+                              : `${folder}/${cloneFolderName(draft.source.url)}`}
+                          </bdi>
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Remove ${draft.label}`}
+                        onClick={() => toggle(draft)}
+                      >
+                        <IconCrossSmall aria-hidden="true" />
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="text-sm leading-6 text-muted-foreground">
+                {project
+                  ? `${project.repositories.length === 1 ? "1 repository" : `${project.repositories.length} repositories`} already in this project. Pick more below.`
+                  : "Pick repositories below, or create an empty project and add them later."}
+              </p>
+            )}
+
+            <RepositoryPicker selected={selected} attached={attached} onToggle={toggle} />
+          </section>
+        </fieldset>
+      </ScrollArea>
 
       <SheetFooter>
         {error && (

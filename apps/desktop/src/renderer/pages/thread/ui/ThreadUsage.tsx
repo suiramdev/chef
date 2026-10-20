@@ -14,6 +14,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@chef/ui/components/popover";
+import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Skeleton } from "@chef/ui/components/skeleton";
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
 import type { CSSProperties } from "react";
@@ -154,7 +155,7 @@ export function ThreadUsage({
         align="end"
         className="max-h-(--available-height) w-80 max-w-(--available-width)"
       >
-        <div className="-m-2.5 min-h-0 overflow-y-auto overscroll-contain">
+        <ScrollArea className="-m-2.5 flex min-h-0 flex-col">
           <div className="space-y-3 p-4">
             <PopoverHeader>
               <PopoverTitle>Thread usage</PopoverTitle>
@@ -307,7 +308,7 @@ export function ThreadUsage({
               </CollapsibleContent>
             </Collapsible>
           </div>
-        </div>
+        </ScrollArea>
       </PopoverContent>
     </Popover>
   );

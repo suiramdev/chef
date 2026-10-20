@@ -297,7 +297,7 @@ export function ActivityOverview({ projects }: { projects: ReadonlyArray<Project
     <section
       aria-labelledby="activity-overview"
       aria-busy={load.status === "loading"}
-      className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-6 pt-6 pb-16"
+      className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-6 pt-6 pb-8"
     >
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="activity-overview" className="text-sm font-medium">

@@ -15,6 +15,7 @@ import {
 import { Input } from "@chef/ui/components/input";
 import { Label } from "@chef/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
+import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 
 import { useDesktopState } from "../../../shared/api";
@@ -48,14 +49,18 @@ export function AddProviderDialog({
         <IconPlusMedium aria-hidden="true" />
         Add Provider
       </DialogTrigger>
-      <DialogContent className="max-h-full overflow-y-auto" finalFocus={triggerRef}>
-        <ProviderForm
-          key={session}
-          onAdded={(id, name) => {
-            onAdded(id, name);
-            setOpen(false);
-          }}
-        />
+      <DialogContent className="flex max-h-full flex-col" finalFocus={triggerRef}>
+        <ScrollArea className="-m-4 flex min-h-0 flex-col">
+          <div className="grid gap-4 p-4">
+            <ProviderForm
+              key={session}
+              onAdded={(id, name) => {
+                onAdded(id, name);
+                setOpen(false);
+              }}
+            />
+          </div>
+        </ScrollArea>
       </DialogContent>
     </Dialog>
   );

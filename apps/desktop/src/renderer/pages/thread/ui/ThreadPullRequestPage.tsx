@@ -16,6 +16,7 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@chef/ui/components/empty";
+import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Spinner } from "@chef/ui/components/spinner";
 import { useState, type ReactNode } from "react";
 
@@ -289,11 +290,13 @@ export function ThreadPullRequestPage({
     );
 
   return (
-    <div
-      role="region"
-      aria-label="Pull request details"
-      aria-busy={state.loading}
-      className="min-h-0 flex-1 overflow-y-auto"
+    <ScrollArea
+      className="min-h-0 flex-1"
+      viewportProps={{
+        role: "region",
+        "aria-label": "Pull request details",
+        "aria-busy": state.loading,
+      }}
     >
       <div className="mx-auto w-full max-w-3xl divide-y px-6">
         <p role="status" className="sr-only">
@@ -359,6 +362,6 @@ export function ThreadPullRequestPage({
             })
         )}
       </div>
-    </div>
+    </ScrollArea>
   );
 }

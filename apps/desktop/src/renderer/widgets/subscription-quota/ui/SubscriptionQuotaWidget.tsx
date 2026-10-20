@@ -9,6 +9,7 @@ import {
   PopoverTrigger,
 } from "@chef/ui/components/popover";
 import { Progress } from "@chef/ui/components/progress";
+import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { useEffect, useState } from "react";
 
 import { formatCompactRelativeTime, useMinuteClock } from "../../../shared/lib/relative-time";
@@ -193,7 +194,7 @@ export function SubscriptionQuotaWidget({
           sideOffset={6}
           className="max-h-(--available-height) w-80 max-w-(--available-width)"
         >
-          <div className="-m-2.5 min-h-0 overflow-y-auto overscroll-contain">
+          <ScrollArea className="-m-2.5 flex min-h-0 flex-col">
             <div className="flex items-center gap-2.5 px-4 py-3">
               <IconClaudeai aria-hidden="true" className="size-4 shrink-0" />
               <div className="min-w-0 flex-1">
@@ -228,7 +229,7 @@ export function SubscriptionQuotaWidget({
                 titled={several}
               />
             ))}
-          </div>
+          </ScrollArea>
         </PopoverContent>
       </Popover>
     </div>

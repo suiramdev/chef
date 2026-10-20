@@ -8,6 +8,7 @@ import { IconListBullets } from "@central-icons-react/round-outlined-radius-3-st
 import { IconNumberedList } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNumberedList";
 import { IconOpenQuote1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconOpenQuote1";
 import { Button } from "@chef/ui/components/button";
+import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
 import { Textarea } from "@chef/ui/components/textarea";
 import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
@@ -207,12 +208,16 @@ export function MarkdownEditor({
         />
       </TabsContent>
       <TabsContent value="preview">
-        <div className="max-h-96 min-h-40 overflow-y-auto rounded-lg border px-3 py-2">
-          {value.trim() ? (
-            <ResponseMarkdown text={value} />
-          ) : (
-            <p className="text-muted-foreground">Nothing to preview.</p>
-          )}
+        <div className="overflow-hidden rounded-lg border">
+          <ScrollArea className="flex max-h-96 min-h-40 flex-col">
+            <div className="px-3 py-2">
+              {value.trim() ? (
+                <ResponseMarkdown text={value} />
+              ) : (
+                <p className="text-muted-foreground">Nothing to preview.</p>
+              )}
+            </div>
+          </ScrollArea>
         </div>
       </TabsContent>
     </Tabs>

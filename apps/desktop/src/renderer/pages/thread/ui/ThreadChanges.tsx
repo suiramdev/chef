@@ -10,6 +10,7 @@ import type {
   WorkspacePullRequest,
 } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
+import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
 import { useEffect, useRef, useState } from "react";
 
@@ -100,10 +101,9 @@ export function ThreadChanges({
   );
 
   return (
-    <section
-      aria-label="Git changes"
-      tabIndex={0}
-      className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:outline-ring"
+    <ScrollArea
+      className="min-h-0 min-w-0 flex-1"
+      viewportProps={{ role: "region", "aria-label": "Git changes" }}
     >
       {thread.workspaces.length === 0 ? (
         <div className="space-y-3 p-3">
@@ -148,7 +148,7 @@ export function ThreadChanges({
           ))}
         </Tabs>
       )}
-    </section>
+    </ScrollArea>
   );
 }
 

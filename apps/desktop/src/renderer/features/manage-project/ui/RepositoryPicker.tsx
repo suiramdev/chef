@@ -4,6 +4,7 @@ import { cloneFolderName, remoteKey, type ForgeHost, type ForgeProvider } from "
 import type { ForgePage } from "@chef/protocol";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
+import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Toggle } from "@chef/ui/components/toggle";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
@@ -336,35 +337,39 @@ export function RepositoryPicker({
                 ))}
               </div>
             )}
-            <div className="max-h-72 overflow-y-auto overscroll-contain rounded-lg border p-1">
-              {status === undefined && (
-                <div role="status">
-                  <span className="sr-only">Checking your {cliLabel} sign-ins…</span>
-                  {skeletonWidths.map((width) => (
-                    <div key={width} className="flex h-9 items-center gap-2.5 px-2.5">
-                      <div className="size-5 animate-pulse rounded-sm bg-muted" />
-                      <div className={`h-3 animate-pulse rounded bg-muted ${width}`} />
+            <div className="overflow-hidden rounded-lg border">
+              <ScrollArea className="flex max-h-72 flex-col">
+                <div className="p-1">
+                  {status === undefined && (
+                    <div role="status">
+                      <span className="sr-only">Checking your {cliLabel} sign-ins…</span>
+                      {skeletonWidths.map((width) => (
+                        <div key={width} className="flex h-9 items-center gap-2.5 px-2.5">
+                          <div className="size-5 animate-pulse rounded-sm bg-muted" />
+                          <div className={`h-3 animate-pulse rounded bg-muted ${width}`} />
+                        </div>
+                      ))}
                     </div>
-                  ))}
+                  )}
+                  {(hostScope && hostnames.includes(hostScope) ? [hostScope] : hostnames).map(
+                    (hostname) => (
+                      <HostRepositories
+                        key={hostname}
+                        provider={provider}
+                        hostname={hostname}
+                        grouped={hostnames.length > 1}
+                        listing={listings[`${provider}@${hostname}`]}
+                        query={query}
+                        selected={selected}
+                        attached={attached}
+                        onToggle={onToggle}
+                        onLoad={(page) => void load(provider, hostname, page)}
+                        onUseUrl={() => setTab("url")}
+                      />
+                    ),
+                  )}
                 </div>
-              )}
-              {(hostScope && hostnames.includes(hostScope) ? [hostScope] : hostnames).map(
-                (hostname) => (
-                  <HostRepositories
-                    key={hostname}
-                    provider={provider}
-                    hostname={hostname}
-                    grouped={hostnames.length > 1}
-                    listing={listings[`${provider}@${hostname}`]}
-                    query={query}
-                    selected={selected}
-                    attached={attached}
-                    onToggle={onToggle}
-                    onLoad={(page) => void load(provider, hostname, page)}
-                    onUseUrl={() => setTab("url")}
-                  />
-                ),
-              )}
+              </ScrollArea>
             </div>
           </div>
         )}

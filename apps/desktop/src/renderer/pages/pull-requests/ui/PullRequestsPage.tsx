@@ -16,6 +16,7 @@ import {
 } from "@chef/ui/components/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@chef/ui/components/input-group";
 import { Kbd } from "@chef/ui/components/kbd";
+import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Skeleton } from "@chef/ui/components/skeleton";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
@@ -260,7 +261,7 @@ export function PullRequestsPage() {
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const returnFocus = useRef<string | null>(null);
   const introduced = useRef(false);
-  const panel = useRef<HTMLElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const forgeItems = load.forgeItems;
   const items = forgeItems?.items ?? [];
   const visible = query.trim() ? items.filter((item) => matches(item, query.trim())) : items;
@@ -315,10 +316,11 @@ export function PullRequestsPage() {
 
   return (
     <div className="flex min-h-0 flex-1">
-      <section
+      <ScrollArea
+        render={<section />}
         aria-labelledby="forge-items-title"
         aria-busy={load.loading}
-        className={`min-w-0 flex-1 flex-col overflow-y-auto ${selected ? "hidden lg:flex" : "flex"}`}
+        className={`min-w-0 flex-1 ${selected ? "hidden lg:block" : ""}`}
       >
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-6 pt-10 pb-16">
           <header className="flex flex-col gap-1">
@@ -477,13 +479,14 @@ export function PullRequestsPage() {
             </Tabs>
           )}
         </div>
-      </section>
+      </ScrollArea>
 
       {selected && (
-        <aside
+        <ScrollArea
+          render={<aside />}
           ref={panel}
           aria-label="Details"
-          className="flex min-w-0 flex-1 flex-col overflow-y-auto border-border/60 lg:max-w-xl lg:border-s"
+          className="min-w-0 flex-1 border-border/60 lg:max-w-xl lg:border-s"
           onKeyDown={(event) => {
             if (event.key !== "Escape" || isTyping(event.target)) return;
             event.preventDefault();
@@ -491,7 +494,7 @@ export function PullRequestsPage() {
           }}
         >
           <ItemDetail item={selected} now={now} headingRef={detailHeading} onClose={close} />
-        </aside>
+        </ScrollArea>
       )}
     </div>
   );
