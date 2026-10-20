@@ -47,7 +47,6 @@ export function RelocateRepositoryDialog({
                   variant="ghost"
                   size="icon-sm"
                   aria-label={`Change location of ${repository.name}`}
-                  className="text-muted-foreground"
                 />
               }
             />

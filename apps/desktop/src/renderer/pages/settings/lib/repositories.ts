@@ -8,7 +8,6 @@ export function repositorySummary(project: Project): string {
   return only?.owner ? `${only.owner}/${only.name}` : (only?.name ?? "1 repository");
 }
 
-/** `ssh://git@host/group/repo.git` or `git@host:group/repo.git` → `host/group/repo`. */
 export function remoteLabel(remoteUrl: string): string {
   const scp = /^[^@/\s]+@([^:/\s]+):(.+)$/.exec(remoteUrl);
   let host: string;

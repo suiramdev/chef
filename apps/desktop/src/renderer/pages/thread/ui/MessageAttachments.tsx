@@ -258,7 +258,11 @@ function ResponseImage({ threadId, attachment, alt }: ThumbnailProps & { alt: st
             {attachment.name} · {formatByteSize(attachment.size)}
           </DialogDescription>
         </DialogHeader>
-        <img src={preview.src} alt={label} className="mx-auto max-h-160 max-w-full rounded-lg object-contain" />
+        <img
+          src={preview.src}
+          alt={label}
+          className="mx-auto max-h-160 max-w-full rounded-lg object-contain"
+        />
       </DialogContent>
     </Dialog>
   );
