@@ -17,6 +17,7 @@ import type {
   ThreadPane,
   ThreadSplit,
 } from "@chef/domain";
+import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
 import {
   DropdownMenu,
@@ -901,7 +902,9 @@ export function ThreadWorkbench({
                   />
                 ) : repositoryId ? (
                   pane.sessionId && !session ? (
-                    <p role="status">Restoring terminal Session…</p>
+                    <p role="status">
+                      <ThinkingShimmer>Restoring terminal Session…</ThinkingShimmer>
+                    </p>
                   ) : (
                     <ThreadTerminal
                       session={session}

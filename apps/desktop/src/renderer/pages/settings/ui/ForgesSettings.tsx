@@ -3,6 +3,7 @@ import { IconCircleDotted } from "@central-icons-react/round-outlined-radius-3-s
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import type { ForgeHost, ForgeProvider, LocalTool } from "@chef/domain";
 import type { SnapshotCommand } from "@chef/protocol";
+import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
 import { Spinner } from "@chef/ui/components/spinner";
@@ -75,8 +76,8 @@ export function ForgesSettings() {
       }
     >
       {tools === undefined && toolsError === undefined && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Looking for installed tools…
+        <p role="status" className="text-sm">
+          <ThinkingShimmer>Looking for installed tools…</ThinkingShimmer>
         </p>
       )}
       {toolsError && (

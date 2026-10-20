@@ -12,7 +12,7 @@
   pointer-events: auto;
 }
 
-[data-tab]:has(:focus-visible) [role="tab"] {
+[data-tab]:has([data-tab-close]):has(:focus-visible) [role="tab"] {
   mask-image: linear-gradient(to left, transparent 8px, black calc(8px + var(--tab-fade-width)));
 }
 
@@ -26,13 +26,13 @@
     pointer-events: auto;
   }
 
-  [data-tab]:hover [role="tab"] {
+  [data-tab]:has([data-tab-close]):hover [role="tab"] {
     mask-image: linear-gradient(to left, transparent 8px, black calc(8px + var(--tab-fade-width)));
   }
 }
 
 @media (hover: none), (pointer: coarse) {
-  [data-tab] {
+  [data-tab]:has([data-tab-close]) {
     padding-right: 28px;
   }
 

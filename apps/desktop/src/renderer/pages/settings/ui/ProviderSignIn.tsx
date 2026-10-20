@@ -1,4 +1,5 @@
 import type { AgentHarnessId } from "@chef/domain";
+import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
 import {
   Collapsible,
@@ -70,9 +71,10 @@ export function ProviderSignIn({
 
   return (
     <div className="space-y-3">
-      <p role="status" className="flex items-center gap-2 text-sm">
-        <Spinner />
-        {pending === "code" ? "Verifying code…" : "Waiting for the browser sign-in…"}
+      <p role="status" className="text-sm">
+        <ThinkingShimmer>
+          {pending === "code" ? "Verifying code…" : "Waiting for the browser sign-in…"}
+        </ThinkingShimmer>
       </p>
       <Button
         type="button"

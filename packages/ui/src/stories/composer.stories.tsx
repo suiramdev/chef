@@ -702,6 +702,26 @@ export const MentionKeyboard: Story = {
   },
 };
 
+export const MentionOnce: Story = {
+  render: () => <InlineComposerDemo initialValue={sentence`Explain how @comp`} autoFocus />,
+  play: async ({ canvas, canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+
+    await body.findByRole("listbox", { name: "Mentions" });
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() => expect(body.queryByRole("listbox")).not.toBeInTheDocument());
+
+    await userEvent.keyboard("and @comp");
+    await body.findByRole("listbox", { name: "Mentions" });
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() => expect(body.queryByRole("listbox")).not.toBeInTheDocument());
+    await expectSerialized(canvas, {
+      text: "Explain how @composer.tsx and ",
+      mentions: [{ start: 12, end: 25, key: files[1]!.key }],
+    });
+  },
+};
+
 export const PickSkill: Story = {
   render: () => <InlineComposerDemo initialValue={sentence`Fix the card `} autoFocus />,
   play: async ({ canvas, canvasElement }) => {

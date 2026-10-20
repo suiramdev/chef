@@ -129,7 +129,11 @@ function DelegatedRun({ delegation }: { delegation: Delegation }) {
           </div>
         ) : (
           <p className="mt-2 text-sm break-words text-muted-foreground">
-            {delegation.statusMessage}
+            {isActive(delegation.status) ? (
+              <ThinkingShimmer>{delegation.statusMessage}</ThinkingShimmer>
+            ) : (
+              delegation.statusMessage
+            )}
           </p>
         ))}
     </section>
@@ -596,9 +600,11 @@ export function ThreadConversation({
                           />
                           {!message.text && (
                             <p className="text-muted-foreground">
-                              {active && !message.complete
-                                ? "Waiting for the agent…"
-                                : "No response text was returned."}
+                              {active && !message.complete ? (
+                                <ThinkingShimmer>Waiting for the agent…</ThinkingShimmer>
+                              ) : (
+                                "No response text was returned."
+                              )}
                             </p>
                           )}
                         </StreamingResponse>
@@ -615,11 +621,8 @@ export function ThreadConversation({
             ),
           )}
           {conversation.loading && (
-            <div className="flex items-center justify-center gap-2">
-              <span className="motion-reduce:hidden">
-                <Spinner aria-hidden="true" />
-              </span>
-              Restoring conversation…
+            <div className="flex items-center justify-center">
+              <ThinkingShimmer>Restoring conversation…</ThinkingShimmer>
             </div>
           )}
           {!conversation.loading &&
@@ -638,9 +641,15 @@ export function ThreadConversation({
           {conversation.statusMessage &&
             conversation.status !== "awaiting-approval" &&
             !responseIssue &&
-            !conversation.error && (
+            !conversation.error &&
+            (conversation.status === "preparing" ? (
+              <p className="flex min-h-7 items-center gap-1.5 text-sm break-words text-muted-foreground transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity">
+                <IconPan aria-hidden="true" className="size-3.5 shrink-0" />
+                <ThinkingShimmer>{conversation.statusMessage}</ThinkingShimmer>
+              </p>
+            ) : (
               <p className="text-sm break-words">{conversation.statusMessage}</p>
-            )}
+            ))}
           {!connectionLost && !conversation.loading && (responseIssue || conversation.error) && (
             <Alert variant="destructive">
               <IconExclamationTriangle aria-hidden="true" />

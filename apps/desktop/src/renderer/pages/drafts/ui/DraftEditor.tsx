@@ -22,6 +22,7 @@ import {
   MarkdownDocument,
   type MarkdownDocumentHandle,
 } from "@chef/ui/components/markdown-document";
+import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -222,14 +223,14 @@ export function DraftEditor({
 
   return (
     <div
-      className="flex min-h-full flex-col"
+      className="flex min-h-0 flex-1 flex-col"
       onKeyDown={(event) => {
         if (event.key.toLowerCase() !== "j" || !(event.metaKey || event.ctrlKey)) return;
         event.preventDefault();
         openAsk();
       }}
     >
-      <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-1 border-b border-border/60 bg-background/80 px-3 backdrop-blur-md">
+      <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border/60 px-3">
         <Button
           variant="ghost"
           size="icon-sm"
@@ -298,96 +299,100 @@ export function DraftEditor({
         </Tooltip>
       </header>
 
-      <article className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-8 pt-14 pb-12 sm:px-12">
-        <h2 ref={headingRef} tabIndex={-1} className="sr-only">
-          {shownTitle}
-        </h2>
-        <input
-          aria-label="Title"
-          value={title}
-          maxLength={draftTitleLimit}
-          placeholder={defaultDraftTitle}
-          autoFocus={fresh}
-          onChange={(event) => {
-            setTitle(event.target.value);
-            schedule(event.target.value, body);
-          }}
-          onBlur={() => void flush()}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter" && event.key !== "ArrowDown") return;
-            event.preventDefault();
-            editor.current?.focus();
-          }}
-          className="w-full bg-transparent text-4xl leading-tight font-semibold tracking-tight text-foreground outline-none placeholder:text-muted-foreground/40"
-        />
-        <p className="mt-3 mb-8 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-          <span>{`Edited ${ago(draft.updatedAt, now)}`}</span>
-          {draft.launchedAt && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>{`Launched ${ago(draft.launchedAt, now)}`}</span>
-              {launchedThread && (
-                <Link
-                  to="/threads/$threadId"
-                  params={{ threadId: launchedThread.id }}
-                  className="inline-flex items-center gap-0.5 rounded-sm text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {`Open “${launchedThread.name}”`}
-                  <IconArrowUpRight aria-hidden="true" className="size-3.5" />
-                </Link>
-              )}
-            </>
-          )}
-        </p>
-
-        {(save.status === "error" || launchError) && (
-          <p role="alert" className="mb-4 text-sm text-destructive">
-            {launchError ?? (save.status === "error" && `Couldn’t save. ${save.message}`)}
-          </p>
-        )}
-
-        <MarkdownDocument
-          ref={editor}
-          defaultValue={draft.body}
-          assist={assist}
-          onChange={(next) => {
-            setBody(next);
-            setLaunchError(undefined);
-            schedule(title, next);
-
-            if (!saveNow.current) return;
-            saveNow.current = false;
-            void flush();
-          }}
-          placeholder={`Describe the feature. Type / for blocks, ${askShortcut} to ask AI.`}
-          aria-label="Draft"
-        />
-        <div
-          aria-hidden="true"
-          className="min-h-24 flex-1 cursor-text"
-          onMouseDown={(event) => {
-            event.preventDefault();
-            editor.current?.focus("end");
-          }}
-        />
-      </article>
-
-      {ask && (
-        <div className="pointer-events-none sticky bottom-0 z-30 px-6 pb-6">
-          <div className="pointer-events-auto mx-auto w-full max-w-2xl">
-            <AskAiBar
-              selection={ask.selection}
-              body={body}
-              projectId={project.id}
-              agentAccountId={agentAccountId}
-              onWorkingChange={changeWorking}
-              onApply={applyAi}
-              onUndo={undoAi}
-              onClose={closeAsk}
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="flex min-h-full flex-col">
+          <article className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-8 pt-14 pb-12 sm:px-12">
+            <h2 ref={headingRef} tabIndex={-1} className="sr-only">
+              {shownTitle}
+            </h2>
+            <input
+              aria-label="Title"
+              value={title}
+              maxLength={draftTitleLimit}
+              placeholder={defaultDraftTitle}
+              autoFocus={fresh}
+              onChange={(event) => {
+                setTitle(event.target.value);
+                schedule(event.target.value, body);
+              }}
+              onBlur={() => void flush()}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" && event.key !== "ArrowDown") return;
+                event.preventDefault();
+                editor.current?.focus();
+              }}
+              className="w-full bg-transparent text-4xl leading-tight font-semibold tracking-tight text-foreground outline-none placeholder:text-muted-foreground/40"
             />
-          </div>
+            <p className="mt-3 mb-8 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+              <span>{`Edited ${ago(draft.updatedAt, now)}`}</span>
+              {draft.launchedAt && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{`Launched ${ago(draft.launchedAt, now)}`}</span>
+                  {launchedThread && (
+                    <Link
+                      to="/threads/$threadId"
+                      params={{ threadId: launchedThread.id }}
+                      className="inline-flex items-center gap-0.5 rounded-sm text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {`Open “${launchedThread.name}”`}
+                      <IconArrowUpRight aria-hidden="true" className="size-3.5" />
+                    </Link>
+                  )}
+                </>
+              )}
+            </p>
+
+            {(save.status === "error" || launchError) && (
+              <p role="alert" className="mb-4 text-sm text-destructive">
+                {launchError ?? (save.status === "error" && `Couldn’t save. ${save.message}`)}
+              </p>
+            )}
+
+            <MarkdownDocument
+              ref={editor}
+              defaultValue={draft.body}
+              assist={assist}
+              onChange={(next) => {
+                setBody(next);
+                setLaunchError(undefined);
+                schedule(title, next);
+
+                if (!saveNow.current) return;
+                saveNow.current = false;
+                void flush();
+              }}
+              placeholder={`Describe the feature. Type / for blocks, ${askShortcut} to ask AI.`}
+              aria-label="Draft"
+            />
+            <div
+              aria-hidden="true"
+              className="min-h-24 flex-1 cursor-text"
+              onMouseDown={(event) => {
+                event.preventDefault();
+                editor.current?.focus("end");
+              }}
+            />
+          </article>
+
+          {ask && (
+            <div className="pointer-events-none sticky bottom-0 z-30 px-6 pb-6">
+              <div className="pointer-events-auto mx-auto w-full max-w-2xl">
+                <AskAiBar
+                  selection={ask.selection}
+                  body={body}
+                  projectId={project.id}
+                  agentAccountId={agentAccountId}
+                  onWorkingChange={changeWorking}
+                  onApply={applyAi}
+                  onUndo={undoAi}
+                  onClose={closeAsk}
+                />
+              </div>
+            </div>
+          )}
         </div>
-      )}
+      </ScrollArea>
 
       <AlertDialog
         open={confirmDelete}

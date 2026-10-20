@@ -5,6 +5,7 @@ import { IconPlusSmall } from "@central-icons-react/round-outlined-radius-3-stro
 import { IconStar } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconStar";
 import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import type { AgentAccountSettings } from "@chef/domain";
+import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
@@ -318,9 +319,8 @@ export function AccountModelsSettings({
       )}
       <div className="rounded-md border pb-1">
         {!catalog && (!load || load.loading) ? (
-          <div role="status" className="flex items-center gap-2 px-3 py-2.5 text-sm">
-            <Spinner />
-            Loading models…
+          <div role="status" className="flex items-center px-3 py-2.5 text-sm">
+            <ThinkingShimmer>Loading models…</ThinkingShimmer>
           </div>
         ) : (
           (load?.error || catalog?.status === "unavailable") && (

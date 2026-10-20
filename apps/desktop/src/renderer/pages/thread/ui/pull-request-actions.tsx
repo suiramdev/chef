@@ -1,6 +1,7 @@
 import { IconMerged } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMerged";
 import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
 import type { PullRequest, PullRequestMergeMethod } from "@chef/domain";
+import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -121,11 +122,13 @@ function EditPullRequestForm({
             role={branches.status === "error" ? "alert" : undefined}
             className={`text-xs ${branches.status === "error" ? "text-destructive" : "text-muted-foreground"}`}
           >
-            {branches.status === "loading"
-              ? "Loading branches from GitHub…"
-              : branches.status === "error"
-                ? `${branches.message} You can still save the title and description.`
-                : `Merges ${pullRequest.headBranch} into ${pullRequest.baseRepository ? `${pullRequest.baseRepository}:` : ""}${base}.`}
+            {branches.status === "loading" ? (
+              <ThinkingShimmer>Loading branches from GitHub…</ThinkingShimmer>
+            ) : branches.status === "error" ? (
+              `${branches.message} You can still save the title and description.`
+            ) : (
+              `Merges ${pullRequest.headBranch} into ${pullRequest.baseRepository ? `${pullRequest.baseRepository}:` : ""}${base}.`
+            )}
           </p>
         </div>
       )}

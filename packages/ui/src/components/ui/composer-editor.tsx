@@ -43,6 +43,7 @@ import {
 import { cn } from "cn"
 
 import { ComposerMention, type ComposerMentionData } from "./composer"
+import { ScrollArea } from "./scroll-area"
 
 type ComposerEditorMention = {
   start: number
@@ -181,10 +182,13 @@ function $writeValue(value: ComposerEditorValue): ParagraphNode {
   const root = $getRoot()
   root.clear()
   const paragraph = $createParagraphNode()
+  const written = new Set<string>()
   let cursor = 0
 
   for (const entry of [...value.mentions].sort((a, b) => a.start - b.start)) {
     if (entry.start < cursor || entry.end < entry.start) continue
+    if (written.has(entry.mention.key)) continue
+    written.add(entry.mention.key)
     $appendText(paragraph, value.text.slice(cursor, entry.start))
     paragraph.append(new ComposerMentionNode(entry.mention))
     cursor = entry.end
@@ -337,6 +341,14 @@ function ComposerEditorBridge({
             }
 
             const selection = $getSelection()
+            const duplicate = $readValue().mentions.some(
+              (entry) => entry.mention.key === mention.key
+            )
+            if (duplicate) {
+              if (active && $isRangeSelection(selection)) selection.removeText()
+              return
+            }
+
             if ($isRangeSelection(selection)) {
               selection.insertNodes([node])
             } else {
@@ -583,25 +595,30 @@ function ComposerEditor({
       >
         <PlainTextPlugin
           contentEditable={
-            <ContentEditable
-              id={id}
-              data-slot="composer-input"
-              data-disabled={disabled || undefined}
-              aria-busy={busy || undefined}
-              role="combobox"
-              aria-haspopup="listbox"
-              aria-disabled={disabled || undefined}
-              ariaAutoComplete="list"
-              ariaLabel={ariaLabel}
-              ariaLabelledBy={ariaLabelledBy}
-              ariaDescribedBy={ariaDescribedBy}
-              ariaInvalid={ariaInvalid}
-              ariaExpanded={ariaExpanded}
-              ariaControls={ariaControls}
-              ariaActiveDescendant={ariaActiveDescendant}
-              {...placeholderProps}
-              className="block max-h-72 min-h-16 w-full overflow-y-auto bg-transparent px-4 pt-4 pb-2 text-base leading-relaxed wrap-break-word whitespace-pre-wrap text-card-foreground outline-none aria-disabled:cursor-not-allowed md:text-sm"
-            />
+            <ScrollArea
+              className="flex max-h-72 flex-col"
+              viewportProps={{ tabIndex: -1 }}
+            >
+              <ContentEditable
+                id={id}
+                data-slot="composer-input"
+                data-disabled={disabled || undefined}
+                aria-busy={busy || undefined}
+                role="combobox"
+                aria-haspopup="listbox"
+                aria-disabled={disabled || undefined}
+                ariaAutoComplete="list"
+                ariaLabel={ariaLabel}
+                ariaLabelledBy={ariaLabelledBy}
+                ariaDescribedBy={ariaDescribedBy}
+                ariaInvalid={ariaInvalid}
+                ariaExpanded={ariaExpanded}
+                ariaControls={ariaControls}
+                ariaActiveDescendant={ariaActiveDescendant}
+                {...placeholderProps}
+                className="block min-h-16 w-full bg-transparent px-4 pt-4 pb-2 text-base leading-relaxed wrap-break-word whitespace-pre-wrap text-card-foreground outline-none aria-disabled:cursor-not-allowed md:text-sm"
+              />
+            </ScrollArea>
           }
           ErrorBoundary={LexicalErrorBoundary}
         />

@@ -1,5 +1,6 @@
 import { IconClaudeai } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconClaudeai";
 import type { AgentAccount } from "@chef/domain";
+import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import {
   Popover,
   PopoverContent,
@@ -8,7 +9,6 @@ import {
   PopoverTrigger,
 } from "@chef/ui/components/popover";
 import { Progress } from "@chef/ui/components/progress";
-import { Spinner } from "@chef/ui/components/spinner";
 import { useEffect, useState } from "react";
 
 import { formatCompactRelativeTime, useMinuteClock } from "../../../shared/lib/relative-time";
@@ -94,7 +94,7 @@ function SubscriptionDetails({
         </ul>
       ) : (
         <p className="text-xs text-pretty text-muted-foreground">
-          {error ?? usage?.message ?? "Checking quota…"}
+          {error ?? usage?.message ?? <ThinkingShimmer>Checking quota…</ThinkingShimmer>}
         </p>
       )}
       {error && windows.length > 0 && (
@@ -151,7 +151,7 @@ export function SubscriptionQuotaWidget({
 
   return (
     <div
-      className="-mt-1 flex h-7 shrink-0 items-center justify-end px-2"
+      className="-mt-1 flex shrink-0 items-center justify-end px-2 pb-2"
       onPointerEnter={() => setEngaged(true)}
       onPointerLeave={() => setEngaged(false)}
       onFocus={() => setEngaged(true)}
@@ -204,16 +204,7 @@ export function SubscriptionQuotaWidget({
                 role="status"
                 className="flex shrink-0 items-center gap-1.5 self-start text-xs text-muted-foreground"
               >
-                {loading ? (
-                  <>
-                    <span className="motion-reduce:hidden">
-                      <Spinner aria-hidden="true" />
-                    </span>
-                    Refreshing…
-                  </>
-                ) : (
-                  updated
-                )}
+                {loading ? <ThinkingShimmer>Refreshing…</ThinkingShimmer> : updated}
               </p>
             </div>
             {several && tightest && (

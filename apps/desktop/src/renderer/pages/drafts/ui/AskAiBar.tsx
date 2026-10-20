@@ -5,6 +5,7 @@ import { IconCrossMedium } from "@central-icons-react/round-outlined-radius-3-st
 import { IconListBullets } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconListBullets";
 import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
+import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
 import {
   Composer,
@@ -173,9 +174,11 @@ export function AskAiBar({
         >
           <p className="flex items-center gap-1.5 px-4 pt-3 text-xs text-muted-foreground">
             <IconSparklesTwo aria-hidden="true" className="size-3.5 text-chart-2" />
-            {working
-              ? `Working on ${target}…`
-              : `Ask AI about ${target}. It can read this project’s code.`}
+            {working ? (
+              <ThinkingShimmer>{`Working on ${target}…`}</ThinkingShimmer>
+            ) : (
+              `Ask AI about ${target}. It can read this project’s code.`
+            )}
           </p>
           <ComposerEditor
             ref={editor}

@@ -64,7 +64,7 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
     });
 
     await expect(
-      form.getByRole("list", { name: "Attachments" }).getByRole("listitem"),
+      form.getByRole("list", { name: "Attached images" }).locator('[data-slot="attachment"]'),
     ).not.toHaveAttribute("aria-busy", "true");
 
     const original = await prompt.textContent();
