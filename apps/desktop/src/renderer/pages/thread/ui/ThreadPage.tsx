@@ -1,5 +1,6 @@
 import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
 import { isThreadUnread, type Project, type Session, type Thread } from "@chef/domain";
+import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
@@ -18,7 +19,6 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@chef/ui/components/popover";
-import { Spinner } from "@chef/ui/components/spinner";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -66,11 +66,8 @@ export function ThreadPage({ threadId }: { threadId: string }) {
 
   if (view.status !== "ready")
     return (
-      <div role="status" className="flex items-center justify-center gap-2 p-6">
-        <span className="motion-reduce:hidden">
-          <Spinner aria-hidden="true" />
-        </span>
-        Loading thread…
+      <div role="status" className="flex items-center justify-center p-6">
+        <ThinkingShimmer>Loading thread…</ThinkingShimmer>
       </div>
     );
 
@@ -176,9 +173,14 @@ function ConversationWorkspace({
               Review approval
             </Button>
           ) : (
-            <Badge variant="secondary">
-              {conversation.loading ? "Restoring conversation…" : statusLabels[conversation.status]}
-            </Badge>
+            (conversation.loading ||
+              (conversation.status !== "completed" && conversation.status !== "idle")) && (
+              <Badge variant="secondary">
+                {conversation.loading
+                  ? "Restoring conversation…"
+                  : statusLabels[conversation.status]}
+              </Badge>
+            )
           )}
         </>
       )}

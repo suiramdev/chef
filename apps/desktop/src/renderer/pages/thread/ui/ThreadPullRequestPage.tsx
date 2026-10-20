@@ -5,6 +5,7 @@ import { IconCircleCheck } from "@central-icons-react/round-outlined-radius-3-st
 import { IconCircleDotted } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDotted";
 import { IconMergeConflict } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMergeConflict";
 import type { Project, PullRequest, Repository, Thread, WorkspacePullRequest } from "@chef/domain";
+import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
@@ -311,9 +312,8 @@ export function ThreadPullRequestPage({
             </EmptyContent>
           </Empty>
         ) : !state.pullRequests ? (
-          <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
-            <Spinner aria-hidden="true" />
-            Checking GitHub…
+          <div className="flex items-center justify-center py-16 text-sm">
+            <ThinkingShimmer>Checking GitHub…</ThinkingShimmer>
           </div>
         ) : (
           state.pullRequests

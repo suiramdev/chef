@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { readFile, stat } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import path from "node:path";
 
@@ -247,7 +247,9 @@ async function requestDaemon(command: Command): Promise<Reply> {
     timeout = 30000;
   else if (command.type === "forge-status") timeout = 50000;
   else if (command.type === "update-harness") timeout = 200000;
-  else if (command.type === "rephrase-prompt") timeout = 120000;
+  else if (command.type === "rephrase-prompt" || command.type === "generate-commit-message")
+    timeout = 120000;
+  else if (command.type === "improve-draft") timeout = 210000;
   else if (
     command.type === "agent-account-status" ||
     command.type === "agent-account-models" ||
@@ -343,6 +345,8 @@ ipcMain.handle("chef:command", (_event, command: typeof Command.Encoded) =>
   requestDaemon(decodeCommand(command)),
 );
 
+let lastChosenParent: string | undefined;
+
 ipcMain.handle("chef:choose-directory", async (event) => {
   const window = BrowserWindow.fromWebContents(event.sender);
 
@@ -350,14 +354,57 @@ ipcMain.handle("chef:choose-directory", async (event) => {
   const result = await dialog.showOpenDialog(window, {
     title: "Choose a folder",
     buttonLabel: "Choose this folder",
+    defaultPath: lastChosenParent ?? app.getPath("home"),
     properties: ["openDirectory", "createDirectory"],
   });
 
-  return result.canceled ? null : (result.filePaths[0] ?? null);
+  const chosen = result.canceled ? null : (result.filePaths[0] ?? null);
+
+  if (chosen) lastChosenParent = path.dirname(chosen);
+
+  return chosen;
 });
 
-void app.whenReady().then(() => {
+async function installLinuxDesktopEntryForWaylandIcon(): Promise<void> {
+  const desktopName = process.env.CHROME_DESKTOP;
+
+  if (!desktopName) return;
+
+  const id = path.basename(desktopName, ".desktop");
+  const dataHome = process.env.XDG_DATA_HOME || path.join(app.getPath("home"), ".local/share");
+  const iconPath = path.join(dataHome, "icons/hicolor/512x512/apps", `${id}.png`);
+  const exec = app.isPackaged
+    ? `"${process.execPath}"`
+    : `"${process.execPath}" "${app.getAppPath()}"`;
+
+  await mkdir(path.dirname(iconPath), { recursive: true });
+  await writeFile(iconPath, await readFile(appIcon));
+  await mkdir(path.join(dataHome, "applications"), { recursive: true });
+  await writeFile(
+    path.join(dataHome, "applications", desktopName),
+    [
+      "[Desktop Entry]",
+      "Type=Application",
+      `Name=${app.isPackaged ? "Chef" : "Chef (dev)"}`,
+      `Exec=${exec}`,
+      `Icon=${iconPath}`,
+      `StartupWMClass=${id}`,
+      "Categories=Development;",
+      "Terminal=false",
+      ...(app.isPackaged ? [] : ["NoDisplay=true"]),
+      "",
+    ].join("\n"),
+  );
+}
+
+void app.whenReady().then(async () => {
   if (!app.isPackaged) app.dock?.setIcon(appIcon);
+
+  if (process.platform === "linux") {
+    await installLinuxDesktopEntryForWaylandIcon().catch((error: Error) =>
+      console.warn("Could not install the Chef desktop entry:", error.message),
+    );
+  }
 
   createWindow();
   app.on("activate", () => {

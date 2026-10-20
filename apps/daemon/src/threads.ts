@@ -132,22 +132,44 @@ export function removeThreadWorktree(workspacePath: string, signal: AbortSignal)
   );
 }
 
+function gitDefaultBranch(
+  repositoryPath: string,
+  branches: ReadonlyArray<string>,
+  signal: AbortSignal,
+): Effect.Effect<string | null> {
+  return attempt(() =>
+    git(repositoryPath, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], signal),
+  ).pipe(
+    Effect.map((remoteHead) => remoteHead.replace(/^origin\//, "")),
+    Effect.orElseSucceed(() => ""),
+    Effect.map(
+      (remoteHead) =>
+        [remoteHead, "main", "master"].find((branch) => branch && branches.includes(branch)) ??
+        null,
+    ),
+  );
+}
+
+function listBranches(repositoryPath: string, signal: AbortSignal) {
+  return Effect.gen(function* () {
+    const listed = yield* attempt(() =>
+      git(repositoryPath, ["for-each-ref", "--format=%(refname:short)", "refs/heads"], signal),
+    );
+
+    const current = yield* attempt(() => git(repositoryPath, ["branch", "--show-current"], signal));
+    const branches = listed.split("\n").filter(Boolean);
+    const defaultBranch = yield* gitDefaultBranch(repositoryPath, branches, signal);
+
+    return { current: current || null, defaultBranch, branches };
+  });
+}
+
 export function repositoryBranches(
   repositoryPath: string,
   signal: AbortSignal,
-): Promise<{ current: string | null; branches: string[] }> {
+): Promise<{ current: string | null; defaultBranch: string | null; branches: string[] }> {
   return runPromise(
-    Effect.gen(function* () {
-      const listed = yield* attempt(() =>
-        git(repositoryPath, ["for-each-ref", "--format=%(refname:short)", "refs/heads"], signal),
-      );
-
-      const current = yield* attempt(() =>
-        git(repositoryPath, ["branch", "--show-current"], signal),
-      );
-
-      return { current: current || null, branches: listed.split("\n").filter(Boolean) };
-    }).pipe(
+    listBranches(repositoryPath, signal).pipe(
       Effect.mapError(
         () =>
           new RepositoryError(
@@ -155,6 +177,20 @@ export function repositoryBranches(
             "repository",
           ),
       ),
+    ),
+  );
+}
+
+export function projectBaseBranch(
+  repository: Repository,
+  signal: AbortSignal,
+): Promise<string | null> {
+  if (repository.baseBranch !== null) return Promise.resolve(repository.baseBranch);
+
+  return runPromise(
+    listBranches(repository.repositoryPath, signal).pipe(
+      Effect.map(({ defaultBranch }) => defaultBranch),
+      Effect.orElseSucceed(() => null),
     ),
   );
 }

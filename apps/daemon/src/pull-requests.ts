@@ -419,7 +419,7 @@ export function failureKind(
     : "failed";
 }
 
-function lookup(head: Head): Effect.Effect<Result> {
+function lookup(head: Head, baseBranch: string | null): Effect.Effect<Result> {
   const repository = `${head.owner}/${head.name}`;
 
   return graphql(head.hostname, [
@@ -439,6 +439,7 @@ function lookup(head: Head): Effect.Effect<Result> {
         );
 
       const base = data.repository.parent ?? data.repository;
+      const branch = baseBranch ?? base.defaultBranchRef?.name;
 
       return Effect.succeed<Result>({
         status: "none",
@@ -446,9 +447,7 @@ function lookup(head: Head): Effect.Effect<Result> {
           repository: data.repository.nameWithOwner,
           branch: head.ref.replace(/^refs\/heads\//, ""),
         },
-        base: base.defaultBranchRef
-          ? { repository: base.nameWithOwner, branch: base.defaultBranchRef.name }
-          : null,
+        base: branch ? { repository: base.nameWithOwner, branch } : null,
       });
     }),
     Effect.catchAll((cause) =>
@@ -570,15 +569,13 @@ export function threadPullRequests(
   return runPromise(
     Effect.forEach(
       thread.workspaces,
-      (workspace) =>
-        resolveWorkspace(
-          workspace,
-          repositories.find((item) => item.id === workspace.repositoryId),
-          signal,
-        ).pipe(
+      (workspace) => {
+        const repository = repositories.find((item) => item.id === workspace.repositoryId);
+
+        return resolveWorkspace(workspace, repository, signal).pipe(
           Effect.flatMap((resolved) =>
             resolved.kind === "published"
-              ? lookup(resolved.head).pipe(
+              ? lookup(resolved.head, repository?.baseBranch ?? null).pipe(
                   Effect.map((result) => ({
                     repositoryId: workspace.repositoryId,
                     branch: resolved.branch,
@@ -593,7 +590,8 @@ export function threadPullRequests(
                   result: resolved.result,
                 }),
           ),
-        ),
+        );
+      },
       { concurrency: "unbounded" },
     ),
   );
@@ -867,7 +865,9 @@ export function createPullRequest(
 
       const { repository } = target.data;
       const base = repository.parent ?? repository;
-      const baseRefName = base.defaultBranchRef?.name;
+      const baseRefName =
+        repositories.find((item) => item.id === workspace.repositoryId)?.baseBranch ??
+        base.defaultBranchRef?.name;
 
       if (!baseRefName)
         return yield* Effect.fail(
@@ -877,7 +877,7 @@ export function createPullRequest(
       if (!repository.parent && head.ref === `refs/heads/${baseRefName}`)
         return yield* Effect.fail(
           new RepositoryError(
-            `${branch} is published to ${head.owner}/${head.name}'s default branch ${baseRefName}. Create a separate branch for this work, then create its pull request.`,
+            `${branch} is published to ${head.owner}/${head.name}'s base branch ${baseRefName}. Create a separate branch for this work, then create its pull request.`,
             "repository",
           ),
         );

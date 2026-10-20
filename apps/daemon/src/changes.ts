@@ -517,6 +517,15 @@ function textContent(content: Buffer): string | null {
   return Either.isRight(decoded) ? decoded.right : null;
 }
 
+export function workingText(workspacePath: string, file: ChangedFile): Promise<string | null> {
+  return runPromise(
+    attempt(() => workingContent(workspacePath, file)).pipe(
+      Effect.map(textContent),
+      Effect.orElseSucceed(() => null),
+    ),
+  );
+}
+
 export function readWorkspaceFileDiff(
   workspace: ThreadWorkspace,
   path: string,

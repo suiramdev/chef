@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import packager from "@electron/packager";
+import { packager } from "@electron/packager";
 
 const desktopDir = fileURLToPath(new URL("../", import.meta.url));
 const daemonDir = path.resolve(desktopDir, "../daemon");
@@ -78,7 +78,12 @@ try {
 
   await writeFile(
     path.join(appDir, "package.json"),
-    JSON.stringify({ name: "chef", version: desktopManifest.version, main: "dist/main/index.js" }),
+    JSON.stringify({
+      name: "chef",
+      desktopName: "chef.desktop",
+      version: desktopManifest.version,
+      main: "dist/main/index.js",
+    }),
   );
 
   await cp(path.join(daemonDir, "dist"), path.join(resourcesDir, "dist"), {

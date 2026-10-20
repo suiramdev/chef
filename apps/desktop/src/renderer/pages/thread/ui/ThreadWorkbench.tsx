@@ -17,6 +17,7 @@ import type {
   ThreadPane,
   ThreadSplit,
 } from "@chef/domain";
+import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
 import {
   DropdownMenu,
@@ -576,6 +577,9 @@ export function ThreadWorkbench({
                           type="button"
                           className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-ring"
                           onClick={() => selectTab(group.id, tab.id)}
+                          onAuxClick={(event) => {
+                            if (event.button === 1) closeTab(group.id, tab.id);
+                          }}
                           onKeyDown={(event) => {
                             if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
                               return;
@@ -901,7 +905,9 @@ export function ThreadWorkbench({
                   />
                 ) : repositoryId ? (
                   pane.sessionId && !session ? (
-                    <p role="status">Restoring terminal Session…</p>
+                    <p role="status">
+                      <ThinkingShimmer>Restoring terminal Session…</ThinkingShimmer>
+                    </p>
                   ) : (
                     <ThreadTerminal
                       session={session}

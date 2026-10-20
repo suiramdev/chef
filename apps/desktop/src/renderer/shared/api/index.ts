@@ -28,6 +28,7 @@ import {
   type Command,
   type AgentAccountLoginCommand,
   type CreateProjectCommand,
+  type GenerateCommitMessageCommand,
   type ImproveDraftCommand,
   type RephrasedMention,
   type RephrasePromptCommand,
@@ -268,13 +269,21 @@ export const desktop = {
   repositoryBranches: async (
     projectId: string,
     repositoryId: string,
-  ): Promise<{ current: string | null; branches: ReadonlyArray<string> }> => {
+  ): Promise<{
+    current: string | null;
+    defaultBranch: string | null;
+    branches: ReadonlyArray<string>;
+  }> => {
     const response = await send({ type: "repository-branches", projectId, repositoryId });
 
     if (response.type !== "repository-branches")
       throw new Error("Unexpected response from the local service");
 
-    return { current: response.current, branches: response.branches };
+    return {
+      current: response.current,
+      defaultBranch: response.defaultBranch,
+      branches: response.branches,
+    };
   },
   workspaceChanges: async (threadId: string, repositoryId: string): Promise<WorkspaceChanges> => {
     const response = await send({ type: "workspace-changes", threadId, repositoryId });
@@ -402,6 +411,22 @@ export const desktop = {
     const response = await send({ type: "cancel-draft-improvement", requestId });
 
     if (response.type !== "draft-improvement-cancelled")
+      throw new Error("Unexpected response from the local service");
+  },
+  generateCommitMessage: async (
+    command: Omit<GenerateCommitMessageCommand, "type">,
+  ): Promise<string> => {
+    const response = await send({ type: "generate-commit-message", ...command });
+
+    if (response.type !== "commit-message-generated")
+      throw new Error("Unexpected response from the local service");
+
+    return response.message;
+  },
+  cancelCommitMessage: async (requestId: string): Promise<void> => {
+    const response = await send({ type: "cancel-commit-message", requestId });
+
+    if (response.type !== "commit-message-cancelled")
       throw new Error("Unexpected response from the local service");
   },
   cancelRephrase: async (rephraseId: string): Promise<void> => {

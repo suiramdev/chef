@@ -1,4 +1,5 @@
 import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
+import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Accordion } from "@chef/ui/components/accordion";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
@@ -355,9 +356,8 @@ export function AgentAccountsSettings() {
                             </p>
                           )}
                           {!load || load.loading ? (
-                            <p role="status" className="flex items-center gap-2 text-sm">
-                              <Spinner />
-                              Checking connection…
+                            <p role="status" className="text-sm">
+                              <ThinkingShimmer>Checking connection…</ThinkingShimmer>
                             </p>
                           ) : load.error ? (
                             <p role="alert" className="text-sm">

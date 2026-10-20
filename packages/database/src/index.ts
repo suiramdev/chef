@@ -120,6 +120,11 @@ export interface Database {
     repositoryId: string,
     repository: RepositoryLocation,
   ): Promise<"relocated" | "missing" | "duplicate">;
+  setRepositoryBaseBranch(
+    projectId: string,
+    repositoryId: string,
+    branch: Repository["baseBranch"],
+  ): Promise<boolean>;
   setProjectImage(projectId: string, image: Project["image"]): Promise<boolean>;
   setProjectArchived(projectId: string, archived: boolean): Promise<boolean>;
   deleteProject(
@@ -258,6 +263,11 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             if (!projectColumns.some((column) => column.name === "archived_at"))
               yield* sql`ALTER TABLE projects ADD COLUMN archived_at TEXT`;
+
+            const repositoryColumns = yield* sql<{ name: string }>`PRAGMA table_info(repositories)`;
+
+            if (!repositoryColumns.some((column) => column.name === "base_branch"))
+              yield* sql`ALTER TABLE repositories ADD COLUMN base_branch TEXT`;
 
             yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS repositories_project_identity ON repositories(project_id, id)`;
             const threadColumns = yield* sql<{ name: string }>`PRAGMA table_info(threads)`;
@@ -832,7 +842,8 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           const rows =
             yield* sql`SELECT id, project_id AS projectId, name, repository_path AS repositoryPath,
-        remote_url AS remoteUrl, provider, owner, avatar_url AS avatarUrl FROM repositories ORDER BY name, id`;
+        remote_url AS remoteUrl, provider, owner, avatar_url AS avatarUrl,
+        base_branch AS baseBranch FROM repositories ORDER BY name, id`;
 
           const repositories = Schema.decodeUnknownSync(Schema.Array(StoredRepository))(rows);
           const byProject = new Map<string, Repository[]>();
@@ -1218,6 +1229,16 @@ export async function openDatabase(filename: string): Promise<Database> {
               return rows.length === 0 ? ("missing" as const) : ("relocated" as const);
             }),
           );
+        }),
+      ),
+    setRepositoryBaseBranch: (projectId, repositoryId, branch) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql`UPDATE repositories SET base_branch = ${branch}
+            WHERE id = ${repositoryId} AND project_id = ${projectId} RETURNING id`;
+
+          return rows.length !== 0;
         }),
       ),
     setProjectImage: (projectId, image) =>

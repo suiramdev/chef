@@ -299,7 +299,7 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
 
           expect(refused).toMatchObject({
             type: "error",
-            message: `${branch} is published to ada/engine's default branch ${branch}. Create a separate branch for this work, then create its pull request.`,
+            message: `${branch} is published to ada/engine's base branch ${branch}. Create a separate branch for this work, then create its pull request.`,
           });
 
           expect(requests.some((item) => item.query.includes("createPullRequest"))).toBe(false);

@@ -2895,6 +2895,107 @@ test("controlled CLI: a new worktree starts from main even when the checkout is 
   });
 });
 
+test("controlled CLI: a Project's base branch is where new worktrees start", async () => {
+  test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repository = path.join(desktop.directory, "engine");
+
+    await commitFixture(repository);
+    git(repository, "checkout", "-b", "dev");
+    await writeFile(path.join(repository, "DEV.txt"), "Dev work\n");
+    git(repository, "add", "DEV.txt");
+    commit(repository, "Dev work");
+    const devHead = git(repository, "rev-parse", "HEAD");
+    git(repository, "checkout", "main");
+
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+    });
+
+    const created = await project(window, [repository]);
+    await window.evaluate((id) => {
+      location.hash = `/settings/projects/${id}`;
+    }, created.id);
+
+    const base = window.getByRole("combobox", { name: "Base branch", exact: true });
+
+    await expect(base).toHaveText("Git default (main)");
+    await expect(base).toBeEnabled();
+
+    await base.click();
+    await window.getByRole("option", { name: "dev", exact: true }).click();
+
+    await expect(base).toHaveText("dev");
+    await expect
+      .poll(
+        async () =>
+          (await snapshot(window)).projects.find((item) => item.id === created.id)?.repositories[0]
+            ?.baseBranch,
+      )
+      .toBe("dev");
+
+    await window.evaluate(() => {
+      location.hash = "/";
+    });
+
+    await expect(
+      window.getByRole("button", { name: "Base branch for engine: dev", exact: true }),
+    ).toBeVisible();
+
+    await window.getByRole("combobox", { name: "Prompt", exact: true }).fill("Discuss the product");
+    await window.getByRole("button", { name: "Start conversation", exact: true }).click();
+
+    await expect(window).toHaveURL(/#\/threads\/[0-9a-f-]+$/);
+
+    const threadId = new URL(window.url()).hash.split("/").at(-1)!;
+    const thread = await finished(window, threadId);
+
+    expect(git(thread.workspaces[0]!.workspacePath, "rev-parse", "HEAD")).toBe(devHead);
+    expect(git(repository, "branch", "--show-current")).toBe("main");
+  });
+});
+
+test("controlled CLI: without a Project base branch, new worktrees start from origin's default branch", async () => {
+  test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repository = path.join(desktop.directory, "engine");
+
+    await commitFixture(repository);
+    git(repository, "branch", "-m", "main", "trunk");
+    const trunkHead = git(repository, "rev-parse", "HEAD");
+    git(repository, "checkout", "-b", "feature");
+    await writeFile(path.join(repository, "FEATURE.txt"), "Feature work\n");
+    git(repository, "add", "FEATURE.txt");
+    commit(repository, "Feature work");
+    git(repository, "update-ref", "refs/remotes/origin/trunk", trunkHead);
+    git(repository, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+    });
+
+    await project(window, [repository]);
+    await window.getByRole("link", { name: "New thread", exact: true }).click();
+
+    await expect(
+      window.getByRole("button", { name: "Base branch for engine: trunk", exact: true }),
+    ).toBeVisible();
+
+    await window.getByRole("combobox", { name: "Prompt", exact: true }).fill("Discuss the product");
+    await window.getByRole("button", { name: "Start conversation", exact: true }).click();
+
+    await expect(window).toHaveURL(/#\/threads\/[0-9a-f-]+$/);
+
+    const threadId = new URL(window.url()).hash.split("/").at(-1)!;
+    const thread = await finished(window, threadId);
+
+    expect(git(thread.workspaces[0]!.workspacePath, "rev-parse", "HEAD")).toBe(trunkHead);
+    expect(git(repository, "branch", "--show-current")).toBe("feature");
+  });
+});
+
 test("controlled CLI: a Thread groups its worktrees in one folder named after each Repository", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
   await withDesktop(async (desktop) => {
@@ -4434,6 +4535,12 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
 
     await window.keyboard.press("Tab");
 
+    await expect(
+      window.getByRole("button", { name: "Rephrase prompt", exact: true }),
+    ).toBeFocused();
+
+    await window.keyboard.press("Tab");
+
     await expect(accountChoice).toBeFocused();
 
     const traitsChoice = window.getByRole("button", { name: /^Model options: / });
@@ -4456,6 +4563,10 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
     await expect(
       window.getByRole("button", { name: "Approval mode: Ask", exact: true }),
     ).toBeFocused();
+
+    await window.keyboard.press("Tab");
+
+    await expect(window.getByRole("button", { name: "Plan mode", exact: true })).toBeFocused();
 
     await window.keyboard.press("Tab");
 
@@ -5726,6 +5837,7 @@ test("Git panel stages, discards, commits, publishes and pulls a Thread workspac
     const window = await desktop.launch({
       PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
       CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+      CHEF_FIXTURE_GATE: path.join(desktop.directory, "gate"),
     });
 
     await window.route(/^https?:\/\//, (route) => route.abort());
@@ -5775,6 +5887,22 @@ test("Git panel stages, discards, commits, publishes and pulls a Thread workspac
     await desktop.screenshot(test.info().outputPath("git-panel-dirty.png"));
 
     const message = changes.getByRole("textbox", { name: "Commit message", exact: true });
+    const generate = changes.getByRole("button", { name: "Generate commit message", exact: true });
+    const commitPrompts = async () =>
+      (await readFile(fixture.logFile, "utf8"))
+        .split("\n")
+        .filter((line) => line.includes('"kind":"commit-message"'));
+
+    await generate.click();
+
+    await expect(message).toHaveValue("Update README.txt\n\nFollows Fixture");
+    await expect(message).toBeFocused();
+
+    const [stagedPrompt] = await commitPrompts();
+
+    expect(stagedPrompt).toContain("Edited in the panel");
+    expect(stagedPrompt).not.toContain("notes.txt");
+
     await message.fill("Update readme");
     await message.press("ControlOrMeta+Enter");
 
@@ -5782,6 +5910,28 @@ test("Git panel stages, discards, commits, publishes and pulls a Thread workspac
     expect(git(workspace.workspacePath, "log", "-1", "--format=%s")).toBe("Update readme");
     await expect(fileDisclosure(changes, "notes.txt").trigger).toBeVisible();
     await expect(changes.getByRole("button", { name: "Commit all", exact: true })).toBeDisabled();
+
+    await message.fill("hold");
+    await generate.click();
+
+    const writing = changes.getByRole("status").getByText("Writing a commit message…");
+
+    await expect(writing).toBeVisible();
+    await expect(message).not.toBeEditable();
+
+    await changes.getByRole("button", { name: "Stop", exact: true }).click();
+
+    await expect(writing).toHaveCount(0);
+    await expect(message).toHaveValue("hold");
+    await expect(message).toBeEditable();
+    await expect(generate).toBeEnabled();
+    await expect(changes.getByRole("alert")).toHaveCount(0);
+
+    await message.fill("docs");
+    await generate.click();
+
+    await expect(message).toHaveValue("docs: Add notes.txt\n\nFollows Update readme");
+    expect((await commitPrompts())[1]).toContain("--- new file notes.txt\\nNotes");
 
     await message.fill("Add notes");
     await changes.getByRole("button", { name: "More commit actions", exact: true }).click();

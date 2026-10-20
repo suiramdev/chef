@@ -1,5 +1,6 @@
 import { IconCrossSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossSmall";
 import { Button } from "@chef/ui/components/button";
+import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { Activity, useEffect, useLayoutEffect } from "react";
 
@@ -125,14 +126,16 @@ export function PageTabPanels() {
 
   return tabs.map((tab) => (
     <Activity key={tab.id} mode={tab.id === activeId ? "visible" : "hidden"}>
-      <div
+      <ScrollArea
         role="tabpanel"
         id={`page-panel-${tab.id}`}
         aria-labelledby={`page-tab-${tab.id}`}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+        className="min-h-0 flex-1"
       >
-        <PageTabContext.Provider value={tab.id}>{renderPage(tab.match)}</PageTabContext.Provider>
-      </div>
+        <div className="flex h-full flex-col">
+          <PageTabContext.Provider value={tab.id}>{renderPage(tab.match)}</PageTabContext.Provider>
+        </div>
+      </ScrollArea>
     </Activity>
   ));
 }

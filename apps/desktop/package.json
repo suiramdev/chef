@@ -4,7 +4,7 @@
   "private": true,
   "main": "dist/main/index.js",
   "scripts": {
-    "start": "electron-vite dev --watch -- --ozone-platform-hint=auto",
+    "start": "install-electron && electron-vite dev --watch",
     "build": "electron-vite build",
     "package": "bun run --cwd ../daemon build && bun run build && node tooling/package.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -33,7 +33,7 @@
     "zustand": "^5.0.8"
   },
   "devDependencies": {
-    "@electron/packager": "^18.3.5",
+    "@electron/packager": "^20.3.0",
     "@playwright/test": "^1.55.0",
     "@tailwindcss/vite": "^4.1.12",
     "@types/node": "^22.18.0",
@@ -41,10 +41,11 @@
     "@types/react-dom": "^19.1.7",
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^5.0.4",
-    "electron": "^37.3.0",
-    "electron-vite": "^4.0.1",
+    "electron": "^44.9.1",
+    "electron-vite": "^6.0.0",
     "playwright": "^1.55.0",
     "tailwindcss": "^4.1.12",
     "vite": "^7.1.3"
-  }
+  },
+  "desktopName": "chef-dev.desktop"
 }

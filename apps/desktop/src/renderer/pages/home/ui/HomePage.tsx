@@ -5,11 +5,10 @@ import { useEffect, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState } from "../../../shared/api";
-import { useWallpaper } from "../model/wallpaper";
+import { useWallpaper } from "../../../shared/model";
 import { ActivityOverview } from "./ActivityOverview";
 import { DitherHero } from "./DitherHero";
 import { NewThreadComposer } from "./NewThreadComposer";
-import { WallpaperMenu } from "./WallpaperMenu";
 
 function EmptyState({
   icon,
@@ -39,7 +38,7 @@ function EmptyState({
 
 export function HomePage({ initialProjectId }: { initialProjectId?: string }) {
   const { view } = useDesktopState();
-  const { wallpaper, choose, reset } = useWallpaper();
+  const { wallpaper } = useWallpaper();
   const selectedProjectId =
     view.status === "ready" &&
     view.snapshot.projects.some(
@@ -61,9 +60,6 @@ export function HomePage({ initialProjectId }: { initialProjectId?: string }) {
   return (
     <div className="relative flex flex-1 flex-col">
       <DitherHero wallpaper={wallpaper} />
-      <div className="absolute end-3 top-3 z-10">
-        <WallpaperMenu wallpaper={wallpaper} onChoose={choose} onReset={reset} />
-      </div>
       <NewThreadComposer initialProjectId={initialProjectId} />
       {projects.length > 0 && <ActivityOverview projects={projects} />}
     </div>
