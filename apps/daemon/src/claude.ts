@@ -80,6 +80,7 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
   let cleanup: Promise<void> | undefined;
   let stderr = "";
   let activeQuery: Query | undefined;
+  const sessionInputOpen = Promise.withResolvers<void>();
   const stop = (): Promise<void> => {
     cleanup ??= runPromise(
       attempt(async () => {
@@ -94,6 +95,7 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
       }).pipe(
         Effect.ensuring(
           Effect.sync(() => {
+            sessionInputOpen.resolve();
             controller.abort(request.signal.reason);
             activeQuery?.close();
           }),
@@ -119,6 +121,10 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
   let messageId: string | undefined;
   let sessionId: string | undefined;
   let result: SDKResultSuccess | undefined;
+  let turnEnded = false;
+  let textEmitted = false;
+  let liveBackgroundTasks: ReadonlySet<string> = new Set();
+  const callsSettledByTaskNotification = new Set<string>();
   const tools = new Map<string, ToolActivity>();
   const toolBlocks = new Map<number, { callId: string; json: string; oversized: boolean }>();
   const toolInputLimit = 65536;
@@ -215,6 +221,15 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
         "running",
         operation(activity.toolName, input),
       );
+  };
+
+  const emitText = async (text: string) => {
+    if (!request.onText || !text) return;
+    if (turnEnded && textEmitted) await request.onText("\n\n");
+
+    turnEnded = false;
+    textEmitted = true;
+    await request.onText(text);
   };
 
   return runPromise(
@@ -388,9 +403,7 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
 
       await request.onUsage?.(null, request.resume);
       activeQuery = query({
-        prompt: request.images?.length
-          ? userMessage(request.prompt, request.images)
-          : request.prompt,
+        prompt: userMessage(request.prompt, request.images ?? [], sessionInputOpen.promise),
         options,
       });
 
@@ -404,6 +417,35 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
         ) {
           sessionId = message.session_id;
           await request.onSession?.(sessionId);
+        }
+
+        if (message.type === "system" && message.subtype === "background_tasks_changed")
+          liveBackgroundTasks = new Set(
+            message.tasks.filter((task) => !task.ambient).map((task) => task.task_id),
+          );
+
+        if (
+          message.type === "system" &&
+          message.subtype === "task_started" &&
+          message.is_backgrounded &&
+          message.tool_use_id
+        )
+          callsSettledByTaskNotification.add(message.tool_use_id);
+
+        if (
+          message.type === "system" &&
+          message.subtype === "task_notification" &&
+          message.tool_use_id &&
+          callsSettledByTaskNotification.delete(message.tool_use_id)
+        ) {
+          const activity = tools.get(message.tool_use_id);
+
+          if (activity)
+            await updateTool(
+              message.tool_use_id,
+              activity.toolName,
+              message.status === "completed" ? "completed" : "failed",
+            );
         }
 
         if (
@@ -458,7 +500,7 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
             message.event.delta.type === "text_delta"
           ) {
             if (messageId) streamed.add(messageId);
-            await request.onText?.(message.event.delta.text);
+            await emitText(message.event.delta.text);
           }
 
           if (
@@ -477,7 +519,7 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
               await request.onThinking?.(block.thinking);
 
             if (block.type === "text" && !streamed.has(message.message.id))
-              await request.onText?.(block.text);
+              await emitText(block.text);
 
             if (block.type === "tool_use")
               await updateTool(
@@ -500,7 +542,12 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
           !isDetachedToolResult(message.tool_use_result)
         ) {
           for (const block of message.message.content) {
-            if (block.type !== "tool_result") continue;
+            if (
+              block.type !== "tool_result" ||
+              callsSettledByTaskNotification.has(block.tool_use_id)
+            )
+              continue;
+
             const activity = tools.get(block.tool_use_id);
 
             if (activity)
@@ -541,10 +588,15 @@ export function runClaude(request: AgentRequest): Promise<AgentResult> {
             throw new Error(message.result || "Claude Code could not complete this turn.");
 
           result = message;
+          turnEnded = true;
+
+          if (liveBackgroundTasks.size > 0) continue;
 
           break;
         }
       }
+
+      request.signal.throwIfAborted();
 
       if (!result)
         throw new Error(
@@ -708,6 +760,7 @@ export async function readClaudeModels(
 async function* userMessage(
   text: string,
   images: ReadonlyArray<AgentImage>,
+  keepOpenUntil: Promise<void>,
 ): AsyncGenerator<SDKUserMessage> {
   yield {
     type: "user",
@@ -723,6 +776,8 @@ async function* userMessage(
       ],
     },
   };
+
+  await keepOpenUntil;
 }
 
 function probeClaude<T>(
