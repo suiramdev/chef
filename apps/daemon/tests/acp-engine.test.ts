@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { ToolActivity } from "@chef/domain";
 import { Cause, Duration, Effect, Exit, Option, Schema, Stream } from "effect";
 
 import type { AgentApprovalDecision, AgentApprovalRequest } from "../src/agents";
@@ -66,7 +67,10 @@ const LogEntry = Schema.Struct({
 const decodeLogEntry = Schema.decodeUnknownSync(Schema.fromJsonString(LogEntry));
 
 async function agentLog() {
-  return (await readFile(logPath, "utf8")).trim().split("\n").map(decodeLogEntry);
+  return (await readFile(logPath, "utf8"))
+    .trim()
+    .split("\n")
+    .map((line) => decodeLogEntry(line));
 }
 
 async function alive(pids: readonly number[]) {
@@ -178,7 +182,7 @@ describe("ACP engine", () => {
     ]);
 
     const token: ResumeToken = { engine: "omp", value: "fake-session-1", cwd: directory };
-    const tool = (status: string) => ({
+    const tool = (status: ToolActivity["status"]): EngineEvent => ({
       type: "tool.updated",
       activity: { callId: "call-1", toolName: "Run ls", status, operation: { command: "ls -la" } },
     });
