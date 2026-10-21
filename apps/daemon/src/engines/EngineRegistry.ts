@@ -3,16 +3,19 @@ import { Effect } from "effect";
 
 import { claudeCodeDriver } from "./claude/ClaudeCodeDriver";
 import { EngineUnavailable, type EngineDriver, type EngineKind } from "./Engine";
+import { piDriver } from "./pi/PiDriver";
 
 const engines: Readonly<Record<HarnessId, EngineKind | null>> = {
   claude: "claude-code",
   codex: null,
   opencode: null,
   amp: null,
+  pi: "pi",
 };
 
 const drivers: Readonly<Record<EngineKind, EngineDriver>> = {
   "claude-code": claudeCodeDriver,
+  pi: piDriver,
 };
 
 export const EngineRegistry = {
