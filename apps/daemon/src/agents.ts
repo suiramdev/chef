@@ -1,4 +1,5 @@
 import type {
+  ApprovalMode,
   ApprovalQuestion,
   EffortLevel,
   HarnessId,
@@ -69,6 +70,7 @@ export interface AgentRequest {
   effort: EffortLevel | null;
   fastMode: boolean;
   planMode?: boolean;
+  approvalMode?: ApprovalMode;
   launchArguments: readonly string[];
   autoCompactWindow: number | null;
   prompt: string;
@@ -127,6 +129,7 @@ function dispatch(
       "generation.started": ({ sessionId }) => notify(() => request.onUsage?.(null, sessionId)),
       "usage.reported": ({ report, sessionId }) =>
         notify(() => request.onUsage?.(report, sessionId)),
+      notice: () => Effect.void,
       "turn.completed": () => Effect.void,
     }),
   );
@@ -168,6 +171,7 @@ export function runEngineTurn<A, E>(
             effort: request.effort,
             fastMode: request.fastMode,
             planMode: request.planMode,
+            approvalMode: request.approvalMode,
             autoCompactWindow: request.autoCompactWindow,
           },
           resume: Option.fromNullishOr(request.resume).pipe(

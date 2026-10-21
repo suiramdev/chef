@@ -1,4 +1,4 @@
-import type { RunUsage, ToolActivity } from "@chef/domain";
+import type { ApprovalMode, RunUsage, ToolActivity } from "@chef/domain";
 import { Data, type Effect, type Option, type Scope, type Stream } from "effect";
 
 import type {
@@ -9,7 +9,7 @@ import type {
   AgentRequest,
 } from "../agents";
 
-export type EngineKind = "claude-code";
+export type EngineKind = "claude-code" | "pi";
 
 export interface ResumeToken {
   readonly engine: EngineKind;
@@ -61,12 +61,23 @@ export type EngineRequestId = string;
 
 export type EngineResponse = AgentApprovalDecision;
 
+export type ToolKind =
+  | "read"
+  | "edit"
+  | "delete"
+  | "move"
+  | "search"
+  | "execute"
+  | "think"
+  | "fetch"
+  | "other";
+
 export type EngineEvent =
   | { readonly type: "session.ready"; readonly resumeToken: ResumeToken }
   | { readonly type: "turn.started" }
   | { readonly type: "message.delta"; readonly text: string }
   | { readonly type: "reasoning.delta"; readonly text: string }
-  | { readonly type: "tool.updated"; readonly activity: ToolActivity }
+  | { readonly type: "tool.updated"; readonly activity: ToolActivity; readonly kind?: ToolKind }
   | {
       readonly type: "approval.requested";
       readonly requestId: EngineRequestId;
@@ -77,8 +88,19 @@ export type EngineEvent =
       readonly type: "usage.reported";
       readonly report: RunUsage;
       readonly sessionId: string | null;
+      readonly cumulative?: boolean;
     }
-  | { readonly type: "turn.completed"; readonly structuredOutput: unknown };
+  | {
+      readonly type: "notice";
+      readonly level: "info" | "warning" | "error";
+      readonly text: string;
+    }
+  | {
+      readonly type: "turn.completed";
+      readonly structuredOutput: unknown;
+      readonly status?: "completed" | "interrupted" | "failed";
+      readonly error?: string;
+    };
 
 export class EngineUnavailable extends Data.TaggedError("EngineUnavailable")<{
   readonly message: string;
@@ -92,7 +114,16 @@ export class EngineTurnFailed extends Data.TaggedError("EngineTurnFailed")<{
   readonly cause: unknown;
 }> {}
 
-export type EngineError = EngineUnavailable | EngineProtocolError | EngineTurnFailed;
+export class EngineOptionUnsupported extends Data.TaggedError("EngineOptionUnsupported")<{
+  readonly option: string;
+  readonly message: string;
+}> {}
+
+export type EngineError =
+  | EngineUnavailable
+  | EngineProtocolError
+  | EngineTurnFailed
+  | EngineOptionUnsupported;
 
 export interface OpenSessionInput {
   readonly executable: string;
@@ -108,6 +139,7 @@ export interface OpenSessionInput {
     readonly effort: AgentRequest["effort"];
     readonly fastMode: boolean;
     readonly planMode?: boolean;
+    readonly approvalMode?: ApprovalMode;
     readonly autoCompactWindow: number | null;
   };
   readonly resume: Option.Option<ResumeToken>;
@@ -129,7 +161,7 @@ export interface EngineSession {
   readonly respond: (
     requestId: EngineRequestId,
     response: Effect.Effect<EngineResponse, unknown>,
-  ) => Effect.Effect<void>;
+  ) => Effect.Effect<void, EngineError>;
   readonly resumeToken: Effect.Effect<Option.Option<ResumeToken>>;
 }
 

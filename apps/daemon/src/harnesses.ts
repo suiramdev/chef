@@ -17,6 +17,7 @@ const harnesses = [
   { id: "codex", name: "Codex" },
   { id: "opencode", name: "OpenCode" },
   { id: "amp", name: "Amp" },
+  { id: "pi", name: "Pi" },
 ] as const;
 
 export interface DiscoveredHarness {
