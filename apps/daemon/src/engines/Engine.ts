@@ -9,7 +9,7 @@ import type {
   AgentRequest,
 } from "../agents";
 
-export type EngineKind = "claude-code";
+export type EngineKind = "claude-code" | "omp" | "opencode-acp";
 
 export interface ResumeToken {
   readonly engine: EngineKind;
