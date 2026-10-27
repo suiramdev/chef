@@ -48,7 +48,7 @@ function sections(all: ReadonlyArray<EnvironmentView>): Array<Section> {
     const activity = new Map(snapshot?.activity.map((entry) => [entry.threadId, entry.status]));
     const data = (snapshot?.threads ?? [])
       .filter((thread) => thread.archivedAt === null)
-      .toSorted((left, right) => right.lastActivityAt.localeCompare(left.lastActivityAt))
+      .sort((left, right) => right.lastActivityAt.localeCompare(left.lastActivityAt))
       .map((thread) => ({
         environment,
         thread,
