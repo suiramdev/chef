@@ -79,6 +79,49 @@ test("a taken port is reported with its holder and the listener stays off", asyn
   expect(stored()).toBeNull();
 });
 
+test("a failed move to a taken port keeps the current listener up", async () => {
+  const { tcp, stored } = listener(() => loopback);
+
+  await tcp.enable("127.0.0.1", 0, null);
+  const port = tcp.status().port;
+  const taken = await occupy();
+  const error = await tcp.enable("127.0.0.1", taken.port, null).then(
+    () => null,
+    (cause: unknown) => cause,
+  );
+
+  expect(error instanceof RemoteAccessError && error.code).toBe("port-in-use");
+  expect(tcp.status()).toMatchObject({ state: "listening", host: "127.0.0.1", port });
+  expect(stored()).toMatchObject({ enabled: true, host: "127.0.0.1", port });
+  expect(await fetch(`http://127.0.0.1:${port}/`).then((response) => response.status)).toBe(200);
+});
+
+test("a failed move while unreachable keeps watching the current address", async () => {
+  let interfaces = loopback;
+  const { tcp } = listener(() => interfaces);
+
+  await tcp.enable("127.0.0.1", 0, null);
+  const port = tcp.status().port;
+
+  interfaces = {};
+  await tcp.check();
+
+  expect(tcp.status().state).toBe("unreachable");
+
+  const error = await tcp.enable("100.64.1.1", 0, null).then(
+    () => null,
+    (cause: unknown) => cause,
+  );
+
+  expect(error instanceof RemoteAccessError && error.code).toBe("address-not-allowed");
+  expect(tcp.status()).toMatchObject({ state: "unreachable", host: "127.0.0.1", port });
+
+  interfaces = loopback;
+  await tcp.check();
+
+  expect(tcp.status()).toMatchObject({ state: "listening", host: "127.0.0.1", port });
+});
+
 test("the listener goes unreachable when its address disappears and rebinds when it returns", async () => {
   let interfaces = loopback;
   const { tcp, stored, changes } = listener(() => interfaces);
