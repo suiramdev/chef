@@ -258,6 +258,112 @@ describe("Pi engine session", () => {
       expect(Date.now() - started).toBeLessThan(15_000);
     }));
 
+  test("Stop kills a Pi that ignores abort around the 3s grace", () =>
+    withControlledPi(async (pi) => {
+      const reason = new Error("Run stopped by you.");
+      const input = {
+        ...piSessionInput(pi),
+        environment: {
+          ...piSessionInput(pi).environment,
+          CHEF_PI_SILENT: "abort",
+        },
+      };
+
+      const started = Date.now();
+      const { events, failure } = await turn(
+        input,
+        { steps: [assistantStart(), textDelta("Working."), { await: "abort" }] },
+        (session, event) =>
+          event.type === "message.delta" ? session.interrupt(reason) : Effect.void,
+      );
+      const elapsed = Date.now() - started;
+
+      expect(failure).toBeInstanceOf(EngineTurnFailed);
+      expect(failure instanceof EngineTurnFailed && failure.cause).toBe(reason);
+      expect(events.at(-1)).toEqual({
+        type: "turn.completed",
+        structuredOutput: undefined,
+        status: "interrupted",
+      });
+      expect(elapsed).toBeGreaterThanOrEqual(2_500);
+      expect(elapsed).toBeLessThan(5_000);
+
+      const launches = (await pi.log()).filter((entry) => entry.argv !== undefined);
+      const pid = launches[0]?.pid;
+
+      expect(typeof pid).toBe("number");
+      expect((await processTable()).some((entry) => entry.pid === pid)).toBe(false);
+    }));
+
+  test("Stop does not kill a healthy Pi that finishes abort within ~1.5s", () =>
+    withControlledPi(async (pi) => {
+      const reason = new Error("Run stopped by you.");
+
+      const result = await runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const session = yield* openPiSession(piSessionInput(pi));
+            const events: EngineEvent[] = [];
+            let failure: unknown;
+
+            yield* session.startTurn({
+              prompt: prompt({
+                steps: [
+                  assistantStart(),
+                  textDelta("Working."),
+                  { await: "abort", delayMs: 1_500 },
+                ],
+              }),
+            });
+
+            const started = Date.now();
+            const exit = yield* session.events.pipe(
+              Stream.tap((event) =>
+                Effect.gen(function* () {
+                  events.push(event);
+                  if (event.type === "message.delta") yield* session.interrupt(reason);
+                }),
+              ),
+              Stream.runDrain,
+              Effect.exit,
+            );
+            const elapsed = Date.now() - started;
+
+            if (Exit.isFailure(exit)) failure = Cause.squash(exit.cause);
+
+            const launches = (yield* Effect.promise(() => pi.log())).filter(
+              (entry) => entry.argv !== undefined,
+            );
+            const pid = launches[0]?.pid;
+
+            // Hold the session open past abortGrace so a mistaken last-resort kill would show.
+            const remaining = 3_500 - (Date.now() - started);
+            if (remaining > 0) yield* Effect.promise(() => Bun.sleep(remaining));
+
+            const table = yield* Effect.promise(() => processTable());
+            const alive =
+              typeof pid === "number" &&
+              table.some((entry) => entry.pid === pid && !entry.state.startsWith("Z"));
+
+            return { events, failure, elapsed, alive, pid };
+          }),
+        ),
+      );
+
+      expect(result.failure).toBeInstanceOf(EngineTurnFailed);
+      expect(result.failure instanceof EngineTurnFailed && result.failure.cause).toBe(reason);
+      expect(result.events.at(-1)).toEqual({
+        type: "turn.completed",
+        structuredOutput: undefined,
+        status: "interrupted",
+      });
+      expect(result.elapsed).toBeGreaterThanOrEqual(1_200);
+      expect(result.elapsed).toBeLessThan(2_800);
+      // Settled before abortGrace; last-resort terminate must not run.
+      expect(result.alive).toBe(true);
+      expect((await pi.log()).filter((entry) => entry.type === "abort")).toHaveLength(1);
+    }));
+
   test("a Stop while Pi is still opening ends runAgent with the reason", () =>
     withControlledPi(async (pi) => {
       const controller = new AbortController();

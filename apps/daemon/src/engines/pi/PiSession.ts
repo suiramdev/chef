@@ -58,7 +58,7 @@ export interface PiSession extends EngineSession {
   readonly setOptions: (options: PiRunOptions) => Effect.Effect<void, EngineError>;
 }
 
-const abortGrace = "10 seconds";
+const abortGrace = "3 seconds";
 
 const SessionState = Schema.Struct({
   sessionId: Schema.String,
@@ -434,9 +434,17 @@ export const openPiSession = (
             Effect.andThen(
               Effect.forkIn(
                 Effect.sleep(abortGrace).pipe(
-                  Effect.andThen(finish(PiTurnOutcome.Interrupted(), owner)),
-                  // SAFETY: if Pi ignores abort, killing the process is the last resort so the turn ends.
-                  Effect.andThen(Effect.ignore(connection.terminate)),
+                  Effect.andThen(
+                    Effect.suspend(() => {
+                      // SAFETY: only kill when Pi still has not settled; a slow-but-healthy abort must live.
+                      if (!owner || owner.finishing) return Effect.void;
+
+                      return finish(PiTurnOutcome.Interrupted(), owner).pipe(
+                        // SAFETY: if Pi ignores abort, killing the process is the last resort so the turn ends.
+                        Effect.andThen(Effect.ignore(connection.terminate)),
+                      );
+                    }),
+                  ),
                 ),
                 scope,
               ),

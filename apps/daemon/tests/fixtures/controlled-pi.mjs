@@ -71,6 +71,8 @@ async function run(scenario) {
     } else if (step.await === "abort") {
       await until("abort");
 
+      if (step.delayMs) await new Promise((resolve) => setTimeout(resolve, step.delayMs));
+
       write({
         type: "message_end",
         message: {
