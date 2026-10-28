@@ -1,14 +1,16 @@
-import {
-  remoteKey,
-  type ForgeHost,
-  type ForgeItem,
-  type ForgeItems,
-  type Project,
-} from "@chef/domain";
+import { remoteKey, type ForgeItem, type ForgeItems, type Project } from "@chef/domain";
 import { Effect, Match, Option, Schema } from "effect";
 
 import { runPromise } from "./errors";
-import { failureKind, graphql, httpsUrl, parseGitHubRemote } from "./pull-requests";
+import {
+  httpsUrl,
+  parseForgeRemote,
+  pullRequestForge,
+  type PullRequestForge,
+} from "./forge-remote";
+import { gitlabForgeItems } from "./gitlab-merge-requests";
+import { failureKind, graphql } from "./pull-requests";
+import { glabSubfolders, readGlabHosts } from "./tools";
 
 const Author = Schema.NullOr(Schema.Struct({ login: Schema.String }));
 
@@ -122,6 +124,7 @@ function itemFrom(
 
   return {
     kind: pullRequest ? "pull-request" : "issue",
+    provider: "github",
     hostname,
     repository: node.repository.nameWithOwner,
     projectId,
@@ -206,52 +209,62 @@ function searchHost(
   );
 }
 
-export function forgeItems(
-  projects: ReadonlyArray<Project>,
-  disabledHosts: ReadonlyArray<ForgeHost>,
-): Promise<ForgeItems> {
-  const disabled = new Set(
-    disabledHosts.flatMap((host) => (host.provider === "github" ? [host.hostname] : [])),
-  );
-
+export async function forgeItems(projects: ReadonlyArray<Project>): Promise<ForgeItems> {
   const owners = new Map<string, string>();
-  const hosts = new Set<string>();
+  const hosts = new Map<string, PullRequestForge>();
+  const glab = await readGlabHosts();
+  const glabHosts = glab.map((host) => host.hostname);
+  const subfolders = glabSubfolders(glab);
 
   for (const project of projects) {
     if (project.archivedAt !== null) continue;
 
     for (const repository of project.repositories) {
-      const remote = Option.flatMap(Option.fromNullishOr(repository.remoteUrl), parseGitHubRemote);
+      const remote = Option.flatMap(Option.fromNullishOr(repository.remoteUrl), (url) =>
+        parseForgeRemote(url, subfolders),
+      );
 
       if (Option.isNone(remote)) continue;
       const { hostname } = remote.value;
+      const forge =
+        hosts.get(hostname) ?? pullRequestForge(hostname, repository.provider, glabHosts);
 
-      if (hostname !== "github.com" && repository.provider !== "github") continue;
-      if (disabled.has(hostname)) continue;
-
+      if (!forge) continue;
       const key = remoteKey(`${hostname}/${remote.value.owner}/${remote.value.name}`);
 
-      hosts.add(hostname);
+      hosts.set(hostname, forge);
 
       if (!owners.has(key)) owners.set(key, project.id);
     }
   }
 
   return runPromise(
-    Effect.forEach([...hosts], (hostname) => searchHost(hostname, owners), {
-      concurrency: "unbounded",
-    }).pipe(
+    Effect.forEach(
+      [...hosts],
+      ([hostname, forge]) =>
+        (forge === "gitlab"
+          ? gitlabForgeItems(hostname, owners)
+          : searchHost(hostname, owners)
+        ).pipe(Effect.map((result) => ({ ...result, forge }))),
+      { concurrency: "unbounded" },
+    ).pipe(
       Effect.map((results) => {
-        const problems = results.flatMap(({ problem }) => (problem ? [problem] : []));
+        const problems = (["github", "gitlab"] as const).flatMap((forge) => {
+          const own = results.flatMap((result) =>
+            result.forge === forge && result.problem ? [result.problem] : [],
+          );
+
+          return own.some(({ reason }) => reason === "missing-cli")
+            ? own.filter(({ reason }) => reason === "missing-cli").slice(0, 1)
+            : own;
+        });
 
         return {
           repositories: owners.size,
           items: results
             .flatMap(({ items }) => items)
             .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt)),
-          problems: problems.some(({ reason }) => reason === "missing-cli")
-            ? problems.filter(({ reason }) => reason === "missing-cli").slice(0, 1)
-            : problems,
+          problems,
         };
       }),
     ),

@@ -240,12 +240,12 @@ function MainNavigation({
             <SidebarMenuItem>
               <SidebarMenuButton
                 size="sm"
-                tooltip="Pull requests & issues"
+                tooltip="Change requests & issues"
                 isActive={pathname === "/pull-requests"}
                 render={<Link to="/pull-requests" onClick={() => setOpenMobile(false)} />}
               >
                 <IconPullRequest aria-hidden="true" />
-                <span>Pull requests & issues</span>
+                <span>Change requests & issues</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
             <SidebarMenuItem>

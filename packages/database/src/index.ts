@@ -5,6 +5,7 @@ import {
   AgentAccount,
   AgentAccountSettings,
   ApprovalRule,
+  Bot,
   CustomAcpAgent,
   ConversationEvent,
   defaultThreadLayout,
@@ -34,7 +35,7 @@ import {
   ThreadWorkspace,
 } from "@chef/domain";
 import { Cause, Effect, Exit, ManagedRuntime, Option, Schema, Struct } from "effect";
-import { SqlClient } from "effect/sql";
+import { SqlClient, SqlError } from "effect/sql";
 
 import * as SqliteClient from "./sqlite-client";
 
@@ -92,6 +93,14 @@ export class AgentAccountDisabledError extends Error {
   }
 }
 
+export class BotNameTakenError extends Error {
+  readonly field = "name";
+
+  constructor() {
+    super("Another bot already uses this name. Pick a different name.");
+  }
+}
+
 export class AttachmentUnavailableError extends Error {
   readonly field = "attachment";
 
@@ -115,6 +124,8 @@ export interface Database {
     disabledForgeHosts: ReadonlyArray<ForgeHost>;
     agentAccountSettings: ReadonlyArray<AgentAccountSettings>;
     rephraseSettings: RephraseSettings;
+    bots: ReadonlyArray<Bot>;
+    defaultBotId: string | null;
   }>;
   setRephraseSettings(settings: RephraseSettings): Promise<void>;
   agentAccountSettings(agentAccountId: string): Promise<AgentAccountSettings>;
@@ -248,8 +259,51 @@ export interface Database {
   ): Promise<boolean>;
   remoteListener(): Promise<StoredRemoteListener | null>;
   setRemoteListener(listener: StoredRemoteListener): Promise<void>;
+  bots(): Promise<ReadonlyArray<Bot>>;
+  bot(botId: string): Promise<Bot | null>;
+  createBot(bot: Omit<Bot, "position">): Promise<Bot>;
+  updateBot(botId: string, patch: BotPatch): Promise<Bot | null>;
+  setBotArchived(botId: string, archived: boolean): Promise<boolean>;
+  reorderBots(botIds: ReadonlyArray<string>): Promise<boolean>;
+  setDefaultBotId(botId: string | null): Promise<boolean>;
   close(): Promise<void>;
 }
+
+export type BotPatch = Partial<Omit<Bot, "id" | "position" | "createdAt" | "archivedAt">>;
+
+type BotRow = {
+  id: string;
+  name: string;
+  title: string;
+  description: string;
+  instructions: string;
+  image: string | null;
+  harnessId: string;
+  agentAccountId: string | null;
+  model: string | null;
+  effort: string | null;
+  approvalMode: string;
+  skills: string;
+  mcpServers: string;
+  availability: string;
+  position: number;
+  createdAt: string;
+  archivedAt: string | null;
+};
+
+const botColumns = `id, name, title, description, instructions, image, harness_id AS harnessId,
+  agent_account_id AS agentAccountId, model, effort, approval_mode AS approvalMode,
+  skills_json AS skills, mcp_servers_json AS mcpServers, availability_json AS availability,
+  position, created_at AS createdAt, archived_at AS archivedAt`;
+
+const StoredBot = Schema.Struct({
+  ...Bot.fields,
+  skills: Schema.fromJsonString(Bot.fields.skills),
+  mcpServers: Schema.fromJsonString(Bot.fields.mcpServers),
+  availability: Schema.fromJsonString(Bot.fields.availability),
+});
+
+const decodeBot = Schema.decodeUnknownSync(StoredBot);
 
 const StoredRepository = Schema.Struct({ ...Repository.fields, projectId: ProjectId });
 
@@ -729,6 +783,38 @@ export async function openDatabase(filename: string): Promise<Database> {
           revoked_at TEXT
         )`;
 
+            // SAFETY: idempotent and outside user_version, like devices, so Brigade never competes for a version number with another branch.
+            yield* sql`CREATE TABLE IF NOT EXISTS bots (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          title TEXT NOT NULL,
+          description TEXT NOT NULL,
+          instructions TEXT NOT NULL,
+          image TEXT,
+          harness_id TEXT NOT NULL,
+          agent_account_id TEXT REFERENCES agent_accounts(id) ON DELETE SET NULL,
+          model TEXT,
+          effort TEXT,
+          approval_mode TEXT NOT NULL,
+          skills_json TEXT NOT NULL,
+          mcp_servers_json TEXT NOT NULL,
+          availability_json TEXT NOT NULL,
+          position INTEGER NOT NULL,
+          created_at TEXT NOT NULL,
+          archived_at TEXT
+        )`;
+
+            yield* sql`CREATE INDEX IF NOT EXISTS bots_position ON bots(position, id)`;
+
+            // SAFETY: @bot mentions resolve by name, so active names are unique regardless of case; archiving frees a name.
+            yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS bots_active_name ON bots(lower(name))
+            WHERE archived_at IS NULL`;
+
+            yield* sql`CREATE TABLE IF NOT EXISTS brigade_settings (
+          singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+          default_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL
+        )`;
+
             yield* sql`CREATE TABLE IF NOT EXISTS remote_listener (
           singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
           enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
@@ -844,6 +930,9 @@ export async function openDatabase(filename: string): Promise<Database> {
 
               yield* sql`PRAGMA user_version = 7`;
             }
+
+            // SAFETY: the bots and brigade_settings tables are created above; version 8 only records that they exist.
+            if ((version?.user_version ?? 0) < 8) yield* sql`PRAGMA user_version = 8`;
 
             const harnessTables = (yield* sql<{ name: string }>`SELECT name FROM sqlite_master
               WHERE type = 'table' AND name IN ('harness_settings', 'harness_models')`).map(
@@ -1009,6 +1098,35 @@ export async function openDatabase(filename: string): Promise<Database> {
     });
   });
 
+  const claimingBotName = <A, R>(effect: Effect.Effect<A, SqlError.SqlError, R>) =>
+    effect.pipe(
+      Effect.catchReason("SqlError", "UniqueViolation", (reason) =>
+        Effect.fail(
+          reason.constraint.includes("bots_active_name")
+            ? new BotNameTakenError()
+            : new SqlError.SqlError({ reason }),
+        ),
+      ),
+    );
+
+  const readBots = Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+
+    const rows = yield* sql<BotRow>`SELECT ${sql.unsafe(botColumns)} FROM bots
+      WHERE archived_at IS NULL ORDER BY position, id`;
+
+    return rows.map((row) => decodeBot(row));
+  });
+
+  const readBot = (botId: string) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const [row] =
+        yield* sql<BotRow>`SELECT ${sql.unsafe(botColumns)} FROM bots WHERE id = ${botId}`;
+
+      return row ? decodeBot(row) : null;
+    });
+
   return {
     machine: () => runtime.runPromise(readMachine),
     renameMachine: (name) =>
@@ -1134,7 +1252,13 @@ export async function openDatabase(filename: string): Promise<Database> {
               launched_thread_id AS launchedThreadId, launched_at AS launchedAt
             FROM drafts ORDER BY created_at DESC, id`;
 
+          const [brigade] = yield* sql<{
+            defaultBotId: string | null;
+          }>`SELECT default_bot_id AS defaultBotId FROM brigade_settings WHERE singleton = 1`;
+
           return {
+            bots: yield* readBots,
+            defaultBotId: brigade?.defaultBotId ?? null,
             drafts: Schema.decodeUnknownSync(Schema.Array(Draft))(drafts),
             machine,
             agentAccounts: Schema.decodeUnknownSync(Schema.Array(AgentAccount))(
@@ -2573,6 +2697,146 @@ export async function openDatabase(filename: string): Promise<Database> {
             VALUES (1, ${listener.enabled ? 1 : 0}, ${listener.host}, ${listener.port}, ${listener.publicUrl})
             ON CONFLICT(singleton) DO UPDATE SET enabled = excluded.enabled, host = excluded.host,
               port = excluded.port, public_url = excluded.public_url`;
+        }),
+      ),
+    bots: () => runtime.runPromise(readBots),
+    bot: (botId) => runtime.runPromise(readBot(botId)),
+    createBot: (input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const bot = Schema.decodeUnknownSync(Bot)({
+            ...input,
+            name: input.name.trim(),
+            title: input.title.trim(),
+            position: 0,
+          });
+
+          // SAFETY: the position read and the insert share one transaction so concurrent creates can't both take MAX(position) + 1. No UNIQUE(position): archived bots keep theirs and may share it with active ones.
+          return yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                yield* sql`INSERT INTO bots (id, name, title, description,
+                  instructions, image, harness_id, agent_account_id, model, effort, approval_mode,
+                  skills_json, mcp_servers_json, availability_json, position, created_at, archived_at)
+                SELECT ${bot.id}, ${bot.name}, ${bot.title}, ${bot.description}, ${bot.instructions},
+                  ${bot.image}, ${bot.harnessId}, ${bot.agentAccountId}, ${bot.model}, ${bot.effort},
+                  ${bot.approvalMode}, ${JSON.stringify(bot.skills)}, ${JSON.stringify(bot.mcpServers)},
+                  ${JSON.stringify(bot.availability)}, COALESCE(MAX(position) + 1, 0), ${bot.createdAt},
+                  ${bot.archivedAt}
+                FROM bots`;
+
+                return (yield* readBot(bot.id))!;
+              }),
+            )
+            .pipe(claimingBotName);
+        }),
+      ),
+    updateBot: (botId, patch) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                const current = yield* readBot(botId);
+
+                if (!current) return null;
+                const bot = Schema.decodeUnknownSync(Bot)({
+                  ...current,
+                  ...patch,
+                  name: (patch.name ?? current.name).trim(),
+                  title: (patch.title ?? current.title).trim(),
+                });
+
+                yield* sql`UPDATE bots SET name = ${bot.name}, title = ${bot.title},
+                  description = ${bot.description}, instructions = ${bot.instructions},
+                  image = ${bot.image}, harness_id = ${bot.harnessId},
+                  agent_account_id = ${bot.agentAccountId}, model = ${bot.model},
+                  effort = ${bot.effort}, approval_mode = ${bot.approvalMode},
+                  skills_json = ${JSON.stringify(bot.skills)},
+                  mcp_servers_json = ${JSON.stringify(bot.mcpServers)},
+                  availability_json = ${JSON.stringify(bot.availability)}
+                WHERE id = ${botId}`;
+
+                return bot;
+              }),
+            )
+            .pipe(claimingBotName);
+        }),
+      ),
+    setBotArchived: (botId, archived) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          if (!archived) {
+            const rows =
+              yield* sql`UPDATE bots SET archived_at = NULL WHERE id = ${botId} RETURNING id`.pipe(
+                claimingBotName,
+              );
+
+            return rows.length !== 0;
+          }
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const rows =
+                yield* sql`UPDATE bots SET archived_at = COALESCE(archived_at, ${new Date().toISOString()})
+                  WHERE id = ${botId} RETURNING id`;
+
+              yield* sql`UPDATE brigade_settings SET default_bot_id = NULL WHERE default_bot_id = ${botId}`;
+
+              return rows.length !== 0;
+            }),
+          );
+        }),
+      ),
+    reorderBots: (botIds) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const active = yield* sql<{
+                id: string;
+              }>`SELECT id FROM bots WHERE archived_at IS NULL`;
+
+              const ids = new Set(botIds);
+
+              if (
+                ids.size !== botIds.length ||
+                ids.size !== active.length ||
+                active.some((bot) => !ids.has(bot.id))
+              )
+                return false;
+
+              for (const [position, botId] of botIds.entries())
+                yield* sql`UPDATE bots SET position = ${position} WHERE id = ${botId}`;
+
+              return true;
+            }),
+          );
+        }),
+      ),
+    setDefaultBotId: (botId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          if (botId !== null) {
+            const rows =
+              yield* sql`SELECT id FROM bots WHERE id = ${botId} AND archived_at IS NULL`;
+
+            if (rows.length === 0) return false;
+          }
+
+          yield* sql`INSERT INTO brigade_settings (singleton, default_bot_id) VALUES (1, ${botId})
+            ON CONFLICT(singleton) DO UPDATE SET default_bot_id = excluded.default_bot_id`;
+
+          return true;
         }),
       ),
     close: () => runtime.dispose(),

@@ -10,13 +10,21 @@ import { pullRequestDescriptionLimit } from "@chef/protocol";
 import { Effect, Result, Match, Option, Schema } from "effect";
 
 import { attempt, hasErrorCode, isSystemError, runPromise } from "./errors";
+import {
+  httpsUrl,
+  parseForgeRemote,
+  pullRequestForge,
+  type ForgeRemote,
+  type PullRequestForge,
+} from "./forge-remote";
+import { gitlabLookup } from "./gitlab-merge-requests";
 import { RepositoryError } from "./projects";
 import { inspectThreadCheckout } from "./threads";
-import { execute } from "./tools";
+import { execute, glabSubfolders, readGlabHosts } from "./tools";
 
 type Result = WorkspacePullRequest["result"];
 
-type Head = { hostname: string; owner: string; name: string; remote: string; ref: string };
+export type Head = ForgeRemote & { forge: PullRequestForge; remote: string; ref: string };
 
 const CheckRun = Schema.Struct({
   __typename: Schema.Literal("CheckRun"),
@@ -167,9 +175,6 @@ const failedConclusions: Record<string, true> = {
   STALE: true,
 };
 
-export const httpsUrl = (url: string | null): string | null =>
-  url && URL.canParse(url) && new URL(url).protocol === "https:" ? url : null;
-
 function checkFrom(check: typeof CheckRun.Type | typeof StatusContext.Type): PullRequestCheck {
   if (check.__typename === "StatusContext")
     return {
@@ -197,7 +202,7 @@ function checkFrom(check: typeof CheckRun.Type | typeof StatusContext.Type): Pul
   };
 }
 
-const unavailable = (
+export const unavailable = (
   reason: Extract<Result, { status: "unavailable" }>["reason"],
   message: string,
 ): Result => ({
@@ -205,30 +210,6 @@ const unavailable = (
   reason,
   message,
 });
-
-export function parseGitHubRemote(
-  remote: string,
-): Option.Option<{ hostname: string; owner: string; name: string }> {
-  const scp = /^(?:[^@/\s]+@)?([^:/\s]+):(?!\/)(.+)$/.exec(remote);
-  const location = scp
-    ? { hostname: scp[1] ?? "", path: scp[2] ?? "" }
-    : URL.canParse(remote) && ["https:", "http:", "ssh:", "git:"].includes(new URL(remote).protocol)
-      ? { hostname: new URL(remote).hostname, path: new URL(remote).pathname }
-      : undefined;
-
-  const segments = location?.path
-    .replace(/^\/+|\/+$/g, "")
-    .replace(/\.git$/, "")
-    .split("/");
-
-  return location && segments?.length === 2 && segments.every(Boolean)
-    ? Option.some({
-        hostname: location.hostname.toLowerCase(),
-        owner: segments[0] ?? "",
-        name: segments[1] ?? "",
-      })
-    : Option.none();
-}
 
 const gitSetting = (workspacePath: string, key: string) =>
   attempt(() =>
@@ -284,11 +265,19 @@ function branchHead(
       }),
     ).pipe(Effect.option);
 
-    return Option.flatMap(url, ({ stdout }) => parseGitHubRemote(stdout.trim())).pipe(
-      Option.filter(
-        (target) => target.hostname === "github.com" || repository?.provider === "github",
+    const glab = yield* attempt(() => readGlabHosts()).pipe(Effect.orElseSucceed(() => []));
+    const glabHosts = glab.map((host) => host.hostname);
+    const subfolders = glabSubfolders(glab);
+
+    return Option.flatMap(url, ({ stdout }) => parseForgeRemote(stdout.trim(), subfolders)).pipe(
+      Option.flatMap((target) =>
+        Option.map(
+          Option.fromNullishOr(
+            pullRequestForge(target.hostname, repository?.provider ?? null, glabHosts),
+          ),
+          (forge) => ({ ...target, forge, remote, ref }),
+        ),
       ),
-      Option.map((target) => ({ ...target, remote, ref })),
     );
   });
 }
@@ -420,6 +409,7 @@ export function failureKind(
 }
 
 function lookup(head: Head, baseBranch: string | null): Effect.Effect<Result> {
+  if (head.forge === "gitlab") return gitlabLookup(head, baseBranch);
   const repository = `${head.owner}/${head.name}`;
 
   return graphql(head.hostname, [
@@ -561,6 +551,16 @@ function resolveWorkspace(
   });
 }
 
+function repositoryForge(repository: Repository | undefined): PullRequestForge | null {
+  return Option.fromNullishOr(repository?.remoteUrl).pipe(
+    Option.flatMap(parseForgeRemote),
+    Option.flatMap(({ hostname }) =>
+      Option.fromNullishOr(pullRequestForge(hostname, repository?.provider ?? null)),
+    ),
+    Option.getOrNull,
+  );
+}
+
 export function threadPullRequests(
   thread: Thread,
   repositories: ReadonlyArray<Repository>,
@@ -578,6 +578,7 @@ export function threadPullRequests(
               ? lookup(resolved.head, repository?.baseBranch ?? null).pipe(
                   Effect.map((result) => ({
                     repositoryId: workspace.repositoryId,
+                    provider: resolved.head.forge,
                     branch: resolved.branch,
                     changed: resolved.changed,
                     result,
@@ -585,6 +586,7 @@ export function threadPullRequests(
                 )
               : Effect.succeed({
                   repositoryId: workspace.repositoryId,
+                  provider: repositoryForge(repository),
                   branch: resolved.branch,
                   changed: resolved.changed,
                   result: resolved.result,
@@ -693,6 +695,13 @@ const mergeLabels: Record<PullRequestMergeMethod, string> = {
   rebase: "rebase",
 };
 
+const gitlabActions: Record<Action, string> = {
+  create: "create",
+  update: "edit",
+  merge: "merge",
+  load: "edit",
+};
+
 const busy = new Set<string>();
 
 function threadWorkspace(thread: Thread, repositoryId: string): Thread["workspaces"][number] {
@@ -740,25 +749,32 @@ function publishedHead(
     signal,
   ).pipe(
     Effect.flatMap((resolved) =>
-      resolved.kind === "published"
-        ? Effect.succeed(resolved)
-        : Effect.fail(
+      resolved.kind === "published" && resolved.head.forge === "gitlab"
+        ? Effect.fail(
             new RepositoryError(
-              Match.value(resolved.result).pipe(
-                Match.when({ status: "unavailable" }, ({ message }) => message),
-                Match.when({ status: "detached" }, () =>
-                  action === "create"
-                    ? "Check out a branch before creating a pull request."
-                    : "Check out the pull request's branch to manage it from Chef.",
-                ),
-                Match.orElse(
-                  () =>
-                    `This branch has no GitHub remote, so Chef can't ${action} its pull request.`,
-                ),
-              ),
+              `Chef can't ${gitlabActions[action]} GitLab merge requests yet.`,
               "repository",
             ),
-          ),
+          )
+        : resolved.kind === "published"
+          ? Effect.succeed(resolved)
+          : Effect.fail(
+              new RepositoryError(
+                Match.value(resolved.result).pipe(
+                  Match.when({ status: "unavailable" }, ({ message }) => message),
+                  Match.when({ status: "detached" }, () =>
+                    action === "create"
+                      ? "Check out a branch before creating a pull request."
+                      : "Check out the pull request's branch to manage it from Chef.",
+                  ),
+                  Match.orElse(
+                    () =>
+                      `This branch has no GitHub remote, so Chef can't ${action} its pull request.`,
+                  ),
+                ),
+                "repository",
+              ),
+            ),
     ),
   );
 }

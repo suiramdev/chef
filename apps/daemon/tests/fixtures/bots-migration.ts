@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { openDatabase } from "@chef/database";
+import { botTemplates } from "@chef/domain";
+import Sqlite from "better-sqlite3";
+import { Effect, Schema } from "effect";
+
+import { attempt, runPromise } from "../../src/errors";
+
+const projectId = randomUUID();
+const Names = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema.String })));
+
+function rewindToVersion7(filename: string) {
+  const db = new Sqlite(filename);
+
+  db.exec(`DROP TABLE brigade_settings;
+    DROP TABLE bots;
+    PRAGMA user_version = 7;`);
+
+  db.prepare("INSERT INTO projects (id, name) VALUES (?, ?)").run(projectId, "Existing project");
+  db.close();
+}
+
+function inspect(filename: string) {
+  const db = new Sqlite(filename, { readonly: true });
+  const shape = {
+    version: db.pragma("user_version", { simple: true }),
+    tables: Names(
+      db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('bots', 'brigade_settings') ORDER BY name",
+        )
+        .all(),
+    ).map(({ name }) => name),
+    foreignKeyViolations: db.pragma("foreign_key_check"),
+  };
+
+  db.close();
+
+  return shape;
+}
+
+await runPromise(
+  Effect.acquireUseRelease(
+    attempt(() => mkdtemp(path.join(tmpdir(), "chef-bots-migration-"))),
+    (directory) =>
+      attempt(async () => {
+        const filename = path.join(directory, "chef.sqlite");
+        await (await openDatabase(filename)).close();
+        assert.deepEqual(inspect(filename).tables, ["bots", "brigade_settings"]);
+
+        rewindToVersion7(filename);
+        assert.deepEqual(inspect(filename), {
+          version: 7,
+          tables: [],
+          foreignKeyViolations: [],
+        });
+
+        const database = await openDatabase(filename);
+        assert.deepEqual(inspect(filename), {
+          version: 8,
+          tables: ["bots", "brigade_settings"],
+          foreignKeyViolations: [],
+        });
+
+        const before = await database.snapshot();
+        assert.deepEqual(
+          before.projects.map((project) => project.id),
+          [projectId],
+          "existing projects survive the migration",
+        );
+
+        assert.deepEqual(before.bots, []);
+        assert.equal(before.defaultBotId, null);
+
+        const profile = {
+          id: randomUUID(),
+          harnessId: "claude",
+          name: "Work profile",
+          enabled: true,
+          configDirectory: path.join(directory, "claude-work"),
+        } as const;
+
+        assert.ok(await database.createAgentAccount(profile));
+        const bot = await database.createBot({
+          ...botTemplates[0]!,
+          id: randomUUID(),
+          agentAccountId: profile.id,
+          createdAt: new Date().toISOString(),
+          archivedAt: null,
+        });
+
+        assert.ok(await database.setDefaultBotId(bot.id));
+        assert.ok(await database.removeAgentAccount(profile.id));
+        assert.equal(
+          (await database.bot(bot.id))?.agentAccountId,
+          null,
+          "removing an account detaches it from its bots",
+        );
+
+        await database.close();
+
+        const reopened = await openDatabase(filename);
+        const after = await reopened.snapshot();
+        await reopened.close();
+
+        assert.deepEqual(
+          after.bots.map((item) => item.id),
+          [bot.id],
+          "bots survive reopening a migrated database",
+        );
+
+        assert.equal(after.defaultBotId, bot.id);
+        assert.equal(inspect(filename).version, 8);
+      }),
+    (directory) =>
+      attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),
+  ),
+);
+
+process.stdout.write("Version 7 database migrated to Brigade bots.\n");

@@ -72,18 +72,22 @@ export function placePane(
   };
 }
 
-export function paneTitle(pane: ThreadPane, panes: ThreadLayout["panes"]): string {
+export function paneTitle(
+  pane: ThreadPane,
+  panes: ThreadLayout["panes"],
+  pullRequestTitle = "Pull request",
+): string {
   if (pane.kind === "chat") return "Chat";
-  if (pane.kind === "pull-request") return "Pull request";
+  if (pane.kind === "pull-request") return pullRequestTitle;
   const number =
     panes.filter((item) => item.kind === pane.kind).findIndex((item) => item.id === pane.id) + 1;
 
   return `${pane.kind === "terminal" ? "Terminal" : "Changes"} ${number}`;
 }
 
-export function groupTitle(layout: ThreadLayout, id: string): string {
+export function groupTitle(layout: ThreadLayout, id: string, pullRequestTitle?: string): string {
   const group = layout.groups.find((item) => item.id === id);
   const tab = layout.panes.find((item) => item.id === group?.activeTabId);
 
-  return tab ? paneTitle(tab, layout.panes) : "New tab";
+  return tab ? paneTitle(tab, layout.panes, pullRequestTitle) : "New tab";
 }

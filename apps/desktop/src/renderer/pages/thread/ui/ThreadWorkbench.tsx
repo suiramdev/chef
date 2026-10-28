@@ -56,9 +56,12 @@ import {
 import { createPortal } from "react-dom";
 
 import { desktop, userMessage, useDesktopState } from "../../../shared/api";
+import { forgeCopy } from "../../../shared/lib/forge-copy";
+import { usePullRequestStore } from "../../../shared/model";
 import { TabStrip } from "../../../shared/ui/tab-strip";
 import { usePaneDrag } from "../model/use-pane-drag";
 import type { ThreadPrompt } from "../model/use-thread-prompt";
+import { threadForge } from "../model/use-thread-pull-requests";
 import {
   closePane,
   groupTitle,
@@ -103,6 +106,8 @@ export function ThreadWorkbench({
 }) {
   const { refresh } = useDesktopState();
   const [layout, setLayout] = useState(thread.layout);
+  const pullRequests = usePullRequestStore((store) => store.threads[thread.id]?.pullRequests);
+  const forge = forgeCopy(threadForge(thread, project.repositories, pullRequests));
   const latest = useRef(thread.layout);
   const saving = useRef(Promise.resolve());
   const pending = useRef(0);
@@ -509,7 +514,7 @@ export function ThreadWorkbench({
       {layout.groups
         .filter((group) => visible.has(group.id))
         .map((group) => {
-          const title = groupTitle(layout, group.id);
+          const title = groupTitle(layout, group.id, forge.Request);
           const selected = layout.panes.find((tab) => tab.id === group.activeTabId);
           const tabs = group.tabIds.map((id) => layout.panes.find((tab) => tab.id === id)!);
           const closed = layout.panes.filter(
@@ -550,7 +555,7 @@ export function ThreadWorkbench({
                 </Button>
                 <TabStrip label={`Tabs for ${title}`}>
                   {tabs.map((tab) => {
-                    const tabTitle = paneTitle(tab, layout.panes);
+                    const tabTitle = paneTitle(tab, layout.panes, forge.Request);
                     const active = group.activeTabId === tab.id;
                     const Icon =
                       tab.kind === "chat"
@@ -676,7 +681,7 @@ export function ThreadWorkbench({
                         <DropdownMenuSubContent>
                           {closed.map((tab) => (
                             <DropdownMenuItem key={tab.id} onClick={() => showTab(group.id, tab)}>
-                              Reopen {paneTitle(tab, layout.panes)}
+                              Reopen {paneTitle(tab, layout.panes, forge.Request)}
                             </DropdownMenuItem>
                           ))}
                         </DropdownMenuSubContent>
@@ -774,8 +779,8 @@ export function ThreadWorkbench({
                           },
                           {
                             kind: "pull-request",
-                            label: "Pull request",
-                            description: "Review checks and edit the PR",
+                            label: forge.Request,
+                            description: `Review checks and edit the ${forge.badge === "Change request" ? "change request" : forge.badge}`,
                             Icon: IconPullRequest,
                           },
                           {
@@ -819,7 +824,7 @@ export function ThreadWorkbench({
                         <DropdownMenuContent>
                           {closed.map((tab) => (
                             <DropdownMenuItem key={tab.id} onClick={() => showTab(group.id, tab)}>
-                              Reopen {paneTitle(tab, layout.panes)}
+                              Reopen {paneTitle(tab, layout.panes, forge.Request)}
                             </DropdownMenuItem>
                           ))}
                         </DropdownMenuContent>
@@ -839,7 +844,7 @@ export function ThreadWorkbench({
           );
         })}
       {layout.panes.map((pane) => {
-        const title = paneTitle(pane, layout.panes);
+        const title = paneTitle(pane, layout.panes, forge.Request);
         const session = terminals.find((item) => item.id === pane.sessionId);
         const repositoryId =
           pane.repositoryId ??

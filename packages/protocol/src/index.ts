@@ -20,6 +20,8 @@ import {
   AgentAccountLogin,
   AgentAccountStatus,
   AgentAccountUsage,
+  Bot,
+  BotId,
   EffortLevel,
   EngineCapabilities,
   ApprovalMode,
@@ -83,9 +85,48 @@ export const Snapshot = Schema.Struct({
   disabledForgeHosts: Schema.Array(ForgeHost),
   agentAccountSettings: Schema.Array(AgentAccountSettings),
   rephraseSettings: RephraseSettings,
+  bots: Schema.Array(Bot),
+  defaultBotId: Schema.NullOr(BotId),
 });
 
 export type Snapshot = typeof Snapshot.Type;
+
+const BotPatch = {
+  name: Schema.optional(Bot.fields.name),
+  title: Schema.optional(Bot.fields.title),
+  description: Schema.optional(Bot.fields.description),
+  instructions: Schema.optional(Bot.fields.instructions),
+  image: Schema.optional(Bot.fields.image),
+  harnessId: Schema.optional(Bot.fields.harnessId),
+  agentAccountId: Schema.optional(Bot.fields.agentAccountId),
+  model: Schema.optional(Bot.fields.model),
+  effort: Schema.optional(Bot.fields.effort),
+  approvalMode: Schema.optional(Bot.fields.approvalMode),
+  skills: Schema.optional(Bot.fields.skills),
+  mcpServers: Schema.optional(Bot.fields.mcpServers),
+  availability: Schema.optional(Bot.fields.availability),
+};
+
+export const BotCommand = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("create-bot"),
+    ...BotPatch,
+    name: Bot.fields.name,
+    title: Bot.fields.title,
+    description: Bot.fields.description,
+    instructions: Bot.fields.instructions,
+    harnessId: Bot.fields.harnessId,
+    approvalMode: Bot.fields.approvalMode,
+    availability: Bot.fields.availability,
+  }),
+  Schema.Struct({ type: Schema.Literal("update-bot"), botId: BotId, ...BotPatch }),
+  Schema.Struct({ type: Schema.Literal("archive-bot"), botId: BotId, archived: Schema.Boolean }),
+  Schema.Struct({ type: Schema.Literal("reorder-bots"), botIds: Schema.Array(BotId) }),
+  Schema.Struct({ type: Schema.Literal("list-bots") }),
+  Schema.Struct({ type: Schema.Literal("set-default-bot"), botId: Schema.NullOr(BotId) }),
+]);
+
+export type BotCommand = typeof BotCommand.Type;
 
 export const RepositorySource = Schema.Union([
   Schema.Struct({ type: Schema.Literal("local"), path: Schema.NonEmptyString }),
@@ -683,6 +724,7 @@ export const ErrorCode = Schema.Literals([
   "port-in-use",
   "env-override",
   "invalid-url",
+  "name-taken",
 ]);
 
 export type ErrorCode = typeof ErrorCode.Type;
@@ -705,6 +747,7 @@ export const Command = Schema.Union([
   RemoteAccessCommand,
   SkillCommand,
   CreateProjectCommand,
+  BotCommand,
   ConversationCommand,
   AgentAccountLoginCommand,
   Schema.Struct({ type: Schema.Literal("refresh-thread"), threadId: UUID }),
@@ -833,6 +876,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "forge-items": "read",
   activity: "read",
   spending: "read",
+  "list-bots": "read",
   "start-conversation": "operate",
   "send-message": "operate",
   "cancel-run": "operate",
@@ -874,6 +918,11 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "set-project-image": "admin",
   "set-project-archived": "admin",
   "delete-project": "admin",
+  "create-bot": "admin",
+  "update-bot": "admin",
+  "archive-bot": "admin",
+  "reorder-bots": "admin",
+  "set-default-bot": "admin",
   "prune-archived-threads": "admin",
   "set-forge-host-enabled": "admin",
   "create-agent-account": "admin",
@@ -960,6 +1009,8 @@ export const Response = Schema.Union([
     snapshot: Snapshot,
     projectId: ProjectId,
   }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("bot"), bot: Bot }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("bots"), bots: Schema.Array(Bot) }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("draft-created"),

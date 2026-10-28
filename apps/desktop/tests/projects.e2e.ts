@@ -647,7 +647,10 @@ test("Source Control lists CLI sign-ins and keeps disabled hosts out of the pick
           await drawer.getByRole("button", { name: "Close", exact: true }).click();
           await window.getByRole("link", { name: "Settings", exact: true }).click();
           await window.getByRole("link", { name: "Source Control", exact: true }).click();
-          const browse = window.getByRole("switch", { name: "Browse gitlab.fixture.test" });
+          const browse = window.getByRole("switch", {
+            name: "Show gitlab.fixture.test in the repository picker",
+          });
+
           await browse.click();
 
           await expect(browse).not.toBeChecked();
@@ -659,7 +662,9 @@ test("Source Control lists CLI sign-ins and keeps disabled hosts out of the pick
           await window.getByRole("link", { name: "Source Control", exact: true }).click();
 
           await expect(
-            window.getByRole("switch", { name: "Browse gitlab.fixture.test" }),
+            window.getByRole("switch", {
+              name: "Show gitlab.fixture.test in the repository picker",
+            }),
           ).not.toBeChecked();
 
           drawer = await openPicker();
@@ -1219,7 +1224,9 @@ for (const cli of ["tea", "fj"] as const) {
               window.getByRole("region", { name: otherTitle, exact: true }),
             ).toContainText(/isn.t installed/);
 
-            await hosts.getByRole("switch", { name: "Browse 127.0.0.1", exact: true }).click();
+            await hosts
+              .getByRole("switch", { name: "Show 127.0.0.1 in the repository picker", exact: true })
+              .click();
 
             if (cli === "fj") {
               await symlink(await executablePath("tea"), path.join(binaries, "tea"));
@@ -1244,12 +1251,12 @@ for (const cli of ["tea", "fj"] as const) {
               });
 
               const teaBrowse = teaHost.getByRole("switch", {
-                name: "Browse localhost",
+                name: "Show localhost in the repository picker",
                 exact: true,
               });
 
               const fjBrowse = hosts.getByRole("switch", {
-                name: "Browse localhost",
+                name: "Show localhost in the repository picker",
                 exact: true,
               });
 
@@ -1277,7 +1284,10 @@ for (const cli of ["tea", "fj"] as const) {
               ] as const) {
                 const browse = window
                   .getByRole("list", { name: `${forge} hosts`, exact: true })
-                  .getByRole("switch", { name: "Browse localhost", exact: true });
+                  .getByRole("switch", {
+                    name: "Show localhost in the repository picker",
+                    exact: true,
+                  });
 
                 if (enabled) await expect(browse).toBeChecked();
                 else await expect(browse).not.toBeChecked();

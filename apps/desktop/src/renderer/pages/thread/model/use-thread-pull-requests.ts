@@ -1,6 +1,7 @@
-import type { Thread, WorkspacePullRequest } from "@chef/domain";
+import type { Repository, Thread, WorkspacePullRequest } from "@chef/domain";
 import { useEffect } from "react";
 
+import { forgeKindOf, type ForgeCopyKind } from "../../../shared/lib/forge-copy";
 import { usePullRequestStore, workspacesKey } from "../../../shared/model";
 
 export type ThreadPullRequests = {
@@ -27,4 +28,18 @@ export function useThreadPullRequests(thread: Thread, maxAge = 0): ThreadPullReq
     created: current?.created ?? [],
     refresh: () => usePullRequestStore.getState().load(thread.id, workspaces, 0),
   };
+}
+
+export function threadForge(
+  thread: Pick<Thread, "workspaces">,
+  repositories: ReadonlyArray<Pick<Repository, "id" | "provider">>,
+  pullRequests: ReadonlyArray<WorkspacePullRequest> | undefined,
+): ForgeCopyKind {
+  return forgeKindOf(
+    thread.workspaces.map(
+      ({ repositoryId }) =>
+        pullRequests?.find((entry) => entry.repositoryId === repositoryId)?.provider ??
+        repositories.find((repository) => repository.id === repositoryId)?.provider,
+    ),
+  );
 }

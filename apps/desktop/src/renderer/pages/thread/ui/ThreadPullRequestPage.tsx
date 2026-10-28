@@ -20,10 +20,11 @@ import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Spinner } from "@chef/ui/components/spinner";
 import { useState, type ReactNode } from "react";
 
+import { changeRequestReference, forgeCopy, type ForgeCopy } from "../../../shared/lib/forge-copy";
 import { usePullRequestStore } from "../../../shared/model";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import type { ThreadPrompt } from "../model/use-thread-prompt";
-import { useThreadPullRequests } from "../model/use-thread-pull-requests";
+import { threadForge, useThreadPullRequests } from "../model/use-thread-pull-requests";
 import { EditPullRequestDialog, MergePullRequest } from "./pull-request-actions";
 import {
   ChecksList,
@@ -37,19 +38,24 @@ import {
   WorkspaceStatusMessage,
 } from "./pull-request-parts";
 
+type Provider = WorkspacePullRequest["provider"];
+
 function MergeStatus({
   pullRequest,
+  provider,
   repository,
   prompt,
   onPromptSent,
 }: {
   pullRequest: PullRequest;
+  provider: Provider;
   repository: Pick<Repository, "id" | "name">;
   prompt: ThreadPrompt | undefined;
   onPromptSent(): void;
 }) {
   const fix = useConflictFix(pullRequest, repository, prompt, onPromptSent);
   const base = pullRequest.baseBranch;
+  const { TheName } = forgeCopy(provider);
 
   if (pullRequest.mergeable === "conflicting")
     return (
@@ -58,8 +64,8 @@ function MergeStatus({
         <AlertTitle>{`Conflicts with ${base}`}</AlertTitle>
         <AlertDescription>
           {fix
-            ? `GitHub can't merge this branch until they're resolved. The agent can merge ${base} into ${pullRequest.headBranch}, resolve them and push.`
-            : `GitHub can't merge this branch until they're resolved. Merge ${base} into ${pullRequest.headBranch}, resolve them, then push.`}
+            ? `${TheName} can't merge this branch until they're resolved. The agent can merge ${base} into ${pullRequest.headBranch}, resolve them and push.`
+            : `${TheName} can't merge this branch until they're resolved. Merge ${base} into ${pullRequest.headBranch}, resolve them, then push.`}
         </AlertDescription>
         {fix && (
           <div className="col-start-2 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
@@ -80,20 +86,28 @@ function MergeStatus({
       <IconCircleDotted aria-hidden="true" />
       <AlertTitle>Checking for conflicts</AlertTitle>
       <AlertDescription>
-        {`GitHub is still working out whether this branch merges cleanly into ${base}. Refresh in a moment.`}
+        {`${TheName} is still working out whether this branch merges cleanly into ${base}. Refresh in a moment.`}
       </AlertDescription>
     </Alert>
   );
 }
 
-function RefreshButton({ loading, onRefresh }: { loading: boolean; onRefresh(): void }) {
+function RefreshButton({
+  loading,
+  copy,
+  onRefresh,
+}: {
+  loading: boolean;
+  copy: ForgeCopy;
+  onRefresh(): void;
+}) {
   return (
     <Button
       type="button"
       variant="ghost"
       size="icon-sm"
-      aria-label="Refresh pull request"
-      title="Refresh from GitHub"
+      aria-label={`Refresh ${copy.request}`}
+      title={`Refresh from ${copy.name}`}
       disabled={loading}
       onClick={onRefresh}
     >
@@ -105,6 +119,7 @@ function RefreshButton({ loading, onRefresh }: { loading: boolean; onRefresh(): 
 function PullRequestDetails({
   thread,
   pullRequest,
+  provider,
   repository,
   showRepository,
   checksLoaded,
@@ -114,6 +129,7 @@ function PullRequestDetails({
 }: {
   thread: Thread;
   pullRequest: PullRequest;
+  provider: Provider;
   repository: Pick<Repository, "id" | "name">;
   showRepository: boolean;
   checksLoaded: boolean;
@@ -123,32 +139,35 @@ function PullRequestDetails({
 }) {
   const [merged, setMerged] = useState(false);
   const open = isOpen(pullRequest);
-  const target = { threadId: thread.id, repositoryId: repository.id, pullRequest };
+  const target = { threadId: thread.id, repositoryId: repository.id, pullRequest, provider };
+  const copy = forgeCopy(provider);
+  const reference = changeRequestReference(provider, pullRequest.number);
+  const managed = provider !== "gitlab";
 
   return (
-    <article aria-label={`Pull request #${pullRequest.number}`} className="min-w-0 space-y-6">
+    <article aria-label={`${copy.Request} ${reference}`} className="min-w-0 space-y-6">
       <header className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant={pullRequest.state === "closed" ? "outline" : "secondary"}>
             <PullRequestStateIcon pullRequest={pullRequest} />
             {stateLabels[pullRequest.state]}
           </Badge>
-          <span className="text-sm tabular-nums text-muted-foreground">{`#${pullRequest.number}`}</span>
+          <span className="text-sm tabular-nums text-muted-foreground">{reference}</span>
           <div className="ml-auto flex items-center gap-1">
             {refresh}
-            {open && <EditPullRequestDialog {...target} />}
+            {open && managed && <EditPullRequestDialog {...target} />}
             <Button
               variant="ghost"
               size="sm"
               render={<a href={pullRequest.url} target="_blank" rel="noreferrer" />}
             >
-              Open on GitHub
+              {`Open on ${copy.name}`}
               <IconArrowUpRight data-icon="inline-end" aria-hidden="true" />
             </Button>
           </div>
         </div>
         <p role="status" className="sr-only">
-          {merged ? `Pull request #${pullRequest.number} merged.` : ""}
+          {merged ? `${copy.Request} ${reference} merged.` : ""}
         </p>
         <h2 className="text-xl leading-tight font-semibold text-balance break-words">
           {pullRequest.title}
@@ -166,11 +185,15 @@ function PullRequestDetails({
                 : pullRequest.baseBranch}
             </span>
           </span>
-          <span aria-hidden="true">·</span>
-          <span className="tabular-nums">
-            <span className="text-diff-added-foreground">{`+${pullRequest.additions}`}</span>{" "}
-            <span className="text-diff-removed-foreground">{`−${pullRequest.deletions}`}</span>
-          </span>
+          {managed && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">
+                <span className="text-diff-added-foreground">{`+${pullRequest.additions}`}</span>{" "}
+                <span className="text-diff-removed-foreground">{`−${pullRequest.deletions}`}</span>
+              </span>
+            </>
+          )}
           <span className="tabular-nums">
             {`${pullRequest.changedFiles} ${pullRequest.changedFiles === 1 ? "file" : "files"} changed`}
           </span>
@@ -180,21 +203,24 @@ function PullRequestDetails({
         <section aria-label="Merge" className="space-y-3">
           <MergeStatus
             pullRequest={pullRequest}
+            provider={provider}
             repository={repository}
             prompt={prompt}
             onPromptSent={onPromptSent}
           />
-          <MergePullRequest {...target} onMerged={() => setMerged(true)} />
+          {managed && <MergePullRequest {...target} onMerged={() => setMerged(true)} />}
         </section>
       )}
       <section aria-label="Checks" className="space-y-2">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-sm font-medium">Checks</h3>
           <span className="text-xs text-muted-foreground">
-            <ChecksSummary checks={pullRequest.checks} loaded={checksLoaded} />
+            <ChecksSummary checks={pullRequest.checks} loaded={checksLoaded} provider={provider} />
           </span>
         </div>
-        {checksLoaded && pullRequest.checks.length > 0 && <ChecksList pullRequest={pullRequest} />}
+        {checksLoaded && pullRequest.checks.length > 0 && (
+          <ChecksList pullRequest={pullRequest} provider={provider} />
+        )}
       </section>
       <section aria-label="Description" className="space-y-2">
         <h3 className="text-sm font-medium">Description</h3>
@@ -222,10 +248,11 @@ function MissingPullRequest({
   refresh: ReactNode;
 }) {
   const [creating, setCreating] = useState(false);
-  const branches = creatableBranches(entry.result);
+  const branches = creatableBranches(entry);
+  const { request } = forgeCopy(entry.provider);
 
   return (
-    <article aria-label={`${name} pull request`} className="min-w-0 space-y-3">
+    <article aria-label={`${name} ${request}`} className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="inline-flex min-w-0 items-center gap-2 text-sm font-medium">
           <span className="truncate">{name}</span>
@@ -240,17 +267,18 @@ function MissingPullRequest({
           {refresh}
           {branches && !creating && (
             <Button type="button" variant="outline" size="sm" onClick={() => setCreating(true)}>
-              Create pull request
+              {`Create ${request}`}
             </Button>
           )}
         </div>
       </div>
-      <WorkspaceStatusMessage result={entry.result} />
+      <WorkspaceStatusMessage result={entry.result} provider={entry.provider} />
       {branches && creating && (
         <CreatePullRequest
           threadId={thread.id}
           repositoryId={entry.repositoryId}
           branches={branches}
+          provider={entry.provider}
           defaultTitle={thread.name}
           onCreated={(pullRequest) =>
             usePullRequestStore
@@ -276,6 +304,7 @@ export function ThreadPullRequestPage({
   onPromptSent(): void;
 }) {
   const state = useThreadPullRequests(thread);
+  const copy = forgeCopy(threadForge(thread, project.repositories, state.pullRequests));
 
   if (thread.workspaces.length === 0)
     return (
@@ -283,7 +312,7 @@ export function ThreadPullRequestPage({
         <EmptyHeader>
           <EmptyTitle>No repository workspace</EmptyTitle>
           <EmptyDescription>
-            Pull requests appear here once this Thread works in a repository.
+            {`${copy.Requests} appear here once this Thread works in a repository.`}
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -294,18 +323,18 @@ export function ThreadPullRequestPage({
       className="min-h-0 flex-1"
       viewportProps={{
         role: "region",
-        "aria-label": "Pull request details",
+        "aria-label": `${copy.Request} details`,
         "aria-busy": state.loading,
       }}
     >
       <div className="mx-auto w-full max-w-3xl divide-y px-6">
         <p role="status" className="sr-only">
-          {state.loading ? "Checking GitHub…" : ""}
+          {state.loading ? `Checking ${copy.name}…` : ""}
         </p>
         {state.error ? (
           <Empty>
             <EmptyHeader>
-              <EmptyTitle>Couldn't load pull requests</EmptyTitle>
+              <EmptyTitle>{`Couldn't load ${copy.requests}`}</EmptyTitle>
               <EmptyDescription role="alert">{state.error}</EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
@@ -316,7 +345,7 @@ export function ThreadPullRequestPage({
           </Empty>
         ) : !state.pullRequests ? (
           <div className="flex items-center justify-center py-16 text-sm">
-            <ThinkingShimmer>Checking GitHub…</ThinkingShimmer>
+            <ThinkingShimmer>{`Checking ${copy.name}…`}</ThinkingShimmer>
           </div>
         ) : (
           state.pullRequests
@@ -333,7 +362,7 @@ export function ThreadPullRequestPage({
               };
 
               const refresh = index === 0 && (
-                <RefreshButton loading={state.loading} onRefresh={state.refresh} />
+                <RefreshButton loading={state.loading} copy={copy} onRefresh={state.refresh} />
               );
 
               return (
@@ -342,6 +371,7 @@ export function ThreadPullRequestPage({
                     <PullRequestDetails
                       thread={thread}
                       pullRequest={entry.result.pullRequest}
+                      provider={entry.provider}
                       repository={repository}
                       showRepository={thread.workspaces.length > 1}
                       checksLoaded={!state.created.includes(entry.repositoryId)}

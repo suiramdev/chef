@@ -188,7 +188,7 @@ test("a Thread shows the GitHub pull request of its published branch and all its
           const engine = path.join(desktop.directory, "engine");
           const web = path.join(desktop.directory, "web");
           await repository(engine, "git@github.com:ada/engine.git");
-          await repository(web, "https://gitlab.example.test/ada/web.git");
+          await repository(web, "https://git.example.test/ada/web.git");
           const ghConfig = path.join(desktop.directory, "gh");
           await mkdir(ghConfig, { recursive: true });
           await writeFile(path.join(ghConfig, "config.yml"), `http_unix_socket: ${socket}\n`);
@@ -345,7 +345,7 @@ test("a Thread shows the GitHub pull request of its published branch and all its
 
           await expect(
             section.getByText(
-              "This branch has no GitHub remote, so Chef can't look up its pull request.",
+              "This branch has no forge remote, so Chef can't look up its change request.",
               { exact: true },
             ),
           ).toBeVisible();

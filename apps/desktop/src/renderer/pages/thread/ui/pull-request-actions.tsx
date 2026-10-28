@@ -1,6 +1,6 @@
 import { IconMerged } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMerged";
 import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
-import type { PullRequest, PullRequestMergeMethod } from "@chef/domain";
+import type { PullRequest, PullRequestMergeMethod, WorkspacePullRequest } from "@chef/domain";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import {
   AlertDialog,
@@ -35,10 +35,18 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
+import { changeRequestReference, forgeCopy, forgeKind } from "../../../shared/lib/forge-copy";
 import { usePullRequestStore } from "../../../shared/model";
 import { PullRequestForm } from "./pull-request-parts";
 
-type Target = { threadId: string; repositoryId: string; pullRequest: PullRequest };
+type Target = {
+  threadId: string;
+  repositoryId: string;
+  pullRequest: PullRequest;
+  provider: WorkspacePullRequest["provider"];
+};
+
+const mergeActions = { github: "Merge pull request", gitlab: "Merge MR", unknown: "Merge" };
 
 type Branches =
   | { status: "loading" }
@@ -49,8 +57,10 @@ function EditPullRequestForm({
   threadId,
   repositoryId,
   pullRequest,
+  provider,
   onDone,
 }: Target & { onDone(): void }) {
+  const copy = forgeCopy(provider);
   const id = useId();
   const [base, setBase] = useState(pullRequest.baseBranch);
   const [branches, setBranches] = useState<Branches>({ status: "loading" });
@@ -83,7 +93,7 @@ function EditPullRequestForm({
 
   return (
     <PullRequestForm
-      label="Edit pull request"
+      label={`Edit ${copy.request}`}
       submitLabel="Save changes"
       busyLabel="Saving…"
       initialTitle={pullRequest.title}
@@ -123,7 +133,7 @@ function EditPullRequestForm({
             className={`text-xs ${branches.status === "error" ? "text-destructive" : "text-muted-foreground"}`}
           >
             {branches.status === "loading" ? (
-              <ThinkingShimmer>Loading branches from GitHub…</ThinkingShimmer>
+              <ThinkingShimmer>{`Loading branches from ${copy.theName}…`}</ThinkingShimmer>
             ) : branches.status === "error" ? (
               `${branches.message} You can still save the title and description.`
             ) : (
@@ -152,6 +162,7 @@ function EditPullRequestForm({
 
 export function EditPullRequestDialog(props: Target) {
   const [open, setOpen] = useState(false);
+  const copy = forgeCopy(props.provider);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -161,8 +172,12 @@ export function EditPullRequestDialog(props: Target) {
       </DialogTrigger>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{`Edit pull request #${props.pullRequest.number}`}</DialogTitle>
-          <DialogDescription>Changes are saved to GitHub with your gh sign-in.</DialogDescription>
+          <DialogTitle>{`Edit ${copy.request} ${changeRequestReference(props.provider, props.pullRequest.number)}`}</DialogTitle>
+          <DialogDescription>
+            {props.provider === "github" || props.provider === "gitlab"
+              ? `Changes are saved to ${copy.name} with your ${copy.cli} sign-in.`
+              : "Changes are saved to the forge with your CLI sign-in."}
+          </DialogDescription>
         </DialogHeader>
         {open && <EditPullRequestForm {...props} onDone={() => setOpen(false)} />}
       </DialogContent>
@@ -188,9 +203,9 @@ const methods: Record<
   },
 };
 
-function mergeBlocker(pullRequest: PullRequest): string | undefined {
+function mergeBlocker(pullRequest: PullRequest, forge: string): string | undefined {
   if (pullRequest.state === "draft")
-    return "Mark this draft ready for review on GitHub before merging.";
+    return `Mark this draft ready for review on ${forge} before merging.`;
 
   if (pullRequest.mergeable === "conflicting" || pullRequest.mergeState === "dirty")
     return `Resolve the conflicts with ${pullRequest.baseBranch} before merging.`;
@@ -200,19 +215,20 @@ function mergeBlocker(pullRequest: PullRequest): string | undefined {
     : undefined;
 }
 
-const mergeWarnings: Partial<Record<PullRequest["mergeState"], string>> = {
-  blocked:
-    "GitHub reports missing required reviews or checks. It refuses the merge unless you can bypass branch protection.",
+const mergeWarnings = (forge: string): Partial<Record<PullRequest["mergeState"], string>> => ({
+  blocked: `${forge} reports missing required reviews or checks. It refuses the merge unless you can bypass branch protection.`,
   unstable: "Some checks aren't passing.",
   behind: "This branch is behind its base branch.",
-};
+});
 
 export function MergePullRequest({
   threadId,
   repositoryId,
   pullRequest,
+  provider,
   onMerged,
 }: Target & { onMerged(): void }) {
+  const copy = forgeCopy(provider);
   const id = useId();
   const [open, setOpen] = useState(false);
   const [method, setMethod] = useState<PullRequestMergeMethod | undefined>(
@@ -222,8 +238,8 @@ export function MergePullRequest({
   const [merging, setMerging] = useState(false);
   const [error, setError] = useState<string>();
   const mounted = useRef(true);
-  const blocker = mergeBlocker(pullRequest);
-  const warning = mergeWarnings[pullRequest.mergeState];
+  const blocker = mergeBlocker(pullRequest, copy.theName);
+  const warning = mergeWarnings(copy.TheName)[pullRequest.mergeState];
 
   useEffect(() => {
     mounted.current = true;
@@ -281,11 +297,11 @@ export function MergePullRequest({
           }
         >
           <IconMerged data-icon="inline-start" aria-hidden="true" />
-          Merge pull request
+          {mergeActions[forgeKind(provider)]}
         </AlertDialogTrigger>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{`Merge #${pullRequest.number} into ${pullRequest.baseBranch}?`}</AlertDialogTitle>
+            <AlertDialogTitle>{`Merge ${changeRequestReference(provider, pullRequest.number)} into ${pullRequest.baseBranch}?`}</AlertDialogTitle>
             <AlertDialogDescription>
               {warning
                 ? `${warning} Merging can't be undone from Chef.`

@@ -1,4 +1,4 @@
-import type { ForgeItem, ForgeItemRelation } from "@chef/domain";
+import type { ForgeItem, ForgeItemRelation, ForgeProvider } from "@chef/domain";
 
 export type ItemKind = ForgeItem["kind"];
 
@@ -25,6 +25,11 @@ const groupOrder: Record<
 
 const promptLimit = 16384;
 
+const issueForges: Partial<Record<ForgeProvider, string>> = {
+  github: "GitHub ",
+  gitlab: "GitLab ",
+};
+
 export function itemKey(item: ForgeItem): string {
   return `${item.kind}:${item.hostname}/${item.repository}#${item.number}`;
 }
@@ -34,6 +39,7 @@ export function matches(item: ForgeItem, query: string): boolean {
     item.title,
     item.repository,
     `#${item.number}`,
+    `!${item.number}`,
     item.author ?? "",
     item.branch ?? "",
     ...item.labels.map((label) => label.name),
@@ -67,7 +73,8 @@ export function groupItems(
 }
 
 export function issuePrompt(item: ForgeItem): string {
-  const heading = `Work on GitHub issue ${item.repository}#${item.number}: ${item.title}\n${item.url}`;
+  const forge = issueForges[item.provider] ?? "";
+  const heading = `Work on ${forge}issue ${item.repository}#${item.number}: ${item.title}\n${item.url}`;
   const body = item.body.trim();
 
   if (!body) return heading;

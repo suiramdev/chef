@@ -23,6 +23,7 @@ import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import { activityDays, activitySince } from "./activity";
 import { AgentAccountLogins } from "./agent-account-login";
 import { AgentAccountError, AgentAccountManager, snapshotAgentAccount } from "./agent-accounts";
+import { BotError, Bots, resolveDefaultBotId } from "./bots";
 import { readWorkspaceChanges, readWorkspaceFileDiff } from "./changes";
 import { CommitMessageWriter } from "./commit-message";
 import { ConversationError, ConversationManager } from "./conversations";
@@ -523,6 +524,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
       secretStoreBackend(process.env.CHEF_SECRET_STORE),
     );
 
+    const bots = new Bots(store);
+
     yield* attempt(() => accounts.sealPlaintextCustomAgents()).pipe(
       Effect.tap((sealed) =>
         sealed > 0
@@ -566,6 +569,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
         ),
         activity: conversations.activity(),
         projectsDirectory,
+        defaultBotId: resolveDefaultBotId(snapshot.defaultBotId, snapshot.bots),
       };
     }
 
@@ -904,8 +908,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           }
 
           if (command.type === "forge-items") {
-            const { projects, disabledForgeHosts } = yield* attempt(() => store.snapshot());
-            const items = yield* attempt(() => forgeItems(projects, disabledForgeHosts));
+            const { projects } = yield* attempt(() => store.snapshot());
+            const items = yield* attempt(() => forgeItems(projects));
 
             send({ id, type: "forge-items", forgeItems: items });
 
@@ -1170,6 +1174,21 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           if (command.type === "cancel-commit-message") {
             commitMessages.cancel(command.requestId);
             send({ id, type: "commit-message-cancelled" });
+
+            return;
+          }
+
+          if (command.type === "list-bots") {
+            send({ id, type: "bots", bots: yield* attempt(() => bots.list()) });
+
+            return;
+          }
+
+          if (command.type === "create-bot") {
+            const { type: _, ...input } = command;
+            const bot = yield* attempt(() => bots.create(input));
+            send({ id, type: "bot", bot });
+            broadcast({ type: "snapshot-changed", snapshot: yield* attempt(readSnapshot) });
 
             return;
           }
@@ -1480,6 +1499,15 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
               !(yield* attempt(() => store.setProjectArchived(command.projectId, command.archived)))
             )
               return yield* Effect.fail(new RepositoryError("This project no longer exists."));
+          } else if (command.type === "update-bot") {
+            const { type: _, botId, ...patch } = command;
+            yield* attempt(() => bots.update(botId, patch));
+          } else if (command.type === "archive-bot") {
+            yield* attempt(() => bots.setArchived(command.botId, command.archived));
+          } else if (command.type === "reorder-bots") {
+            yield* attempt(() => bots.reorder(command.botIds));
+          } else if (command.type === "set-default-bot") {
+            yield* attempt(() => bots.setDefault(command.botId));
           } else if (command.type === "delete-project") {
             const snapshot = yield* attempt(readSnapshot);
             const project = snapshot.projects.find((item) => item.id === command.projectId);
@@ -1632,6 +1660,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                     cause instanceof EngineOptionUnsupported ||
                     cause instanceof AgentAccountError ||
                     cause instanceof AgentAccountDisabledError ||
+                    cause instanceof BotError ||
                     cause instanceof RemoteAccessError
                   )
                 )
@@ -1649,6 +1678,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                     cause instanceof EngineOptionUnsupported ||
                     cause instanceof AgentAccountError ||
                     cause instanceof AgentAccountDisabledError ||
+                    cause instanceof BotError ||
                     cause instanceof RemoteAccessError
                       ? cause.message
                       : "Couldn't process the request. Check the fields and try again.",
@@ -1657,11 +1687,15 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                     cause instanceof SkillError ||
                     cause instanceof ConversationError ||
                     cause instanceof AgentAccountError ||
-                    cause instanceof AgentAccountDisabledError
+                    cause instanceof AgentAccountDisabledError ||
+                    cause instanceof BotError
                       ? cause.field
                       : undefined,
                   sourceIndex: cause instanceof RepositoryError ? cause.sourceIndex : undefined,
-                  code: cause instanceof RemoteAccessError ? cause.code : undefined,
+                  code:
+                    cause instanceof RemoteAccessError || cause instanceof BotError
+                      ? cause.code
+                      : undefined,
                   details: cause instanceof RemoteAccessError ? cause.details : undefined,
                 });
               }),

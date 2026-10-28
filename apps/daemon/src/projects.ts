@@ -7,8 +7,15 @@ import type { RepositorySource, RequestField } from "@chef/protocol";
 import { Result, Effect, Match, Option } from "effect";
 
 import { attempt, isSystemError, noneOnErrorCode, runPromise } from "./errors";
+import { forgeProviderForHost, parseForgeRemote, type GlabSubfolders } from "./forge-remote";
 import { withoutGitEnvironment } from "./processes";
-import { execute, giteaCloneCommand, repositoryFromForge } from "./tools";
+import {
+  execute,
+  giteaCloneCommand,
+  glabSubfolders,
+  readGlabHosts,
+  repositoryFromForge,
+} from "./tools";
 
 export class RepositoryError extends Error {
   constructor(
@@ -34,6 +41,8 @@ const parseUrl = Option.liftThrowable((input: string) => new URL(input));
 function remoteMetadata(
   remote: string | undefined,
   knownProvider?: ForgeProvider,
+  glabHosts: ReadonlyArray<string> = [],
+  subfolders: GlabSubfolders = new Map(),
 ): Pick<RepositoryLocation, "remoteUrl" | "provider" | "owner" | "avatarUrl"> {
   const none = { remoteUrl: null, provider: knownProvider ?? null, owner: null, avatarUrl: null };
 
@@ -49,21 +58,13 @@ function remoteMetadata(
         url.password = "";
         url.search = "";
         url.hash = "";
-        const provider = Match.value(url.hostname).pipe(
-          Match.withReturnType<ForgeProvider | null>(),
-          Match.when("github.com", () => "github"),
-          Match.when("gitlab.com", () => "gitlab"),
-          Match.when("codeberg.org", () => "gitea"),
-          Match.when("gitea.com", () => "gitea"),
-          Match.orElse(() => null),
-        );
+        const provider = forgeProviderForHost(url.hostname, glabHosts);
+        const parsed = parseForgeRemote(remote, subfolders);
 
         return {
           remoteUrl: url.href,
           provider: knownProvider ?? provider,
-          owner: provider
-            ? url.pathname.split("/").filter(Boolean).slice(0, -1).join("/") || null
-            : null,
+          owner: provider ? (Option.getOrNull(parsed)?.owner ?? null) : null,
           avatarUrl: null,
         };
       },
@@ -111,11 +112,15 @@ export function inspectRepository(
       Effect.option,
     );
 
+    const glab = yield* attempt(() => readGlabHosts()).pipe(Effect.orElseSucceed(() => []));
+    const hosts = glab.map((host) => host.hostname);
+    const subfolders = glabSubfolders(glab);
+
     const repository: RepositoryLocation = {
       name: basename(repositoryPath),
       repositoryPath,
       gitDirectory,
-      ...remoteMetadata(Option.getOrUndefined(remote), knownProvider),
+      ...remoteMetadata(Option.getOrUndefined(remote), knownProvider, hosts, subfolders),
     };
 
     if (!knownProvider || !repository.remoteUrl) return repository;

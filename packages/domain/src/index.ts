@@ -515,6 +515,7 @@ export type PullRequest = typeof PullRequest.Type;
 
 export const WorkspacePullRequest = Schema.Struct({
   repositoryId: UUID,
+  provider: Schema.NullOr(ForgeProvider),
   branch: Schema.NullOr(Schema.NonEmptyString),
   changed: Schema.Boolean,
   result: Schema.Union([
@@ -541,6 +542,7 @@ export type ForgeItemRelation = typeof ForgeItemRelation.Type;
 
 export const ForgeItem = Schema.Struct({
   kind: Schema.Literals(["pull-request", "issue"]),
+  provider: ForgeProvider,
   hostname: ForgeHostname,
   repository: Schema.String,
   projectId: Schema.NullOr(ProjectId),
@@ -941,6 +943,115 @@ export const Draft = Schema.Struct({
 export type Draft = typeof Draft.Type;
 
 export const defaultDraftTitle = "Untitled draft";
+
+export const BotId = UUID;
+
+export const BotName = Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(64));
+
+export const botTitleLimit = 120;
+
+export const botDescriptionLimit = 1024;
+
+export const botInstructionsLimit = 16384;
+
+export const BotImage = ProjectImage;
+
+export const BotAvailability = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("everywhere") }),
+  Schema.Struct({ type: Schema.Literal("outside-projects") }),
+  Schema.Struct({ type: Schema.Literal("selected-projects"), projectIds: Schema.Array(ProjectId) }),
+]);
+
+export type BotAvailability = typeof BotAvailability.Type;
+
+export const McpServerName = Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(128));
+
+export const Bot = Schema.Struct({
+  id: BotId,
+  name: BotName,
+  title: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(botTitleLimit)),
+  description: Schema.String.check(Schema.isMaxLength(botDescriptionLimit)),
+  instructions: Schema.String.check(Schema.isMaxLength(botInstructionsLimit)),
+  image: Schema.NullOr(BotImage),
+  harnessId: AgentHarnessId,
+  agentAccountId: Schema.NullOr(UUID),
+  model: Schema.NullOr(ModelId),
+  effort: Schema.NullOr(EffortLevel),
+  approvalMode: ApprovalMode,
+  skills: Schema.Array(SkillName),
+  mcpServers: Schema.Array(McpServerName),
+  availability: BotAvailability,
+  position: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  createdAt: Schema.String,
+  archivedAt: Schema.NullOr(Schema.String),
+});
+
+export type Bot = typeof Bot.Type;
+
+export const BotTemplate = Bot.mapFields(
+  Struct.omit(["id", "position", "createdAt", "archivedAt"]),
+);
+
+export type BotTemplate = typeof BotTemplate.Type;
+
+const starterBot = {
+  image: null,
+  harnessId: "claude",
+  agentAccountId: null,
+  model: null,
+  effort: null,
+  approvalMode: "ask",
+  skills: [],
+  mcpServers: [],
+} as const;
+
+export const botTemplates: ReadonlyArray<BotTemplate> = [
+  {
+    ...starterBot,
+    name: "Dev",
+    title: "Software Developer",
+    description: "Builds features and fixes bugs across the codebase.",
+    instructions:
+      "You are a software developer. Read the surrounding code before changing it, keep changes small and focused, match the existing style, and verify your work with the project's own checks before reporting back.",
+    availability: { type: "everywhere" },
+  },
+  {
+    ...starterBot,
+    name: "Designer",
+    title: "UI/UX Designer",
+    description: "Shapes screens, flows and visual polish.",
+    instructions:
+      "You are a UI/UX designer. Start from the user's journey, reuse the existing design system and components, keep interfaces accessible and consistent, and explain the trade-offs behind each design choice.",
+    availability: { type: "everywhere" },
+  },
+  {
+    ...starterBot,
+    name: "Reviewer",
+    title: "Code Reviewer",
+    description: "Reviews changes for correctness, risk and clarity.",
+    instructions:
+      "You are a code reviewer. Look for correctness bugs, regressions, security issues and missing tests first, then for simplifications. Point to exact files and lines, explain the failure scenario, and do not rewrite code unless asked.",
+    availability: { type: "everywhere" },
+  },
+  {
+    ...starterBot,
+    name: "Ops",
+    title: "DevOps Engineer",
+    description: "Handles infrastructure, deployments and CI.",
+    instructions:
+      "You are a DevOps engineer. Keep infrastructure reproducible and observable, prefer reversible changes, confirm before anything destructive or outward-facing, and never expose secrets in logs or output.",
+    availability: { type: "outside-projects" },
+  },
+  {
+    ...starterBot,
+    name: "Mails",
+    title: "Mail Assistant",
+    description: "Drafts, sorts and follows up on email.",
+    instructions:
+      "You are a mail assistant. Draft clear, concise replies in the sender's language and tone, summarize long threads, and never send anything without explicit confirmation.",
+    availability: { type: "outside-projects" },
+  },
+];
 
 export const ConversationEvent = Schema.Union([
   Schema.Struct({

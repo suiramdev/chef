@@ -80,7 +80,7 @@ export function pageTitle(match: PageMatch, view: DesktopView) {
       "Thread"
     );
 
-  if (match.routeId === "/pull-requests") return "Pull requests & issues";
+  if (match.routeId === "/pull-requests") return "Change requests & issues";
   if (match.routeId === "/drafts") return "Drafts";
   if (match.routeId === "/analytics") return "Analytics";
   if (match.routeId === "/settings/devices") return "Devices";

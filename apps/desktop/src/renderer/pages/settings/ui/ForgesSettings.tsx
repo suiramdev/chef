@@ -159,7 +159,7 @@ function ForgeSection({
   return (
     <SettingsSection
       title={title}
-      description={`Hosts signed in with ${cli}. Turn one off to leave it out of the repository picker.`}
+      description={`Hosts signed in with ${cli}. Each switch only controls the Clone / Open repository picker — not change requests already in your projects.`}
       action={
         tool && (
           <div className="shrink-0 self-start">
@@ -239,7 +239,7 @@ function ForgeSection({
                     title={hostname}
                     description={
                       login ? (
-                        `Signed in as ${login}`
+                        `Signed in as ${login}. Off = hide from Clone / Open; sign-in kept.`
                       ) : (
                         <>
                           Couldn’t verify this sign-in. Run{" "}
@@ -253,13 +253,18 @@ function ForgeSection({
                       )
                     }
                   >
-                    <Switch
-                      aria-label={`Browse ${hostname}`}
-                      checked={enabled}
-                      onCheckedChange={(checked) =>
-                        onEnabledChange({ provider, hostname }, checked)
-                      }
-                    />
+                    <div className="flex flex-col items-end gap-1">
+                      <span aria-hidden="true" className="text-xs text-muted-foreground">
+                        Show in repository picker
+                      </span>
+                      <Switch
+                        aria-label={`Show ${hostname} in the repository picker`}
+                        checked={enabled}
+                        onCheckedChange={(checked) =>
+                          onEnabledChange({ provider, hostname }, checked)
+                        }
+                      />
+                    </div>
                   </SettingsRow>
                 </li>
               );

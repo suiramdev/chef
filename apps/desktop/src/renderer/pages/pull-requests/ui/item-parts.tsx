@@ -4,7 +4,11 @@ import { IconCircleX } from "@central-icons-react/round-outlined-radius-3-stroke
 import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import { IconRecord } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconRecord";
 import type { ForgeItem } from "@chef/domain";
+import { Badge } from "@chef/ui/components/badge";
 import type { CSSProperties } from "react";
+
+import { RepositoryIcon } from "../../../entities/repository";
+import { forgeCopy, forgeKind } from "../../../shared/lib/forge-copy";
 
 export function ItemStateIcon({ item, className = "" }: { item: ForgeItem; className?: string }) {
   const Icon = item.kind === "issue" ? IconRecord : IconPullRequest;
@@ -20,7 +24,30 @@ export function ItemStateIcon({ item, className = "" }: { item: ForgeItem; class
 export function stateLabel(item: ForgeItem): string {
   if (item.kind === "issue") return "Open issue";
 
-  return item.draft ? "Draft pull request" : "Open pull request";
+  const { request } = forgeCopy(item.provider);
+
+  return item.draft ? `Draft ${request}` : `Open ${request}`;
+}
+
+export function itemReference(item: ForgeItem): string {
+  const sigil = item.kind === "issue" ? "#" : forgeCopy(item.provider).sigil;
+
+  return `${item.repository}${sigil}${item.number}`;
+}
+
+export function ForgeBadge({ item }: { item: ForgeItem }) {
+  const kind = forgeKind(item.provider);
+  const brand =
+    kind === "unknown" ? null : <RepositoryIcon repository={{ provider: kind, avatarUrl: null }} />;
+
+  if (item.kind === "issue") return brand;
+
+  return (
+    <Badge variant="outline">
+      {brand ?? <IconPullRequest aria-hidden="true" />}
+      {forgeCopy(kind).badge}
+    </Badge>
+  );
 }
 
 const checks: Record<

@@ -9,7 +9,13 @@ import { IconMerged } from "@central-icons-react/round-outlined-radius-3-stroke-
 import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
 import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import { IconPullRequestClosedSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequestClosedSimple";
-import { isThreadUnread, type PullRequest, type Thread, type ThreadActivity } from "@chef/domain";
+import {
+  isThreadUnread,
+  type PullRequest,
+  type Thread,
+  type ThreadActivity,
+  type WorkspacePullRequest,
+} from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
   ContextMenu,
@@ -35,6 +41,7 @@ import { toast } from "sonner";
 import { ArchiveThreadDialog } from "../features/archive-thread";
 import { RenameThreadDialog } from "../features/rename-thread";
 import { desktop } from "../shared/api";
+import { changeRequestReference, forgeCopy } from "../shared/lib/forge-copy";
 import {
   formatCompactRelativeTime,
   formatFullDate,
@@ -89,7 +96,9 @@ function ActivityIndicator({ status }: { status: ActivityStatus | undefined }) {
   );
 }
 
-function useFoundPullRequests(thread: Thread): ReadonlyArray<PullRequest> {
+type FoundPullRequest = PullRequest & { provider: WorkspacePullRequest["provider"] };
+
+function useFoundPullRequests(thread: Thread): ReadonlyArray<FoundPullRequest> {
   const workspaces = workspacesKey(thread);
   const load = usePullRequestStore((store) => store.threads[thread.id]);
   const stale = !load || load.workspaces !== workspaces || load.stale;
@@ -102,12 +111,14 @@ function useFoundPullRequests(thread: Thread): ReadonlyArray<PullRequest> {
 
   return (
     load.pullRequests?.flatMap((entry) =>
-      entry.result.status === "found" ? [entry.result.pullRequest] : [],
+      entry.result.status === "found"
+        ? [{ ...entry.result.pullRequest, provider: entry.provider }]
+        : [],
     ) ?? []
   );
 }
 
-function PullRequestIcon({ pullRequests }: { pullRequests: ReadonlyArray<PullRequest> }) {
+function PullRequestIcon({ pullRequests }: { pullRequests: ReadonlyArray<FoundPullRequest> }) {
   const [first] = pullRequests;
 
   if (!first) return null;
@@ -124,7 +135,7 @@ function PullRequestIcon({ pullRequests }: { pullRequests: ReadonlyArray<PullReq
         <div className="space-y-0.5">
           {pullRequests.map((pullRequest) => (
             <p key={pullRequest.url}>
-              {`#${pullRequest.number} ${pullRequest.title} · ${pullRequestStates[pullRequest.state].label}`}
+              {`${changeRequestReference(pullRequest.provider, pullRequest.number)} ${pullRequest.title} · ${pullRequestStates[pullRequest.state].label}`}
             </p>
           ))}
         </div>
@@ -187,7 +198,7 @@ export function ThreadNavigationItem({
       `${workspace?.branch ? `Branch ${branch}` : branch}${otherWorkspaces.length > 0 ? ` and ${otherWorkspaces.length} more ${otherWorkspaces.length === 1 ? "repository" : "repositories"}` : ""} in ${thread.mode === "checkout" ? "your existing checkout" : "a worktree"}`,
     ...pullRequests.map(
       (pullRequest) =>
-        `Pull request #${pullRequest.number} ${pullRequestStates[pullRequest.state].label.toLowerCase()}`,
+        `${forgeCopy(pullRequest.provider).Request} ${changeRequestReference(pullRequest.provider, pullRequest.number)} ${pullRequestStates[pullRequest.state].label.toLowerCase()}`,
     ),
     `Last activity ${formatFullDate(thread.lastActivityAt)}`,
   ]

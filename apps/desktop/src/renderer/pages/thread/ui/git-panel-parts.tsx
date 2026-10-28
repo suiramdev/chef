@@ -37,6 +37,7 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
+import { changeRequestReference, forgeCopy } from "../../../shared/lib/forge-copy";
 import type { FileChange } from "./ChangedFileRow";
 import {
   ChecksSummary,
@@ -221,10 +222,12 @@ function PullRequestRow({
   onShow(): void;
 }) {
   if (!entry) return null;
-  const { result } = entry;
+  const { result, provider } = entry;
+  const { request } = forgeCopy(provider);
 
   if (result.status === "found") {
     const { pullRequest } = result;
+    const reference = changeRequestReference(provider, pullRequest.number);
 
     return (
       <div className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm">
@@ -233,12 +236,12 @@ function PullRequestRow({
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">
-            <span className="text-muted-foreground tabular-nums">{`#${pullRequest.number}`}</span>{" "}
+            <span className="text-muted-foreground tabular-nums">{reference}</span>{" "}
             {pullRequest.title}
           </span>
           {isOpen(pullRequest) && (
             <span className="block text-xs text-muted-foreground">
-              <ChecksSummary checks={pullRequest.checks} loaded />
+              <ChecksSummary checks={pullRequest.checks} loaded provider={provider} />
             </span>
           )}
         </span>
@@ -246,7 +249,7 @@ function PullRequestRow({
           type="button"
           variant="outline"
           size="sm"
-          aria-label={`View pull request #${pullRequest.number}`}
+          aria-label={`View ${request} ${reference}`}
           onClick={onShow}
         >
           View
@@ -255,14 +258,14 @@ function PullRequestRow({
     );
   }
 
-  if (!creatableBranches(result)) return null;
+  if (!creatableBranches(entry)) return null;
 
   return (
     <div className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm">
       <IconPullRequest aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 flex-1 truncate text-muted-foreground">No pull request yet</span>
+      <span className="min-w-0 flex-1 truncate text-muted-foreground">{`No ${request} yet`}</span>
       <Button type="button" variant="outline" size="sm" onClick={onShow}>
-        Create pull request
+        {`Create ${request}`}
       </Button>
     </div>
   );

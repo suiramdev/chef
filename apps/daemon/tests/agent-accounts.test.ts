@@ -199,7 +199,7 @@ describe("persisted native default agent accounts", () => {
     const { seeded, initial } = proof;
     const claude = initial.agentAccounts.find((account) => account.harnessId === "claude")!;
 
-    expect(proof.userVersion).toBe(7);
+    expect(proof.userVersion).toBe(8);
     expect(
       initial.agentAccounts.map((account) => [account.harnessId, account.configDirectory]),
     ).toEqual([
@@ -419,7 +419,7 @@ describe("additional isolated Claude account persistence", () => {
   test("reopening preserves CRUD rows and immutable associations without changing schema version or native history", () => {
     const crud = proof.crud;
 
-    expect(crud.userVersion).toBe(7);
+    expect(crud.userVersion).toBe(8);
     expect(crud.reopened).toEqual(crud.final);
     expect(crud.reopenedNativeSession).toEqual(crud.nativeSession);
     expect(crud.reopenedHistory).toEqual(crud.history);

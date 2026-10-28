@@ -107,7 +107,7 @@ function inspect(filename: string) {
   db.close();
 
   assert.doesNotMatch(accountsSql, /CHECK \(harness_id/);
-  assert.equal(shape.version, 7);
+  assert.equal(shape.version, 8);
   assert.ok(names(shape.accountColumns).includes("engine_config"));
   assert.ok(shape.threadColumns.includes("resume_token"));
   assert.ok(shape.eventIndexes.includes("conversation_events_type"));

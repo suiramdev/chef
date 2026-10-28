@@ -145,7 +145,7 @@ test("the Pull requests & issues page lists open GitHub work involving you in Pr
 
           await window
             .getByRole("navigation", { name: "Main", exact: true })
-            .getByRole("link", { name: "Pull requests & issues", exact: true })
+            .getByRole("link", { name: "Change requests & issues", exact: true })
             .click();
 
           const page = window.getByRole("region", { name: "Pull requests & issues" });
@@ -221,7 +221,7 @@ test("the Pull requests & issues page lists open GitHub work involving you in Pr
           respond = () => ({ status: 401, body: { message: "Bad credentials" } });
           await window
             .getByRole("navigation", { name: "Main", exact: true })
-            .getByRole("link", { name: "Pull requests & issues", exact: true })
+            .getByRole("link", { name: "Change requests & issues", exact: true })
             .click();
 
           await page.getByRole("button", { name: "Refresh pull requests and issues" }).click();

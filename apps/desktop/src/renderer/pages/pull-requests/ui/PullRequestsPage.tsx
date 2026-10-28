@@ -31,27 +31,43 @@ import {
   type RefObject,
 } from "react";
 
+import { useDesktopState } from "../../../shared/api";
+import { forgeCopy, forgeKindOf, type ForgeCopyKind } from "../../../shared/lib/forge-copy";
 import { formatCompactRelativeTime, useMinuteClock } from "../../../shared/lib/relative-time";
 import { enter } from "../lib/motion";
 import { groupItems, itemKey, matches, type ItemGroup, type ItemKind } from "../model/items";
 import { useForgeItems } from "../model/use-forge-items";
-import { ChecksIcon, ItemStateIcon, LabelDot, reviewLabels, stateLabel } from "./item-parts";
+import {
+  ChecksIcon,
+  ForgeBadge,
+  itemReference,
+  ItemStateIcon,
+  LabelDot,
+  reviewLabels,
+  stateLabel,
+} from "./item-parts";
 import { ItemDetail } from "./ItemDetail";
 
 import "./pull-requests.css";
 
-const kinds: Record<ItemKind, { label: string; none: string; noneDetail: string }> = {
-  "pull-request": {
-    label: "Pull requests",
-    none: "No pull requests waiting on you",
-    noneDetail: "Open pull requests you opened, are assigned to, or need to review show up here.",
-  },
-  issue: {
-    label: "Issues",
-    none: "No open issues on your plate",
-    noneDetail: "Open issues you opened or are assigned to show up here.",
-  },
-};
+function kindCopy(
+  forge: ForgeCopyKind,
+): Record<ItemKind, { label: string; none: string; noneDetail: string }> {
+  const { Requests, requests } = forgeCopy(forge);
+
+  return {
+    "pull-request": {
+      label: Requests,
+      none: `No ${requests} waiting on you`,
+      noneDetail: `Open ${forge === "github" || forge === "gitlab" ? requests : "PRs and MRs"} you opened, are assigned to, or need to review show up here.`,
+    },
+    issue: {
+      label: "Issues",
+      none: "No open issues on your plate",
+      noneDetail: "Open issues you opened or are assigned to show up here.",
+    },
+  };
+}
 
 const staggered = 8;
 
@@ -109,7 +125,8 @@ function ItemRow({
             </span>
           </span>
           <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-            <span className="truncate tabular-nums">{`${item.repository}#${item.number}`}</span>
+            <ForgeBadge item={item} />
+            <span className="truncate tabular-nums">{itemReference(item)}</span>
             {item.author && !item.relations.includes("authored") && (
               <>
                 <span aria-hidden="true">·</span>
@@ -253,6 +270,7 @@ function Updated({ loadedAt, now }: { loadedAt: number; now: number }) {
 
 export function PullRequestsPage() {
   const { load, refresh } = useForgeItems();
+  const { view } = useDesktopState();
   const now = useMinuteClock();
   const [kind, setKind] = useState<ItemKind>("pull-request");
   const [query, setQuery] = useState("");
@@ -313,6 +331,20 @@ export function PullRequestsPage() {
   }
 
   const noRepositories = forgeItems?.repositories === 0;
+  const forge = forgeKindOf([
+    ...items.map((item) => item.provider),
+    ...(view.status === "ready"
+      ? view.snapshot.projects.flatMap((project) =>
+          project.archivedAt === null
+            ? project.repositories.map((repository) => repository.provider)
+            : [],
+        )
+      : []),
+  ]);
+
+  const copy = forgeCopy(forge);
+  const kinds = kindCopy(forge);
+  const both = `${copy.requests} and issues`;
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -326,14 +358,14 @@ export function PullRequestsPage() {
           <header className="flex flex-col gap-1">
             <div className="flex items-center justify-between gap-3">
               <h1 id="forge-items-title" className="text-xl font-semibold tracking-tight">
-                Pull requests & issues
+                {`${copy.Requests} & issues`}
               </h1>
               <div className="flex items-center gap-2">
                 {load.loadedAt !== undefined && <Updated loadedAt={load.loadedAt} now={now} />}
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label="Refresh pull requests and issues"
+                  aria-label={`Refresh ${both}`}
                   disabled={load.loading}
                   onClick={refresh}
                 >
@@ -343,8 +375,8 @@ export function PullRequestsPage() {
             </div>
             <p className="text-sm text-pretty text-muted-foreground">
               {forgeItems && forgeItems.repositories > 0
-                ? `Open work involving you across ${forgeItems.repositories === 1 ? "1 GitHub repository" : `${forgeItems.repositories} GitHub repositories`} in your projects.`
-                : "Open work involving you in your projects’ GitHub repositories."}
+                ? `Open work involving you across ${forgeItems.repositories === 1 ? `1 ${copy.repository}` : `${forgeItems.repositories} ${copy.repositories}`} in your projects.`
+                : `Open work involving you in your projects’ ${copy.repositories}.`}
             </p>
           </header>
 
@@ -353,7 +385,7 @@ export function PullRequestsPage() {
               <AlertDescription>
                 {forgeItems
                   ? "Couldn’t refresh. Showing the last results."
-                  : "Couldn’t load your pull requests and issues."}
+                  : `Couldn’t load your ${both}.`}
               </AlertDescription>
               <AlertAction>
                 <Button variant="outline" size="sm" onClick={refresh}>
@@ -375,9 +407,10 @@ export function PullRequestsPage() {
                 <EmptyMedia variant="icon">
                   <IconPullRequest />
                 </EmptyMedia>
-                <EmptyTitle>No GitHub repositories yet</EmptyTitle>
+                <EmptyTitle>No forge repositories yet</EmptyTitle>
                 <EmptyDescription>
-                  Add a project with a GitHub remote and its pull requests and issues show up here.
+                  Add a project with a GitHub or GitLab remote and its change requests and issues
+                  show up here.
                 </EmptyDescription>
               </EmptyHeader>
               <EmptyContent>

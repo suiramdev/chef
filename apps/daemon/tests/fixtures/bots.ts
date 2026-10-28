@@ -1,0 +1,233 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { botTemplates } from "@chef/domain";
+import type { Response } from "@chef/protocol";
+import { Effect, Schedule } from "effect";
+
+import { type DaemonClient, withDaemon } from "./daemon-client";
+
+const environment = { ...process.env };
+
+delete environment.CHEF_DAEMON_MANAGED;
+
+const [developer, , , devops] = botTemplates;
+
+const snapshotOf = (response: Response) => {
+  assert.ok(response.type === "snapshot", JSON.stringify(response));
+
+  return response.snapshot;
+};
+
+const names = (bots: ReadonlyArray<{ name: string }>) => bots.map((bot) => bot.name);
+
+const nthPush = (client: DaemonClient, count: number) =>
+  Effect.suspend(() =>
+    client.pushes.length >= count
+      ? Effect.succeed(client.pushes[count - 1])
+      : Effect.fail(new Error(`Still waiting for push ${count}`)),
+  ).pipe(
+    Effect.retry({ schedule: Schedule.spaced("50 millis"), times: 200 }),
+    Effect.map((push) => {
+      assert.ok(push?.type === "snapshot-changed", JSON.stringify(push));
+
+      return push.snapshot;
+    }),
+  );
+
+await Effect.runPromise(
+  Effect.acquireUseRelease(
+    Effect.promise(() => mkdtemp(path.join(tmpdir(), "chef-bots-"))),
+    (dataDir) =>
+      Effect.gen(function* () {
+        const ids = yield* withDaemon(dataDir, environment, (daemon) =>
+          Effect.gen(function* () {
+            const client = yield* daemon.unix();
+            const watcher = yield* daemon.unix();
+
+            const empty = snapshotOf(yield* client.request({ type: "snapshot" }));
+            assert.deepEqual(empty.bots, [], "templates are not seeded");
+            assert.equal(empty.defaultBotId, null);
+
+            const created = yield* client.request({
+              type: "create-bot",
+              ...developer!,
+              name: "  Dev  ",
+            });
+
+            assert.ok(created.type === "bot", JSON.stringify(created));
+            const dev = created.bot;
+            assert.equal(dev.name, "Dev", "the name is trimmed");
+            assert.equal(dev.position, 0);
+            assert.equal(dev.archivedAt, null);
+
+            const pushed = yield* nthPush(watcher, 1);
+            assert.deepEqual(names(pushed.bots), ["Dev"], "other clients see the new bot");
+            assert.equal(pushed.defaultBotId, dev.id, "the only bot is the default");
+
+            const listed = yield* client.request({ type: "list-bots" });
+            assert.ok(listed.type === "bots");
+            assert.deepEqual(listed.bots, [dev]);
+
+            const patched = snapshotOf(
+              yield* client.request({ type: "update-bot", botId: dev.id, title: "Staff engineer" }),
+            );
+
+            assert.deepEqual(
+              patched.bots[0],
+              { ...dev, title: "Staff engineer" },
+              "a patch changes only the fields it carries",
+            );
+
+            yield* nthPush(watcher, 2);
+
+            const ops = yield* client.request({ type: "create-bot", ...devops! });
+            assert.ok(ops.type === "bot");
+            assert.equal(ops.bot.position, 1, "a new bot goes last");
+            assert.deepEqual(ops.bot.availability, { type: "outside-projects" });
+
+            const third = yield* client.request({
+              type: "create-bot",
+              ...developer!,
+              name: "Third",
+              availability: { type: "selected-projects", projectIds: [randomUUID()] },
+            });
+
+            assert.ok(third.type === "bot");
+            assert.equal(third.bot.position, 2, "positions stay dense");
+
+            const reordered = snapshotOf(
+              yield* client.request({
+                type: "reorder-bots",
+                botIds: [third.bot.id, ops.bot.id, dev.id],
+              }),
+            );
+
+            assert.deepEqual(names(reordered.bots), ["Third", "Ops", "Dev"]);
+            assert.equal(reordered.defaultBotId, third.bot.id, "the fallback follows the order");
+
+            const partial = yield* client.request({
+              type: "reorder-bots",
+              botIds: [ops.bot.id, dev.id],
+            });
+
+            assert.equal(partial.type, "error", "a reorder missing an active bot is refused");
+
+            const duplicated = yield* client.request({
+              type: "reorder-bots",
+              botIds: [ops.bot.id, ops.bot.id, dev.id],
+            });
+
+            assert.equal(duplicated.type, "error", "a reorder repeating a bot is refused");
+
+            const archived = snapshotOf(
+              yield* client.request({ type: "archive-bot", botId: third.bot.id, archived: true }),
+            );
+
+            assert.deepEqual(names(archived.bots), ["Ops", "Dev"], "archived bots leave the list");
+            assert.equal(archived.defaultBotId, ops.bot.id);
+
+            const afterArchive = yield* client.request({ type: "list-bots" });
+            assert.ok(afterArchive.type === "bots");
+            assert.deepEqual(names(afterArchive.bots), ["Ops", "Dev"]);
+
+            const withArchived = yield* client.request({
+              type: "reorder-bots",
+              botIds: [third.bot.id, dev.id, ops.bot.id],
+            });
+
+            assert.equal(withArchived.type, "error", "archived bots can't be reordered");
+
+            const remaining = snapshotOf(
+              yield* client.request({ type: "reorder-bots", botIds: [dev.id, ops.bot.id] }),
+            );
+
+            assert.deepEqual(names(remaining.bots), ["Dev", "Ops"]);
+
+            const toArchived = yield* client.request({
+              type: "set-default-bot",
+              botId: third.bot.id,
+            });
+
+            assert.equal(toArchived.type, "error", "an archived bot can't be the default");
+
+            const chosen = snapshotOf(
+              yield* client.request({ type: "set-default-bot", botId: ops.bot.id }),
+            );
+
+            assert.equal(chosen.defaultBotId, ops.bot.id, "an explicit default wins over order");
+
+            const unknown = randomUUID();
+
+            for (const command of [
+              { type: "update-bot", botId: unknown, name: "Ghost" },
+              { type: "archive-bot", botId: unknown, archived: true },
+              { type: "set-default-bot", botId: unknown },
+            ] as const) {
+              const refused = yield* client.request(command);
+              assert.ok(refused.type === "error", `${command.type} refuses an unknown bot`);
+              assert.equal(refused.message.includes("no longer exists"), true, refused.message);
+            }
+
+            const foreignAccount = yield* client.request({
+              type: "update-bot",
+              botId: dev.id,
+              agentAccountId: unknown,
+            });
+
+            assert.ok(foreignAccount.type === "error");
+            assert.equal(foreignAccount.field, "account", "an unknown account is refused");
+
+            const blank = yield* client.request({ type: "update-bot", botId: dev.id, name: "  " });
+            assert.equal(blank.type, "error", "a blank name is refused");
+
+            yield* client.request({ type: "update-bot", botId: dev.id, description: "Ships" });
+            const afterRefusals = yield* nthPush(watcher, 9);
+            assert.equal(
+              afterRefusals.bots[0]?.description,
+              "Ships",
+              "refused commands push nothing",
+            );
+
+            client.close();
+            watcher.close();
+
+            return { dev: dev.id, ops: ops.bot.id, third: third.bot.id };
+          }),
+        );
+
+        yield* withDaemon(dataDir, environment, (daemon) =>
+          Effect.gen(function* () {
+            const client = yield* daemon.unix();
+            const restored = snapshotOf(yield* client.request({ type: "snapshot" }));
+            assert.deepEqual(names(restored.bots), ["Dev", "Ops"], "order survives a restart");
+            assert.equal(restored.bots[0]?.title, "Staff engineer", "patches survive a restart");
+            assert.equal(restored.defaultBotId, ids.ops, "the default survives a restart");
+
+            const cleared = snapshotOf(
+              yield* client.request({ type: "set-default-bot", botId: null }),
+            );
+
+            assert.equal(cleared.defaultBotId, ids.dev, "clearing falls back to the first bot");
+
+            const restoredBot = snapshotOf(
+              yield* client.request({ type: "archive-bot", botId: ids.third, archived: false }),
+            );
+
+            assert.ok(
+              restoredBot.bots.some((bot) => bot.id === ids.third),
+              "an archived bot can come back",
+            );
+
+            client.close();
+          }),
+        );
+      }),
+    (dataDir) => Effect.promise(() => rm(dataDir, { recursive: true, force: true })),
+  ),
+);
+
+console.log("Bots are created, patched, reordered, archived and restored across restarts.");

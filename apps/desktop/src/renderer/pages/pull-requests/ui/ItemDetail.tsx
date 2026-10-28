@@ -8,12 +8,15 @@ import { Button } from "@chef/ui/components/button";
 import { Link } from "@tanstack/react-router";
 import type { Ref } from "react";
 
+import { forgeCopy } from "../../../shared/lib/forge-copy";
 import { formatCompactRelativeTime, formatFullDate } from "../../../shared/lib/relative-time";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import { issuePrompt } from "../model/items";
 import {
   checksLabel,
   ChecksIcon,
+  ForgeBadge,
+  itemReference,
   ItemStateIcon,
   LabelDot,
   reviewLabels,
@@ -41,7 +44,7 @@ export function ItemDetail({
   headingRef: Ref<HTMLHeadingElement>;
   onClose(): void;
 }) {
-  const reference = `${item.repository}#${item.number}`;
+  const reference = itemReference(item);
 
   return (
     <article aria-labelledby="forge-item-title" className="flex flex-col gap-5 px-6 pt-6 pb-10">
@@ -52,6 +55,7 @@ export function ItemDetail({
         </Button>
         <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground max-lg:hidden">
           <ItemStateIcon item={item} className="size-3.5" />
+          <ForgeBadge item={item} />
           <span className="truncate tabular-nums">{reference}</span>
         </p>
         <Button variant="ghost" size="icon-sm" aria-label="Close details" onClick={onClose}>
@@ -150,7 +154,7 @@ export function ItemDetail({
           size="sm"
           render={<a href={item.url} target="_blank" rel="noopener noreferrer" />}
         >
-          Open on GitHub
+          {`Open on ${forgeCopy(item.provider).name}`}
           <IconArrowUpRight aria-hidden="true" data-icon="inline-end" />
         </Button>
       </div>

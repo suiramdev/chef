@@ -20,8 +20,11 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { desktop, RequestError, userMessage } from "../../../shared/api";
+import { changeRequestReference, forgeCopy } from "../../../shared/lib/forge-copy";
 import { conflictFixPrompt, type ThreadPrompt } from "../model/use-thread-prompt";
 import { MarkdownEditor } from "./MarkdownEditor";
+
+type Provider = WorkspacePullRequest["provider"];
 
 export const stateLabels: Record<PullRequest["state"], string> = {
   open: "Open",
@@ -98,11 +101,15 @@ export function PullRequestStateIcon({ pullRequest }: { pullRequest: PullRequest
 export function ChecksSummary({
   checks,
   loaded,
+  provider,
 }: {
   checks: ReadonlyArray<PullRequestCheck>;
   loaded: boolean;
+  provider: Provider;
 }) {
-  if (!loaded) return <span>Checks load when you refresh the pull request.</span>;
+  if (!loaded)
+    return <span>{`Checks load when you refresh the ${forgeCopy(provider).request}.`}</span>;
+
   if (checks.length === 0) return <span>No checks reported</span>;
 
   const state = overallCheck(checks);
@@ -116,9 +123,18 @@ export function ChecksSummary({
   );
 }
 
-export function ChecksList({ pullRequest }: { pullRequest: PullRequest }) {
+export function ChecksList({
+  pullRequest,
+  provider,
+}: {
+  pullRequest: PullRequest;
+  provider: Provider;
+}) {
   return (
-    <ul aria-label={`Checks for #${pullRequest.number}`} className="divide-y rounded-lg border">
+    <ul
+      aria-label={`Checks for ${changeRequestReference(provider, pullRequest.number)}`}
+      className="divide-y rounded-lg border"
+    >
       {pullRequest.checks.map((check, index) => {
         const Icon = checkIcons[check.state];
 
@@ -152,8 +168,15 @@ export function ChecksList({ pullRequest }: { pullRequest: PullRequest }) {
   );
 }
 
-export function WorkspaceStatusMessage({ result }: { result: WorkspacePullRequest["result"] }) {
+export function WorkspaceStatusMessage({
+  result,
+  provider,
+}: {
+  result: WorkspacePullRequest["result"];
+  provider: Provider;
+}) {
   if (result.status === "found") return null;
+  const { name, request } = forgeCopy(provider);
 
   if (result.status === "unavailable")
     return (
@@ -166,22 +189,28 @@ export function WorkspaceStatusMessage({ result }: { result: WorkspacePullReques
     <p className="text-sm text-muted-foreground">
       {result.status === "none"
         ? !result.base
-          ? `${result.head.repository} has no default branch to target, so a pull request can't be created here.`
+          ? `${result.head.repository} has no default branch to target, so a ${request} can't be created here.`
           : result.base.repository === result.head.repository &&
               result.base.branch === result.head.branch
-            ? `This branch is published as ${result.head.repository}'s default branch ${result.base.branch}. Create a separate branch for this work, then create its pull request.`
-            : "No pull request on GitHub yet."
+            ? `This branch is published as ${result.head.repository}'s default branch ${result.base.branch}. Create a separate branch for this work, then create its ${request}.`
+            : provider === "github" || provider === "gitlab"
+              ? `No ${request} on ${name} yet.`
+              : `No ${request} on this forge yet.`
         : result.status === "detached"
-          ? "This checkout has no branch (detached HEAD), so no pull request can match it."
-          : "This branch has no GitHub remote, so Chef can't look up its pull request."}
+          ? `This checkout has no branch (detached HEAD), so no ${request} can match it.`
+          : `This branch has no ${name} remote, so Chef can't look up its ${request}.`}
     </p>
   );
 }
 
-export function creatableBranches(
-  result: WorkspacePullRequest["result"],
-): { head: GitHubBranch; base: GitHubBranch } | undefined {
-  return result.status === "none" &&
+export function creatableBranches({
+  result,
+  provider,
+}: Pick<WorkspacePullRequest, "result" | "provider">):
+  | { head: GitHubBranch; base: GitHubBranch }
+  | undefined {
+  return provider !== "gitlab" &&
+    result.status === "none" &&
     result.base !== null &&
     (result.base.repository !== result.head.repository || result.base.branch !== result.head.branch)
     ? { head: result.head, base: result.base }
@@ -311,6 +340,7 @@ export function CreatePullRequest({
   threadId,
   repositoryId,
   branches,
+  provider,
   defaultTitle,
   onCreated,
   onCancel,
@@ -318,19 +348,21 @@ export function CreatePullRequest({
   threadId: string;
   repositoryId: string;
   branches: { head: GitHubBranch; base: GitHubBranch };
+  provider: Provider;
   defaultTitle: string;
   onCreated(pullRequest: PullRequest): void;
   onCancel(): void;
 }) {
   const { head, base } = branches;
+  const { request, cli } = forgeCopy(provider);
 
   return (
     <PullRequestForm
-      label="Create pull request"
-      submitLabel="Create pull request"
-      busyLabel="Creating pull request…"
+      label={`Create ${request}`}
+      submitLabel={`Create ${request}`}
+      busyLabel={`Creating ${request}…`}
       initialTitle={defaultTitle}
-      note={`Creating publishes this branch's current commits to ${head.repository}:${head.branch} with your Git credentials, then opens a pull request into ${base.repository}:${base.branch} with gh.`}
+      note={`Creating publishes this branch's current commits to ${head.repository}:${head.branch} with your Git credentials, then opens a ${request} into ${base.repository}:${base.branch} with ${cli}.`}
       onCancel={onCancel}
       onSubmit={async ({ title, body }) =>
         onCreated(

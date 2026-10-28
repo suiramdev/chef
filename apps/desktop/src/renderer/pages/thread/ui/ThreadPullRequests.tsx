@@ -22,9 +22,10 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { useId, useState } from "react";
 
+import { changeRequestReference, forgeCopy } from "../../../shared/lib/forge-copy";
 import { usePullRequestStore } from "../../../shared/model";
 import type { ThreadPrompt } from "../model/use-thread-prompt";
-import { useThreadPullRequests } from "../model/use-thread-pull-requests";
+import { threadForge, useThreadPullRequests } from "../model/use-thread-pull-requests";
 import {
   ChecksSummary,
   creatableBranches,
@@ -38,6 +39,7 @@ import {
 
 function FoundRow({
   pullRequest,
+  provider,
   repository,
   showRepository,
   checksLoaded,
@@ -45,6 +47,7 @@ function FoundRow({
   onDetails,
 }: {
   pullRequest: PullRequest;
+  provider: WorkspacePullRequest["provider"];
   repository: Pick<Repository, "id" | "name">;
   showRepository: boolean;
   checksLoaded: boolean;
@@ -53,6 +56,7 @@ function FoundRow({
 }) {
   const conflicting = isOpen(pullRequest) && pullRequest.mergeable === "conflicting";
   const fix = useConflictFix(pullRequest, repository, prompt);
+  const reference = changeRequestReference(provider, pullRequest.number);
 
   return (
     <Item role="listitem" variant="outline" size="sm">
@@ -67,7 +71,7 @@ function FoundRow({
             rel="noreferrer"
             className="inline-flex min-w-0 items-center gap-1 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
           >
-            <span className="truncate">{`#${pullRequest.number} ${pullRequest.title}`}</span>
+            <span className="truncate">{`${reference} ${pullRequest.title}`}</span>
             <IconArrowUpRight
               aria-hidden="true"
               className="size-3.5 shrink-0 text-muted-foreground"
@@ -88,7 +92,11 @@ function FoundRow({
               <span className="truncate">{pullRequest.baseBranch}</span>
             </span>
             {isOpen(pullRequest) && (
-              <ChecksSummary checks={pullRequest.checks} loaded={checksLoaded} />
+              <ChecksSummary
+                checks={pullRequest.checks}
+                loaded={checksLoaded}
+                provider={provider}
+              />
             )}
           </span>
         </ItemDescription>
@@ -98,7 +106,7 @@ function FoundRow({
           type="button"
           variant="ghost"
           size="sm"
-          aria-label={`Details for #${pullRequest.number}`}
+          aria-label={`Details for ${reference}`}
           onClick={onDetails}
         >
           Details
@@ -135,7 +143,8 @@ function WorkspaceRow({
 }) {
   const [creating, setCreating] = useState(false);
   const { result } = entry;
-  const branches = creatableBranches(result);
+  const branches = creatableBranches(entry);
+  const { request } = forgeCopy(entry.provider);
 
   return (
     <Item role="listitem" variant="outline" size="sm">
@@ -158,12 +167,12 @@ function WorkspaceRow({
             </span>
           )}
         </ItemTitle>
-        <WorkspaceStatusMessage result={result} />
+        <WorkspaceStatusMessage result={result} provider={entry.provider} />
       </ItemContent>
       {branches && !creating && (
         <ItemActions>
           <Button type="button" variant="outline" size="sm" onClick={() => setCreating(true)}>
-            Create pull request
+            {`Create ${request}`}
           </Button>
         </ItemActions>
       )}
@@ -174,6 +183,7 @@ function WorkspaceRow({
               threadId={threadId}
               repositoryId={entry.repositoryId}
               branches={branches}
+              provider={entry.provider}
               defaultTitle={defaultTitle}
               onCreated={onCreated}
               onCancel={() => setCreating(false)}
@@ -205,12 +215,17 @@ export function ThreadPullRequests({
   );
 
   if (thread.workspaces.length === 0 || (!state.error && !visible?.length)) return null;
+  const copy = forgeCopy(threadForge(thread, project.repositories, state.pullRequests));
+  const createdProvider = state.pullRequests?.find(
+    (entry) =>
+      created && entry.result.status === "found" && entry.result.pullRequest.url === created.url,
+  )?.provider;
 
   return (
     <section aria-labelledby={headingId} className="min-w-0 space-y-1.5">
       <div className="flex items-center justify-between gap-2 pl-1">
         <h2 id={headingId} className="text-xs font-medium text-muted-foreground">
-          {(visible?.length ?? thread.workspaces.length) > 1 ? "Pull requests" : "Pull request"}
+          {(visible?.length ?? thread.workspaces.length) > 1 ? copy.Requests : copy.Request}
         </h2>
         <Tooltip>
           <TooltipTrigger
@@ -219,7 +234,7 @@ export function ThreadPullRequests({
                 type="button"
                 variant="ghost"
                 size="icon-xs"
-                aria-label="Refresh pull request"
+                aria-label={`Refresh ${copy.request}`}
                 disabled={state.loading}
                 onClick={state.refresh}
               />
@@ -231,14 +246,16 @@ export function ThreadPullRequests({
               <IconArrowRotateClockwise aria-hidden="true" />
             )}
           </TooltipTrigger>
-          <TooltipContent>Refresh from GitHub</TooltipContent>
+          <TooltipContent>{`Refresh from ${copy.name}`}</TooltipContent>
         </Tooltip>
       </div>
       <p role="status" className="sr-only">
-        {state.loading ? "Checking GitHub…" : ""}
+        {state.loading ? `Checking ${copy.name}…` : ""}
       </p>
       <p role="status" className="sr-only">
-        {created ? `Pull request #${created.number} created.` : ""}
+        {created
+          ? `${forgeCopy(createdProvider).Request} ${changeRequestReference(createdProvider, created.number)} created.`
+          : ""}
       </p>
       {state.error && (
         <p role="alert" className="text-sm text-destructive">
@@ -246,7 +263,7 @@ export function ThreadPullRequests({
         </p>
       )}
       {visible && visible.length > 0 && (
-        <ItemGroup aria-label="Pull requests by repository">
+        <ItemGroup aria-label={`${copy.Requests} by repository`}>
           {visible.map((entry) => {
             const repository = {
               id: entry.repositoryId,
@@ -259,6 +276,7 @@ export function ThreadPullRequests({
               <FoundRow
                 key={entry.repositoryId}
                 pullRequest={entry.result.pullRequest}
+                provider={entry.provider}
                 repository={repository}
                 showRepository={thread.workspaces.length > 1}
                 checksLoaded={!state.created.includes(entry.repositoryId)}
