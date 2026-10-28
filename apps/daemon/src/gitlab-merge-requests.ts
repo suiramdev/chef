@@ -6,12 +6,14 @@ import type {
   ForgeItems,
   PullRequest,
   PullRequestCheck,
+  PullRequestMergeMethod,
   WorkspacePullRequest,
 } from "@chef/domain";
 import { Effect, Match, Option, Schema } from "effect";
 
 import { attempt, hasErrorCode } from "./errors";
 import { httpsUrl, type ForgeRemote } from "./forge-remote";
+import { RepositoryError } from "./projects";
 import { execute } from "./tools";
 
 type Result = WorkspacePullRequest["result"];
@@ -25,20 +27,60 @@ const CommandOutput = Schema.Struct({
   stderr: Schema.optional(Schema.String),
 });
 
-export const glabApi = (hostname: string, endpoint: string) =>
+type GlabRequest = {
+  method?: "GET" | "POST" | "PUT";
+  fields?: Readonly<Record<string, string>>;
+  paginate?: boolean;
+};
+
+export const glabApi = (
+  hostname: string,
+  endpoint: string,
+  { method = "GET", fields = {}, paginate = false }: GlabRequest = {},
+) =>
   attempt(() =>
-    execute("glab", ["api", "--hostname", hostname, "--method", "GET", endpoint], {
-      encoding: "utf8",
-      timeout: 20000,
-      maxBuffer: 8 * 1024 * 1024,
-      cwd: tmpdir(),
-      env: { ...process.env, GLAB_CHECK_UPDATE: "false", GLAB_NO_PROMPT: "1", NO_COLOR: "1" },
-    }),
+    execute(
+      "glab",
+      [
+        "api",
+        "--hostname",
+        hostname,
+        "--method",
+        method,
+        ...(paginate ? ["--paginate", "--output", "ndjson"] : []),
+        ...Object.entries(fields).flatMap(([key, value]) => ["--raw-field", `${key}=${value}`]),
+        endpoint,
+      ],
+      {
+        encoding: "utf8",
+        timeout: method === "GET" ? 20000 : 60000,
+        maxBuffer: 32 * 1024 * 1024,
+        cwd: tmpdir(),
+        env: { ...process.env, GLAB_CHECK_UPDATE: "false", GLAB_NO_PROMPT: "1", NO_COLOR: "1" },
+      },
+    ),
   ).pipe(Effect.map(({ stdout }) => stdout));
 
-const glabJson = <A, I>(schema: Schema.Codec<A, I>, hostname: string, endpoint: string) =>
-  glabApi(hostname, endpoint).pipe(
-    Effect.flatMap((stdout) => Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(stdout)),
+export function parseGlabNdjson(stdout: string): ReadonlyArray<unknown> {
+  return stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+}
+
+const glabJson = <A, I>(
+  schema: Schema.Codec<A, I>,
+  hostname: string,
+  endpoint: string,
+  request?: GlabRequest,
+) =>
+  glabApi(hostname, endpoint, request).pipe(
+    Effect.flatMap((stdout) =>
+      request?.paginate
+        ? Schema.decodeUnknownEffect(schema)(parseGlabNdjson(stdout))
+        : Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(stdout),
+    ),
   );
 
 export function glabFailureKind(
@@ -63,6 +105,8 @@ const ProjectFields = {
   id: Schema.Int,
   path_with_namespace: Schema.String,
   default_branch: Schema.optional(Schema.NullOr(Schema.String)),
+  merge_method: Schema.optional(Schema.String),
+  squash_option: Schema.optional(Schema.String),
 };
 
 const Project = Schema.Struct({
@@ -128,9 +172,21 @@ const mergeStates: Partial<Record<string, PullRequest["mergeState"]>> = {
   need_rebase: "behind",
 };
 
+function mergeMethods(target: typeof Project.Type): Array<PullRequestMergeMethod> {
+  if (target.squash_option === "always") return ["squash"];
+
+  return [
+    ...(target.squash_option && target.squash_option !== "never" ? (["squash"] as const) : []),
+    ...(target.merge_method === "merge" ? (["merge"] as const) : []),
+    ...(target.merge_method === "rebase_merge" || target.merge_method === "ff"
+      ? (["rebase"] as const)
+      : []),
+  ];
+}
+
 function mergeRequestMetadata(
   node: typeof MergeRequest.Type,
-  baseRepository: string,
+  target: typeof Project.Type,
   checks: ReadonlyArray<PullRequestCheck>,
 ): Option.Option<PullRequest> {
   const url = httpsUrl(node.web_url);
@@ -147,7 +203,7 @@ function mergeRequestMetadata(
       Match.whenOr("closed", "locked", () => "closed" as const),
       Match.orElse(() => (draft ? ("draft" as const) : ("open" as const))),
     ),
-    baseRepository,
+    baseRepository: target.path_with_namespace,
     baseBranch: node.target_branch,
     headBranch: node.source_branch,
     headCommit: node.sha ?? "",
@@ -160,7 +216,7 @@ function mergeRequestMetadata(
       ? "dirty"
       : (mergeStates[status] ??
         (pendingMergeStatuses.has(status) || !status ? "unknown" : "blocked")),
-    mergeMethods: [],
+    mergeMethods: mergeMethods(target),
     additions: 0,
     deletions: 0,
     changedFiles: Number.parseInt(node.changes_count ?? "", 10) || 0,
@@ -185,6 +241,7 @@ function pipelineChecks(
     Schema.Array(Job),
     hostname,
     `projects/${pipeline.project_id ?? node.target_project_id}/pipelines/${pipeline.id}/jobs?per_page=100`,
+    { paginate: true },
   ).pipe(
     Effect.map((jobs) =>
       jobs.length === 0
@@ -204,21 +261,66 @@ const unavailable = (
   message: string,
 ): Result => ({ status: "unavailable", reason, message });
 
-export function gitlabLookup(head: Head, baseBranch: string | null): Effect.Effect<Result> {
-  const repository = `${head.owner}/${head.name}`;
+function projects(head: Head) {
+  return Effect.gen(function* () {
+    const source = yield* glabJson(Project, head.hostname, project(`${head.owner}/${head.name}`));
+    const target = source.forked_from_project
+      ? yield* glabJson(Project, head.hostname, `projects/${source.forked_from_project.id}`)
+      : source;
+
+    return { source, target };
+  });
+}
+
+function branchMergeRequest(head: Head) {
   const branch = head.ref.replace(/^refs\/heads\//, "");
 
   return Effect.gen(function* () {
-    const source = yield* glabJson(Project, head.hostname, project(repository));
-    const target = source.forked_from_project ?? source;
+    const { source, target } = yield* projects(head);
     const requests = yield* glabJson(
       Schema.Array(MergeRequestSummary),
       head.hostname,
       `projects/${target.id}/merge_requests?source_branch=${encodeURIComponent(branch)}&state=all&order_by=created_at&sort=desc&per_page=100`,
+      { paginate: true },
     );
 
     const own = requests.filter((item) => item.source_project_id === source.id);
-    const found = own.find((item) => item.state === "opened") ?? own[0];
+
+    return {
+      source,
+      target,
+      branch,
+      found: own.find((item) => item.state === "opened") ?? own[0],
+    };
+  });
+}
+
+function pullRequestFrom(
+  hostname: string,
+  node: typeof MergeRequest.Type,
+  target: typeof Project.Type,
+) {
+  return pipelineChecks(hostname, node).pipe(
+    Effect.flatMap((checks) =>
+      Option.match(mergeRequestMetadata(node, target, checks), {
+        onNone: () =>
+          Effect.fail(
+            new RepositoryError(
+              "GitLab returned an invalid merge request link. Refresh to try again.",
+              "repository",
+            ),
+          ),
+        onSome: Effect.succeed,
+      }),
+    ),
+  );
+}
+
+export function gitlabLookup(head: Head, baseBranch: string | null): Effect.Effect<Result> {
+  const repository = `${head.owner}/${head.name}`;
+
+  return Effect.gen(function* () {
+    const { source, target, branch, found } = yield* branchMergeRequest(head);
 
     if (!found) {
       const base = baseBranch ?? target.default_branch;
@@ -236,44 +338,298 @@ export function gitlabLookup(head: Head, baseBranch: string | null): Effect.Effe
       `projects/${target.id}/merge_requests/${found.iid}`,
     );
 
-    const checks = yield* pipelineChecks(head.hostname, node);
+    const pullRequest = yield* pullRequestFrom(head.hostname, node, target);
 
-    return Option.match(mergeRequestMetadata(node, target.path_with_namespace, checks), {
-      onNone: () =>
-        unavailable(
-          "failed",
-          "GitLab returned an invalid merge request link. Refresh to try again.",
-        ),
-      onSome: (pullRequest): Result => ({ status: "found", pullRequest }),
-    });
+    return { status: "found", pullRequest } satisfies Result;
   }).pipe(
     Effect.catch((cause) =>
       Effect.succeed(
-        Match.value(glabFailureKind(cause)).pipe(
-          Match.when("missing-cli", () =>
-            unavailable("missing-cli", "Install GitLab CLI (glab) to see merge requests."),
-          ),
-          Match.when("sign-in", () =>
-            unavailable(
-              "sign-in",
-              `Sign in with glab auth login --hostname ${head.hostname} to see merge requests.`,
+        cause instanceof RepositoryError
+          ? unavailable("failed", cause.message)
+          : Match.value(glabFailureKind(cause)).pipe(
+              Match.when("missing-cli", () =>
+                unavailable("missing-cli", "Install GitLab CLI (glab) to see merge requests."),
+              ),
+              Match.when("sign-in", () =>
+                unavailable(
+                  "sign-in",
+                  `Sign in with glab auth login --hostname ${head.hostname} to see merge requests.`,
+                ),
+              ),
+              Match.when("not-found", () =>
+                unavailable(
+                  "failed",
+                  `GitLab can't find ${repository} with your glab sign-in. Check the remote and your access, then refresh.`,
+                ),
+              ),
+              Match.orElse(() =>
+                unavailable(
+                  "failed",
+                  `Couldn't load merge requests for ${repository}. Check your connection, then refresh.`,
+                ),
+              ),
             ),
+      ),
+    ),
+  );
+}
+
+const mergeLabels: Record<PullRequestMergeMethod, string> = {
+  squash: "squash",
+  merge: "merge commit",
+  rebase: "rebase",
+};
+
+function currentMergeRequest(head: Head, number: number) {
+  return Effect.gen(function* () {
+    const { source, target, found } = yield* branchMergeRequest(head);
+
+    if (found?.iid !== number)
+      return yield* Effect.fail(
+        new RepositoryError(
+          `Merge request !${number} no longer belongs to this branch. Refresh to see its current merge request.`,
+          "repository",
+        ),
+      );
+
+    const node = yield* glabJson(
+      MergeRequest,
+      head.hostname,
+      `projects/${target.id}/merge_requests/${number}`,
+    );
+
+    return { source, target, node };
+  });
+}
+
+export function gitlabCreate(
+  head: Head,
+  command: { branch: string; baseBranch: string | null; title: string; body: string },
+  push: Effect.Effect<unknown, RepositoryError>,
+) {
+  return Effect.gen(function* () {
+    const { source, target } = yield* projects(head);
+    const forked = source.id !== target.id;
+    const base = command.baseBranch ?? target.default_branch;
+
+    if (!base)
+      return yield* Effect.fail(
+        new RepositoryError("The base project has no default branch to target.", "repository"),
+      );
+
+    if (!forked && head.ref === `refs/heads/${base}`)
+      return yield* Effect.fail(
+        new RepositoryError(
+          `${command.branch} is published to ${source.path_with_namespace}'s base branch ${base}. Create a separate branch for this work, then create its merge request.`,
+          "repository",
+        ),
+      );
+
+    yield* push;
+
+    const fields: Record<string, string> = {
+      source_branch: head.ref.replace(/^refs\/heads\//, ""),
+      target_branch: base,
+      title: command.title,
+      description: command.body,
+    };
+
+    if (forked) fields.target_project_id = String(target.id);
+
+    const node = yield* glabJson(
+      MergeRequest,
+      head.hostname,
+      `projects/${source.id}/merge_requests`,
+      { method: "POST", fields },
+    );
+
+    return yield* pullRequestFrom(head.hostname, node, target);
+  });
+}
+
+export function gitlabUpdate(
+  head: Head,
+  command: { number: number; title: string; body: string; base: string },
+) {
+  return Effect.gen(function* () {
+    const { target } = yield* currentMergeRequest(head, command.number);
+    const node = yield* glabJson(
+      MergeRequest,
+      head.hostname,
+      `projects/${target.id}/merge_requests/${command.number}`,
+      {
+        method: "PUT",
+        fields: { title: command.title, description: command.body, target_branch: command.base },
+      },
+    );
+
+    return yield* pullRequestFrom(head.hostname, node, target);
+  });
+}
+
+const mergeStatusAttempts = 8;
+const mergeStatusDelay = "500 millis";
+
+function awaitMergeable(hostname: string, projectId: number, number: number) {
+  return Effect.gen(function* () {
+    for (let attempt = 0; ; attempt++) {
+      const node = yield* glabJson(
+        MergeRequest,
+        hostname,
+        `projects/${projectId}/merge_requests/${number}`,
+      );
+
+      const status = node.detailed_merge_status ?? "";
+
+      if (!pendingMergeStatuses.has(status) || attempt + 1 >= mergeStatusAttempts) return node;
+
+      yield* Effect.sleep(mergeStatusDelay);
+    }
+  });
+}
+
+export function gitlabMerge(
+  head: Head,
+  command: { number: number; headCommit: string; method: PullRequestMergeMethod },
+) {
+  return Effect.gen(function* () {
+    const { target, node: current } = yield* currentMergeRequest(head, command.number);
+
+    if (current.sha !== command.headCommit)
+      return yield* Effect.fail(
+        new RepositoryError(
+          `New commits reached !${command.number} since you loaded it. Refresh and review them, then merge.`,
+          "repository",
+        ),
+      );
+
+    if (!mergeMethods(target).includes(command.method))
+      return yield* Effect.fail(
+        new RepositoryError(
+          `${target.path_with_namespace} doesn't allow ${mergeLabels[command.method]} merges. Choose another merge method.`,
+          "repository",
+        ),
+      );
+
+    yield* awaitMergeable(head.hostname, target.id, command.number);
+
+    const node = yield* glabJson(
+      MergeRequest,
+      head.hostname,
+      `projects/${target.id}/merge_requests/${command.number}/merge`,
+      {
+        method: "PUT",
+        fields: { sha: command.headCommit, squash: String(command.method === "squash") },
+      },
+    );
+
+    return yield* pullRequestFrom(head.hostname, node, target);
+  });
+}
+
+export function gitlabBranches(head: Head, number: number) {
+  return Effect.gen(function* () {
+    const { source, target, node } = yield* currentMergeRequest(head, number);
+    const branches = yield* glabJson(
+      Schema.Array(Schema.Struct({ name: Schema.String })),
+      head.hostname,
+      `projects/${target.id}/repository/branches?per_page=100`,
+      { paginate: true },
+    );
+
+    return [
+      ...new Set([
+        node.target_branch,
+        ...(target.default_branch ? [target.default_branch] : []),
+        ...branches.map((branch) => branch.name),
+      ]),
+    ].filter((branch) => !(source.id === target.id && branch === node.source_branch));
+  });
+}
+
+const GlabError = Schema.fromJsonString(
+  Schema.Struct({
+    message: Schema.optional(
+      Schema.Union([
+        Schema.String,
+        Schema.Array(Schema.String),
+        Schema.Record(Schema.String, Schema.Array(Schema.String)),
+      ]),
+    ),
+    error: Schema.optional(Schema.String),
+  }),
+);
+
+function glabMessage(cause: unknown): string | undefined {
+  const { stdout } = Schema.decodeUnknownOption(CommandOutput)(cause).pipe(
+    Option.getOrElse(() => ({ stdout: undefined })),
+  );
+
+  return Schema.decodeUnknownOption(GlabError)(stdout ?? "").pipe(
+    Option.flatMap(({ message, error }) =>
+      Option.fromNullishOr(
+        Match.value(message).pipe(
+          Match.when(Match.string, (text) => text),
+          Match.when(Match.undefined, () => error),
+          Match.orElse((messages) => Object.values(messages).flat().join(" ")),
+        ),
+      ),
+    ),
+    Option.getOrUndefined,
+  );
+}
+
+export function gitlabActionFailure(
+  cause: unknown,
+  hostname: string,
+  action: "create" | "update" | "merge" | "load",
+): RepositoryError {
+  if (cause instanceof RepositoryError) return cause;
+  const message = glabMessage(cause);
+  const kind = glabFailureKind(cause);
+
+  if (/already exists/i.test(message ?? ""))
+    return new RepositoryError(
+      "A merge request already exists for this branch. Refresh to see it.",
+      "repository",
+    );
+
+  return new RepositoryError(
+    Match.value(kind).pipe(
+      Match.when("missing-cli", () => `Install GitLab CLI (glab) to ${action} merge requests.`),
+      Match.when(
+        "sign-in",
+        () => `Sign in with glab auth login --hostname ${hostname} to ${action} merge requests.`,
+      ),
+      Match.when(
+        "not-found",
+        () =>
+          "GitLab can't find this project with your glab sign-in. Check the remote and your access.",
+      ),
+      Match.orElse(() =>
+        Match.value(action).pipe(
+          Match.when("create", () =>
+            message
+              ? `GitLab couldn't create the merge request: ${message}`
+              : "GitLab couldn't create the merge request. Check that the branch has commits to propose, then try again.",
           ),
-          Match.when("not-found", () =>
-            unavailable(
-              "failed",
-              `GitLab can't find ${repository} with your glab sign-in. Check the remote and your access, then refresh.`,
-            ),
+          Match.when("update", () =>
+            message
+              ? `GitLab couldn't save the merge request: ${message}`
+              : "GitLab couldn't save the merge request. Check that the target branch exists and that you can edit it, then try again.",
           ),
-          Match.orElse(() =>
-            unavailable(
-              "failed",
-              `Couldn't load merge requests for ${repository}. Check your connection, then refresh.`,
-            ),
+          Match.when("merge", () =>
+            message
+              ? `GitLab couldn't merge the merge request: ${message}`
+              : "GitLab couldn't merge the merge request. Refresh to check its merge status, then try again.",
+          ),
+          Match.orElse(
+            () => "Couldn't load branches from GitLab. Check your connection, then try again.",
           ),
         ),
       ),
     ),
+    "repository",
   );
 }
 
@@ -373,7 +729,7 @@ export function gitlabForgeItems(
     const results = yield* Effect.forEach(
       searches(username),
       (search) =>
-        glabJson(Schema.Array(Item), hostname, search.endpoint).pipe(
+        glabJson(Schema.Array(Item), hostname, search.endpoint, { paginate: true }).pipe(
           Effect.map((items) => ({ search, items })),
         ),
       { concurrency: "unbounded" },

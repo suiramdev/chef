@@ -20,7 +20,13 @@ import { defaultThreadLayout, type Project, type Repository, type Thread } from 
 import { Schema } from "effect";
 
 import { forgeItems } from "../src/forge-items";
-import { createPullRequest, threadPullRequests } from "../src/pull-requests";
+import {
+  createPullRequest,
+  mergePullRequest,
+  pullRequestBranches,
+  threadPullRequests,
+  updatePullRequest,
+} from "../src/pull-requests";
 
 const fixture = fileURLToPath(new URL("./fixtures/fake-glab.mjs", import.meta.url));
 const saved = { ...process.env };
@@ -34,6 +40,7 @@ let routes: string;
 let log: string;
 let bin: string;
 let gitOnly: string;
+let remote: string;
 
 const repository: Repository = {
   id: repositoryId,
@@ -87,11 +94,16 @@ async function serve(mode: "ok" | "sign-in", entries: Record<string, Json> = {})
   await writeFile(routes, JSON.stringify({ mode, routes: entries }));
 }
 
-const calls = async () =>
+const invocations = async () =>
   (await readFile(log, "utf8").catch(() => ""))
     .split("\n")
     .filter(Boolean)
-    .map((line) => Schema.decodeUnknownSync(GlabCall)(line).at(-1));
+    .map((line) => Schema.decodeUnknownSync(GlabCall)(line));
+
+const calls = async () => (await invocations()).map((args) => args.at(-1));
+
+const paginated = async () =>
+  (await invocations()).filter((args) => args.includes("--paginate")).map((args) => args.at(-1));
 
 const gitlabProject = { id: 42, path_with_namespace: "group/sub/app", default_branch: "main" };
 
@@ -124,6 +136,7 @@ beforeAll(async () => {
   workspace = path.join(directory, "app");
   routes = path.join(directory, "routes.json");
   log = path.join(directory, "glab.log");
+  remote = path.join(directory, "remote.git");
 
   await mkdir(bin);
   await mkdir(gitOnly);
@@ -150,6 +163,8 @@ beforeAll(async () => {
 
   git("checkout", "-b", "feature/login");
   git("remote", "add", "origin", repository.remoteUrl ?? "");
+  execFileSync("git", ["init", "--bare", "--initial-branch=main", remote]);
+  git("config", `url.${remote}.pushInsteadOf`, repository.remoteUrl ?? "");
 
   process.env.FAKE_GLAB_ROUTES = routes;
   process.env.FAKE_GLAB_LOG = log;
@@ -218,9 +233,10 @@ test("a Thread branch on a self-hosted GitLab subgroup finds its open merge requ
     },
   });
 
-  expect(await calls()).toContain(
+  expect(await paginated()).toEqual([
     "projects/42/merge_requests?source_branch=feature%2Flogin&state=all&order_by=created_at&sort=desc&per_page=100",
-  );
+    "projects/42/pipelines/9/jobs?per_page=100",
+  ]);
 });
 
 test("a merge request whose jobs can't load falls back to one pipeline check", async () => {
@@ -247,6 +263,7 @@ test("a fork's branch without a merge request targets the parent project's defau
       ...gitlabProject,
       forked_from_project: { id: 7, path_with_namespace: "upstream/app", default_branch: "trunk" },
     },
+    [`${host} projects/7`]: { id: 7, path_with_namespace: "upstream/app", default_branch: "trunk" },
     [`${host} projects/7/merge_requests`]: [{ iid: 3, state: "opened", source_project_id: 99 }],
   });
 
@@ -277,8 +294,121 @@ test("glab sign-in and missing CLI failures explain how to fix them", async () =
   });
 });
 
-test("Chef refuses to create GitLab merge requests without calling gh or glab", async () => {
-  await serve("ok");
+const mergeableProject = { ...gitlabProject, merge_method: "merge", squash_option: "default_off" };
+
+const branchRoutes = {
+  [`${host} projects/group%2Fsub%2Fapp`]: mergeableProject,
+  [`${host} projects/42/merge_requests`]: [{ iid: 87, state: "opened", source_project_id: 42 }],
+  [`${host} projects/42/merge_requests/87`]: { ...mergeRequest, head_pipeline: null },
+};
+
+const glabWrites = async () =>
+  (await invocations())
+    .filter((args) => args.includes("POST") || args.includes("PUT"))
+    .map((args) => args.slice(args.indexOf("--method") + 1));
+
+test("creating a GitLab merge request pushes the branch and opens it on the project", async () => {
+  await serve("ok", {
+    [`${host} projects/group%2Fsub%2Fapp`]: mergeableProject,
+    [`${host} POST projects/42/merge_requests`]: {
+      ...mergeRequest,
+      title: "Add login",
+      description: "Body",
+      detailed_merge_status: "checking",
+      head_pipeline: null,
+    },
+  });
+
+  const created = await createPullRequest(
+    thread(),
+    [repository],
+    { repositoryId, title: "  Add login ", body: "Body" },
+    signal,
+  );
+
+  expect(created).toMatchObject({
+    number: 87,
+    title: "Add login",
+    body: "Body",
+    url: mergeRequest.web_url,
+    state: "open",
+    baseRepository: "group/sub/app",
+    baseBranch: "main",
+    headBranch: "feature/login",
+    mergeable: "unknown",
+    mergeMethods: ["squash", "merge"],
+    checks: [],
+  });
+
+  expect(await glabWrites()).toEqual([
+    [
+      "POST",
+      "--raw-field",
+      "source_branch=feature/login",
+      "--raw-field",
+      "target_branch=main",
+      "--raw-field",
+      "title=Add login",
+      "--raw-field",
+      "description=Body",
+      "projects/42/merge_requests",
+    ],
+  ]);
+
+  expect(
+    execFileSync("git", ["-C", remote, "rev-parse", "refs/heads/feature/login"], {
+      encoding: "utf8",
+    }).trim(),
+  ).toBe(execFileSync("git", ["-C", workspace, "rev-parse", "HEAD"], { encoding: "utf8" }).trim());
+});
+
+test("a fork's merge request is created from the fork into the parent project", async () => {
+  await serve("ok", {
+    [`${host} projects/group%2Fsub%2Fapp`]: {
+      ...gitlabProject,
+      forked_from_project: { id: 7, path_with_namespace: "upstream/app", default_branch: "trunk" },
+    },
+    [`${host} projects/7`]: {
+      id: 7,
+      path_with_namespace: "upstream/app",
+      default_branch: "trunk",
+      merge_method: "ff",
+      squash_option: "never",
+    },
+    [`${host} POST projects/42/merge_requests`]: {
+      ...mergeRequest,
+      target_project_id: 7,
+      target_branch: "trunk",
+      head_pipeline: null,
+    },
+  });
+
+  const created = await createPullRequest(
+    thread(),
+    [repository],
+    { repositoryId, title: "Add login", body: "" },
+    signal,
+  );
+
+  expect(created).toMatchObject({
+    baseRepository: "upstream/app",
+    baseBranch: "trunk",
+    mergeMethods: ["rebase"],
+  });
+
+  expect((await glabWrites())[0]).toEqual(
+    expect.arrayContaining(["target_branch=trunk", "target_project_id=7"]),
+  );
+});
+
+test("GitLab create failures name glab and GitLab's reason", async () => {
+  await serve("ok", {
+    [`${host} projects/group%2Fsub%2Fapp`]: mergeableProject,
+    [`${host} POST projects/42/merge_requests`]: {
+      status: 409,
+      error: { message: ["Another open merge request already exists for this source branch: !87"] },
+    },
+  });
 
   await expect(
     createPullRequest(
@@ -287,9 +417,153 @@ test("Chef refuses to create GitLab merge requests without calling gh or glab", 
       { repositoryId, title: "Add login", body: "" },
       signal,
     ),
-  ).rejects.toThrow("Chef can't create GitLab merge requests yet.");
+  ).rejects.toThrow("A merge request already exists for this branch. Refresh to see it.");
 
-  expect(await calls()).toEqual([]);
+  await serve("sign-in");
+
+  await expect(
+    createPullRequest(
+      thread(),
+      [repository],
+      { repositoryId, title: "Add login", body: "" },
+      signal,
+    ),
+  ).rejects.toThrow(`Sign in with glab auth login --hostname ${host} to create merge requests.`);
+});
+
+test("Chef won't open a merge request from the project's base branch", async () => {
+  await serve("ok", { [`${host} projects/group%2Fsub%2Fapp`]: mergeableProject });
+
+  await expect(
+    createPullRequest(
+      thread(),
+      [{ ...repository, baseBranch: "feature/login" }],
+      { repositoryId, title: "Add login", body: "" },
+      signal,
+    ),
+  ).rejects.toThrow(
+    "feature/login is published to group/sub/app's base branch feature/login. Create a separate branch for this work, then create its merge request.",
+  );
+
+  expect(await glabWrites()).toEqual([]);
+});
+
+test("editing a GitLab merge request saves its title, description and target branch", async () => {
+  await serve("ok", {
+    ...branchRoutes,
+    [`${host} PUT projects/42/merge_requests/87`]: {
+      ...mergeRequest,
+      title: "Login v2",
+      description: "New body",
+      target_branch: "release",
+      head_pipeline: null,
+    },
+  });
+
+  const updated = await updatePullRequest(
+    thread(),
+    [repository],
+    { repositoryId, number: 87, title: "Login v2", body: "New body", base: "release" },
+    signal,
+  );
+
+  expect(updated).toMatchObject({ title: "Login v2", body: "New body", baseBranch: "release" });
+  expect(await glabWrites()).toEqual([
+    [
+      "PUT",
+      "--raw-field",
+      "title=Login v2",
+      "--raw-field",
+      "description=New body",
+      "--raw-field",
+      "target_branch=release",
+      "projects/42/merge_requests/87",
+    ],
+  ]);
+
+  await expect(
+    updatePullRequest(
+      thread(),
+      [repository],
+      { repositoryId, number: 12, title: "Login v2", body: "", base: "main" },
+      signal,
+    ),
+  ).rejects.toThrow(
+    "Merge request !12 no longer belongs to this branch. Refresh to see its current merge request.",
+  );
+});
+
+test("merging a GitLab merge request pins the reviewed commit and squashes on request", async () => {
+  await serve("ok", {
+    ...branchRoutes,
+    [`${host} PUT projects/42/merge_requests/87/merge`]: {
+      ...mergeRequest,
+      state: "merged",
+      head_pipeline: null,
+    },
+  });
+
+  const merged = await mergePullRequest(
+    thread(),
+    [repository],
+    { repositoryId, number: 87, headCommit: "abc123", method: "squash" },
+    signal,
+  );
+
+  expect(merged).toMatchObject({ number: 87, state: "merged" });
+  expect(await glabWrites()).toEqual([
+    [
+      "PUT",
+      "--raw-field",
+      "sha=abc123",
+      "--raw-field",
+      "squash=true",
+      "projects/42/merge_requests/87/merge",
+    ],
+  ]);
+});
+
+test("GitLab merges refuse new commits and methods the project doesn't allow", async () => {
+  await serve("ok", branchRoutes);
+
+  await expect(
+    mergePullRequest(
+      thread(),
+      [repository],
+      { repositoryId, number: 87, headCommit: "old999", method: "merge" },
+      signal,
+    ),
+  ).rejects.toThrow(
+    "New commits reached !87 since you loaded it. Refresh and review them, then merge.",
+  );
+
+  await expect(
+    mergePullRequest(
+      thread(),
+      [repository],
+      { repositoryId, number: 87, headCommit: "abc123", method: "rebase" },
+      signal,
+    ),
+  ).rejects.toThrow("group/sub/app doesn't allow rebase merges. Choose another merge method.");
+
+  expect(await glabWrites()).toEqual([]);
+});
+
+test("a GitLab merge request's target branch choices come from every page of project branches", async () => {
+  await serve("ok", {
+    ...branchRoutes,
+    [`${host} projects/42/repository/branches`]: [
+      { name: "release" },
+      { name: "main" },
+      { name: "feature/login" },
+    ],
+  });
+
+  expect(
+    await pullRequestBranches(thread(), [repository], { repositoryId, number: 87 }, signal),
+  ).toEqual(["main", "release"]);
+
+  expect(await paginated()).toContain("projects/42/repository/branches?per_page=100");
 });
 
 const item = (iid: number, kind: "merge_requests" | "issues", title: string) => ({
@@ -325,6 +599,10 @@ test("the inbox lists GitLab merge requests and issues with their provider", asy
   });
 
   const result = await forgeItems([project(`https://${host}/group/sub/app.git`, null)]);
+
+  expect((await paginated()).sort()).toEqual(
+    (await calls()).filter((endpoint) => endpoint !== "user").sort(),
+  );
 
   expect(result.problems).toEqual([]);
   expect(result.repositories).toBe(1);
@@ -384,4 +662,96 @@ test("the inbox reports glab sign-in and missing CLI per GitLab host", async () 
       },
     ],
   );
+});
+
+test("paginated GitLab lists survive multiple glab pages via ndjson", async () => {
+  const branches = Array.from({ length: 250 }, (_, index) => ({
+    name: index === 0 ? "main" : `branch-${String(index).padStart(3, "0")}`,
+  }));
+
+  await serve("ok", {
+    ...branchRoutes,
+    [`${host} projects/42/repository/branches`]: branches,
+  });
+
+  const names = await pullRequestBranches(
+    thread(),
+    [repository],
+    { repositoryId, number: 87 },
+    signal,
+  );
+
+  expect(names[0]).toBe("main");
+  expect(names).toHaveLength(250);
+  expect(names).toContain("branch-249");
+
+  const pageCalls = (await invocations()).filter((args) => args.includes("--paginate"));
+
+  expect(
+    pageCalls.some(
+      (args) =>
+        args.includes("--output") &&
+        args.includes("ndjson") &&
+        args.at(-1) === "projects/42/repository/branches?per_page=100",
+    ),
+  ).toBe(true);
+});
+
+test("merging waits while GitLab detailed_merge_status is still checking", async () => {
+  const checking = { ...mergeRequest, detailed_merge_status: "checking", head_pipeline: null };
+  const ready = { ...mergeRequest, detailed_merge_status: "mergeable", head_pipeline: null };
+
+  await serve("ok", {
+    [`${host} projects/group%2Fsub%2Fapp`]: mergeableProject,
+    [`${host} projects/42/merge_requests`]: [{ iid: 87, state: "opened", source_project_id: 42 }],
+    [`${host} projects/42/merge_requests/87`]: {
+      queue: [checking, checking, ready],
+    },
+    [`${host} PUT projects/42/merge_requests/87/merge`]: {
+      ...mergeRequest,
+      state: "merged",
+      head_pipeline: null,
+    },
+  });
+
+  const merged = await mergePullRequest(
+    thread(),
+    [repository],
+    { repositoryId, number: 87, headCommit: "abc123", method: "squash" },
+    signal,
+  );
+
+  expect(merged).toMatchObject({ number: 87, state: "merged" });
+  expect(await glabWrites()).toEqual([
+    [
+      "PUT",
+      "--raw-field",
+      "sha=abc123",
+      "--raw-field",
+      "squash=true",
+      "projects/42/merge_requests/87/merge",
+    ],
+  ]);
+});
+
+test("creating a merge request keeps an http:// self-hosted web_url", async () => {
+  const httpUrl = `http://127.0.0.1:8929/group/sub/app/-/merge_requests/87`;
+
+  await serve("ok", {
+    [`${host} projects/group%2Fsub%2Fapp`]: mergeableProject,
+    [`${host} POST projects/42/merge_requests`]: {
+      ...mergeRequest,
+      web_url: httpUrl,
+      head_pipeline: null,
+    },
+  });
+
+  const created = await createPullRequest(
+    thread(),
+    [repository],
+    { repositoryId, title: "Add login", body: "" },
+    signal,
+  );
+
+  expect(created.url).toBe(httpUrl);
 });

@@ -17,7 +17,14 @@ import {
   type ForgeRemote,
   type PullRequestForge,
 } from "./forge-remote";
-import { gitlabLookup } from "./gitlab-merge-requests";
+import {
+  gitlabActionFailure,
+  gitlabBranches,
+  gitlabCreate,
+  gitlabLookup,
+  gitlabMerge,
+  gitlabUpdate,
+} from "./gitlab-merge-requests";
 import { RepositoryError } from "./projects";
 import { inspectThreadCheckout } from "./threads";
 import { execute, glabSubfolders, readGlabHosts } from "./tools";
@@ -695,13 +702,6 @@ const mergeLabels: Record<PullRequestMergeMethod, string> = {
   rebase: "rebase",
 };
 
-const gitlabActions: Record<Action, string> = {
-  create: "create",
-  update: "edit",
-  merge: "merge",
-  load: "edit",
-};
-
 const busy = new Set<string>();
 
 function threadWorkspace(thread: Thread, repositoryId: string): Thread["workspaces"][number] {
@@ -749,47 +749,31 @@ function publishedHead(
     signal,
   ).pipe(
     Effect.flatMap((resolved) =>
-      resolved.kind === "published" && resolved.head.forge === "gitlab"
-        ? Effect.fail(
+      resolved.kind === "published"
+        ? Effect.succeed(resolved)
+        : Effect.fail(
             new RepositoryError(
-              `Chef can't ${gitlabActions[action]} GitLab merge requests yet.`,
+              Match.value(resolved.result).pipe(
+                Match.when({ status: "unavailable" }, ({ message }) => message),
+                Match.when({ status: "detached" }, () =>
+                  action === "create"
+                    ? "Check out a branch before creating a pull request."
+                    : "Check out the pull request's branch to manage it from Chef.",
+                ),
+                Match.orElse(
+                  () =>
+                    `This branch has no GitHub or GitLab remote, so Chef can't ${action} its pull request.`,
+                ),
+              ),
               "repository",
             ),
-          )
-        : resolved.kind === "published"
-          ? Effect.succeed(resolved)
-          : Effect.fail(
-              new RepositoryError(
-                Match.value(resolved.result).pipe(
-                  Match.when({ status: "unavailable" }, ({ message }) => message),
-                  Match.when({ status: "detached" }, () =>
-                    action === "create"
-                      ? "Check out a branch before creating a pull request."
-                      : "Check out the pull request's branch to manage it from Chef.",
-                  ),
-                  Match.orElse(
-                    () =>
-                      `This branch has no GitHub remote, so Chef can't ${action} its pull request.`,
-                  ),
-                ),
-                "repository",
-              ),
-            ),
+          ),
     ),
   );
 }
 
-function currentPullRequest(
-  workspace: Thread["workspaces"][number],
-  repositories: ReadonlyArray<Repository>,
-  number: number,
-  signal: AbortSignal,
-  action: Action,
-  onHost: (hostname: string) => void,
-) {
+function currentPullRequest(head: Head, number: number) {
   return Effect.gen(function* () {
-    const { head } = yield* publishedHead(workspace, repositories, signal, action);
-    onHost(head.hostname);
     const { data } = yield* graphql(head.hostname, [
       `query=${headQuery}`,
       `owner=${head.owner}`,
@@ -807,11 +791,18 @@ function currentPullRequest(
         ),
       );
 
-    return { head, node };
+    return node;
   });
 }
 
-function actionFailure(cause: unknown, hostname: string, action: Action): RepositoryError {
+function actionFailure(
+  cause: unknown,
+  head: Pick<Head, "hostname" | "forge">,
+  action: Action,
+): RepositoryError {
+  const { hostname } = head;
+
+  if (head.forge === "gitlab") return gitlabActionFailure(cause, hostname, action);
   if (cause instanceof RepositoryError) return cause;
   const message = commandFailure(cause).errors.find((error) => error.message)?.message;
 
@@ -867,38 +858,16 @@ export function createPullRequest(
   const workspace = threadWorkspace(thread, command.repositoryId);
   const title = validTitle(command);
   const key = claim(thread, workspace.repositoryId, "This pull request is already being created.");
-  let hostname = "github.com";
+  let failure: Pick<Head, "hostname" | "forge"> = { hostname: "github.com", forge: "github" };
 
   return runPromise(
     Effect.gen(function* () {
       const { head, branch } = yield* publishedHead(workspace, repositories, signal, "create");
-      hostname = head.hostname;
-      const target = yield* graphql(head.hostname, [
-        `query=${repositoryQuery}`,
-        `owner=${head.owner}`,
-        `name=${head.name}`,
-      ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknownEffect(RepositoryTarget)(stdout)));
+      failure = head;
+      const baseBranch =
+        repositories.find((item) => item.id === workspace.repositoryId)?.baseBranch ?? null;
 
-      const { repository } = target.data;
-      const base = repository.parent ?? repository;
-      const baseRefName =
-        repositories.find((item) => item.id === workspace.repositoryId)?.baseBranch ??
-        base.defaultBranchRef?.name;
-
-      if (!baseRefName)
-        return yield* Effect.fail(
-          new RepositoryError("The base repository has no default branch to target.", "repository"),
-        );
-
-      if (!repository.parent && head.ref === `refs/heads/${baseRefName}`)
-        return yield* Effect.fail(
-          new RepositoryError(
-            `${branch} is published to ${head.owner}/${head.name}'s base branch ${baseRefName}. Create a separate branch for this work, then create its pull request.`,
-            "repository",
-          ),
-        );
-
-      yield* attempt(() =>
+      const push = attempt(() =>
         execute(
           "git",
           ["-C", workspace.workspacePath, "push", head.remote, `refs/heads/${branch}:${head.ref}`],
@@ -919,6 +888,34 @@ export function createPullRequest(
         ),
       );
 
+      if (head.forge === "gitlab")
+        return yield* gitlabCreate(head, { branch, baseBranch, title, body: command.body }, push);
+
+      const target = yield* graphql(head.hostname, [
+        `query=${repositoryQuery}`,
+        `owner=${head.owner}`,
+        `name=${head.name}`,
+      ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknownEffect(RepositoryTarget)(stdout)));
+
+      const { repository } = target.data;
+      const base = repository.parent ?? repository;
+      const baseRefName = baseBranch ?? base.defaultBranchRef?.name;
+
+      if (!baseRefName)
+        return yield* Effect.fail(
+          new RepositoryError("The base repository has no default branch to target.", "repository"),
+        );
+
+      if (!repository.parent && head.ref === `refs/heads/${baseRefName}`)
+        return yield* Effect.fail(
+          new RepositoryError(
+            `${branch} is published to ${head.owner}/${head.name}'s base branch ${baseRefName}. Create a separate branch for this work, then create its pull request.`,
+            "repository",
+          ),
+        );
+
+      yield* push;
+
       const created = yield* graphql(head.hostname, [
         `query=${createMutation}`,
         `repositoryId=${base.id}`,
@@ -931,7 +928,7 @@ export function createPullRequest(
 
       return yield* pullRequestMetadata(created.data.createPullRequest.pullRequest, []);
     }).pipe(
-      Effect.catch((cause) => Effect.fail(actionFailure(cause, hostname, "create"))),
+      Effect.catch((cause) => Effect.fail(actionFailure(cause, failure, "create"))),
       Effect.ensuring(Effect.sync(() => busy.delete(key))),
     ),
   );
@@ -946,18 +943,15 @@ export function updatePullRequest(
   const workspace = threadWorkspace(thread, command.repositoryId);
   const title = validTitle(command);
   const key = claim(thread, workspace.repositoryId, "This pull request is already being saved.");
-  let hostname = "github.com";
+  let failure: Pick<Head, "hostname" | "forge"> = { hostname: "github.com", forge: "github" };
 
   return runPromise(
     Effect.gen(function* () {
-      const { head, node: current } = yield* currentPullRequest(
-        workspace,
-        repositories,
-        command.number,
-        signal,
-        "update",
-        (value) => (hostname = value),
-      );
+      const { head } = yield* publishedHead(workspace, repositories, signal, "update");
+      failure = head;
+
+      if (head.forge === "gitlab") return yield* gitlabUpdate(head, { ...command, title });
+      const current = yield* currentPullRequest(head, command.number);
 
       const updated = yield* graphql(head.hostname, [
         `query=${updateMutation}`,
@@ -973,7 +967,7 @@ export function updatePullRequest(
         Effect.flatMap((checks) => pullRequestMetadata(node, checks)),
       );
     }).pipe(
-      Effect.catch((cause) => Effect.fail(actionFailure(cause, hostname, "update"))),
+      Effect.catch((cause) => Effect.fail(actionFailure(cause, failure, "update"))),
       Effect.ensuring(Effect.sync(() => busy.delete(key))),
     ),
   );
@@ -992,18 +986,15 @@ export function mergePullRequest(
 ): Promise<PullRequest> {
   const workspace = threadWorkspace(thread, command.repositoryId);
   const key = claim(thread, workspace.repositoryId, "This pull request is already being merged.");
-  let hostname = "github.com";
+  let failure: Pick<Head, "hostname" | "forge"> = { hostname: "github.com", forge: "github" };
 
   return runPromise(
     Effect.gen(function* () {
-      const { head, node: current } = yield* currentPullRequest(
-        workspace,
-        repositories,
-        command.number,
-        signal,
-        "merge",
-        (value) => (hostname = value),
-      );
+      const { head } = yield* publishedHead(workspace, repositories, signal, "merge");
+      failure = head;
+
+      if (head.forge === "gitlab") return yield* gitlabMerge(head, command);
+      const current = yield* currentPullRequest(head, command.number);
 
       if (current.headRefOid !== command.headCommit)
         return yield* Effect.fail(
@@ -1040,7 +1031,7 @@ export function mergePullRequest(
         Effect.flatMap((checks) => pullRequestMetadata(node, checks)),
       );
     }).pipe(
-      Effect.catch((cause) => Effect.fail(actionFailure(cause, hostname, "merge"))),
+      Effect.catch((cause) => Effect.fail(actionFailure(cause, failure, "merge"))),
       Effect.ensuring(Effect.sync(() => busy.delete(key))),
     ),
   );
@@ -1053,18 +1044,15 @@ export function pullRequestBranches(
   signal: AbortSignal,
 ): Promise<ReadonlyArray<string>> {
   const workspace = threadWorkspace(thread, command.repositoryId);
-  let hostname = "github.com";
+  let failure: Pick<Head, "hostname" | "forge"> = { hostname: "github.com", forge: "github" };
 
   return runPromise(
     Effect.gen(function* () {
-      const { head, node } = yield* currentPullRequest(
-        workspace,
-        repositories,
-        command.number,
-        signal,
-        "load",
-        (value) => (hostname = value),
-      );
+      const { head } = yield* publishedHead(workspace, repositories, signal, "load");
+      failure = head;
+
+      if (head.forge === "gitlab") return yield* gitlabBranches(head, command.number);
+      const node = yield* currentPullRequest(head, command.number);
 
       const [owner = "", name = ""] = node.baseRepository?.nameWithOwner.split("/") ?? [];
 
@@ -1091,6 +1079,6 @@ export function pullRequestBranches(
           ...repository.refs.nodes.map((ref) => ref.name),
         ]),
       ].filter((branch) => !(sameRepository && branch === node.headRefName));
-    }).pipe(Effect.catch((cause) => Effect.fail(actionFailure(cause, hostname, "load")))),
+    }).pipe(Effect.catch((cause) => Effect.fail(actionFailure(cause, failure, "load")))),
   );
 }

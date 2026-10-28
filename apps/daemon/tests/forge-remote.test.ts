@@ -6,6 +6,7 @@ import { Option } from "effect";
 
 import {
   forgeProviderForHost,
+  httpsUrl,
   parseForgeRemote,
   parseGitHubRemote,
   pullRequestForge,
@@ -110,3 +111,27 @@ test("parseForgeRemote ignores a remote that is only the subfolder", () => {
     ),
   ).toBe(true);
 });
+
+test.each([
+  [
+    "https://gitlab.example.org/group/app/-/merge_requests/1",
+    "https://gitlab.example.org/group/app/-/merge_requests/1",
+  ],
+  [
+    "http://127.0.0.1/group/app/-/merge_requests/1",
+    "http://127.0.0.1/group/app/-/merge_requests/1",
+  ],
+  [
+    "http://127.0.0.1:8929/root/chef-test/-/merge_requests/3",
+    "http://127.0.0.1:8929/root/chef-test/-/merge_requests/3",
+  ],
+] as const)("httpsUrl keeps web link %s", (url, expected) => {
+  expect(httpsUrl(url)).toBe(expected);
+});
+
+test.each([null, "", "not-a-url", "ftp://gitlab.example.org/x", "ssh://git@host/x"])(
+  "httpsUrl rejects %p",
+  (url) => {
+    expect(httpsUrl(url)).toBeNull();
+  },
+);
