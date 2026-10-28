@@ -346,7 +346,7 @@ export const acpDriver = (preset: AcpPreset, options: AcpDriverOptions = {}): En
   kind: preset.id,
   displayName: preset.displayName,
   capabilities,
-  openSession: openAcpSession(preset),
+  openSession: openAcpSession(preset, options.sessionTimeout ?? sessionTimeout),
   generate: () =>
     Effect.fail(
       new EngineUnavailable({

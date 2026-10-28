@@ -74,7 +74,7 @@ function unsupportedOption(input: OpenSessionInput): string | undefined {
 }
 
 export const openAcpSession =
-  (preset: AcpPreset) =>
+  (preset: AcpPreset, sessionTimeout: Duration.Duration) =>
   (input: OpenSessionInput): Effect.Effect<EngineSession, EngineError, Scope.Scope> =>
     Effect.gen(function* () {
       const unsupported = unsupportedOption(input);
@@ -221,6 +221,16 @@ export const openAcpSession =
               message: `${preset.displayName} couldn't ${resume ? "resume" : "open"} a session. ${error.message}`,
             }),
         ),
+        // SAFETY: a silent agent would hold the opening forever; the scope's finalizer kills it once this fails.
+        Effect.timeoutOrElse({
+          duration: sessionTimeout,
+          orElse: () =>
+            Effect.fail(
+              new EngineProtocolError({
+                message: `${preset.displayName} didn't ${resume ? "resume" : "open"} a session within ${Duration.format(sessionTimeout)}.`,
+              }),
+            ),
+        }),
       );
 
       sessionId = session;

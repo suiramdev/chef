@@ -40,6 +40,7 @@ const models = [
   { id: "plain", provider: "other", reasoning: false, input: ["text"] },
 ];
 
+const silent = new Set((process.env.CHEF_PI_SILENT ?? "").split(",").filter(Boolean));
 const waiting = new Map();
 let running = false;
 
@@ -149,6 +150,8 @@ const handlers = {
 
 async function handle(command) {
   log(command);
+
+  if (silent.has(command.type)) return;
 
   if (command.type === "extension_ui_response") return wake(`ui:${command.id}`, command);
 

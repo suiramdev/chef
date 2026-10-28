@@ -1,4 +1,14 @@
-import { Cause, Deferred, Effect, Option, Queue, Schema, type Scope, Stream } from "effect";
+import {
+  Cause,
+  Deferred,
+  type Duration,
+  Effect,
+  Option,
+  Queue,
+  Schema,
+  type Scope,
+  Stream,
+} from "effect";
 
 import { EngineProtocolError } from "../Engine";
 import { EngineCrashed, jsonLines, makeEngineProcessGroup } from "../EngineProcess";
@@ -32,6 +42,7 @@ export interface PiConnectOptions {
   readonly args: readonly string[];
   readonly cwd: string;
   readonly environment: Readonly<Record<string, string | undefined>>;
+  readonly requestTimeout?: Duration.Input;
 }
 
 export interface PiConnection {
@@ -39,6 +50,7 @@ export interface PiConnection {
   readonly send: (record: PiCommand | PiReply) => Effect.Effect<void>;
   readonly records: Stream.Stream<PiRecord>;
   readonly lost: Effect.Effect<PiConnectionLost>;
+  readonly terminate: Effect.Effect<void, unknown>;
 }
 
 const Response = Schema.Struct({
@@ -49,6 +61,9 @@ const Response = Schema.Struct({
 });
 
 const decodeResponse = Schema.decodeUnknownOption(Response);
+
+// SAFETY: a hung Pi would otherwise hold a request, and the Stop waiting on it, until the process dies.
+const requestTimeout: Duration.Input = "30 seconds";
 
 export const connectPi = (
   options: PiConnectOptions,
@@ -131,11 +146,27 @@ export const connectPi = (
 
           return write({ ...command, id }).pipe(
             Effect.andThen(Deferred.await(response)),
+            Effect.timeoutOrElse({
+              duration: options.requestTimeout ?? requestTimeout,
+              orElse: () =>
+                // SAFETY: a silent Pi leaves the process up; kill it so Stop and Scope cleanup can finish.
+                group.terminate.pipe(
+                  Effect.ignore,
+                  Effect.andThen(
+                    Effect.fail(
+                      new EngineProtocolError({
+                        message: `Pi did not answer ${command.type} in time. Check the CLI and retry.`,
+                      }),
+                    ),
+                  ),
+                ),
+            }),
             Effect.ensuring(Effect.sync(() => pending.delete(id))),
           );
         }),
       send: write,
       records: Stream.fromQueue(records),
       lost: Deferred.await(lost),
+      terminate: group.terminate,
     };
   });

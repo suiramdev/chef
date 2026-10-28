@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import type { ToolActivity } from "@chef/domain";
 import { Cause, Duration, Effect, Exit, Option, Schema, Stream } from "effect";
 
-import type { AgentApprovalDecision, AgentApprovalRequest } from "../src/agents";
+import { runAgent, type AgentApprovalDecision, type AgentApprovalRequest } from "../src/agents";
 import { acpDriver, ompDriver } from "../src/engines/acp/AcpDriver";
 import { acpPresets } from "../src/engines/acp/AcpPresets";
 import { cancelGrace } from "../src/engines/acp/AcpSession";
@@ -448,6 +448,60 @@ describe("ACP engine", () => {
     );
 
     expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(EngineProtocolError);
+  });
+
+  test("fails an opening the agent never answers within the session timeout and stops it", async () => {
+    const silent = acpDriver(acpPresets.omp, { sessionTimeout: Duration.millis(300) });
+    const resume: ResumeToken = { engine: "omp", value: "fake-session-1" };
+    const open = async (input: OpenSessionInput) => {
+      const exit = await Effect.runPromiseExit(Effect.scoped(silent.openSession(input)));
+
+      return Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined;
+    };
+
+    expect(await open(sessionInput(["--silent-session"]))).toEqual(
+      new EngineProtocolError({ message: "OMP didn't open a session within 300ms." }),
+    );
+
+    expect(
+      await open(
+        sessionInput(["--silent-session", "--load-session"], { resume: Option.some(resume) }),
+      ),
+    ).toEqual(new EngineProtocolError({ message: "OMP didn't resume a session within 300ms." }));
+
+    const pids = (await agentLog()).flatMap((entry) => (entry.pid ? [entry.pid] : []));
+
+    expect(pids).toHaveLength(2);
+    expect(await alive(pids)).toEqual([]);
+  });
+
+  test("a Stop while the agent is still opening a session ends runAgent with the reason", async () => {
+    const controller = new AbortController();
+    const reason = new Error("Run stopped by you.");
+    const running = runAgent({
+      harnessId: "omp",
+      executable: agent,
+      environment: { ...process.env, CHEF_TEST_ACP_LOG: logPath },
+      model: null,
+      effort: null,
+      fastMode: false,
+      launchArguments: ["--silent-session"],
+      autoCompactWindow: null,
+      prompt: "[]",
+      cwd: directory,
+      directories: [],
+      resume: null,
+      signal: controller.signal,
+      onApproval: async () => ({ decision: "deny" as const }),
+    }).catch((cause: unknown) => cause);
+
+    while (!(await agentLog().catch(() => [])).some((entry) => entry.method === "session/new"))
+      await Bun.sleep(20);
+
+    controller.abort(reason);
+
+    expect(await running).toBe(reason);
+    expect(await alive([(await agentLog())[0]?.pid ?? 0])).toEqual([]);
   });
 
   test("refuses options the adapter can't honour before starting the agent", async () => {

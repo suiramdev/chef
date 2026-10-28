@@ -220,6 +220,8 @@ function handle(message) {
         }),
       );
     case "session/new":
+      if (flag("silent-session")) return;
+
       if (flag("auth-required"))
         return send({
           jsonrpc: "2.0",
@@ -235,6 +237,8 @@ function handle(message) {
         }),
       );
     case "session/load":
+      if (flag("silent-session")) return;
+
       return send(
         update(params.sessionId, {
           sessionUpdate: "user_message_chunk",

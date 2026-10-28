@@ -168,32 +168,45 @@ export function runEngineTurn<A, E>(
 
         if (unsupported) return yield* unsupported;
 
-        const session = yield* driver.openSession({
-          executable: request.executable,
-          environment: request.environment,
-          launchArguments: request.launchArguments,
-          workspace: {
-            cwd: request.cwd,
-            additionalDirectories: request.directories,
-            protectedDirectories: request.protectedDirectories,
-          },
-          options: {
-            model: request.model,
-            effort: request.effort,
-            fastMode: request.fastMode,
-            planMode: request.planMode,
-            approvalMode,
-            autoCompactWindow: request.autoCompactWindow,
-          },
-          resume: Option.fromNullishOr(request.resume).pipe(
-            Option.map((value) => ({ engine: driver.kind, value, cwd: request.cwd })),
-          ),
-          // SAFETY: Chef's delegate tool is an injected MCP tool; an engine that can't inject one runs without delegation.
-          delegate: driver.capabilities.tools.mcpInjection ? request.delegate : undefined,
-          systemPrompt: request.systemPrompt,
-          tools: request.tools,
-          schema: request.schema,
+        // SAFETY: a Stop can land while the engine is still starting; it abandons the opening and the scope stops the engine.
+        const stopped = Effect.callback<never, EngineTurnFailed>((resume) => {
+          const abort = () =>
+            resume(Effect.fail(new EngineTurnFailed({ cause: request.signal.reason })));
+
+          if (request.signal.aborted) abort();
+          else request.signal.addEventListener("abort", abort, { once: true });
+
+          return Effect.sync(() => request.signal.removeEventListener("abort", abort));
         });
+
+        const session = yield* driver
+          .openSession({
+            executable: request.executable,
+            environment: request.environment,
+            launchArguments: request.launchArguments,
+            workspace: {
+              cwd: request.cwd,
+              additionalDirectories: request.directories,
+              protectedDirectories: request.protectedDirectories,
+            },
+            options: {
+              model: request.model,
+              effort: request.effort,
+              fastMode: request.fastMode,
+              planMode: request.planMode,
+              approvalMode,
+              autoCompactWindow: request.autoCompactWindow,
+            },
+            resume: Option.fromNullishOr(request.resume).pipe(
+              Option.map((value) => ({ engine: driver.kind, value, cwd: request.cwd })),
+            ),
+            // SAFETY: Chef's delegate tool is an injected MCP tool; an engine that can't inject one runs without delegation.
+            delegate: driver.capabilities.tools.mcpInjection ? request.delegate : undefined,
+            systemPrompt: request.systemPrompt,
+            tools: request.tools,
+            schema: request.schema,
+          })
+          .pipe(Effect.raceFirst(stopped));
 
         yield* Effect.acquireRelease(
           Effect.sync(() => {
