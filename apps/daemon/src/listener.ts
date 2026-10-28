@@ -282,16 +282,20 @@ export class TcpListener {
     const advertised = publicUrl ? normalizeHttpUrl(publicUrl, ["https:"]) : null;
 
     return this.serialized(async () => {
-      this.unbind();
-      this.desired = null;
       const desired: Desired = { host: address, port, publicUrl: advertised, source: "settings" };
-      const bound = await this.bind(desired).catch(async (cause: unknown) => {
-        throw await this.bindFailure(desired, cause);
-      });
+      const current = this.bound;
+      const next =
+        current && this.desired?.host === address && current.port === port
+          ? current
+          : await this.bind(desired).catch(async (cause: unknown) => {
+              throw await this.bindFailure(desired, cause);
+            });
 
-      this.desired = { ...desired, port: bound.port };
-      this.bound = bound;
-      await this.persist({ host: address, port: bound.port, publicUrl: advertised, enabled: true });
+      if (next !== current) this.unbind();
+      this.desired = { ...desired, port: next.port };
+      this.bound = next;
+      this.unreachableSince = null;
+      await this.persist({ host: address, port: next.port, publicUrl: advertised, enabled: true });
       this.watch();
     });
   }
