@@ -397,6 +397,44 @@ describe("ACP engine", () => {
     Duration.toMillis(cancelGrace) + 10_000,
   );
 
+  // SAFETY: on bun 1.3.x a young collection after Stop can free AbortSignal.reason of a tenured controller; whether a turn hits it depends on the heap, hence several turns.
+  test("keeps Stop's reason when a collection runs between the interrupt and the end of the turn", async () => {
+    const stop = () =>
+      Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const session = yield* ompDriver.openSession(sessionInput());
+
+            Bun.gc(true);
+            yield* session.startTurn({
+              prompt: JSON.stringify([chunk("working"), { waitForCancel: true }]),
+            });
+
+            return yield* session.events.pipe(
+              Stream.tap((event) =>
+                event.type === "message.delta"
+                  ? Effect.sync(() => {
+                      setTimeout(() => {
+                        Effect.runSync(session.interrupt(new Error("Stopped.")));
+                        Bun.gc(false);
+                      }, 0);
+                    })
+                  : Effect.void,
+              ),
+              Stream.runDrain,
+              Effect.exit,
+            );
+          }),
+        ),
+      );
+
+    const messages: unknown[] = [];
+
+    for (let turn = 0; turn < 20; turn++) messages.push(failure(await stop()));
+
+    expect(messages).toEqual(Array.from({ length: 20 }, () => new Error("Stopped.")));
+  });
+
   test("reports an agent that crashes mid-turn with its exit code and stderr", async () => {
     const { events, exit } = await run([
       chunk("partial"),
