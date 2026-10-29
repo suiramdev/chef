@@ -4,7 +4,7 @@ Primitives React détenues par Chef, générées avec **shadcn 4.21.0**, **Base 
 
 ## Lancer et vérifier
 
-Prérequis : **Node ≥ 22.12**, **Bun ≥ 1.3.14**. Bun gère les dépendances et lance les scripts ; les CLI Storybook/Vitest utilisent Node. Versions résolues dans le lockfile racine.
+Prérequis : **Node ≥ 22.12**, **Bun ≥ 1.4.4**. Bun gère les dépendances et lance les scripts ; les CLI Storybook/Vitest utilisent Node. Versions résolues dans le lockfile racine.
 
 Depuis la racine du dépôt :
 
