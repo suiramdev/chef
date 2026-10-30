@@ -3,6 +3,7 @@
 import * as React from "react"
 import { IconCheckmark1Small } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1Small"
 import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass"
+import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium"
 import { IconStar } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconStar"
 import { IconStar as IconStarFilled } from "@central-icons-react/round-filled-radius-3-stroke-2/IconStar"
 import { cn } from "cn"
@@ -59,6 +60,9 @@ export interface ModelPickerProps {
   onOpenChange?(open: boolean): void
   footer?: React.ReactNode
   triggerProps?: ModelPickerTriggerProps
+  /** Shows a "+" button at the end of the provider rail. The picker closes before it runs. */
+  onAddProvider?(): void
+  addProviderLabel?: string
 }
 
 const FAVORITES = "favorites"
@@ -83,6 +87,9 @@ interface Group {
   loading?: boolean
 }
 
+const railItemClassName =
+  "relative inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground outline-none motion-safe:transition-colors hover:bg-popover hover:text-popover-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-popover aria-pressed:text-popover-foreground aria-pressed:shadow-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent dark:aria-pressed:bg-input/60 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4.5"
+
 function rowKey(providerId: string, modelId: string | null) {
   return JSON.stringify([providerId, modelId])
 }
@@ -102,6 +109,8 @@ function ModelPicker({
   onOpenChange,
   footer,
   triggerProps,
+  onAddProvider,
+  addProviderLabel = "Add provider",
 }: ModelPickerProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false)
   const open = openProp ?? uncontrolledOpen
@@ -164,6 +173,15 @@ function ModelPicker({
           loadingProviderIds={loadingProviderIds}
           defaultModelLabel={defaultModelLabel}
           footer={footer}
+          addProviderLabel={addProviderLabel}
+          onAddProvider={
+            onAddProvider
+              ? () => {
+                  setOpen(false)
+                  onAddProvider()
+                }
+              : undefined
+          }
           searchRef={searchRef}
           onFavoriteChange={onFavoriteChange}
           onSelect={(next) => {
@@ -184,6 +202,8 @@ interface PanelProps {
   loadingProviderIds: ReadonlyArray<string>
   defaultModelLabel: string
   footer?: React.ReactNode
+  addProviderLabel: string
+  onAddProvider?(): void
   searchRef: React.RefObject<HTMLInputElement | null>
   onFavoriteChange?(model: ModelPickerModel, favorite: boolean): void
   onSelect(value: ModelPickerValue): void
@@ -197,6 +217,8 @@ function ModelPickerPanel({
   loadingProviderIds,
   defaultModelLabel,
   footer,
+  addProviderLabel,
+  onAddProvider,
   searchRef,
   onFavoriteChange,
   onSelect,
@@ -503,9 +525,7 @@ function ModelPickerPanel({
                         setView(entry.id)
                         setActiveKey(null)
                       }}
-                      className={cn(
-                        "relative inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground outline-none motion-safe:transition-colors hover:bg-popover hover:text-popover-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-popover aria-pressed:text-popover-foreground aria-pressed:shadow-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent dark:aria-pressed:bg-input/60 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4.5"
-                      )}
+                      className={railItemClassName}
                     />
                   }
                 >
@@ -535,6 +555,25 @@ function ModelPickerPanel({
             </React.Fragment>
           )
         })}
+        {onAddProvider ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label={addProviderLabel}
+                  tabIndex={-1}
+                  data-slot="model-picker-rail-add"
+                  onClick={onAddProvider}
+                  className={railItemClassName}
+                />
+              }
+            >
+              <IconPlusMedium aria-hidden="true" />
+            </TooltipTrigger>
+            <TooltipContent side="right">{addProviderLabel}</TooltipContent>
+          </Tooltip>
+        ) : null}
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/70 px-3">

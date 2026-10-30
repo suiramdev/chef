@@ -46,25 +46,29 @@ const agentManaged = [
 type Provider = "claude" | "custom-acp" | (typeof agentManaged)[number]["id"];
 
 export function AddProviderDialog({
+  open,
+  onOpenChange,
   disabled,
   triggerRef,
   onAdded,
 }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   disabled: boolean;
   triggerRef: RefObject<HTMLButtonElement | null>;
   onAdded: (id: string, name: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [session, setSession] = useState(0);
+  const [wasOpen, setWasOpen] = useState(open);
+
+  if (open !== wasOpen) {
+    setWasOpen(open);
+
+    if (open) setSession((value) => value + 1);
+  }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (next) setSession((value) => value + 1);
-        setOpen(next);
-      }}
-    >
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger
         ref={triggerRef}
         render={<Button type="button" size="sm" disabled={disabled} />}
@@ -79,7 +83,7 @@ export function AddProviderDialog({
               key={session}
               onAdded={(id, name) => {
                 onAdded(id, name);
-                setOpen(false);
+                onOpenChange(false);
               }}
             />
           </div>

@@ -61,7 +61,7 @@ export function renderPage(match: PageMatch) {
     case "/settings/projects/$projectId":
       return <ProjectSettings projectId={match.paramsError ? "" : match.params.projectId} />;
     case "/settings/accounts":
-      return <AgentAccountsSettings />;
+      return <AgentAccountsSettings addProvider={match.search.add === true} />;
     case "/settings/forges":
       return <ForgesSettings />;
     case "/settings/archived":

@@ -5,7 +5,7 @@ import {
   type ModelPickerProvider,
   type ModelPickerTriggerProps,
 } from "@chef/ui/components/model-picker";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -40,6 +40,7 @@ export function ModelSelector({
   const { accountStatuses, accountModels, loadAccountModels, refreshAccounts } =
     useEnvironmentStore();
 
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const accounts = view.status === "ready" ? view.snapshot.agentAccounts : [];
   const settings = view.status === "ready" ? view.snapshot.agentAccountSettings : [];
@@ -162,6 +163,11 @@ export function ModelSelector({
       onOpenChange={setOpen}
       triggerProps={
         value ? triggerProps : { "aria-label": `Model: ${placeholder}`, ...triggerProps }
+      }
+      onAddProvider={
+        lockedAccountId === undefined
+          ? () => void navigate({ to: "/settings/accounts", search: { add: true } })
+          : undefined
       }
       footer={
         <>

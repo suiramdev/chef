@@ -5,6 +5,7 @@ import { Accordion } from "@chef/ui/components/accordion";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { formatLaunchArguments } from "../../../entities/agent-model";
@@ -36,8 +37,9 @@ const sectionHints: Partial<Record<AgentHarnessId, string>> = {
   pi: "Pi signs in to its own providers. Configure them by running pi in a terminal, then /login, and refresh providers.",
 };
 
-export function AgentAccountsSettings() {
+export function AgentAccountsSettings({ addProvider = false }: { addProvider?: boolean }) {
   const { view } = useDesktopState();
+  const navigate = useNavigate();
   const {
     accountStatuses,
     loadAccounts,
@@ -65,6 +67,7 @@ export function AgentAccountsSettings() {
   const [error, setError] = useState<{ target: string; message: string } | null>(null);
   const [toggleError, setToggleError] = useState<{ target: string; message: string } | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  const [adding, setAdding] = useState(false);
   const renameInput = useRef<HTMLInputElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const accountSwitches = useRef(new Map<string, HTMLElement>());
@@ -159,6 +162,12 @@ export function AgentAccountsSettings() {
   });
 
   useEffect(() => {
+    if (!addProvider) return;
+    setAdding(true);
+    void navigate({ to: "/settings/accounts", search: {}, replace: true });
+  }, [addProvider, navigate]);
+
+  useEffect(() => {
     loadAccounts();
   }, [accounts, loadAccounts]);
 
@@ -175,6 +184,8 @@ export function AgentAccountsSettings() {
       actions={
         <>
           <AddProviderDialog
+            open={adding}
+            onOpenChange={setAdding}
             disabled={pending !== null}
             triggerRef={addButton}
             onAdded={(id, name) => {

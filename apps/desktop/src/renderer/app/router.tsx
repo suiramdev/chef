@@ -129,6 +129,8 @@ const forgesRoute = createRoute({
 const accountsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "accounts",
+  validateSearch: (search: { add?: unknown }): { add?: true } =>
+    search.add === true ? { add: true } : {},
 });
 
 const archivedRoute = createRoute({

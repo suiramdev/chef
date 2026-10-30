@@ -82,6 +82,7 @@ function ModelPickerDemo({ initialValue, lockedProviderId, loadingProviderIds }:
   const [value, setValue] = useState(initialValue);
   const [models, setModels] = useState(initialModels);
   const [submits, setSubmits] = useState(0);
+  const [addRequests, setAddRequests] = useState(0);
 
   return (
     <div className="flex w-full max-w-2xl flex-col gap-3 pt-96">
@@ -89,7 +90,7 @@ function ModelPickerDemo({ initialValue, lockedProviderId, loadingProviderIds }:
         {value
           ? `Selected: ${value.providerId} / ${value.modelId ?? "default"}`
           : "Nothing selected"}
-        {` · Submits: ${submits}`}
+        {` · Submits: ${submits} · Add provider requests: ${addRequests}`}
       </p>
       <Composer
         render={
@@ -120,6 +121,7 @@ function ModelPickerDemo({ initialValue, lockedProviderId, loadingProviderIds }:
               }
               lockedProviderId={lockedProviderId}
               loadingProviderIds={loadingProviderIds}
+              onAddProvider={() => setAddRequests((count) => count + 1)}
               footer={
                 <Button variant="ghost" size="xs">
                   Manage providers
@@ -253,6 +255,28 @@ export const FavoritesAndDefault: Story = {
     await waitFor(() => expect(page.queryByRole("dialog")).not.toBeInTheDocument());
     await expect(page.getByRole("status")).toHaveTextContent("Selected: codex / default");
     await expect(trigger).toHaveAccessibleName("Model: Codex, Default (GPT-5)");
+  },
+};
+
+export const AddProvider: Story = {
+  play: async ({ canvasElement }) => {
+    const { dialog, page, search, trigger } = await openPicker(
+      canvasElement,
+      "Model: Claude Code, Claude Sonnet 4.5",
+    );
+
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    await expect(dialog.getByRole("button", { name: "Claude Code (Subscription)" })).toHaveFocus();
+    await userEvent.keyboard("{End}");
+    const add = dialog.getByRole("button", { name: "Add provider" });
+    await expect(add).toHaveFocus();
+    await expect(add).toHaveAttribute("tabindex", "-1");
+
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(page.queryByRole("dialog")).not.toBeInTheDocument());
+    await expect(page.getByRole("status")).toHaveTextContent("Add provider requests: 1");
+    await expect(trigger).toHaveAccessibleName("Model: Claude Code, Claude Sonnet 4.5");
+    await expect(search).not.toBeInTheDocument();
   },
 };
 
