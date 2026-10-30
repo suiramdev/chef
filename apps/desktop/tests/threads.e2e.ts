@@ -2962,11 +2962,15 @@ test("controlled CLI: a new worktree starts from the base branch chosen under th
 
     await project(window, [repository]);
     await window.getByRole("link", { name: "New thread", exact: true }).click();
-    await window.getByRole("button", { name: "Base branch for engine: main", exact: true }).click();
-    await window.getByRole("menuitemradio", { name: "release", exact: true }).click();
+    await window.getByRole("combobox", { name: "Base branch for engine: main", exact: true }).click();
+    await window
+      .getByRole("combobox", { name: "Search base branches for engine", exact: true })
+      .fill("rel");
+    await expect(window.getByRole("option", { name: "main", exact: true })).toBeHidden();
+    await window.getByRole("option", { name: "release", exact: true }).click();
 
     await expect(
-      window.getByRole("button", { name: "Base branch for engine: release", exact: true }),
+      window.getByRole("combobox", { name: "Base branch for engine: release", exact: true }),
     ).toBeVisible();
 
     await window.getByRole("combobox", { name: "Prompt", exact: true }).fill("Discuss the product");
@@ -2980,6 +2984,63 @@ test("controlled CLI: a new worktree starts from the base branch chosen under th
 
     expect(git(workspace.workspacePath, "rev-parse", "HEAD")).toBe(releaseHead);
     expect(git(repository, "branch", "--show-current")).toBe("main");
+  });
+});
+
+test("controlled CLI: branch pickers list origin's branches that were never checked out", async () => {
+  test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repository = path.join(desktop.directory, "engine");
+    const remote = path.join(desktop.directory, "engine-remote.git");
+    const teammate = path.join(desktop.directory, "teammate");
+
+    await commitFixture(repository);
+    git(desktop.directory, "init", "--bare", "--initial-branch=main", remote);
+    git(repository, "remote", "add", "origin", remote);
+    git(repository, "push", "--quiet", "origin", "main");
+    git(desktop.directory, "clone", "--quiet", remote, teammate);
+    git(teammate, "checkout", "-b", "remote-only");
+    await writeFile(path.join(teammate, "REMOTE.txt"), "Remote work\n");
+    git(teammate, "add", "REMOTE.txt");
+    commit(teammate, "Remote work");
+    git(teammate, "push", "--quiet", "origin", "remote-only");
+    const remoteHead = git(teammate, "rev-parse", "HEAD");
+
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+    });
+
+    const created = await project(window, [repository]);
+    await window.evaluate((id) => {
+      location.hash = `/settings/projects/${id}`;
+    }, created.id);
+
+    const base = window.getByRole("combobox", { name: "Base branch of engine", exact: true });
+
+    await expect(base).toBeEnabled();
+    await base.click();
+    await window
+      .getByRole("combobox", { name: "Search base branches of engine", exact: true })
+      .fill("remote");
+    await expect(window.getByRole("option", { name: "remote-only", exact: true })).toBeVisible();
+    await window.keyboard.press("Escape");
+
+    await window.evaluate(() => {
+      location.hash = "/";
+    });
+    await window.getByRole("combobox", { name: "Base branch for engine: main", exact: true }).click();
+    await window.getByRole("option", { name: "remote-only", exact: true }).click();
+    await window.getByRole("combobox", { name: "Prompt", exact: true }).fill("Discuss the product");
+    await window.getByRole("button", { name: "Start conversation", exact: true }).click();
+
+    await expect(window).toHaveURL(/#\/threads\/[0-9a-f-]+$/);
+
+    const threadId = new URL(window.url()).hash.split("/").at(-1)!;
+    const thread = await finished(window, threadId);
+
+    expect(git(thread.workspaces[0]!.workspacePath, "rev-parse", "HEAD")).toBe(remoteHead);
+    expect(git(repository, "branch", "--list", "remote-only")).toBe("");
   });
 });
 
@@ -3004,7 +3065,7 @@ test("controlled CLI: a new worktree starts from main even when the checkout is 
     await window.getByRole("link", { name: "New thread", exact: true }).click();
 
     await expect(
-      window.getByRole("button", { name: "Base branch for engine: main", exact: true }),
+      window.getByRole("combobox", { name: "Base branch for engine: main", exact: true }),
     ).toBeVisible();
 
     await window.getByRole("combobox", { name: "Prompt", exact: true }).fill("Discuss the product");
@@ -3065,7 +3126,7 @@ test("controlled CLI: a Project's base branch is where new worktrees start", asy
     });
 
     await expect(
-      window.getByRole("button", { name: "Base branch for engine: dev", exact: true }),
+      window.getByRole("combobox", { name: "Base branch for engine: dev", exact: true }),
     ).toBeVisible();
 
     await window.getByRole("combobox", { name: "Prompt", exact: true }).fill("Discuss the product");
@@ -3105,7 +3166,7 @@ test("controlled CLI: without a Project base branch, new worktrees start from or
     await window.getByRole("link", { name: "New thread", exact: true }).click();
 
     await expect(
-      window.getByRole("button", { name: "Base branch for engine: trunk", exact: true }),
+      window.getByRole("combobox", { name: "Base branch for engine: trunk", exact: true }),
     ).toBeVisible();
 
     await window.getByRole("combobox", { name: "Prompt", exact: true }).fill("Discuss the product");

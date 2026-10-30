@@ -1,12 +1,15 @@
 import { IconBranchSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranchSimple";
 import type { Repository } from "@chef/domain";
+import { Button } from "@chef/ui/components/button";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@chef/ui/components/select";
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxTrigger,
+} from "@chef/ui/components/combobox";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -60,8 +63,8 @@ export function BaseBranchSetting({
       : []),
   ];
 
-  async function change(value: string | null) {
-    const branch = value === null || value === GIT_DEFAULT ? null : value;
+  async function change(value: string) {
+    const branch = value === GIT_DEFAULT ? null : value;
 
     if (branch === repository.baseBranch || savingRef.current) return;
     savingRef.current = true;
@@ -84,35 +87,48 @@ export function BaseBranchSetting({
     }
   }
 
+  const labels = new Map(items.map((item) => [item.value, item.label]));
+  const value = repository.baseBranch ?? GIT_DEFAULT;
+
   return (
-    <Select
-      items={items}
-      value={repository.baseBranch ?? GIT_DEFAULT}
+    <Combobox
+      items={items.map((item) => item.value)}
+      itemToStringLabel={(item: string) => labels.get(item) ?? item}
+      value={value}
       disabled={saving || branches.status !== "ready"}
-      onValueChange={(value: string | null) => void change(value)}
+      onValueChange={(value: string | null) => {
+        if (value) void change(value);
+      }}
     >
-      <SelectTrigger
-        size="sm"
+      <ComboboxTrigger
+        render={<Button variant="outline" size="sm" className="w-44 shrink-0" />}
         aria-label={`Base branch of ${repository.name}`}
         title={branches.status === "error" ? branches.message : undefined}
-        className="w-44 shrink-0"
       >
         <IconBranchSimple aria-hidden="true" className="text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate text-left">
           {branches.status === "error" ? (
             <span className="text-muted-foreground">Branches unavailable</span>
           ) : (
-            <SelectValue />
+            (labels.get(value) ?? value)
           )}
         </span>
-      </SelectTrigger>
-      <SelectContent>
-        {items.map((item) => (
-          <SelectItem key={item.value} value={item.value}>
-            {item.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+      </ComboboxTrigger>
+      <ComboboxContent align="end" className="w-64">
+        <ComboboxInput
+          showTrigger={false}
+          placeholder="Search branches"
+          aria-label={`Search base branches of ${repository.name}`}
+        />
+        <ComboboxEmpty>No branches match.</ComboboxEmpty>
+        <ComboboxList>
+          {(item: string) => (
+            <ComboboxItem key={item} value={item}>
+              <span className="truncate">{labels.get(item) ?? item}</span>
+            </ComboboxItem>
+          )}
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
   );
 }

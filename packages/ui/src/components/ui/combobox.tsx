@@ -22,8 +22,9 @@ function ComboboxValue({ ...props }: ComboboxPrimitive.Value.Props) {
 function ComboboxTrigger({
   className,
   children,
+  showChevron = true,
   ...props
-}: ComboboxPrimitive.Trigger.Props) {
+}: ComboboxPrimitive.Trigger.Props & { showChevron?: boolean }) {
   return (
     <ComboboxPrimitive.Trigger
       data-slot="combobox-trigger"
@@ -31,7 +32,9 @@ function ComboboxTrigger({
       {...props}
     >
       {children}
-      <IconChevronBottom className="pointer-events-none size-4 text-muted-foreground" />
+      {showChevron && (
+        <IconChevronBottom className="pointer-events-none size-4 text-muted-foreground" />
+      )}
     </ComboboxPrimitive.Trigger>
   )
 }

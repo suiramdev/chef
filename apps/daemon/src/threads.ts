@@ -147,14 +147,37 @@ function gitDefaultBranch(
   );
 }
 
-function listBranches(repositoryPath: string, signal: AbortSignal) {
+function listBranches(repositoryPath: string, signal: AbortSignal, fetch = false) {
   return Effect.gen(function* () {
+    if (fetch)
+      yield* Effect.ignore(
+        attempt(() =>
+          git(
+            repositoryPath,
+            ["fetch", "--quiet", "--prune", "origin"],
+            AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+          ),
+        ),
+      );
+
     const listed = yield* attempt(() =>
-      git(repositoryPath, ["for-each-ref", "--format=%(refname:short)", "refs/heads"], signal),
+      git(
+        repositoryPath,
+        ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"],
+        signal,
+      ),
     );
 
     const current = yield* attempt(() => git(repositoryPath, ["branch", "--show-current"], signal));
-    const branches = listed.split("\n").filter(Boolean);
+    const branches = [
+      ...new Set(
+        listed
+          .split("\n")
+          .map((ref) => ref.replace(/^refs\/(heads|remotes\/origin)\//, ""))
+          .filter((branch) => branch && branch !== "HEAD"),
+      ),
+    ].sort();
+
     const defaultBranch = yield* gitDefaultBranch(repositoryPath, branches, signal);
 
     return { current: current || null, defaultBranch, branches };
@@ -166,7 +189,7 @@ export function repositoryBranches(
   signal: AbortSignal,
 ): Promise<{ current: string | null; defaultBranch: string | null; branches: string[] }> {
   return runPromise(
-    listBranches(repositoryPath, signal).pipe(
+    listBranches(repositoryPath, signal, true).pipe(
       Effect.mapError(
         () =>
           new RepositoryError(
@@ -252,12 +275,17 @@ export function withWorktree(
           ),
         );
 
-      const head = yield* attempt(() =>
-        git(
-          repository.repositoryPath,
-          ["rev-parse", "--verify", `${base === null ? "HEAD" : `refs/heads/${base}`}^{commit}`],
-          signal,
-        ),
+      const resolve = (ref: string) =>
+        attempt(() =>
+          git(repository.repositoryPath, ["rev-parse", "--verify", `${ref}^{commit}`], signal),
+        );
+
+      const head = yield* (
+        base === null
+          ? resolve("HEAD")
+          : resolve(`refs/heads/${base}`).pipe(
+              Effect.catch(() => resolve(`refs/remotes/origin/${base}`)),
+            )
       ).pipe(
         Effect.mapError(
           () =>

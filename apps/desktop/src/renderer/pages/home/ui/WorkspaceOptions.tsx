@@ -1,6 +1,15 @@
 import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
 import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
 import type { Project } from "@chef/domain";
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxTrigger,
+} from "@chef/ui/components/combobox";
 import { ComposerControl, ComposerControlSeparator } from "@chef/ui/components/composer";
 import {
   DropdownMenu,
@@ -140,9 +149,17 @@ export function WorkspaceOptions({
                 : selected;
 
           return (
-            <DropdownMenu key={repository.id}>
+            <Combobox
+              key={repository.id}
+              items={listed?.status === "ready" ? listed.branches : []}
+              value={baseBranches[repository.id] ?? null}
+              disabled={disabled || listed?.status !== "ready"}
+              onValueChange={(value: string | null) => {
+                if (value) onBaseBranchChange(repository.id, value);
+              }}
+            >
               <ComposerControl
-                render={<DropdownMenuTrigger />}
+                render={<ComboboxTrigger showChevron={false} />}
                 chevron={listed?.status === "ready"}
                 disabled={disabled || listed?.status !== "ready"}
                 aria-label={`Base branch for ${repository.name}: ${label}`}
@@ -152,29 +169,22 @@ export function WorkspaceOptions({
                   ? `${repository.name}: ${label}`
                   : label}
               </ComposerControl>
-              {listed?.status === "ready" && (
-                <DropdownMenuContent
-                  side="bottom"
-                  align="start"
-                  sideOffset={8}
-                  className="max-h-72 w-64"
-                >
-                  <DropdownMenuGroup>
-                    <DropdownMenuLabel>Start {repository.name} from</DropdownMenuLabel>
-                    <DropdownMenuRadioGroup
-                      value={selected}
-                      onValueChange={(value: string) => onBaseBranchChange(repository.id, value)}
-                    >
-                      {listed.branches.map((branch) => (
-                        <DropdownMenuRadioItem key={branch} value={branch} closeOnClick>
-                          <span className="truncate font-mono text-xs">{branch}</span>
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuGroup>
-                </DropdownMenuContent>
-              )}
-            </DropdownMenu>
+              <ComboboxContent side="bottom" align="start" sideOffset={8} className="w-64">
+                <ComboboxInput
+                  showTrigger={false}
+                  placeholder="Search branches"
+                  aria-label={`Search base branches for ${repository.name}`}
+                />
+                <ComboboxEmpty>No branches match.</ComboboxEmpty>
+                <ComboboxList>
+                  {(branch: string) => (
+                    <ComboboxItem key={branch} value={branch}>
+                      <span className="truncate font-mono text-xs">{branch}</span>
+                    </ComboboxItem>
+                  )}
+                </ComboboxList>
+              </ComboboxContent>
+            </Combobox>
           );
         })}
     </div>
