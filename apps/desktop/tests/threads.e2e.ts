@@ -2966,7 +2966,9 @@ test("controlled CLI: a new worktree starts from the base branch chosen under th
     await window
       .getByRole("combobox", { name: "Search base branches for engine", exact: true })
       .fill("rel");
+
     await expect(window.getByRole("option", { name: "main", exact: true })).toBeHidden();
+
     await window.getByRole("option", { name: "release", exact: true }).click();
 
     await expect(
@@ -3019,16 +3021,20 @@ test("controlled CLI: branch pickers list origin's branches that were never chec
     const base = window.getByRole("combobox", { name: "Base branch of engine", exact: true });
 
     await expect(base).toBeEnabled();
+
     await base.click();
     await window
       .getByRole("combobox", { name: "Search base branches of engine", exact: true })
       .fill("remote");
+
     await expect(window.getByRole("option", { name: "remote-only", exact: true })).toBeVisible();
+
     await window.keyboard.press("Escape");
 
     await window.evaluate(() => {
       location.hash = "/";
     });
+
     await window.getByRole("combobox", { name: "Base branch for engine: main", exact: true }).click();
     await window.getByRole("option", { name: "remote-only", exact: true }).click();
     await window.getByRole("combobox", { name: "Prompt", exact: true }).fill("Discuss the product");
