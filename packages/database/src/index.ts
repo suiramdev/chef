@@ -193,8 +193,9 @@ export interface Database {
   renameThread(threadId: string, name: string): Promise<boolean>;
   nameThread(threadId: string, name: string): Promise<boolean>;
   setThreadArchived(threadId: string, archived: boolean): Promise<boolean>;
-  deleteArchivedThreads(
+  deleteThreads(
     threadIds: ReadonlyArray<string>,
+    scope: "archived" | "any",
   ): Promise<{ threadIds: ReadonlyArray<string>; attachmentIds: ReadonlyArray<string> }>;
   setThreadRead(threadId: string, read: boolean): Promise<boolean>;
   setThreadPlanMode(threadId: string, planMode: boolean): Promise<boolean>;
@@ -1834,7 +1835,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           );
         }),
       ),
-    deleteArchivedThreads: (candidates) =>
+    deleteThreads: (candidates, scope) =>
       runtime.runPromise(
         Effect.gen(function* () {
           if (candidates.length === 0) return { threadIds: [], attachmentIds: [] };
@@ -1843,7 +1844,8 @@ export async function openDatabase(filename: string): Promise<Database> {
           return yield* sql.withTransaction(
             Effect.gen(function* () {
               const threadIds = (yield* sql<{ id: string }>`SELECT id FROM threads
-                WHERE id IN ${sql.in(candidates)} AND archived_at IS NOT NULL
+                WHERE id IN ${sql.in(candidates)}
+                  AND (${scope} = 'any' OR archived_at IS NOT NULL)
                   AND id NOT IN (SELECT thread_id FROM conversation_runs
                     WHERE status IN ('preparing', 'running', 'awaiting-approval'))
                   AND id NOT IN (SELECT thread_id FROM sessions WHERE status = 'running')`).map(

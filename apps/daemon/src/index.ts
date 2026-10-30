@@ -1588,8 +1588,32 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
             yield* removeThreadWorktrees(threads);
             yield* removeThreadData(
-              yield* attempt(() => store.deleteArchivedThreads(threads.map((thread) => thread.id))),
+              yield* attempt(() =>
+                store.deleteThreads(
+                  threads.map((thread) => thread.id),
+                  "archived",
+                ),
+              ),
             );
+          } else if (command.type === "delete-thread") {
+            const snapshot = yield* attempt(readSnapshot);
+            const thread = snapshot.threads.find((item) => item.id === command.threadId);
+
+            if (!thread)
+              return yield* Effect.fail(new RepositoryError("This thread no longer exists."));
+
+            const busy = new RepositoryError(
+              "An agent or terminal is still running in this thread. Stop it, then delete the thread.",
+            );
+
+            if (busyThreadIds(snapshot).has(thread.id)) return yield* Effect.fail(busy);
+
+            yield* removeThreadWorktrees([thread]);
+            const deleted = yield* attempt(() => store.deleteThreads([thread.id], "any"));
+
+            if (deleted.threadIds.length === 0) return yield* Effect.fail(busy);
+
+            yield* removeThreadData(deleted);
           } else if (command.type === "select-project") {
             yield* attempt(() => store.selectProject(command.projectId));
           } else if (command.type === "select-thread") {

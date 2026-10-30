@@ -232,6 +232,7 @@ export const SnapshotCommand = Schema.Union([
     type: Schema.Literal("prune-archived-threads"),
     olderThanHours: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0)),
   }),
+  Schema.Struct({ type: Schema.Literal("delete-thread"), threadId: ThreadId }),
   Schema.Struct({
     type: Schema.Literal("set-thread-read"),
     threadId: ThreadId,
@@ -941,6 +942,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "reorder-bots": "admin",
   "set-default-bot": "admin",
   "prune-archived-threads": "admin",
+  "delete-thread": "admin",
   "set-forge-host-enabled": "admin",
   "create-agent-account": "admin",
   "create-custom-acp-agent": "admin",
