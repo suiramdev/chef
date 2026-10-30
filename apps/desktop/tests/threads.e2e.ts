@@ -6110,3 +6110,103 @@ test("Git panel stages, discards, commits, publishes and pulls a Thread workspac
     await desktop.screenshot(test.info().outputPath("git-panel.png"));
   });
 });
+
+test("an archived Thread is deleted permanently from Settings after confirmation", async () => {
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+    });
+
+    const empty = await project(window, []);
+    const keptId = await start(window, empty, "Plan the menu", []);
+    const doomedId = await start(window, empty, "Plan the dessert", []);
+    await finished(window, keptId);
+    await finished(window, doomedId);
+    await request(window, { type: "rename-thread", threadId: keptId, name: "Menu planning" });
+    await request(window, { type: "rename-thread", threadId: doomedId, name: "Dessert service" });
+
+    for (const threadId of [keptId, doomedId])
+      await request(window, { type: "set-thread-archived", threadId, archived: true });
+
+    await window.evaluate(() => {
+      location.hash = "/settings/archived";
+    });
+
+    const archived = window.getByRole("list", { name: "Archived threads", exact: true });
+    const remove = archived.getByRole("button", {
+      name: "Delete Dessert service permanently",
+      exact: true,
+    });
+
+    await remove.click();
+    const confirm = window.getByRole("alertdialog", {
+      name: "Delete “Dessert service” permanently?",
+    });
+
+    await expect(confirm).toContainText("This can’t be undone.");
+
+    await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
+
+    await expect(confirm).toBeHidden();
+    await expect(archived).toContainText("Dessert service");
+
+    await remove.click();
+    await confirm.getByRole("button", { name: "Delete permanently", exact: true }).click();
+
+    await expect(window.getByText("“Dessert service” deleted", { exact: true })).toBeVisible();
+    await expect(archived).not.toContainText("Dessert service");
+    await expect(archived).toContainText("Menu planning");
+
+    const threads = (await snapshot(window)).threads.map((thread) => thread.id);
+
+    expect(threads).toContain(keptId);
+    expect(threads).not.toContain(doomedId);
+  });
+});
+
+test("a sidebar Thread is deleted permanently from its context menu and leaves its page", async () => {
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+    });
+
+    const empty = await project(window, []);
+    const keptId = await start(window, empty, "Plan the menu", []);
+    const doomedId = await start(window, empty, "Plan the dessert", []);
+    await finished(window, keptId);
+    await finished(window, doomedId);
+    await request(window, { type: "rename-thread", threadId: keptId, name: "Menu planning" });
+    await request(window, { type: "rename-thread", threadId: doomedId, name: "Dessert service" });
+
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, doomedId);
+
+    const sidebar = window.getByRole("navigation").first();
+    const row = sidebar.getByRole("link", { name: "Dessert service", exact: true });
+
+    await row.click({ button: "right" });
+    await window.getByRole("menuitem", { name: "Delete", exact: true }).click();
+    const confirm = window.getByRole("alertdialog", {
+      name: "Delete “Dessert service” permanently?",
+    });
+
+    await expect(confirm).toContainText("This can’t be undone.");
+
+    await confirm.getByRole("button", { name: "Delete permanently", exact: true }).click();
+
+    await expect(window.getByText("“Dessert service” deleted", { exact: true })).toBeVisible();
+    await expect(row).toBeHidden();
+    await expect(sidebar.getByRole("link", { name: "Menu planning", exact: true })).toBeVisible();
+    await expect(window).not.toHaveURL(new RegExp(`#/threads/${doomedId}$`));
+
+    const threads = (await snapshot(window)).threads.map((thread) => thread.id);
+
+    expect(threads).toContain(keptId);
+    expect(threads).not.toContain(doomedId);
+  });
+});
