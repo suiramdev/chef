@@ -170,6 +170,7 @@ export const EngineCapabilities = Schema.Struct({
     resume: Schema.Boolean,
     resumeRequiresCwd: Schema.Boolean,
     fork: Schema.Boolean,
+    rewind: Schema.Boolean,
     list: Schema.Boolean,
     process: Schema.Literals(["per-turn", "per-session", "shared-server"]),
   }),
@@ -917,9 +918,20 @@ export type PromptMention = typeof PromptMention.Type;
 
 export const mentionCountLimit = 50;
 
+export const replyExcerptLimit = 600;
+
+export const MessageReply = Schema.Struct({
+  messageId: UUID,
+  role: Schema.Literals(["user", "assistant"]),
+  excerpt: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(replyExcerptLimit + 1)),
+});
+
+export type MessageReply = typeof MessageReply.Type;
+
 export const MessageContext = Schema.Struct({
   mentions: Schema.Array(PromptMention).check(Schema.isMaxLength(mentionCountLimit)),
   attachments: Schema.Array(MessageAttachment).check(Schema.isMaxLength(attachmentCountLimit)),
+  reply: Schema.optional(MessageReply),
 });
 
 export type MessageContext = typeof MessageContext.Type;
@@ -1083,9 +1095,26 @@ export const ConversationEvent = Schema.Union([
     task: Schema.String,
     tools: Schema.Array(Schema.String),
   }),
+  Schema.Struct({
+    ...ConversationIdentity,
+    type: Schema.Literal("conversation-rewound"),
+    runIds: Schema.Array(UUID).check(Schema.isMinLength(1)),
+  }),
 ]);
 
 export type ConversationEvent = typeof ConversationEvent.Type;
+
+export function withoutRewoundRuns(
+  events: ReadonlyArray<ConversationEvent>,
+): ReadonlyArray<ConversationEvent> {
+  const rewound = new Set(
+    events.flatMap((event) => (event.type === "conversation-rewound" ? event.runIds : [])),
+  );
+
+  return rewound.size === 0
+    ? events
+    : events.filter((event) => event.type !== "conversation-rewound" && !rewound.has(event.runId));
+}
 
 export const TerminalSession = Schema.Struct({
   id: UUID,

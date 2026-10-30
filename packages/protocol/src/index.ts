@@ -310,6 +310,7 @@ const ConversationPrompt = Schema.String.check(Schema.isPattern(/\S/), Schema.is
 export const PromptContext = Schema.Struct({
   mentions: MessageContext.fields.mentions,
   attachmentIds: Schema.Array(UUID).check(Schema.isMaxLength(attachmentCountLimit)),
+  reply: MessageContext.fields.reply,
 });
 
 export type PromptContext = typeof PromptContext.Type;
@@ -359,6 +360,7 @@ export const ConversationCommand = Schema.Union([
     after: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   }),
   Schema.Struct({ type: Schema.Literal("cancel-run"), threadId: UUID }),
+  Schema.Struct({ type: Schema.Literal("rewind-thread"), threadId: UUID, messageId: UUID }),
   Schema.Struct({
     type: Schema.Literal("respond-approval"),
     threadId: UUID,
@@ -896,6 +898,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "start-conversation": "operate",
   "send-message": "operate",
   "cancel-run": "operate",
+  "rewind-thread": "operate",
   "respond-approval": "operate",
   "stage-attachment": "operate",
   "refresh-thread": "operate",
