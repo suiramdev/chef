@@ -30,21 +30,26 @@
   --color-loss: var(--loss);
 }
 
-/* Paths of the raw pan icon: pan body first, then sizzle dashes and food bits. */
+/* Paths of the raw pan icon: pan body first, then dashes (2, 6) and dots (3-5) tossed above it. */
 [data-slot="cooking-pan"] > path {
-  transform-box: view-box;
-  animation: 1.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: 1.4s ease-in-out infinite cooking-pan-hop;
 }
 
 [data-slot="cooking-pan"] > path:nth-child(1) {
+  transform-box: view-box;
   transform-origin: 21px 12px;
   animation-name: cooking-pan-toss;
 }
 
-[data-slot="cooking-pan"] > path:nth-child(3),
-[data-slot="cooking-pan"] > path:nth-child(4),
-[data-slot="cooking-pan"] > path:nth-child(5) {
-  animation-name: cooking-pan-hop;
+[data-slot="cooking-pan"] > path:nth-child(2),
+[data-slot="cooking-pan"] > path:nth-child(6) {
+  animation-name: cooking-pan-flip;
+}
+
+[data-slot="cooking-pan"] > path:nth-child(2) {
+  animation-delay: 120ms;
 }
 
 [data-slot="cooking-pan"] > path:nth-child(4) {
@@ -55,14 +60,8 @@
   animation-delay: 160ms;
 }
 
-[data-slot="cooking-pan"] > path:nth-child(2),
 [data-slot="cooking-pan"] > path:nth-child(6) {
-  animation-name: cooking-pan-sizzle;
-  animation-duration: 0.7s;
-}
-
-[data-slot="cooking-pan"] > path:nth-child(6) {
-  animation-delay: 350ms;
+  animation-delay: 240ms;
 }
 
 @keyframes cooking-pan-toss {
@@ -94,14 +93,16 @@
   }
 }
 
-@keyframes cooking-pan-sizzle {
+@keyframes cooking-pan-flip {
   0%,
+  12%,
+  60%,
   100% {
-    opacity: 1;
+    transform: translateY(0) rotate(0deg);
   }
 
-  50% {
-    opacity: 0.3;
+  35% {
+    transform: translateY(-3px) rotate(40deg);
   }
 }
 
