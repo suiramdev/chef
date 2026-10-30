@@ -6,6 +6,7 @@ import { Activity, useEffect, useLayoutEffect } from "react";
 
 import type { DesktopView } from "../shared/api";
 import { PageTabContext } from "../shared/model";
+import { TabContextMenu } from "../shared/ui/tab-context-menu";
 import { TabStrip } from "../shared/ui/tab-strip";
 import { usePageTabsStore, type PageTab } from "./page-tabs";
 import { PageIcon, pageKey, pageTitle, renderPage } from "./pages";
@@ -48,8 +49,8 @@ export function PageTabBar({ view }: { view: DesktopView }) {
     if (tab.id !== activeId) void router.navigate({ href: tab.href });
   }
 
-  function close(tab: PageTab) {
-    const next = usePageTabsStore.getState().close(tab.id);
+  function close(closing: ReadonlyArray<PageTab>) {
+    const next = usePageTabsStore.getState().close(closing.map((tab) => tab.id));
 
     if (next) void router.navigate({ href: next.href });
   }
@@ -66,48 +67,51 @@ export function PageTabBar({ view }: { view: DesktopView }) {
             data-tab
             className={`relative flex max-w-56 shrink-0 items-center rounded-md ${active ? "bg-muted text-foreground" : "text-muted-foreground"}`}
           >
-            <button
-              role="tab"
-              id={`page-tab-${tab.id}`}
-              aria-controls={`page-panel-${tab.id}`}
-              aria-selected={active}
-              tabIndex={active ? 0 : -1}
-              type="button"
-              title={title}
-              className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-ring"
-              onClick={() => show(tab)}
-              onAuxClick={(event) => {
-                if (event.button === 1 && tabs.length > 1) close(tab);
-              }}
-              onKeyDown={(event) => {
-                if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+            <TabContextMenu tabs={tabs} tab={tab} closable={tabs.length > 1} onClose={close}>
+              <button
+                role="tab"
+                id={`page-tab-${tab.id}`}
+                aria-controls={`page-panel-${tab.id}`}
+                aria-selected={active}
+                tabIndex={active ? 0 : -1}
+                type="button"
+                title={title}
+                className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-ring"
+                onClick={() => show(tab)}
+                onAuxClick={(event) => {
+                  if (event.button === 1 && tabs.length > 1) close([tab]);
+                }}
+                onKeyDown={(event) => {
+                  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
 
-                event.preventDefault();
-                const next =
-                  tabs[
-                    event.key === "Home"
-                      ? 0
-                      : event.key === "End"
-                        ? tabs.length - 1
-                        : (index + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length
-                  ]!;
+                  event.preventDefault();
+                  const next =
+                    tabs[
+                      event.key === "Home"
+                        ? 0
+                        : event.key === "End"
+                          ? tabs.length - 1
+                          : (index + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) %
+                            tabs.length
+                    ]!;
 
-                show(next);
-                requestAnimationFrame(() =>
-                  document.getElementById(`page-tab-${next.id}`)?.focus(),
-                );
-              }}
-            >
-              <PageIcon match={tab.match} />
-              <span className="truncate">{title}</span>
-            </button>
+                  show(next);
+                  requestAnimationFrame(() =>
+                    document.getElementById(`page-tab-${next.id}`)?.focus(),
+                  );
+                }}
+              >
+                <PageIcon match={tab.match} />
+                <span className="truncate">{title}</span>
+              </button>
+            </TabContextMenu>
             {tabs.length > 1 && (
               <div data-tab-close className="absolute inset-y-0 right-0 flex items-center">
                 <Button
                   variant="ghost"
                   size="icon-sm"
                   aria-label={`Close tab: ${title}`}
-                  onClick={() => close(tab)}
+                  onClick={() => close([tab])}
                 >
                   <IconCrossSmall aria-hidden="true" />
                 </Button>

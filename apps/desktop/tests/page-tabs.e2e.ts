@@ -113,5 +113,44 @@ test("page tabs keep the New thread and follow-up drafts while switching to Sett
 
     await expect(window.getByRole("tab", { name: "Chat", exact: true })).toHaveCount(0);
     await expect(followUp).toBeHidden();
+
+    const menuItem = (name: string) => window.getByRole("menuitem", { name, exact: true });
+
+    await window.getByRole("link", { name: "New thread", exact: true }).click();
+    await window.getByRole("link", { name: "Settings", exact: true }).click();
+
+    await expect(tabs.getByRole("tab")).toHaveCount(3);
+
+    await tab("New thread").click({ button: "right" });
+
+    await expect(menuItem("Close tabs to the left")).toBeEnabled();
+    await expect(menuItem("Close tabs to the right")).toBeEnabled();
+
+    await menuItem("Close tabs to the right").click();
+
+    await expect(tabs.getByRole("tab")).toHaveCount(2);
+    await expect(tab("New thread")).toHaveAttribute("aria-selected", "true");
+
+    await tab("New thread").click({ button: "right" });
+
+    await expect(menuItem("Close tabs to the right")).toBeDisabled();
+
+    await menuItem("Close other tabs").click();
+
+    await expect(tabs.getByRole("tab")).toHaveCount(1);
+    await expect(tab("New thread")).toHaveAttribute("aria-selected", "true");
+
+    await tab("New thread").click({ button: "right" });
+
+    await expect(menuItem("Close")).toBeDisabled();
+    await expect(menuItem("Close other tabs")).toBeDisabled();
+
+    await window.keyboard.press("Escape");
+    await window.getByRole("link", { name: "Settings", exact: true }).click();
+    await tab("Settings").click({ button: "right" });
+    await menuItem("Close tabs to the left").click();
+
+    await expect(tabs.getByRole("tab")).toHaveCount(1);
+    await expect(tab("Settings")).toHaveAttribute("aria-selected", "true");
   });
 });

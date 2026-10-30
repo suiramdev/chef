@@ -58,6 +58,7 @@ import { createPortal } from "react-dom";
 import { desktop, userMessage, useDesktopState } from "../../../shared/api";
 import { forgeCopy } from "../../../shared/lib/forge-copy";
 import { usePullRequestStore } from "../../../shared/model";
+import { TabContextMenu } from "../../../shared/ui/tab-context-menu";
 import { TabStrip } from "../../../shared/ui/tab-strip";
 import { usePaneDrag } from "../model/use-pane-drag";
 import type { ThreadPrompt } from "../model/use-thread-prompt";
@@ -334,20 +335,24 @@ export function ThreadWorkbench({
     tryFocus();
   }, [layout]);
 
-  function closeTab(groupId: string, tabId: string) {
+  function closeTabs(groupId: string, closing: ReadonlyArray<string>) {
     const current = latest.current;
+    const closed = new Set(closing);
     update({
       ...current,
       groups: current.groups.map((group) => {
         if (group.id !== groupId) return group;
-        const tabIds = group.tabIds.filter((id) => id !== tabId);
+        const tabIds = group.tabIds.filter((id) => !closed.has(id));
+        const before = group.tabIds
+          .slice(0, group.activeTabId ? group.tabIds.indexOf(group.activeTabId) : 0)
+          .filter((id) => !closed.has(id));
 
         return {
           ...group,
           tabIds,
           activeTabId:
-            group.activeTabId === tabId
-              ? (tabIds[Math.max(0, group.tabIds.indexOf(tabId) - 1)] ?? null)
+            group.activeTabId && closed.has(group.activeTabId)
+              ? (before.at(-1) ?? tabIds[0] ?? null)
               : group.activeTabId,
         };
       }),
@@ -609,47 +614,59 @@ export function ThreadWorkbench({
                         data-tab
                         className={`relative flex shrink-0 items-center rounded-md ${active ? "bg-muted text-foreground" : "text-muted-foreground"}`}
                       >
-                        <button
-                          role="tab"
-                          id={`tab-${tab.id}`}
-                          aria-controls={`content-${tab.id}`}
-                          aria-selected={active}
-                          tabIndex={
-                            active || (group.activeTabId === null && tab.id === tabs[0]?.id)
-                              ? 0
-                              : -1
+                        <TabContextMenu
+                          tabs={tabs}
+                          tab={tab}
+                          onClose={(closing) =>
+                            closeTabs(
+                              group.id,
+                              closing.map((item) => item.id),
+                            )
                           }
-                          type="button"
-                          className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-ring"
-                          onClick={() => selectTab(group.id, tab.id)}
-                          onAuxClick={(event) => {
-                            if (event.button === 1) closeTab(group.id, tab.id);
-                          }}
-                          onKeyDown={(event) => {
-                            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
-                              return;
-
-                            event.preventDefault();
-                            const index = tabs.indexOf(tab);
-                            const next =
-                              tabs[
-                                event.key === "Home"
-                                  ? 0
-                                  : event.key === "End"
-                                    ? tabs.length - 1
-                                    : (index + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) %
-                                      tabs.length
-                              ]!;
-
-                            selectTab(group.id, next.id);
-                            requestAnimationFrame(() =>
-                              document.getElementById(`tab-${next.id}`)?.focus(),
-                            );
-                          }}
                         >
-                          <Icon aria-hidden="true" className="size-3.5 shrink-0" />
-                          <span>{tabTitle}</span>
-                        </button>
+                          <button
+                            role="tab"
+                            id={`tab-${tab.id}`}
+                            aria-controls={`content-${tab.id}`}
+                            aria-selected={active}
+                            tabIndex={
+                              active || (group.activeTabId === null && tab.id === tabs[0]?.id)
+                                ? 0
+                                : -1
+                            }
+                            type="button"
+                            className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-ring"
+                            onClick={() => selectTab(group.id, tab.id)}
+                            onAuxClick={(event) => {
+                              if (event.button === 1) closeTabs(group.id, [tab.id]);
+                            }}
+                            onKeyDown={(event) => {
+                              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
+                                return;
+
+                              event.preventDefault();
+                              const index = tabs.indexOf(tab);
+                              const next =
+                                tabs[
+                                  event.key === "Home"
+                                    ? 0
+                                    : event.key === "End"
+                                      ? tabs.length - 1
+                                      : (index +
+                                          (event.key === "ArrowRight" ? 1 : tabs.length - 1)) %
+                                        tabs.length
+                                ]!;
+
+                              selectTab(group.id, next.id);
+                              requestAnimationFrame(() =>
+                                document.getElementById(`tab-${next.id}`)?.focus(),
+                              );
+                            }}
+                          >
+                            <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+                            <span>{tabTitle}</span>
+                          </button>
+                        </TabContextMenu>
                         <div
                           data-tab-close
                           className="absolute inset-y-0 right-0 flex items-center"
@@ -658,7 +675,7 @@ export function ThreadWorkbench({
                             variant="ghost"
                             size="icon-sm"
                             aria-label={`Close tab: ${tabTitle}`}
-                            onClick={() => closeTab(group.id, tab.id)}
+                            onClick={() => closeTabs(group.id, [tab.id])}
                           >
                             <IconCrossSmall aria-hidden="true" />
                           </Button>

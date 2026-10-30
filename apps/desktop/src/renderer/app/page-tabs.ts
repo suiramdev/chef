@@ -8,7 +8,7 @@ type PageTabsState = {
   tabs: ReadonlyArray<PageTab>;
   activeId: string | null;
   visit(page: Omit<PageTab, "id">, replacesTab?: string): void;
-  close(id: string): PageTab | undefined;
+  close(ids: ReadonlyArray<string>): PageTab | undefined;
   prune(keep: (tab: PageTab) => boolean): void;
 };
 
@@ -43,13 +43,17 @@ export const usePageTabsStore = create<PageTabsState>()((set, get) => ({
     });
   },
 
-  close(id) {
+  close(ids) {
     const { tabs, activeId } = get();
-    const index = tabs.findIndex((tab) => tab.id === id);
+    const closing = new Set(ids);
+    const rest = tabs.filter((tab) => !closing.has(tab.id));
 
-    if (index === -1 || tabs.length === 1) return undefined;
-    const rest = tabs.toSpliced(index, 1);
-    const next = id === activeId ? rest[Math.min(index, rest.length - 1)] : undefined;
+    if (rest.length === tabs.length || rest.length === 0) return undefined;
+    const index = tabs.findIndex((tab) => tab.id === activeId);
+    const next =
+      activeId !== null && closing.has(activeId)
+        ? (tabs.slice(index + 1).find((tab) => !closing.has(tab.id)) ?? rest.at(-1))
+        : undefined;
 
     set({ tabs: rest, activeId: next?.id ?? activeId });
 
