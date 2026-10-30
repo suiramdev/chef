@@ -190,6 +190,12 @@ export const desktop = {
     if (response.type !== "conversation-ack")
       throw new Error("Unexpected response from the local service");
   },
+  rewindThread: async (threadId: string, messageId: string): Promise<void> => {
+    const response = await send({ type: "rewind-thread", threadId, messageId });
+
+    if (response.type !== "conversation-ack")
+      throw new Error("Unexpected response from the local service");
+  },
   respondApproval: async (
     command: Extract<Command, { type: "respond-approval" }>,
   ): Promise<void> => {

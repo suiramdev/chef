@@ -279,3 +279,87 @@ describe("conversation Run outcome projection", () => {
     ]);
   });
 });
+
+describe("conversation message metadata and rewinds", () => {
+  test("each message carries the time its message-start was recorded", () => {
+    const events: ConversationEvent[] = [
+      {
+        threadId: "thread",
+        runId: "run",
+        sequence: 1,
+        createdAt: "2026-10-06T14:32:00.000Z",
+        type: "message-start",
+        messageId: "prompt",
+        role: "user",
+      },
+      {
+        threadId: "thread",
+        runId: "run",
+        sequence: 2,
+        createdAt: "2026-10-06T14:32:01.000Z",
+        type: "message-delta",
+        messageId: "prompt",
+        text: "Where is the flour?",
+      },
+      {
+        threadId: "thread",
+        runId: "run",
+        sequence: 3,
+        createdAt: "2026-10-06T14:32:05.000Z",
+        type: "message-start",
+        messageId: "answer",
+        role: "assistant",
+      },
+      {
+        threadId: "thread",
+        runId: "run",
+        sequence: 4,
+        createdAt: "2026-10-06T14:32:09.000Z",
+        type: "message-delta",
+        messageId: "answer",
+        text: "On the top shelf.",
+      },
+    ];
+
+    expect(
+      projectConversation(events).entries.flatMap((entry) =>
+        entry.kind === "message" ? [[entry.messageId, entry.role, entry.createdAt]] : [],
+      ),
+    ).toEqual([
+      ["prompt", "user", "2026-10-06T14:32:00.000Z"],
+      ["answer", "assistant", "2026-10-06T14:32:05.000Z"],
+    ]);
+  });
+
+  test("a rewind drops the runs it names and restores the kept run's status", () => {
+    const { events, append, message } = history();
+    append("kept", { type: "message-start", messageId: "kept-prompt", role: "user" });
+    append("kept", { type: "message-delta", messageId: "kept-prompt", text: "First" });
+    message("kept", "kept-answer", "Kept answer.");
+    append("kept", { type: "message-end", messageId: "kept-answer" });
+    append("kept", { type: "run-status", status: "completed", message: null });
+
+    append("dropped", { type: "message-start", messageId: "dropped-prompt", role: "user" });
+    append("dropped", { type: "message-delta", messageId: "dropped-prompt", text: "Second" });
+    append("child", {
+      type: "run-started",
+      parentRunId: "dropped",
+      task: "Look around",
+      tools: [],
+    });
+
+    message("dropped", "dropped-answer", "Dropped answer.");
+    append("dropped", { type: "run-status", status: "failed", message: "Broke." });
+
+    append("dropped", { type: "conversation-rewound", runIds: ["dropped", "child"] });
+
+    const projection = projectConversation(events);
+
+    expect(
+      projection.entries.map((entry) => (entry.kind === "message" ? entry.text : entry.kind)),
+    ).toEqual(["First", "Kept answer."]);
+
+    expect(projection.status).toBe("completed");
+    expect(projection.statusMessage).toBeNull();
+  });
+});

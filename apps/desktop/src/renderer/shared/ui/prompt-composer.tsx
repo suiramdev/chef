@@ -343,6 +343,7 @@ export function PromptComposer({
   blocked = false,
   error,
   autoFocus = false,
+  reference,
   controls,
   submit,
 }: {
@@ -363,6 +364,7 @@ export function PromptComposer({
   blocked?: boolean;
   error?: string;
   autoFocus?: boolean;
+  reference?: ReactNode;
   controls?: ReactNode;
   submit: ReactNode;
 }) {
@@ -821,6 +823,7 @@ export function PromptComposer({
           editor.current?.focus();
         }}
       >
+        {reference && <div className="px-3 pt-3">{reference}</div>}
         {attachedImages.length > 0 && (
           <ul aria-label="Attached images" className="flex flex-wrap gap-2 px-3 pt-3">
             {attachedImages.map((item) => (

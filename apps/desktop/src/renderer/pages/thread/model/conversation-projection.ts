@@ -1,18 +1,21 @@
-import type {
-  ConversationEvent,
-  ConversationStatus,
-  MessageContext,
-  MessageImage,
-  ToolActivity,
+import {
+  type ConversationEvent,
+  type ConversationStatus,
+  type MessageContext,
+  type MessageImage,
+  type ToolActivity,
+  withoutRewoundRuns,
 } from "@chef/domain";
 
 import { projectThreadUsage, type ThreadUsageSummary } from "./thread-usage";
 
-type ConversationMessage = {
+export type ConversationMessage = {
   kind: "message";
   id: string;
+  messageId: string;
   runId: string;
   role: "user" | "assistant";
+  createdAt: string;
   text: string;
   complete: boolean;
   responseError: boolean;
@@ -172,7 +175,7 @@ export function projectConversation(
   let status: ConversationProjection["status"] = "idle";
   let statusMessage: string | null = null;
 
-  for (const event of events) {
+  for (const event of withoutRewoundRuns(events)) {
     const delegation = delegations.get(event.runId);
 
     switch (event.type) {
@@ -253,8 +256,10 @@ export function projectConversation(
         const message: ConversationMessage = {
           kind: "message",
           id: event.messageId,
+          messageId: event.messageId,
           runId: event.runId,
           role: event.role,
+          createdAt: event.createdAt,
           text: "",
           complete: false,
           responseError: false,
