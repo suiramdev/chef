@@ -1,4 +1,3 @@
-import { IconPan } from "@central-icons-react/round-filled-radius-3-stroke-2/IconPan";
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import type { MessageImage, Project, Thread } from "@chef/domain";
 import { AgentActivity, type AgentActivityItem } from "@chef/ui/agentui/agent-activity";
@@ -42,6 +41,7 @@ import { useCookingPhrase } from "../model/cooking-phrases";
 import type { ConversationState } from "../model/use-conversation";
 import { ApprovalRequest } from "./ApprovalRequest";
 import { Message } from "./conversation-transcript";
+import { CookingPan } from "./CookingPan";
 import { MessageAttachments, useResponseImages } from "./MessageAttachments";
 import { delegationEntryId, RunningSubagents } from "./RunningSubagents";
 import { UserMessageText } from "./UserMessageText";
@@ -262,7 +262,7 @@ function PrimaryRunActivity({ activity }: { activity: PrimaryActivity }) {
             ? undefined
             : () => (
                 <span className="inline-flex items-center gap-1.5">
-                  <IconPan aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+                  <CookingPan className="text-muted-foreground" />
                   <span
                     key={phrase}
                     aria-hidden="true"
@@ -447,7 +447,7 @@ const ConversationTranscript = memo(function ConversationTranscript({
         !conversation.error &&
         (conversation.status === "preparing" ? (
           <p className="flex min-h-7 items-center gap-1.5 text-sm break-words text-muted-foreground transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity">
-            <IconPan aria-hidden="true" className="size-3.5 shrink-0" />
+            <CookingPan />
             <ThinkingShimmer>{conversation.statusMessage}</ThinkingShimmer>
           </p>
         ) : (
