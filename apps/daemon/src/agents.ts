@@ -80,6 +80,7 @@ export interface AgentRequest {
   directories: string[];
   protectedDirectories?: readonly string[];
   resume: string | null;
+  resumeAt?: string | null;
   signal: AbortSignal;
   schema?: { readonly [key: string]: Json };
   systemPrompt?: string;
@@ -113,6 +114,7 @@ function dispatch(
   return Match.value(event).pipe(
     Match.discriminatorsExhaustive("type")({
       "session.ready": ({ resumeToken }) => notify(() => request.onSession?.(resumeToken.value)),
+      "session.checkpoint": () => Effect.void,
       "turn.started": () => Effect.void,
       "message.delta": ({ text }) => notify(() => request.onText?.(text)),
       "reasoning.delta": ({ text }) => notify(() => request.onThinking?.(text)),
@@ -198,7 +200,14 @@ export function runEngineTurn<A, E>(
               autoCompactWindow: request.autoCompactWindow,
             },
             resume: Option.fromNullishOr(request.resume).pipe(
-              Option.map((value) => ({ engine: driver.kind, value, cwd: request.cwd })),
+              Option.map((value) => ({
+                engine: driver.kind,
+                value,
+                cwd: request.cwd,
+                resumeAt: driver.capabilities.session.rewind
+                  ? (request.resumeAt ?? undefined)
+                  : undefined,
+              })),
             ),
             // SAFETY: Chef's delegate tool is an injected MCP tool; an engine that can't inject one runs without delegation.
             delegate: driver.capabilities.tools.mcpInjection ? request.delegate : undefined,

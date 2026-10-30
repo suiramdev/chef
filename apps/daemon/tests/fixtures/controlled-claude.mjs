@@ -95,7 +95,18 @@ const IncomingMessage = Schema.Union([
 ]);
 
 const resumed = process.argv.find((argument) => argument.startsWith("--resume="));
-const sessionId = resumed ? resumed.slice("--resume=".length) : randomUUID();
+const forkedAt = process.argv.find((argument) => argument.startsWith("--resume-session-at="));
+
+if (process.argv.includes("--fork-session") && (!resumed || !forkedAt)) {
+  process.stderr.write("A forked session must resume at a checkpoint.\n");
+  process.exit(1);
+}
+
+const sessionId =
+  resumed && !process.argv.includes("--fork-session")
+    ? resumed.slice("--resume=".length)
+    : randomUUID();
+
 const pending = new Map();
 
 const output = (message) =>

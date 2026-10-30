@@ -7,6 +7,7 @@ import { SnapshotAgentAccount } from "@chef/protocol";
 import { Schema } from "effect";
 
 import { snapshotAgentAccount } from "../src/agent-accounts";
+import { ompDriver, opencodeAcpDriver } from "../src/engines/acp/AcpDriver";
 import { claudeCodeDriver } from "../src/engines/claude/ClaudeCodeDriver";
 import { claudeModels } from "../src/engines/claude/ClaudeProbe";
 import { codexDriver } from "../src/engines/codex/CodexDriver";
@@ -16,6 +17,7 @@ import {
   unsupportedEngineOption,
   type RequestedEngineOptions,
 } from "../src/engines/EngineOptions";
+import { openCodeDriver } from "../src/engines/opencode/OpenCodeDriver";
 import { piDriver } from "../src/engines/pi/PiDriver";
 
 const account = (harnessId: AgentAccount["harnessId"]): AgentAccount => ({
@@ -71,6 +73,21 @@ describe("engine capabilities", () => {
     ).toEqual([
       { id: "opus", effortLevels: ["low", "medium", "high", "xhigh", "max"], fastMode: true },
       { id: "haiku", effortLevels: [], fastMode: false },
+    ]);
+  });
+
+  test("only Claude Code can rewind its session", () => {
+    expect(
+      [claudeCodeDriver, codexDriver, piDriver, openCodeDriver, ompDriver, opencodeAcpDriver].map(
+        (driver) => [driver.kind, driver.capabilities.session.rewind] as const,
+      ),
+    ).toEqual([
+      ["claude-code", true],
+      ["codex", false],
+      ["pi", false],
+      ["opencode", false],
+      ["omp", false],
+      ["opencode-acp", false],
     ]);
   });
 

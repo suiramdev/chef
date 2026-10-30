@@ -12,6 +12,7 @@ export const codexDriver: EngineDriver = {
       resume: true,
       resumeRequiresCwd: false,
       fork: false,
+      rewind: false,
       list: false,
       process: "per-session",
     },

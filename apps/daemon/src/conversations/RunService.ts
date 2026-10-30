@@ -2,7 +2,12 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
-import { AttachmentUnavailableError, type Database } from "@chef/database";
+import {
+  AttachmentUnavailableError,
+  type ConversationRewind,
+  ConversationRewindError,
+  type Database,
+} from "@chef/database";
 import {
   type ConversationEvent,
   type ConversationStatus,
@@ -171,6 +176,22 @@ export class RunService {
     await run.finished;
   }
 
+  async rewind(threadId: string, messageId: string): Promise<ConversationRewind> {
+    if (this.stopping) throw new ConversationError("The local service is shutting down.");
+
+    const rewind = await this.claim(threadId, () =>
+      this.database.rewindConversation(threadId, messageId).catch((cause: unknown) => {
+        throw cause instanceof ConversationRewindError
+          ? new ConversationError(cause.message)
+          : cause;
+      }),
+    );
+
+    this.callbacks.publish(rewind.event);
+
+    return rewind;
+  }
+
   respond(
     threadId: string,
     approvalId: string,
@@ -316,6 +337,7 @@ export class RunService {
     const context: MessageContext = {
       mentions,
       attachments: (start?.type === "message-start" && start.context?.attachments) || [],
+      reply: requested.reply,
     };
 
     for (const event of events) this.callbacks.publish(event);
@@ -623,6 +645,8 @@ export class RunService {
             attempt(() =>
               this.database.setConversationSession(run.thread.id, token.value, workingDirectory),
             ),
+          checkpoint: (sessionId, checkpoint) =>
+            attempt(() => this.database.setRunCheckpoint(run.id, sessionId, checkpoint)),
           coalescing: this.coalescing,
         });
 
@@ -646,6 +670,7 @@ export class RunService {
             cwd: workingDirectory,
             directories,
             resume: session?.sessionId ?? null,
+            resumeAt: session?.resumeAt ?? null,
             signal: run.controller.signal,
             protectedDirectories,
             delegate: delegable
@@ -664,7 +689,7 @@ export class RunService {
                   context,
                 })
               : undefined,
-            prompt: `${context}\n${delegable ? "To hand a self-contained task to a supervised child run, use only Chef's delegate tool.\n" : ""}To show the user a local image, such as a screenshot you captured, embed it in your reply as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${attached.section}\n\nUser prompt:\n${prompt}`,
+            prompt: `${context}\n${delegable ? "To hand a self-contained task to a supervised child run, use only Chef's delegate tool.\n" : ""}To show the user a local image, such as a screenshot you captured, embed it in your reply as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${attached.section}${replySection(request.reply)}\n\nUser prompt:\n${prompt}`,
             images: attached.images,
           },
           projection.run,
@@ -705,6 +730,17 @@ export class RunService {
       ),
     );
   }
+}
+
+function replySection(reply: MessageContext["reply"]): string {
+  if (!reply) return "";
+
+  const quoted = reply.excerpt
+    .split("\n")
+    .map((line) => `> ${line}`)
+    .join("\n");
+
+  return `\n\nThe user is replying to this excerpt of ${reply.role === "user" ? "one of their earlier prompts" : "one of your earlier responses"}:\n${quoted}`;
 }
 
 function threadBranch(summary: string): string {

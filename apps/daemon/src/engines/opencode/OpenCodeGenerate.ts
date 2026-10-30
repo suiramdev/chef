@@ -41,6 +41,7 @@ const step = (
       "turn.completed": ({ structuredOutput }) =>
         Effect.succeed({ ...generated, structuredOutput }),
       "session.ready": () => Effect.succeed(generated),
+      "session.checkpoint": () => Effect.succeed(generated),
       "turn.started": () => Effect.succeed(generated),
       "message.delta": () => Effect.succeed(generated),
       "reasoning.delta": () => Effect.succeed(generated),

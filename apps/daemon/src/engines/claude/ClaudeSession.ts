@@ -117,6 +117,7 @@ export const openClaudeSession = (
     const unconsumed = new Set<Deferred.Deferred<void>>();
     const approvals = new Map<string, Deferred.Deferred<AgentApprovalDecision, unknown>>();
     const resume = Option.getOrNull(Option.map(input.resume, (token) => token.value));
+    const resumeAt = Option.getOrUndefined(input.resume)?.resumeAt;
     let requests = 0;
     let closed = false;
     let pulled: Deferred.Deferred<void> | undefined;
@@ -250,6 +251,12 @@ export const openClaudeSession = (
           },
         };
 
+        // SAFETY: a rewound session forks at its checkpoint, leaving the original transcript intact.
+        if (resume && resumeAt) {
+          options.resumeSessionAt = resumeAt;
+          options.forkSession = true;
+        }
+
         if (input.delegate) options.mcpServers = { chef: delegateServer(input.delegate) };
         if (input.tools) options.tools = [...input.tools];
         if (input.schema) {
@@ -269,7 +276,21 @@ export const openClaudeSession = (
 
             const mapped = mapClaudeMessage(state, message);
             state = mapped.state;
-            await dispatch(mapped.events);
+            await dispatch(
+              (message.type === "assistant" || message.type === "user") &&
+                message.parent_tool_use_id === null &&
+                message.uuid &&
+                message.session_id
+                ? [
+                    ...mapped.events,
+                    {
+                      type: "session.checkpoint",
+                      sessionId: message.session_id,
+                      checkpoint: message.uuid,
+                    },
+                  ]
+                : mapped.events,
+            );
 
             if (Option.isSome(mapped.outcome)) {
               if (TurnOutcome.$is("Failed")(mapped.outcome.value)) throw mapped.outcome.value.error;

@@ -9,7 +9,8 @@
     },
     "session": {
       "sessionId": "<id-2>",
-      "cwd": "<tmp>/data/worktrees/<id-1>/pantry"
+      "cwd": "<tmp>/data/worktrees/<id-1>/pantry",
+      "resumeAt": null
     },
     "events": [
       {
@@ -399,7 +400,8 @@
     },
     "session": {
       "sessionId": "<id-2>",
-      "cwd": "<tmp>/data/worktrees/<id-1>/pantry"
+      "cwd": "<tmp>/data/worktrees/<id-1>/pantry",
+      "resumeAt": null
     },
     "events": [
       {
@@ -664,7 +666,8 @@
     },
     "session": {
       "sessionId": "<id-2>",
-      "cwd": "<tmp>/data/worktrees/<id-1>/pantry"
+      "cwd": "<tmp>/data/worktrees/<id-1>/pantry",
+      "resumeAt": null
     },
     "events": [
       {
@@ -861,7 +864,8 @@
     },
     "session": {
       "sessionId": "<id-2>",
-      "cwd": "<tmp>/data/worktrees/<id-1>/pantry"
+      "cwd": "<tmp>/data/worktrees/<id-1>/pantry",
+      "resumeAt": null
     },
     "events": [
       {
@@ -1085,7 +1089,8 @@
     },
     "session": {
       "sessionId": "<id-2>",
-      "cwd": "<tmp>/data/worktrees/<id-1>/pantry"
+      "cwd": "<tmp>/data/worktrees/<id-1>/pantry",
+      "resumeAt": null
     },
     "events": [
       {
@@ -1281,7 +1286,8 @@
     },
     "session": {
       "sessionId": "<id-2>",
-      "cwd": "<tmp>/data/worktrees/<id-1>/pantry"
+      "cwd": "<tmp>/data/worktrees/<id-1>/pantry",
+      "resumeAt": null
     },
     "events": [
       {
@@ -1436,7 +1442,8 @@
     },
     "session": {
       "sessionId": "<id-2>",
-      "cwd": "<tmp>/data/worktrees/<id-1>/pantry"
+      "cwd": "<tmp>/data/worktrees/<id-1>/pantry",
+      "resumeAt": null
     },
     "events": [
       {
@@ -1748,7 +1755,8 @@
     },
     "session": {
       "sessionId": "<id-2>",
-      "cwd": "<tmp>/data/worktrees/<id-1>/pantry"
+      "cwd": "<tmp>/data/worktrees/<id-1>/pantry",
+      "resumeAt": null
     },
     "events": [
       {

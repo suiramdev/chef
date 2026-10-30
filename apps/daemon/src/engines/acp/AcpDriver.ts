@@ -33,6 +33,7 @@ const capabilities: EngineCapabilities = {
     resume: false,
     resumeRequiresCwd: true,
     fork: false,
+    rewind: false,
     list: false,
     process: "per-session",
   },

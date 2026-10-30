@@ -25,6 +25,7 @@ export function makeOpenCodeDriver(options: OpenCodeDriverOptions = {}): EngineD
         resume: true,
         resumeRequiresCwd: false,
         fork: false,
+        rewind: false,
         list: false,
         process: "shared-server",
       },

@@ -2,7 +2,13 @@ import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import type { Database } from "@chef/database";
-import type { MessageContext, Project, Thread } from "@chef/domain";
+import {
+  type ConversationEvent,
+  type MessageContext,
+  type Project,
+  type Thread,
+  withoutRewoundRuns,
+} from "@chef/domain";
 
 import type { AgentImage } from "../agents";
 import { ConversationError } from "../conversations";
@@ -29,25 +35,28 @@ export class PromptAssembler {
   async transcript(thread: Thread): Promise<string> {
     const children = new Set<string>();
     const messages = new Map<string, { role: string; text: string }>();
+    const events: ConversationEvent[] = [];
     let cursor = 0;
 
     for (;;) {
       const replay = await this.database.conversationReplay(thread.id, cursor);
 
-      for (const event of replay.events) {
-        if (event.type === "run-started") children.add(event.runId);
-        if (children.has(event.runId)) continue;
-        if (event.type === "message-start")
-          messages.set(event.messageId, { role: event.role, text: "" });
-        else if (event.type === "message-delta") {
-          const message = messages.get(event.messageId);
-
-          if (message) message.text += event.text;
-        }
-      }
+      events.push(...replay.events);
 
       if (replay.cursor >= replay.watermark || replay.events.length === 0) break;
       cursor = replay.cursor;
+    }
+
+    for (const event of withoutRewoundRuns(events)) {
+      if (event.type === "run-started") children.add(event.runId);
+      if (children.has(event.runId)) continue;
+      if (event.type === "message-start")
+        messages.set(event.messageId, { role: event.role, text: "" });
+      else if (event.type === "message-delta") {
+        const message = messages.get(event.messageId);
+
+        if (message) message.text += event.text;
+      }
     }
 
     const body = [...messages.values()]

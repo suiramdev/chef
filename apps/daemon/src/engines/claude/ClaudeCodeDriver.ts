@@ -11,6 +11,7 @@ export const claudeCodeDriver: EngineDriver = {
       resume: true,
       resumeRequiresCwd: true,
       fork: false,
+      rewind: true,
       list: false,
       process: "per-turn",
     },

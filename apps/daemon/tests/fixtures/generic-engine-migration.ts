@@ -146,6 +146,7 @@ const fresh = (filename: string) =>
     assert.deepEqual(await reopened.conversationSession(threadId), {
       sessionId,
       cwd: sessionCwd,
+      resumeAt: null,
     });
 
     await reopened.close();
@@ -168,6 +169,7 @@ const migrated = (filename: string, freshShape: ReturnType<typeof inspect>) =>
     assert.deepEqual(await database.conversationSession(threadId), {
       sessionId,
       cwd: sessionCwd,
+      resumeAt: null,
     });
 
     await database.close();

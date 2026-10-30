@@ -1282,6 +1282,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           if (
             command.type === "send-message" ||
             command.type === "cancel-run" ||
+            command.type === "rewind-thread" ||
             command.type === "respond-approval"
           ) {
             yield* Match.value(command).pipe(
@@ -1290,6 +1291,9 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
               ),
               Match.when({ type: "cancel-run" }, (run) =>
                 attempt(() => conversations.cancel(run.threadId)),
+              ),
+              Match.when({ type: "rewind-thread" }, (rewind) =>
+                attempt(() => conversations.rewind(rewind.threadId, rewind.messageId)),
               ),
               Match.when({ type: "respond-approval" }, (approval) =>
                 attempt(() =>

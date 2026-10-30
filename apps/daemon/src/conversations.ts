@@ -198,6 +198,16 @@ export class ConversationManager {
     return this.runs.cancel(threadId);
   }
 
+  async rewind(threadId: string, messageId: string): Promise<void> {
+    const thread = (await this.database.snapshot()).threads.find((item) => item.id === threadId);
+
+    if (!thread) throw new ConversationError("This Thread no longer exists.");
+    if (!thread.harnessId || !EngineRegistry.find(thread.harnessId)?.capabilities.session.rewind)
+      throw new ConversationError("This Thread's harness doesn't support rewinding.");
+
+    await this.runs.rewind(threadId, messageId);
+  }
+
   async respond(
     threadId: string,
     approvalId: string,

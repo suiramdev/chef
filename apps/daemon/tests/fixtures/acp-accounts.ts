@@ -228,6 +228,7 @@ await runPromise(
             assert.deepEqual(await database.conversationSession(thread.id), {
               sessionId: "fake-session-1",
               cwd: repository.repositoryPath,
+              resumeAt: null,
             });
 
             // SAFETY: the run reports completed just before it releases the Thread.

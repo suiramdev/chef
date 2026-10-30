@@ -190,6 +190,7 @@ describe("Claude Code engine driver", () => {
             operation: { path: "/workspace/shelf.md" },
           },
         },
+        { type: "session.checkpoint", sessionId: token.value, checkpoint: expect.any(String) },
         {
           type: "usage.reported",
           report: {
