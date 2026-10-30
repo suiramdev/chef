@@ -159,8 +159,7 @@ export function WorkspaceOptions({
               }}
             >
               <ComposerControl
-                render={<ComboboxTrigger showChevron={false} />}
-                chevron={listed?.status === "ready"}
+                render={<ComboboxTrigger />}
                 disabled={disabled || listed?.status !== "ready"}
                 aria-label={`Base branch for ${repository.name}: ${label}`}
                 title={listed?.status === "error" ? listed.message : undefined}
