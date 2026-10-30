@@ -2962,7 +2962,9 @@ test("controlled CLI: a new worktree starts from the base branch chosen under th
 
     await project(window, [repository]);
     await window.getByRole("link", { name: "New thread", exact: true }).click();
-    await window.getByRole("combobox", { name: "Base branch for engine: main", exact: true }).click();
+    await window
+      .getByRole("combobox", { name: "Base branch for engine: main", exact: true })
+      .click();
     await window
       .getByRole("combobox", { name: "Search base branches for engine", exact: true })
       .fill("rel");
@@ -3035,7 +3037,9 @@ test("controlled CLI: branch pickers list origin's branches that were never chec
       location.hash = "/";
     });
 
-    await window.getByRole("combobox", { name: "Base branch for engine: main", exact: true }).click();
+    await window
+      .getByRole("combobox", { name: "Base branch for engine: main", exact: true })
+      .click();
     await window.getByRole("option", { name: "remote-only", exact: true }).click();
     await window.getByRole("combobox", { name: "Prompt", exact: true }).fill("Discuss the product");
     await window.getByRole("button", { name: "Start conversation", exact: true }).click();
