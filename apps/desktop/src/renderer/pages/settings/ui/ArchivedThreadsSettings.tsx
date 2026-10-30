@@ -9,9 +9,10 @@ import {
   EmptyTitle,
 } from "@chef/ui/components/empty";
 import { Spinner } from "@chef/ui/components/spinner";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 
+import { DeleteThreadDialog } from "../../../features/delete-thread";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { PruneArchivedThreads } from "./PruneArchivedThreads";
 import { SettingsPage, settingsCard, SettingsRow } from "./SettingsLayout";
@@ -44,6 +45,13 @@ export function ArchivedThreadsSettings() {
 
   if (view.status !== "ready") return null;
   const projectNames = new Map(view.snapshot.projects.map((project) => [project.id, project.name]));
+  const busy = new Set([
+    ...view.snapshot.activity.map((entry) => entry.threadId),
+    ...view.snapshot.sessions.flatMap((session) =>
+      session.kind === "terminal" && session.status === "running" ? [session.threadId] : [],
+    ),
+  ]);
+
   const archived = view.snapshot.threads
     .flatMap((thread) => (thread.archivedAt === null ? [] : [{ thread, at: thread.archivedAt }]))
     .sort((left, right) => right.at.localeCompare(left.at));
@@ -78,6 +86,7 @@ export function ArchivedThreadsSettings() {
                 thread={thread}
                 archivedAt={at}
                 projectName={projectNames.get(thread.projectId) ?? "Unknown project"}
+                running={busy.has(thread.id)}
               />
             </li>
           ))}
@@ -91,13 +100,17 @@ function ArchivedThreadRow({
   thread,
   archivedAt,
   projectName,
+  running,
 }: {
   thread: Thread;
   archivedAt: string;
   projectName: string;
+  running: boolean;
 }) {
   const [pending, setPending] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const date = new Date(archivedAt);
+  const statusId = useId();
 
   async function restore() {
     setPending(true);
@@ -121,6 +134,9 @@ function ArchivedThreadRow({
           <time dateTime={archivedAt} title={absoluteDate.format(date)}>
             {relative(date)}
           </time>
+          {running && (
+            <span id={statusId}> · Still running. Stop it to delete it permanently.</span>
+          )}
         </>
       }
     >
@@ -134,6 +150,18 @@ function ArchivedThreadRow({
       >
         {pending && <Spinner />}Restore
       </Button>
+      <Button
+        type="button"
+        variant="destructive"
+        size="sm"
+        disabled={pending || running}
+        aria-label={`Delete ${thread.name} permanently`}
+        aria-describedby={running ? statusId : undefined}
+        onClick={() => setDeleting(true)}
+      >
+        Delete
+      </Button>
+      <DeleteThreadDialog thread={thread} open={deleting} onOpenChange={setDeleting} />
     </SettingsRow>
   );
 }

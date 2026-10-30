@@ -73,8 +73,12 @@ export function ArchiveThreadDialog({
           </AlertDialogMedia>
           <AlertDialogTitle>Archive “{thread.name}”?</AlertDialogTitle>
           <AlertDialogDescription>
-            The thread will be hidden from the sidebar. You can restore it from Settings → Archived
-            threads.
+            The thread will be hidden from the sidebar.
+            {thread.mode === "worktree" &&
+              (thread.workspaces.length > 1
+                ? " Its worktrees stay on disk."
+                : " Its worktree stays on disk.")}{" "}
+            You can restore it or delete it permanently from Settings → Archived threads.
             {active &&
               " Its agent is still working and keeps running; archiving doesn't stop it or discard its state."}
           </AlertDialogDescription>

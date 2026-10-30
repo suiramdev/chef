@@ -9,6 +9,7 @@ import { IconMerged } from "@central-icons-react/round-outlined-radius-3-stroke-
 import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
 import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import { IconPullRequestClosedSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequestClosedSimple";
+import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import {
   isThreadUnread,
   type PullRequest,
@@ -39,6 +40,7 @@ import { type ComponentType, Fragment, type ReactNode, useEffect, useId, useStat
 import { toast } from "sonner";
 
 import { ArchiveThreadDialog } from "../features/archive-thread";
+import { DeleteThreadDialog } from "../features/delete-thread";
 import { RenameThreadDialog } from "../features/rename-thread";
 import { desktop } from "../shared/api";
 import { changeRequestReference, forgeCopy } from "../shared/lib/forge-copy";
@@ -148,6 +150,7 @@ type ThreadMenuAction = {
   label: string;
   Icon: typeof IconArchive;
   separated?: boolean;
+  destructive?: boolean;
   onSelect(): void;
 };
 
@@ -157,13 +160,17 @@ function ThreadMenuItems({
   Separator,
 }: {
   actions: ReadonlyArray<ThreadMenuAction>;
-  Item: ComponentType<{ onClick?: () => void; children?: ReactNode }>;
+  Item: ComponentType<{
+    variant?: "default" | "destructive";
+    onClick?: () => void;
+    children?: ReactNode;
+  }>;
   Separator: ComponentType;
 }) {
-  return actions.map(({ label, Icon, separated, onSelect }) => (
+  return actions.map(({ label, Icon, separated, destructive, onSelect }) => (
     <Fragment key={label}>
       {separated && <Separator />}
-      <Item onClick={onSelect}>
+      <Item variant={destructive ? "destructive" : "default"} onClick={onSelect}>
         <Icon aria-hidden="true" />
         {label}
       </Item>
@@ -184,7 +191,7 @@ export function ThreadNavigationItem({
   const descriptionId = useId();
   const pullRequests = useFoundPullRequests(thread);
   const now = useMinuteClock();
-  const [dialog, setDialog] = useState<"rename" | "archive" | null>(null);
+  const [dialog, setDialog] = useState<"rename" | "archive" | "delete" | null>(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const unread = isThreadUnread(thread);
@@ -220,6 +227,7 @@ export function ThreadNavigationItem({
           ),
     },
     { label: "Archive", Icon: IconArchive, separated: true, onSelect: () => setDialog("archive") },
+    { label: "Delete", Icon: IconTrashCan, destructive: true, onSelect: () => setDialog("delete") },
   ];
 
   return (
@@ -348,6 +356,11 @@ export function ThreadNavigationItem({
         thread={thread}
         open={dialog === "archive"}
         onOpenChange={(open) => setDialog(open ? "archive" : null)}
+      />
+      <DeleteThreadDialog
+        thread={thread}
+        open={dialog === "delete"}
+        onOpenChange={(open) => setDialog(open ? "delete" : null)}
       />
     </SidebarMenuSubItem>
   );
