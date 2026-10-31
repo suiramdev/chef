@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import type { ConversationEventInput } from "@chef/database";
 import { Deferred, Effect, Match, Semaphore, Stream, type Duration, type Scope } from "effect";
 
@@ -30,11 +32,21 @@ export interface ProjectorOptions {
   readonly coalescing?: Coalescing;
 }
 
+export interface Reply {
+  readonly messageId: string;
+  readonly started: boolean;
+  readonly text: string;
+}
+
 export interface EventProjector {
   readonly run: (
     session: Pick<EngineSession, "events" | "respond">,
   ) => Effect.Effect<void, unknown, Scope.Scope>;
-  readonly reply: () => { readonly started: boolean; readonly text: string };
+  readonly reply: () => Reply;
+  // SAFETY: holds the stream back while `work` runs; when it accepts, later deltas start a new reply after whatever `work` emitted.
+  readonly interject: <E>(
+    work: (previous: Reply) => Effect.Effect<boolean, E>,
+  ) => Effect.Effect<boolean, unknown>;
 }
 
 type DeltaType = "message-delta" | "thinking-delta";
@@ -42,6 +54,7 @@ type DeltaType = "message-delta" | "thinking-delta";
 export function makeEventProjector(options: ProjectorOptions): EventProjector {
   const { window, size } = options.coalescing ?? deltaCoalescing;
   const lock = Semaphore.makeUnsafe(1);
+  let messageId = options.messageId;
   let started = false;
   let reply = "";
   let buffered: { readonly type: DeltaType; text: string } | undefined;
@@ -49,9 +62,7 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
   let epoch = 0;
 
   const delta = (type: DeltaType, text: string): EventBody =>
-    type === "message-delta"
-      ? { type, messageId: options.messageId, text }
-      : { type: "thinking-delta", text };
+    type === "message-delta" ? { type, messageId, text } : { type: "thinking-delta", text };
 
   // SAFETY: callers hold the lock, so a timer and the stream never persist the same buffer twice.
   const persistBuffer = Effect.suspend(() => {
@@ -86,9 +97,7 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
 
         if (type === "message-delta") {
           if (!started) {
-            yield* options.emit([
-              { type: "message-start", messageId: options.messageId, role: "assistant" },
-            ]);
+            yield* options.emit([{ type: "message-start", messageId, role: "assistant" }]);
 
             started = true;
           }
@@ -166,6 +175,22 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
 
         yield* flush;
       }),
-    reply: () => ({ started, text: reply }),
+    reply: () => ({ messageId, started, text: reply }),
+    interject: (work) =>
+      Semaphore.withPermit(
+        lock,
+        Effect.gen(function* () {
+          yield* persistBuffer;
+          const accepted = yield* work({ messageId, started, text: reply });
+
+          if (accepted) {
+            messageId = randomUUID();
+            started = false;
+            reply = "";
+          }
+
+          return accepted;
+        }),
+      ),
   };
 }

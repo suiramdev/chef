@@ -21,6 +21,7 @@ import type { ResolvedAgentAccount } from "../agent-accounts";
 import type { runEngineTurn } from "../agents";
 import type { ApprovalScope } from "../approval-rules";
 import { ConversationError } from "../conversations";
+import type { EngineSession } from "../engines/Engine";
 import { EngineRegistry } from "../engines/EngineRegistry";
 import { attempt, runPromise } from "../errors";
 import { resolveSkill, type LocatedSkill } from "../prompt-context";
@@ -33,6 +34,7 @@ import {
   type Coalescing,
   type EventBody,
   type EventProjector,
+  type Reply,
 } from "./EventProjector";
 import type { Generate } from "./Generation";
 import type { PromptAssembler } from "./PromptAssembler";
@@ -65,6 +67,7 @@ export interface LiveRun extends ApprovalRun<LiveRun> {
   parent?: LiveRun;
   children: Map<string, LiveRun>;
   status: ConversationStatus;
+  steering?: { session: EngineSession; projector: EventProjector };
 }
 
 export interface ConversationCallbacks {
@@ -82,6 +85,7 @@ export interface RunServiceDependencies {
   readonly prompts: PromptAssembler;
   readonly runTurn: typeof runEngineTurn;
   readonly coalescing?: Coalescing;
+  readonly settled?: (threadId: string, status: ConversationStatus) => void;
 }
 
 export class RunService {
@@ -96,6 +100,7 @@ export class RunService {
   private readonly prompts: PromptAssembler;
   private readonly runTurn: typeof runEngineTurn;
   private readonly coalescing?: Coalescing;
+  private readonly settled?: (threadId: string, status: ConversationStatus) => void;
   private readonly approvals: ApprovalBroker<LiveRun>;
   private readonly delegations: DelegationService;
 
@@ -108,6 +113,7 @@ export class RunService {
     this.prompts = dependencies.prompts;
     this.runTurn = dependencies.runTurn;
     this.coalescing = dependencies.coalescing;
+    this.settled = dependencies.settled;
 
     this.approvals = new ApprovalBroker({
       database: this.database,
@@ -132,6 +138,10 @@ export class RunService {
 
   get closing(): boolean {
     return this.stopping;
+  }
+
+  busy(threadId: string): boolean {
+    return this.reserving.has(threadId) || this.runs.has(threadId);
   }
 
   async claim<T>(threadId: string, work: () => Promise<T>): Promise<T> {
@@ -213,17 +223,13 @@ export class RunService {
     );
   }
 
-  async reserve(
+  async validate(
     thread: Thread,
     project: Project,
     agent: ResolvedAgentAccount,
     prompt: string,
     requested: PromptContext,
-    create: boolean,
-    baseBranches: ReadonlyMap<string, string>,
-  ): Promise<void> {
-    if (this.stopping) throw new ConversationError("The local service is shutting down.");
-    if (this.runs.has(thread.id)) throw new ConversationError(activeRunMessage);
+  ): Promise<LocatedSkill[]> {
     if (!prompt.trim())
       throw new ConversationError("Enter a prompt to start the conversation.", "prompt");
 
@@ -312,6 +318,94 @@ export class RunService {
       located.push(skill);
     }
 
+    return located;
+  }
+
+  async steer(
+    threadId: string,
+    project: Project,
+    prompt: string,
+    requested: PromptContext,
+    skills: readonly LocatedSkill[],
+  ): Promise<boolean> {
+    const run = this.runs.get(threadId);
+    const steering = run?.steering;
+    const steer = steering?.session.steer;
+
+    if (!run || run.ended || run.controller.signal.aborted || !steering || !steer) return false;
+
+    const attachments = await Promise.all(
+      requested.attachmentIds.map(async (attachmentId) => {
+        const attachment = await this.database.stagedAttachment(attachmentId);
+
+        if (!attachment)
+          throw new ConversationError(
+            "An attachment expired or was already sent. Attach the file again.",
+            "attachment",
+          );
+
+        return attachment;
+      }),
+    );
+
+    const attached = await this.prompts.attachedContext(
+      run.thread,
+      project,
+      prompt,
+      { mentions: requested.mentions, attachments },
+      skills,
+    );
+
+    return runPromise(
+      steering.projector.interject((previous) =>
+        steer({ prompt: `${prompt}${attached.section}`, images: attached.images }).pipe(
+          Effect.as(true),
+          Effect.catch(() => Effect.succeed(false)),
+          Effect.tap((accepted) =>
+            accepted
+              ? attempt(() => this.recordSteer(run, previous, prompt, requested))
+              : Effect.void,
+          ),
+        ),
+      ),
+    );
+  }
+
+  private async recordSteer(
+    run: LiveRun,
+    previous: Reply,
+    prompt: string,
+    requested: PromptContext,
+  ): Promise<void> {
+    if (previous.started)
+      await this.emit(run, [await this.endResponse(run, previous.messageId, previous.text)]);
+
+    await this.serialize(run, async () => {
+      const events = await this.database
+        .appendUserMessage(run.thread.id, run.id, prompt, requested)
+        .catch((cause: unknown) => {
+          throw cause instanceof AttachmentUnavailableError
+            ? new ConversationError(cause.message, cause.field)
+            : cause;
+        });
+
+      for (const event of events) this.callbacks.publish(event);
+    });
+  }
+
+  async reserve(
+    thread: Thread,
+    project: Project,
+    agent: ResolvedAgentAccount,
+    prompt: string,
+    requested: PromptContext,
+    create: boolean,
+    baseBranches: ReadonlyMap<string, string>,
+  ): Promise<void> {
+    if (this.stopping) throw new ConversationError("The local service is shutting down.");
+    if (this.runs.has(thread.id)) throw new ConversationError(activeRunMessage);
+
+    const located = await this.validate(thread, project, agent, prompt, requested);
     const reservation = Promise.withResolvers<void>();
     const run: LiveRun = {
       id: randomUUID(),
@@ -336,7 +430,7 @@ export class RunService {
     this.runs.set(thread.id, run);
     const start = events.find((event) => event.type === "message-start");
     const context: MessageContext = {
-      mentions,
+      mentions: requested.mentions,
       attachments: (start?.type === "message-start" && start.context?.attachments) || [],
     };
 
@@ -346,9 +440,12 @@ export class RunService {
       .finally(() =>
         this.track(run, () => {
           run.ended = true;
+          run.steering = undefined;
 
           if (this.runs.get(thread.id) === run) this.runs.delete(thread.id);
-        }).catch((cause: unknown) => this.callbacks.reportError(cause)),
+        })
+          .catch((cause: unknown) => this.callbacks.reportError(cause))
+          .finally(() => this.settled?.(thread.id, run.status)),
       );
 
     void run.finished.catch((cause: unknown) => this.callbacks.reportError(cause));
@@ -692,14 +789,18 @@ export class RunService {
             prompt: `${context}\n${delegable ? "To hand a self-contained task to a supervised child run, use only Chef's delegate tool.\n" : ""}To show the user a local image, such as a screenshot you captured, embed it in your reply as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${attached.section}\n\nUser prompt:\n${prompt}`,
             images: attached.images,
           },
-          projection.run,
+          (session) => {
+            run.steering = { session, projector: projection };
+
+            return projection.run(session);
+          },
         );
 
         await Promise.allSettled([...run.children.values()].map((child) => child.finished));
         const reply = projection.reply();
 
         if (reply.started)
-          await this.emit(run, [await this.endResponse(run, messageId, reply.text)]);
+          await this.emit(run, [await this.endResponse(run, reply.messageId, reply.text)]);
 
         await titling;
         await this.emit(run, [{ type: "run-status", status: "completed", message: null }]);
@@ -711,7 +812,7 @@ export class RunService {
             const reply = projector?.reply();
 
             await this.emit(run, [
-              ...(reply?.started ? [await this.endResponse(run, messageId, reply.text)] : []),
+              ...(reply?.started ? [await this.endResponse(run, reply.messageId, reply.text)] : []),
               {
                 type: "run-status",
                 status: run.controller.signal.aborted

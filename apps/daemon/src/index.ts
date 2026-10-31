@@ -586,6 +586,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           session.kind === "terminal" ? terminals.projectSession(session) : session,
         ),
         activity: conversations.activity(),
+        promptQueues: conversations.queues(),
         projectsDirectory,
         defaultBotId: resolveDefaultBotId(snapshot.defaultBotId, snapshot.bots),
       };
@@ -1281,13 +1282,21 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
           if (
             command.type === "send-message" ||
+            command.type === "steer-queued-prompt" ||
+            command.type === "remove-queued-prompt" ||
             command.type === "cancel-run" ||
             command.type === "rewind-thread" ||
             command.type === "respond-approval"
           ) {
-            yield* Match.value(command).pipe(
+            const delivery = yield* Match.value(command).pipe(
               Match.when({ type: "send-message" }, (message) =>
                 attempt(() => conversations.send(message)),
+              ),
+              Match.when({ type: "steer-queued-prompt" }, (queued) =>
+                attempt(() => conversations.steerQueued(queued.threadId, queued.promptId)),
+              ),
+              Match.when({ type: "remove-queued-prompt" }, (queued) =>
+                attempt(() => conversations.removeQueued(queued.threadId, queued.promptId)),
               ),
               Match.when({ type: "cancel-run" }, (run) =>
                 attempt(() => conversations.cancel(run.threadId)),
@@ -1309,7 +1318,11 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
               Match.exhaustive,
             );
 
-            send({ id, type: "conversation-ack" });
+            send(
+              delivery
+                ? { id, type: "conversation-ack", delivery }
+                : { id, type: "conversation-ack" },
+            );
 
             return;
           }
@@ -1682,6 +1695,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             yield* attempt(() => accounts.setModels(command.agentAccountId, command.models));
           } else if (command.type === "set-rephrase-settings") {
             yield* attempt(() => store.setRephraseSettings(command.settings));
+          } else if (command.type === "set-conversation-settings") {
+            yield* attempt(() => store.setConversationSettings(command.settings));
           } else if (command.type === "set-agent-account-default") {
             yield* attempt(() =>
               accounts.setDefault(command.agentAccountId, command.model, command.effort),

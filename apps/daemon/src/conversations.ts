@@ -4,7 +4,10 @@ import type { Database } from "@chef/database";
 import {
   defaultThreadLayout,
   defaultThreadName,
+  type ConversationStatus,
   type MessageAttachment,
+  type Project,
+  type PromptQueue as PromptQueueView,
   type Thread,
   type ThreadActivity,
 } from "@chef/domain";
@@ -16,6 +19,7 @@ import { AttachmentService } from "./conversations/AttachmentService";
 import type { Coalescing } from "./conversations/EventProjector";
 import { makeGenerate } from "./conversations/Generation";
 import { PromptAssembler } from "./conversations/PromptAssembler";
+import { PromptQueue } from "./conversations/PromptQueue";
 import { RunService, type ConversationCallbacks } from "./conversations/RunService";
 import { unsupportedEngineOption, type RequestedEngineOptions } from "./engines/EngineOptions";
 import { EngineRegistry } from "./engines/EngineRegistry";
@@ -41,9 +45,12 @@ export class ConversationError extends Error {
   }
 }
 
+export type MessageDelivery = "started" | "queued" | "steered";
+
 export class ConversationManager {
   private readonly attachments: AttachmentService;
   private readonly runs: RunService;
+  private readonly queue = new PromptQueue();
 
   constructor(
     private readonly database: Database,
@@ -62,6 +69,7 @@ export class ConversationManager {
       prompts: new PromptAssembler(database, dataDirectory),
       runTurn: runEngineTurn,
       coalescing,
+      settled: (threadId, status) => this.settled(threadId, status),
     });
   }
 
@@ -127,48 +135,146 @@ export class ConversationManager {
     return thread;
   }
 
-  async send(command: SendMessageCommand): Promise<void> {
-    return this.runs.claim(command.threadId, async () => {
-      const snapshot = await this.database.snapshot();
-      const thread = snapshot.threads.find((item) => item.id === command.threadId);
-      const project = snapshot.projects.find((item) => item.id === thread?.projectId);
+  async send(command: SendMessageCommand): Promise<MessageDelivery> {
+    if (!this.runs.busy(command.threadId)) {
+      await this.begin(command);
 
-      if (!thread || !project) throw new ConversationError("This Thread no longer exists.");
-      if (!thread.harnessId)
+      return "started";
+    }
+
+    const { thread, project, agent } = await this.resolve(command);
+    const skills = await this.runs.validate(
+      thread,
+      project,
+      agent,
+      command.prompt,
+      command.context,
+    );
+
+    if (
+      command.delivery === "steer" &&
+      (await this.runs.steer(thread.id, project, command.prompt, command.context, skills))
+    )
+      return "steered";
+
+    this.queue.add(command);
+    await this.callbacks.snapshotChanged();
+
+    // SAFETY: the run may have ended while this prompt was validated, after its settle found an empty queue.
+    if (!this.runs.busy(thread.id)) this.drainSoon(thread.id);
+
+    return "queued";
+  }
+
+  queues(): PromptQueueView[] {
+    return this.queue.view();
+  }
+
+  async removeQueued(threadId: string, promptId: string): Promise<void> {
+    if (!this.queue.take(threadId, promptId))
+      throw new ConversationError("This queued message was already sent or removed.");
+
+    await this.callbacks.snapshotChanged();
+  }
+
+  async steerQueued(threadId: string, promptId: string): Promise<MessageDelivery> {
+    const taken = this.queue.take(threadId, promptId);
+
+    if (!taken) throw new ConversationError("This queued message was already sent or removed.");
+    const { message, index } = taken;
+
+    try {
+      if (!this.runs.busy(threadId)) {
+        await this.begin(message.command);
+
+        return "started";
+      }
+
+      const { thread, project, agent } = await this.resolve(message.command);
+
+      if (!EngineRegistry.find(agent.account.harnessId)?.capabilities.turns.steer)
+        throw new ConversationError("This agent can't take messages mid-response.");
+
+      const skills = await this.runs.validate(
+        thread,
+        project,
+        agent,
+        message.command.prompt,
+        message.command.context,
+      );
+
+      if (
+        !(await this.runs.steer(
+          thread.id,
+          project,
+          message.command.prompt,
+          message.command.context,
+          skills,
+        ))
+      )
         throw new ConversationError(
-          "This historical Thread contains terminal Sessions, not an agent conversation. Start a new conversation in its Project.",
-          "account",
+          "The agent can't take this message right now, so it stays queued.",
         );
 
-      if (!thread.agentAccountId)
-        throw new ConversationError("This Thread's agent account is unavailable.", "account");
+      return "steered";
+    } catch (cause) {
+      this.queue.restore(message, index);
 
-      const agent = await this.accounts.resolve(thread.agentAccountId);
+      throw cause;
+    } finally {
+      await this.callbacks.snapshotChanged();
+    }
+  }
 
-      if (agent.account.harnessId !== thread.harnessId)
-        throw new ConversationError(
-          "This Thread's agent account association is invalid.",
-          "account",
-        );
+  private async resolve(
+    command: SendMessageCommand,
+  ): Promise<{ thread: Thread; project: Project; agent: ResolvedAgentAccount }> {
+    const snapshot = await this.database.snapshot();
+    const thread = snapshot.threads.find((item) => item.id === command.threadId);
+    const project = snapshot.projects.find((item) => item.id === thread?.projectId);
 
-      assertEngineOptions(agent.account, {
-        effort: command.effort,
-        fastMode: command.fastMode,
-        planMode: command.planMode ?? false,
-        approvalMode: command.approvalMode,
-      });
+    if (!thread || !project) throw new ConversationError("This Thread no longer exists.");
+    if (!thread.harnessId)
+      throw new ConversationError(
+        "This historical Thread contains terminal Sessions, not an agent conversation. Start a new conversation in its Project.",
+        "account",
+      );
 
-      const next: Thread = {
+    if (!thread.agentAccountId)
+      throw new ConversationError("This Thread's agent account is unavailable.", "account");
+
+    const agent = await this.accounts.resolve(thread.agentAccountId);
+
+    if (agent.account.harnessId !== thread.harnessId)
+      throw new ConversationError("This Thread's agent account association is invalid.", "account");
+
+    assertEngineOptions(agent.account, {
+      effort: command.effort,
+      fastMode: command.fastMode,
+      planMode: command.planMode ?? false,
+      approvalMode: command.approvalMode,
+    });
+
+    return {
+      thread: {
         ...thread,
         model: command.model,
         effort: command.effort,
         fastMode: command.fastMode,
         approvalMode: command.approvalMode,
         planMode: command.planMode ?? false,
-      };
+      },
+      project,
+      agent,
+    };
+  }
+
+  private begin(command: SendMessageCommand): Promise<void> {
+    return this.runs.claim(command.threadId, async () => {
+      const { thread, project, agent } = await this.resolve(command);
 
       await this.runs.reserve(
-        next,
+        thread,
         project,
         agent,
         command.prompt,
@@ -177,8 +283,44 @@ export class ConversationManager {
         new Map(),
       );
 
+      this.queue.resume(command.threadId);
       await this.callbacks.snapshotChanged();
     });
+  }
+
+  // SAFETY: a stopped or failed run pauses the queue, so its prompts never start behind the user's back.
+  private settled(threadId: string, status: ConversationStatus): void {
+    if (this.runs.closing) return;
+
+    if (status === "completed") this.drainSoon(threadId);
+    else if (this.queue.pause(threadId))
+      void this.callbacks
+        .snapshotChanged()
+        .catch((cause: unknown) => this.callbacks.reportError(cause));
+  }
+
+  private drainSoon(threadId: string): void {
+    void this.drain(threadId).catch((cause: unknown) => this.callbacks.reportError(cause));
+  }
+
+  private async drain(threadId: string): Promise<void> {
+    if (this.runs.busy(threadId) || this.runs.closing) return;
+    const message = this.queue.next(threadId);
+
+    if (!message) return;
+
+    try {
+      await this.begin(message.command);
+    } catch (cause) {
+      this.queue.restore(message);
+
+      if (!this.runs.busy(threadId)) {
+        this.queue.pause(threadId);
+        this.callbacks.reportError(cause);
+      }
+
+      await this.callbacks.snapshotChanged();
+    }
   }
 
   async replay(threadId: string, after = 0) {

@@ -232,7 +232,7 @@ describe("EventProjector", () => {
           [delta("Partial reply")],
         ]);
 
-        expect(reply()).toEqual({ started: true, text: "Partial reply" });
+        expect(reply()).toEqual({ messageId, started: true, text: "Partial reply" });
       }),
     ));
 
@@ -280,14 +280,14 @@ describe("EventProjector", () => {
     });
 
     expect(writes).toEqual([[start], [delta("The child read the label.")]]);
-    expect(reply).toEqual({ started: true, text: "The child re" });
+    expect(reply).toEqual({ messageId, started: true, text: "The child re" });
   });
 
   test("ignores empty deltas and starts no message without text", async () => {
     const { writes, reply } = await project([message(""), reasoning(""), tool]);
 
     expect(writes).toEqual([[activity]]);
-    expect(reply).toEqual({ started: false, text: "" });
+    expect(reply).toEqual({ messageId, started: false, text: "" });
   });
 
   test("200 streamed token deltas persist as a handful of writes", async () => {
