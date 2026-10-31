@@ -110,132 +110,133 @@ export function QueuedPrompts({
   return (
     <>
       {prompts.length > 0 && (
-        <section aria-labelledby={`${id}-title`} className="mb-2 space-y-1.5">
-          <div className="overflow-hidden rounded-lg border bg-card">
-            <Collapsible open={open} onOpenChange={setOpen}>
-              <div className="flex min-w-0 items-center gap-1 pr-1.5 text-xs font-medium text-muted-foreground">
-                <CollapsibleTrigger
-                  render={
-                    <button
-                      type="button"
-                      className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 pl-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                    />
-                  }
-                >
-                  <IconChevronRight
-                    aria-hidden="true"
-                    className={`size-3.5 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
+        <section
+          aria-labelledby={`${id}-title`}
+          className="mx-6 overflow-hidden rounded-t-2xl border border-b-0 border-border/80 bg-muted/40 dark:border-border dark:bg-input/10"
+        >
+          <Collapsible open={open} onOpenChange={setOpen}>
+            <div className="flex min-w-0 items-center gap-1 pr-1.5 text-xs font-medium text-muted-foreground">
+              <CollapsibleTrigger
+                render={
+                  <button
+                    type="button"
+                    className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 pl-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                   />
-                  {paused ? (
-                    <IconPause aria-hidden="true" className="size-3.5 shrink-0" />
-                  ) : (
-                    <IconListBullets aria-hidden="true" className="size-3.5 shrink-0" />
-                  )}
-                  <span id={`${id}-title`} className="min-w-0 flex-1 truncate">
-                    {paused
-                      ? `${countLabel(prompts.length)} queued, paused after the run stopped`
-                      : `${countLabel(prompts.length)} queued`}
-                  </span>
-                </CollapsibleTrigger>
-                {paused && (
-                  <>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      disabled={disabled || !!pending}
-                      onClick={() => void act("clear", "clear")}
-                    >
-                      {pending === "clear" ? (
-                        <Spinner aria-hidden="true" />
-                      ) : (
-                        <IconTrashCan aria-hidden="true" />
-                      )}
-                      Clear all
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      disabled={disabled || !!pending}
-                      onClick={() => void act("resume", "resume")}
-                    >
-                      {pending === "resume" ? (
-                        <Spinner aria-hidden="true" />
-                      ) : (
-                        <IconPlay aria-hidden="true" />
-                      )}
-                      Resume
-                    </Button>
-                  </>
+                }
+              >
+                <IconChevronRight
+                  aria-hidden="true"
+                  className={`size-3.5 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
+                />
+                {paused ? (
+                  <IconPause aria-hidden="true" className="size-3.5 shrink-0" />
+                ) : (
+                  <IconListBullets aria-hidden="true" className="size-3.5 shrink-0" />
                 )}
-              </div>
-              <CollapsibleContent>
-                <ul className="divide-y border-t">
-                  {prompts.map((queued) => {
-                    const busy = pending === queued.id;
+                <span id={`${id}-title`} className="min-w-0 flex-1 truncate">
+                  {paused
+                    ? `${countLabel(prompts.length)} queued, paused after the run stopped`
+                    : `${countLabel(prompts.length)} queued`}
+                </span>
+              </CollapsibleTrigger>
+              {paused && (
+                <>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    disabled={disabled || !!pending}
+                    onClick={() => void act("clear", "clear")}
+                  >
+                    {pending === "clear" ? (
+                      <Spinner aria-hidden="true" />
+                    ) : (
+                      <IconTrashCan aria-hidden="true" />
+                    )}
+                    Clear all
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    disabled={disabled || !!pending}
+                    onClick={() => void act("resume", "resume")}
+                  >
+                    {pending === "resume" ? (
+                      <Spinner aria-hidden="true" />
+                    ) : (
+                      <IconPlay aria-hidden="true" />
+                    )}
+                    Resume
+                  </Button>
+                </>
+              )}
+            </div>
+            <CollapsibleContent>
+              <ul className="divide-y divide-border/80 border-t border-border/80 dark:divide-border dark:border-border">
+                {prompts.map((queued) => {
+                  const busy = pending === queued.id;
 
-                    return (
-                      <li
-                        key={queued.id}
-                        className="flex min-w-0 items-center gap-1 py-1 pr-1.5 pl-3"
-                      >
-                        <span className="min-w-0 flex-1 truncate text-sm" title={queued.prompt}>
-                          {preview(queued)}
-                        </span>
-                        <Tooltip>
-                          <TooltipTrigger render={<span className="inline-flex" />}>
+                  return (
+                    <li
+                      key={queued.id}
+                      className="flex min-w-0 items-center gap-1 py-1 pr-1.5 pl-3"
+                    >
+                      <span className="min-w-0 flex-1 truncate text-sm" title={queued.prompt}>
+                        {preview(queued)}
+                      </span>
+                      <Tooltip>
+                        <TooltipTrigger render={<span className="inline-flex" />}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            aria-describedby={steerReason ? `${id}-steer-reason` : undefined}
+                            disabled={disabled || !!pending || !!steerReason}
+                            onClick={() => void act(queued.id, "steer")}
+                          >
+                            {busy ? (
+                              <Spinner aria-hidden="true" />
+                            ) : active ? (
+                              <IconArrowCornerDownRight aria-hidden="true" />
+                            ) : (
+                              <IconSend aria-hidden="true" />
+                            )}
+                            {active ? "Steer" : "Send"}
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>{steerReason ?? sendHint}</TooltipContent>
+                      </Tooltip>
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
                             <Button
                               type="button"
                               variant="ghost"
-                              size="xs"
-                              aria-describedby={steerReason ? `${id}-steer-reason` : undefined}
-                              disabled={disabled || !!pending || !!steerReason}
-                              onClick={() => void act(queued.id, "steer")}
-                            >
-                              {busy ? (
-                                <Spinner aria-hidden="true" />
-                              ) : active ? (
-                                <IconArrowCornerDownRight aria-hidden="true" />
-                              ) : (
-                                <IconSend aria-hidden="true" />
-                              )}
-                              {active ? "Steer" : "Send"}
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>{steerReason ?? sendHint}</TooltipContent>
-                        </Tooltip>
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-xs"
-                                aria-label="Remove queued message"
-                                disabled={disabled || !!pending}
-                                onClick={() => void act(queued.id, "remove")}
-                              />
-                            }
-                          >
-                            <IconTrashCan aria-hidden="true" />
-                          </TooltipTrigger>
-                          <TooltipContent>Remove queued message</TooltipContent>
-                        </Tooltip>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </CollapsibleContent>
-            </Collapsible>
-          </div>
+                              size="icon-xs"
+                              aria-label="Remove queued message"
+                              disabled={disabled || !!pending}
+                              onClick={() => void act(queued.id, "remove")}
+                            />
+                          }
+                        >
+                          <IconTrashCan aria-hidden="true" />
+                        </TooltipTrigger>
+                        <TooltipContent>Remove queued message</TooltipContent>
+                      </Tooltip>
+                    </li>
+                  );
+                })}
+              </ul>
+            </CollapsibleContent>
+          </Collapsible>
           {steerReason && (
             <span id={`${id}-steer-reason`} className="sr-only">
               {steerReason}
             </span>
           )}
           {error && (
-            <p role="alert" className="px-1 text-sm text-destructive">
+            <p role="alert" className="border-t px-3 py-1.5 text-sm text-destructive">
               {error}
             </p>
           )}

@@ -952,6 +952,11 @@ export function ThreadConversation({
             </Alert>
           )}
           {runningDelegations.length > 0 && <RunningSubagents delegations={runningDelegations} />}
+          {notice && (
+            <p role="status" className="mb-2 px-1 text-xs text-muted-foreground">
+              {notice}
+            </p>
+          )}
           <QueuedPrompts
             threadId={thread.id}
             queue={queue}
@@ -959,11 +964,6 @@ export function ThreadConversation({
             canSteer={canSteer}
             disabled={connectionLost || accountDisabled}
           />
-          {notice && (
-            <p role="status" className="mb-2 px-1 text-xs text-muted-foreground">
-              {notice}
-            </p>
-          )}
           <PromptComposer
             ref={input}
             value={prompt}

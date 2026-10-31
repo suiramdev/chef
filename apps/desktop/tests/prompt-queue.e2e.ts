@@ -133,6 +133,8 @@ test("Messages sent while the agent works queue above the composer, survive a re
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(queued.first()).toBeHidden();
 
+    await desktop.screenshot(test.info().outputPath("queued-message-collapsed.png"));
+
     await toggle.click();
 
     await expect(queued).toHaveText(["Queued follow-up", "Second follow-up"]);
