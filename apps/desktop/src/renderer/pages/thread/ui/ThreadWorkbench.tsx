@@ -988,11 +988,9 @@ export function ThreadWorkbench({
                 onPromptSent={() => showSingleton("chat")}
               />
             ) : (
-              <div
-                className={`flex min-h-0 min-w-0 flex-1 flex-col ${pane.kind === "changes" ? "" : "gap-3 p-3"}`}
-              >
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 {errors[pane.id] && (
-                  <p role="alert" className="text-sm text-destructive">
+                  <p role="alert" className="px-3 pt-3 text-sm text-destructive">
                     {errors[pane.id]}
                   </p>
                 )}
@@ -1008,7 +1006,7 @@ export function ThreadWorkbench({
                   />
                 ) : repositoryId ? (
                   pane.sessionId && !session ? (
-                    <p role="status">
+                    <p role="status" className="p-3">
                       <ThinkingShimmer>Restoring terminal Session…</ThinkingShimmer>
                     </p>
                   ) : (
@@ -1019,7 +1017,7 @@ export function ThreadWorkbench({
                     />
                   )
                 ) : (
-                  <p className="text-sm text-muted-foreground">
+                  <p className="p-3 text-sm text-muted-foreground">
                     {thread.workspaces.length === 0
                       ? "This thread has no prepared workspace. A terminal needs a Repository workspace."
                       : "Choose an available workspace before opening a terminal."}
