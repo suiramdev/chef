@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import type { Database } from "@chef/database";
 import type { TerminalEvent, TerminalSession } from "@chef/domain";
 import type { TerminalReplay } from "@chef/protocol";
-import { Effect, Result } from "effect";
+import { Effect, Match, Result } from "effect";
 import { spawn, type IDisposable, type IPty } from "node-pty";
 
 import { attempt, hasErrorCode, runPromise } from "./errors";
@@ -182,8 +182,15 @@ export class TerminalManager {
     ])
       delete env[key];
 
+    const shellArgs = Match.value(process.platform).pipe(
+      Match.withReturnType<string[]>(),
+      Match.when("win32", () => []),
+      Match.when("darwin", () => ["-l", "-i"]),
+      Match.orElse(() => ["-i"]),
+    );
+
     const spawned = Result.try(() =>
-      spawn(shell, process.platform === "win32" ? [] : ["-i"], {
+      spawn(shell, shellArgs, {
         cwd: workspace.workspacePath,
         cols,
         rows,
