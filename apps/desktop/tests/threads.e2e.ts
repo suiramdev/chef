@@ -6283,3 +6283,77 @@ test("a sidebar Thread is deleted permanently from its context menu and leaves i
     expect(threads).not.toContain(doomedId);
   });
 });
+
+test("Thread pane tabs reorder by drag and by keyboard and keep their order after a reload", async () => {
+  test.skip(process.platform === "win32", "Uses controlled Claude");
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repository = path.join(desktop.directory, "engine");
+
+    await commitFixture(repository);
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+    });
+
+    const selected = await project(window, [repository]);
+    const engine = selected.repositories[0]!;
+    const thread = await finished(
+      window,
+      await start(window, selected, "Reorder tabs", [engine.id]),
+    );
+
+    const saved = await request(window, {
+      type: "set-thread-layout",
+      threadId: thread.id,
+      layout: {
+        rootId: "main",
+        panes: [
+          { id: "chat", kind: "chat", repositoryId: null, sessionId: null },
+          { id: "changes", kind: "changes", repositoryId: engine.id, sessionId: null },
+          { id: "terminal", kind: "terminal", repositoryId: engine.id, sessionId: null },
+        ],
+        groups: [{ id: "main", tabIds: ["chat", "changes", "terminal"], activeTabId: "chat" }],
+        splits: [],
+      },
+    });
+
+    expect(saved.type).not.toBe("error");
+
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, thread.id);
+
+    const tabs = window.getByRole("tablist", { name: "Tabs for Chat", exact: true });
+    const tab = (name: string) => tabs.getByRole("tab", { name, exact: true });
+    const order = () => tabs.getByRole("tab").allInnerTexts();
+    const savedOrder = async () =>
+      (await snapshot(window)).threads.find((item) => item.id === thread.id)!.layout.groups[0]!
+        .tabIds;
+
+    await expect.poll(order).toEqual(["Chat", "Changes 1", "Terminal 1"]);
+
+    await tab("Chat").dragTo(tab("Terminal 1"), { targetPosition: { x: 50, y: 10 } });
+
+    await expect.poll(order).toEqual(["Changes 1", "Terminal 1", "Chat"]);
+    await expect(tab("Chat")).toHaveAttribute("aria-selected", "true");
+    await expect.poll(savedOrder).toEqual(["changes", "terminal", "chat"]);
+
+    await tab("Changes 1").focus();
+    await tab("Changes 1").press("Alt+Shift+ArrowRight");
+
+    await expect.poll(order).toEqual(["Terminal 1", "Changes 1", "Chat"]);
+    await expect(tab("Changes 1")).toBeFocused();
+    await expect(tab("Chat")).toHaveAttribute("aria-selected", "true");
+    await expect(window.getByRole("status", { name: "Tab movement", exact: true })).toHaveText(
+      "Changes 1 moved to position 2 of 3.",
+    );
+
+    await expect.poll(savedOrder).toEqual(["terminal", "changes", "chat"]);
+
+    await window.reload();
+
+    await expect.poll(order).toEqual(["Terminal 1", "Changes 1", "Chat"]);
+    await expect(tab("Chat")).toHaveAttribute("aria-selected", "true");
+  });
+});

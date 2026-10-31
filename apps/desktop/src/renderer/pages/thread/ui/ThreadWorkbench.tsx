@@ -57,7 +57,7 @@ import { createPortal } from "react-dom";
 
 import { desktop, userMessage, useDesktopState } from "../../../shared/api";
 import { forgeCopy } from "../../../shared/lib/forge-copy";
-import { usePullRequestStore } from "../../../shared/model";
+import { usePullRequestStore, useTabReorder } from "../../../shared/model";
 import { TabContextMenu } from "../../../shared/ui/tab-context-menu";
 import { TabStrip } from "../../../shared/ui/tab-strip";
 import { usePaneDrag } from "../model/use-pane-drag";
@@ -66,6 +66,7 @@ import { threadForge } from "../model/use-thread-pull-requests";
 import {
   closePane,
   groupTitle,
+  moveTab as moveTabInLayout,
   paneTitle,
   placePane,
   visiblePaneIds,
@@ -135,6 +136,10 @@ export function ThreadWorkbench({
   const diffs = sessions.filter((session): session is DiffSession => session.kind === "diff");
   const drag = usePaneDrag(thread.id, layout, (source, target, edge) =>
     reveal(source, target, edge),
+  );
+
+  const tabReorder = useTabReorder("application/x-chef-thread-tab", (groupId, tabId, toIndex) =>
+    moveTab(groupId, tabId, toIndex),
   );
 
   useEffect(() => {
@@ -361,6 +366,12 @@ export function ThreadWorkbench({
     focusPane(groupId);
   }
 
+  function moveTab(groupId: string, tabId: string, toIndex: number) {
+    const next = moveTabInLayout(latest.current, groupId, tabId, toIndex);
+
+    if (next !== latest.current) update(next);
+  }
+
   function changeWorkspace(paneId: string, repositoryId: string | null) {
     update({
       ...latest.current,
@@ -540,6 +551,12 @@ export function ThreadWorkbench({
       <p role="status" aria-label="Pane movement" className="sr-only">
         {drag.announcement}
       </p>
+      <p id={tabReorder.instructionsId} className="sr-only">
+        Drag to reorder, or press Alt+Shift+Left or Right to move this tab.
+      </p>
+      <p role="status" aria-label="Tab movement" className="sr-only">
+        {tabReorder.announcement}
+      </p>
       <div className="min-h-0 min-w-0 flex-1 overflow-auto">
         {layout.rootId ? (
           renderNode(layout.rootId)
@@ -559,6 +576,12 @@ export function ThreadWorkbench({
           const title = groupTitle(layout, group.id, forge.Request);
           const selected = layout.panes.find((tab) => tab.id === group.activeTabId);
           const tabs = group.tabIds.map((id) => layout.panes.find((tab) => tab.id === id)!);
+          const tabDrag = tabReorder.bind(group.id, group.tabIds, (id) => {
+            const tab = layout.panes.find((item) => item.id === id);
+
+            return tab ? paneTitle(tab, layout.panes, forge.Request) : "Tab";
+          });
+
           const closed = layout.panes.filter(
             (tab) =>
               !layout.groups.some(
@@ -595,7 +618,7 @@ export function ThreadWorkbench({
                 >
                   <IconDotGrid2x3 aria-hidden="true" />
                 </Button>
-                <TabStrip label={`Tabs for ${title}`}>
+                <TabStrip label={`Tabs for ${title}`} drop={tabDrag.strip}>
                   {tabs.map((tab) => {
                     const tabTitle = paneTitle(tab, layout.panes, forge.Request);
                     const active = group.activeTabId === tab.id;
@@ -608,10 +631,13 @@ export function ThreadWorkbench({
                             ? IconPullRequest
                             : IconConsole;
 
+                    const handle = tabDrag.handle(tab.id);
+
                     return (
                       <div
                         key={tab.id}
                         data-tab
+                        {...tabDrag.item(tab.id)}
                         className={`relative flex shrink-0 items-center rounded-md ${active ? "bg-muted text-foreground" : "text-muted-foreground"}`}
                       >
                         <TabContextMenu
@@ -636,12 +662,18 @@ export function ThreadWorkbench({
                             }
                             type="button"
                             className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-ring"
+                            {...handle}
                             onClick={() => selectTab(group.id, tab.id)}
                             onAuxClick={(event) => {
                               if (event.button === 1) closeTabs(group.id, [tab.id]);
                             }}
                             onKeyDown={(event) => {
-                              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
+                              handle.onKeyDown(event);
+
+                              if (
+                                event.defaultPrevented ||
+                                !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)
+                              )
                                 return;
 
                               event.preventDefault();

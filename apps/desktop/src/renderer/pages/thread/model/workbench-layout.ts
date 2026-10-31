@@ -91,3 +91,24 @@ export function groupTitle(layout: ThreadLayout, id: string, pullRequestTitle?: 
 
   return tab ? paneTitle(tab, layout.panes, pullRequestTitle) : "New tab";
 }
+
+export function moveTab(
+  layout: ThreadLayout,
+  groupId: string,
+  tabId: string,
+  toIndex: number,
+): ThreadLayout {
+  const group = layout.groups.find((item) => item.id === groupId);
+  const index = group?.tabIds.indexOf(tabId) ?? -1;
+
+  if (!group || index === -1) return layout;
+  const target = Math.max(0, Math.min(toIndex, group.tabIds.length - 1));
+
+  if (target === index) return layout;
+  const tabIds = group.tabIds.toSpliced(index, 1).toSpliced(target, 0, tabId);
+
+  return {
+    ...layout,
+    groups: layout.groups.map((item) => (item.id === groupId ? { ...item, tabIds } : item)),
+  };
+}

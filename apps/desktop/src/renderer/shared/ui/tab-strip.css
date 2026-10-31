@@ -72,3 +72,34 @@
     transparent
   );
 }
+
+[data-tab][data-dragging] {
+  opacity: 0.5;
+}
+
+[data-tab][data-drop]::before {
+  content: "";
+  position: absolute;
+  inset-block: 4px;
+  z-index: 1;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--primary);
+  pointer-events: none;
+}
+
+[data-tab][data-drop="before"]::before {
+  left: -2px;
+}
+
+[data-tab][data-drop="after"]::before {
+  right: -2px;
+}
+
+[data-tab]:first-child[data-drop="before"]::before {
+  left: 0;
+}
+
+[data-tab]:last-child[data-drop="after"]::before {
+  right: 0;
+}

@@ -5,7 +5,7 @@ import { useRouter, useRouterState } from "@tanstack/react-router";
 import { Activity, useEffect, useLayoutEffect } from "react";
 
 import type { DesktopView } from "../shared/api";
-import { PageTabContext } from "../shared/model";
+import { PageTabContext, useTabReorder } from "../shared/model";
 import { TabContextMenu } from "../shared/ui/tab-context-menu";
 import { TabStrip } from "../shared/ui/tab-strip";
 import { usePageTabsStore, type PageTab } from "./page-tabs";
@@ -55,72 +55,100 @@ export function PageTabBar({ view }: { view: DesktopView }) {
     if (next) void router.navigate({ href: next.href });
   }
 
+  const titles = new Map(tabs.map((tab) => [tab.id, pageTitle(tab.match, view)]));
+  const reorder = useTabReorder("application/x-chef-page-tab", (_, id, toIndex) =>
+    usePageTabsStore.getState().move(id, toIndex),
+  );
+
+  const drag = reorder.bind(
+    "pages",
+    tabs.map((tab) => tab.id),
+    (id) => titles.get(id) ?? "Tab",
+  );
+
   return (
-    <TabStrip label="Open pages">
-      {tabs.map((tab, index) => {
-        const active = tab.id === activeId;
-        const title = pageTitle(tab.match, view);
+    <>
+      <TabStrip label="Open pages" drop={drag.strip}>
+        {tabs.map((tab, index) => {
+          const active = tab.id === activeId;
+          const title = titles.get(tab.id)!;
+          const handle = drag.handle(tab.id);
 
-        return (
-          <div
-            key={tab.id}
-            data-tab
-            className={`relative flex max-w-56 shrink-0 items-center rounded-md ${active ? "bg-muted text-foreground" : "text-muted-foreground"}`}
-          >
-            <TabContextMenu tabs={tabs} tab={tab} closable={tabs.length > 1} onClose={close}>
-              <button
-                role="tab"
-                id={`page-tab-${tab.id}`}
-                aria-controls={`page-panel-${tab.id}`}
-                aria-selected={active}
-                tabIndex={active ? 0 : -1}
-                type="button"
-                title={title}
-                className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-ring"
-                onClick={() => show(tab)}
-                onAuxClick={(event) => {
-                  if (event.button === 1 && tabs.length > 1) close([tab]);
-                }}
-                onKeyDown={(event) => {
-                  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+          return (
+            <div
+              key={tab.id}
+              data-tab
+              {...drag.item(tab.id)}
+              className={`relative flex max-w-56 shrink-0 items-center rounded-md ${active ? "bg-muted text-foreground" : "text-muted-foreground"}`}
+            >
+              <TabContextMenu tabs={tabs} tab={tab} closable={tabs.length > 1} onClose={close}>
+                <button
+                  role="tab"
+                  id={`page-tab-${tab.id}`}
+                  aria-controls={`page-panel-${tab.id}`}
+                  aria-selected={active}
+                  tabIndex={active ? 0 : -1}
+                  type="button"
+                  title={title}
+                  className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-ring"
+                  {...handle}
+                  onClick={() => show(tab)}
+                  onAuxClick={(event) => {
+                    if (event.button === 1 && tabs.length > 1) close([tab]);
+                  }}
+                  onKeyDown={(event) => {
+                    handle.onKeyDown(event);
 
-                  event.preventDefault();
-                  const next =
-                    tabs[
-                      event.key === "Home"
-                        ? 0
-                        : event.key === "End"
-                          ? tabs.length - 1
-                          : (index + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) %
-                            tabs.length
-                    ]!;
+                    if (
+                      event.defaultPrevented ||
+                      !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)
+                    )
+                      return;
 
-                  show(next);
-                  requestAnimationFrame(() =>
-                    document.getElementById(`page-tab-${next.id}`)?.focus(),
-                  );
-                }}
-              >
-                <PageIcon match={tab.match} />
-                <span className="truncate">{title}</span>
-              </button>
-            </TabContextMenu>
-            {tabs.length > 1 && (
-              <div data-tab-close className="absolute inset-y-0 right-0 flex items-center">
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Close tab: ${title}`}
-                  onClick={() => close([tab])}
+                    event.preventDefault();
+                    const next =
+                      tabs[
+                        event.key === "Home"
+                          ? 0
+                          : event.key === "End"
+                            ? tabs.length - 1
+                            : (index + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) %
+                              tabs.length
+                      ]!;
+
+                    show(next);
+                    requestAnimationFrame(() =>
+                      document.getElementById(`page-tab-${next.id}`)?.focus(),
+                    );
+                  }}
                 >
-                  <IconCrossSmall aria-hidden="true" />
-                </Button>
-              </div>
-            )}
-          </div>
-        );
-      })}
-    </TabStrip>
+                  <PageIcon match={tab.match} />
+                  <span className="truncate">{title}</span>
+                </button>
+              </TabContextMenu>
+              {tabs.length > 1 && (
+                <div data-tab-close className="absolute inset-y-0 right-0 flex items-center">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Close tab: ${title}`}
+                    onClick={() => close([tab])}
+                  >
+                    <IconCrossSmall aria-hidden="true" />
+                  </Button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </TabStrip>
+      <p id={reorder.instructionsId} className="sr-only">
+        Drag to reorder, or press Alt+Shift+Left or Right to move this tab.
+      </p>
+      <p role="status" aria-label="Page tab movement" className="sr-only">
+        {reorder.announcement}
+      </p>
+    </>
   );
 }
 

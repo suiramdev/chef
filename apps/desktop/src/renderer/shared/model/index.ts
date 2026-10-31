@@ -14,3 +14,4 @@ export {
   type Wallpaper,
   type WallpaperKind,
 } from "./wallpaper";
+export { useTabReorder } from "./use-tab-reorder";
