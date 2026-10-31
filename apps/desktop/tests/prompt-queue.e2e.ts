@@ -124,6 +124,19 @@ test("Messages sent while the agent works queue above the composer, survive a re
 
     await expect(queued).toHaveText(["Queued follow-up", "Second follow-up"]);
 
+    const toggle = queue.getByRole("button", { name: "2 messages queued", exact: true });
+
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    await toggle.click();
+
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(queued.first()).toBeHidden();
+
+    await toggle.click();
+
+    await expect(queued).toHaveText(["Queued follow-up", "Second follow-up"]);
+
     await desktop.screenshot(test.info().outputPath("queued-message-running.png"));
     await window.reload();
 
