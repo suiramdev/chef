@@ -6,16 +6,6 @@ import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import { defaultDraftTitle, draftTitleLimit, type Draft, type Project } from "@chef/domain";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@chef/ui/components/alert-dialog";
 import { Button } from "@chef/ui/components/button";
 import { Kbd } from "@chef/ui/components/kbd";
 import {
@@ -25,18 +15,33 @@ import {
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { Link } from "@tanstack/react-router";
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+  type RefObject,
+} from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { formatCompactRelativeTime } from "../../../shared/lib/relative-time";
+import { isLaunchable, unwrittenDraftMessage, useLaunchDraft } from "../model/launch";
 import { AskAiBar } from "./AskAiBar";
+import { DeleteDraftDialog } from "./DeleteDraftDialog";
 
 type Content = { title: string; body: string };
 
 type SaveState = { status: "saved" | "saving" } | { status: "error"; message: string };
 
 type Assist = "idle" | "working" | "landed";
+
+export type DraftEditorHandle = {
+  launch(): void;
+  discard(): void;
+};
 
 const saveDelay = 500;
 
@@ -53,6 +58,7 @@ function ago(timestamp: string, now: number) {
 }
 
 export function DraftEditor({
+  ref,
   draft,
   project,
   now,
@@ -60,6 +66,7 @@ export function DraftEditor({
   onClose,
   onDeleted,
 }: {
+  ref?: Ref<DraftEditorHandle>;
   draft: Draft;
   project: Project;
   now: number;
@@ -67,8 +74,8 @@ export function DraftEditor({
   onClose(): void;
   onDeleted(): void;
 }) {
-  const navigate = useNavigate();
-  const { view, refresh } = useDesktopState();
+  const launchDraft = useLaunchDraft();
+  const { view } = useDesktopState();
   const editor = useRef<MarkdownDocumentHandle>(null);
   const [title, setTitle] = useState(draft.title === defaultDraftTitle ? "" : draft.title);
   const [body, setBody] = useState(draft.body);
@@ -78,7 +85,6 @@ export function DraftEditor({
   const [launchError, setLaunchError] = useState<string>();
   const [launching, setLaunching] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const [fresh] = useState(draft.title === defaultDraftTitle && draft.body === "");
   const pending = useRef<Content | null>(null);
   const saveNow = useRef(false);
@@ -178,8 +184,10 @@ export function DraftEditor({
   }
 
   async function launch() {
-    if (!body.trim()) {
-      setLaunchError("Write the draft before launching it.");
+    if (launching || assist === "working") return;
+
+    if (!isLaunchable(body)) {
+      setLaunchError(unwrittenDraftMessage);
       editor.current?.focus();
 
       return;
@@ -194,30 +202,15 @@ export function DraftEditor({
       return;
     }
 
-    await refresh();
-    await navigate({
-      to: "/",
-      search: { projectId: project.id },
-      state: { newThreadDraftId: draft.id },
-    });
+    await launchDraft(draft);
   }
 
-  async function remove() {
-    setDeleting(true);
+  function discard() {
     clearTimeout(timer.current);
     pending.current = null;
-
-    try {
-      await desktop.request({ type: "delete-draft", draftId: draft.id });
-      setConfirmDelete(false);
-      onDeleted();
-    } catch (failure) {
-      setSave({ status: "error", message: userMessage(failure) });
-      setConfirmDelete(false);
-    } finally {
-      setDeleting(false);
-    }
   }
+
+  useImperativeHandle(ref, () => ({ launch: () => void launch(), discard }));
 
   const shownTitle = title.trim() || defaultDraftTitle;
 
@@ -396,29 +389,14 @@ export function DraftEditor({
         </div>
       </ScrollArea>
 
-      <AlertDialog
+      <DeleteDraftDialog
+        draft={draft}
+        title={shownTitle}
         open={confirmDelete}
-        onOpenChange={(next) => !deleting && setConfirmDelete(next)}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete “{shownTitle}”?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The draft is removed for good. Threads it already started stay.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={deleting}
-              onClick={() => void remove()}
-            >
-              {deleting && <Spinner />}Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        onOpenChange={setConfirmDelete}
+        onDeleting={discard}
+        onDeleted={onDeleted}
+      />
     </div>
   );
 }

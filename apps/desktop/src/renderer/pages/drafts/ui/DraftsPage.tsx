@@ -1,9 +1,19 @@
+import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp";
+import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
 import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
 import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
 import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
 import { IconPlusSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusSmall";
+import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import { defaultDraftTitle, type Draft, type Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@chef/ui/components/context-menu";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,13 +34,31 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@chef/ui/component
 import { Kbd } from "@chef/ui/components/kbd";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
-import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactElement,
+} from "react";
+import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { formatCompactRelativeTime, useMinuteClock } from "../../../shared/lib/relative-time";
 import { groupDrafts, matches, type DraftGroup } from "../model/drafts";
-import { DraftEditor } from "./DraftEditor";
+import { isLaunchable, unwrittenDraftMessage, useLaunchDraft } from "../model/launch";
+import { DeleteDraftDialog } from "./DeleteDraftDialog";
+import { DraftEditor, type DraftEditorHandle } from "./DraftEditor";
+
+type DraftMenuAction = {
+  label: string;
+  Icon: typeof IconNoteText;
+  destructive?: boolean;
+  separated?: boolean;
+  onSelect(): void;
+};
 
 function isTyping(target: EventTarget | null) {
   return (
@@ -55,37 +83,55 @@ function DraftRow({
   now,
   selected,
   focusable,
+  actions,
   onSelect,
 }: {
   draft: Draft;
   now: number;
   selected: boolean;
   focusable: boolean;
+  actions: ReadonlyArray<DraftMenuAction>;
   onSelect(): void;
 }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+
   return (
     <li>
-      <button
-        type="button"
-        data-draft-row={draft.id}
-        aria-current={selected || undefined}
-        tabIndex={focusable ? 0 : -1}
-        onClick={onSelect}
-        className="flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current=true]:bg-muted hover:bg-muted/60 motion-safe:transition-colors motion-safe:duration-150"
-      >
-        <span className="flex items-baseline gap-2">
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">{draft.title}</span>
-          <time
-            dateTime={draft.updatedAt}
-            className="shrink-0 text-xs text-muted-foreground tabular-nums"
-          >
-            {formatCompactRelativeTime(draft.updatedAt, now)}
-          </time>
-        </span>
-        <span className="truncate text-xs text-muted-foreground">
-          {previewOf(draft) ?? "Empty draft"}
-        </span>
-      </button>
+      <ContextMenu onOpenChange={setMenuOpen}>
+        <ContextMenuTrigger
+          render={<button type="button" />}
+          data-draft-row={draft.id}
+          data-menu-open={menuOpen ? "" : undefined}
+          aria-current={selected || undefined}
+          tabIndex={focusable ? 0 : -1}
+          onClick={onSelect}
+          className="flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current=true]:bg-muted hover:bg-muted/60 data-menu-open:bg-muted/60 motion-safe:transition-colors motion-safe:duration-150"
+        >
+          <span className="flex items-baseline gap-2">
+            <span className="min-w-0 flex-1 truncate text-sm font-medium">{draft.title}</span>
+            <time
+              dateTime={draft.updatedAt}
+              className="shrink-0 text-xs text-muted-foreground tabular-nums"
+            >
+              {formatCompactRelativeTime(draft.updatedAt, now)}
+            </time>
+          </span>
+          <span className="truncate text-xs text-muted-foreground">
+            {previewOf(draft) ?? "Empty draft"}
+          </span>
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          {actions.map(({ label, Icon, destructive, separated, onSelect: select }) => (
+            <Fragment key={label}>
+              {separated && <ContextMenuSeparator />}
+              <ContextMenuItem variant={destructive ? "destructive" : "default"} onClick={select}>
+                <Icon aria-hidden="true" />
+                {label}
+              </ContextMenuItem>
+            </Fragment>
+          ))}
+        </ContextMenuContent>
+      </ContextMenu>
     </li>
   );
 }
@@ -94,12 +140,14 @@ function DraftGroups({
   groups,
   now,
   selectedId,
+  actionsFor,
   onSelect,
   onEscape,
 }: {
   groups: ReadonlyArray<DraftGroup>;
   now: number;
   selectedId: string | null;
+  actionsFor(draft: Draft): ReadonlyArray<DraftMenuAction>;
   onSelect(draft: Draft): void;
   onEscape(): void;
 }) {
@@ -158,6 +206,7 @@ function DraftGroups({
             now={now}
             selected={draft.id === selectedId}
             focusable={draft.id === focusId}
+            actions={actionsFor(draft)}
             onSelect={() => onSelect(draft)}
           />
         ))}
@@ -274,11 +323,16 @@ function NewDraftButton({
 
 export function DraftsPage() {
   const { view } = useDesktopState();
+  const navigate = useNavigate();
+  const launchDraft = useLaunchDraft();
   const now = useMinuteClock();
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string>();
+  const [deleteTarget, setDeleteTarget] = useState<Draft | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const editor = useRef<DraftEditorHandle>(null);
   const filter = useRef<HTMLInputElement>(null);
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const snapshot = view.status === "ready" ? view.snapshot : undefined;
@@ -322,6 +376,53 @@ export function DraftsPage() {
     requestAnimationFrame(() =>
       document.querySelector<HTMLElement>(`[data-draft-row="${CSS.escape(id ?? "")}"]`)?.focus(),
     );
+  }
+
+  function launch(draft: Draft) {
+    if (open && draft.id === selected.id && editor.current) {
+      editor.current.launch();
+
+      return;
+    }
+
+    if (!isLaunchable(draft.body)) {
+      select(draft);
+      toast.error(unwrittenDraftMessage);
+
+      return;
+    }
+
+    launchDraft(draft).catch(() => toast.error("Couldn't launch the draft."));
+  }
+
+  function actionsFor(draft: Draft): ReadonlyArray<DraftMenuAction> {
+    const threadId = draft.launchedThreadId;
+    const hasThread =
+      threadId !== null && snapshot?.threads.some((thread) => thread.id === threadId);
+
+    return [
+      { label: "Open", Icon: IconNoteText, onSelect: () => select(draft) },
+      { label: "Launch", Icon: IconArrowUp, onSelect: () => launch(draft) },
+      ...(hasThread
+        ? [
+            {
+              label: "Open thread",
+              Icon: IconArrowUpRight,
+              onSelect: () => void navigate({ to: "/threads/$threadId", params: { threadId } }),
+            },
+          ]
+        : []),
+      {
+        label: "Delete",
+        Icon: IconTrashCan,
+        destructive: true,
+        separated: true,
+        onSelect: () => {
+          setDeleteTarget(draft);
+          setConfirmDelete(true);
+        },
+      },
+    ];
   }
 
   async function create(project: Project) {
@@ -400,6 +501,7 @@ export function DraftsPage() {
                 groups={groups}
                 now={now}
                 selectedId={open ? selectedId : null}
+                actionsFor={actionsFor}
                 onSelect={select}
                 onEscape={close}
               />
@@ -425,6 +527,7 @@ export function DraftsPage() {
       >
         {open ? (
           <DraftEditor
+            ref={editor}
             key={selected.id}
             draft={selected}
             project={selectedProject}
@@ -468,6 +571,20 @@ export function DraftsPage() {
           )
         )}
       </section>
+
+      {deleteTarget && (
+        <DeleteDraftDialog
+          draft={deleteTarget}
+          open={confirmDelete}
+          onOpenChange={setConfirmDelete}
+          onDeleting={() => {
+            if (deleteTarget.id === selectedId) editor.current?.discard();
+          }}
+          onDeleted={() =>
+            setSelectedId((current) => (current === deleteTarget.id ? null : current))
+          }
+        />
+      )}
     </div>
   );
 }
