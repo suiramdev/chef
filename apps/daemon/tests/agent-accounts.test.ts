@@ -21,7 +21,9 @@ import { Effect, Schema, Struct } from "effect";
 
 import { attempt, runPromise } from "../src/errors";
 
-const StoredSnapshot = Snapshot.mapFields(Struct.omit(["projectsDirectory", "activity"]));
+const StoredSnapshot = Snapshot.mapFields(
+  Struct.omit(["projectsDirectory", "activity", "promptQueues"]),
+);
 
 const defaultSettings = (accounts: ReadonlyArray<AgentAccount>) =>
   accounts.map((account) => ({
