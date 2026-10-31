@@ -5,6 +5,7 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { useEffect, useRef, useState } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { ConversationSettings } from "./ConversationSettings";
 import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
 
 export function GeneralSettings() {
@@ -150,6 +151,7 @@ export function GeneralSettings() {
           {announcement}
         </p>
       </SettingsSection>
+      <ConversationSettings settings={view.snapshot.conversationSettings} />
     </SettingsPage>
   );
 }

@@ -233,6 +233,52 @@ describe("conversation Run outcome projection", () => {
     ]);
   });
 
+  test("a message steered into a running Run starts a new turn, so later work and replies follow it", () => {
+    const { events, append, message } = history();
+    const tool = (callId: string) =>
+      append("run", {
+        type: "tool-activity",
+        callId,
+        toolName: "Read",
+        status: "completed",
+        operation: { path: `/workspace/${callId}.ts` },
+      });
+
+    const user = (messageId: string, text: string) => {
+      append("run", { type: "message-start", messageId, role: "user" });
+      append("run", { type: "message-delta", messageId, text });
+      append("run", { type: "message-end", messageId });
+    };
+
+    user("start", "Install the dependencies.");
+    append("run", { type: "run-status", status: "running", message: null });
+    tool("read-a");
+    message("run", "first", "Using npm.");
+    append("run", { type: "message-end", messageId: "first" });
+    user("steer", "Use pnpm instead.");
+    tool("read-b");
+    message("run", "second", "Switched to pnpm.");
+    append("run", { type: "message-end", messageId: "second" });
+    append("run", { type: "run-status", status: "completed", message: null });
+
+    expect(
+      projectConversation(events).entries.map((entry) =>
+        entry.kind === "activity"
+          ? entry.steps.map((step) => (step.kind === "tool" ? step.callId : step.text))
+          : entry.kind === "message"
+            ? `${entry.role}:${entry.text}`
+            : entry.kind,
+      ),
+    ).toEqual([
+      "user:Install the dependencies.",
+      ["read-a"],
+      "assistant:Using npm.",
+      "user:Use pnpm instead.",
+      ["read-b"],
+      "assistant:Switched to pnpm.",
+    ]);
+  });
+
   test("a running child reports its start, tool count and latest tool without adding tools to the parent activity", () => {
     const { events, append } = history();
     append("parent", { type: "run-status", status: "running", message: null });

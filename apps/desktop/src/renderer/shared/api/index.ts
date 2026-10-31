@@ -108,6 +108,8 @@ declare global {
   }
 }
 
+export type MessageDelivery = "started" | "queued" | "steered";
+
 async function send(command: Command): Promise<Reply> {
   const response = decodeResponse(await window.chef.request(command));
 
@@ -170,8 +172,24 @@ export const desktop = {
 
     return response;
   },
-  sendMessage: async (command: SendMessageCommand): Promise<void> => {
+  sendMessage: async (command: SendMessageCommand): Promise<MessageDelivery> => {
     const response = await send(command);
+
+    if (response.type !== "conversation-ack")
+      throw new Error("Unexpected response from the local service");
+
+    return response.delivery ?? "started";
+  },
+  steerQueuedPrompt: async (threadId: string, promptId: string): Promise<MessageDelivery> => {
+    const response = await send({ type: "steer-queued-prompt", threadId, promptId });
+
+    if (response.type !== "conversation-ack")
+      throw new Error("Unexpected response from the local service");
+
+    return response.delivery ?? "started";
+  },
+  removeQueuedPrompt: async (threadId: string, promptId: string): Promise<void> => {
+    const response = await send({ type: "remove-queued-prompt", threadId, promptId });
 
     if (response.type !== "conversation-ack")
       throw new Error("Unexpected response from the local service");

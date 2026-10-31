@@ -67,6 +67,7 @@ import { Message } from "./conversation-transcript";
 import { CookingPan } from "./CookingPan";
 import { MessageActions } from "./MessageActions";
 import { MessageAttachments, useResponseImages } from "./MessageAttachments";
+import { QueuedPrompts, steerUnsupported } from "./QueuedPrompts";
 import { delegationEntryId, RunningSubagents } from "./RunningSubagents";
 import { UserMessageText } from "./UserMessageText";
 
@@ -622,6 +623,7 @@ export function ThreadConversation({
   const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
+  const [notice, setNotice] = useState<string>();
   const [enabling, setEnabling] = useState(false);
   const [enableError, setEnableError] = useState<string>();
   const mounted = useRef(true);
@@ -647,6 +649,15 @@ export function ThreadConversation({
       : catalog.all.find((item) => item.id === selection.model);
 
   const active = isActive(conversation.status);
+  const canSteer = engineSupports(account, "turns.steer");
+  const busyDelivery =
+    view.status === "ready" ? view.snapshot.conversationSettings.busyDelivery : "queue";
+
+  const queue =
+    view.status === "ready"
+      ? view.snapshot.promptQueues.find((item) => item.threadId === thread.id)
+      : undefined;
+
   const runningDelegations = conversation.entries.filter(
     (entry): entry is Delegation => entry.kind === "delegation" && isActive(entry.status),
   );
@@ -762,6 +773,7 @@ export function ThreadConversation({
   useEffect(() => {
     setPrompt(projectIndependentValue);
     setAttachments([]);
+    setNotice(undefined);
   }, [thread.id]);
 
   async function enableAccount() {
@@ -797,14 +809,7 @@ export function ThreadConversation({
   }
 
   async function send() {
-    if (
-      submitting.current ||
-      active ||
-      conversation.loading ||
-      conversation.error ||
-      accountDisabled
-    )
-      return;
+    if (submitting.current || conversation.loading || conversation.error || accountDisabled) return;
 
     if (!prompt.text.trim()) {
       setError("Write a message before sending.");
@@ -823,6 +828,8 @@ export function ThreadConversation({
     submitting.current = true;
     setSending(true);
     setError(undefined);
+    setNotice(undefined);
+    const steering = active && busyDelivery === "steer";
 
     await Effect.runPromise(
       Effect.tryPromise({
@@ -837,13 +844,21 @@ export function ThreadConversation({
             fastMode: selection.traits.fastMode,
             approvalMode: engineEnforcesApprovals(account) ? approvalMode : "auto",
             planMode: planMode && engineSupports(account, "approvals.planMode"),
+            delivery: active ? (steering && canSteer ? "steer" : "queue") : undefined,
           }),
         catch: (failure) => failure,
       }).pipe(
-        Effect.map(() => {
+        Effect.map((delivery) => {
           if (mounted.current) {
             setPrompt(emptyComposerValue);
             setAttachments([]);
+
+            if (steering && delivery === "queued")
+              setNotice(
+                canSteer
+                  ? "The agent couldn't take your message yet, so it's queued."
+                  : `${steerUnsupported} Your message is queued instead.`,
+              );
           }
         }),
         Effect.catch((failure) =>
@@ -937,6 +952,18 @@ export function ThreadConversation({
             </Alert>
           )}
           {runningDelegations.length > 0 && <RunningSubagents delegations={runningDelegations} />}
+          <QueuedPrompts
+            threadId={thread.id}
+            queue={queue}
+            active={active}
+            canSteer={canSteer}
+            disabled={connectionLost || accountDisabled}
+          />
+          {notice && (
+            <p role="status" className="mb-2 px-1 text-xs text-muted-foreground">
+              {notice}
+            </p>
+          )}
           <PromptComposer
             ref={input}
             value={prompt}
@@ -952,7 +979,7 @@ export function ThreadConversation({
             label="Message"
             placeholder="Ask a follow-up…"
             disabled={sending || !!conversation.error}
-            blocked={active || conversation.loading || accountDisabled}
+            blocked={conversation.loading || accountDisabled}
             error={error}
             controls={
               <>
@@ -1005,6 +1032,15 @@ export function ThreadConversation({
             submit={
               active || stopping ? (
                 <>
+                  {prompt.text.trim() && (
+                    <PromptSubmit
+                      label={
+                        busyDelivery === "steer" && canSteer ? "Steer message" : "Queue message"
+                      }
+                      busy={sending}
+                      disabled={sending || !!conversation.error || accountDisabled}
+                    />
+                  )}
                   <PromptSubmit
                     mode="stop"
                     label="Stop agent"

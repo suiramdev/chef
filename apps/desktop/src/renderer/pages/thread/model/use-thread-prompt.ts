@@ -2,6 +2,7 @@ import type { PromptMention, PullRequest, Repository, Thread } from "@chef/domai
 import { useRef, useState } from "react";
 
 import { desktop, useDesktopState } from "../../../shared/api";
+import { engineSupports } from "../../../shared/lib/engine-capabilities";
 import type { ConversationState } from "./use-conversation";
 
 export type ThreadPrompt = {
@@ -28,9 +29,13 @@ export function useThreadPrompt(thread: Thread, conversation: ConversationState)
           ? "Enable this Thread's account to message the agent."
           : sending
             ? "Sending to the agent…"
-            : ["preparing", "running", "awaiting-approval"].includes(conversation.status)
-              ? "Available when the agent finishes its current response."
-              : undefined;
+            : undefined;
+
+  const active = ["preparing", "running", "awaiting-approval"].includes(conversation.status);
+  const steer =
+    view.status === "ready" &&
+    view.snapshot.conversationSettings.busyDelivery === "steer" &&
+    engineSupports(account, "turns.steer");
 
   return {
     unavailable,
@@ -49,6 +54,7 @@ export function useThreadPrompt(thread: Thread, conversation: ConversationState)
           effort: thread.effort,
           fastMode: thread.fastMode,
           approvalMode: thread.approvalMode,
+          delivery: active ? (steer ? "steer" : "queue") : undefined,
         });
       } finally {
         submitting.current = false;

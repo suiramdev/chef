@@ -14,6 +14,7 @@ export type ConversationMessage = {
   id: string;
   messageId: string;
   runId: string;
+  turn: string;
   role: "user" | "assistant";
   createdAt: string;
   text: string;
@@ -48,6 +49,7 @@ export type PrimaryActivity = {
   kind: "activity";
   id: string;
   runId: string;
+  turn: string;
   status: ConversationStatus;
   settled: boolean;
   tools: Array<
@@ -72,9 +74,9 @@ const terminal = (status: ConversationStatus) =>
 function foldWorkIntoOneActivityPerRun(
   entries: ConversationProjection["entries"],
 ): ConversationProjection["entries"] {
-  const runsThatWorked = new Set(
+  const turnsThatWorked = new Set(
     entries.flatMap((entry) =>
-      entry.kind === "activity" && entry.steps.length > 0 ? [entry.runId] : [],
+      entry.kind === "activity" && entry.steps.length > 0 ? [entry.turn] : [],
     ),
   );
 
@@ -84,7 +86,7 @@ function foldWorkIntoOneActivityPerRun(
   for (const entry of entries) {
     const part =
       (entry.kind === "activity" || (entry.kind === "message" && entry.interim)) &&
-      runsThatWorked.has(entry.runId)
+      turnsThatWorked.has(entry.turn)
         ? entry
         : undefined;
 
@@ -94,20 +96,21 @@ function foldWorkIntoOneActivityPerRun(
       continue;
     }
 
-    let activity = folded.get(part.runId);
+    let activity = folded.get(part.turn);
 
     if (!activity) {
       activity = {
         kind: "activity",
-        id: `${part.runId}:activity`,
+        id: `${part.turn}:activity`,
         runId: part.runId,
+        turn: part.turn,
         status: part.kind === "activity" ? part.status : "running",
         settled: true,
         tools: [],
         steps: [],
       };
 
-      folded.set(part.runId, activity);
+      folded.set(part.turn, activity);
       result.push(activity);
     }
 
@@ -137,28 +140,36 @@ export function projectConversation(
   const activities = new Map<string, PrimaryActivity[]>();
   const latest = new Map<string, ConversationMessage | PrimaryActivity>();
   const tools = new Map<string, PrimaryActivity["tools"][number]>();
+  const steers = new Map<string, number>();
+  const turnOf = (runId: string) => {
+    const steered = steers.get(runId) ?? 0;
 
-  function follow(runId: string, segment: ConversationMessage | PrimaryActivity) {
-    const previous = latest.get(runId);
+    return steered > 0 ? `${runId}#${steered}` : runId;
+  };
+
+  function follow(segment: ConversationMessage | PrimaryActivity) {
+    const previous = latest.get(segment.turn);
 
     if (previous?.kind === "message") {
       previous.complete = true;
       previous.interim = true;
     } else if (previous) previous.settled = true;
 
-    latest.set(runId, segment);
+    latest.set(segment.turn, segment);
     entries.push(segment);
   }
 
   function activityFor(runId: string) {
     const last = entries.at(-1);
+    const turn = turnOf(runId);
 
-    if (last?.kind === "activity" && last.runId === runId) return last;
+    if (last?.kind === "activity" && last.turn === turn) return last;
     const groups = activities.get(runId) ?? [];
     const activity: PrimaryActivity = {
       kind: "activity",
       id: `${runId}:${groups.length}`,
       runId,
+      turn,
       status: groups.at(-1)?.status ?? "running",
       settled: false,
       tools: [],
@@ -167,7 +178,7 @@ export function projectConversation(
 
     groups.push(activity);
     activities.set(runId, groups);
-    follow(runId, activity);
+    follow(activity);
 
     return activity;
   }
@@ -253,11 +264,23 @@ export function projectConversation(
       }
       case "message-start": {
         if (delegation) break;
+        const steered = event.role === "user" && steers.has(event.runId);
+
+        if (steered) {
+          const previous = latest.get(turnOf(event.runId));
+
+          if (previous?.kind === "message") previous.complete = true;
+          else if (previous) previous.settled = true;
+
+          steers.set(event.runId, steers.get(event.runId)! + 1);
+        } else if (event.role === "user") steers.set(event.runId, 0);
+
         const message: ConversationMessage = {
           kind: "message",
           id: event.messageId,
           messageId: event.messageId,
           runId: event.runId,
+          turn: turnOf(event.runId),
           role: event.role,
           createdAt: event.createdAt,
           text: "",
@@ -271,12 +294,14 @@ export function projectConversation(
         segments.set(message.id, [message]);
 
         if (event.role === "assistant") {
-          follow(event.runId, message);
+          follow(message);
 
           break;
         }
 
         entries.push(message);
+
+        if (steered) break;
 
         for (const activity of activities.get(event.runId) ?? []) {
           entries.splice(entries.indexOf(activity), 1);
@@ -301,13 +326,14 @@ export function projectConversation(
           segment = {
             ...segment,
             id: `${event.messageId}:${list.length}`,
+            turn: turnOf(event.runId),
             text: "",
             complete: false,
             interim: false,
           };
 
           list.push(segment);
-          follow(event.runId, segment);
+          follow(segment);
         }
 
         segment.text += event.text;
