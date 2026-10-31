@@ -59,6 +59,9 @@ import {
   PullRequest,
   PullRequestMergeMethod,
   RephraseSettings,
+  ConversationSettings,
+  PromptDelivery,
+  PromptQueue,
   WorkspacePullRequest,
   WorkspaceChanges,
   WorkspaceFileDiff,
@@ -88,6 +91,8 @@ export const Snapshot = Schema.Struct({
   disabledForgeHosts: Schema.Array(ForgeHost),
   agentAccountSettings: Schema.Array(AgentAccountSettings),
   rephraseSettings: RephraseSettings,
+  conversationSettings: ConversationSettings,
+  promptQueues: Schema.Array(PromptQueue),
   bots: Schema.Array(Bot),
   defaultBotId: Schema.NullOr(BotId),
 });
@@ -278,6 +283,10 @@ export const SnapshotCommand = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("set-rephrase-settings"), settings: RephraseSettings }),
   Schema.Struct({
+    type: Schema.Literal("set-conversation-settings"),
+    settings: ConversationSettings,
+  }),
+  Schema.Struct({
     type: Schema.Literal("create-draft"),
     projectId: ProjectId,
     ...Struct.pick(Draft.fields, ["title", "body"]),
@@ -346,6 +355,7 @@ export const SendMessageCommand = Schema.Struct({
   approvalMode: ApprovalMode,
   planMode: Schema.optional(Schema.Boolean),
   context: PromptContext,
+  delivery: Schema.optional(PromptDelivery),
 });
 
 export type SendMessageCommand = typeof SendMessageCommand.Type;
@@ -360,6 +370,12 @@ export const ConversationCommand = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("cancel-run"), threadId: UUID }),
   Schema.Struct({ type: Schema.Literal("rewind-thread"), threadId: UUID, messageId: UUID }),
+  Schema.Struct({
+    type: Schema.Literal("remove-queued-prompt"),
+    threadId: UUID,
+    promptId: UUID,
+  }),
+  Schema.Struct({ type: Schema.Literal("steer-queued-prompt"), threadId: UUID, promptId: UUID }),
   Schema.Struct({
     type: Schema.Literal("respond-approval"),
     threadId: UUID,
@@ -898,6 +914,8 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "send-message": "operate",
   "cancel-run": "operate",
   "rewind-thread": "operate",
+  "remove-queued-prompt": "operate",
+  "steer-queued-prompt": "operate",
   "respond-approval": "operate",
   "stage-attachment": "operate",
   "refresh-thread": "operate",
@@ -957,6 +975,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "set-agent-account-default": "admin",
   "set-agent-account-title-model": "admin",
   "set-rephrase-settings": "admin",
+  "set-conversation-settings": "admin",
   "start-agent-account-login": "admin",
   "start-new-agent-account-login": "admin",
   "submit-agent-account-login-code": "admin",
@@ -1044,7 +1063,11 @@ export const Response = Schema.Union([
     snapshot: Snapshot,
     threadId: UUID,
   }),
-  Schema.Struct({ id: Schema.String, type: Schema.Literal("conversation-ack") }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("conversation-ack"),
+    delivery: Schema.optional(Schema.Literals(["started", "queued", "steered"])),
+  }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("agent-account-status"),

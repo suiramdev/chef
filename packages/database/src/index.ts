@@ -19,9 +19,11 @@ import {
   Project,
   ProjectId,
   RephraseSettings,
+  ConversationSettings,
   RunUsage,
   StoredCustomAcpAgent,
   defaultRephraseSettings,
+  defaultConversationSettings,
   Repository,
   RepositoryLocation,
   Session,
@@ -134,10 +136,12 @@ export interface Database {
     disabledForgeHosts: ReadonlyArray<ForgeHost>;
     agentAccountSettings: ReadonlyArray<AgentAccountSettings>;
     rephraseSettings: RephraseSettings;
+    conversationSettings: ConversationSettings;
     bots: ReadonlyArray<Bot>;
     defaultBotId: string | null;
   }>;
   setRephraseSettings(settings: RephraseSettings): Promise<void>;
+  setConversationSettings(settings: ConversationSettings): Promise<void>;
   agentAccountSettings(agentAccountId: string): Promise<AgentAccountSettings>;
   setAgentAccountRuntime(
     runtime: Omit<AgentAccountSettings, "models" | "defaultModel" | "defaultEffort" | "titleModel">,
@@ -214,6 +218,12 @@ export interface Database {
     runId: string,
     prompt: string,
     create: boolean,
+    context: ConversationRunContext,
+  ): Promise<ReadonlyArray<ConversationEvent>>;
+  appendUserMessage(
+    threadId: string,
+    runId: string,
+    prompt: string,
     context: ConversationRunContext,
   ): Promise<ReadonlyArray<ConversationEvent>>;
   stageAttachment(attachment: MessageAttachment, threadId?: string): Promise<void>;
@@ -762,6 +772,11 @@ export async function openDatabase(filename: string): Promise<Database> {
           settings TEXT NOT NULL
         )`;
 
+            yield* sql`CREATE TABLE IF NOT EXISTS conversation_settings (
+          singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+          settings TEXT NOT NULL
+        )`;
+
             yield* sql`CREATE TABLE IF NOT EXISTS generation_usage (
           id TEXT PRIMARY KEY,
           kind TEXT NOT NULL,
@@ -1050,6 +1065,46 @@ export async function openDatabase(filename: string): Promise<Database> {
       return event;
     });
 
+  const insertUserMessage = (
+    threadId: string,
+    runId: string,
+    prompt: string,
+    requested: ConversationRunContext,
+  ) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const attachments: MessageAttachment[] = [];
+
+      for (const attachmentId of requested.attachmentIds) {
+        const [row] = yield* sql<{
+          id: string;
+          name: string;
+          mediaType: string;
+          size: number;
+        }>`SELECT id, name, media_type AS mediaType, size FROM attachments
+        WHERE id = ${attachmentId} AND thread_id IS NULL`;
+
+        if (!row) return yield* Effect.fail(new AttachmentUnavailableError());
+        yield* sql`UPDATE attachments SET thread_id = ${threadId} WHERE id = ${attachmentId}`;
+        attachments.push(Schema.decodeUnknownSync(MessageAttachment)(row));
+      }
+
+      const context: MessageContext = { mentions: requested.mentions, attachments };
+      const messageId = randomUUID();
+      const events: ConversationEvent[] = [];
+
+      for (const event of [
+        context.mentions.length || context.attachments.length
+          ? { type: "message-start" as const, messageId, role: "user" as const, context }
+          : { type: "message-start" as const, messageId, role: "user" as const },
+        { type: "message-delta" as const, messageId, text: prompt },
+        { type: "message-end" as const, messageId },
+      ])
+        events.push(yield* insertConversationEvent({ ...event, threadId, runId }));
+
+      return events;
+    });
+
   const readAgentAccountSettings = (agentAccountIds: ReadonlyArray<string>) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -1191,6 +1246,10 @@ export async function openDatabase(filename: string): Promise<Database> {
             settings: string;
           }>`SELECT settings FROM rephrase_settings WHERE singleton = 1`;
 
+          const [conversation] = yield* sql<{
+            settings: string;
+          }>`SELECT settings FROM conversation_settings WHERE singleton = 1`;
+
           const agentAccounts = yield* sql<{
             id: string;
             harnessId: string;
@@ -1322,6 +1381,11 @@ export async function openDatabase(filename: string): Promise<Database> {
                   rephrase.settings,
                 ).pipe(Option.getOrElse(() => defaultRephraseSettings))
               : defaultRephraseSettings,
+            conversationSettings: conversation
+              ? Schema.decodeUnknownOption(Schema.fromJsonString(ConversationSettings))(
+                  conversation.settings,
+                ).pipe(Option.getOrElse(() => defaultConversationSettings))
+              : defaultConversationSettings,
           };
         }),
       ),
@@ -1362,6 +1426,18 @@ export async function openDatabase(filename: string): Promise<Database> {
           );
 
           yield* sql`INSERT INTO rephrase_settings (singleton, settings) VALUES (1, ${settings})
+            ON CONFLICT(singleton) DO UPDATE SET settings = excluded.settings`;
+        }),
+      ),
+    setConversationSettings: (input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const settings = Schema.encodeSync(Schema.fromJsonString(ConversationSettings))(
+            Schema.decodeUnknownSync(ConversationSettings)(input),
+          );
+
+          yield* sql`INSERT INTO conversation_settings (singleton, settings) VALUES (1, ${settings})
             ON CONFLICT(singleton) DO UPDATE SET settings = excluded.settings`;
         }),
       ),
@@ -2019,45 +2095,35 @@ export async function openDatabase(filename: string): Promise<Database> {
                 }
 
                 yield* sql`INSERT INTO conversation_runs (id, thread_id, status) VALUES (${runId}, ${thread.id}, 'preparing')`;
-                const attachments: MessageAttachment[] = [];
 
-                for (const attachmentId of requested.attachmentIds) {
-                  const [row] = yield* sql<{
-                    id: string;
-                    name: string;
-                    mediaType: string;
-                    size: number;
-                  }>`SELECT id, name, media_type AS mediaType, size FROM attachments
-                  WHERE id = ${attachmentId} AND thread_id IS NULL`;
-
-                  if (!row) return yield* Effect.fail(new AttachmentUnavailableError());
-                  yield* sql`UPDATE attachments SET thread_id = ${thread.id} WHERE id = ${attachmentId}`;
-                  attachments.push(Schema.decodeUnknownSync(MessageAttachment)(row));
-                }
-
-                const context: MessageContext = { mentions: requested.mentions, attachments };
-
-                const messageId = randomUUID();
-                const events: ConversationEvent[] = [];
-
-                for (const event of [
-                  context.mentions.length || context.attachments.length
-                    ? { type: "message-start" as const, messageId, role: "user" as const, context }
-                    : { type: "message-start" as const, messageId, role: "user" as const },
-                  { type: "message-delta", messageId, text: prompt },
-                  { type: "message-end", messageId },
-                  {
+                return [
+                  ...(yield* insertUserMessage(thread.id, runId, prompt, requested)),
+                  yield* insertConversationEvent({
                     type: "run-status",
                     status: "preparing",
                     message: "Preparing Project context…",
-                  },
-                ] as const)
-                  events.push(
-                    yield* insertConversationEvent({ ...event, threadId: thread.id, runId }),
-                  );
-
-                return events;
+                    threadId: thread.id,
+                    runId,
+                  }),
+                ];
               }),
+            );
+          }),
+        )
+        .then(
+          Exit.match({
+            onSuccess: (events) => events,
+            onFailure: (cause) => Promise.reject(Cause.squash(cause)),
+          }),
+        ),
+    appendUserMessage: (threadId, runId, prompt, requested) =>
+      runtime
+        .runPromiseExit(
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+
+            return yield* sql.withTransaction(
+              insertUserMessage(threadId, runId, prompt, requested),
             );
           }),
         )

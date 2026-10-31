@@ -271,6 +271,20 @@ export const defaultRephraseSettings: RephraseSettings = {
   instructions: "",
 };
 
+export const PromptDelivery = Schema.Literals(["queue", "steer"]);
+
+export type PromptDelivery = typeof PromptDelivery.Type;
+
+export const ConversationSettings = Schema.Struct({
+  busyDelivery: PromptDelivery,
+});
+
+export type ConversationSettings = typeof ConversationSettings.Type;
+
+export const defaultConversationSettings: ConversationSettings = {
+  busyDelivery: "queue",
+};
+
 export const AgentModel = Schema.Struct({
   id: ModelId,
   name: Schema.String,
@@ -680,6 +694,22 @@ export const ThreadActivity = Schema.Struct({
 });
 
 export type ThreadActivity = typeof ThreadActivity.Type;
+
+export const QueuedPrompt = Schema.Struct({
+  id: UUID,
+  prompt: Schema.String,
+  attachments: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+});
+
+export type QueuedPrompt = typeof QueuedPrompt.Type;
+
+export const PromptQueue = Schema.Struct({
+  threadId: ThreadId,
+  paused: Schema.Boolean,
+  prompts: Schema.Array(QueuedPrompt),
+});
+
+export type PromptQueue = typeof PromptQueue.Type;
 
 export const ActivityDay = Schema.Struct({
   date: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/)),
