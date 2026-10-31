@@ -82,13 +82,11 @@ export function useTabReorder(
           return {
             "data-dragging": drag?.scope === scope && drag.id === id ? true : undefined,
             "data-drop":
-              slot === null
-                ? undefined
-                : slot === ids.indexOf(id)
-                  ? ("before" as const)
-                  : slot === ids.length && id === ids.at(-1)
-                    ? ("after" as const)
-                    : undefined,
+              slot === ids.indexOf(id)
+                ? ("before" as const)
+                : slot === ids.length && id === ids.at(-1)
+                  ? ("after" as const)
+                  : undefined,
           };
         },
         handle(id: string) {

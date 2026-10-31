@@ -1,5 +1,7 @@
 import type { ThreadLayout, ThreadPane, ThreadSplit } from "@chef/domain";
 
+import { moveItem } from "../../../shared/lib/move-item";
+
 export type PanePlacement = "left" | "right" | "above" | "below";
 
 export function visiblePaneIds(layout: ThreadLayout): ReadonlySet<string> {
@@ -99,13 +101,11 @@ export function moveTab(
   toIndex: number,
 ): ThreadLayout {
   const group = layout.groups.find((item) => item.id === groupId);
-  const index = group?.tabIds.indexOf(tabId) ?? -1;
 
-  if (!group || index === -1) return layout;
-  const target = Math.max(0, Math.min(toIndex, group.tabIds.length - 1));
+  if (!group) return layout;
+  const tabIds = moveItem(group.tabIds, group.tabIds.indexOf(tabId), toIndex);
 
-  if (target === index) return layout;
-  const tabIds = group.tabIds.toSpliced(index, 1).toSpliced(target, 0, tabId);
+  if (tabIds === group.tabIds) return layout;
 
   return {
     ...layout,

@@ -59,6 +59,7 @@ import { desktop, userMessage, useDesktopState } from "../../../shared/api";
 import { forgeCopy } from "../../../shared/lib/forge-copy";
 import { usePullRequestStore, useTabReorder } from "../../../shared/model";
 import { TabContextMenu } from "../../../shared/ui/tab-context-menu";
+import { TabReorderStatus } from "../../../shared/ui/tab-reorder-status";
 import { TabStrip } from "../../../shared/ui/tab-strip";
 import { usePaneDrag } from "../model/use-pane-drag";
 import type { ThreadPrompt } from "../model/use-thread-prompt";
@@ -138,9 +139,7 @@ export function ThreadWorkbench({
     reveal(source, target, edge),
   );
 
-  const tabReorder = useTabReorder("application/x-chef-thread-tab", (groupId, tabId, toIndex) =>
-    moveTab(groupId, tabId, toIndex),
-  );
+  const tabReorder = useTabReorder("application/x-chef-thread-tab", moveTab);
 
   useEffect(() => {
     if (pending.current !== 0) return;
@@ -551,12 +550,7 @@ export function ThreadWorkbench({
       <p role="status" aria-label="Pane movement" className="sr-only">
         {drag.announcement}
       </p>
-      <p id={tabReorder.instructionsId} className="sr-only">
-        Drag to reorder, or press Alt+Shift+Left or Right to move this tab.
-      </p>
-      <p role="status" aria-label="Tab movement" className="sr-only">
-        {tabReorder.announcement}
-      </p>
+      <TabReorderStatus reorder={tabReorder} label="Pane tab movement" />
       <div className="min-h-0 min-w-0 flex-1 overflow-auto">
         {layout.rootId ? (
           renderNode(layout.rootId)
@@ -576,11 +570,15 @@ export function ThreadWorkbench({
           const title = groupTitle(layout, group.id, forge.Request);
           const selected = layout.panes.find((tab) => tab.id === group.activeTabId);
           const tabs = group.tabIds.map((id) => layout.panes.find((tab) => tab.id === id)!);
-          const tabDrag = tabReorder.bind(group.id, group.tabIds, (id) => {
-            const tab = layout.panes.find((item) => item.id === id);
+          const tabTitles = new Map(
+            tabs.map((tab) => [tab.id, paneTitle(tab, layout.panes, forge.Request)]),
+          );
 
-            return tab ? paneTitle(tab, layout.panes, forge.Request) : "Tab";
-          });
+          const tabDrag = tabReorder.bind(
+            group.id,
+            group.tabIds,
+            (id) => tabTitles.get(id) ?? "Tab",
+          );
 
           const closed = layout.panes.filter(
             (tab) =>
@@ -620,7 +618,7 @@ export function ThreadWorkbench({
                 </Button>
                 <TabStrip label={`Tabs for ${title}`} drop={tabDrag.strip}>
                   {tabs.map((tab) => {
-                    const tabTitle = paneTitle(tab, layout.panes, forge.Request);
+                    const tabTitle = tabTitles.get(tab.id)!;
                     const active = group.activeTabId === tab.id;
                     const Icon =
                       tab.kind === "chat"

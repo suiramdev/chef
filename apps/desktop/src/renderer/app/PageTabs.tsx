@@ -7,6 +7,7 @@ import { Activity, useEffect, useLayoutEffect } from "react";
 import type { DesktopView } from "../shared/api";
 import { PageTabContext, useTabReorder } from "../shared/model";
 import { TabContextMenu } from "../shared/ui/tab-context-menu";
+import { TabReorderStatus } from "../shared/ui/tab-reorder-status";
 import { TabStrip } from "../shared/ui/tab-strip";
 import { usePageTabsStore, type PageTab } from "./page-tabs";
 import { PageIcon, pageKey, pageTitle, renderPage } from "./pages";
@@ -142,12 +143,7 @@ export function PageTabBar({ view }: { view: DesktopView }) {
           );
         })}
       </TabStrip>
-      <p id={reorder.instructionsId} className="sr-only">
-        Drag to reorder, or press Alt+Shift+Left or Right to move this tab.
-      </p>
-      <p role="status" aria-label="Page tab movement" className="sr-only">
-        {reorder.announcement}
-      </p>
+      <TabReorderStatus reorder={reorder} label="Page tab movement" />
     </>
   );
 }

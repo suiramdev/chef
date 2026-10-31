@@ -1,5 +1,6 @@
 import { create } from "zustand";
 
+import { moveItem } from "../shared/lib/move-item";
 import type { PageMatch } from "./router";
 
 export type PageTab = { id: string; key: string; href: string; match: PageMatch };
@@ -63,11 +64,13 @@ export const usePageTabsStore = create<PageTabsState>()((set, get) => ({
 
   move(id, toIndex) {
     const { tabs } = get();
-    const index = tabs.findIndex((tab) => tab.id === id);
-    const target = Math.max(0, Math.min(toIndex, tabs.length - 1));
+    const moved = moveItem(
+      tabs,
+      tabs.findIndex((tab) => tab.id === id),
+      toIndex,
+    );
 
-    if (index === -1 || index === target) return;
-    set({ tabs: tabs.toSpliced(index, 1).toSpliced(target, 0, tabs[index]!) });
+    if (moved !== tabs) set({ tabs: moved });
   },
 
   prune(keep) {

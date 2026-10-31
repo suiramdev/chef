@@ -6345,7 +6345,7 @@ test("Thread pane tabs reorder by drag and by keyboard and keep their order afte
     await expect.poll(order).toEqual(["Terminal 1", "Changes 1", "Chat"]);
     await expect(tab("Changes 1")).toBeFocused();
     await expect(tab("Chat")).toHaveAttribute("aria-selected", "true");
-    await expect(window.getByRole("status", { name: "Tab movement", exact: true })).toHaveText(
+    await expect(window.getByRole("status", { name: "Pane tab movement", exact: true })).toHaveText(
       "Changes 1 moved to position 2 of 3.",
     );
 
