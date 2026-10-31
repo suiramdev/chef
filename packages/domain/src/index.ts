@@ -894,18 +894,28 @@ export const SkillsSource = Schema.String.check(
   Schema.isMaxLength(2048),
 );
 
+export const replyExcerptLimit = 600;
+
 export const MentionTarget = Schema.Union([
   Schema.Struct({ type: Schema.Literal("repository"), repositoryId: UUID }),
   Schema.Struct({ type: Schema.Literal("file"), ...FileReference.fields }),
   Schema.Struct({ type: Schema.Literal("folder"), ...FileReference.fields }),
   Schema.Struct({ type: Schema.Literal("skill"), name: SkillName }),
   Schema.Struct({ type: Schema.Literal("thread"), threadId: ThreadId }),
+  Schema.Struct({
+    type: Schema.Literal("message"),
+    messageId: UUID,
+    role: Schema.Literals(["user", "assistant"]),
+    excerpt: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(replyExcerptLimit + 1)),
+  }),
 ]);
 
 export type MentionTarget = typeof MentionTarget.Type;
 
 export function mentionedRepositoryId(target: MentionTarget): string | null {
-  return target.type === "skill" || target.type === "thread" ? null : target.repositoryId;
+  return target.type === "skill" || target.type === "thread" || target.type === "message"
+    ? null
+    : target.repositoryId;
 }
 
 export const PromptMention = Schema.Struct({
@@ -918,20 +928,9 @@ export type PromptMention = typeof PromptMention.Type;
 
 export const mentionCountLimit = 50;
 
-export const replyExcerptLimit = 600;
-
-export const MessageReply = Schema.Struct({
-  messageId: UUID,
-  role: Schema.Literals(["user", "assistant"]),
-  excerpt: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(replyExcerptLimit + 1)),
-});
-
-export type MessageReply = typeof MessageReply.Type;
-
 export const MessageContext = Schema.Struct({
   mentions: Schema.Array(PromptMention).check(Schema.isMaxLength(mentionCountLimit)),
   attachments: Schema.Array(MessageAttachment).check(Schema.isMaxLength(attachmentCountLimit)),
-  reply: Schema.optional(MessageReply),
 });
 
 export type MessageContext = typeof MessageContext.Type;

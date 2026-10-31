@@ -76,19 +76,15 @@ test("message actions copy, quote, time and rewind prompts and responses", async
 
     await firstResponse.getByRole("button", { name: "Reply", exact: true }).click();
 
-    const form = window.getByRole("form", { name: "Send message", exact: true });
-    const pendingReply = form.getByRole("figure", { name: "Replying to claude", exact: true });
+    const chips = composer.locator('[data-slot="composer-mention"]');
 
     await expect(composer).toBeFocused();
-    await expect(composer).toHaveText("");
-    await expect(pendingReply).toContainText("Fixture streamed reply.");
+    await expect(chips).toHaveCount(1);
+    await expect(chips.first()).toContainText("Fixture streamed reply.");
 
-    await desktop.screenshot(test.info().outputPath("pending-reply.png"));
+    await composer.fill("");
 
-    await pendingReply.getByRole("button", { name: "Remove reply", exact: true }).click();
-
-    await expect(pendingReply).toBeHidden();
-    await expect(composer).toBeFocused();
+    await expect(chips).toHaveCount(0);
 
     const latestRewind = responses
       .last()
@@ -119,28 +115,66 @@ test("message actions copy, quote, time and rewind prompts and responses", async
     expect(forks).toHaveLength(1);
     expect(forks[0]).toContain('"--resume-session-at=');
 
-    await responses.first().hover();
-    await responses
-      .first()
-      .getByRole("toolbar", { name: "Message actions" })
-      .getByRole("button", { name: "Reply", exact: true })
-      .click();
+    const caretAtEnd = () =>
+      window.evaluate(() => {
+        const selection = getSelection();
+        const root = document.querySelector('[data-slot="composer-input"]');
 
-    await expect(pendingReply).toBeVisible();
+        if (!selection?.focusNode || !root?.contains(selection.focusNode)) return false;
+        const rest = document.createRange();
+        rest.selectNodeContents(root);
+        rest.setStart(selection.focusNode, selection.focusOffset);
 
-    await composer.fill("Which shelf exactly?");
+        return rest.toString().trim() === "";
+      });
+
+    const replyTo = async (message: typeof responses) => {
+      await message.hover();
+      await message
+        .getByRole("toolbar", { name: "Message actions" })
+        .getByRole("button", { name: "Reply", exact: true })
+        .click();
+
+      await expect.poll(caretAtEnd).toBe(true);
+    };
+
+    await replyTo(responses.first());
+
+    await expect(chips).toHaveCount(1);
+
+    await window.keyboard.type("which shelf? And ");
+    await replyTo(prompts.first());
+
+    await expect(chips).toHaveCount(2);
+
+    await window.keyboard.type("why ask?");
+
+    await expect(composer).toHaveText(
+      /^Fixture streamed reply\..* which shelf\? And Where is the flour\?.* why ask\?$/,
+    );
+
+    await expect(composer).toBeFocused();
+
+    await desktop.screenshot(test.info().outputPath("pending-reply.png"));
+
     await window.getByRole("button", { name: "Send message", exact: true }).click();
 
     await expect(responses).toHaveCount(3);
-    await expect(pendingReply).toBeHidden();
-    await expect(
-      prompts.last().getByRole("figure", { name: "Replying to claude", exact: true }),
-    ).toContainText("Fixture streamed reply.");
+    await expect(chips).toHaveCount(0);
 
-    await expect(prompts.last()).toContainText("Which shelf exactly?");
+    const sentChips = prompts.last().locator('[data-slot="composer-mention"]');
+
+    await expect(sentChips).toHaveCount(2);
+    await expect(sentChips.first()).toContainText("Fixture streamed reply.");
+    await expect(sentChips.last()).toContainText("Where is the flour?");
+    await expect(prompts.last()).toContainText("why ask?");
     await expect
       .poll(async () => readFile(fixture.logFile, "utf8"))
-      .toContain("The user is replying to this excerpt of one of your earlier responses");
+      .toContain("replying to this excerpt of one of your earlier responses");
+
+    await expect
+      .poll(async () => readFile(fixture.logFile, "utf8"))
+      .toContain("replying to this excerpt of one of their earlier prompts");
 
     await desktop.screenshot(test.info().outputPath("sent-reply.png"));
   });

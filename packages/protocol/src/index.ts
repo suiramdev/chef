@@ -310,7 +310,6 @@ const ConversationPrompt = Schema.String.check(Schema.isPattern(/\S/), Schema.is
 export const PromptContext = Schema.Struct({
   mentions: MessageContext.fields.mentions,
   attachmentIds: Schema.Array(UUID).check(Schema.isMaxLength(attachmentCountLimit)),
-  reply: MessageContext.fields.reply,
 });
 
 export type PromptContext = typeof PromptContext.Type;

@@ -73,7 +73,7 @@ export type ComposerAttachment = {
   attachment: MessageAttachment | null;
 };
 
-export type PromptComposerHandle = { focus(): void };
+export type PromptComposerHandle = { focus(): void; focusEnd(): void };
 
 type MentionPayload = { target: MentionTarget; projectScoped: boolean };
 
@@ -163,6 +163,28 @@ export function skillMention(skill: Skill): ComposerMentionData {
   };
 }
 
+const messageLabelLimit = 32;
+
+export function messageMention(
+  target: Extract<MentionTarget, { type: "message" }>,
+  author: string,
+): ComposerMentionData {
+  const line = target.excerpt.replace(/\s+/g, " ").trim();
+  const label =
+    line.length > messageLabelLimit ? `${line.slice(0, messageLabelLimit).trimEnd()}…` : line;
+
+  return {
+    key: `message:${target.messageId}`,
+    // SAFETY: the composer has no message kind; a thread mention's speech bubble fits a reply.
+    kind: "thread",
+    text: `↩ ${label}`,
+    label,
+    title: `Reply to ${author}`,
+    description: target.excerpt,
+    payload: { target, projectScoped: true } satisfies MentionPayload,
+  };
+}
+
 export function sentMention(
   target: MentionTarget,
   text: string,
@@ -179,6 +201,9 @@ export function sentMention(
 
   if (target.type === "thread")
     return threadMention({ id: target.threadId, name: text.replace(/^#/, "") || "Thread" });
+
+  if (target.type === "message")
+    return messageMention(target, target.role === "user" ? "you" : "the agent");
 
   const repository = repositories.find((item) => item.id === target.repositoryId);
 
@@ -343,7 +368,6 @@ export function PromptComposer({
   blocked = false,
   error,
   autoFocus = false,
-  reference,
   controls,
   submit,
 }: {
@@ -364,7 +388,6 @@ export function PromptComposer({
   blocked?: boolean;
   error?: string;
   autoFocus?: boolean;
-  reference?: ReactNode;
   controls?: ReactNode;
   submit: ReactNode;
 }) {
@@ -399,7 +422,22 @@ export function PromptComposer({
   const fileScope = `${projectId}:${threadId}`;
   const skillScope = `${projectId}:${threadId}:${agentAccountId}`;
 
-  useImperativeHandle(ref, () => ({ focus: () => editor.current?.focus() }), []);
+  useImperativeHandle(
+    ref,
+    () => ({
+      focus: () => editor.current?.focus(),
+      // SAFETY: the editor only moves the DOM caret on setValue once it is focused, so the value is rewritten a frame after focusing.
+      focusEnd: () => {
+        const target = shown.current;
+
+        editor.current?.focus();
+        requestAnimationFrame(() => {
+          if (shown.current === target) editor.current?.setValue(target);
+        });
+      },
+    }),
+    [],
+  );
 
   useLayoutEffect(() => {
     if (value === shown.current) return;
@@ -823,7 +861,6 @@ export function PromptComposer({
           editor.current?.focus();
         }}
       >
-        {reference && <div className="px-3 pt-3">{reference}</div>}
         {attachedImages.length > 0 && (
           <ul aria-label="Attached images" className="flex flex-wrap gap-2 px-3 pt-3">
             {attachedImages.map((item) => (

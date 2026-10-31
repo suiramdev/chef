@@ -307,3 +307,53 @@ test("attached context rejects mentions it cannot resolve", async () => {
     'The skill "gone" is no longer available.',
   );
 });
+
+test("attached context quotes each replied message under its chip text", async () => {
+  const current = thread("Current");
+  const project: Project = {
+    id: current.projectId,
+    name: "Bakery",
+    image: null,
+    archivedAt: null,
+    repositories: [],
+  };
+
+  const prompt = "↩ Proof longer which tin? And ↩ Use rye why?";
+  const request: MessageContext = {
+    mentions: [
+      {
+        start: 0,
+        end: 14,
+        target: {
+          type: "message",
+          messageId: randomUUID(),
+          role: "assistant",
+          excerpt: "Proof longer.\nThen bake.",
+        },
+      },
+      {
+        start: 30,
+        end: 39,
+        target: { type: "message", messageId: randomUUID(), role: "user", excerpt: "Use rye" },
+      },
+    ],
+    attachments: [],
+  };
+
+  const assembler = new PromptAssembler(fakeDatabase(new Map(), [current]), directory);
+  const attached = await assembler.attachedContext(current, project, prompt, request, []);
+
+  expect(attached.section).toBe(
+    [
+      "",
+      "",
+      "Context the user attached to this message (read the files when relevant):",
+      "Mentions in the user prompt, by their exact text:",
+      '- "↩ Proof longer" means the user is replying to this excerpt of one of your earlier responses in this conversation:',
+      "  > Proof longer.",
+      "  > Then bake.",
+      '- "↩ Use rye" means the user is replying to this excerpt of one of their earlier prompts in this conversation:',
+      "  > Use rye",
+    ].join("\n"),
+  );
+});

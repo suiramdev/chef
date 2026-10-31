@@ -337,7 +337,6 @@ export class RunService {
     const context: MessageContext = {
       mentions,
       attachments: (start?.type === "message-start" && start.context?.attachments) || [],
-      reply: requested.reply,
     };
 
     for (const event of events) this.callbacks.publish(event);
@@ -689,7 +688,7 @@ export class RunService {
                   context,
                 })
               : undefined,
-            prompt: `${context}\n${delegable ? "To hand a self-contained task to a supervised child run, use only Chef's delegate tool.\n" : ""}To show the user a local image, such as a screenshot you captured, embed it in your reply as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${attached.section}${replySection(request.reply)}\n\nUser prompt:\n${prompt}`,
+            prompt: `${context}\n${delegable ? "To hand a self-contained task to a supervised child run, use only Chef's delegate tool.\n" : ""}To show the user a local image, such as a screenshot you captured, embed it in your reply as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${attached.section}\n\nUser prompt:\n${prompt}`,
             images: attached.images,
           },
           projection.run,
@@ -730,17 +729,6 @@ export class RunService {
       ),
     );
   }
-}
-
-function replySection(reply: MessageContext["reply"]): string {
-  if (!reply) return "";
-
-  const quoted = reply.excerpt
-    .split("\n")
-    .map((line) => `> ${line}`)
-    .join("\n");
-
-  return `\n\nThe user is replying to this excerpt of ${reply.role === "user" ? "one of their earlier prompts" : "one of your earlier responses"}:\n${quoted}`;
 }
 
 function threadBranch(summary: string): string {

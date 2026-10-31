@@ -45,6 +45,7 @@ function describe(target: MentionTarget): string {
     return `the ${target.type} ${target.path}`;
 
   if (target.type === "thread") return "another conversation thread";
+  if (target.type === "message") return "an earlier message being replied to";
 
   return "a repository";
 }

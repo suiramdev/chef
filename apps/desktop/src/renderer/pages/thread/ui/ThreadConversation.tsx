@@ -1,11 +1,5 @@
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
-import {
-  replyExcerptLimit,
-  type MessageImage,
-  type MessageReply,
-  type Project,
-  type Thread,
-} from "@chef/domain";
+import { replyExcerptLimit, type MessageImage, type Project, type Thread } from "@chef/domain";
 import { AgentActivity, type AgentActivityItem } from "@chef/ui/agentui/agent-activity";
 import { MessageScroller } from "@chef/ui/agentui/message-scroller";
 import { StreamingResponse } from "@chef/ui/agentui/streaming-response";
@@ -52,6 +46,7 @@ import {
   PromptComposer,
   promptContext,
   PromptSubmit,
+  messageMention,
   sentMention,
   type ComposerAttachment,
   type PromptComposerHandle,
@@ -69,7 +64,6 @@ import { Message } from "./conversation-transcript";
 import { CookingPan } from "./CookingPan";
 import { MessageActions } from "./MessageActions";
 import { MessageAttachments, useResponseImages } from "./MessageAttachments";
-import { ReplyReference } from "./ReplyReference";
 import { delegationEntryId, RunningSubagents } from "./RunningSubagents";
 import { UserMessageText } from "./UserMessageText";
 
@@ -411,24 +405,10 @@ const ConversationTranscript = memo(function ConversationTranscript({
                   label={message.role === "user" ? "You" : (thread.harnessId ?? "Agent")}
                   context={
                     message.context && (
-                      <>
-                        {message.context.reply && (
-                          <div className="max-w-md">
-                            <ReplyReference
-                              reply={message.context.reply}
-                              author={
-                                message.context.reply.role === "user"
-                                  ? "you"
-                                  : (thread.harnessId ?? "Agent")
-                              }
-                            />
-                          </div>
-                        )}
-                        <MessageAttachments
-                          threadId={thread.id}
-                          attachments={message.context.attachments}
-                        />
-                      </>
+                      <MessageAttachments
+                        threadId={thread.id}
+                        attachments={message.context.attachments}
+                      />
                     )
                   }
                   actions={
@@ -610,7 +590,6 @@ export function ThreadConversation({
   const accountDisabled = account?.enabled === false;
   const [prompt, setPrompt] = useState(emptyComposerValue);
   const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
-  const [replyTo, setReplyTo] = useState<MessageReply | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
   const [enabling, setEnabling] = useState(false);
@@ -661,19 +640,41 @@ export function ThreadConversation({
     if (!focusComposer.current) return;
     focusComposer.current = false;
     // SAFETY: the editor commits the new value in a batched update that skips DOM selection, so focusing in the same tick is dropped.
-    const frame = requestAnimationFrame(() => input.current?.focus());
+    const frame = requestAnimationFrame(() => input.current?.focusEnd());
 
     return () => cancelAnimationFrame(frame);
-  }, [prompt, replyTo]);
+  }, [prompt]);
 
-  const reply = useCallback((message: ConversationMessage) => {
-    focusComposer.current = true;
-    setReplyTo({
-      messageId: message.messageId,
-      role: message.role,
-      excerpt: replyExcerpt(message.text),
-    });
-  }, []);
+  const harness = thread.harnessId ?? "Agent";
+  const reply = useCallback(
+    (message: ConversationMessage) => {
+      const mention = messageMention(
+        {
+          type: "message",
+          messageId: message.messageId,
+          role: message.role,
+          excerpt: replyExcerpt(message.text),
+        },
+        message.role === "user" ? "you" : harness,
+      );
+
+      focusComposer.current = true;
+      setPrompt((current) => {
+        if (current.mentions.some((item) => item.mention.key === mention.key)) return current;
+
+        const lead = current.text && !/\s$/.test(current.text) ? `${current.text} ` : current.text;
+
+        return {
+          text: `${lead}${mention.text} `,
+          mentions: [
+            ...current.mentions,
+            { start: lead.length, end: lead.length + mention.text.length, mention },
+          ],
+        };
+      });
+    },
+    [harness],
+  );
 
   const threadId = thread.id;
   const repositories = project.repositories;
@@ -705,7 +706,6 @@ export function ThreadConversation({
       if (mounted.current && shownThreadId.current === threadId && message.role === "user") {
         focusComposer.current = true;
         setError(undefined);
-        setReplyTo(message.context?.reply ?? null);
         setPrompt({
           text: message.text,
           mentions: (message.context?.mentions ?? []).flatMap(({ start, end, target }) =>
@@ -745,7 +745,6 @@ export function ThreadConversation({
   useEffect(() => {
     setPrompt(projectIndependentValue);
     setAttachments([]);
-    setReplyTo(null);
   }, [thread.id]);
 
   async function enableAccount() {
@@ -815,9 +814,7 @@ export function ThreadConversation({
             type: "send-message",
             threadId: thread.id,
             prompt: prompt.text,
-            context: replyTo
-              ? { ...promptContext(prompt, attachments), reply: replyTo }
-              : promptContext(prompt, attachments),
+            context: promptContext(prompt, attachments),
             model: selection.model,
             effort: selection.traits.effort,
             fastMode: selection.traits.fastMode,
@@ -830,7 +827,6 @@ export function ThreadConversation({
           if (mounted.current) {
             setPrompt(emptyComposerValue);
             setAttachments([]);
-            setReplyTo(null);
           }
         }),
         Effect.catch((failure) =>
@@ -941,18 +937,6 @@ export function ThreadConversation({
             disabled={sending || !!conversation.error}
             blocked={active || conversation.loading || accountDisabled}
             error={error}
-            reference={
-              replyTo && (
-                <ReplyReference
-                  reply={replyTo}
-                  author={replyTo.role === "user" ? "you" : (thread.harnessId ?? "Agent")}
-                  onRemove={() => {
-                    setReplyTo(null);
-                    input.current?.focus();
-                  }}
-                />
-              )
-            }
             controls={
               <>
                 <ModelSelector

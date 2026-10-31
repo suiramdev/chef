@@ -2038,15 +2038,13 @@ export async function openDatabase(filename: string): Promise<Database> {
                   attachments.push(Schema.decodeUnknownSync(MessageAttachment)(row));
                 }
 
-                const context: MessageContext = requested.reply
-                  ? { mentions: requested.mentions, attachments, reply: requested.reply }
-                  : { mentions: requested.mentions, attachments };
+                const context: MessageContext = { mentions: requested.mentions, attachments };
 
                 const messageId = randomUUID();
                 const events: ConversationEvent[] = [];
 
                 for (const event of [
-                  context.mentions.length || context.attachments.length || context.reply
+                  context.mentions.length || context.attachments.length
                     ? { type: "message-start" as const, messageId, role: "user" as const, context }
                     : { type: "message-start" as const, messageId, role: "user" as const },
                   { type: "message-delta", messageId, text: prompt },
