@@ -57,6 +57,7 @@ import {
 } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../api";
+import { ellipsize } from "../lib/ellipsize";
 import { formatByteSize } from "../lib/format-bytes";
 
 export type ComposerAttachment = {
@@ -64,9 +65,7 @@ export type ComposerAttachment = {
   name: string;
   mediaType: string;
   size: number;
-  preview: string | null;
-  status: "pending" | "ready" | "error";
-  error: string | null;
+  status: "pending" | "ready";
   attachment: MessageAttachment | null;
 };
 
@@ -166,9 +165,7 @@ export function messageMention(
   target: Extract<MentionTarget, { type: "message" }>,
   author: string,
 ): ComposerMentionData {
-  const line = target.excerpt.replace(/\s+/g, " ").trim();
-  const label =
-    line.length > messageLabelLimit ? `${line.slice(0, messageLabelLimit).trimEnd()}…` : line;
+  const label = ellipsize(target.excerpt.replace(/\s+/g, " ").trim(), messageLabelLimit);
 
   return {
     key: `message:${target.messageId}`,
@@ -359,9 +356,6 @@ function attachmentIssue(attachments: ReadonlyArray<ComposerAttachment>) {
   if (attachments.some((item) => item.status === "pending"))
     return "Wait for attachments to finish uploading before sending.";
 
-  if (attachments.some((item) => item.status === "error"))
-    return "Remove the attachments that couldn't be attached before sending.";
-
   return undefined;
 }
 
@@ -468,7 +462,6 @@ export function PromptComposer({
   const [landed, setLanded] = useState(false);
   const shown = useRef(value);
   const picker = useRef<HTMLInputElement>(null);
-  const previews = useRef(new Set<string>());
   const [trigger, setTrigger] = useState<ComposerTrigger>(null);
   const latestTrigger = useRef<ComposerTrigger>(null);
   const [dismissed, setDismissed] = useState<string>();
@@ -579,13 +572,6 @@ export function PromptComposer({
       current = false;
     };
   }, [projectId, threadId, agentAccountId, skillScope]);
-
-  useEffect(() => {
-    const current = new Set(attachments.flatMap((item) => item.preview ?? []));
-
-    for (const url of previews.current) if (!current.has(url)) URL.revokeObjectURL(url);
-    previews.current = current;
-  }, [attachments]);
 
   useEffect(
     () => () => {
@@ -880,9 +866,7 @@ export function PromptComposer({
             name,
             mediaType,
             size: file.size,
-            preview: mediaType.startsWith("image/") ? URL.createObjectURL(file) : null,
             status: "pending",
-            error: null,
             attachment: null,
           },
         });

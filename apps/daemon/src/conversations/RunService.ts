@@ -2,12 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
-import {
-  AttachmentUnavailableError,
-  type ConversationRewind,
-  ConversationRewindError,
-  type Database,
-} from "@chef/database";
+import { AttachmentUnavailableError, ConversationRewindError, type Database } from "@chef/database";
 import {
   type ConversationEvent,
   type ConversationStatus,
@@ -176,10 +171,10 @@ export class RunService {
     await run.finished;
   }
 
-  async rewind(threadId: string, messageId: string): Promise<ConversationRewind> {
+  async rewind(threadId: string, messageId: string): Promise<void> {
     if (this.stopping) throw new ConversationError("The local service is shutting down.");
 
-    const rewind = await this.claim(threadId, () =>
+    const rewound = await this.claim(threadId, () =>
       this.database.rewindConversation(threadId, messageId).catch((cause: unknown) => {
         throw cause instanceof ConversationRewindError
           ? new ConversationError(cause.message)
@@ -187,9 +182,7 @@ export class RunService {
       }),
     );
 
-    this.callbacks.publish(rewind.event);
-
-    return rewind;
+    this.callbacks.publish(rewound);
   }
 
   respond(

@@ -35,6 +35,7 @@ import {
 } from "../../../features/select-model";
 import { PlanModeControl } from "../../../features/toggle-plan-mode";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { ellipsize } from "../../../shared/lib/ellipsize";
 import {
   engineEnforcesApprovals,
   engineSupports,
@@ -93,12 +94,30 @@ const delegationStatusLabels: Record<Delegation["status"], string> = {
 const isActive = (status: Delegation["status"] | "idle") =>
   ["preparing", "running", "awaiting-approval"].includes(status);
 
-function replyExcerpt(text: string): string {
-  const trimmed = text.trim();
+function restoredPrompt(
+  message: ConversationMessage,
+  repositories: Project["repositories"],
+): ComposerEditorValue {
+  const restored = (message.context?.mentions ?? []).flatMap(({ start, end, target }) =>
+    start < end && end <= message.text.length
+      ? [
+          {
+            target,
+            item: {
+              start,
+              end,
+              mention: sentMention(target, message.text.slice(start, end), repositories),
+            },
+          },
+        ]
+      : [],
+  );
 
-  return trimmed.length > replyExcerptLimit
-    ? `${trimmed.slice(0, replyExcerptLimit).trimEnd()}…`
-    : trimmed;
+  return restored.reduce<ComposerEditorValue>(
+    (value, { target, item }) =>
+      target.type === "attachment" ? withoutMention(value, item.mention.key) : value,
+    { text: message.text, mentions: restored.map(({ item }) => item) },
+  );
 }
 
 function DelegatedRun({ delegation }: { delegation: Delegation }) {
@@ -664,7 +683,7 @@ export function ThreadConversation({
           type: "message",
           messageId: message.messageId,
           role: message.role,
-          excerpt: replyExcerpt(message.text),
+          excerpt: ellipsize(message.text.trim(), replyExcerptLimit),
         },
         message.role === "user" ? "you" : harness,
       );
@@ -717,30 +736,7 @@ export function ThreadConversation({
       if (mounted.current && shownThreadId.current === threadId && message.role === "user") {
         focusComposer.current = true;
         setError(undefined);
-        const restored: ComposerEditorValue = {
-          text: message.text,
-          mentions: (message.context?.mentions ?? []).flatMap(({ start, end, target }) =>
-            start < end && end <= message.text.length
-              ? [
-                  {
-                    start,
-                    end,
-                    mention: sentMention(target, message.text.slice(start, end), repositories),
-                  },
-                ]
-              : [],
-          ),
-        };
-
-        // SAFETY: a sent attachment belongs to the dropped message and can't be sent again, so its chip goes too.
-        setPrompt(
-          restored.mentions
-            .filter(({ mention }) => mention.key.startsWith("attachment:"))
-            .reduce<ComposerEditorValue>(
-              (value, { mention }) => withoutMention(value, mention.key),
-              restored,
-            ),
-        );
+        setPrompt(restoredPrompt(message, repositories));
       }
 
       return true;

@@ -72,10 +72,7 @@ export type ConversationRunContext = Omit<MessageContext, "attachments"> & {
 
 export type DraftContent = Pick<Draft, "title" | "body">;
 
-export type ConversationRewind = {
-  event: Extract<ConversationEvent, { type: "conversation-rewound" }>;
-  role: "user" | "assistant";
-};
+export type ConversationRewound = Extract<ConversationEvent, { type: "conversation-rewound" }>;
 
 export class ConversationRewindError extends Error {}
 
@@ -243,7 +240,7 @@ export interface Database {
   ): Promise<{ sessionId: string; cwd: string | null; resumeAt: string | null } | null>;
   setConversationSession(threadId: string, sessionId: string, cwd: string): Promise<void>;
   setRunCheckpoint(runId: string, sessionId: string, checkpoint: string): Promise<void>;
-  rewindConversation(threadId: string, messageId: string): Promise<ConversationRewind>;
+  rewindConversation(threadId: string, messageId: string): Promise<ConversationRewound>;
   interruptConversationRuns(): Promise<void>;
   createTerminalSession(session: TerminalSession): Promise<void>;
   openDiffSession(threadId: string, repositoryId: string): Promise<DiffSession>;
@@ -2368,14 +2365,14 @@ export async function openDatabase(filename: string): Promise<Database> {
                 yield* sql`INSERT INTO conversation_events (thread_id, run_id, sequence, event)
                   VALUES (${threadId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
 
-                return { event, role: target.role };
+                return event;
               }),
             );
           }),
         )
         .then(
           Exit.match({
-            onSuccess: (rewind) => rewind,
+            onSuccess: (event) => event,
             onFailure: (cause) => Promise.reject(Cause.squash(cause)),
           }),
         ),

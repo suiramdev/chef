@@ -35,7 +35,6 @@ export interface ResumeToken {
   readonly engine: EngineKind;
   readonly value: string;
   readonly cwd?: string;
-  // SAFETY: set after a rewind; only engines with the session.rewind capability are handed one.
   readonly resumeAt?: string;
 }
 
