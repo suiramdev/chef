@@ -83,6 +83,7 @@ test("Messages sent while the agent works queue above the composer, survive a re
     const message = chat.getByLabel("Message", { exact: true });
     const stop = chat.getByRole("button", { name: "Stop agent", exact: true });
     const queue = window.getByRole("region", { name: /queued/ });
+    const queued = queue.getByRole("listitem").locator("[title]");
 
     await message.fill("fixture:wait Keep going");
     await message.press("Enter");
@@ -98,13 +99,13 @@ test("Messages sent while the agent works queue above the composer, survive a re
     await message.press("Enter");
 
     await expect(queue).toHaveAccessibleName("1 message queued");
-    await expect(queue.getByRole("listitem")).toHaveText(["Queued follow-up"]);
+    await expect(queued).toHaveText(["Queued follow-up"]);
     await expect(message).toHaveText("");
     await expect(window.getByRole("status").filter({ hasText: /^Queued\./ })).toHaveText(
       "Queued. 1 message waiting.",
     );
 
-    const steer = queue.getByRole("button", { name: "Steer now", exact: true });
+    const steer = queue.getByRole("button", { name: "Steer", exact: true });
 
     await expect(steer).toBeDisabled();
     await expect(steer).toHaveAccessibleDescription("This agent can't take messages mid-response.");
@@ -112,31 +113,42 @@ test("Messages sent while the agent works queue above the composer, survive a re
     await message.fill("Second follow-up");
     await chat.getByRole("button", { name: "Queue message", exact: true }).click();
 
-    await expect(queue.getByRole("listitem")).toHaveText(["Queued follow-up", "Second follow-up"]);
+    await expect(queued).toHaveText(["Queued follow-up", "Second follow-up"]);
+
+    await message.fill("Dropped follow-up");
+    await message.press("Enter");
+
+    await expect(queued).toHaveText(["Queued follow-up", "Second follow-up", "Dropped follow-up"]);
 
     await queue.getByRole("button", { name: "Remove queued message", exact: true }).last().click();
 
-    await expect(queue.getByRole("listitem")).toHaveText(["Queued follow-up"]);
+    await expect(queued).toHaveText(["Queued follow-up", "Second follow-up"]);
 
     await desktop.screenshot(test.info().outputPath("queued-message-running.png"));
     await window.reload();
 
-    await expect(queue.getByRole("listitem")).toHaveText(["Queued follow-up"]);
+    await expect(queued).toHaveText(["Queued follow-up", "Second follow-up"]);
     await expect(stop).toBeEnabled();
 
     await stop.click();
 
-    await expect(queue).toHaveAccessibleName("1 message queued · paused after the run stopped");
+    await expect(queue).toHaveAccessibleName("2 messages queued, paused after the run stopped");
     expect(await completedRuns(window, threadId)).toBe(1);
 
     await desktop.screenshot(test.info().outputPath("queued-message-paused.png"));
-    await queue.getByRole("button", { name: "Send now", exact: true }).click();
+    await queue.getByRole("button", { name: "Send", exact: true }).first().click();
 
-    await expect(queue).toHaveCount(0);
     await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(2);
+    await expect(queue).toHaveAccessibleName("1 message queued, paused after the run stopped");
+    await expect(queued).toHaveText(["Second follow-up"]);
+
+    await queue.getByRole("button", { name: "Resume", exact: true }).click();
+
+    await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(3);
+    await expect(queue).toHaveCount(0);
     await expect(
       window.getByRole("region", { name: "Conversation transcript", exact: true }),
-    ).toContainText("Queued follow-up");
+    ).toContainText("Second follow-up");
 
     await window.evaluate(() => {
       location.hash = "/settings/general";
@@ -194,10 +206,15 @@ test("Messages sent while the agent works queue above the composer, survive a re
 
     await desktop.screenshot(test.info().outputPath("steer-fallback-notice.png"));
 
-    await expect(window.getByRole("region", { name: /queued/ }).getByRole("listitem")).toHaveText([
+    const restartedQueue = window.getByRole("region", { name: /queued/ });
+
+    await expect(restartedQueue.getByRole("listitem").locator("[title]")).toHaveText([
       "Steer if you can",
     ]);
 
     await restartedChat.getByRole("button", { name: "Stop agent", exact: true }).click();
+    await restartedQueue.getByRole("button", { name: "Clear all", exact: true }).click();
+
+    await expect(restartedQueue).toHaveCount(0);
   });
 });

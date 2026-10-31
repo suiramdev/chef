@@ -361,6 +361,12 @@ await runPromise(
               .prompts[0]!.id;
 
             assert.equal(await manager.steerQueued(pantry.id, waitingId), "started");
+            await conversations.until(() => conversations.outcomes(pantry.id).length === 2);
+
+            assert.deepEqual(conversations.outcomes(pantry.id), ["cancelled", "completed"]);
+            assert.deepEqual(conversations.queued(pantry.id), { paused: true, prompts: [later] });
+
+            await manager.resumeQueued(pantry.id);
             await conversations.until(() => conversations.outcomes(pantry.id).length === 3);
 
             assert.deepEqual(conversations.outcomes(pantry.id), [
@@ -371,6 +377,26 @@ await runPromise(
 
             assert.deepEqual(conversations.userPrompts(pantry.id), [held, waiting, later]);
             assert.deepEqual(manager.queues(), []);
+
+            const cleared = JSON.stringify(reply("Never sent after clearing."));
+
+            const restarted = conversations.events.length;
+
+            // SAFETY: the previous run may still be leaving the Thread; a prompt queued then starts as soon as it does.
+            assert.ok(["started", "queued"].includes(await manager.send(message(pantry, held))));
+            await assistantStarted(pantry.id, restarted);
+            assert.equal(await manager.send(message(pantry, cleared)), "queued");
+            await manager.cancel(pantry.id);
+            await conversations.until(() => conversations.queued(pantry.id).paused);
+            await manager.clearQueued(pantry.id);
+
+            assert.deepEqual(manager.queues(), []);
+            assert.deepEqual(conversations.outcomes(pantry.id), [
+              "cancelled",
+              "completed",
+              "completed",
+              "cancelled",
+            ]);
 
             const piThread = await seed("pi", piAccountId);
             const piHeld = JSON.stringify({

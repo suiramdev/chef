@@ -137,7 +137,7 @@ export class ConversationManager {
 
   async send(command: SendMessageCommand): Promise<MessageDelivery> {
     if (!this.runs.busy(command.threadId)) {
-      await this.begin(command);
+      await this.begin(command, true);
 
       return "started";
     }
@@ -177,15 +177,27 @@ export class ConversationManager {
     await this.callbacks.snapshotChanged();
   }
 
+  async resumeQueued(threadId: string): Promise<void> {
+    if (!this.queue.resume(threadId)) return;
+
+    await this.callbacks.snapshotChanged();
+    this.drainSoon(threadId);
+  }
+
+  async clearQueued(threadId: string): Promise<void> {
+    if (this.queue.clear(threadId)) await this.callbacks.snapshotChanged();
+  }
+
   async steerQueued(threadId: string, promptId: string): Promise<MessageDelivery> {
     const taken = this.queue.take(threadId, promptId);
 
     if (!taken) throw new ConversationError("This queued message was already sent or removed.");
-    const { message, index } = taken;
+    const { message, index, paused } = taken;
 
     try {
+      // SAFETY: Send now starts only this prompt; a paused queue waits for Resume or the user's next message.
       if (!this.runs.busy(threadId)) {
-        await this.begin(message.command);
+        await this.begin(message.command, false);
 
         return "started";
       }
@@ -218,7 +230,7 @@ export class ConversationManager {
 
       return "steered";
     } catch (cause) {
-      this.queue.restore(message, index);
+      this.queue.restore(message, index, paused);
 
       throw cause;
     } finally {
@@ -269,7 +281,7 @@ export class ConversationManager {
     };
   }
 
-  private begin(command: SendMessageCommand): Promise<void> {
+  private begin(command: SendMessageCommand, resume: boolean): Promise<void> {
     return this.runs.claim(command.threadId, async () => {
       const { thread, project, agent } = await this.resolve(command);
 
@@ -283,7 +295,7 @@ export class ConversationManager {
         new Map(),
       );
 
-      this.queue.resume(command.threadId);
+      if (resume) this.queue.resume(command.threadId);
       await this.callbacks.snapshotChanged();
     });
   }
@@ -310,7 +322,7 @@ export class ConversationManager {
     if (!message) return;
 
     try {
-      await this.begin(message.command);
+      await this.begin(message.command, true);
     } catch (cause) {
       this.queue.restore(message);
 

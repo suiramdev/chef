@@ -27,14 +27,17 @@ export class PromptQueue {
     return message;
   }
 
-  restore(message: QueuedMessage, index = 0): void {
+  restore(message: QueuedMessage, index = 0, paused = false): void {
     const queue = this.threads.get(message.command.threadId);
 
     if (queue) queue.messages.splice(index, 0, message);
-    else this.threads.set(message.command.threadId, { paused: false, messages: [message] });
+    else this.threads.set(message.command.threadId, { paused, messages: [message] });
   }
 
-  take(threadId: string, messageId: string): { message: QueuedMessage; index: number } | undefined {
+  take(
+    threadId: string,
+    messageId: string,
+  ): { message: QueuedMessage; index: number; paused: boolean } | undefined {
     const queue = this.threads.get(threadId);
     const index = queue?.messages.findIndex((message) => message.id === messageId) ?? -1;
     const message = queue?.messages[index];
@@ -43,7 +46,11 @@ export class PromptQueue {
     queue.messages.splice(index, 1);
     this.prune(threadId, queue);
 
-    return { message, index };
+    return { message, index, paused: queue.paused };
+  }
+
+  clear(threadId: string): boolean {
+    return this.threads.delete(threadId);
   }
 
   next(threadId: string): QueuedMessage | undefined {

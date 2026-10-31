@@ -1,6 +1,6 @@
+import { IconArrowCornerDownRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowCornerDownRight";
 import { IconBubbleText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleText";
 import { IconListBullets } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconListBullets";
-import { IconSteeringWheel } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSteeringWheel";
 import type { ConversationSettings as Settings, PromptDelivery } from "@chef/domain";
 import { Toggle } from "@chef/ui/components/toggle";
 import { useRef, useState } from "react";
@@ -18,7 +18,7 @@ const deliveries = [
   {
     value: "steer",
     label: "Steer",
-    icon: IconSteeringWheel,
+    icon: IconArrowCornerDownRight,
     description:
       "Steer hands your message to the agent right away, when it can take messages mid-response.",
   },

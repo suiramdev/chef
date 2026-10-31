@@ -1284,6 +1284,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             command.type === "send-message" ||
             command.type === "steer-queued-prompt" ||
             command.type === "remove-queued-prompt" ||
+            command.type === "resume-queued-prompts" ||
+            command.type === "clear-queued-prompts" ||
             command.type === "cancel-run" ||
             command.type === "rewind-thread" ||
             command.type === "respond-approval"
@@ -1294,6 +1296,12 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
               ),
               Match.when({ type: "steer-queued-prompt" }, (queued) =>
                 attempt(() => conversations.steerQueued(queued.threadId, queued.promptId)),
+              ),
+              Match.when({ type: "resume-queued-prompts" }, (queue) =>
+                attempt(() => conversations.resumeQueued(queue.threadId)),
+              ),
+              Match.when({ type: "clear-queued-prompts" }, (queue) =>
+                attempt(() => conversations.clearQueued(queue.threadId)),
               ),
               Match.when({ type: "remove-queued-prompt" }, (queued) =>
                 attempt(() => conversations.removeQueued(queued.threadId, queued.promptId)),

@@ -1,6 +1,8 @@
-import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp";
+import { IconArrowCornerDownRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowCornerDownRight";
 import { IconListBullets } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconListBullets";
-import { IconSteeringWheel } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSteeringWheel";
+import { IconPause } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPause";
+import { IconPlay } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlay";
+import { IconSend } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSend";
 import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import type { PromptQueue, QueuedPrompt } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
@@ -73,15 +75,17 @@ export function QueuedPrompts({
     count.current = prompts.length;
   }, [prompts.length]);
 
-  async function act(promptId: string, action: "steer" | "remove") {
+  async function act(target: string, action: "steer" | "remove" | "resume" | "clear") {
     if (pending) return;
-    setPending(promptId);
+    setPending(target);
     setError(undefined);
 
     try {
-      if (action === "remove") await desktop.removeQueuedPrompt(threadId, promptId);
+      if (action === "remove") await desktop.removeQueuedPrompt(threadId, target);
+      else if (action === "resume") await desktop.resumeQueuedPrompts(threadId);
+      else if (action === "clear") await desktop.clearQueuedPrompts(threadId);
       else {
-        const delivery = await desktop.steerQueuedPrompt(threadId, promptId);
+        const delivery = await desktop.steerQueuedPrompt(threadId, target);
 
         if (mounted.current)
           setAnnouncement(delivery === "steered" ? "Steered into the current response." : "Sent.");
@@ -94,21 +98,57 @@ export function QueuedPrompts({
   }
 
   const steerReason = !active ? undefined : canSteer ? undefined : steerUnsupported;
-  const steerLabel = active ? "Steer now" : "Send now";
+  const sendHint = active ? "Send into the current response" : "Send this message now";
+  const paused = queue?.paused === true;
 
   return (
     <>
       {prompts.length > 0 && (
         <section aria-labelledby={`${id}-title`} className="mb-2 space-y-1.5">
-          <p
-            id={`${id}-title`}
-            className="flex items-center gap-1.5 px-1 text-xs font-medium text-muted-foreground"
-          >
-            <IconListBullets aria-hidden="true" className="size-3.5" />
-            {queue?.paused
-              ? `${countLabel(prompts.length)} queued · paused after the run stopped`
-              : `${countLabel(prompts.length)} queued`}
-          </p>
+          <div className="flex items-center gap-1.5 px-1 text-xs font-medium text-muted-foreground">
+            {paused ? (
+              <IconPause aria-hidden="true" className="size-3.5 shrink-0" />
+            ) : (
+              <IconListBullets aria-hidden="true" className="size-3.5 shrink-0" />
+            )}
+            <p id={`${id}-title`} className="min-w-0 flex-1 truncate">
+              {paused
+                ? `${countLabel(prompts.length)} queued, paused after the run stopped`
+                : `${countLabel(prompts.length)} queued`}
+            </p>
+            {paused && (
+              <>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  disabled={disabled || !!pending}
+                  onClick={() => void act("clear", "clear")}
+                >
+                  {pending === "clear" ? (
+                    <Spinner aria-hidden="true" />
+                  ) : (
+                    <IconTrashCan aria-hidden="true" />
+                  )}
+                  Clear all
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  disabled={disabled || !!pending}
+                  onClick={() => void act("resume", "resume")}
+                >
+                  {pending === "resume" ? (
+                    <Spinner aria-hidden="true" />
+                  ) : (
+                    <IconPlay aria-hidden="true" />
+                  )}
+                  Resume
+                </Button>
+              </>
+            )}
+          </div>
           <ItemGroup role="list">
             {prompts.map((queued) => {
               const text = preview(queued);
@@ -129,8 +169,7 @@ export function QueuedPrompts({
                         <Button
                           type="button"
                           variant="ghost"
-                          size="icon-xs"
-                          aria-label={steerLabel}
+                          size="xs"
                           aria-describedby={steerReason ? `${id}-steer-reason` : undefined}
                           disabled={disabled || !!pending || !!steerReason}
                           onClick={() => void act(queued.id, "steer")}
@@ -138,13 +177,14 @@ export function QueuedPrompts({
                           {busy ? (
                             <Spinner aria-hidden="true" />
                           ) : active ? (
-                            <IconSteeringWheel aria-hidden="true" />
+                            <IconArrowCornerDownRight aria-hidden="true" />
                           ) : (
-                            <IconArrowUp aria-hidden="true" />
+                            <IconSend aria-hidden="true" />
                           )}
+                          {active ? "Steer" : "Send"}
                         </Button>
                       </TooltipTrigger>
-                      <TooltipContent>{steerReason ?? steerLabel}</TooltipContent>
+                      <TooltipContent>{steerReason ?? sendHint}</TooltipContent>
                     </Tooltip>
                     <Tooltip>
                       <TooltipTrigger

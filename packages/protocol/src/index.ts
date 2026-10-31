@@ -376,6 +376,8 @@ export const ConversationCommand = Schema.Union([
     promptId: UUID,
   }),
   Schema.Struct({ type: Schema.Literal("steer-queued-prompt"), threadId: UUID, promptId: UUID }),
+  Schema.Struct({ type: Schema.Literal("resume-queued-prompts"), threadId: UUID }),
+  Schema.Struct({ type: Schema.Literal("clear-queued-prompts"), threadId: UUID }),
   Schema.Struct({
     type: Schema.Literal("respond-approval"),
     threadId: UUID,
@@ -916,6 +918,8 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "rewind-thread": "operate",
   "remove-queued-prompt": "operate",
   "steer-queued-prompt": "operate",
+  "resume-queued-prompts": "operate",
+  "clear-queued-prompts": "operate",
   "respond-approval": "operate",
   "stage-attachment": "operate",
   "refresh-thread": "operate",

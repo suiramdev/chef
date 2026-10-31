@@ -188,6 +188,18 @@ export const desktop = {
 
     return response.delivery ?? "started";
   },
+  resumeQueuedPrompts: async (threadId: string): Promise<void> => {
+    const response = await send({ type: "resume-queued-prompts", threadId });
+
+    if (response.type !== "conversation-ack")
+      throw new Error("Unexpected response from the local service");
+  },
+  clearQueuedPrompts: async (threadId: string): Promise<void> => {
+    const response = await send({ type: "clear-queued-prompts", threadId });
+
+    if (response.type !== "conversation-ack")
+      throw new Error("Unexpected response from the local service");
+  },
   removeQueuedPrompt: async (threadId: string, promptId: string): Promise<void> => {
     const response = await send({ type: "remove-queued-prompt", threadId, promptId });
 
