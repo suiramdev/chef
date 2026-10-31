@@ -63,9 +63,12 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
       buffer: pixel,
     });
 
-    await expect(
-      form.getByRole("list", { name: "Attached images" }).locator('[data-slot="attachment"]'),
-    ).not.toHaveAttribute("aria-busy", "true");
+    const screen = prompt
+      .locator('[data-slot="composer-mention"]')
+      .filter({ hasText: "screen.png" });
+
+    await expect(screen).toBeVisible();
+    await expect(screen).not.toContainText("Attaching");
 
     const original = await prompt.textContent();
 
@@ -87,7 +90,7 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
     await form.getByRole("button", { name: "Rephrase prompt", exact: true }).click();
 
     await expect(prompt).toHaveText(
-      /^Rephrased with 1 image\(s\): clean up the readme in frontend\b.* please$/,
+      /^Rephrased with 1 image\(s\):\s+clean up the readme in frontend\b.* please ?screen\.png\b/,
     );
 
     await expect(mention).toBeVisible();
@@ -120,7 +123,7 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
     await prompt.press("Enter");
 
     await expect(prompt).toHaveText(
-      /^Rephrased with 1 image\(s\): clean up the readme in frontend\b.* please$/,
+      /^Rephrased with 1 image\(s\):\s+clean up the readme in frontend\b.* please ?screen\.png\b/,
     );
 
     await window.getByRole("link", { name: "Settings", exact: true }).click();

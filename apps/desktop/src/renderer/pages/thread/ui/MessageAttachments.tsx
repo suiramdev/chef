@@ -1,7 +1,11 @@
 import { IconFileBend } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileBend";
 import type { MessageAttachment, MessageImage } from "@chef/domain";
 import { Attachment, AttachmentMedia } from "@chef/ui/components/attachment";
-import { ComposerChip } from "@chef/ui/components/composer";
+import {
+  ComposerChip,
+  ComposerMention,
+  type ComposerMentionData,
+} from "@chef/ui/components/composer";
 import {
   Dialog,
   DialogContent,
@@ -265,5 +269,51 @@ function ResponseImage({ threadId, attachment, alt }: ThumbnailProps & { alt: st
         />
       </DialogContent>
     </Dialog>
+  );
+}
+
+export function ImageMention({
+  threadId,
+  attachment,
+  mention,
+}: ThumbnailProps & { mention: ComposerMentionData }) {
+  const [open, setOpen] = useState(false);
+  const [preview, setPreview] = usePreview(threadId, attachment);
+
+  return (
+    <>
+      <ComposerMention
+        mention={mention}
+        role="button"
+        aria-label={`Open image ${attachment.name}`}
+        className="cursor-zoom-in"
+        onClick={() => setOpen(true)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          setOpen(true);
+        }}
+      />
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-5xl">
+          <DialogHeader>
+            <DialogTitle>{attachment.name}</DialogTitle>
+            <DialogDescription>{formatByteSize(attachment.size)}</DialogDescription>
+          </DialogHeader>
+          {preview.status === "ready" ? (
+            <img
+              src={preview.src}
+              alt={attachment.name}
+              onError={() => setPreview({ status: "error" })}
+              className="mx-auto max-h-160 max-w-full rounded-lg object-contain"
+            />
+          ) : preview.status === "loading" ? (
+            <Skeleton className="mx-auto aspect-video w-full max-w-lg" />
+          ) : (
+            <p className="text-sm text-muted-foreground">The image preview is unavailable.</p>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

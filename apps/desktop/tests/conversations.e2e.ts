@@ -549,12 +549,11 @@ test("New Thread mentions repositories and files inline, preserves unavailable-a
       buffer: Buffer.from("Attached notes\n"),
     });
 
-    const tray = form.getByRole("list", { name: "Attachments", exact: true });
-    const attachment = tray.getByRole("listitem").filter({ hasText: "notes.txt" });
+    const attachment = mention("notes.txt");
 
     await expect(attachment).toBeVisible();
-    await expect(attachment).not.toHaveAttribute("aria-busy", "true");
-    await expect(attachment).not.toHaveAttribute("data-status", "error");
+    await expect(attachment).toContainText("15 B");
+    await expect(attachment).not.toContainText("Attaching");
 
     await form.locator('input[type="file"]').setInputFiles({
       name: "huge.bin",
@@ -563,7 +562,14 @@ test("New Thread mentions repositories and files inline, preserves unavailable-a
     });
 
     await expect(form.getByRole("alert")).toContainText("huge.bin is larger than 20 MB.");
-    await expect(tray.getByRole("listitem").filter({ hasText: "huge.bin" })).toHaveCount(0);
+    await expect(mention("huge.bin")).toHaveCount(0);
+
+    await prompt.press("End");
+
+    for (let presses = 0; presses < 4 && (await attachment.count()) > 0; presses += 1)
+      await prompt.press("Backspace");
+
+    await expect(attachment).toHaveCount(0);
 
     await prompt.press("End");
     await prompt.press("Backspace");
@@ -573,10 +579,7 @@ test("New Thread mentions repositories and files inline, preserves unavailable-a
     await expect(prompt).not.toContainText("README");
     await expect(mention("frontend")).toBeVisible();
 
-    await tray.getByRole("button", { name: "Remove attachment notes.txt", exact: true }).click();
-
     await expect(prompt).toBeFocused();
-    await expect(tray).toHaveCount(0);
 
     await prompt.press("End");
     await prompt.press("Shift+Enter");
@@ -3067,7 +3070,6 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
     const form = window.getByRole("form", { name: "Send message", exact: true });
     const draft = form.getByLabel("Message", { exact: true });
     const menu = window.getByRole("listbox", { name: "Context suggestions", exact: true });
-    const tray = form.getByRole("list", { name: "Attachments", exact: true });
     const mention = (name: string) =>
       draft.locator('[data-slot="composer-mention"]').filter({ hasText: name });
 
@@ -3112,16 +3114,10 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
       ),
     });
 
-    const images = form.getByRole("list", { name: "Attached images", exact: true });
-    const image = images.locator('[data-slot="attachment"]');
+    const image = mention("plating.png");
 
-    await expect(
-      images.getByRole("button", { name: "Open image plating.png", exact: true }),
-    ).toBeVisible();
-
-    await expect(image).not.toHaveAttribute("aria-busy", "true");
-    await expect(image.locator("img")).toHaveAttribute("src", /^blob:/);
-    await expect(tray).toHaveCount(0);
+    await expect(image).toBeVisible();
+    await expect(image).not.toContainText("Attaching");
 
     await desktop.screenshot(test.info().outputPath("follow-up-inline-mentions.png"));
 
@@ -3132,18 +3128,22 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
 
     await expect(sent).toContainText("Season it");
     await expect(sent).not.toContainText("@kit");
-    await expect(sentMentions).toHaveCount(3);
+    await expect(sentMentions).toHaveCount(4);
     await expect(sentMentions.nth(0)).toContainText("kitchen");
     await expect(sentMentions.nth(1)).toContainText("src/recipe.ts");
     await expect(sentMentions.nth(2)).toContainText("better-ui");
-    await expect(
-      sent
-        .getByRole("list", { name: "Attached images", exact: true })
-        .getByRole("button", { name: "Open image plating.png", exact: true }),
-    ).toBeVisible();
+    await expect(sentMentions.nth(3)).toContainText("plating.png");
+    await expect(sent.getByRole("list", { name: "Attached images", exact: true })).toHaveCount(0);
+
+    await sent.getByRole("button", { name: "Open image plating.png", exact: true }).click();
+    const preview = window.getByRole("dialog", { name: "plating.png", exact: true });
+
+    await expect(preview.getByRole("img", { name: "plating.png", exact: true })).toBeVisible();
+
+    await window.keyboard.press("Escape");
 
     await expect(draft).toHaveText("");
-    await expect(images).toHaveCount(0);
+    await expect(mention("plating.png")).toHaveCount(0);
   });
 });
 

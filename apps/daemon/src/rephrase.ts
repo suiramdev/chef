@@ -46,6 +46,7 @@ function describe(target: MentionTarget): string {
 
   if (target.type === "thread") return "another conversation thread";
   if (target.type === "message") return "an earlier message being replied to";
+  if (target.type === "attachment") return "an attached file";
 
   return "a repository";
 }

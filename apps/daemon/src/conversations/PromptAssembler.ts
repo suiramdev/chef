@@ -161,6 +161,19 @@ export class PromptAssembler {
           key,
           `- ${text} means the other Chef Thread ${JSON.stringify(mentioned.name)}; its conversation so far is in ${path}${workspaces.length ? `, and its workspaces are ${workspaces.join("; ")}` : ""}`,
         );
+      } else if (target.type === "attachment") {
+        const attachment = request.attachments.find((item) => item.id === target.attachmentId);
+
+        if (!attachment)
+          throw new ConversationError(
+            "A mentioned attachment isn't attached to this message.",
+            "context",
+          );
+
+        meanings.set(
+          key,
+          `- ${text} means the attached ${attachment.mediaType.startsWith("image/") ? "image" : "file"} ${JSON.stringify(attachment.name)}, listed below`,
+        );
       } else if (target.type === "message") {
         const quoted = target.excerpt
           .split("\n")

@@ -22,8 +22,6 @@ import type { PromptContext } from "@chef/protocol";
 import { Button } from "@chef/ui/components/button";
 import {
   Composer,
-  ComposerChip,
-  ComposerContext,
   ComposerControl,
   ComposerDropOverlay,
   ComposerFooter,
@@ -60,7 +58,6 @@ import {
 
 import { desktop, useDesktopState, userMessage } from "../api";
 import { formatByteSize } from "../lib/format-bytes";
-import { ImageAttachment } from "./image-attachment";
 
 export type ComposerAttachment = {
   key: string;
@@ -75,7 +72,7 @@ export type ComposerAttachment = {
 
 export type PromptComposerHandle = { focus(): void; focusEnd(): void };
 
-type MentionPayload = { target: MentionTarget; projectScoped: boolean };
+type MentionPayload = { target: MentionTarget; projectScoped: boolean; attachmentKey?: string };
 
 export const emptyComposerValue: ComposerEditorValue = { text: "", mentions: [] };
 
@@ -175,8 +172,7 @@ export function messageMention(
 
   return {
     key: `message:${target.messageId}`,
-    // SAFETY: the composer has no message kind; a thread mention's speech bubble fits a reply.
-    kind: "thread",
+    kind: "message",
     text: `↩ ${label}`,
     label,
     title: `Reply to ${author}`,
@@ -185,11 +181,75 @@ export function messageMention(
   };
 }
 
+export function attachmentMention(
+  entry: Pick<ComposerAttachment, "key" | "name" | "mediaType" | "size">,
+  attachmentId = "",
+): ComposerMentionData {
+  return {
+    key: `attachment:${entry.key}`,
+    kind: entry.mediaType.startsWith("image/") ? "image" : "file",
+    text: entry.name,
+    label: entry.name,
+    title: entry.name,
+    description: attachmentId
+      ? formatByteSize(entry.size)
+      : `Attaching · ${formatByteSize(entry.size)}`,
+    payload: {
+      target: { type: "attachment", attachmentId },
+      projectScoped: true,
+      attachmentKey: entry.key,
+    } satisfies MentionPayload,
+  };
+}
+
+function withMention(value: ComposerEditorValue, mention: ComposerMentionData) {
+  return {
+    ...value,
+    mentions: value.mentions.map((item) =>
+      item.mention.key === mention.key ? { ...item, mention } : item,
+    ),
+  };
+}
+
+export function withoutMention(value: ComposerEditorValue, key: string): ComposerEditorValue {
+  const removed = value.mentions.find((item) => item.mention.key === key);
+
+  if (!removed) return value;
+
+  const end = value.text[removed.end] === " " ? removed.end + 1 : removed.end;
+  const shift = end - removed.start;
+
+  return {
+    text: value.text.slice(0, removed.start) + value.text.slice(end),
+    mentions: value.mentions.flatMap((item) =>
+      item === removed
+        ? []
+        : [
+            item.start >= end
+              ? { ...item, start: item.start - shift, end: item.end - shift }
+              : item,
+          ],
+    ),
+  };
+}
+
 export function sentMention(
   target: MentionTarget,
   text: string,
   repositories: ReadonlyArray<Repository>,
+  attachments: ReadonlyArray<MessageAttachment> = [],
 ): ComposerMentionData {
+  if (target.type === "attachment") {
+    const attachment = attachments.find((item) => item.id === target.attachmentId);
+
+    return attachmentMention(
+      attachment
+        ? { ...attachment, key: attachment.id }
+        : { key: target.attachmentId, name: text, mediaType: "application/octet-stream", size: 0 },
+      target.attachmentId,
+    );
+  }
+
   if (target.type === "skill")
     return {
       key: `skill:${target.name}`,
@@ -237,11 +297,18 @@ export function promptContext(
   attachments: ReadonlyArray<ComposerAttachment>,
 ): PromptContext {
   return {
-    mentions: value.mentions.map(({ start, end, mention }) => ({
-      start,
-      end,
-      target: payloadOf(mention).target,
-    })),
+    mentions: value.mentions.flatMap(({ start, end, mention }) => {
+      const { target, attachmentKey } = payloadOf(mention);
+
+      if (target.type !== "attachment" || attachmentKey === undefined)
+        return [{ start, end, target }];
+
+      const attachmentId = attachments.find((item) => item.key === attachmentKey)?.attachment?.id;
+
+      return attachmentId
+        ? [{ start, end, target: { type: "attachment" as const, attachmentId } }]
+        : [];
+    }),
     attachmentIds: attachments.flatMap((item) =>
       item.status === "ready" && item.attachment ? [item.attachment.id] : [],
     ),
@@ -438,6 +505,36 @@ export function PromptComposer({
     }),
     [],
   );
+
+  const chipped = useRef(new Set<string>());
+
+  useEffect(() => {
+    const present = new Set(
+      value.mentions.flatMap(({ mention }) => payloadOf(mention).attachmentKey ?? []),
+    );
+
+    // SAFETY: only chips seen before can be deleted; a just-attached file joins the value a render later.
+    const deleted = [...chipped.current].filter((key) => !present.has(key));
+
+    chipped.current = present;
+
+    if (deleted.length > 0)
+      onAttachmentsChange((current) => current.filter((item) => !deleted.includes(item.key)));
+  }, [value, onAttachmentsChange]);
+
+  useEffect(() => {
+    // SAFETY: an upload can finish before its chip reaches the value, so readiness is applied whenever both exist.
+    const upgraded = value.mentions.reduce((next, { mention }) => {
+      const { target, attachmentKey } = payloadOf(mention);
+      const ready = attachments.find((item) => item.key === attachmentKey)?.attachment;
+
+      return target.type === "attachment" && !target.attachmentId && ready
+        ? withMention(next, attachmentMention({ ...ready, key: attachmentKey! }, ready.id))
+        : next;
+    }, value);
+
+    if (upgraded !== value) onValueChange(upgraded);
+  }, [value, attachments, onValueChange]);
 
   useLayoutEffect(() => {
     if (value === shown.current) return;
@@ -749,7 +846,11 @@ export function PromptComposer({
       )
       .then(
         (attachment) => settle({ status: "ready", attachment }),
-        (failure) => settle({ status: "error", error: userMessage(failure) }),
+        (failure) => {
+          onAttachmentsChange((current) => current.filter((item) => item.key !== entry.key));
+          onValueChange(withoutMention(shown.current, attachmentMention(entry).key));
+          setNotice(`${entry.name} couldn't be attached. ${userMessage(failure)}`);
+        },
       );
   }
 
@@ -792,28 +893,11 @@ export function PromptComposer({
     onAttachmentsChange((current) => [...current, ...accepted.map((item) => item.entry)]);
     setNotice(problems.length > 0 ? problems.join(" ") : undefined);
 
+    for (const { entry } of accepted) editor.current?.insertMention(attachmentMention(entry));
     for (const { entry, file } of accepted) stage(entry, file);
   }
 
-  function removal(item: ComposerAttachment) {
-    if (disabled || rephrasing) return {};
-
-    return {
-      removeLabel: `Remove attachment ${item.name}`,
-      onRemove: () => {
-        setNotice(undefined);
-        onAttachmentsChange((current) => current.filter((entry) => entry.key !== item.key));
-        editor.current?.focus();
-      },
-    };
-  }
-
   const issue = error ?? notice;
-  const attachedImages = attachments.filter(
-    (item) => item.preview !== null && item.status !== "error",
-  );
-
-  const attachedFiles = attachments.filter((item) => !attachedImages.includes(item));
 
   return (
     <form
@@ -861,47 +945,6 @@ export function PromptComposer({
           editor.current?.focus();
         }}
       >
-        {attachedImages.length > 0 && (
-          <ul aria-label="Attached images" className="flex flex-wrap gap-2 px-3 pt-3">
-            {attachedImages.map((item) => (
-              <li
-                key={item.key}
-                className="transition duration-150 ease-out starting:opacity-0 motion-safe:starting:scale-96"
-              >
-                <ImageAttachment
-                  name={item.name}
-                  src={item.preview!}
-                  size={item.size}
-                  pending={item.status === "pending"}
-                  {...removal(item)}
-                />
-              </li>
-            ))}
-          </ul>
-        )}
-        {attachedFiles.length > 0 && (
-          <ComposerContext aria-label="Attachments">
-            {attachedFiles.map((item) => (
-              <ComposerChip
-                key={item.key}
-                icon={<IconFileBend />}
-                thumbnail={item.preview ?? undefined}
-                status={item.status === "ready" ? undefined : item.status}
-                title={item.name}
-                description={
-                  item.status === "error"
-                    ? item.error
-                    : item.status === "pending"
-                      ? `Attaching · ${formatByteSize(item.size)}`
-                      : formatByteSize(item.size)
-                }
-                {...removal(item)}
-              >
-                {item.preview ? item.name : `${item.name} · ${formatByteSize(item.size)}`}
-              </ComposerChip>
-            ))}
-          </ComposerContext>
-        )}
         <ComposerMenuPopover open={listed} getAnchorRect={() => trigger?.getAnchorRect() ?? null}>
           <ComposerMenu
             id={`${id}-menu`}

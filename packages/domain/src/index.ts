@@ -908,14 +908,15 @@ export const MentionTarget = Schema.Union([
     role: Schema.Literals(["user", "assistant"]),
     excerpt: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(replyExcerptLimit + 1)),
   }),
+  Schema.Struct({ type: Schema.Literal("attachment"), attachmentId: UUID }),
 ]);
 
 export type MentionTarget = typeof MentionTarget.Type;
 
 export function mentionedRepositoryId(target: MentionTarget): string | null {
-  return target.type === "skill" || target.type === "thread" || target.type === "message"
-    ? null
-    : target.repositoryId;
+  return target.type === "repository" || target.type === "file" || target.type === "folder"
+    ? target.repositoryId
+    : null;
 }
 
 export const PromptMention = Schema.Struct({

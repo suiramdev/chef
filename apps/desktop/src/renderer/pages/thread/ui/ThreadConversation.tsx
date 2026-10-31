@@ -7,6 +7,7 @@ import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import { ComposerControlSeparator } from "@chef/ui/components/composer";
+import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Spinner } from "@chef/ui/components/spinner";
@@ -48,6 +49,7 @@ import {
   PromptSubmit,
   messageMention,
   sentMention,
+  withoutMention,
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
@@ -407,7 +409,14 @@ const ConversationTranscript = memo(function ConversationTranscript({
                     message.context && (
                       <MessageAttachments
                         threadId={thread.id}
-                        attachments={message.context.attachments}
+                        attachments={message.context.attachments.filter(
+                          (attachment) =>
+                            !message.context?.mentions.some(
+                              ({ target }) =>
+                                target.type === "attachment" &&
+                                target.attachmentId === attachment.id,
+                            ),
+                        )}
                       />
                     )
                   }
@@ -471,6 +480,8 @@ const ConversationTranscript = memo(function ConversationTranscript({
                     </StreamingResponse>
                   ) : (
                     <UserMessageText
+                      threadId={thread.id}
+                      attachments={message.context?.attachments ?? []}
                       text={message.text}
                       mentions={message.context?.mentions ?? []}
                       repositories={project.repositories}
@@ -706,7 +717,7 @@ export function ThreadConversation({
       if (mounted.current && shownThreadId.current === threadId && message.role === "user") {
         focusComposer.current = true;
         setError(undefined);
-        setPrompt({
+        const restored: ComposerEditorValue = {
           text: message.text,
           mentions: (message.context?.mentions ?? []).flatMap(({ start, end, target }) =>
             start < end && end <= message.text.length
@@ -719,7 +730,17 @@ export function ThreadConversation({
                 ]
               : [],
           ),
-        });
+        };
+
+        // SAFETY: a sent attachment belongs to the dropped message and can't be sent again, so its chip goes too.
+        setPrompt(
+          restored.mentions
+            .filter(({ mention }) => mention.key.startsWith("attachment:"))
+            .reduce<ComposerEditorValue>(
+              (value, { mention }) => withoutMention(value, mention.key),
+              restored,
+            ),
+        );
       }
 
       return true;

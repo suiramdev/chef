@@ -1,9 +1,11 @@
+import { IconArrowShareLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowShareLeft";
 import { IconAsterisk } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAsterisk";
 import { IconBrain } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBrain";
 import { IconBubbleText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleText";
 import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText";
 import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
 import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
+import { IconImages1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImages1";
 import { IconLightning } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLightning";
 import { IconPaperclip2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPaperclip2";
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
@@ -189,12 +191,24 @@ const skills: ComposerMentionData[] = [
   payload: { type: "skill", name: skill.name },
 }));
 
+const reply: ComposerMentionData = {
+  key: "message:m1",
+  kind: "message",
+  text: "↩ Move the toast to the top right",
+  label: "Move the toast to the top right",
+  title: "Reply to the agent",
+  description: "Move the toast to the top right so it doesn't cover the composer.",
+  payload: { type: "message", messageId: "m1" },
+};
+
 const mentionIcons = {
   repository: <IconFolder1 />,
   folder: <IconFolderOpen />,
   file: <IconFileText />,
   skill: <IconSparklesTwo />,
   thread: <IconBubbleText />,
+  message: <IconArrowShareLeft />,
+  image: <IconImages1 />,
 };
 
 const mainFile = files[0]!;
@@ -645,6 +659,26 @@ export const InlineMentions: Story = {
       mentions: [
         { start: 7, end: 16, key: mainFile.key },
         { start: 49, end: 59, key: betterUi.key },
+      ],
+    });
+  },
+};
+
+export const ReplyMention: Story = {
+  render: () => (
+    <InlineComposerDemo initialValue={sentence`${reply} and keep it in ${mainFile} `} />
+  ),
+  play: async ({ canvas }) => {
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    await waitFor(() =>
+      expect(within(input).getByText("Move the toast to the top right")).toBeVisible(),
+    );
+
+    await expectSerialized(canvas, {
+      text: "↩ Move the toast to the top right and keep it in @main.tsx ",
+      mentions: [
+        { start: 0, end: 33, key: reply.key },
+        { start: 49, end: 58, key: mainFile.key },
       ],
     });
   },

@@ -287,6 +287,14 @@ export class RunService {
     if (new Set(attachmentIds).size !== attachmentIds.length)
       throw new ConversationError("Attach each file once.", "attachment");
 
+    if (
+      mentions.some(
+        ({ target }) =>
+          target.type === "attachment" && !attachmentIds.includes(target.attachmentId),
+      )
+    )
+      throw new ConversationError("Mention only files attached to this message.", "attachment");
+
     const skillNames = [
       ...new Set(mentions.flatMap(({ target }) => (target.type === "skill" ? [target.name] : []))),
     ];

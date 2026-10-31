@@ -1,14 +1,19 @@
-import type { PromptMention, Repository } from "@chef/domain";
+import type { MessageAttachment, PromptMention, Repository } from "@chef/domain";
 import { ComposerMention } from "@chef/ui/components/composer";
 import type { ReactNode } from "react";
 
 import { sentMention } from "../../../shared/ui/prompt-composer";
+import { ImageMention } from "./MessageAttachments";
 
 export function UserMessageText({
+  threadId,
+  attachments,
   text,
   mentions,
   repositories,
 }: {
+  threadId: string;
+  attachments: ReadonlyArray<MessageAttachment>;
   text: string;
   mentions: ReadonlyArray<PromptMention>;
   repositories: ReadonlyArray<Repository>;
@@ -21,7 +26,21 @@ export function UserMessageText({
     if (start > cursor) parts.push(text.slice(cursor, start));
     const chip = text.slice(start, end);
 
-    parts.push(<ComposerMention key={start} mention={sentMention(target, chip, repositories)} />);
+    const mention = sentMention(target, chip, repositories, attachments);
+    const image =
+      target.type === "attachment"
+        ? attachments.find(
+            (item) => item.id === target.attachmentId && item.mediaType.startsWith("image/"),
+          )
+        : undefined;
+
+    parts.push(
+      image ? (
+        <ImageMention key={start} threadId={threadId} attachment={image} mention={mention} />
+      ) : (
+        <ComposerMention key={start} mention={mention} />
+      ),
+    );
 
     cursor = end;
   }

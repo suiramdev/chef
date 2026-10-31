@@ -12,11 +12,13 @@ import {
   useFloating,
 } from "@floating-ui/react-dom"
 import { createPortal } from "react-dom"
+import { IconArrowShareLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowShareLeft"
 import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp"
 import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall"
 import { IconCrossMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossMedium"
 import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText"
 import { IconBubbleText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleText"
+import { IconImages1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImages1"
 import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1"
 import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen"
 import { IconPaperclip2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPaperclip2"
@@ -332,7 +334,14 @@ function ComposerChip({
   )
 }
 
-type ComposerMentionKind = "repository" | "folder" | "file" | "skill" | "thread"
+type ComposerMentionKind =
+  | "repository"
+  | "folder"
+  | "file"
+  | "skill"
+  | "thread"
+  | "message"
+  | "image"
 
 type ComposerMentionData = {
   key: string
@@ -350,6 +359,8 @@ const mentionIcons: Record<ComposerMentionKind, React.ReactNode> = {
   file: <IconFileText aria-hidden="true" />,
   skill: <IconSparklesTwo aria-hidden="true" />,
   thread: <IconBubbleText aria-hidden="true" />,
+  message: <IconArrowShareLeft aria-hidden="true" />,
+  image: <IconImages1 aria-hidden="true" />,
 }
 
 type ComposerMentionProps = Omit<
@@ -374,8 +385,8 @@ function ComposerMention({
       data-kind={mention.kind}
       tabIndex={focusable && hasTooltip ? 0 : undefined}
       className={cn(
-        "inline-flex max-w-full items-baseline gap-1 rounded-md bg-muted px-1 py-px align-baseline leading-[1.25] whitespace-nowrap text-foreground outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-muted/70",
-        "[&_svg]:pointer-events-none [&_svg]:size-[1.0625em] [&_svg]:shrink-0 [&_svg]:self-center [&_svg]:text-muted-foreground",
+        "inline-flex max-w-full items-baseline gap-1 rounded-md bg-primary/10 px-1 py-px align-baseline leading-[1.25] whitespace-nowrap text-foreground ring-1 ring-primary/25 outline-none ring-inset select-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-primary/25 dark:ring-primary/60",
+        "[&_svg]:pointer-events-none [&_svg]:size-[1.0625em] [&_svg]:shrink-0 [&_svg]:self-center [&_svg]:text-primary dark:[&_svg]:text-foreground",
         className
       )}
       {...props}
