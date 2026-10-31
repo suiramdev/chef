@@ -729,7 +729,7 @@ export function ThreadConversation({
           </div>
         )}
       </div>
-      <div className="w-full shrink-0 px-10 pt-0.5 pb-3">
+      <div className="w-full shrink-0 px-10 pt-10 pb-3">
         <div className="mx-auto w-full max-w-3xl">
           {accountDisabled && (
             <div className="mb-2 space-y-2">
