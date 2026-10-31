@@ -219,8 +219,7 @@ await runPromise(
             const conversations = new Conversations(database, dataDirectory);
             const { manager } = conversations;
 
-            // SAFETY: a named Thread with a finished run skips title generation, which controlled engines can't answer.
-            const seed = async (
+            const namedThreadWithFinishedRun = async (
               harnessId: EngineHarness,
               agentAccountId: string,
             ): Promise<Thread> => {
@@ -285,7 +284,7 @@ await runPromise(
                   conversations.events.indexOf(event) >= after,
               );
 
-            const kitchen = await seed("claude", claudeAccountId);
+            const kitchen = await namedThreadWithFinishedRun("claude", claudeAccountId);
             const first = JSON.stringify({
               decision: "allow",
               steps: [bash("install", "npm install")],
@@ -338,7 +337,7 @@ await runPromise(
             assert.deepEqual(conversations.userPrompts(kitchen.id), [first, second, third]);
             assert.deepEqual(manager.queues(), []);
 
-            const pantry = await seed("claude", claudeAccountId);
+            const pantry = await namedThreadWithFinishedRun("claude", claudeAccountId);
             const held = JSON.stringify({ holdOpen: true, steps: [text("Still working.")] });
             const waiting = JSON.stringify(reply("After the stop."));
             const later = JSON.stringify(reply("After the resumed turn."));
@@ -382,8 +381,11 @@ await runPromise(
 
             const restarted = conversations.events.length;
 
-            // SAFETY: the previous run may still be leaving the Thread; a prompt queued then starts as soon as it does.
-            assert.ok(["started", "queued"].includes(await manager.send(message(pantry, held))));
+            assert.ok(
+              ["started", "queued"].includes(await manager.send(message(pantry, held))),
+              "A prompt sent while the previous run is still leaving the Thread starts or queues.",
+            );
+
             await assistantStarted(pantry.id, restarted);
             assert.equal(await manager.send(message(pantry, cleared)), "queued");
             await manager.cancel(pantry.id);
@@ -398,7 +400,38 @@ await runPromise(
               "cancelled",
             ]);
 
-            const piThread = await seed("pi", piAccountId);
+            const scullery = await namedThreadWithFinishedRun("claude", claudeAccountId);
+            const failing = JSON.stringify({
+              decision: "allow",
+              steps: [bash("check", "npm test")],
+              result: {
+                subtype: "error_during_execution",
+                is_error: true,
+                result: "Controlled failure.",
+              },
+            });
+
+            const afterFailure = JSON.stringify(reply("Waits after the failure."));
+
+            assert.equal(await manager.send(message(scullery, failing)), "started");
+            const failingApproval = await conversations.next(
+              (event): event is Extract<ConversationEvent, { type: "approval-requested" }> =>
+                event.type === "approval-requested" && event.threadId === scullery.id,
+            );
+
+            assert.equal(await manager.send(message(scullery, afterFailure)), "queued");
+            await manager.respond(scullery.id, failingApproval.approvalId, "allow");
+            await conversations.until(() => conversations.queued(scullery.id).paused);
+
+            assert.deepEqual(conversations.outcomes(scullery.id), ["failed"]);
+            assert.deepEqual(conversations.queued(scullery.id), {
+              paused: true,
+              prompts: [afterFailure],
+            });
+
+            await manager.clearQueued(scullery.id);
+
+            const piThread = await namedThreadWithFinishedRun("pi", piAccountId);
             const piHeld = JSON.stringify({
               steps: [
                 {
@@ -447,7 +480,7 @@ await runPromise(
             await manager.cancel(piThread.id);
             assert.deepEqual(conversations.outcomes(piThread.id), ["cancelled"]);
 
-            const codexThread = await seed("codex", codexAccountId);
+            const codexThread = await namedThreadWithFinishedRun("codex", codexAccountId);
 
             assert.equal(
               await manager.send(message(codexThread, "Install the dependencies.")),

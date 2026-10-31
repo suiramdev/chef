@@ -11,7 +11,7 @@ import {
   type Thread,
   type ThreadActivity,
 } from "@chef/domain";
-import type { SendMessageCommand, StartConversationCommand } from "@chef/protocol";
+import type { MessageDelivery, SendMessageCommand, StartConversationCommand } from "@chef/protocol";
 
 import { AgentAccountManager, type ResolvedAgentAccount } from "./agent-accounts";
 import { runEngineTurn, type AgentImage } from "./agents";
@@ -44,8 +44,6 @@ export class ConversationError extends Error {
     super(message);
   }
 }
-
-export type MessageDelivery = "started" | "queued" | "steered";
 
 export class ConversationManager {
   private readonly attachments: AttachmentService;
@@ -142,26 +140,12 @@ export class ConversationManager {
       return "started";
     }
 
-    const { thread, project, agent } = await this.resolve(command);
-    const skills = await this.runs.validate(
-      thread,
-      project,
-      agent,
-      command.prompt,
-      command.context,
-    );
-
-    if (
-      command.delivery === "steer" &&
-      (await this.runs.steer(thread.id, project, command.prompt, command.context, skills))
-    )
+    if (await this.steer(command, command.delivery === "steer" ? "requested" : "never"))
       return "steered";
 
     this.queue.add(command);
     await this.callbacks.snapshotChanged();
-
-    // SAFETY: the run may have ended while this prompt was validated, after its settle found an empty queue.
-    if (!this.runs.busy(thread.id)) this.drainSoon(thread.id);
+    this.drainIfIdle(command.threadId);
 
     return "queued";
   }
@@ -181,7 +165,7 @@ export class ConversationManager {
     if (!this.queue.resume(threadId)) return;
 
     await this.callbacks.snapshotChanged();
-    this.drainSoon(threadId);
+    this.drainIfIdle(threadId);
   }
 
   async clearQueued(threadId: string): Promise<void> {
@@ -195,35 +179,13 @@ export class ConversationManager {
     const { message, index, paused } = taken;
 
     try {
-      // SAFETY: Send now starts only this prompt; a paused queue waits for Resume or the user's next message.
       if (!this.runs.busy(threadId)) {
         await this.begin(message.command, false);
 
         return "started";
       }
 
-      const { thread, project, agent } = await this.resolve(message.command);
-
-      if (!EngineRegistry.find(agent.account.harnessId)?.capabilities.turns.steer)
-        throw new ConversationError("This agent can't take messages mid-response.");
-
-      const skills = await this.runs.validate(
-        thread,
-        project,
-        agent,
-        message.command.prompt,
-        message.command.context,
-      );
-
-      if (
-        !(await this.runs.steer(
-          thread.id,
-          project,
-          message.command.prompt,
-          message.command.context,
-          skills,
-        ))
-      )
+      if (!(await this.steer(message.command, "required")))
         throw new ConversationError(
           "The agent can't take this message right now, so it stays queued.",
         );
@@ -236,6 +198,32 @@ export class ConversationManager {
     } finally {
       await this.callbacks.snapshotChanged();
     }
+  }
+
+  private async steer(
+    command: SendMessageCommand,
+    intent: "never" | "requested" | "required",
+  ): Promise<boolean> {
+    const { thread, project, agent } = await this.resolve(command);
+
+    if (
+      intent === "required" &&
+      !EngineRegistry.find(agent.account.harnessId)?.capabilities.turns.steer
+    )
+      throw new ConversationError("This agent can't take messages mid-response.");
+
+    const skills = await this.runs.validate(
+      thread,
+      project,
+      agent,
+      command.prompt,
+      command.context,
+    );
+
+    return (
+      intent !== "never" &&
+      this.runs.steer(thread.id, project, command.prompt, command.context, skills)
+    );
   }
 
   private async resolve(
@@ -300,7 +288,6 @@ export class ConversationManager {
     });
   }
 
-  // SAFETY: a stopped or failed run pauses the queue, so its prompts never start behind the user's back.
   private settled(threadId: string, status: ConversationStatus): void {
     if (this.runs.closing) return;
 
@@ -309,6 +296,10 @@ export class ConversationManager {
       void this.callbacks
         .snapshotChanged()
         .catch((cause: unknown) => this.callbacks.reportError(cause));
+  }
+
+  private drainIfIdle(threadId: string): void {
+    if (!this.runs.busy(threadId)) this.drainSoon(threadId);
   }
 
   private drainSoon(threadId: string): void {

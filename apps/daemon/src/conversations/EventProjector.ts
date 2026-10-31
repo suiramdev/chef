@@ -43,7 +43,6 @@ export interface EventProjector {
     session: Pick<EngineSession, "events" | "respond">,
   ) => Effect.Effect<void, unknown, Scope.Scope>;
   readonly reply: () => Reply;
-  // SAFETY: holds the stream back while `work` runs; when it accepts, later deltas start a new reply after whatever `work` emitted.
   readonly interject: <E>(
     work: (previous: Reply) => Effect.Effect<boolean, E>,
   ) => Effect.Effect<boolean, unknown>;

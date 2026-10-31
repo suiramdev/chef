@@ -81,21 +81,13 @@ export function QueuedPrompts({
     count.current = prompts.length;
   }, [prompts.length]);
 
-  async function act(target: string, action: "steer" | "remove" | "resume" | "clear") {
+  async function act(pendingKey: string, work: () => Promise<void>) {
     if (pending) return;
-    setPending(target);
+    setPending(pendingKey);
     setError(undefined);
 
     try {
-      if (action === "remove") await desktop.removeQueuedPrompt(threadId, target);
-      else if (action === "resume") await desktop.resumeQueuedPrompts(threadId);
-      else if (action === "clear") await desktop.clearQueuedPrompts(threadId);
-      else {
-        const delivery = await desktop.steerQueuedPrompt(threadId, target);
-
-        if (mounted.current)
-          setAnnouncement(delivery === "steered" ? "Steered into the current response." : "Sent.");
-      }
+      await work();
     } catch (cause) {
       if (mounted.current) setError(userMessage(cause));
     } finally {
@@ -103,7 +95,14 @@ export function QueuedPrompts({
     }
   }
 
-  const steerReason = !active ? undefined : canSteer ? undefined : steerUnsupported;
+  async function steerQueued(promptId: string) {
+    const delivery = await desktop.steerQueuedPrompt(threadId, promptId);
+
+    if (mounted.current)
+      setAnnouncement(delivery === "steered" ? "Steered into the current response." : "Sent.");
+  }
+
+  const steerReason = active && !canSteer ? steerUnsupported : undefined;
   const sendHint = active ? "Send into the current response" : "Send this message now";
   const paused = queue?.paused === true;
 
@@ -146,7 +145,7 @@ export function QueuedPrompts({
                     variant="ghost"
                     size="xs"
                     disabled={disabled || !!pending}
-                    onClick={() => void act("clear", "clear")}
+                    onClick={() => void act("clear", () => desktop.clearQueuedPrompts(threadId))}
                   >
                     {pending === "clear" ? (
                       <Spinner aria-hidden="true" />
@@ -160,7 +159,7 @@ export function QueuedPrompts({
                     variant="ghost"
                     size="xs"
                     disabled={disabled || !!pending}
-                    onClick={() => void act("resume", "resume")}
+                    onClick={() => void act("resume", () => desktop.resumeQueuedPrompts(threadId))}
                   >
                     {pending === "resume" ? (
                       <Spinner aria-hidden="true" />
@@ -193,7 +192,7 @@ export function QueuedPrompts({
                             size="xs"
                             aria-describedby={steerReason ? `${id}-steer-reason` : undefined}
                             disabled={disabled || !!pending || !!steerReason}
-                            onClick={() => void act(queued.id, "steer")}
+                            onClick={() => void act(queued.id, () => steerQueued(queued.id))}
                           >
                             {busy ? (
                               <Spinner aria-hidden="true" />
@@ -216,7 +215,11 @@ export function QueuedPrompts({
                               size="icon-xs"
                               aria-label="Remove queued message"
                               disabled={disabled || !!pending}
-                              onClick={() => void act(queued.id, "remove")}
+                              onClick={() =>
+                                void act(queued.id, () =>
+                                  desktop.removeQueuedPrompt(threadId, queued.id),
+                                )
+                              }
                             />
                           }
                         >

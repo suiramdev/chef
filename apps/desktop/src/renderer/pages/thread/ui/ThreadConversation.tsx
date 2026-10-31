@@ -60,6 +60,7 @@ import type {
   PrimaryActivity,
 } from "../model/conversation-projection";
 import { useCookingPhrase } from "../model/cooking-phrases";
+import { promptDelivery } from "../model/prompt-delivery";
 import { rewindBlocker } from "../model/rewind";
 import type { ConversationState } from "../model/use-conversation";
 import { ApprovalRequest } from "./ApprovalRequest";
@@ -844,7 +845,7 @@ export function ThreadConversation({
             fastMode: selection.traits.fastMode,
             approvalMode: engineEnforcesApprovals(account) ? approvalMode : "auto",
             planMode: planMode && engineSupports(account, "approvals.planMode"),
-            delivery: active ? (steering && canSteer ? "steer" : "queue") : undefined,
+            delivery: promptDelivery(active, busyDelivery, canSteer),
           }),
         catch: (failure) => failure,
       }).pipe(

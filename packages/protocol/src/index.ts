@@ -360,6 +360,10 @@ export const SendMessageCommand = Schema.Struct({
 
 export type SendMessageCommand = typeof SendMessageCommand.Type;
 
+export const MessageDelivery = Schema.Literals(["started", "queued", "steered"]);
+
+export type MessageDelivery = typeof MessageDelivery.Type;
+
 export const ConversationCommand = Schema.Union([
   StartConversationCommand,
   SendMessageCommand,
@@ -1070,7 +1074,7 @@ export const Response = Schema.Union([
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("conversation-ack"),
-    delivery: Schema.optional(Schema.Literals(["started", "queued", "steered"])),
+    delivery: Schema.optional(MessageDelivery),
   }),
   Schema.Struct({
     id: Schema.String,

@@ -46,6 +46,7 @@ import {
   type RephrasePromptCommand,
   type StartConversationCommand,
   type SendMessageCommand,
+  type MessageDelivery,
   type ForgePage,
   type ForgeQuery,
   type Reply,
@@ -108,8 +109,6 @@ declare global {
   }
 }
 
-export type MessageDelivery = "started" | "queued" | "steered";
-
 async function send(command: Command): Promise<Reply> {
   const response = decodeResponse(await window.chef.request(command));
 
@@ -125,6 +124,15 @@ async function send(command: Command): Promise<Reply> {
   if (isPush(response)) throw new Error("Unexpected response from the local service");
 
   return response;
+}
+
+async function acknowledge(command: Command): Promise<MessageDelivery> {
+  const response = await send(command);
+
+  if (response.type !== "conversation-ack")
+    throw new Error("Unexpected response from the local service");
+
+  return response.delivery ?? "started";
 }
 
 export const desktop = {
@@ -172,39 +180,17 @@ export const desktop = {
 
     return response;
   },
-  sendMessage: async (command: SendMessageCommand): Promise<MessageDelivery> => {
-    const response = await send(command);
-
-    if (response.type !== "conversation-ack")
-      throw new Error("Unexpected response from the local service");
-
-    return response.delivery ?? "started";
-  },
-  steerQueuedPrompt: async (threadId: string, promptId: string): Promise<MessageDelivery> => {
-    const response = await send({ type: "steer-queued-prompt", threadId, promptId });
-
-    if (response.type !== "conversation-ack")
-      throw new Error("Unexpected response from the local service");
-
-    return response.delivery ?? "started";
-  },
+  sendMessage: (command: SendMessageCommand): Promise<MessageDelivery> => acknowledge(command),
+  steerQueuedPrompt: (threadId: string, promptId: string): Promise<MessageDelivery> =>
+    acknowledge({ type: "steer-queued-prompt", threadId, promptId }),
   resumeQueuedPrompts: async (threadId: string): Promise<void> => {
-    const response = await send({ type: "resume-queued-prompts", threadId });
-
-    if (response.type !== "conversation-ack")
-      throw new Error("Unexpected response from the local service");
+    await acknowledge({ type: "resume-queued-prompts", threadId });
   },
   clearQueuedPrompts: async (threadId: string): Promise<void> => {
-    const response = await send({ type: "clear-queued-prompts", threadId });
-
-    if (response.type !== "conversation-ack")
-      throw new Error("Unexpected response from the local service");
+    await acknowledge({ type: "clear-queued-prompts", threadId });
   },
   removeQueuedPrompt: async (threadId: string, promptId: string): Promise<void> => {
-    const response = await send({ type: "remove-queued-prompt", threadId, promptId });
-
-    if (response.type !== "conversation-ack")
-      throw new Error("Unexpected response from the local service");
+    await acknowledge({ type: "remove-queued-prompt", threadId, promptId });
   },
   conversation: async (threadId: string, after = 0) => {
     const response = await send({ type: "conversation", threadId, after });
@@ -215,10 +201,7 @@ export const desktop = {
     return response;
   },
   cancelRun: async (threadId: string): Promise<void> => {
-    const response = await send({ type: "cancel-run", threadId });
-
-    if (response.type !== "conversation-ack")
-      throw new Error("Unexpected response from the local service");
+    await acknowledge({ type: "cancel-run", threadId });
   },
   rewindThread: async (threadId: string, messageId: string): Promise<void> => {
     const response = await send({ type: "rewind-thread", threadId, messageId });
@@ -229,10 +212,7 @@ export const desktop = {
   respondApproval: async (
     command: Extract<Command, { type: "respond-approval" }>,
   ): Promise<void> => {
-    const response = await send(command);
-
-    if (response.type !== "conversation-ack")
-      throw new Error("Unexpected response from the local service");
+    await acknowledge(command);
   },
   agentAccountStatus: async (agentAccountId: string): Promise<AgentAccountStatus> => {
     const response = await send({ type: "agent-account-status", agentAccountId });

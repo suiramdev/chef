@@ -13,18 +13,15 @@ interface ThreadQueue {
   messages: QueuedMessage[];
 }
 
-// SAFETY: in memory only; a daemon restart drops queued prompts along with the runs they waited on.
 export class PromptQueue {
   private readonly threads = new Map<string, ThreadQueue>();
 
-  add(command: SendMessageCommand): QueuedMessage {
+  add(command: SendMessageCommand): void {
     const message = { id: randomUUID(), command };
     const queue = this.threads.get(command.threadId);
 
     if (queue) queue.messages.push(message);
     else this.threads.set(command.threadId, { paused: false, messages: [message] });
-
-    return message;
   }
 
   restore(message: QueuedMessage, index = 0, paused = false): void {

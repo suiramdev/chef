@@ -145,8 +145,7 @@ export class RunService {
   }
 
   async claim<T>(threadId: string, work: () => Promise<T>): Promise<T> {
-    if (this.reserving.has(threadId) || this.runs.has(threadId))
-      throw new ConversationError(activeRunMessage);
+    if (this.busy(threadId)) throw new ConversationError(activeRunMessage);
 
     this.reserving.add(threadId);
 
