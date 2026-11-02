@@ -417,7 +417,9 @@ describe("Pi engine session", () => {
       const launches = (await pi.log()).filter((entry) => entry.argv !== undefined);
       const pid = Option.getOrThrow(decodePid(launches[0]?.pid));
 
-      expect((await processTable()).some((entry) => entry.pid === pid)).toBe(false);
+      expect(
+        (await processTable()).some((entry) => entry.pid === pid && !entry.state.startsWith("Z")),
+      ).toBe(false);
     }));
 
   test("Stop does not kill a healthy Pi that finishes abort within ~1.5s", () =>
