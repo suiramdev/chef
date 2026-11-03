@@ -1,4 +1,4 @@
-import type { Thread } from "@chef/domain";
+import { threadActivityStatuses, type Thread } from "@chef/domain";
 import { Link, router, Stack } from "expo-router";
 import { useMemo } from "react";
 import { Pressable, RefreshControl, SectionList, StyleSheet, Text, View } from "react-native";
@@ -45,7 +45,7 @@ function sections(all: ReadonlyArray<EnvironmentView>): Array<Section> {
   return all.map((environment) => {
     const snapshot = environment.snapshot;
     const projects = new Map(snapshot?.projects.map((project) => [project.id, project.name]));
-    const activity = new Map(snapshot?.activity.map((entry) => [entry.threadId, entry.status]));
+    const activity = threadActivityStatuses(snapshot?.activity ?? []);
     const data = (snapshot?.threads ?? [])
       .filter((thread) => thread.archivedAt === null)
       .sort((left, right) => right.lastActivityAt.localeCompare(left.lastActivityAt))
