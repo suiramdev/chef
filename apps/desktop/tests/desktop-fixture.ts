@@ -11,7 +11,7 @@ import {
   type Page,
 } from "playwright";
 
-interface DesktopFixture {
+export interface DesktopFixture {
   directory: string;
   dataDirectory: string;
   projectsDirectory: string;

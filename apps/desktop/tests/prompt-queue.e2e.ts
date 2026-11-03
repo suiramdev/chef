@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { symlink } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Page } from "@playwright/test";
 
 import { installClaudeFixture } from "./claude-fixture";
-import { withDesktop } from "./desktop-fixture";
+import { withDesktop, type DesktopFixture } from "./desktop-fixture";
 
 function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -29,55 +29,63 @@ async function completedRuns(window: Page, threadId: string) {
   }
 }
 
+async function openCompletedThread(desktop: DesktopFixture) {
+  const fixture = await installClaudeFixture(desktop.directory);
+  await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
+  const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
+  const environment = {
+    PATH: fixture.binDirectory,
+    CHEF_NODE_EXECUTABLE: process.execPath,
+    CHEF_FIXTURE_PID_FILE: fixture.pidFile,
+    CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+  };
+
+  const window = await desktop.launch(environment);
+  await window.emulateMedia({ reducedMotion: "reduce" });
+  const project = await request(window, { type: "create-project", name: "Queue", sources: [] });
+
+  if (project.type !== "project-created") throw new Error("Expected a real empty Project");
+
+  expect(project.snapshot.conversationSettings).toEqual({ busyDelivery: "queue" });
+
+  const account = project.snapshot.agentAccounts.find(
+    (item) => item.harnessId === "claude" && item.configDirectory === null,
+  );
+
+  if (!account) throw new Error("Expected the default Claude account");
+  const started = await request(window, {
+    type: "start-conversation",
+    projectId: project.projectId,
+    agentAccountId: account.id,
+    mode: "checkout",
+    prompt: "Say hello",
+    context: { mentions: [], attachmentIds: [] },
+    model: null,
+    effort: null,
+    fastMode: false,
+    approvalMode: "auto",
+  });
+
+  if (started.type !== "conversation-started") throw new Error("Expected a conversation");
+  const { threadId } = started;
+
+  await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(1);
+
+  await window.evaluate((id) => {
+    location.hash = `/threads/${id}`;
+  }, threadId);
+
+  return { window, threadId, environment };
+}
+
 test("Messages sent while the agent works queue above the composer, survive a reload and wait after Stop", async () => {
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
   await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
-    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
-    const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-    await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
-    const environment = {
-      PATH: fixture.binDirectory,
-      CHEF_NODE_EXECUTABLE: process.execPath,
-      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-    };
-
-    let window = await desktop.launch(environment);
-    await window.emulateMedia({ reducedMotion: "reduce" });
-    const project = await request(window, { type: "create-project", name: "Queue", sources: [] });
-
-    if (project.type !== "project-created") throw new Error("Expected a real empty Project");
-
-    expect(project.snapshot.conversationSettings).toEqual({ busyDelivery: "queue" });
-
-    const account = project.snapshot.agentAccounts.find(
-      (item) => item.harnessId === "claude" && item.configDirectory === null,
-    );
-
-    if (!account) throw new Error("Expected the default Claude account");
-    const started = await request(window, {
-      type: "start-conversation",
-      projectId: project.projectId,
-      agentAccountId: account.id,
-      mode: "checkout",
-      prompt: "Say hello",
-      context: { mentions: [], attachmentIds: [] },
-      model: null,
-      effort: null,
-      fastMode: false,
-      approvalMode: "auto",
-    });
-
-    if (started.type !== "conversation-started") throw new Error("Expected a conversation");
-    const { threadId } = started;
-
-    await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(1);
-
-    await window.evaluate((id) => {
-      location.hash = `/threads/${id}`;
-    }, threadId);
+    const opened = await openCompletedThread(desktop);
+    const { threadId, environment } = opened;
+    let window = opened.window;
 
     const chat = window.getByRole("form", { name: "Send message", exact: true });
     const message = chat.getByLabel("Message", { exact: true });
@@ -279,5 +287,94 @@ test("Messages sent while the agent works queue above the composer, survive a re
     await restartedQueue.getByRole("button", { name: "Clear all", exact: true }).click();
 
     await expect(restartedQueue).toHaveCount(0);
+  });
+});
+
+test("Queued messages show their reply, skill and attachment badges", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(120_000);
+  await withDesktop(async (desktop) => {
+    const { window, threadId } = await openCompletedThread(desktop);
+    const chat = window.getByRole("form", { name: "Send message", exact: true });
+    const message = chat.getByLabel("Message", { exact: true });
+    const stop = chat.getByRole("button", { name: "Stop agent", exact: true });
+    const queue = window.getByRole("region", { name: /queued/ });
+    const rows = queue.getByRole("listitem");
+
+    await message.fill("fixture:wait Keep going");
+    await message.press("Enter");
+
+    await expect(stop).toBeEnabled();
+
+    await window
+      .getByRole("toolbar", { name: "Message actions" })
+      .first()
+      .getByRole("button", { name: "Reply", exact: true })
+      .click();
+
+    await message.pressSequentially("Expand on this");
+    await message.press("Enter");
+
+    await expect(queue).toHaveAccessibleName("1 message queued");
+
+    const skill = path.join(desktop.directory, "claude", "skills", "plating");
+    await mkdir(skill, { recursive: true });
+    await writeFile(
+      path.join(skill, "SKILL.md"),
+      "---\nname: plating\ndescription: Plate the dish\n---\nWipe every rim.\n",
+    );
+
+    const staged = await request(window, {
+      type: "stage-attachment",
+      name: "notes.txt",
+      mediaType: "text/plain",
+      data: Buffer.from("Less salt\n").toString("base64"),
+    });
+
+    if (staged.type !== "attachment-staged") throw new Error("Expected a staged attachment");
+    const prompt = "/plating then read notes.txt";
+    const queued = await request(window, {
+      type: "send-message",
+      threadId,
+      prompt,
+      context: {
+        mentions: [
+          { start: 0, end: "/plating".length, target: { type: "skill", name: "plating" } },
+          {
+            start: prompt.indexOf("notes.txt"),
+            end: prompt.length,
+            target: { type: "attachment", attachmentId: staged.attachment.id },
+          },
+        ],
+        attachmentIds: [staged.attachment.id],
+      },
+      model: null,
+      effort: null,
+      fastMode: false,
+      approvalMode: "auto",
+    });
+
+    expect(queued).toMatchObject({ type: "conversation-ack", delivery: "queued" });
+    await expect(queue).toHaveAccessibleName("2 messages queued");
+
+    const reply = rows.first().locator('[data-slot="composer-mention"]');
+    const mentions = rows.last().locator('[data-slot="composer-mention"]');
+
+    await expect(reply).toHaveAttribute("data-kind", "message");
+    await expect(reply).toContainText("Say hello");
+    await expect(rows.first()).toContainText("Expand on this");
+    await expect(mentions).toHaveCount(2);
+    await expect(mentions.first()).toHaveAttribute("data-kind", "skill");
+    await expect(mentions.first()).toContainText("plating");
+    await expect(mentions.last()).toHaveAttribute("data-kind", "file");
+    await expect(mentions.last()).toContainText("notes.txt");
+    await expect(rows.last()).not.toContainText("(1 attachment)");
+
+    await desktop.screenshot(test.info().outputPath("queued-message-badges.png"));
+
+    await stop.click();
+    await queue.getByRole("button", { name: "Clear all", exact: true }).click();
+
+    await expect(queue).toHaveCount(0);
   });
 });
