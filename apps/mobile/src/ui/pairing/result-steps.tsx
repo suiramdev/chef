@@ -1,4 +1,5 @@
 import type { TransportState } from "@chef/client-runtime/connection";
+import { threadActivityStatuses } from "@chef/domain";
 import { Platform, StyleSheet, Text, View } from "react-native";
 
 import { colors, fonts } from "../../lib/theme";
@@ -38,7 +39,10 @@ function activitySummary(environment: EnvironmentView | null): string | null {
   if (!snapshot) return null;
 
   const threads = snapshot.threads.filter((thread) => thread.archivedAt === null).length;
-  const running = snapshot.activity.filter((entry) => entry.status === "running").length;
+  const running = [...threadActivityStatuses(snapshot.activity).values()].filter(
+    (status) => status === "running",
+  ).length;
+
   const counted = `${threads} ${threads === 1 ? "thread" : "threads"}`;
 
   return running > 0 ? `${counted}, ${running} running` : counted;

@@ -158,7 +158,11 @@ class EnvironmentStore {
         if (push.type === "snapshot-changed") {
           entry.snapshot = push.snapshot;
           this.publish();
-        } else if (push.type === "conversation-event") {
+        } else if (
+          push.type === "conversation-event" &&
+          push.conversationId === push.event.threadId
+        ) {
+          // SAFETY: mobile shows each Thread's primary chat, whose conversation id is the Thread id.
           const id = `${saved.key}:${push.event.threadId}`;
 
           for (const listener of this.conversationListeners.get(id) ?? []) listener(push.event);
