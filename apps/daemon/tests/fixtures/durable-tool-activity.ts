@@ -3,8 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { openDatabase, type ConversationRunContext } from "@chef/database";
-import { defaultThreadLayout, type ConversationEvent, type Thread } from "@chef/domain";
+import { openDatabase, type ThreadRunContext } from "@chef/database";
+import { defaultTaskLayout, type ThreadEvent, type Task } from "@chef/domain";
 import { decodeResponse } from "@chef/protocol";
 import { Effect, Schema } from "effect";
 
@@ -18,7 +18,7 @@ import {
   type WireMessage,
 } from "../controlled-claude";
 
-const noContext: ConversationRunContext = {
+const noContext: ThreadRunContext = {
   mentions: [],
   attachmentIds: [],
 };
@@ -29,8 +29,8 @@ function replay() {
       attempt(() => mkdtemp(path.join(tmpdir(), "chef-tool-replay-db-"))),
       (directory) =>
         Effect.gen(function* () {
-          const filename = path.join(directory, "conversation.sqlite");
-          const { thread, oldRunId, parentRunId, childRunId } = yield* Effect.acquireUseRelease(
+          const filename = path.join(directory, "thread.sqlite");
+          const { task, oldRunId, parentRunId, childRunId } = yield* Effect.acquireUseRelease(
             attempt(() => openDatabase(filename)),
             (initial) =>
               attempt(async () => {
@@ -42,7 +42,7 @@ function replay() {
                 if (!account)
                   throw new Error("Expected the persisted Claude Code default account.");
 
-                const thread = {
+                const task = {
                   id: randomUUID(),
                   projectId,
                   harnessId: "claude",
@@ -55,41 +55,41 @@ function replay() {
                   name: "Replay actual tools",
                   mode: "checkout",
                   workspaces: [],
-                  layout: defaultThreadLayout,
+                  layout: defaultTaskLayout,
                   lastActivityAt: new Date().toISOString(),
                   lastReadAt: null,
                   archivedAt: null,
-                } satisfies Thread;
+                } satisfies Task;
 
                 const oldRunId = randomUUID();
                 const parentRunId = randomUUID();
                 const childRunId = randomUUID();
-                await initial.beginConversationRun(
-                  thread,
+                await initial.beginThreadRun(
+                  task,
                   oldRunId,
                   "Historical prompt before tool activity existed.",
                   true,
                   noContext,
                 );
 
-                await initial.appendConversationEvent({
-                  threadId: thread.id,
+                await initial.appendThreadEvent({
+                  taskId: task.id,
                   runId: oldRunId,
                   type: "run-status",
                   status: "completed",
                   message: null,
                 });
 
-                await initial.beginConversationRun(
-                  thread,
+                await initial.beginThreadRun(
+                  task,
                   parentRunId,
                   "Inspect the workspace.",
                   false,
                   noContext,
                 );
 
-                await initial.appendConversationEvent({
-                  threadId: thread.id,
+                await initial.appendThreadEvent({
+                  taskId: task.id,
                   runId: parentRunId,
                   type: "run-status",
                   status: "running",
@@ -123,8 +123,8 @@ function replay() {
                     { steps },
                     {
                       onToolActivity: async (activity) => {
-                        await initial.appendConversationEvent({
-                          threadId: thread.id,
+                        await initial.appendThreadEvent({
+                          taskId: task.id,
                           runId: parentRunId,
                           type: "tool-activity",
                           ...activity,
@@ -135,7 +135,7 @@ function replay() {
                 });
 
                 await initial.beginChildRun(
-                  thread.id,
+                  task.id,
                   parentRunId,
                   childRunId,
                   "Read independently",
@@ -161,8 +161,8 @@ function replay() {
                     },
                     {
                       onToolActivity: async (activity) => {
-                        await initial.appendConversationEvent({
-                          threadId: thread.id,
+                        await initial.appendThreadEvent({
+                          taskId: task.id,
                           runId: childRunId,
                           type: "tool-activity",
                           ...activity,
@@ -172,23 +172,23 @@ function replay() {
                   );
                 });
 
-                await initial.appendConversationEvent({
-                  threadId: thread.id,
+                await initial.appendThreadEvent({
+                  taskId: task.id,
                   runId: childRunId,
                   type: "run-status",
                   status: "failed",
                   message: "Read failed.",
                 });
 
-                await initial.appendConversationEvent({
-                  threadId: thread.id,
+                await initial.appendThreadEvent({
+                  taskId: task.id,
                   runId: parentRunId,
                   type: "run-status",
                   status: "completed",
                   message: null,
                 });
 
-                return { thread, oldRunId, parentRunId, childRunId };
+                return { task, oldRunId, parentRunId, childRunId };
               }),
             (initial) => attempt(() => initial.close()).pipe(Effect.orDie),
           );
@@ -197,36 +197,36 @@ function replay() {
             attempt(() => openDatabase(filename)),
             (database) =>
               attempt(async () => {
-                const pages: ConversationEvent[][] = [];
+                const pages: ThreadEvent[][] = [];
                 let cursor = 0;
                 let watermark = 0;
 
                 do {
-                  const replayPage = await database.conversationReplay(thread.id, cursor);
+                  const replayPage = await database.threadReplay(task.id, cursor);
                   const decoded = decodeResponse(
                     Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))(
                       JSON.stringify({
                         id: "replay-request",
-                        type: "conversation-state",
-                        thread,
-                        conversationId: thread.id,
+                        type: "thread-state",
+                        task,
+                        threadId: task.id,
                         ...replayPage,
                       }),
                     ),
                   );
 
-                  if (decoded.type !== "conversation-state")
-                    throw new Error("Expected a conversation replay response.");
+                  if (decoded.type !== "thread-state")
+                    throw new Error("Expected a thread replay response.");
 
                   pages.push([...decoded.events]);
                   cursor = decoded.cursor;
                   watermark = decoded.watermark;
                 } while (cursor < watermark);
 
-                const empty = await database.conversationReplay(thread.id, watermark);
+                const empty = await database.threadReplay(task.id, watermark);
 
                 return {
-                  thread,
+                  task,
                   oldRunId,
                   parentRunId,
                   childRunId,

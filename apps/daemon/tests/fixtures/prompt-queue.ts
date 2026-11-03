@@ -8,18 +8,18 @@ import { promisify } from "node:util";
 
 import { openDatabase, type Database } from "@chef/database";
 import {
-  defaultConversationSettings,
-  defaultThreadLayout,
-  type ConversationEvent,
-  type Thread,
+  defaultThreadSettings,
+  defaultTaskLayout,
+  type ThreadEvent,
+  type Task,
 } from "@chef/domain";
 import type { SendMessageCommand } from "@chef/protocol";
 import { Effect } from "effect";
 
 import { AgentAccountManager } from "../../src/agent-accounts";
-import { ConversationError, ConversationManager } from "../../src/conversations";
 import { attempt, runPromise } from "../../src/errors";
 import { inspectRepository } from "../../src/projects";
+import { ThreadError, ThreadManager } from "../../src/threads";
 import { startMessage, text, type ControlledScenario } from "../controlled-claude";
 
 const execute = promisify(execFile);
@@ -28,18 +28,18 @@ const [claude, codex, pi] = process.argv.slice(2) as [string, string, string];
 
 type EngineHarness = Parameters<AgentAccountManager["create"]>[0];
 
-type MessageStart = Extract<ConversationEvent, { type: "message-start" }>;
+type MessageStart = Extract<ThreadEvent, { type: "message-start" }>;
 
 const terminal: ReadonlySet<string> = new Set(["completed", "failed", "cancelled", "interrupted"]);
 
-class Conversations {
-  readonly events: ConversationEvent[] = [];
+class Threads {
+  readonly events: ThreadEvent[] = [];
   readonly failures: unknown[] = [];
-  readonly manager: ConversationManager;
+  readonly manager: ThreadManager;
   private waiting: Array<() => void> = [];
 
   constructor(database: Database, dataDirectory: string) {
-    this.manager = new ConversationManager(
+    this.manager = new ThreadManager(
       database,
       dataDirectory,
       new AgentAccountManager(database, dataDirectory),
@@ -65,9 +65,7 @@ class Conversations {
     }
   }
 
-  async next<T extends ConversationEvent>(
-    match: (event: ConversationEvent) => event is T,
-  ): Promise<T> {
+  async next<T extends ThreadEvent>(match: (event: ThreadEvent) => event is T): Promise<T> {
     let found: T | undefined;
 
     await this.until(() => (found = this.events.find(match)) !== undefined);
@@ -75,18 +73,18 @@ class Conversations {
     return found!;
   }
 
-  outcomes(threadId: string) {
+  outcomes(taskId: string) {
     return this.events.flatMap((event) =>
-      event.type === "run-status" && event.threadId === threadId && terminal.has(event.status)
+      event.type === "run-status" && event.taskId === taskId && terminal.has(event.status)
         ? [event.status]
         : [],
     );
   }
 
-  userPrompts(threadId: string) {
+  userPrompts(taskId: string) {
     const starts = new Set(
       this.events.flatMap((event) =>
-        event.type === "message-start" && event.role === "user" && event.threadId === threadId
+        event.type === "message-start" && event.role === "user" && event.taskId === taskId
           ? [event.messageId]
           : [],
       ),
@@ -97,8 +95,8 @@ class Conversations {
     );
   }
 
-  queued(threadId: string) {
-    const queue = this.manager.queues().find((item) => item.threadId === threadId);
+  queued(taskId: string) {
+    const queue = this.manager.queues().find((item) => item.taskId === taskId);
 
     return { paused: queue?.paused ?? false, prompts: queue?.prompts.map((item) => item.prompt) };
   }
@@ -173,13 +171,10 @@ await runPromise(
 
         await runPromise(
           attempt(async () => {
-            assert.deepEqual(
-              (await database.snapshot()).conversationSettings,
-              defaultConversationSettings,
-            );
+            assert.deepEqual((await database.snapshot()).threadSettings, defaultThreadSettings);
 
-            assert.equal(defaultConversationSettings.busyDelivery, "queue");
-            await database.setConversationSettings({ busyDelivery: "steer" });
+            assert.equal(defaultThreadSettings.busyDelivery, "queue");
+            await database.setThreadSettings({ busyDelivery: "steer" });
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 
@@ -187,7 +182,7 @@ await runPromise(
 
         await runPromise(
           attempt(async () => {
-            assert.deepEqual((await database.snapshot()).conversationSettings, {
+            assert.deepEqual((await database.snapshot()).threadSettings, {
               busyDelivery: "steer",
             });
 
@@ -216,14 +211,14 @@ await runPromise(
             const claudeAccountId = await accountOf("claude", claude);
             const codexAccountId = await accountOf("codex", codex);
             const piAccountId = await accountOf("pi", pi);
-            const conversations = new Conversations(database, dataDirectory);
-            const { manager } = conversations;
+            const threads = new Threads(database, dataDirectory);
+            const { manager } = threads;
 
-            const namedThreadWithFinishedRun = async (
+            const namedTaskWithFinishedRun = async (
               harnessId: EngineHarness,
               agentAccountId: string,
-            ): Promise<Thread> => {
-              const thread: Thread = {
+            ): Promise<Task> => {
+              const task: Task = {
                 id: randomUUID(),
                 projectId,
                 name: `${harnessId} kitchen`,
@@ -236,55 +231,55 @@ await runPromise(
                 approvalMode: "auto",
                 planMode: false,
                 workspaces: [],
-                layout: defaultThreadLayout,
+                layout: defaultTaskLayout,
                 lastActivityAt: new Date().toISOString(),
                 lastReadAt: null,
                 archivedAt: null,
               };
 
               const runId = randomUUID();
-              await database.beginConversationRun(thread, runId, "Seed", true, {
+              await database.beginThreadRun(task, runId, "Seed", true, {
                 mentions: [],
                 attachmentIds: [],
               });
 
-              await database.appendConversationEvent({
-                threadId: thread.id,
+              await database.appendThreadEvent({
+                taskId: task.id,
                 runId,
                 type: "run-status",
                 status: "completed",
                 message: null,
               });
 
-              return thread;
+              return task;
             };
 
             const message = (
-              thread: Thread,
+              task: Task,
               prompt: string,
               delivery?: SendMessageCommand["delivery"],
             ): SendMessageCommand => ({
               type: "send-message",
-              threadId: thread.id,
+              taskId: task.id,
               prompt,
               model: null,
               effort: null,
               fastMode: false,
-              approvalMode: thread.harnessId === "claude" ? "ask" : "auto",
+              approvalMode: task.harnessId === "claude" ? "ask" : "auto",
               context: { mentions: [], attachmentIds: [] },
               delivery,
             });
 
-            const assistantStarted = (threadId: string, after: number) =>
-              conversations.next(
+            const assistantStarted = (taskId: string, after: number) =>
+              threads.next(
                 (event): event is MessageStart =>
                   event.type === "message-start" &&
                   event.role === "assistant" &&
-                  event.threadId === threadId &&
-                  conversations.events.indexOf(event) >= after,
+                  event.taskId === taskId &&
+                  threads.events.indexOf(event) >= after,
               );
 
-            const kitchen = await namedThreadWithFinishedRun("claude", claudeAccountId);
+            const kitchen = await namedTaskWithFinishedRun("claude", claudeAccountId);
             const first = JSON.stringify({
               decision: "allow",
               steps: [bash("install", "npm install")],
@@ -295,49 +290,45 @@ await runPromise(
             const dropped = JSON.stringify(reply("Never sent."));
 
             assert.equal(await manager.send(message(kitchen, first)), "started");
-            const approval = await conversations.next(
-              (event): event is Extract<ConversationEvent, { type: "approval-requested" }> =>
-                event.type === "approval-requested" && event.threadId === kitchen.id,
+            const approval = await threads.next(
+              (event): event is Extract<ThreadEvent, { type: "approval-requested" }> =>
+                event.type === "approval-requested" && event.taskId === kitchen.id,
             );
 
             assert.equal(await manager.send(message(kitchen, second, "queue")), "queued");
             assert.equal(await manager.send(message(kitchen, third, "steer")), "queued");
             assert.equal(await manager.send(message(kitchen, dropped)), "queued");
-            assert.deepEqual(conversations.queued(kitchen.id), {
+            assert.deepEqual(threads.queued(kitchen.id), {
               paused: false,
               prompts: [second, third, dropped],
             });
 
             const droppedId = manager
               .queues()
-              .find((item) => item.threadId === kitchen.id)!
+              .find((item) => item.taskId === kitchen.id)!
               .prompts.at(-1)!.id;
 
             await assert.rejects(
               manager.steerQueued(kitchen.id, droppedId),
               (cause: unknown) =>
-                cause instanceof ConversationError &&
+                cause instanceof ThreadError &&
                 cause.message === "This agent can't take messages mid-response.",
             );
 
-            assert.deepEqual(conversations.queued(kitchen.id).prompts, [second, third, dropped]);
+            assert.deepEqual(threads.queued(kitchen.id).prompts, [second, third, dropped]);
             await manager.removeQueued(kitchen.id, droppedId);
-            await assert.rejects(manager.removeQueued(kitchen.id, droppedId), ConversationError);
-            assert.deepEqual(conversations.queued(kitchen.id).prompts, [second, third]);
+            await assert.rejects(manager.removeQueued(kitchen.id, droppedId), ThreadError);
+            assert.deepEqual(threads.queued(kitchen.id).prompts, [second, third]);
 
             await manager.respond(kitchen.id, approval.approvalId, "allow");
-            await conversations.until(() => conversations.outcomes(kitchen.id).length === 3);
+            await threads.until(() => threads.outcomes(kitchen.id).length === 3);
 
-            assert.deepEqual(conversations.outcomes(kitchen.id), [
-              "completed",
-              "completed",
-              "completed",
-            ]);
+            assert.deepEqual(threads.outcomes(kitchen.id), ["completed", "completed", "completed"]);
 
-            assert.deepEqual(conversations.userPrompts(kitchen.id), [first, second, third]);
+            assert.deepEqual(threads.userPrompts(kitchen.id), [first, second, third]);
             assert.deepEqual(manager.queues(), []);
 
-            const pantry = await namedThreadWithFinishedRun("claude", claudeAccountId);
+            const pantry = await namedTaskWithFinishedRun("claude", claudeAccountId);
             const held = JSON.stringify({ holdOpen: true, steps: [text("Still working.")] });
             const waiting = JSON.stringify(reply("After the stop."));
             const later = JSON.stringify(reply("After the resumed turn."));
@@ -348,59 +339,55 @@ await runPromise(
             assert.equal(await manager.send(message(pantry, later)), "queued");
 
             await manager.cancel(pantry.id);
-            await conversations.until(() => conversations.queued(pantry.id).paused);
+            await threads.until(() => threads.queued(pantry.id).paused);
 
-            assert.deepEqual(conversations.outcomes(pantry.id), ["cancelled"]);
-            assert.deepEqual(conversations.queued(pantry.id), {
+            assert.deepEqual(threads.outcomes(pantry.id), ["cancelled"]);
+            assert.deepEqual(threads.queued(pantry.id), {
               paused: true,
               prompts: [waiting, later],
             });
 
-            const waitingId = manager.queues().find((item) => item.threadId === pantry.id)!
+            const waitingId = manager.queues().find((item) => item.taskId === pantry.id)!
               .prompts[0]!.id;
 
             assert.equal(await manager.steerQueued(pantry.id, waitingId), "started");
-            await conversations.until(() => conversations.outcomes(pantry.id).length === 2);
+            await threads.until(() => threads.outcomes(pantry.id).length === 2);
 
-            assert.deepEqual(conversations.outcomes(pantry.id), ["cancelled", "completed"]);
-            assert.deepEqual(conversations.queued(pantry.id), { paused: true, prompts: [later] });
+            assert.deepEqual(threads.outcomes(pantry.id), ["cancelled", "completed"]);
+            assert.deepEqual(threads.queued(pantry.id), { paused: true, prompts: [later] });
 
             await manager.resumeQueued(pantry.id);
-            await conversations.until(() => conversations.outcomes(pantry.id).length === 3);
+            await threads.until(() => threads.outcomes(pantry.id).length === 3);
 
-            assert.deepEqual(conversations.outcomes(pantry.id), [
-              "cancelled",
-              "completed",
-              "completed",
-            ]);
+            assert.deepEqual(threads.outcomes(pantry.id), ["cancelled", "completed", "completed"]);
 
-            assert.deepEqual(conversations.userPrompts(pantry.id), [held, waiting, later]);
+            assert.deepEqual(threads.userPrompts(pantry.id), [held, waiting, later]);
             assert.deepEqual(manager.queues(), []);
 
             const cleared = JSON.stringify(reply("Never sent after clearing."));
 
-            const restarted = conversations.events.length;
+            const restarted = threads.events.length;
 
             assert.ok(
               ["started", "queued"].includes(await manager.send(message(pantry, held))),
-              "A prompt sent while the previous run is still leaving the Thread starts or queues.",
+              "A prompt sent while the previous run is still leaving the Task starts or queues.",
             );
 
             await assistantStarted(pantry.id, restarted);
             assert.equal(await manager.send(message(pantry, cleared)), "queued");
             await manager.cancel(pantry.id);
-            await conversations.until(() => conversations.queued(pantry.id).paused);
+            await threads.until(() => threads.queued(pantry.id).paused);
             await manager.clearQueued(pantry.id);
 
             assert.deepEqual(manager.queues(), []);
-            assert.deepEqual(conversations.outcomes(pantry.id), [
+            assert.deepEqual(threads.outcomes(pantry.id), [
               "cancelled",
               "completed",
               "completed",
               "cancelled",
             ]);
 
-            const scullery = await namedThreadWithFinishedRun("claude", claudeAccountId);
+            const scullery = await namedTaskWithFinishedRun("claude", claudeAccountId);
             const failing = JSON.stringify({
               decision: "allow",
               steps: [bash("check", "npm test")],
@@ -414,24 +401,24 @@ await runPromise(
             const afterFailure = JSON.stringify(reply("Waits after the failure."));
 
             assert.equal(await manager.send(message(scullery, failing)), "started");
-            const failingApproval = await conversations.next(
-              (event): event is Extract<ConversationEvent, { type: "approval-requested" }> =>
-                event.type === "approval-requested" && event.threadId === scullery.id,
+            const failingApproval = await threads.next(
+              (event): event is Extract<ThreadEvent, { type: "approval-requested" }> =>
+                event.type === "approval-requested" && event.taskId === scullery.id,
             );
 
             assert.equal(await manager.send(message(scullery, afterFailure)), "queued");
             await manager.respond(scullery.id, failingApproval.approvalId, "allow");
-            await conversations.until(() => conversations.queued(scullery.id).paused);
+            await threads.until(() => threads.queued(scullery.id).paused);
 
-            assert.deepEqual(conversations.outcomes(scullery.id), ["failed"]);
-            assert.deepEqual(conversations.queued(scullery.id), {
+            assert.deepEqual(threads.outcomes(scullery.id), ["failed"]);
+            assert.deepEqual(threads.queued(scullery.id), {
               paused: true,
               prompts: [afterFailure],
             });
 
             await manager.clearQueued(scullery.id);
 
-            const piThread = await namedThreadWithFinishedRun("pi", piAccountId);
+            const piTask = await namedTaskWithFinishedRun("pi", piAccountId);
             const piHeld = JSON.stringify({
               steps: [
                 {
@@ -447,9 +434,9 @@ await runPromise(
               ],
             });
 
-            assert.equal(await manager.send(message(piThread, piHeld)), "started");
-            await assistantStarted(piThread.id, 0);
-            assert.equal(await manager.send(message(piThread, "Use pnpm.", "steer")), "steered");
+            assert.equal(await manager.send(message(piTask, piHeld)), "started");
+            await assistantStarted(piTask.id, 0);
+            assert.equal(await manager.send(message(piTask, "Use pnpm.", "steer")), "steered");
 
             // SAFETY: controlled-pi.mjs logs each RPC command it receives as one JSON object per line.
             const piLogged = (await readFile(piLog, "utf8"))
@@ -462,42 +449,42 @@ await runPromise(
               ["Use pnpm."],
             );
 
-            const piRun = conversations.events.find(
+            const piRun = threads.events.find(
               (event) =>
-                event.threadId === piThread.id &&
+                event.taskId === piTask.id &&
                 event.type === "run-status" &&
                 event.status === "running",
             )!.runId;
 
             assert.deepEqual(
-              conversations.events.flatMap((event) =>
+              threads.events.flatMap((event) =>
                 event.runId === piRun && event.type === "message-start" ? [event.role] : [],
               ),
               ["user", "assistant", "user"],
             );
 
-            assert.deepEqual(conversations.userPrompts(piThread.id), [piHeld, "Use pnpm."]);
-            await manager.cancel(piThread.id);
-            assert.deepEqual(conversations.outcomes(piThread.id), ["cancelled"]);
+            assert.deepEqual(threads.userPrompts(piTask.id), [piHeld, "Use pnpm."]);
+            await manager.cancel(piTask.id);
+            assert.deepEqual(threads.outcomes(piTask.id), ["cancelled"]);
 
-            const codexThread = await namedThreadWithFinishedRun("codex", codexAccountId);
+            const codexTask = await namedTaskWithFinishedRun("codex", codexAccountId);
 
             assert.equal(
-              await manager.send(message(codexThread, "Install the dependencies.")),
+              await manager.send(message(codexTask, "Install the dependencies.")),
               "started",
             );
 
-            await assistantStarted(codexThread.id, 0);
-            assert.equal(await manager.send(message(codexThread, "Use pnpm.", "steer")), "steered");
+            await assistantStarted(codexTask.id, 0);
+            assert.equal(await manager.send(message(codexTask, "Use pnpm.", "steer")), "steered");
 
-            await conversations.until(() => conversations.outcomes(codexThread.id).length === 1);
-            assert.deepEqual(conversations.outcomes(codexThread.id), ["completed"]);
+            await threads.until(() => threads.outcomes(codexTask.id).length === 1);
+            assert.deepEqual(threads.outcomes(codexTask.id), ["completed"]);
 
-            const codexRun = conversations.events
-              .filter((event) => event.threadId === codexThread.id && event.type === "run-status")
+            const codexRun = threads.events
+              .filter((event) => event.taskId === codexTask.id && event.type === "run-status")
               .at(-1)!.runId;
 
-            const transcript = conversations.events.flatMap((event) => {
+            const transcript = threads.events.flatMap((event) => {
               if (event.runId !== codexRun) return [];
               if (event.type === "message-start") return [`start:${event.role}`];
 
@@ -511,7 +498,7 @@ await runPromise(
             assert.equal(transcript[steered + 1], "start:assistant");
             assert.equal(transcript.slice(steered + 2).join(""), "Steered: Use pnpm.");
 
-            assert.deepEqual(conversations.failures, []);
+            assert.deepEqual(threads.failures, []);
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 

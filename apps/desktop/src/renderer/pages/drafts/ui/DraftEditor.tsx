@@ -101,8 +101,8 @@ export function DraftEditor({
     snapshot?.agentAccounts.find((account) => account.enabled && account.harnessId === "claude")
       ?.id ?? null;
 
-  const launchedThread = draft.launchedThreadId
-    ? snapshot?.threads.find((thread) => thread.id === draft.launchedThreadId)
+  const launchedTask = draft.launchedTaskId
+    ? snapshot?.tasks.find((task) => task.id === draft.launchedTaskId)
     : undefined;
 
   async function flush() {
@@ -344,13 +344,13 @@ export function DraftEditor({
                 <>
                   <span aria-hidden="true">·</span>
                   <span>{`Launched ${ago(draft.launchedAt, now)}`}</span>
-                  {launchedThread && (
+                  {launchedTask && (
                     <Link
-                      to="/threads/$threadId"
-                      params={{ threadId: launchedThread.id }}
+                      to="/tasks/$taskId"
+                      params={{ taskId: launchedTask.id }}
                       className="inline-flex items-center gap-0.5 rounded-sm text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      {`Open “${launchedThread.name}”`}
+                      {`Open “${launchedTask.name}”`}
                       <IconArrowUpRight aria-hidden="true" className="size-3.5" />
                     </Link>
                   )}

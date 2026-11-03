@@ -7,9 +7,9 @@ import {
   ApprovalRule,
   Bot,
   CustomAcpAgent,
-  ConversationEvent,
-  defaultThreadLayout,
-  defaultThreadName,
+  ThreadEvent,
+  defaultTaskLayout,
+  defaultTaskName,
   DiffSession,
   Draft,
   ForgeHost,
@@ -19,22 +19,21 @@ import {
   Project,
   ProjectId,
   RephraseSettings,
-  ConversationSettings,
+  ThreadSettings,
   RunUsage,
   StoredCustomAcpAgent,
   defaultRephraseSettings,
-  defaultConversationSettings,
+  defaultThreadSettings,
   Repository,
   RepositoryLocation,
   Session,
   TerminalEvent,
   TerminalSession,
+  Task,
   Thread,
-  ThreadId,
-  ThreadLayout,
-  ThreadPane,
-  ThreadSplit,
-  ThreadWorkspace,
+  TaskId,
+  TaskLayout,
+  TaskWorkspace,
   withoutRewoundRuns,
 } from "@chef/domain";
 import { Cause, Effect, Exit, ManagedRuntime, Option, Schema, Struct } from "effect";
@@ -42,10 +41,10 @@ import { SqlClient, SqlError } from "effect/sql";
 
 import * as SqliteClient from "./sqlite-client";
 
-type RunUsageEvent = Extract<ConversationEvent, { type: "run-usage" }>;
+type RunUsageEvent = Extract<ThreadEvent, { type: "run-usage" }>;
 
 export type ActivityEvents = {
-  threadStarts: ReadonlyArray<string>;
+  taskStarts: ReadonlyArray<string>;
   prompts: ReadonlyArray<string>;
   cumulativeUsage: ReadonlyArray<RunUsageEvent>;
 };
@@ -60,23 +59,127 @@ export const GenerationUsageKind = Schema.Literals([
 export type GenerationUsageKind = typeof GenerationUsageKind.Type;
 
 export type GenerationUsage = {
-  threadUsage: ReadonlyArray<RunUsageEvent>;
+  taskUsage: ReadonlyArray<RunUsageEvent>;
   standalone: ReadonlyArray<{ kind: GenerationUsageKind; createdAt: string; report: RunUsage }>;
 };
 
 type WithoutSequence<T> = T extends unknown ? Omit<T, "sequence" | "createdAt"> : never;
 
-export type ConversationEventInput = WithoutSequence<ConversationEvent>;
+// SAFETY: frozen shapes of the layouts stored before Tasks and Threads; only the legacy migration chain reads them.
+const LegacyPane = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.Literals(["chat", "terminal", "changes", "pull-request"]),
+  repositoryId: Schema.NullOr(Schema.String),
+  sessionId: Schema.NullOr(Schema.String),
+});
 
-export type ConversationRunContext = Omit<MessageContext, "attachments"> & {
+const LegacySplit = Schema.Struct({
+  id: Schema.String,
+  orientation: Schema.Literals(["horizontal", "vertical"]),
+  first: Schema.String,
+  second: Schema.String,
+  ratio: Schema.Number,
+});
+
+const LegacyLayout = Schema.Struct({
+  rootId: Schema.NullOr(Schema.String),
+  panes: Schema.Array(LegacyPane),
+  groups: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      tabIds: Schema.Array(Schema.String),
+      activeTabId: Schema.NullOr(Schema.String),
+    }),
+  ),
+  splits: Schema.Array(LegacySplit),
+});
+
+type LegacyLayout = typeof LegacyLayout.Type;
+
+// SAFETY: renames happen in two passes, "thread" to "task" first, so the old conversations table can take the name threads.
+const renameToTasksAndThreads = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const tables = () =>
+    sql<{ name: string }>`SELECT name FROM sqlite_master
+      WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`.pipe(
+      Effect.map((rows) => rows.map((row) => row.name)),
+    );
+
+  for (const [from, to] of [
+    ["thread", "task"],
+    ["conversation", "thread"],
+  ] as const) {
+    for (const table of yield* tables())
+      if (table.includes(from))
+        yield* sql.unsafe(`ALTER TABLE "${table}" RENAME TO "${table.replaceAll(from, to)}"`);
+
+    for (const table of yield* tables())
+      for (const column of yield* sql<{
+        name: string;
+      }>`SELECT name FROM pragma_table_info(${table})`)
+        if (column.name.includes(from))
+          yield* sql.unsafe(
+            `ALTER TABLE "${table}" RENAME COLUMN "${column.name}" TO "${column.name.replaceAll(from, to)}"`,
+          );
+  }
+
+  const indexes = yield* sql<{ name: string; sql: string }>`SELECT name, sql FROM sqlite_master
+    WHERE type = 'index' AND sql IS NOT NULL
+      AND (name LIKE '%thread%' OR name LIKE '%conversation%')`;
+
+  for (const index of indexes) {
+    const name = index.name.replaceAll("thread", "task").replaceAll("conversation", "thread");
+
+    yield* sql.unsafe(`DROP INDEX "${index.name}"`);
+    yield* sql.unsafe(index.sql.replace(index.name, name));
+  }
+
+  yield* sql`UPDATE thread_events SET event = json_remove(
+      json_set(event, '$.taskId', json_extract(event, '$.threadId')), '$.threadId')
+    WHERE json_extract(event, '$.threadId') IS NOT NULL`;
+
+  yield* sql`UPDATE thread_events SET event = json_set(event, '$.type', 'thread-rewound')
+    WHERE json_extract(event, '$.type') = 'conversation-rewound'`;
+
+  yield* sql`UPDATE thread_events SET event = json_set(event, '$.context.mentions', (
+      SELECT json_group_array(CASE WHEN json_extract(mention.value, '$.target.type') = 'thread'
+        THEN json_set(json_remove(mention.value, '$.target.threadId'),
+          '$.target.type', 'task', '$.target.taskId', json_extract(mention.value, '$.target.threadId'))
+        ELSE json(mention.value) END)
+      FROM json_each(event, '$.context.mentions') AS mention))
+    WHERE json_extract(event, '$.type') = 'message-start'
+      AND json_type(event, '$.context.mentions') = 'array'`;
+
+  yield* sql`UPDATE tasks SET layout_json = json_set(layout_json, '$.panes', (
+      SELECT json_group_array(CASE
+        WHEN json_extract(pane.value, '$.kind') <> 'chat' THEN json(pane.value)
+        WHEN json_type(pane.value, '$.conversationId') IS NULL
+          THEN json_set(pane.value, '$.kind', 'thread')
+        ELSE json_set(json_remove(pane.value, '$.conversationId'),
+          '$.kind', 'thread', '$.threadId', json_extract(pane.value, '$.conversationId')) END)
+      FROM json_each(layout_json, '$.panes') AS pane))
+    WHERE json_type(layout_json, '$.panes') = 'array'`;
+
+  yield* sql`ALTER TABLE threads ADD COLUMN last_activity_at TEXT NOT NULL DEFAULT ''`;
+  yield* sql`ALTER TABLE threads ADD COLUMN last_read_at TEXT`;
+  yield* sql`UPDATE threads SET
+      last_activity_at = (SELECT last_activity_at FROM tasks WHERE tasks.id = threads.task_id),
+      last_read_at = (SELECT last_read_at FROM tasks WHERE tasks.id = threads.task_id)`;
+
+  yield* sql`UPDATE tasks SET name = ${defaultTaskName} WHERE name = 'New thread'`;
+});
+
+export type ThreadEventInput = WithoutSequence<ThreadEvent>;
+
+export type ThreadRunContext = Omit<MessageContext, "attachments"> & {
   attachmentIds: ReadonlyArray<string>;
 };
 
 export type DraftContent = Pick<Draft, "title" | "body">;
 
-export type ConversationRewound = Extract<ConversationEvent, { type: "conversation-rewound" }>;
+export type ThreadRewound = Extract<ThreadEvent, { type: "thread-rewound" }>;
 
-export class ConversationRewindError extends Error {}
+export class ThreadRewindError extends Error {}
 
 export type StoredDevice = {
   readonly id: string;
@@ -128,20 +231,21 @@ export interface Database {
     machine: Machine;
     projects: ReadonlyArray<Project>;
     agentAccounts: ReadonlyArray<AgentAccount>;
+    tasks: ReadonlyArray<Task>;
     threads: ReadonlyArray<Thread>;
     sessions: ReadonlyArray<Session>;
     drafts: ReadonlyArray<Draft>;
     lastProjectId: string | null;
-    lastThreadId: string | null;
+    lastTaskId: string | null;
     disabledForgeHosts: ReadonlyArray<ForgeHost>;
     agentAccountSettings: ReadonlyArray<AgentAccountSettings>;
     rephraseSettings: RephraseSettings;
-    conversationSettings: ConversationSettings;
+    threadSettings: ThreadSettings;
     bots: ReadonlyArray<Bot>;
     defaultBotId: string | null;
   }>;
   setRephraseSettings(settings: RephraseSettings): Promise<void>;
-  setConversationSettings(settings: ConversationSettings): Promise<void>;
+  setThreadSettings(settings: ThreadSettings): Promise<void>;
   agentAccountSettings(agentAccountId: string): Promise<AgentAccountSettings>;
   setAgentAccountRuntime(
     runtime: Omit<AgentAccountSettings, "models" | "defaultModel" | "defaultEffort" | "titleModel">,
@@ -193,76 +297,74 @@ export interface Database {
   deleteProject(
     projectId: string,
   ): Promise<
-    | { status: "deleted"; threadIds: ReadonlyArray<string>; attachmentIds: ReadonlyArray<string> }
+    | { status: "deleted"; taskIds: ReadonlyArray<string>; attachmentIds: ReadonlyArray<string> }
     | { status: "missing" | "busy" }
   >;
   selectProject(projectId: string | null): Promise<void>;
-  selectThread(threadId: string): Promise<void>;
-  updateThread(thread: Thread): Promise<void>;
-  renameThread(threadId: string, name: string): Promise<boolean>;
-  nameThread(threadId: string, name: string): Promise<boolean>;
-  setThreadArchived(threadId: string, archived: boolean): Promise<boolean>;
-  restoreArchivedThreads(threadIds: ReadonlyArray<string>): Promise<ReadonlyArray<string>>;
-  deleteThreads(
-    threadIds: ReadonlyArray<string>,
+  selectTask(taskId: string): Promise<void>;
+  updateTask(task: Task): Promise<void>;
+  renameTask(taskId: string, name: string): Promise<boolean>;
+  nameTask(taskId: string, name: string): Promise<boolean>;
+  setTaskArchived(taskId: string, archived: boolean): Promise<boolean>;
+  restoreArchivedTasks(taskIds: ReadonlyArray<string>): Promise<ReadonlyArray<string>>;
+  deleteTasks(
+    taskIds: ReadonlyArray<string>,
     scope: "archived" | "any",
-  ): Promise<
-    | { status: "deleted"; threadIds: ReadonlyArray<string>; attachmentIds: ReadonlyArray<string> }
-    | { status: "busy" }
-  >;
+  ): Promise<{ taskIds: ReadonlyArray<string>; attachmentIds: ReadonlyArray<string> }>;
+  setTaskRead(taskId: string, read: boolean): Promise<boolean>;
   setThreadRead(threadId: string, read: boolean): Promise<boolean>;
-  setThreadPlanMode(threadId: string, planMode: boolean): Promise<boolean>;
-  setThreadLayout(threadId: string, layout: ThreadLayout): Promise<void>;
+  setTaskPlanMode(taskId: string, planMode: boolean): Promise<boolean>;
+  setTaskLayout(taskId: string, layout: TaskLayout): Promise<void>;
   createDraft(draft: DraftContent & { projectId: string }): Promise<string | null>;
   updateDraft(draftId: string, draft: DraftContent): Promise<boolean>;
   deleteDraft(draftId: string): Promise<boolean>;
-  markDraftLaunched(draftId: string, threadId: string): Promise<boolean>;
-  // SAFETY: omitting conversationId runs in the Thread's primary conversation, whose id is the Thread id.
-  beginConversationRun(
-    thread: Thread,
+  markDraftLaunched(draftId: string, taskId: string): Promise<boolean>;
+  // SAFETY: omitting threadId runs in the Task's primary thread, whose id is the Task id.
+  beginThreadRun(
+    task: Task,
     runId: string,
     prompt: string,
     create: boolean,
-    context: ConversationRunContext,
-    conversationId?: string,
-  ): Promise<ReadonlyArray<ConversationEvent>>;
+    context: ThreadRunContext,
+    threadId?: string,
+  ): Promise<ReadonlyArray<ThreadEvent>>;
   appendUserMessage(
-    threadId: string,
+    taskId: string,
     runId: string,
     prompt: string,
-    context: ConversationRunContext,
-  ): Promise<ReadonlyArray<ConversationEvent>>;
-  createConversation(threadId: string): Promise<string>;
-  conversationThread(conversationId: string): Promise<string | null>;
-  threadConversations(threadId: string): Promise<ReadonlyArray<string>>;
-  stageAttachment(attachment: MessageAttachment, threadId?: string): Promise<void>;
-  threadAttachment(threadId: string, attachmentId: string): Promise<MessageAttachment | null>;
+    context: ThreadRunContext,
+  ): Promise<ReadonlyArray<ThreadEvent>>;
+  createThread(taskId: string): Promise<string>;
+  threadTask(threadId: string): Promise<string | null>;
+  taskThreads(taskId: string): Promise<ReadonlyArray<string>>;
+  stageAttachment(attachment: MessageAttachment, taskId?: string): Promise<void>;
+  taskAttachment(taskId: string, attachmentId: string): Promise<MessageAttachment | null>;
   stagedAttachment(attachmentId: string): Promise<MessageAttachment | null>;
   discardUnsentAttachments(
     stagedBefore: Date,
     storedIds: ReadonlyArray<string>,
   ): Promise<ReadonlyArray<string>>;
-  appendConversationEvent(event: ConversationEventInput): Promise<ConversationEvent>;
+  appendThreadEvent(event: ThreadEventInput): Promise<ThreadEvent>;
   beginChildRun(
-    threadId: string,
+    taskId: string,
     parentRunId: string,
     runId: string,
     task: string,
     tools: ReadonlyArray<string>,
-  ): Promise<ReadonlyArray<ConversationEvent>>;
-  conversationReplay(
-    conversationId: string,
+  ): Promise<ReadonlyArray<ThreadEvent>>;
+  threadReplay(
+    threadId: string,
     after: number,
-  ): Promise<{ events: ReadonlyArray<ConversationEvent>; cursor: number; watermark: number }>;
-  conversationSession(
-    conversationId: string,
+  ): Promise<{ events: ReadonlyArray<ThreadEvent>; cursor: number; watermark: number }>;
+  threadSession(
+    threadId: string,
   ): Promise<{ sessionId: string; cwd: string | null; resumeAt: string | null } | null>;
-  setConversationSession(conversationId: string, sessionId: string, cwd: string): Promise<void>;
+  setThreadSession(threadId: string, sessionId: string, cwd: string): Promise<void>;
   setRunCheckpoint(runId: string, sessionId: string, checkpoint: string): Promise<void>;
-  rewindConversation(conversationId: string, messageId: string): Promise<ConversationRewound>;
-  interruptConversationRuns(): Promise<void>;
+  rewindThread(threadId: string, messageId: string): Promise<ThreadRewound>;
+  interruptThreadRuns(): Promise<void>;
   createTerminalSession(session: TerminalSession): Promise<void>;
-  openDiffSession(threadId: string, repositoryId: string): Promise<DiffSession>;
+  openDiffSession(taskId: string, repositoryId: string): Promise<DiffSession>;
   selectDiffFile(sessionId: string, file: DiffSession["file"]): Promise<void>;
   appendTerminalEvent(event: TerminalEvent): Promise<void>;
   terminalReplay(
@@ -378,14 +480,19 @@ export async function openDatabase(filename: string): Promise<Database> {
       yield* sql
         .withTransaction(
           Effect.gen(function* () {
-            yield* sql`CREATE TABLE IF NOT EXISTS machine (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), id TEXT NOT NULL)`;
-            const machineColumns = yield* sql<{ name: string }>`PRAGMA table_info(machine)`;
+            // SAFETY: legacy statements on the old thread and conversation tables run only before the rename to Tasks and Threads.
+            const [renamed] =
+              yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tasks'`;
 
-            if (!machineColumns.some((column) => column.name === "name"))
-              yield* sql`ALTER TABLE machine ADD COLUMN name TEXT`;
+            yield* Effect.gen(function* () {
+              yield* sql`CREATE TABLE IF NOT EXISTS machine (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), id TEXT NOT NULL)`;
+              const machineColumns = yield* sql<{ name: string }>`PRAGMA table_info(machine)`;
 
-            yield* sql`CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, name TEXT NOT NULL)`;
-            yield* sql`CREATE TABLE IF NOT EXISTS repositories (
+              if (!machineColumns.some((column) => column.name === "name"))
+                yield* sql`ALTER TABLE machine ADD COLUMN name TEXT`;
+
+              yield* sql`CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, name TEXT NOT NULL)`;
+              yield* sql`CREATE TABLE IF NOT EXISTS repositories (
           id TEXT PRIMARY KEY,
           project_id TEXT NOT NULL REFERENCES projects(id),
           name TEXT NOT NULL,
@@ -398,79 +505,85 @@ export async function openDatabase(filename: string): Promise<Database> {
           UNIQUE(project_id, git_directory)
         )`;
 
-            const columns = yield* sql<{ name: string }>`PRAGMA table_info(projects)`;
+              const columns = yield* sql<{ name: string }>`PRAGMA table_info(projects)`;
 
-            if (columns.some((column) => column.name === "repository_path")) {
-              const legacy = yield* sql<{
-                id: string;
-                name: string;
-                repository_path: string;
-                git_directory: string;
-              }>`SELECT id, name, repository_path, git_directory FROM projects`;
+              if (columns.some((column) => column.name === "repository_path")) {
+                const legacy = yield* sql<{
+                  id: string;
+                  name: string;
+                  repository_path: string;
+                  git_directory: string;
+                }>`SELECT id, name, repository_path, git_directory FROM projects`;
 
-              for (const project of legacy) {
-                if (!project.repository_path) continue;
-                yield* sql`INSERT INTO repositories (id, project_id, name, repository_path, git_directory)
+                for (const project of legacy) {
+                  if (!project.repository_path) continue;
+                  yield* sql`INSERT INTO repositories (id, project_id, name, repository_path, git_directory)
               VALUES (${randomUUID()}, ${project.id}, ${project.name}, ${project.repository_path}, ${project.git_directory})`;
+                }
+
+                yield* sql`DROP INDEX IF EXISTS projects_git_directory`;
+                yield* sql`ALTER TABLE projects DROP COLUMN repository_path`;
+                yield* sql`ALTER TABLE projects DROP COLUMN git_directory`;
               }
 
-              yield* sql`DROP INDEX IF EXISTS projects_git_directory`;
-              yield* sql`ALTER TABLE projects DROP COLUMN repository_path`;
-              yield* sql`ALTER TABLE projects DROP COLUMN git_directory`;
-            }
+              const projectColumns = yield* sql<{ name: string }>`PRAGMA table_info(projects)`;
 
-            const projectColumns = yield* sql<{ name: string }>`PRAGMA table_info(projects)`;
+              if (!projectColumns.some((column) => column.name === "image"))
+                yield* sql`ALTER TABLE projects ADD COLUMN image TEXT`;
 
-            if (!projectColumns.some((column) => column.name === "image"))
-              yield* sql`ALTER TABLE projects ADD COLUMN image TEXT`;
+              if (!projectColumns.some((column) => column.name === "archived_at"))
+                yield* sql`ALTER TABLE projects ADD COLUMN archived_at TEXT`;
 
-            if (!projectColumns.some((column) => column.name === "archived_at"))
-              yield* sql`ALTER TABLE projects ADD COLUMN archived_at TEXT`;
+              const repositoryColumns = yield* sql<{
+                name: string;
+              }>`PRAGMA table_info(repositories)`;
 
-            const repositoryColumns = yield* sql<{ name: string }>`PRAGMA table_info(repositories)`;
+              if (!repositoryColumns.some((column) => column.name === "base_branch"))
+                yield* sql`ALTER TABLE repositories ADD COLUMN base_branch TEXT`;
 
-            if (!repositoryColumns.some((column) => column.name === "base_branch"))
-              yield* sql`ALTER TABLE repositories ADD COLUMN base_branch TEXT`;
+              yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS repositories_project_identity ON repositories(project_id, id)`;
 
-            yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS repositories_project_identity ON repositories(project_id, id)`;
-            const threadColumns = yield* sql<{ name: string }>`PRAGMA table_info(threads)`;
-            const legacyThreads = threadColumns.some((column) => column.name === "repository_id")
-              ? yield* sql<{
-                  id: string;
-                  projectId: string;
-                  repositoryId: string;
-                  name: string;
-                  mode: "worktree" | "checkout";
-                  branch: string | null;
-                  workspacePath: string;
-                }>`
+              if (!renamed) {
+                const threadColumns = yield* sql<{ name: string }>`PRAGMA table_info(threads)`;
+                const legacyThreads = threadColumns.some(
+                  (column) => column.name === "repository_id",
+                )
+                  ? yield* sql<{
+                      id: string;
+                      projectId: string;
+                      repositoryId: string;
+                      name: string;
+                      mode: "worktree" | "checkout";
+                      branch: string | null;
+                      workspacePath: string;
+                    }>`
                 SELECT id, project_id AS projectId, repository_id AS repositoryId, name,
                   ${sql.unsafe(threadColumns.some((column) => column.name === "mode") ? "mode" : "'worktree'")} AS mode,
                   branch, workspace_path AS workspacePath FROM threads`
-              : [];
+                  : [];
 
-            if (threadColumns.some((column) => column.name === "repository_id")) {
-              yield* sql`CREATE TABLE threads_next (
+                if (threadColumns.some((column) => column.name === "repository_id")) {
+                  yield* sql`CREATE TABLE threads_next (
               id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
               name TEXT NOT NULL, mode TEXT NOT NULL CHECK (mode IN ('worktree', 'checkout')),
               harness_id TEXT, harness_session_id TEXT, UNIQUE(id, project_id)
             )`;
 
-              for (const thread of legacyThreads)
-                yield* sql`INSERT INTO threads_next (id, project_id, name, mode)
+                  for (const thread of legacyThreads)
+                    yield* sql`INSERT INTO threads_next (id, project_id, name, mode)
                 VALUES (${thread.id}, ${thread.projectId}, ${thread.name}, ${thread.mode})`;
 
-              yield* sql`DROP TABLE threads`;
-              yield* sql`ALTER TABLE threads_next RENAME TO threads`;
-            }
+                  yield* sql`DROP TABLE threads`;
+                  yield* sql`ALTER TABLE threads_next RENAME TO threads`;
+                }
 
-            yield* sql`CREATE TABLE IF NOT EXISTS threads (
+                yield* sql`CREATE TABLE IF NOT EXISTS threads (
             id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
             name TEXT NOT NULL, mode TEXT NOT NULL CHECK (mode IN ('worktree', 'checkout')),
             harness_id TEXT, harness_session_id TEXT, UNIQUE(id, project_id)
           )`;
 
-            yield* sql`CREATE TABLE IF NOT EXISTS thread_workspaces (
+                yield* sql`CREATE TABLE IF NOT EXISTS thread_workspaces (
             thread_id TEXT NOT NULL, project_id TEXT NOT NULL, repository_id TEXT NOT NULL,
             branch TEXT, workspace_path TEXT NOT NULL,
             PRIMARY KEY (thread_id, repository_id),
@@ -478,79 +591,82 @@ export async function openDatabase(filename: string): Promise<Database> {
             FOREIGN KEY (project_id, repository_id) REFERENCES repositories(project_id, id)
           )`;
 
-            for (const thread of legacyThreads)
-              yield* sql`INSERT INTO thread_workspaces (thread_id, project_id, repository_id, branch, workspace_path)
+                for (const thread of legacyThreads)
+                  yield* sql`INSERT INTO thread_workspaces (thread_id, project_id, repository_id, branch, workspace_path)
               VALUES (${thread.id}, ${thread.projectId}, ${thread.repositoryId}, ${thread.branch}, ${thread.workspacePath})`;
 
-            yield* sql`CREATE TABLE IF NOT EXISTS conversation_runs (
+                yield* sql`CREATE TABLE IF NOT EXISTS conversation_runs (
             id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES threads(id), status TEXT NOT NULL
           )`;
 
-            const runColumns = yield* sql<{ name: string }>`PRAGMA table_info(conversation_runs)`;
+                const runColumns = yield* sql<{
+                  name: string;
+                }>`PRAGMA table_info(conversation_runs)`;
 
-            if (!runColumns.some((column) => column.name === "parent_run_id")) {
-              yield* sql`ALTER TABLE conversation_runs ADD COLUMN parent_run_id TEXT REFERENCES conversation_runs(id)`;
-              yield* sql`DROP INDEX IF EXISTS conversation_active_run`;
-            }
+                if (!runColumns.some((column) => column.name === "parent_run_id")) {
+                  yield* sql`ALTER TABLE conversation_runs ADD COLUMN parent_run_id TEXT REFERENCES conversation_runs(id)`;
+                  yield* sql`DROP INDEX IF EXISTS conversation_active_run`;
+                }
 
-            if (!runColumns.some((column) => column.name === "checkpoint"))
-              yield* sql`ALTER TABLE conversation_runs ADD COLUMN checkpoint TEXT`;
+                if (!runColumns.some((column) => column.name === "checkpoint"))
+                  yield* sql`ALTER TABLE conversation_runs ADD COLUMN checkpoint TEXT`;
 
-            yield* sql`CREATE TABLE IF NOT EXISTS conversation_events (
+                yield* sql`CREATE TABLE IF NOT EXISTS conversation_events (
             thread_id TEXT NOT NULL REFERENCES threads(id), run_id TEXT NOT NULL REFERENCES conversation_runs(id),
             sequence INTEGER NOT NULL, event TEXT NOT NULL, PRIMARY KEY (thread_id, sequence)
           )`;
 
-            // SAFETY: idempotent and outside user_version, like devices; each Thread keeps its history as its primary conversation, whose id is the Thread id.
-            yield* sql`CREATE TABLE IF NOT EXISTS conversations (
+                // SAFETY: idempotent and outside user_version, like devices; each Thread keeps its history as its primary conversation, whose id is the Thread id.
+                yield* sql`CREATE TABLE IF NOT EXISTS conversations (
             id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES threads(id), created_at TEXT NOT NULL,
             resume_token TEXT, harness_session_cwd TEXT
           )`;
 
-            yield* sql`CREATE INDEX IF NOT EXISTS conversations_thread ON conversations(thread_id)`;
+                yield* sql`CREATE INDEX IF NOT EXISTS conversations_thread ON conversations(thread_id)`;
 
-            if (!runColumns.some((column) => column.name === "conversation_id")) {
-              yield* sql`ALTER TABLE conversation_runs ADD COLUMN conversation_id TEXT REFERENCES conversations(id)`;
-              yield* sql`UPDATE conversation_runs SET conversation_id = thread_id`;
-              yield* sql`DROP INDEX IF EXISTS conversation_active_run`;
-            }
+                if (!runColumns.some((column) => column.name === "conversation_id")) {
+                  yield* sql`ALTER TABLE conversation_runs ADD COLUMN conversation_id TEXT REFERENCES conversations(id)`;
+                  yield* sql`UPDATE conversation_runs SET conversation_id = thread_id`;
+                  yield* sql`DROP INDEX IF EXISTS conversation_active_run`;
+                }
 
-            yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS conversation_active_run ON conversation_runs(conversation_id)
+                yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS conversation_active_run ON conversation_runs(conversation_id)
             WHERE parent_run_id IS NULL AND status IN ('preparing', 'running', 'awaiting-approval')`;
 
-            const eventColumns = yield* sql<{
-              name: string;
-            }>`PRAGMA table_info(conversation_events)`;
+                const eventColumns = yield* sql<{
+                  name: string;
+                }>`PRAGMA table_info(conversation_events)`;
 
-            if (!eventColumns.some((column) => column.name === "conversation_id")) {
-              yield* sql`CREATE TABLE conversation_events_next (
+                if (!eventColumns.some((column) => column.name === "conversation_id")) {
+                  yield* sql`CREATE TABLE conversation_events_next (
               thread_id TEXT NOT NULL REFERENCES threads(id),
               conversation_id TEXT NOT NULL REFERENCES conversations(id),
               run_id TEXT NOT NULL REFERENCES conversation_runs(id),
               sequence INTEGER NOT NULL, event TEXT NOT NULL, PRIMARY KEY (conversation_id, sequence)
             )`;
 
-              yield* sql`INSERT INTO conversation_events_next (thread_id, conversation_id, run_id, sequence, event)
+                  yield* sql`INSERT INTO conversation_events_next (thread_id, conversation_id, run_id, sequence, event)
               SELECT thread_id, thread_id, run_id, sequence, event FROM conversation_events`;
 
-              const typed = yield* sql`SELECT 1 FROM sqlite_master
+                  const typed = yield* sql`SELECT 1 FROM sqlite_master
               WHERE type = 'index' AND name = 'conversation_events_type'`;
 
-              yield* sql`DROP TABLE conversation_events`;
-              yield* sql`ALTER TABLE conversation_events_next RENAME TO conversation_events`;
-              yield* sql`CREATE INDEX IF NOT EXISTS conversation_events_thread ON conversation_events(thread_id)`;
+                  yield* sql`DROP TABLE conversation_events`;
+                  yield* sql`ALTER TABLE conversation_events_next RENAME TO conversation_events`;
+                  yield* sql`CREATE INDEX IF NOT EXISTS conversation_events_thread ON conversation_events(thread_id)`;
 
-              if (typed.length)
-                yield* sql`CREATE INDEX conversation_events_type
+                  if (typed.length)
+                    yield* sql`CREATE INDEX conversation_events_type
                   ON conversation_events(json_extract(event, '$.type'))`;
-            }
+                }
+              }
 
-            yield* sql`CREATE TABLE IF NOT EXISTS attachments (
+              yield* sql`CREATE TABLE IF NOT EXISTS attachments (
             id TEXT PRIMARY KEY, thread_id TEXT REFERENCES threads(id), name TEXT NOT NULL,
             media_type TEXT NOT NULL, size INTEGER NOT NULL, created_at TEXT NOT NULL
           )`;
 
-            yield* sql`CREATE TABLE IF NOT EXISTS sessions (
+              yield* sql`CREATE TABLE IF NOT EXISTS sessions (
             id TEXT PRIMARY KEY,
             thread_id TEXT NOT NULL REFERENCES threads(id),
             kind TEXT NOT NULL CHECK (kind = 'terminal'),
@@ -559,15 +675,20 @@ export async function openDatabase(filename: string): Promise<Database> {
             exit_code INTEGER
           )`;
 
-            const threadColumnsNow = yield* sql<{ name: string }>`PRAGMA table_info(threads)`;
+              const threadColumnsNow = renamed
+                ? []
+                : yield* sql<{ name: string }>`PRAGMA table_info(threads)`;
 
-            if (!threadColumnsNow.some((column) => column.name === "harness_session_cwd"))
-              yield* sql`ALTER TABLE threads ADD COLUMN harness_session_cwd TEXT`;
+              if (
+                !renamed &&
+                !threadColumnsNow.some((column) => column.name === "harness_session_cwd")
+              )
+                yield* sql`ALTER TABLE threads ADD COLUMN harness_session_cwd TEXT`;
 
-            if (!threadColumnsNow.some((column) => column.name === "resume_token"))
-              yield* sql`ALTER TABLE threads ADD COLUMN resume_token TEXT`;
+              if (!renamed && !threadColumnsNow.some((column) => column.name === "resume_token"))
+                yield* sql`ALTER TABLE threads ADD COLUMN resume_token TEXT`;
 
-            yield* sql`CREATE TABLE IF NOT EXISTS agent_accounts (
+              yield* sql`CREATE TABLE IF NOT EXISTS agent_accounts (
             id TEXT PRIMARY KEY,
             harness_id TEXT NOT NULL,
             name TEXT NOT NULL,
@@ -577,76 +698,84 @@ export async function openDatabase(filename: string): Promise<Database> {
             UNIQUE (harness_id, name)
           )`;
 
-            const accountColumns = yield* sql<{ name: string }>`PRAGMA table_info(agent_accounts)`;
+              const accountColumns = yield* sql<{
+                name: string;
+              }>`PRAGMA table_info(agent_accounts)`;
 
-            if (!accountColumns.some((column) => column.name === "enabled"))
-              yield* sql`ALTER TABLE agent_accounts ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1
+              if (!accountColumns.some((column) => column.name === "enabled"))
+                yield* sql`ALTER TABLE agent_accounts ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1
                 CHECK (enabled IN (0, 1))`;
 
-            yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS agent_accounts_default ON agent_accounts(harness_id)
+              yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS agent_accounts_default ON agent_accounts(harness_id)
             WHERE config_directory IS NULL AND harness_id <> 'custom-acp'`;
 
-            if (!threadColumnsNow.some((column) => column.name === "agent_account_id"))
-              yield* sql`ALTER TABLE threads ADD COLUMN agent_account_id TEXT REFERENCES agent_accounts(id)`;
+              if (
+                !renamed &&
+                !threadColumnsNow.some((column) => column.name === "agent_account_id")
+              )
+                yield* sql`ALTER TABLE threads ADD COLUMN agent_account_id TEXT REFERENCES agent_accounts(id)`;
 
-            if (!threadColumnsNow.some((column) => column.name === "model"))
-              yield* sql`ALTER TABLE threads ADD COLUMN model TEXT`;
+              if (!renamed && !threadColumnsNow.some((column) => column.name === "model"))
+                yield* sql`ALTER TABLE threads ADD COLUMN model TEXT`;
 
-            if (!threadColumnsNow.some((column) => column.name === "effort"))
-              yield* sql`ALTER TABLE threads ADD COLUMN effort TEXT
+              if (!renamed && !threadColumnsNow.some((column) => column.name === "effort"))
+                yield* sql`ALTER TABLE threads ADD COLUMN effort TEXT
                 CHECK (effort IN ('low', 'medium', 'high', 'xhigh', 'max'))`;
 
-            if (!threadColumnsNow.some((column) => column.name === "fast_mode"))
-              yield* sql`ALTER TABLE threads ADD COLUMN fast_mode INTEGER NOT NULL DEFAULT 0
+              if (!renamed && !threadColumnsNow.some((column) => column.name === "fast_mode"))
+                yield* sql`ALTER TABLE threads ADD COLUMN fast_mode INTEGER NOT NULL DEFAULT 0
                 CHECK (fast_mode IN (0, 1))`;
 
-            if (!threadColumnsNow.some((column) => column.name === "approval_mode"))
-              yield* sql`ALTER TABLE threads ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'ask'
+              if (!renamed && !threadColumnsNow.some((column) => column.name === "approval_mode"))
+                yield* sql`ALTER TABLE threads ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'ask'
                 CHECK (approval_mode IN ('ask', 'auto'))`;
 
-            if (!threadColumnsNow.some((column) => column.name === "plan_mode"))
-              yield* sql`ALTER TABLE threads ADD COLUMN plan_mode INTEGER NOT NULL DEFAULT 0
+              if (!renamed && !threadColumnsNow.some((column) => column.name === "plan_mode"))
+                yield* sql`ALTER TABLE threads ADD COLUMN plan_mode INTEGER NOT NULL DEFAULT 0
                 CHECK (plan_mode IN (0, 1))`;
 
-            if (!threadColumnsNow.some((column) => column.name === "last_activity_at")) {
-              yield* sql`ALTER TABLE threads ADD COLUMN last_activity_at TEXT NOT NULL DEFAULT ''`;
-              yield* sql`UPDATE threads SET last_activity_at = COALESCE(
+              if (
+                !renamed &&
+                !threadColumnsNow.some((column) => column.name === "last_activity_at")
+              ) {
+                yield* sql`ALTER TABLE threads ADD COLUMN last_activity_at TEXT NOT NULL DEFAULT ''`;
+                yield* sql`UPDATE threads SET last_activity_at = COALESCE(
                 (SELECT MAX(json_extract(event, '$.createdAt')) FROM conversation_events
                   WHERE thread_id = threads.id),
                 ${new Date().toISOString()}
               )`;
-            }
+              }
 
-            if (!threadColumnsNow.some((column) => column.name === "last_read_at")) {
-              yield* sql`ALTER TABLE threads ADD COLUMN last_read_at TEXT`;
-              yield* sql`UPDATE threads SET last_read_at = last_activity_at`;
-            }
+              if (!renamed && !threadColumnsNow.some((column) => column.name === "last_read_at")) {
+                yield* sql`ALTER TABLE threads ADD COLUMN last_read_at TEXT`;
+                yield* sql`UPDATE threads SET last_read_at = last_activity_at`;
+              }
 
-            if (!threadColumnsNow.some((column) => column.name === "archived_at"))
-              yield* sql`ALTER TABLE threads ADD COLUMN archived_at TEXT`;
+              if (!renamed && !threadColumnsNow.some((column) => column.name === "archived_at"))
+                yield* sql`ALTER TABLE threads ADD COLUMN archived_at TEXT`;
 
-            yield* sql`CREATE TABLE IF NOT EXISTS agent_account_settings (
+              yield* sql`CREATE TABLE IF NOT EXISTS agent_account_settings (
             agent_account_id TEXT PRIMARY KEY REFERENCES agent_accounts(id) ON DELETE CASCADE,
             binary_path TEXT,
             launch_arguments TEXT NOT NULL DEFAULT '[]',
             auto_compact_window INTEGER
           )`;
 
-            const settingsColumns = yield* sql<{
-              name: string;
-            }>`PRAGMA table_info(agent_account_settings)`;
+              const settingsColumns = yield* sql<{
+                name: string;
+              }>`PRAGMA table_info(agent_account_settings)`;
 
-            if (!settingsColumns.some((column) => column.name === "default_model"))
-              yield* sql`ALTER TABLE agent_account_settings ADD COLUMN default_model TEXT`;
+              if (!settingsColumns.some((column) => column.name === "default_model"))
+                yield* sql`ALTER TABLE agent_account_settings ADD COLUMN default_model TEXT`;
 
-            if (!settingsColumns.some((column) => column.name === "default_effort"))
-              yield* sql`ALTER TABLE agent_account_settings ADD COLUMN default_effort TEXT
+              if (!settingsColumns.some((column) => column.name === "default_effort"))
+                yield* sql`ALTER TABLE agent_account_settings ADD COLUMN default_effort TEXT
                 CHECK (default_effort IN ('low', 'medium', 'high', 'xhigh', 'max'))`;
 
-            if (!settingsColumns.some((column) => column.name === "title_model"))
-              yield* sql`ALTER TABLE agent_account_settings ADD COLUMN title_model TEXT`;
+              if (!settingsColumns.some((column) => column.name === "title_model"))
+                yield* sql`ALTER TABLE agent_account_settings ADD COLUMN title_model TEXT`;
 
-            yield* sql`CREATE TABLE IF NOT EXISTS agent_account_models (
+              yield* sql`CREATE TABLE IF NOT EXISTS agent_account_models (
             agent_account_id TEXT NOT NULL REFERENCES agent_accounts(id) ON DELETE CASCADE,
             model_id TEXT NOT NULL,
             position INTEGER NOT NULL,
@@ -657,7 +786,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             PRIMARY KEY (agent_account_id, model_id)
           )`;
 
-            yield* sql`CREATE TABLE IF NOT EXISTS diff_sessions (
+              yield* sql`CREATE TABLE IF NOT EXISTS diff_sessions (
             id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, project_id TEXT NOT NULL,
             repository_id TEXT NOT NULL, path TEXT, staged INTEGER NOT NULL DEFAULT 0,
             UNIQUE (thread_id, repository_id),
@@ -665,183 +794,192 @@ export async function openDatabase(filename: string): Promise<Database> {
             FOREIGN KEY (project_id, repository_id) REFERENCES repositories(project_id, id)
           )`;
 
-            const sessionColumns = yield* sql<{ name: string }>`PRAGMA table_info(sessions)`;
+              if (!renamed) {
+                const sessionColumns = yield* sql<{ name: string }>`PRAGMA table_info(sessions)`;
 
-            if (!sessionColumns.some((column) => column.name === "repository_id")) {
-              yield* sql`ALTER TABLE sessions ADD COLUMN repository_id TEXT REFERENCES repositories(id)`;
-              yield* sql`UPDATE sessions SET repository_id = (
+                if (!sessionColumns.some((column) => column.name === "repository_id")) {
+                  yield* sql`ALTER TABLE sessions ADD COLUMN repository_id TEXT REFERENCES repositories(id)`;
+                  yield* sql`UPDATE sessions SET repository_id = (
               SELECT repository_id FROM thread_workspaces WHERE thread_id = sessions.thread_id
             ) WHERE (SELECT COUNT(*) FROM thread_workspaces WHERE thread_id = sessions.thread_id) = 1`;
-            }
+                }
 
-            if (!threadColumnsNow.some((column) => column.name === "layout_json")) {
-              yield* sql.unsafe(
-                `ALTER TABLE threads ADD COLUMN layout_json TEXT NOT NULL DEFAULT '${JSON.stringify(defaultThreadLayout)}'`,
-              );
+                if (!renamed && !threadColumnsNow.some((column) => column.name === "layout_json")) {
+                  yield* sql.unsafe(
+                    `ALTER TABLE threads ADD COLUMN layout_json TEXT NOT NULL DEFAULT '${JSON.stringify(defaultTaskLayout)}'`,
+                  );
 
-              const legacyLayouts = threadColumnsNow.some(
-                (column) => column.name === "layout_panel",
-              )
-                ? yield* sql<{
-                    id: string;
-                    panel: string;
-                    size: number;
-                    repositoryId: string | null;
-                  }>`
+                  const legacyLayouts = threadColumnsNow.some(
+                    (column) => column.name === "layout_panel",
+                  )
+                    ? yield* sql<{
+                        id: string;
+                        panel: string;
+                        size: number;
+                        repositoryId: string | null;
+                      }>`
                     SELECT id, layout_panel AS panel, layout_size AS size,
                       layout_repository_id AS repositoryId FROM threads`
-                : (yield* sql<{ id: string }>`SELECT id FROM threads`).map((thread) => ({
-                    ...thread,
-                    panel: "terminal",
-                    size: 40,
-                    repositoryId: null,
-                  }));
+                    : (yield* sql<{ id: string }>`SELECT id FROM threads`).map((thread) => ({
+                        ...thread,
+                        panel: "terminal",
+                        size: 40,
+                        repositoryId: null,
+                      }));
 
-              for (const legacy of legacyLayouts) {
-                const workspaces = yield* sql<{ repositoryId: string }>`
+                  for (const legacy of legacyLayouts) {
+                    const workspaces = yield* sql<{ repositoryId: string }>`
                   SELECT repository_id AS repositoryId FROM thread_workspaces WHERE thread_id = ${legacy.id}`;
 
-                const repositoryId =
-                  legacy.repositoryId ??
-                  (workspaces.length === 1 ? workspaces[0]!.repositoryId : null);
+                    const repositoryId =
+                      legacy.repositoryId ??
+                      (workspaces.length === 1 ? workspaces[0]!.repositoryId : null);
 
-                const terminals = yield* sql<{ id: string; repositoryId: string | null }>`
+                    const terminals = yield* sql<{ id: string; repositoryId: string | null }>`
                   SELECT id, repository_id AS repositoryId FROM sessions WHERE thread_id = ${legacy.id} ORDER BY rowid`;
 
-                let selected: (typeof terminals)[number] | undefined;
+                    let selected: (typeof terminals)[number] | undefined;
 
-                for (const session of terminals)
-                  if (repositoryId !== null && session.repositoryId === repositoryId)
-                    selected = session;
+                    for (const session of terminals)
+                      if (repositoryId !== null && session.repositoryId === repositoryId)
+                        selected = session;
 
-                const panes: ThreadLayout["panes"][number][] = [
-                  { id: "chat", kind: "chat", repositoryId: null, sessionId: null },
-                  {
-                    id: "terminal",
-                    kind: "terminal",
-                    repositoryId,
-                    sessionId: selected?.id ?? null,
-                  },
-                ];
+                    const panes: LegacyLayout["panes"][number][] = [
+                      { id: "chat", kind: "chat", repositoryId: null, sessionId: null },
+                      {
+                        id: "terminal",
+                        kind: "terminal",
+                        repositoryId,
+                        sessionId: selected?.id ?? null,
+                      },
+                    ];
 
-                for (const session of terminals)
-                  if (
-                    session.id !== selected?.id &&
-                    session.repositoryId !== null &&
-                    panes.length < 31
-                  )
-                    panes.push({
-                      id: session.id,
-                      kind: "terminal",
-                      repositoryId: session.repositoryId,
-                      sessionId: session.id,
-                    });
+                    for (const session of terminals)
+                      if (
+                        session.id !== selected?.id &&
+                        session.repositoryId !== null &&
+                        panes.length < 31
+                      )
+                        panes.push({
+                          id: session.id,
+                          kind: "terminal",
+                          repositoryId: session.repositoryId,
+                          sessionId: session.id,
+                        });
 
-                if (legacy.panel === "changes")
-                  panes.push({ id: "changes", kind: "changes", repositoryId, sessionId: null });
+                    if (legacy.panel === "changes")
+                      panes.push({ id: "changes", kind: "changes", repositoryId, sessionId: null });
 
-                const layout: ThreadLayout = {
-                  rootId: "initial-split",
-                  panes,
-                  groups: panes.map((pane) => ({
-                    id: pane.id,
-                    tabIds: [pane.id],
-                    activeTabId: pane.id,
-                  })),
-                  splits: [
-                    {
-                      id: "initial-split",
-                      orientation: "vertical",
-                      first: "chat",
-                      second: legacy.panel === "changes" ? "changes" : "terminal",
-                      ratio: 100 - legacy.size,
-                    },
-                  ],
-                };
+                    const layout: LegacyLayout = {
+                      rootId: "initial-split",
+                      panes,
+                      groups: panes.map((pane) => ({
+                        id: pane.id,
+                        tabIds: [pane.id],
+                        activeTabId: pane.id,
+                      })),
+                      splits: [
+                        {
+                          id: "initial-split",
+                          orientation: "vertical",
+                          first: "chat",
+                          second: legacy.panel === "changes" ? "changes" : "terminal",
+                          ratio: 100 - legacy.size,
+                        },
+                      ],
+                    };
 
-                yield* sql`UPDATE threads SET layout_json = ${JSON.stringify(layout)} WHERE id = ${legacy.id}`;
-              }
+                    yield* sql`UPDATE threads SET layout_json = ${JSON.stringify(layout)} WHERE id = ${legacy.id}`;
+                  }
 
-              if (threadColumnsNow.some((column) => column.name === "layout_panel")) {
-                yield* sql`ALTER TABLE threads DROP COLUMN layout_panel`;
-                yield* sql`ALTER TABLE threads DROP COLUMN layout_size`;
-                yield* sql`ALTER TABLE threads DROP COLUMN layout_repository_id`;
-              }
-            }
+                  if (threadColumnsNow.some((column) => column.name === "layout_panel")) {
+                    yield* sql`ALTER TABLE threads DROP COLUMN layout_panel`;
+                    yield* sql`ALTER TABLE threads DROP COLUMN layout_size`;
+                    yield* sql`ALTER TABLE threads DROP COLUMN layout_repository_id`;
+                  }
+                }
 
-            const ungrouped = yield* sql<{ id: string; layout: string }>`
+                const ungrouped = yield* sql<{ id: string; layout: string }>`
               SELECT id, layout_json AS layout FROM threads
               WHERE json_type(layout_json, '$.groups') IS NULL`;
 
-            for (const row of ungrouped) {
-              const previous = Schema.decodeUnknownSync(
-                Schema.fromJsonString(
-                  Schema.Struct({
-                    rootId: Schema.NullOr(Schema.String),
-                    panes: Schema.Array(ThreadPane),
-                    splits: Schema.Array(ThreadSplit),
-                  }),
-                ),
-              )(row.layout);
+                for (const row of ungrouped) {
+                  const previous = Schema.decodeUnknownSync(
+                    Schema.fromJsonString(
+                      Schema.Struct({
+                        rootId: Schema.NullOr(Schema.String),
+                        panes: Schema.Array(LegacyPane),
+                        splits: Schema.Array(LegacySplit),
+                      }),
+                    ),
+                  )(row.layout);
 
-              const layout = Schema.decodeUnknownSync(ThreadLayout)({
-                ...previous,
-                groups: previous.panes.map((pane) => ({
-                  id: pane.id,
-                  tabIds: [pane.id],
-                  activeTabId: pane.id,
-                })),
-              });
+                  const layout = Schema.decodeUnknownSync(LegacyLayout)({
+                    ...previous,
+                    groups: previous.panes.map((pane) => ({
+                      id: pane.id,
+                      tabIds: [pane.id],
+                      activeTabId: pane.id,
+                    })),
+                  });
 
-              yield* sql`UPDATE threads SET layout_json = ${JSON.stringify(layout)} WHERE id = ${row.id}`;
-            }
+                  yield* sql`UPDATE threads SET layout_json = ${JSON.stringify(layout)} WHERE id = ${row.id}`;
+                }
+              }
 
-            yield* sql`CREATE TABLE IF NOT EXISTS terminal_events (
+              yield* sql`CREATE TABLE IF NOT EXISTS terminal_events (
             session_id TEXT NOT NULL REFERENCES sessions(id),
             sequence INTEGER NOT NULL,
             event TEXT NOT NULL,
             PRIMARY KEY (session_id, sequence)
           )`;
 
-            yield* sql`CREATE TABLE IF NOT EXISTS navigation (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), project_id TEXT REFERENCES projects(id))`;
-            yield* sql`INSERT OR IGNORE INTO navigation (singleton, project_id) VALUES (1, NULL)`;
-            const navigationColumns = yield* sql<{ name: string }>`PRAGMA table_info(navigation)`;
+              yield* sql`CREATE TABLE IF NOT EXISTS navigation (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), project_id TEXT REFERENCES projects(id))`;
+              yield* sql`INSERT OR IGNORE INTO navigation (singleton, project_id) VALUES (1, NULL)`;
 
-            if (!navigationColumns.some((column) => column.name === "thread_id"))
-              yield* sql`ALTER TABLE navigation ADD COLUMN thread_id TEXT REFERENCES threads(id)`;
+              if (!renamed) {
+                const navigationColumns = yield* sql<{
+                  name: string;
+                }>`PRAGMA table_info(navigation)`;
 
-            yield* sql`DROP TABLE IF EXISTS forge_hosts`;
-            yield* sql`CREATE TABLE IF NOT EXISTS disabled_forge_hosts (
+                if (!navigationColumns.some((column) => column.name === "thread_id"))
+                  yield* sql`ALTER TABLE navigation ADD COLUMN thread_id TEXT REFERENCES threads(id)`;
+              }
+
+              yield* sql`DROP TABLE IF EXISTS forge_hosts`;
+              yield* sql`CREATE TABLE IF NOT EXISTS disabled_forge_hosts (
           provider TEXT NOT NULL,
           hostname TEXT NOT NULL,
           PRIMARY KEY (provider, hostname)
         )`;
 
-            yield* sql`CREATE TABLE IF NOT EXISTS rephrase_settings (
+              yield* sql`CREATE TABLE IF NOT EXISTS rephrase_settings (
           singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
           settings TEXT NOT NULL
         )`;
 
-            yield* sql`CREATE TABLE IF NOT EXISTS conversation_settings (
+              if (!renamed) {
+                yield* sql`CREATE TABLE IF NOT EXISTS conversation_settings (
           singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
           settings TEXT NOT NULL
         )`;
+              }
 
-            yield* sql`CREATE TABLE IF NOT EXISTS generation_usage (
+              yield* sql`CREATE TABLE IF NOT EXISTS generation_usage (
           id TEXT PRIMARY KEY,
           kind TEXT NOT NULL,
           created_at TEXT NOT NULL,
           report TEXT NOT NULL
         )`;
 
-            yield* sql`CREATE TABLE IF NOT EXISTS approval_rules (
+              yield* sql`CREATE TABLE IF NOT EXISTS approval_rules (
           repository_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
           rule TEXT NOT NULL,
           created_at TEXT NOT NULL,
           PRIMARY KEY (repository_id, rule)
         )`;
 
-            yield* sql`CREATE TABLE IF NOT EXISTS drafts (
+              yield* sql`CREATE TABLE IF NOT EXISTS drafts (
           id TEXT PRIMARY KEY,
           project_id TEXT NOT NULL REFERENCES projects(id),
           title TEXT NOT NULL,
@@ -852,8 +990,8 @@ export async function openDatabase(filename: string): Promise<Database> {
           launched_at TEXT
         )`;
 
-            // SAFETY: idempotent and outside user_version, so this table never competes for a version number with another branch.
-            yield* sql`CREATE TABLE IF NOT EXISTS devices (
+              // SAFETY: idempotent and outside user_version, so this table never competes for a version number with another branch.
+              yield* sql`CREATE TABLE IF NOT EXISTS devices (
           id TEXT PRIMARY KEY,
           name TEXT NOT NULL,
           scopes TEXT NOT NULL,
@@ -866,8 +1004,8 @@ export async function openDatabase(filename: string): Promise<Database> {
           revoked_at TEXT
         )`;
 
-            // SAFETY: idempotent and outside user_version, like devices, so Brigade never competes for a version number with another branch.
-            yield* sql`CREATE TABLE IF NOT EXISTS bots (
+              // SAFETY: idempotent and outside user_version, like devices, so Brigade never competes for a version number with another branch.
+              yield* sql`CREATE TABLE IF NOT EXISTS bots (
           id TEXT PRIMARY KEY,
           name TEXT NOT NULL,
           title TEXT NOT NULL,
@@ -887,18 +1025,18 @@ export async function openDatabase(filename: string): Promise<Database> {
           archived_at TEXT
         )`;
 
-            yield* sql`CREATE INDEX IF NOT EXISTS bots_position ON bots(position, id)`;
+              yield* sql`CREATE INDEX IF NOT EXISTS bots_position ON bots(position, id)`;
 
-            // SAFETY: @bot mentions resolve by name, so active names are unique regardless of case; archiving frees a name.
-            yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS bots_active_name ON bots(lower(name))
+              // SAFETY: @bot mentions resolve by name, so active names are unique regardless of case; archiving frees a name.
+              yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS bots_active_name ON bots(lower(name))
             WHERE archived_at IS NULL`;
 
-            yield* sql`CREATE TABLE IF NOT EXISTS brigade_settings (
+              yield* sql`CREATE TABLE IF NOT EXISTS brigade_settings (
           singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
           default_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL
         )`;
 
-            yield* sql`CREATE TABLE IF NOT EXISTS remote_listener (
+              yield* sql`CREATE TABLE IF NOT EXISTS remote_listener (
           singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
           enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
           host TEXT NOT NULL,
@@ -906,81 +1044,76 @@ export async function openDatabase(filename: string): Promise<Database> {
           public_url TEXT
         )`;
 
-            // SAFETY: idempotent and outside user_version; deleting Threads checks these foreign keys row by row.
-            yield* sql`CREATE INDEX IF NOT EXISTS conversation_events_run ON conversation_events(run_id)`;
-            yield* sql`CREATE INDEX IF NOT EXISTS conversation_runs_thread ON conversation_runs(thread_id)`;
-            yield* sql`CREATE INDEX IF NOT EXISTS conversation_runs_parent ON conversation_runs(parent_run_id)`;
-            yield* sql`CREATE INDEX IF NOT EXISTS sessions_thread ON sessions(thread_id)`;
-            yield* sql`CREATE INDEX IF NOT EXISTS attachments_thread ON attachments(thread_id)`;
+              const draftColumns = yield* sql<{ name: string }>`PRAGMA table_info(drafts)`;
 
-            const draftColumns = yield* sql<{ name: string }>`PRAGMA table_info(drafts)`;
+              if (draftColumns.some((column) => column.name === "prompt")) {
+                yield* sql`ALTER TABLE drafts RENAME COLUMN prompt TO body`;
+                yield* sql`ALTER TABLE drafts DROP COLUMN mentions_json`;
+              }
 
-            if (draftColumns.some((column) => column.name === "prompt")) {
-              yield* sql`ALTER TABLE drafts RENAME COLUMN prompt TO body`;
-              yield* sql`ALTER TABLE drafts DROP COLUMN mentions_json`;
-            }
+              const [version] = yield* sql<{ user_version: number }>`PRAGMA user_version`;
 
-            const [version] = yield* sql<{ user_version: number }>`PRAGMA user_version`;
-
-            if (version?.user_version === 0) {
-              yield* sql`INSERT OR IGNORE INTO disabled_forge_hosts (provider, hostname)
+              if (version?.user_version === 0) {
+                yield* sql`INSERT OR IGNORE INTO disabled_forge_hosts (provider, hostname)
               SELECT 'forgejo', hostname FROM disabled_forge_hosts WHERE provider = 'gitea'`;
 
-              yield* sql`PRAGMA user_version = 1`;
-            }
+                yield* sql`PRAGMA user_version = 1`;
+              }
 
-            if ((version?.user_version ?? 0) < 2) {
-              yield* sql`INSERT INTO agent_accounts (id, harness_id, name, config_directory, enabled)
+              if ((version?.user_version ?? 0) < 2) {
+                yield* sql`INSERT INTO agent_accounts (id, harness_id, name, config_directory, enabled)
               VALUES (${randomUUID()}, 'claude', 'Claude Code default', NULL, 1),
                 (${randomUUID()}, 'codex', 'Codex default', NULL, 1)`;
 
-              yield* sql`UPDATE threads SET agent_account_id = (
+                if (!renamed)
+                  yield* sql`UPDATE threads SET agent_account_id = (
               SELECT id FROM agent_accounts
               WHERE harness_id = threads.harness_id AND config_directory IS NULL
             ) WHERE harness_id IN ('claude', 'codex') AND agent_account_id IS NULL`;
 
-              yield* sql`PRAGMA user_version = 2`;
-            }
+                yield* sql`PRAGMA user_version = 2`;
+              }
 
-            if ((version?.user_version ?? 0) < 3) yield* sql`PRAGMA user_version = 3`;
+              if ((version?.user_version ?? 0) < 3) yield* sql`PRAGMA user_version = 3`;
 
-            if ((version?.user_version ?? 0) < 4) {
-              yield* sql`UPDATE conversation_events SET event = json_set(event, '$.context',
+              if ((version?.user_version ?? 0) < 4) {
+                if (!renamed)
+                  yield* sql`UPDATE conversation_events SET event = json_set(event, '$.context',
                 json_object('mentions', json('[]'), 'attachments',
                   json(coalesce(json_extract(event, '$.context.attachments'), '[]'))))
               WHERE json_extract(event, '$.type') = 'message-start'
                 AND json_type(event, '$.context') = 'object'
                 AND json_type(event, '$.context.mentions') IS NULL`;
 
-              yield* sql`PRAGMA user_version = 4`;
-            }
-
-            if ((version?.user_version ?? 0) < 5) {
-              const [rephraseUsage] = yield* sql`SELECT name FROM sqlite_master
-                WHERE type = 'table' AND name = 'rephrase_usage'`;
-
-              if (rephraseUsage) {
-                yield* sql`INSERT INTO generation_usage (id, kind, created_at, report)
-                  SELECT id, 'rephrase', created_at, report FROM rephrase_usage`;
-
-                yield* sql`DROP TABLE rephrase_usage`;
+                yield* sql`PRAGMA user_version = 4`;
               }
 
-              yield* sql`PRAGMA user_version = 5`;
-            }
+              if ((version?.user_version ?? 0) < 5) {
+                const [rephraseUsage] = yield* sql`SELECT name FROM sqlite_master
+                WHERE type = 'table' AND name = 'rephrase_usage'`;
 
-            if ((version?.user_version ?? 0) < 6) {
-              const legacyAccountColumns = yield* sql<{
-                name: string;
-              }>`PRAGMA table_info(agent_accounts)`;
+                if (rephraseUsage) {
+                  yield* sql`INSERT INTO generation_usage (id, kind, created_at, report)
+                  SELECT id, 'rephrase', created_at, report FROM rephrase_usage`;
 
-              const engineConfig = legacyAccountColumns.some(
-                (column) => column.name === "engine_config",
-              )
-                ? "engine_config"
-                : "NULL";
+                  yield* sql`DROP TABLE rephrase_usage`;
+                }
 
-              yield* sql`CREATE TABLE agent_accounts_new (
+                yield* sql`PRAGMA user_version = 5`;
+              }
+
+              if ((version?.user_version ?? 0) < 6) {
+                const legacyAccountColumns = yield* sql<{
+                  name: string;
+                }>`PRAGMA table_info(agent_accounts)`;
+
+                const engineConfig = legacyAccountColumns.some(
+                  (column) => column.name === "engine_config",
+                )
+                  ? "engine_config"
+                  : "NULL";
+
+                yield* sql`CREATE TABLE agent_accounts_new (
                 id TEXT PRIMARY KEY,
                 harness_id TEXT NOT NULL,
                 name TEXT NOT NULL,
@@ -990,73 +1123,83 @@ export async function openDatabase(filename: string): Promise<Database> {
                 UNIQUE (harness_id, name)
               )`;
 
-              yield* sql`INSERT INTO agent_accounts_new
+                yield* sql`INSERT INTO agent_accounts_new
                 (id, harness_id, name, config_directory, enabled, engine_config)
                 SELECT id, harness_id, name, config_directory, enabled, ${sql.unsafe(engineConfig)}
                 FROM agent_accounts`;
 
-              yield* sql`DROP TABLE agent_accounts`;
-              yield* sql`ALTER TABLE agent_accounts_new RENAME TO agent_accounts`;
-              yield* sql`CREATE UNIQUE INDEX agent_accounts_default ON agent_accounts(harness_id)
+                yield* sql`DROP TABLE agent_accounts`;
+                yield* sql`ALTER TABLE agent_accounts_new RENAME TO agent_accounts`;
+                yield* sql`CREATE UNIQUE INDEX agent_accounts_default ON agent_accounts(harness_id)
                 WHERE config_directory IS NULL`;
 
-              yield* sql`UPDATE threads SET resume_token = json_object(
+                if (!renamed)
+                  yield* sql`UPDATE threads SET resume_token = json_object(
                   'engine', COALESCE(harness_id, 'claude'),
                   'value', harness_session_id,
                   'cwd', harness_session_cwd
                 ) WHERE harness_session_id IS NOT NULL AND resume_token IS NULL`;
 
-              yield* sql`CREATE INDEX IF NOT EXISTS conversation_events_type
+                if (!renamed)
+                  yield* sql`CREATE INDEX IF NOT EXISTS conversation_events_type
                 ON conversation_events(json_extract(event, '$.type'))`;
 
-              yield* sql`PRAGMA user_version = 6`;
-            }
+                yield* sql`PRAGMA user_version = 6`;
+              }
 
-            // SAFETY: each custom ACP agent is its own config-less account, so the one-native-account rule no longer covers them.
-            if ((version?.user_version ?? 0) < 7) {
-              yield* sql`DROP INDEX IF EXISTS agent_accounts_default`;
-              yield* sql`CREATE UNIQUE INDEX agent_accounts_default ON agent_accounts(harness_id)
+              // SAFETY: each custom ACP agent is its own config-less account, so the one-native-account rule no longer covers them.
+              if ((version?.user_version ?? 0) < 7) {
+                yield* sql`DROP INDEX IF EXISTS agent_accounts_default`;
+                yield* sql`CREATE UNIQUE INDEX agent_accounts_default ON agent_accounts(harness_id)
                 WHERE config_directory IS NULL AND harness_id <> 'custom-acp'`;
 
-              yield* sql`PRAGMA user_version = 7`;
-            }
+                yield* sql`PRAGMA user_version = 7`;
+              }
 
-            // SAFETY: the bots and brigade_settings tables are created above; version 8 only records that they exist.
-            if ((version?.user_version ?? 0) < 8) yield* sql`PRAGMA user_version = 8`;
+              // SAFETY: the bots and brigade_settings tables are created above; version 8 only records that they exist.
+              if ((version?.user_version ?? 0) < 8) yield* sql`PRAGMA user_version = 8`;
 
-            const harnessTables = (yield* sql<{ name: string }>`SELECT name FROM sqlite_master
+              const harnessTables = (yield* sql<{ name: string }>`SELECT name FROM sqlite_master
               WHERE type = 'table' AND name IN ('harness_settings', 'harness_models')`).map(
-              (table) => table.name,
-            );
+                (table) => table.name,
+              );
 
-            if (harnessTables.includes("harness_settings"))
-              yield* sql`INSERT OR IGNORE INTO agent_account_settings
+              if (harnessTables.includes("harness_settings"))
+                yield* sql`INSERT OR IGNORE INTO agent_account_settings
                 (agent_account_id, binary_path, launch_arguments, auto_compact_window)
                 SELECT agent_accounts.id, harness_settings.binary_path, harness_settings.launch_arguments,
                   harness_settings.auto_compact_window
                 FROM harness_settings JOIN agent_accounts ON agent_accounts.harness_id = harness_settings.harness_id`;
 
-            if (harnessTables.includes("harness_models"))
-              yield* sql`INSERT OR IGNORE INTO agent_account_models
+              if (harnessTables.includes("harness_models"))
+                yield* sql`INSERT OR IGNORE INTO agent_account_models
                 (agent_account_id, model_id, position, name, custom, favorite, enabled)
                 SELECT agent_accounts.id, harness_models.model_id, harness_models.position, harness_models.name,
                   harness_models.custom, harness_models.favorite, harness_models.enabled
                 FROM harness_models JOIN agent_accounts ON agent_accounts.harness_id = harness_models.harness_id`;
 
-            yield* sql`DROP TABLE IF EXISTS harness_settings`;
-            yield* sql`DROP TABLE IF EXISTS harness_models`;
+              yield* sql`DROP TABLE IF EXISTS harness_settings`;
+              yield* sql`DROP TABLE IF EXISTS harness_models`;
 
-            yield* sql`DROP TABLE IF EXISTS forge_preferences`;
+              yield* sql`DROP TABLE IF EXISTS forge_preferences`;
 
-            // SAFETY: runs after every resume_token migration so each primary conversation inherits its Thread's engine session.
-            yield* sql`INSERT OR IGNORE INTO conversations (id, thread_id, created_at, resume_token, harness_session_cwd)
+              if (!renamed) {
+                // SAFETY: runs after every resume_token migration so each primary conversation inherits its Thread's engine session.
+                yield* sql`INSERT OR IGNORE INTO conversations (id, thread_id, created_at, resume_token, harness_session_cwd)
               SELECT id, id, COALESCE(
                 (SELECT MIN(json_extract(event, '$.createdAt')) FROM conversation_events
                   WHERE conversation_id = threads.id),
                 NULLIF(last_activity_at, ''),
                 ${new Date().toISOString()}
               ), resume_token, harness_session_cwd FROM threads
-              WHERE id NOT IN (SELECT id FROM conversations)`;
+              WHERE harness_id IS NOT NULL AND id NOT IN (SELECT id FROM conversations)`;
+              }
+            });
+
+            if (!renamed) yield* renameToTasksAndThreads;
+            const [named] = yield* sql<{ user_version: number }>`PRAGMA user_version`;
+
+            if ((named?.user_version ?? 0) < 9) yield* sql`PRAGMA user_version = 9`;
 
             yield* sql`INSERT OR IGNORE INTO machine (singleton, id) VALUES (1, ${randomUUID()})`;
             const violations = yield* sql`PRAGMA foreign_key_check`;
@@ -1086,76 +1229,80 @@ export async function openDatabase(filename: string): Promise<Database> {
       ON CONFLICT(project_id, git_directory) DO NOTHING`;
     });
 
-  const saveWorkspaces = (thread: Thread) =>
+  const saveWorkspaces = (task: Task) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
-      for (const workspace of thread.workspaces)
-        yield* sql`INSERT INTO thread_workspaces (thread_id, project_id, repository_id, branch, workspace_path)
-        VALUES (${thread.id}, ${thread.projectId}, ${workspace.repositoryId}, ${workspace.branch}, ${workspace.workspacePath})`;
+      for (const workspace of task.workspaces)
+        yield* sql`INSERT INTO task_workspaces (task_id, project_id, repository_id, branch, workspace_path)
+        VALUES (${task.id}, ${task.projectId}, ${workspace.repositoryId}, ${workspace.branch}, ${workspace.workspacePath})`;
     });
 
-  const ensurePrimaryConversation = (threadId: string) =>
+  const ensurePrimaryThread = (taskId: string) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT OR IGNORE INTO conversations (id, thread_id, created_at)
-      SELECT id, id, ${new Date().toISOString()} FROM threads WHERE id = ${threadId}`;
+      yield* sql`INSERT OR IGNORE INTO threads
+        (id, task_id, created_at, last_activity_at, last_read_at)
+      SELECT id, id, ${new Date().toISOString()}, last_activity_at, last_read_at FROM tasks
+      WHERE id = ${taskId} AND harness_id IS NOT NULL`;
     });
 
-  const conversationOwner = (conversationId: string) =>
+  const threadOwner = (threadId: string) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const [row] = yield* sql<{ threadId: string }>`SELECT thread_id AS threadId FROM conversations
-      WHERE id = ${conversationId}
-      UNION ALL SELECT id AS threadId FROM threads WHERE id = ${conversationId}
+      const [row] = yield* sql<{ taskId: string }>`SELECT task_id AS taskId FROM threads
+      WHERE id = ${threadId}
+      UNION ALL SELECT id AS taskId FROM tasks WHERE id = ${threadId} AND harness_id IS NOT NULL
       LIMIT 1`;
 
-      return row?.threadId ?? null;
+      return row?.taskId ?? null;
     });
 
-  const insertConversationEvent = (input: ConversationEventInput) =>
+  const insertThreadEvent = (input: ThreadEventInput) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const [run] = yield* sql<{
         status: string;
         parentRunId: string | null;
-        conversationId: string;
-      }>`SELECT status, parent_run_id AS parentRunId, conversation_id AS conversationId
-      FROM conversation_runs WHERE id = ${input.runId} AND thread_id = ${input.threadId}`;
+        threadId: string;
+      }>`SELECT status, parent_run_id AS parentRunId, thread_id AS threadId
+      FROM thread_runs WHERE id = ${input.runId} AND task_id = ${input.taskId}`;
 
       if (!run || !["preparing", "running", "awaiting-approval"].includes(run.status))
-        return yield* Effect.fail(new Error("Invalid conversation event transition"));
+        return yield* Effect.fail(new Error("Invalid thread event transition"));
 
       const [last] = yield* sql<{ sequence: number }>`SELECT COALESCE(MAX(sequence), 0) AS sequence
-      FROM conversation_events WHERE conversation_id = ${run.conversationId}`;
+      FROM thread_events WHERE thread_id = ${run.threadId}`;
 
-      const event = Schema.decodeUnknownSync(ConversationEvent)({
+      const event = Schema.decodeUnknownSync(ThreadEvent)({
         ...input,
         sequence: (last?.sequence ?? 0) + 1,
         createdAt: new Date().toISOString(),
       });
 
-      yield* sql`INSERT INTO conversation_events (thread_id, conversation_id, run_id, sequence, event)
-      VALUES (${event.threadId}, ${run.conversationId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
+      yield* sql`INSERT INTO thread_events (task_id, thread_id, run_id, sequence, event)
+      VALUES (${event.taskId}, ${run.threadId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
 
       if (event.type === "run-status") {
-        yield* sql`UPDATE conversation_runs SET status = ${event.status} WHERE id = ${event.runId}`;
+        yield* sql`UPDATE thread_runs SET status = ${event.status} WHERE id = ${event.runId}`;
 
         if (
           run.parentRunId === null &&
           !["preparing", "running", "awaiting-approval"].includes(event.status)
         )
-          yield* sql`UPDATE threads SET last_activity_at = ${event.createdAt} WHERE id = ${event.threadId}`;
+          yield* sql`UPDATE tasks SET last_activity_at = ${event.createdAt} WHERE id = ${event.taskId}`;
+
+        yield* sql`UPDATE threads SET last_activity_at = ${event.createdAt} WHERE id = ${run.threadId}`;
       }
 
       return event;
     });
 
   const insertUserMessage = (
-    threadId: string,
+    taskId: string,
     runId: string,
     prompt: string,
-    requested: ConversationRunContext,
+    requested: ThreadRunContext,
   ) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -1168,16 +1315,16 @@ export async function openDatabase(filename: string): Promise<Database> {
           mediaType: string;
           size: number;
         }>`SELECT id, name, media_type AS mediaType, size FROM attachments
-        WHERE id = ${attachmentId} AND thread_id IS NULL`;
+        WHERE id = ${attachmentId} AND task_id IS NULL`;
 
         if (!row) return yield* Effect.fail(new AttachmentUnavailableError());
-        yield* sql`UPDATE attachments SET thread_id = ${threadId} WHERE id = ${attachmentId}`;
+        yield* sql`UPDATE attachments SET task_id = ${taskId} WHERE id = ${attachmentId}`;
         attachments.push(Schema.decodeUnknownSync(MessageAttachment)(row));
       }
 
       const context: MessageContext = { mentions: requested.mentions, attachments };
       const messageId = randomUUID();
-      const events: ConversationEvent[] = [];
+      const events: ThreadEvent[] = [];
 
       for (const event of [
         context.mentions.length || context.attachments.length
@@ -1186,7 +1333,7 @@ export async function openDatabase(filename: string): Promise<Database> {
         { type: "message-delta" as const, messageId, text: prompt },
         { type: "message-end" as const, messageId },
       ])
-        events.push(yield* insertConversationEvent({ ...event, threadId, runId }));
+        events.push(yield* insertThreadEvent({ ...event, taskId, runId }));
 
       return events;
     });
@@ -1323,7 +1470,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           }
 
           const [navigation] =
-            yield* sql`SELECT project_id AS lastProjectId, thread_id AS lastThreadId FROM navigation WHERE singleton = 1`;
+            yield* sql`SELECT project_id AS lastProjectId, task_id AS lastTaskId FROM navigation WHERE singleton = 1`;
 
           const disabledForgeHosts =
             yield* sql`SELECT provider, hostname FROM disabled_forge_hosts ORDER BY provider, hostname`;
@@ -1332,9 +1479,9 @@ export async function openDatabase(filename: string): Promise<Database> {
             settings: string;
           }>`SELECT settings FROM rephrase_settings WHERE singleton = 1`;
 
-          const [conversation] = yield* sql<{
+          const [thread] = yield* sql<{
             settings: string;
-          }>`SELECT settings FROM conversation_settings WHERE singleton = 1`;
+          }>`SELECT settings FROM thread_settings WHERE singleton = 1`;
 
           const agentAccounts = yield* sql<{
             id: string;
@@ -1347,7 +1494,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             ORDER BY CASE harness_id WHEN 'claude' THEN 0 ELSE 1 END,
               config_directory IS NOT NULL, name, id`;
 
-          const threads = yield* sql<{
+          const tasks = yield* sql<{
             id: string;
             projectId: string;
             name: string;
@@ -1369,36 +1516,40 @@ export async function openDatabase(filename: string): Promise<Database> {
               approval_mode AS approvalMode, plan_mode AS planMode,
               layout_json AS layout, last_activity_at AS lastActivityAt,
               last_read_at AS lastReadAt, archived_at AS archivedAt
-            FROM threads ORDER BY name, id`;
+            FROM tasks ORDER BY name, id`;
+
+          const threads = yield* sql`SELECT id, task_id AS taskId, created_at AS createdAt,
+              last_activity_at AS lastActivityAt, last_read_at AS lastReadAt
+            FROM threads ORDER BY task_id, created_at, id`;
 
           const workspaces = yield* sql<{
-            threadId: string;
+            taskId: string;
             repositoryId: string;
             branch: string | null;
             workspacePath: string;
           }>`
-            SELECT thread_id AS threadId, repository_id AS repositoryId, branch, workspace_path AS workspacePath
-            FROM thread_workspaces ORDER BY thread_id, repository_id`;
+            SELECT task_id AS taskId, repository_id AS repositoryId, branch, workspace_path AS workspacePath
+            FROM task_workspaces ORDER BY task_id, repository_id`;
 
-          const byThread = new Map<string, ThreadWorkspace[]>();
+          const byTask = new Map<string, TaskWorkspace[]>();
 
-          for (const { threadId, ...workspace } of workspaces) {
-            const items = byThread.get(threadId) ?? [];
+          for (const { taskId, ...workspace } of workspaces) {
+            const items = byTask.get(taskId) ?? [];
             items.push(workspace);
-            byThread.set(threadId, items);
+            byTask.set(taskId, items);
           }
 
           const sessions =
-            yield* sql`SELECT id, thread_id AS threadId, repository_id AS repositoryId, kind,
+            yield* sql`SELECT id, task_id AS taskId, repository_id AS repositoryId, kind,
             execution_id AS executionId, status, exit_code AS exitCode FROM sessions ORDER BY rowid`;
 
           const diffSessions = yield* sql<{
             id: string;
-            threadId: string;
+            taskId: string;
             repositoryId: string;
             path: string | null;
             staged: number;
-          }>`SELECT id, thread_id AS threadId, repository_id AS repositoryId, path, staged
+          }>`SELECT id, task_id AS taskId, repository_id AS repositoryId, path, staged
             FROM diff_sessions ORDER BY rowid`;
 
           const drafts = yield* sql<{
@@ -1408,11 +1559,11 @@ export async function openDatabase(filename: string): Promise<Database> {
             body: string;
             createdAt: string;
             updatedAt: string;
-            launchedThreadId: string | null;
+            launchedTaskId: string | null;
             launchedAt: string | null;
           }>`SELECT id, project_id AS projectId, title, body,
               created_at AS createdAt, updated_at AS updatedAt,
-              launched_thread_id AS launchedThreadId, launched_at AS launchedAt
+              launched_task_id AS launchedTaskId, launched_at AS launchedAt
             FROM drafts ORDER BY created_at DESC, id`;
 
           const [brigade] = yield* sql<{
@@ -1427,15 +1578,16 @@ export async function openDatabase(filename: string): Promise<Database> {
             agentAccounts: Schema.decodeUnknownSync(Schema.Array(AgentAccount))(
               agentAccounts.map((account) => ({ ...account, enabled: account.enabled === 1 })),
             ),
-            threads: Schema.decodeUnknownSync(Schema.Array(Thread))(
-              threads.map(({ layout, fastMode, planMode, ...thread }) => ({
-                ...thread,
+            tasks: Schema.decodeUnknownSync(Schema.Array(Task))(
+              tasks.map(({ layout, fastMode, planMode, ...task }) => ({
+                ...task,
                 fastMode: fastMode === 1,
                 planMode: planMode === 1,
-                workspaces: byThread.get(thread.id) ?? [],
-                layout: Schema.decodeUnknownSync(Schema.fromJsonString(ThreadLayout))(layout),
+                workspaces: byTask.get(task.id) ?? [],
+                layout: Schema.decodeUnknownSync(Schema.fromJsonString(TaskLayout))(layout),
               })),
             ),
+            threads: Schema.decodeUnknownSync(Schema.Array(Thread))(threads),
             sessions: Schema.decodeUnknownSync(Schema.Array(Session))([
               ...sessions,
               ...diffSessions.map(({ path, staged, ...session }) => ({
@@ -1453,7 +1605,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             ...Schema.decodeUnknownSync(
               Schema.Struct({
                 lastProjectId: Schema.NullOr(ProjectId),
-                lastThreadId: Schema.NullOr(ThreadId),
+                lastTaskId: Schema.NullOr(TaskId),
               }),
             )(navigation),
             disabledForgeHosts: Schema.decodeUnknownSync(Schema.Array(ForgeHost))(
@@ -1467,11 +1619,11 @@ export async function openDatabase(filename: string): Promise<Database> {
                   rephrase.settings,
                 ).pipe(Option.getOrElse(() => defaultRephraseSettings))
               : defaultRephraseSettings,
-            conversationSettings: conversation
-              ? Schema.decodeUnknownOption(Schema.fromJsonString(ConversationSettings))(
-                  conversation.settings,
-                ).pipe(Option.getOrElse(() => defaultConversationSettings))
-              : defaultConversationSettings,
+            threadSettings: thread
+              ? Schema.decodeUnknownOption(Schema.fromJsonString(ThreadSettings))(
+                  thread.settings,
+                ).pipe(Option.getOrElse(() => defaultThreadSettings))
+              : defaultThreadSettings,
           };
         }),
       ),
@@ -1515,15 +1667,15 @@ export async function openDatabase(filename: string): Promise<Database> {
             ON CONFLICT(singleton) DO UPDATE SET settings = excluded.settings`;
         }),
       ),
-    setConversationSettings: (input) =>
+    setThreadSettings: (input) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const settings = Schema.encodeSync(Schema.fromJsonString(ConversationSettings))(
-            Schema.decodeUnknownSync(ConversationSettings)(input),
+          const settings = Schema.encodeSync(Schema.fromJsonString(ThreadSettings))(
+            Schema.decodeUnknownSync(ThreadSettings)(input),
           );
 
-          yield* sql`INSERT INTO conversation_settings (singleton, settings) VALUES (1, ${settings})
+          yield* sql`INSERT INTO thread_settings (singleton, settings) VALUES (1, ${settings})
             ON CONFLICT(singleton) DO UPDATE SET settings = excluded.settings`;
         }),
       ),
@@ -1787,7 +1939,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           const sql = yield* SqlClient.SqlClient;
           const rows = yield* sql`DELETE FROM agent_accounts
             WHERE id = ${id} AND (config_directory IS NOT NULL OR harness_id = 'custom-acp') AND NOT EXISTS (
-              SELECT 1 FROM threads WHERE agent_account_id = agent_accounts.id
+              SELECT 1 FROM tasks WHERE agent_account_id = agent_accounts.id
             ) RETURNING id`;
 
           return rows.length !== 0;
@@ -1899,97 +2051,97 @@ export async function openDatabase(filename: string): Promise<Database> {
               const projects = yield* sql`SELECT id FROM projects WHERE id = ${projectId}`;
 
               if (projects.length === 0) return { status: "missing" as const };
-              const threads = sql<{
+              const tasks = sql<{
                 id: string;
-              }>`SELECT id FROM threads WHERE project_id = ${projectId}`;
+              }>`SELECT id FROM tasks WHERE project_id = ${projectId}`;
 
-              const busy = yield* sql`SELECT 1 FROM conversation_runs
-                WHERE thread_id IN (${threads})
+              const busy = yield* sql`SELECT 1 FROM thread_runs
+                WHERE task_id IN (${tasks})
                   AND status IN ('preparing', 'running', 'awaiting-approval')
                 UNION ALL SELECT 1 FROM sessions
-                WHERE thread_id IN (${threads}) AND status = 'running' LIMIT 1`;
+                WHERE task_id IN (${tasks}) AND status = 'running' LIMIT 1`;
 
               if (busy.length > 0) return { status: "busy" as const };
-              const threadIds = (yield* threads).map((row) => row.id);
+              const taskIds = (yield* tasks).map((row) => row.id);
               const attachmentIds = (yield* sql<{ id: string }>`SELECT id FROM attachments
-                WHERE thread_id IN (${threads})`).map((row) => row.id);
+                WHERE task_id IN (${tasks})`).map((row) => row.id);
 
-              yield* sql`UPDATE navigation SET project_id = NULL, thread_id = NULL
-                WHERE project_id = ${projectId} OR thread_id IN (${threads})`;
+              yield* sql`UPDATE navigation SET project_id = NULL, task_id = NULL
+                WHERE project_id = ${projectId} OR task_id IN (${tasks})`;
 
               yield* sql`DELETE FROM terminal_events WHERE session_id IN (
-                SELECT id FROM sessions WHERE thread_id IN (${threads}))`;
+                SELECT id FROM sessions WHERE task_id IN (${tasks}))`;
 
-              yield* sql`DELETE FROM sessions WHERE thread_id IN (${threads})`;
+              yield* sql`DELETE FROM sessions WHERE task_id IN (${tasks})`;
               yield* sql`DELETE FROM diff_sessions WHERE project_id = ${projectId}`;
-              yield* sql`DELETE FROM conversation_events WHERE thread_id IN (${threads})`;
-              yield* sql`DELETE FROM conversation_runs WHERE thread_id IN (${threads})`;
-              yield* sql`DELETE FROM conversations WHERE thread_id IN (${threads})`;
-              yield* sql`DELETE FROM attachments WHERE thread_id IN (${threads})`;
-              yield* sql`DELETE FROM thread_workspaces WHERE project_id = ${projectId}`;
+              yield* sql`DELETE FROM thread_events WHERE task_id IN (${tasks})`;
+              yield* sql`DELETE FROM thread_runs WHERE task_id IN (${tasks})`;
+              yield* sql`DELETE FROM threads WHERE task_id IN (${tasks})`;
+              yield* sql`DELETE FROM attachments WHERE task_id IN (${tasks})`;
+              yield* sql`DELETE FROM task_workspaces WHERE project_id = ${projectId}`;
               yield* sql`DELETE FROM drafts WHERE project_id = ${projectId}`;
-              yield* sql`DELETE FROM threads WHERE project_id = ${projectId}`;
+              yield* sql`DELETE FROM tasks WHERE project_id = ${projectId}`;
               yield* sql`DELETE FROM repositories WHERE project_id = ${projectId}`;
               yield* sql`DELETE FROM projects WHERE id = ${projectId}`;
 
-              return { status: "deleted" as const, threadIds, attachmentIds };
+              return { status: "deleted" as const, taskIds, attachmentIds };
             }),
           );
         }),
       ),
-    updateThread: (input) =>
+    updateTask: (input) =>
       runtime.runPromise(
         Effect.gen(function* () {
-          const thread = Schema.decodeUnknownSync(Thread)(input);
+          const task = Schema.decodeUnknownSync(Task)(input);
           const sql = yield* SqlClient.SqlClient;
           yield* sql.withTransaction(
             Effect.gen(function* () {
               const [existing] =
-                yield* sql`SELECT id FROM threads WHERE id = ${thread.id} AND project_id = ${thread.projectId}`;
+                yield* sql`SELECT id FROM tasks WHERE id = ${task.id} AND project_id = ${task.projectId}`;
 
               if (!existing)
-                return yield* Effect.fail(new Error("Thread no longer belongs to this Project"));
+                return yield* Effect.fail(new Error("Task no longer belongs to this Project"));
 
-              yield* sql`UPDATE threads SET name = ${thread.name}
-                WHERE id = ${thread.id} AND name = ${defaultThreadName}`;
+              yield* sql`UPDATE tasks SET name = ${task.name}
+                WHERE id = ${task.id} AND name = ${defaultTaskName}`;
 
-              yield* sql`DELETE FROM thread_workspaces WHERE thread_id = ${thread.id}`;
-              yield* saveWorkspaces(thread);
+              yield* sql`DELETE FROM task_workspaces WHERE task_id = ${task.id}`;
+              yield* saveWorkspaces(task);
             }),
           );
         }),
       ),
-    renameThread: (threadId, input) =>
+    renameTask: (taskId, input) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const name = yield* Effect.try({
-            try: () => Schema.decodeUnknownSync(Thread.fields.name)(input.trim()),
-            catch: () => new Error("Thread name must be nonblank"),
+            try: () => Schema.decodeUnknownSync(Task.fields.name)(input.trim()),
+            catch: () => new Error("Task name must be nonblank"),
           });
 
           const sql = yield* SqlClient.SqlClient;
           const rows =
-            yield* sql`UPDATE threads SET name = ${name} WHERE id = ${threadId} RETURNING id`;
+            yield* sql`UPDATE tasks SET name = ${name} WHERE id = ${taskId} RETURNING id`;
 
           return rows.length !== 0;
         }),
       ),
-    nameThread: (threadId, input) =>
+    nameTask: (taskId, input) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const name = yield* Effect.try({
-            try: () => Schema.decodeUnknownSync(Thread.fields.name)(input.trim()),
-            catch: () => new Error("Thread name must be nonblank"),
+            try: () => Schema.decodeUnknownSync(Task.fields.name)(input.trim()),
+            catch: () => new Error("Task name must be nonblank"),
           });
 
           const sql = yield* SqlClient.SqlClient;
-          const rows = yield* sql`UPDATE threads SET name = ${name}
-            WHERE id = ${threadId} AND name = ${defaultThreadName} RETURNING id`;
+          const rows = yield* sql`UPDATE tasks SET name = ${name}
+            WHERE id = ${taskId} AND name = ${defaultTaskName} RETURNING id`;
 
           return rows.length !== 0;
         }),
       ),
-    setThreadArchived: (threadId, archived) =>
+    setTaskArchived: (taskId, archived) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -1997,82 +2149,97 @@ export async function openDatabase(filename: string): Promise<Database> {
           return yield* sql.withTransaction(
             Effect.gen(function* () {
               const rows = archived
-                ? yield* sql`UPDATE threads SET archived_at = COALESCE(archived_at, ${new Date().toISOString()})
-                    WHERE id = ${threadId} RETURNING id`
-                : yield* sql`UPDATE threads SET archived_at = NULL WHERE id = ${threadId} RETURNING id`;
+                ? yield* sql`UPDATE tasks SET archived_at = COALESCE(archived_at, ${new Date().toISOString()})
+                    WHERE id = ${taskId} RETURNING id`
+                : yield* sql`UPDATE tasks SET archived_at = NULL WHERE id = ${taskId} RETURNING id`;
 
               if (archived)
-                yield* sql`UPDATE navigation SET thread_id = NULL
-                  WHERE singleton = 1 AND thread_id = ${threadId}`;
+                yield* sql`UPDATE navigation SET task_id = NULL
+                  WHERE singleton = 1 AND task_id = ${taskId}`;
 
               return rows.length !== 0;
             }),
           );
         }),
       ),
-    restoreArchivedThreads: (threadIds) =>
+    restoreArchivedTasks: (taskIds) =>
       runtime.runPromise(
         Effect.gen(function* () {
-          if (threadIds.length === 0) return [];
+          if (taskIds.length === 0) return [];
           const sql = yield* SqlClient.SqlClient;
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
-              const rows = yield* sql<{ id: string }>`UPDATE threads SET archived_at = NULL
-                WHERE id IN ${sql.in(threadIds)} AND archived_at IS NOT NULL RETURNING id`;
+              const rows = yield* sql<{ id: string }>`UPDATE tasks SET archived_at = NULL
+                WHERE id IN ${sql.in(taskIds)} AND archived_at IS NOT NULL RETURNING id`;
 
               return rows.map((row) => row.id);
             }),
           );
         }),
       ),
-    deleteThreads: (candidates, scope) =>
+    deleteTasks: (candidates, scope) =>
       runtime.runPromise(
         Effect.gen(function* () {
-          if (candidates.length === 0)
-            return { status: "deleted" as const, threadIds: [], attachmentIds: [] };
-
+          if (candidates.length === 0) return { taskIds: [], attachmentIds: [] };
           const sql = yield* SqlClient.SqlClient;
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
-              const matching = sql<{ id: string }>`SELECT id FROM threads
+              const taskIds = (yield* sql<{ id: string }>`SELECT id FROM tasks
                 WHERE id IN ${sql.in(candidates)}
-                  AND (${scope} = 'any' OR archived_at IS NOT NULL)`;
+                  AND (${scope} = 'any' OR archived_at IS NOT NULL)
+                  AND id NOT IN (SELECT task_id FROM thread_runs
+                    WHERE status IN ('preparing', 'running', 'awaiting-approval'))
+                  AND id NOT IN (SELECT task_id FROM sessions WHERE status = 'running')`).map(
+                (row) => row.id,
+              );
 
-              const busy = yield* sql`SELECT 1 FROM conversation_runs
-                WHERE thread_id IN (${matching})
-                  AND status IN ('preparing', 'running', 'awaiting-approval')
-                UNION ALL SELECT 1 FROM sessions
-                WHERE thread_id IN (${matching}) AND status = 'running' LIMIT 1`;
-
-              if (busy.length > 0) return { status: "busy" as const };
-              const threadIds = (yield* matching).map((row) => row.id);
-
-              if (threadIds.length === 0)
-                return { status: "deleted" as const, threadIds, attachmentIds: [] };
-
-              const threads = sql.in(threadIds);
+              if (taskIds.length === 0) return { taskIds, attachmentIds: [] };
+              const tasks = sql.in(taskIds);
               const attachmentIds = (yield* sql<{ id: string }>`SELECT id FROM attachments
-                WHERE thread_id IN ${threads}`).map((row) => row.id);
+                WHERE task_id IN ${tasks}`).map((row) => row.id);
 
-              yield* sql`UPDATE navigation SET thread_id = NULL WHERE thread_id IN ${threads}`;
+              yield* sql`UPDATE navigation SET task_id = NULL WHERE task_id IN ${tasks}`;
               yield* sql`DELETE FROM terminal_events WHERE session_id IN (
-                SELECT id FROM sessions WHERE thread_id IN ${threads})`;
+                SELECT id FROM sessions WHERE task_id IN ${tasks})`;
 
-              yield* sql`DELETE FROM sessions WHERE thread_id IN ${threads}`;
-              yield* sql`DELETE FROM diff_sessions WHERE thread_id IN ${threads}`;
-              yield* sql`DELETE FROM conversation_events WHERE thread_id IN ${threads}`;
-              yield* sql`DELETE FROM conversation_runs WHERE thread_id IN ${threads}`;
-              yield* sql`DELETE FROM conversations WHERE thread_id IN ${threads}`;
-              yield* sql`DELETE FROM attachments WHERE thread_id IN ${threads}`;
-              yield* sql`DELETE FROM thread_workspaces WHERE thread_id IN ${threads}`;
-              yield* sql`UPDATE drafts SET launched_thread_id = NULL
-                WHERE launched_thread_id IN ${threads}`;
+              yield* sql`DELETE FROM sessions WHERE task_id IN ${tasks}`;
+              yield* sql`DELETE FROM diff_sessions WHERE task_id IN ${tasks}`;
+              yield* sql`DELETE FROM thread_events WHERE task_id IN ${tasks}`;
+              yield* sql`DELETE FROM thread_runs WHERE task_id IN ${tasks}`;
+              yield* sql`DELETE FROM threads WHERE task_id IN ${tasks}`;
+              yield* sql`DELETE FROM attachments WHERE task_id IN ${tasks}`;
+              yield* sql`DELETE FROM task_workspaces WHERE task_id IN ${tasks}`;
+              yield* sql`UPDATE drafts SET launched_task_id = NULL
+                WHERE launched_task_id IN ${tasks}`;
 
-              yield* sql`DELETE FROM threads WHERE id IN ${threads}`;
+              yield* sql`DELETE FROM tasks WHERE id IN ${tasks}`;
 
-              return { status: "deleted" as const, threadIds, attachmentIds };
+              return { taskIds, attachmentIds };
+            }),
+          );
+        }),
+      ),
+    setTaskRead: (taskId, read) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const rows = read
+                ? yield* sql`UPDATE tasks SET last_read_at = last_activity_at WHERE id = ${taskId} RETURNING id`
+                : yield* sql`UPDATE tasks SET last_read_at = NULL WHERE id = ${taskId} RETURNING id`;
+
+              if (read)
+                yield* sql`UPDATE threads SET last_read_at = last_activity_at WHERE task_id = ${taskId}`;
+              else
+                yield* sql`UPDATE threads SET last_read_at = NULL WHERE id = (
+                  SELECT id FROM threads WHERE task_id = ${taskId}
+                  ORDER BY last_activity_at DESC, id LIMIT 1)`;
+
+              return rows.length !== 0;
             }),
           );
         }),
@@ -2088,12 +2255,12 @@ export async function openDatabase(filename: string): Promise<Database> {
           return rows.length !== 0;
         }),
       ),
-    setThreadPlanMode: (threadId, planMode) =>
+    setTaskPlanMode: (taskId, planMode) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const rows =
-            yield* sql`UPDATE threads SET plan_mode = ${planMode ? 1 : 0} WHERE id = ${threadId} RETURNING id`;
+            yield* sql`UPDATE tasks SET plan_mode = ${planMode ? 1 : 0} WHERE id = ${taskId} RETURNING id`;
 
           return rows.length !== 0;
         }),
@@ -2139,97 +2306,100 @@ export async function openDatabase(filename: string): Promise<Database> {
           return rows.length !== 0;
         }),
       ),
-    markDraftLaunched: (draftId, threadId) =>
+    markDraftLaunched: (draftId, taskId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const rows = yield* sql`UPDATE drafts SET launched_thread_id = threads.id,
+          const rows = yield* sql`UPDATE drafts SET launched_task_id = tasks.id,
               launched_at = ${new Date().toISOString()}
-            FROM threads
-            WHERE drafts.id = ${draftId} AND threads.id = ${threadId}
-              AND threads.project_id = drafts.project_id
+            FROM tasks
+            WHERE drafts.id = ${draftId} AND tasks.id = ${taskId}
+              AND tasks.project_id = drafts.project_id
             RETURNING drafts.id`;
 
           return rows.length !== 0;
         }),
       ),
-    beginConversationRun: (input, runId, prompt, create, requested, conversationId = input.id) =>
+    beginThreadRun: (input, runId, prompt, create, requested, threadId = input.id) =>
       runtime
         .runPromiseExit(
           Effect.gen(function* () {
-            const thread = Schema.decodeUnknownSync(Thread)(input);
+            const task = Schema.decodeUnknownSync(Task)(input);
             const sql = yield* SqlClient.SqlClient;
 
             return yield* sql.withTransaction(
               Effect.gen(function* () {
                 const [account] = yield* sql<{ enabled: number }>`SELECT enabled FROM agent_accounts
-              WHERE id = ${thread.agentAccountId} AND harness_id = ${thread.harnessId}`;
+              WHERE id = ${task.agentAccountId} AND harness_id = ${task.harnessId}`;
 
                 if (!account)
                   return yield* Effect.fail(
-                    new Error("The Thread's account is missing or belongs to another harness"),
+                    new Error("The Task's account is missing or belongs to another harness"),
                   );
 
                 if (account.enabled !== 1)
                   return yield* Effect.fail(new AgentAccountDisabledError());
 
                 if (create) {
-                  yield* sql`INSERT INTO threads
+                  yield* sql`INSERT INTO tasks
                 (id, project_id, name, mode, harness_id, agent_account_id, model, effort, fast_mode, approval_mode, plan_mode, layout_json,
                   last_activity_at, last_read_at, archived_at)
-              VALUES (${thread.id}, ${thread.projectId}, ${thread.name}, ${thread.mode}, ${thread.harnessId},
-                ${thread.agentAccountId}, ${thread.model}, ${thread.effort}, ${thread.fastMode ? 1 : 0}, ${thread.approvalMode},
-                ${thread.planMode ? 1 : 0}, ${JSON.stringify(thread.layout)}, ${thread.lastActivityAt}, ${thread.lastReadAt},
-                ${thread.archivedAt})`;
+              VALUES (${task.id}, ${task.projectId}, ${task.name}, ${task.mode}, ${task.harnessId},
+                ${task.agentAccountId}, ${task.model}, ${task.effort}, ${task.fastMode ? 1 : 0}, ${task.approvalMode},
+                ${task.planMode ? 1 : 0}, ${JSON.stringify(task.layout)}, ${task.lastActivityAt}, ${task.lastReadAt},
+                ${task.archivedAt})`;
 
-                  yield* saveWorkspaces(thread);
+                  yield* saveWorkspaces(task);
                 } else {
                   const [existing] = yield* sql<{
                     projectId: string;
                     harnessId: string | null;
                     agentAccountId: string | null;
                   }>`SELECT project_id AS projectId, harness_id AS harnessId, agent_account_id AS agentAccountId
-                FROM threads WHERE id = ${thread.id}`;
+                FROM tasks WHERE id = ${task.id}`;
 
                   if (
                     !existing ||
-                    existing.projectId !== thread.projectId ||
-                    existing.harnessId !== thread.harnessId ||
-                    existing.agentAccountId !== thread.agentAccountId
+                    existing.projectId !== task.projectId ||
+                    existing.harnessId !== task.harnessId ||
+                    existing.agentAccountId !== task.agentAccountId
                   )
                     return yield* Effect.fail(
-                      new Error("Thread no longer belongs to this Project, harness or account"),
+                      new Error("Task no longer belongs to this Project, harness or account"),
                     );
 
                   const now = new Date().toISOString();
 
-                  yield* sql`UPDATE threads SET model = ${thread.model}, effort = ${thread.effort},
-                    fast_mode = ${thread.fastMode ? 1 : 0}, approval_mode = ${thread.approvalMode},
-                    plan_mode = ${thread.planMode ? 1 : 0},
+                  yield* sql`UPDATE tasks SET model = ${task.model}, effort = ${task.effort},
+                    fast_mode = ${task.fastMode ? 1 : 0}, approval_mode = ${task.approvalMode},
+                    plan_mode = ${task.planMode ? 1 : 0},
                     last_activity_at = ${now}, last_read_at = ${now}
-                    WHERE id = ${thread.id}`;
+                    WHERE id = ${task.id}`;
                 }
 
-                yield* ensurePrimaryConversation(thread.id);
-                const [conversation] = yield* sql<{
-                  threadId: string;
-                }>`SELECT thread_id AS threadId FROM conversations WHERE id = ${conversationId}`;
+                yield* ensurePrimaryThread(task.id);
+                const [thread] = yield* sql<{
+                  taskId: string;
+                }>`SELECT task_id AS taskId FROM threads WHERE id = ${threadId}`;
 
-                if (conversation?.threadId !== thread.id)
-                  return yield* Effect.fail(
-                    new Error("This conversation no longer belongs to the Thread"),
-                  );
+                if (thread?.taskId !== task.id)
+                  return yield* Effect.fail(new Error("This thread no longer belongs to the Task"));
 
-                yield* sql`INSERT INTO conversation_runs (id, thread_id, conversation_id, status)
-                VALUES (${runId}, ${thread.id}, ${conversationId}, 'preparing')`;
+                yield* sql`INSERT INTO thread_runs (id, task_id, thread_id, status)
+                VALUES (${runId}, ${task.id}, ${threadId}, 'preparing')`;
+
+                const started = new Date().toISOString();
+
+                yield* sql`UPDATE threads SET last_activity_at = ${started}, last_read_at = ${started}
+                  WHERE id = ${threadId}`;
 
                 return [
-                  ...(yield* insertUserMessage(thread.id, runId, prompt, requested)),
-                  yield* insertConversationEvent({
+                  ...(yield* insertUserMessage(task.id, runId, prompt, requested)),
+                  yield* insertThreadEvent({
                     type: "run-status",
                     status: "preparing",
                     message: "Preparing Project context…",
-                    threadId: thread.id,
+                    taskId: task.id,
                     runId,
                   }),
                 ];
@@ -2243,15 +2413,13 @@ export async function openDatabase(filename: string): Promise<Database> {
             onFailure: (cause) => Promise.reject(Cause.squash(cause)),
           }),
         ),
-    appendUserMessage: (threadId, runId, prompt, requested) =>
+    appendUserMessage: (taskId, runId, prompt, requested) =>
       runtime
         .runPromiseExit(
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
 
-            return yield* sql.withTransaction(
-              insertUserMessage(threadId, runId, prompt, requested),
-            );
+            return yield* sql.withTransaction(insertUserMessage(taskId, runId, prompt, requested));
           }),
         )
         .then(
@@ -2260,14 +2428,14 @@ export async function openDatabase(filename: string): Promise<Database> {
             onFailure: (cause) => Promise.reject(Cause.squash(cause)),
           }),
         ),
-    stageAttachment: (attachment, threadId) =>
+    stageAttachment: (attachment, taskId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const staged = Schema.decodeUnknownSync(MessageAttachment)(attachment);
 
-          yield* sql`INSERT INTO attachments (id, thread_id, name, media_type, size, created_at)
-          VALUES (${staged.id}, ${threadId ?? null}, ${staged.name}, ${staged.mediaType}, ${staged.size}, ${new Date().toISOString()})`;
+          yield* sql`INSERT INTO attachments (id, task_id, name, media_type, size, created_at)
+          VALUES (${staged.id}, ${taskId ?? null}, ${staged.name}, ${staged.mediaType}, ${staged.size}, ${new Date().toISOString()})`;
         }),
       ),
     stagedAttachment: (attachmentId) =>
@@ -2280,12 +2448,12 @@ export async function openDatabase(filename: string): Promise<Database> {
             mediaType: string;
             size: number;
           }>`SELECT id, name, media_type AS mediaType, size FROM attachments
-          WHERE id = ${attachmentId} AND thread_id IS NULL`;
+          WHERE id = ${attachmentId} AND task_id IS NULL`;
 
           return row ? Schema.decodeUnknownSync(MessageAttachment)(row) : null;
         }),
       ),
-    threadAttachment: (threadId, attachmentId) =>
+    taskAttachment: (taskId, attachmentId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -2295,7 +2463,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             mediaType: string;
             size: number;
           }>`SELECT id, name, media_type AS mediaType, size FROM attachments
-          WHERE id = ${attachmentId} AND thread_id = ${threadId}`;
+          WHERE id = ${attachmentId} AND task_id = ${taskId}`;
 
           return row ? Schema.decodeUnknownSync(MessageAttachment)(row) : null;
         }),
@@ -2308,7 +2476,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           return yield* sql.withTransaction(
             Effect.gen(function* () {
               yield* sql`DELETE FROM attachments
-              WHERE thread_id IS NULL AND created_at < ${stagedBefore.toISOString()}`;
+              WHERE task_id IS NULL AND created_at < ${stagedBefore.toISOString()}`;
 
               const known = new Set(
                 (yield* sql<{ id: string }>`SELECT id FROM attachments`).map((row) => row.id),
@@ -2319,15 +2487,15 @@ export async function openDatabase(filename: string): Promise<Database> {
           );
         }),
       ),
-    appendConversationEvent: (input) =>
+    appendThreadEvent: (input) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
-          return yield* sql.withTransaction(insertConversationEvent(input));
+          return yield* sql.withTransaction(insertThreadEvent(input));
         }),
       ),
-    beginChildRun: (threadId, parentRunId, runId, task, tools) =>
+    beginChildRun: (taskId, parentRunId, runId, task, tools) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -2336,27 +2504,27 @@ export async function openDatabase(filename: string): Promise<Database> {
             Effect.gen(function* () {
               const [parent] = yield* sql<{
                 status: string;
-                conversationId: string;
-              }>`SELECT status, conversation_id AS conversationId FROM conversation_runs
-              WHERE id = ${parentRunId} AND thread_id = ${threadId} AND parent_run_id IS NULL`;
+                threadId: string;
+              }>`SELECT status, thread_id AS threadId FROM thread_runs
+              WHERE id = ${parentRunId} AND task_id = ${taskId} AND parent_run_id IS NULL`;
 
               if (!parent || !["running", "awaiting-approval"].includes(parent.status))
                 return yield* Effect.fail(new Error("The delegating run is no longer active"));
 
-              yield* sql`INSERT INTO conversation_runs (id, thread_id, conversation_id, status, parent_run_id)
-              VALUES (${runId}, ${threadId}, ${parent.conversationId}, 'running', ${parentRunId})`;
+              yield* sql`INSERT INTO thread_runs (id, task_id, thread_id, status, parent_run_id)
+              VALUES (${runId}, ${taskId}, ${parent.threadId}, 'running', ${parentRunId})`;
 
               return [
-                yield* insertConversationEvent({
-                  threadId,
+                yield* insertThreadEvent({
+                  taskId,
                   runId,
                   type: "run-started",
                   parentRunId,
                   task,
                   tools: [...tools],
                 }),
-                yield* insertConversationEvent({
-                  threadId,
+                yield* insertThreadEvent({
+                  taskId,
                   runId,
                   type: "run-status",
                   status: "running",
@@ -2367,64 +2535,69 @@ export async function openDatabase(filename: string): Promise<Database> {
           );
         }),
       ),
-    createConversation: (threadId) =>
+    createThread: (taskId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const conversationId = randomUUID();
+          const threadId = randomUUID();
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
-              const [thread] = yield* sql`SELECT id FROM threads WHERE id = ${threadId}`;
+              const [task] = yield* sql`SELECT id FROM tasks WHERE id = ${taskId}`;
 
-              if (!thread) return yield* Effect.fail(new Error("Thread no longer exists"));
-              yield* ensurePrimaryConversation(threadId);
-              yield* sql`INSERT INTO conversations (id, thread_id, created_at)
-              VALUES (${conversationId}, ${threadId}, ${new Date().toISOString()})`;
+              if (!task) return yield* Effect.fail(new Error("Task no longer exists"));
+              yield* ensurePrimaryThread(taskId);
+              const now = new Date().toISOString();
 
-              return conversationId;
+              yield* sql`INSERT INTO threads (id, task_id, created_at, last_activity_at, last_read_at)
+              VALUES (${threadId}, ${taskId}, ${now}, ${now}, ${now})`;
+
+              return threadId;
             }),
           );
         }),
       ),
-    conversationThread: (conversationId) => runtime.runPromise(conversationOwner(conversationId)),
-    threadConversations: (threadId) =>
+    threadTask: (threadId) => runtime.runPromise(threadOwner(threadId)),
+    taskThreads: (taskId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const rows = yield* sql<{ id: string }>`SELECT id FROM conversations
-          WHERE thread_id = ${threadId} ORDER BY id <> thread_id, created_at, id`;
+          const rows = yield* sql<{ id: string }>`SELECT id FROM threads
+          WHERE task_id = ${taskId} ORDER BY id <> task_id, created_at, id`;
 
-          return rows.some((row) => row.id === threadId)
+          const [agent] =
+            yield* sql`SELECT 1 FROM tasks WHERE id = ${taskId} AND harness_id IS NOT NULL`;
+
+          return !agent || rows.some((row) => row.id === taskId)
             ? rows.map((row) => row.id)
-            : [threadId, ...rows.map((row) => row.id)];
+            : [taskId, ...rows.map((row) => row.id)];
         }),
       ),
-    conversationReplay: (conversationId, after) =>
+    threadReplay: (threadId, after) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
-              if ((yield* conversationOwner(conversationId)) === null)
-                return yield* Effect.fail(new Error("Conversation no longer exists"));
+              if ((yield* threadOwner(threadId)) === null)
+                return yield* Effect.fail(new Error("Thread no longer exists"));
 
               const [last] = yield* sql<{
                 sequence: number;
-              }>`SELECT COALESCE(MAX(sequence), 0) AS sequence FROM conversation_events
-              WHERE conversation_id = ${conversationId}`;
+              }>`SELECT COALESCE(MAX(sequence), 0) AS sequence FROM thread_events
+              WHERE thread_id = ${threadId}`;
 
               const watermark = last?.sequence ?? 0;
 
               if (!Number.isSafeInteger(after) || after < 0 || after > watermark)
-                return yield* Effect.fail(new Error("Invalid conversation replay cursor"));
+                return yield* Effect.fail(new Error("Invalid thread replay cursor"));
 
-              const rows = yield* sql<{ event: string }>`SELECT event FROM conversation_events
-          WHERE conversation_id = ${conversationId} AND sequence > ${after} ORDER BY sequence LIMIT 128`;
+              const rows = yield* sql<{ event: string }>`SELECT event FROM thread_events
+          WHERE thread_id = ${threadId} AND sequence > ${after} ORDER BY sequence LIMIT 128`;
 
               const events = rows.map((row) =>
-                Schema.decodeUnknownSync(Schema.fromJsonString(ConversationEvent))(row.event),
+                Schema.decodeUnknownSync(Schema.fromJsonString(ThreadEvent))(row.event),
               );
 
               return { events, cursor: events.at(-1)?.sequence ?? after, watermark };
@@ -2432,53 +2605,53 @@ export async function openDatabase(filename: string): Promise<Database> {
           );
         }),
       ),
-    conversationSession: (conversationId) =>
+    threadSession: (threadId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
-          if ((yield* conversationOwner(conversationId)) === null)
-            return yield* Effect.fail(new Error("Conversation no longer exists"));
+          if ((yield* threadOwner(threadId)) === null)
+            return yield* Effect.fail(new Error("Thread no longer exists"));
 
-          const [conversation] = yield* sql<{
+          const [thread] = yield* sql<{
             sessionId: string | null;
             cwd: string | null;
             resumeAt: string | null;
           }>`SELECT json_extract(resume_token, '$.value') AS sessionId,
             json_extract(resume_token, '$.cwd') AS cwd,
             json_extract(resume_token, '$.resumeAt') AS resumeAt
-            FROM conversations WHERE id = ${conversationId}`;
+            FROM threads WHERE id = ${threadId}`;
 
-          return conversation?.sessionId
+          return thread?.sessionId
             ? {
-                sessionId: conversation.sessionId,
-                cwd: conversation.cwd,
-                resumeAt: conversation.resumeAt,
+                sessionId: thread.sessionId,
+                cwd: thread.cwd,
+                resumeAt: thread.resumeAt,
               }
             : null;
         }),
       ),
-    setConversationSession: (conversationId, sessionId, cwd) =>
+    setThreadSession: (threadId, sessionId, cwd) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* ensurePrimaryConversation(conversationId);
-          yield* sql`UPDATE conversations SET resume_token = json_object(
-              'engine', COALESCE((SELECT harness_id FROM threads WHERE threads.id = conversations.thread_id), 'claude'),
+          yield* ensurePrimaryThread(threadId);
+          yield* sql`UPDATE threads SET resume_token = json_object(
+              'engine', COALESCE((SELECT harness_id FROM tasks WHERE tasks.id = threads.task_id), 'claude'),
               'value', ${sessionId}, 'cwd', ${cwd}
-            ) WHERE id = ${conversationId}`;
+            ) WHERE id = ${threadId}`;
         }),
       ),
     setRunCheckpoint: (runId, sessionId, checkpoint) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE conversation_runs SET checkpoint = json_object(
+          yield* sql`UPDATE thread_runs SET checkpoint = json_object(
               'sessionId', ${sessionId}, 'at', ${checkpoint}
             ) WHERE id = ${runId}`;
         }),
       ),
-    rewindConversation: (conversationId, messageId) =>
+    rewindThread: (threadId, messageId) =>
       runtime
         .runPromiseExit(
           Effect.gen(function* () {
@@ -2486,20 +2659,20 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             return yield* sql.withTransaction(
               Effect.gen(function* () {
-                const threadId = yield* conversationOwner(conversationId);
+                const taskId = yield* threadOwner(threadId);
 
-                if (threadId === null)
-                  return yield* Effect.fail(new Error("Conversation no longer exists"));
+                if (taskId === null)
+                  return yield* Effect.fail(new Error("Thread no longer exists"));
 
-                yield* ensurePrimaryConversation(threadId);
+                yield* ensurePrimaryThread(taskId);
 
-                const [busy] = yield* sql`SELECT 1 FROM conversation_runs
-                  WHERE conversation_id = ${conversationId} AND parent_run_id IS NULL
+                const [busy] = yield* sql`SELECT 1 FROM thread_runs
+                  WHERE thread_id = ${threadId} AND parent_run_id IS NULL
                     AND status IN ('preparing', 'running', 'awaiting-approval')`;
 
                 if (busy)
                   return yield* Effect.fail(
-                    new ConversationRewindError("Stop the agent before rewinding this chat."),
+                    new ThreadRewindError("Stop the agent before rewinding this chat."),
                   );
 
                 const runs = yield* sql<{
@@ -2510,14 +2683,14 @@ export async function openDatabase(filename: string): Promise<Database> {
                 }>`SELECT id, parent_run_id AS parentRunId,
                     json_extract(checkpoint, '$.sessionId') AS checkpointSession,
                     json_extract(checkpoint, '$.at') AS checkpoint
-                  FROM conversation_runs WHERE conversation_id = ${conversationId}`;
+                  FROM thread_runs WHERE thread_id = ${threadId}`;
 
-                const rows = yield* sql<{ event: string }>`SELECT event FROM conversation_events
-                  WHERE conversation_id = ${conversationId} ORDER BY sequence`;
+                const rows = yield* sql<{ event: string }>`SELECT event FROM thread_events
+                  WHERE thread_id = ${threadId} ORDER BY sequence`;
 
                 const events = withoutRewoundRuns(
                   rows.map((row) =>
-                    Schema.decodeUnknownSync(Schema.fromJsonString(ConversationEvent))(row.event),
+                    Schema.decodeUnknownSync(Schema.fromJsonString(ThreadEvent))(row.event),
                   ),
                 );
 
@@ -2539,9 +2712,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                 if (target?.type !== "message-start")
                   return yield* Effect.fail(
-                    new ConversationRewindError(
-                      "This message is no longer part of the conversation.",
-                    ),
+                    new ThreadRewindError("This message is no longer part of the thread."),
                   );
 
                 const cut = roots.indexOf(target.runId) + (target.role === "user" ? 0 : 1);
@@ -2549,7 +2720,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                 if (dropped.size === 0)
                   return yield* Effect.fail(
-                    new ConversationRewindError("Nothing follows this message to rewind."),
+                    new ThreadRewindError("Nothing follows this message to rewind."),
                   );
 
                 const engaged = new Set(
@@ -2571,28 +2742,27 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                   if (engaged.has(runId))
                     return yield* Effect.fail(
-                      new ConversationRewindError(
-                        "Chef saved no rewind point for this part of the conversation, so it can't rewind here.",
+                      new ThreadRewindError(
+                        "Chef saved no rewind point for this part of the thread, so it can't rewind here.",
                       ),
                     );
                 }
 
                 if (resume)
-                  yield* sql`UPDATE conversations SET resume_token = json_set(resume_token,
+                  yield* sql`UPDATE threads SET resume_token = json_set(resume_token,
                       '$.value', ${resume.sessionId}, '$.resumeAt', ${resume.at})
-                    WHERE id = ${conversationId} AND resume_token IS NOT NULL`;
-                else
-                  yield* sql`UPDATE conversations SET resume_token = NULL WHERE id = ${conversationId}`;
+                    WHERE id = ${threadId} AND resume_token IS NOT NULL`;
+                else yield* sql`UPDATE threads SET resume_token = NULL WHERE id = ${threadId}`;
 
                 const [last] = yield* sql<{
                   sequence: number;
                 }>`SELECT COALESCE(MAX(sequence), 0) AS sequence
-                  FROM conversation_events WHERE conversation_id = ${conversationId}`;
+                  FROM thread_events WHERE thread_id = ${threadId}`;
 
-                const event = Schema.decodeUnknownSync(ConversationEvent)({
-                  threadId,
+                const event = Schema.decodeUnknownSync(ThreadEvent)({
+                  taskId,
                   runId: roots[cut],
-                  type: "conversation-rewound",
+                  type: "thread-rewound",
                   runIds: runs.flatMap((run) =>
                     dropped.has(run.id) || (run.parentRunId && dropped.has(run.parentRunId))
                       ? [run.id]
@@ -2602,11 +2772,11 @@ export async function openDatabase(filename: string): Promise<Database> {
                   createdAt: new Date().toISOString(),
                 });
 
-                if (event.type !== "conversation-rewound")
+                if (event.type !== "thread-rewound")
                   return yield* Effect.die(new Error("Unexpected rewind event"));
 
-                yield* sql`INSERT INTO conversation_events (thread_id, conversation_id, run_id, sequence, event)
-                  VALUES (${threadId}, ${conversationId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
+                yield* sql`INSERT INTO thread_events (task_id, thread_id, run_id, sequence, event)
+                  VALUES (${taskId}, ${threadId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
 
                 return event;
               }),
@@ -2619,7 +2789,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             onFailure: (cause) => Promise.reject(Cause.squash(cause)),
           }),
         ),
-    interruptConversationRuns: () =>
+    interruptThreadRuns: () =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -2627,18 +2797,18 @@ export async function openDatabase(filename: string): Promise<Database> {
             Effect.gen(function* () {
               const runs = yield* sql<{
                 id: string;
-                threadId: string;
-              }>`SELECT id, thread_id AS threadId FROM conversation_runs
+                taskId: string;
+              }>`SELECT id, task_id AS taskId FROM thread_runs
           WHERE status IN ('preparing', 'running', 'awaiting-approval')`;
 
               for (const run of runs)
-                yield* insertConversationEvent({
-                  threadId: run.threadId,
+                yield* insertThreadEvent({
+                  taskId: run.taskId,
                   runId: run.id,
                   type: "run-status",
                   status: "interrupted",
                   message:
-                    "The local service stopped during this run. Send a follow-up to resume the conversation.",
+                    "The local service stopped during this run. Send a follow-up to resume the thread.",
                 });
             }),
           );
@@ -2651,19 +2821,18 @@ export async function openDatabase(filename: string): Promise<Database> {
           const sql = yield* SqlClient.SqlClient;
           yield* sql.withTransaction(
             Effect.gen(function* () {
-              const threads = yield* sql`SELECT id FROM threads WHERE id = ${session.threadId}`;
+              const tasks = yield* sql`SELECT id FROM tasks WHERE id = ${session.taskId}`;
 
-              if (threads.length === 0)
-                return yield* Effect.fail(new Error("Thread no longer exists"));
+              if (tasks.length === 0) return yield* Effect.fail(new Error("Task no longer exists"));
 
-              yield* sql`INSERT INTO sessions (id, thread_id, repository_id, kind, execution_id, status, exit_code)
-                VALUES (${session.id}, ${session.threadId}, ${session.repositoryId ?? null}, ${session.kind}, ${session.executionId},
+              yield* sql`INSERT INTO sessions (id, task_id, repository_id, kind, execution_id, status, exit_code)
+                VALUES (${session.id}, ${session.taskId}, ${session.repositoryId ?? null}, ${session.kind}, ${session.executionId},
                   ${session.status}, ${session.exitCode})`;
             }),
           );
         }),
       ),
-    openDiffSession: (threadId, repositoryId) =>
+    openDiffSession: (taskId, repositoryId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -2671,23 +2840,23 @@ export async function openDatabase(filename: string): Promise<Database> {
           return yield* sql.withTransaction(
             Effect.gen(function* () {
               const [workspace] = yield* sql<{ projectId: string }>`
-                SELECT project_id AS projectId FROM thread_workspaces
-                WHERE thread_id = ${threadId} AND repository_id = ${repositoryId}`;
+                SELECT project_id AS projectId FROM task_workspaces
+                WHERE task_id = ${taskId} AND repository_id = ${repositoryId}`;
 
               if (!workspace)
-                return yield* Effect.fail(new Error("This Thread has no such workspace"));
+                return yield* Effect.fail(new Error("This Task has no such workspace"));
 
-              yield* sql`INSERT INTO diff_sessions (id, thread_id, project_id, repository_id)
-                VALUES (${randomUUID()}, ${threadId}, ${workspace.projectId}, ${repositoryId})
-                ON CONFLICT (thread_id, repository_id) DO NOTHING`;
+              yield* sql`INSERT INTO diff_sessions (id, task_id, project_id, repository_id)
+                VALUES (${randomUUID()}, ${taskId}, ${workspace.projectId}, ${repositoryId})
+                ON CONFLICT (task_id, repository_id) DO NOTHING`;
 
               const [row] = yield* sql<{ id: string; path: string | null; staged: number }>`
                 SELECT id, path, staged FROM diff_sessions
-                WHERE thread_id = ${threadId} AND repository_id = ${repositoryId}`;
+                WHERE task_id = ${taskId} AND repository_id = ${repositoryId}`;
 
               return Schema.decodeUnknownSync(DiffSession)({
                 id: row?.id,
-                threadId,
+                taskId,
                 repositoryId,
                 kind: "diff",
                 file: row?.path == null ? null : { path: row.path, staged: row.staged === 1 },
@@ -2748,7 +2917,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           return yield* sql.withTransaction(
             Effect.gen(function* () {
               const [row] =
-                yield* sql`SELECT id, thread_id AS threadId, repository_id AS repositoryId, kind,
+                yield* sql`SELECT id, task_id AS taskId, repository_id AS repositoryId, kind,
                 execution_id AS executionId, status, exit_code AS exitCode FROM sessions WHERE id = ${sessionId}`;
 
               const session = Schema.decodeUnknownSync(TerminalSession)(row);
@@ -2826,68 +2995,63 @@ export async function openDatabase(filename: string): Promise<Database> {
                   return yield* Effect.fail(new Error("Projet introuvable"));
               }
 
-              yield* sql`UPDATE navigation SET project_id = ${projectId}, thread_id = NULL WHERE singleton = 1`;
+              yield* sql`UPDATE navigation SET project_id = ${projectId}, task_id = NULL WHERE singleton = 1`;
             }),
           );
         }),
       ),
-    selectThread: (threadId) =>
+    selectTask: (taskId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* sql.withTransaction(
             Effect.gen(function* () {
-              const [thread] = yield* sql<{
+              const [task] = yield* sql<{
                 projectId: string;
-              }>`SELECT project_id AS projectId FROM threads WHERE id = ${threadId}`;
+              }>`SELECT project_id AS projectId FROM tasks WHERE id = ${taskId}`;
 
-              if (!thread) return yield* Effect.fail(new Error("Thread no longer exists"));
-              yield* sql`UPDATE navigation SET project_id = ${thread.projectId}, thread_id = ${threadId} WHERE singleton = 1`;
+              if (!task) return yield* Effect.fail(new Error("Task no longer exists"));
+              yield* sql`UPDATE navigation SET project_id = ${task.projectId}, task_id = ${taskId} WHERE singleton = 1`;
             }),
           );
         }),
       ),
-    setThreadLayout: (threadId, input) =>
+    setTaskLayout: (taskId, input) =>
       runtime.runPromise(
         Effect.gen(function* () {
-          const layout = Schema.decodeUnknownSync(ThreadLayout)(input);
+          const layout = Schema.decodeUnknownSync(TaskLayout)(input);
           const sql = yield* SqlClient.SqlClient;
 
           yield* sql.withTransaction(
             Effect.gen(function* () {
               for (const pane of layout.panes) {
                 if (pane.repositoryId !== null) {
-                  const workspaces = yield* sql`SELECT repository_id FROM thread_workspaces
-                    WHERE thread_id = ${threadId} AND repository_id = ${pane.repositoryId}`;
+                  const workspaces = yield* sql`SELECT repository_id FROM task_workspaces
+                    WHERE task_id = ${taskId} AND repository_id = ${pane.repositoryId}`;
 
                   if (workspaces.length === 0)
-                    return yield* Effect.fail(new Error("This Thread has no such workspace"));
+                    return yield* Effect.fail(new Error("This Task has no such workspace"));
                 }
 
                 if (pane.sessionId !== null) {
                   const sessions = yield* sql`SELECT id FROM sessions WHERE id = ${pane.sessionId}
-                    AND thread_id = ${threadId} AND repository_id = ${pane.repositoryId}`;
+                    AND task_id = ${taskId} AND repository_id = ${pane.repositoryId}`;
 
                   if (sessions.length === 0)
                     return yield* Effect.fail(
-                      new Error("This terminal Session does not belong to this Thread workspace"),
+                      new Error("This terminal Session does not belong to this Task workspace"),
                     );
                 }
 
-                if (
-                  pane.conversationId !== undefined &&
-                  (yield* conversationOwner(pane.conversationId)) !== threadId
-                )
-                  return yield* Effect.fail(
-                    new Error("This conversation does not belong to this Thread"),
-                  );
+                if (pane.threadId !== undefined && (yield* threadOwner(pane.threadId)) !== taskId)
+                  return yield* Effect.fail(new Error("This thread does not belong to this Task"));
               }
 
-              const updated = yield* sql`UPDATE threads SET layout_json = ${JSON.stringify(layout)}
-                WHERE id = ${threadId} RETURNING id`;
+              const updated = yield* sql`UPDATE tasks SET layout_json = ${JSON.stringify(layout)}
+                WHERE id = ${taskId} RETURNING id`;
 
               if (updated.length === 0)
-                return yield* Effect.fail(new Error("Thread no longer exists"));
+                return yield* Effect.fail(new Error("Task no longer exists"));
             }),
           );
         }),
@@ -2927,16 +3091,16 @@ export async function openDatabase(filename: string): Promise<Database> {
             Effect.gen(function* () {
               const starts = yield* sql<{ createdAt: string }>`SELECT
                 json_extract(c.event, '$.createdAt') AS createdAt
-              FROM conversation_events c JOIN threads t ON t.id = c.thread_id
-              WHERE c.sequence = 1 AND c.conversation_id = c.thread_id
+              FROM thread_events c JOIN tasks t ON t.id = c.task_id
+              WHERE c.sequence = 1 AND c.thread_id = c.task_id
                 AND (${projectId} IS NULL OR t.project_id = ${projectId})
                 AND json_extract(c.event, '$.createdAt') >= ${since}`;
 
               const prompts = yield* sql<{ createdAt: string }>`SELECT
                 json_extract(c.event, '$.createdAt') AS createdAt
-              FROM conversation_events c
-                JOIN threads t ON t.id = c.thread_id
-                JOIN conversation_runs r ON r.id = c.run_id
+              FROM thread_events c
+                JOIN tasks t ON t.id = c.task_id
+                JOIN thread_runs r ON r.id = c.run_id
               WHERE r.parent_run_id IS NULL
                 AND (${projectId} IS NULL OR t.project_id = ${projectId})
                 AND json_extract(c.event, '$.type') = 'message-start'
@@ -2944,16 +3108,16 @@ export async function openDatabase(filename: string): Promise<Database> {
                 AND json_extract(c.event, '$.createdAt') >= ${since}`;
 
               const usage = yield* sql<{ event: string }>`SELECT c.event
-              FROM conversation_events c JOIN threads t ON t.id = c.thread_id
+              FROM thread_events c JOIN tasks t ON t.id = c.task_id
               WHERE (${projectId} IS NULL OR t.project_id = ${projectId})
                 AND json_extract(c.event, '$.type') = 'run-usage'
-              ORDER BY c.thread_id, c.conversation_id, c.sequence`;
+              ORDER BY c.task_id, c.thread_id, c.sequence`;
 
               return {
-                threadStarts: starts.map((row) => row.createdAt),
+                taskStarts: starts.map((row) => row.createdAt),
                 prompts: prompts.map((row) => row.createdAt),
                 cumulativeUsage: usage.flatMap((row) => {
-                  const event = Schema.decodeUnknownSync(Schema.fromJsonString(ConversationEvent))(
+                  const event = Schema.decodeUnknownSync(Schema.fromJsonString(ThreadEvent))(
                     row.event,
                   );
 
@@ -2981,9 +3145,9 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
-              const usage = yield* sql<{ event: string }>`SELECT event FROM conversation_events
+              const usage = yield* sql<{ event: string }>`SELECT event FROM thread_events
               WHERE json_extract(event, '$.type') = 'run-usage'
-              ORDER BY thread_id, conversation_id, sequence`;
+              ORDER BY task_id, thread_id, sequence`;
 
               const standalone = yield* sql<{
                 kind: string;
@@ -2993,8 +3157,8 @@ export async function openDatabase(filename: string): Promise<Database> {
                 kind, created_at AS createdAt, report FROM generation_usage ORDER BY created_at`;
 
               return {
-                threadUsage: usage.flatMap((row) => {
-                  const event = Schema.decodeUnknownSync(Schema.fromJsonString(ConversationEvent))(
+                taskUsage: usage.flatMap((row) => {
+                  const event = Schema.decodeUnknownSync(Schema.fromJsonString(ThreadEvent))(
                     row.event,
                   );
 

@@ -122,7 +122,7 @@ export function scopeOptions(machineName: string): ReadonlyArray<ScopeOption> {
     {
       scope: "read",
       label: "Read",
-      description: "Threads, transcripts, diffs, pull requests and usage.",
+      description: "Tasks, transcripts, diffs, pull requests and usage.",
       sensitive: false,
       locked: true,
     },
@@ -269,7 +269,7 @@ export function revokeDescription(device: Device, machineName: string): string {
     ? "its open connections close, terminal included"
     : "its open connections close";
 
-  return `Its token stops working now and ${connections}. Threads keep running on ${machineName}. To use this ${what} again, pair it again.`;
+  return `Its token stops working now and ${connections}. Tasks keep running on ${machineName}. To use this ${what} again, pair it again.`;
 }
 
 export function stopListeningWarning(

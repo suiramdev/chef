@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { access, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { access, mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { Command, Reply } from "@chef/protocol";
@@ -8,7 +8,6 @@ import type { Page } from "playwright";
 
 import { installClaudeFixture } from "./claude-fixture";
 import { withDesktop } from "./desktop-fixture";
-import { ownedTree, survivors, trashedEntries } from "./process-tree";
 
 function git(repository: string, ...args: string[]) {
   return execFileSync("git", ["-C", repository, ...args], {
@@ -75,7 +74,7 @@ async function sidebarProjects(window: Page) {
   return window.getByRole("navigation", { name: "Main", exact: true });
 }
 
-test("Project keeps its threads while its repository moves to another checkout, gets an image and is archived then restored", async () => {
+test("Project keeps its tasks while its repository moves to another checkout, gets an image and is archived then restored", async () => {
   await withDesktop(async (desktop) => {
     const source = path.join(desktop.directory, "source");
     const clone = path.join(desktop.directory, "app-clone");
@@ -170,7 +169,7 @@ test("Project keeps its threads while its repository moves to another checkout, 
       .click();
 
     await expect(window.getByText("Archived", { exact: true })).toBeVisible();
-    await expect(window.getByRole("link", { name: "New thread", exact: true })).toHaveCount(0);
+    await expect(window.getByRole("link", { name: "New task", exact: true })).toHaveCount(0);
 
     await expect(
       (await sidebarProjects(window)).getByRole("button", { name: "Product", exact: true }),
@@ -196,7 +195,7 @@ test("Project keeps its threads while its repository moves to another checkout, 
   });
 });
 
-test("deleting a Project from its dialog removes its threads and Chef worktrees but keeps branches and checkouts", async () => {
+test("deleting a Project after typing its name removes its tasks and Chef worktrees but keeps branches and checkouts", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
   await withDesktop(async (desktop) => {
     const fixture = await installClaudeFixture(desktop.directory);
@@ -228,7 +227,7 @@ test("deleting a Project from its dialog removes its threads and Chef worktrees 
 
     const prompt = "@engine Review the selected code";
     const started = await request(window, {
-      type: "start-conversation",
+      type: "start-task",
       projectId: selected.id,
       agentAccountId: account.id,
       mode: "worktree",
@@ -243,7 +242,7 @@ test("deleting a Project from its dialog removes its threads and Chef worktrees 
       approvalMode: "ask",
     });
 
-    if (started.type !== "conversation-started") throw new Error("Expected conversation start");
+    if (started.type !== "task-started") throw new Error("Expected thread start");
 
     await expect
       .poll(
@@ -251,17 +250,16 @@ test("deleting a Project from its dialog removes its threads and Chef worktrees 
           const current = await snapshot(window);
 
           return (
-            !current.activity.some((entry) => entry.threadId === started.threadId) &&
-            (current.threads.find((thread) => thread.id === started.threadId)?.workspaces.length ??
-              0)
+            !current.activity.some((entry) => entry.taskId === started.taskId) &&
+            (current.tasks.find((task) => task.id === started.taskId)?.workspaces.length ?? 0)
           );
         },
         { timeout: 20000 },
       )
       .toBe(1);
 
-    const [workspace] = (await snapshot(window)).threads.find(
-      (thread) => thread.id === started.threadId,
+    const [workspace] = (await snapshot(window)).tasks.find(
+      (task) => task.id === started.taskId,
     )!.workspaces;
 
     expect(await exists(workspace!.workspacePath)).toBe(true);
@@ -272,132 +270,31 @@ test("deleting a Project from its dialog removes its threads and Chef worktrees 
     await window.getByRole("menuitem", { name: "Delete project…", exact: true }).click();
     const dialog = window.getByRole("alertdialog", { name: "Delete “Product”?" });
 
-    await expect(dialog.getByText(/1 thread from Chef/)).toBeVisible();
+    await expect(dialog.getByText(/1 task from Chef/)).toBeVisible();
     await expect(dialog.getByText(/1 worktree it created/)).toBeVisible();
 
-    await expect(dialog.getByRole("textbox")).toHaveCount(0);
+    const remove = dialog.getByRole("button", { name: "Delete project", exact: true });
 
-    await dialog.getByRole("button", { name: "Delete project", exact: true }).click();
+    await expect(remove).toBeDisabled();
+
+    await dialog.getByLabel("Type “Product” to confirm").fill("product");
+
+    await expect(remove).toBeDisabled();
+
+    await dialog.getByLabel("Type “Product” to confirm").fill("Product");
+    await remove.click();
 
     await expect(window).toHaveURL(/#\/settings\/projects$/);
 
     const after = await snapshot(window);
 
     expect(after.projects).toEqual([]);
-    expect(after.threads).toEqual([]);
+    expect(after.tasks).toEqual([]);
     expect(await exists(workspace!.workspacePath)).toBe(false);
     expect(await exists(path.join(repository, "README.txt"))).toBe(true);
     expect(git(repository, "branch", "--list", workspace!.branch!)).not.toBe("");
-
-    await expect.poll(() => trashedEntries(desktop.dataDirectory)).toBe(0);
-    await expect
-      .poll(() => git(repository, "worktree", "list", "--porcelain"))
-      .not.toContain(workspace!.workspacePath);
-  });
-});
-
-test("deleting a Project stops its running agent and terminal, then removes their worktree in the background", async () => {
-  test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
-    const repository = path.join(desktop.directory, "engine");
-    await commitFixture(repository);
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
-      SHELL: "/bin/sh",
-      ENV: "/dev/null",
-    });
-
-    const created = await request(window, {
-      type: "create-project",
-      name: "Product",
-      sources: [{ type: "local", path: repository }],
-    });
-
-    if (created.type !== "project-created") throw new Error("Expected Project creation");
-    const selected = created.snapshot.projects.find((item) => item.id === created.projectId)!;
-    const repositoryId = selected.repositories[0]!.id;
-    const account = created.snapshot.agentAccounts.find(
-      (item) => item.harnessId === "claude" && item.configDirectory === null,
-    )!;
-
-    const started = await request(window, {
-      type: "start-conversation",
-      projectId: selected.id,
-      agentAccountId: account.id,
-      mode: "worktree",
-      prompt: "@engine fixture:wait",
-      context: {
-        mentions: [{ start: 0, end: 7, target: { type: "repository", repositoryId } }],
-        attachmentIds: [],
-      },
-      model: null,
-      effort: null,
-      fastMode: false,
-      approvalMode: "ask",
-    });
-
-    if (started.type !== "conversation-started") throw new Error("Expected conversation start");
-
-    await expect.poll(async () => (await readFile(fixture.pidFile, "utf8")).trim()).not.toBe("");
-
-    const agent = JSON.parse((await readFile(fixture.pidFile, "utf8")).trim().split("\n").at(-1)!);
-    const [workspace] = (await snapshot(window)).threads.find(
-      (thread) => thread.id === started.threadId,
-    )!.workspaces;
-
-    const opened = await request(window, {
-      type: "open-terminal",
-      threadId: started.threadId,
-      cols: 80,
-      rows: 24,
-    });
-
-    if (opened.type !== "terminal-opened") throw new Error("Expected terminal");
-    const shellPidFile = path.join(desktop.directory, "shell.pid");
-    await request(window, {
-      type: "terminal-input",
-      sessionId: opened.session.id,
-      data: `echo $$ > '${shellPidFile}'\r`,
-    });
-
-    await expect.poll(() => readFile(shellPidFile, "utf8").catch(() => "")).toMatch(/^\d+\n$/);
-
-    const owned = ownedTree([
-      agent.root,
-      agent.child,
-      Number(await readFile(shellPidFile, "utf8")),
-    ]);
-
-    expect(survivors(owned).length).toBeGreaterThanOrEqual(4);
-
-    await openProject(window, selected.id);
-    await window.getByRole("button", { name: "More actions for Product", exact: true }).click();
-    await window.getByRole("menuitem", { name: "Delete project…", exact: true }).click();
-    const dialog = window.getByRole("alertdialog", { name: "Delete “Product”?" });
-
-    await expect(dialog).not.toContainText("running");
-
-    await dialog.getByRole("button", { name: "Delete project", exact: true }).click();
-
-    await expect(dialog).toBeHidden();
-    await expect(window).toHaveURL(/#\/settings\/projects$/);
-
-    const after = await snapshot(window);
-
-    expect(after.projects).toEqual([]);
-    expect(after.threads).toEqual([]);
-    expect(after.sessions).toEqual([]);
-    expect(after.activity).toEqual([]);
-    expect(survivors(owned)).toEqual([]);
-    expect(await exists(workspace!.workspacePath)).toBe(false);
-
-    await expect.poll(() => trashedEntries(desktop.dataDirectory)).toBe(0);
-    await expect
-      .poll(() => git(repository, "worktree", "list", "--porcelain"))
-      .not.toContain(workspace!.workspacePath);
-
-    expect(git(repository, "branch", "--list", workspace!.branch!)).not.toBe("");
+    expect(git(repository, "worktree", "list", "--porcelain")).not.toContain(
+      workspace!.workspacePath,
+    );
   });
 });

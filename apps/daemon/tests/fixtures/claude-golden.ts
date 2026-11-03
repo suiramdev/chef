@@ -6,14 +6,14 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { openDatabase, type Database } from "@chef/database";
-import type { ApprovalMode, ConversationEvent } from "@chef/domain";
+import type { ApprovalMode, ThreadEvent } from "@chef/domain";
 import { Effect } from "effect";
 
 import { AgentAccountManager } from "../../src/agent-accounts";
-import { ConversationManager } from "../../src/conversations";
-import { deltaCoalescing } from "../../src/conversations/EventProjector";
 import { attempt, runPromise } from "../../src/errors";
 import { inspectRepository } from "../../src/projects";
+import { ThreadManager } from "../../src/threads";
+import { deltaCoalescing } from "../../src/threads/EventProjector";
 import {
   assistant,
   progress,
@@ -32,9 +32,9 @@ import {
 const execute = promisify(execFile);
 const executable = process.argv[2]!;
 
-type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
+type Approval = Extract<ThreadEvent, { type: "approval-requested" }>;
 
-type RunStatus = Extract<ConversationEvent, { type: "run-status" }>;
+type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
 
 const terminal: ReadonlySet<string> = new Set(["completed", "failed", "cancelled", "interrupted"]);
 
@@ -78,14 +78,14 @@ const question = {
   multiSelect: false,
 };
 
-class Conversations {
-  readonly events: ConversationEvent[] = [];
+class Threads {
+  readonly events: ThreadEvent[] = [];
   readonly failures: unknown[] = [];
-  readonly manager: ConversationManager;
+  readonly manager: ThreadManager;
   private waiting: Array<() => void> = [];
 
   constructor(database: Database, dataDirectory: string) {
-    this.manager = new ConversationManager(
+    this.manager = new ThreadManager(
       database,
       dataDirectory,
       new AgentAccountManager(database, dataDirectory),
@@ -103,9 +103,7 @@ class Conversations {
     );
   }
 
-  async next<T extends ConversationEvent>(
-    match: (event: ConversationEvent) => event is T,
-  ): Promise<T> {
+  async next<T extends ThreadEvent>(match: (event: ThreadEvent) => event is T): Promise<T> {
     for (;;) {
       const found = this.events.find(match);
 
@@ -122,20 +120,19 @@ class Conversations {
   }
 
   async answer(
-    threadId: string,
+    taskId: string,
     callId: string,
     decision: "allow" | "deny",
     answers?: Readonly<Record<string, string>>,
   ) {
     const approval = await this.approval(callId);
 
-    await this.manager.respond(threadId, approval.approvalId, decision, answers);
+    await this.manager.respond(taskId, approval.approvalId, decision, answers);
   }
 
-  lastRunId(threadId: string) {
+  lastRunId(taskId: string) {
     const start = this.events.findLast(
-      (event) =>
-        event.threadId === threadId && event.type === "message-start" && event.role === "user",
+      (event) => event.taskId === taskId && event.type === "message-start" && event.role === "user",
     );
 
     assert.ok(start, "Expected the user message of the reserved run.");
@@ -157,8 +154,8 @@ class Conversations {
     scenario: ControlledScenario,
     planMode = false,
   ) {
-    const thread = await this.manager.start({
-      type: "start-conversation",
+    const task = await this.manager.start({
+      type: "start-task",
       projectId,
       agentAccountId,
       model: null,
@@ -172,15 +169,15 @@ class Conversations {
       context: { mentions: [], attachmentIds: [] },
     });
 
-    return { threadId: thread.id, runId: this.lastRunId(thread.id) };
+    return { taskId: task.id, runId: this.lastRunId(task.id) };
   }
 
-  async send(threadId: string, approvalMode: ApprovalMode, scenario: ControlledScenario) {
+  async send(taskId: string, approvalMode: ApprovalMode, scenario: ControlledScenario) {
     for (;;) {
       const sent = await this.manager
         .send({
           type: "send-message",
-          threadId,
+          taskId,
           model: null,
           effort: null,
           fastMode: false,
@@ -197,7 +194,7 @@ class Conversations {
           },
         );
 
-      if (sent) return this.lastRunId(threadId);
+      if (sent) return this.lastRunId(taskId);
       await new Promise((resolve) => setImmediate(resolve));
     }
   }
@@ -208,9 +205,9 @@ const stillReleasingPreviousRun = (cause: unknown) =>
 
 interface GoldenScenario {
   name: string;
-  thread: { id: string; name?: string; approvalMode?: string; planMode?: boolean };
+  task: { id: string; name?: string; approvalMode?: string; planMode?: boolean };
   session: { sessionId: string; cwd: string | null } | null;
-  events: ConversationEvent[];
+  events: ThreadEvent[];
 }
 
 const uuidPattern = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
@@ -232,12 +229,12 @@ function normalize(scenario: GoldenScenario, directory: string): GoldenScenario 
   );
 }
 
-async function persisted(database: Database, threadId: string) {
-  const events: ConversationEvent[] = [];
+async function persisted(database: Database, taskId: string) {
+  const events: ThreadEvent[] = [];
   let cursor = 0;
 
   for (;;) {
-    const replay = await database.conversationReplay(threadId, cursor);
+    const replay = await database.threadReplay(taskId, cursor);
     events.push(...replay.events);
 
     if (replay.cursor >= replay.watermark || replay.events.length === 0) return events;
@@ -316,12 +313,12 @@ await runPromise(
               }),
             );
 
-            const conversations = new Conversations(database, dataDirectory);
-            const threads: Array<{ name: string; threadId: string }> = [];
+            const threads = new Threads(database, dataDirectory);
+            const tasks: Array<{ name: string; taskId: string }> = [];
             const settle = async (runId: string, status: string) =>
-              assert.equal((await conversations.finished(runId)).status, status);
+              assert.equal((await threads.finished(runId)).status, status);
 
-            const streamed = await conversations.start(projectId, agentAccountId, "ask", {
+            const streamed = await threads.start(projectId, agentAccountId, "ask", {
               steps: [
                 startMessage("msg-streamed"),
                 thinking("Weighing the pantry layout."),
@@ -359,7 +356,7 @@ await runPromise(
               result: usage,
             });
 
-            threads.push({
+            tasks.push({
               name: "streamed text, thinking, tool lifecycle and usage",
               ...streamed,
             });
@@ -367,13 +364,13 @@ await runPromise(
             await settle(streamed.runId, "completed");
 
             await settle(
-              await conversations.send(streamed.threadId, "ask", {
+              await threads.send(streamed.taskId, "ask", {
                 steps: [text("Resumed in the same session.")],
               }),
               "completed",
             );
 
-            const allowed = await conversations.start(projectId, agentAccountId, "ask", {
+            const allowed = await threads.start(projectId, agentAccountId, "ask", {
               decision: "allow",
               steps: [
                 canUseTool("ask-bash", "Bash", {
@@ -385,15 +382,15 @@ await runPromise(
               ],
             });
 
-            threads.push({ name: "ask mode approvals allowed", ...allowed });
-            await conversations.answer(allowed.threadId, "ask-bash", "allow");
-            await conversations.answer(allowed.threadId, "ask-question", "allow", {
+            tasks.push({ name: "ask mode approvals allowed", ...allowed });
+            await threads.answer(allowed.taskId, "ask-bash", "allow");
+            await threads.answer(allowed.taskId, "ask-question", "allow", {
               [question.question]: "Top",
             });
 
             await settle(allowed.runId, "completed");
 
-            const denied = await conversations.start(projectId, agentAccountId, "ask", {
+            const denied = await threads.start(projectId, agentAccountId, "ask", {
               decision: "deny",
               steps: [
                 canUseTool("ask-write", "Write", {
@@ -404,11 +401,11 @@ await runPromise(
               ],
             });
 
-            threads.push({ name: "ask mode approval denied", ...denied });
-            await conversations.answer(denied.threadId, "ask-write", "deny");
+            tasks.push({ name: "ask mode approval denied", ...denied });
+            await threads.answer(denied.taskId, "ask-write", "deny");
             await settle(denied.runId, "completed");
 
-            const auto = await conversations.start(projectId, agentAccountId, "auto", {
+            const auto = await threads.start(projectId, agentAccountId, "auto", {
               decision: "allow",
               steps: [
                 canUseTool("auto-bash", "Bash", {
@@ -420,14 +417,14 @@ await runPromise(
               ],
             });
 
-            threads.push({ name: "auto mode", ...auto });
-            await conversations.answer(auto.threadId, "auto-question", "allow", {
+            tasks.push({ name: "auto mode", ...auto });
+            await threads.answer(auto.taskId, "auto-question", "allow", {
               [question.question]: "Bottom",
             });
 
             await settle(auto.runId, "completed");
 
-            const plan = await conversations.start(
+            const plan = await threads.start(
               projectId,
               agentAccountId,
               "ask",
@@ -446,11 +443,11 @@ await runPromise(
               true,
             );
 
-            threads.push({ name: "plan mode approval", ...plan });
-            await conversations.answer(plan.threadId, "plan-exit", "allow");
+            tasks.push({ name: "plan mode approval", ...plan });
+            await threads.answer(plan.taskId, "plan-exit", "allow");
             await settle(plan.runId, "completed");
 
-            const failed = await conversations.start(projectId, agentAccountId, "ask", {
+            const failed = await threads.start(projectId, agentAccountId, "ask", {
               steps: [text("Starting the inventory.")],
               result: {
                 ...usage,
@@ -460,7 +457,7 @@ await runPromise(
               },
             });
 
-            threads.push({ name: "failed run", ...failed });
+            tasks.push({ name: "failed run", ...failed });
             await settle(failed.runId, "failed");
 
             const child: ControlledScenario = {
@@ -474,7 +471,7 @@ await runPromise(
               ],
             };
 
-            const delegated = await conversations.start(projectId, agentAccountId, "ask", {
+            const delegated = await threads.start(projectId, agentAccountId, "ask", {
               decision: "allow",
               steps: [
                 canUseTool(
@@ -506,11 +503,11 @@ await runPromise(
               ],
             });
 
-            threads.push({ name: "delegated child run", ...delegated });
-            await conversations.answer(delegated.threadId, "delegate-call", "allow");
+            tasks.push({ name: "delegated child run", ...delegated });
+            await threads.answer(delegated.taskId, "delegate-call", "allow");
             await settle(delegated.runId, "completed");
 
-            const cancelled = await conversations.start(projectId, agentAccountId, "ask", {
+            const cancelled = await threads.start(projectId, agentAccountId, "ask", {
               decision: "deny",
               holdOpen: true,
               steps: [
@@ -518,42 +515,40 @@ await runPromise(
               ],
             });
 
-            threads.push({ name: "run cancelled while awaiting approval", ...cancelled });
-            await conversations.approval("cancel-bash");
-            await conversations.manager.cancel(cancelled.threadId);
+            tasks.push({ name: "run cancelled while awaiting approval", ...cancelled });
+            await threads.approval("cancel-bash");
+            await threads.manager.cancel(cancelled.taskId);
             await settle(cancelled.runId, "cancelled");
 
-            assert.deepEqual(conversations.failures, []);
-            await conversations.manager.close();
+            assert.deepEqual(threads.failures, []);
+            await threads.manager.close();
 
             const snapshot = await database.snapshot();
 
             return Promise.all(
-              threads.map(async ({ name, threadId }) => {
-                const events = await persisted(database, threadId);
+              tasks.map(async ({ name, taskId }) => {
+                const events = await persisted(database, taskId);
 
                 assert.deepEqual(
                   JSON.parse(
-                    JSON.stringify(
-                      conversations.events.filter((event) => event.threadId === threadId),
-                    ),
+                    JSON.stringify(threads.events.filter((event) => event.taskId === taskId)),
                   ),
                   events,
                   "Chef publishes exactly the persisted events, in order, as clients receive them.",
                 );
 
-                const thread = snapshot.threads.find((item) => item.id === threadId);
+                const task = snapshot.tasks.find((item) => item.id === taskId);
 
                 return normalize(
                   {
                     name,
-                    thread: {
-                      id: threadId,
-                      name: thread?.name,
-                      approvalMode: thread?.approvalMode,
-                      planMode: thread?.planMode,
+                    task: {
+                      id: taskId,
+                      name: task?.name,
+                      approvalMode: task?.approvalMode,
+                      planMode: task?.planMode,
                     },
-                    session: await database.conversationSession(threadId),
+                    session: await database.threadSession(taskId),
                     events,
                   },
                   directory,

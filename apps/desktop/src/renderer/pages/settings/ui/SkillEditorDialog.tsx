@@ -224,7 +224,7 @@ function SkillForm({
         <DialogDescription>
           {skill
             ? `Saved to ${skill.directory}/SKILL.md.`
-            : "Chef writes a SKILL.md that Claude Code picks up in new threads."}
+            : "Chef writes a SKILL.md that Claude Code picks up in new tasks."}
         </DialogDescription>
       </DialogHeader>
       <FieldGroup>

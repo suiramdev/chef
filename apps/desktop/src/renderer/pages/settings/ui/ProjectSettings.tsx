@@ -93,7 +93,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
         <>
           {project.archivedAt === null ? (
             <Button size="sm" render={<Link to="/" search={{ projectId: project.id }} />}>
-              New thread
+              New task
             </Button>
           ) : (
             <Button size="sm" onClick={() => void setProjectArchived(project, false)}>

@@ -1,4 +1,4 @@
-import { threadActivityStatuses, type Thread } from "@chef/domain";
+import { taskActivityStatuses, type Task } from "@chef/domain";
 import { Link, router, Stack } from "expo-router";
 import { useMemo } from "react";
 import { Pressable, RefreshControl, SectionList, StyleSheet, Text, View } from "react-native";
@@ -10,7 +10,7 @@ import { Button, Empty, StatusDot, TransportBadge } from "../ui/primitives";
 
 type Row = {
   readonly environment: EnvironmentView;
-  readonly thread: Thread;
+  readonly task: Task;
   readonly projectName: string;
   readonly activity: "preparing" | "running" | "awaiting-approval" | null;
 };
@@ -45,22 +45,22 @@ function sections(all: ReadonlyArray<EnvironmentView>): Array<Section> {
   return all.map((environment) => {
     const snapshot = environment.snapshot;
     const projects = new Map(snapshot?.projects.map((project) => [project.id, project.name]));
-    const activity = threadActivityStatuses(snapshot?.activity ?? []);
-    const data = (snapshot?.threads ?? [])
-      .filter((thread) => thread.archivedAt === null)
+    const activity = taskActivityStatuses(snapshot?.activity ?? []);
+    const data = (snapshot?.tasks ?? [])
+      .filter((task) => task.archivedAt === null)
       .sort((left, right) => right.lastActivityAt.localeCompare(left.lastActivityAt))
-      .map((thread) => ({
+      .map((task) => ({
         environment,
-        thread,
-        projectName: projects.get(thread.projectId) ?? "Project",
-        activity: activity.get(thread.id) ?? null,
+        task,
+        projectName: projects.get(task.projectId) ?? "Project",
+        activity: activity.get(task.id) ?? null,
       }));
 
     return { environment, data };
   });
 }
 
-export default function ThreadsScreen() {
+export default function TasksScreen() {
   const all = useEnvironments();
   const data = useMemo(() => sections(all), [all]);
 
@@ -86,7 +86,7 @@ export default function ThreadsScreen() {
       ) : (
         <SectionList
           sections={data}
-          keyExtractor={(row) => `${row.environment.key}:${row.thread.id}`}
+          keyExtractor={(row) => `${row.environment.key}:${row.task.id}`}
           refreshControl={
             <RefreshControl
               refreshing={false}
@@ -104,7 +104,7 @@ export default function ThreadsScreen() {
             section.data.length === 0 ? (
               <Text style={[text.muted, styles.sectionEmpty]}>
                 {section.environment.snapshot
-                  ? "No threads on this environment."
+                  ? "No tasks on this environment."
                   : "Waiting for the daemon…"}
               </Text>
             ) : null
@@ -114,10 +114,10 @@ export default function ThreadsScreen() {
               accessibilityRole="button"
               onPress={() =>
                 router.push({
-                  pathname: "/env/[environmentId]/thread/[threadId]",
+                  pathname: "/env/[environmentId]/task/[taskId]",
                   params: {
                     environmentId: item.environment.environmentId ?? item.environment.key,
-                    threadId: item.thread.id,
+                    taskId: item.task.id,
                   },
                 })
               }
@@ -125,19 +125,19 @@ export default function ThreadsScreen() {
             >
               <View style={styles.rowMain}>
                 <View style={styles.rowTitle}>
-                  {item.thread.lastReadAt === null ||
-                  item.thread.lastReadAt < item.thread.lastActivityAt ? (
+                  {item.task.lastReadAt === null ||
+                  item.task.lastReadAt < item.task.lastActivityAt ? (
                     <StatusDot color={colors.primary} />
                   ) : null}
                   <Text style={[text.body, styles.flex]} numberOfLines={1}>
-                    {item.thread.name}
+                    {item.task.name}
                   </Text>
-                  <Text style={text.muted}>{relativeTime(item.thread.lastActivityAt)}</Text>
+                  <Text style={text.muted}>{relativeTime(item.task.lastActivityAt)}</Text>
                 </View>
                 <View style={styles.rowMeta}>
                   <Text style={text.muted} numberOfLines={1}>
                     {item.projectName}
-                    {item.thread.model ? ` · ${item.thread.model}` : ""}
+                    {item.task.model ? ` · ${item.task.model}` : ""}
                   </Text>
                   {item.activity ? (
                     <View style={styles.activity}>

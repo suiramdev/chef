@@ -7,23 +7,18 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { openDatabase } from "@chef/database";
-import {
-  defaultThreadLayout,
-  withoutRewoundRuns,
-  type ConversationEvent,
-  type Thread,
-} from "@chef/domain";
+import { defaultTaskLayout, withoutRewoundRuns, type ThreadEvent, type Task } from "@chef/domain";
 import { Effect } from "effect";
 
 import { AgentAccountManager } from "../../src/agent-accounts";
 import { runEngineTurn } from "../../src/agents";
-import { ConversationError } from "../../src/conversations";
-import { AttachmentService } from "../../src/conversations/AttachmentService";
-import { makeGenerate } from "../../src/conversations/Generation";
-import { PromptAssembler } from "../../src/conversations/PromptAssembler";
-import { RunService } from "../../src/conversations/RunService";
 import { attempt, runPromise } from "../../src/errors";
 import { inspectRepository } from "../../src/projects";
+import { ThreadError } from "../../src/threads";
+import { AttachmentService } from "../../src/threads/AttachmentService";
+import { makeGenerate } from "../../src/threads/Generation";
+import { PromptAssembler } from "../../src/threads/PromptAssembler";
+import { RunService } from "../../src/threads/RunService";
 import { assistant, startMessage, text, type ControlledScenario } from "../controlled-claude";
 
 const execute = promisify(execFile);
@@ -87,7 +82,7 @@ await runPromise(
               agentAccountId,
             );
 
-            const events: ConversationEvent[] = [];
+            const events: ThreadEvent[] = [];
             const failures: unknown[] = [];
             let wake = () => {};
             const runs = new RunService({
@@ -107,9 +102,9 @@ await runPromise(
               runTurn: runEngineTurn,
             });
 
-            const threadId = randomUUID();
-            const created: Thread = {
-              id: threadId,
+            const taskId = randomUUID();
+            const created: Task = {
+              id: taskId,
               projectId,
               name: "Rewind",
               mode: "checkout",
@@ -121,7 +116,7 @@ await runPromise(
               approvalMode: "ask",
               planMode: false,
               workspaces: [],
-              layout: defaultThreadLayout,
+              layout: defaultTaskLayout,
               lastActivityAt: new Date().toISOString(),
               lastReadAt: null,
               archivedAt: null,
@@ -136,13 +131,13 @@ await runPromise(
                 ],
               };
 
-              const thread = create
+              const task = create
                 ? created
-                : (await database.snapshot()).threads.find((item) => item.id === threadId)!;
+                : (await database.snapshot()).tasks.find((item) => item.id === taskId)!;
 
               const before = events.length;
               await runs.reserve(
-                thread,
+                task,
                 project,
                 agent,
                 JSON.stringify(scenario),
@@ -159,8 +154,8 @@ await runPromise(
                 if (status?.type === "run-status") {
                   assert.equal(status.status, "completed", status.message ?? undefined);
 
-                  // SAFETY: the run releases its Thread just after its final status is published.
-                  while (!(await runs.claim(threadId, async () => true).catch(() => false)))
+                  // SAFETY: the run releases its Task just after its final status is published.
+                  while (!(await runs.claim(taskId, async () => true).catch(() => false)))
                     await new Promise((resolve) => setImmediate(resolve));
 
                   return status.runId;
@@ -172,7 +167,7 @@ await runPromise(
             };
 
             const messages = async () => {
-              const { events: stored } = await database.conversationReplay(threadId, 0);
+              const { events: stored } = await database.threadReplay(taskId, 0);
 
               return withoutRewoundRuns(stored).flatMap((event) =>
                 event.type === "message-delta" ? [event.text.split("\n").at(-1)] : [],
@@ -180,7 +175,7 @@ await runPromise(
             };
 
             const startOf = async (runId: string, role: "user" | "assistant") => {
-              const { events: stored } = await database.conversationReplay(threadId, 0);
+              const { events: stored } = await database.threadReplay(taskId, 0);
               const start = stored.find(
                 (event) =>
                   event.type === "message-start" && event.runId === runId && event.role === role,
@@ -195,48 +190,48 @@ await runPromise(
             const second = await turn("two");
             const third = await turn("three");
 
-            const original = await database.conversationSession(threadId);
+            const original = await database.threadSession(taskId);
             assert.ok(original);
             assert.equal(original.resumeAt, null);
 
-            await runs.rewind(threadId, await startOf(second, "assistant"));
+            await runs.rewind(taskId, await startOf(second, "assistant"));
 
             await assert.rejects(
-              runs.rewind(threadId, await startOf(third, "assistant")),
+              runs.rewind(taskId, await startOf(third, "assistant")),
               (cause: unknown) =>
-                cause instanceof ConversationError &&
-                cause.message === "This message is no longer part of the conversation.",
+                cause instanceof ThreadError &&
+                cause.message === "This message is no longer part of the thread.",
             );
 
-            const kept = await database.conversationSession(threadId);
+            const kept = await database.threadSession(taskId);
             assert.equal(kept?.sessionId, original.sessionId);
             assert.ok(kept?.resumeAt, "rewinding keeps the session at the kept run's checkpoint");
             assert.equal((await messages()).length, 4);
 
             const forked = await turn("four");
-            const resumed = await database.conversationSession(threadId);
+            const resumed = await database.threadSession(taskId);
             assert.notEqual(resumed?.sessionId, original.sessionId, "the CLI forked the session");
             assert.equal(resumed?.resumeAt, null);
             assert.equal((await messages()).length, 6);
 
             await assert.rejects(
-              runs.rewind(threadId, await startOf(forked, "assistant")),
+              runs.rewind(taskId, await startOf(forked, "assistant")),
               (cause: unknown) =>
-                cause instanceof ConversationError &&
+                cause instanceof ThreadError &&
                 cause.message === "Nothing follows this message to rewind.",
             );
 
-            await runs.rewind(threadId, await startOf(first, "user"));
-            assert.equal(await database.conversationSession(threadId), null);
+            await runs.rewind(taskId, await startOf(first, "user"));
+            assert.equal(await database.threadSession(taskId), null);
             assert.deepEqual(await messages(), []);
 
-            const rewound = events.filter((event) => event.type === "conversation-rewound");
+            const rewound = events.filter((event) => event.type === "thread-rewound");
             assert.equal(rewound.length, 2);
             assert.deepEqual(failures, []);
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 
-        process.stdout.write("Rewind truncated the conversation and forked the harness session.\n");
+        process.stdout.write("Rewind truncated the thread and forked the harness session.\n");
       }),
     (directory) =>
       attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),

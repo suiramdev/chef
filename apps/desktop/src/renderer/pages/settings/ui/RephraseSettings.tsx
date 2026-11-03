@@ -18,7 +18,7 @@ import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
 import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
 
-const CONVERSATION = "conversation";
+const THREAD = "thread";
 const DEFAULT = "default";
 
 export function RephraseSettings() {
@@ -74,7 +74,7 @@ function RephraseForm({ settings }: { settings: Settings }) {
   }
 
   const accountItems = [
-    { value: CONVERSATION, label: "Same as the conversation" },
+    { value: THREAD, label: "Same as the thread" },
     ...accounts
       .filter((item) => item.enabled || item.id === settings.agentAccountId)
       .map((item) => ({ value: item.id, label: item.name })),
@@ -174,9 +174,9 @@ function RephraseForm({ settings }: { settings: Settings }) {
               "Provider",
               "account",
               accountItems,
-              settings.agentAccountId ?? CONVERSATION,
+              settings.agentAccountId ?? THREAD,
               (value) => {
-                const agentAccountId = value === null || value === CONVERSATION ? null : value;
+                const agentAccountId = value === null || value === THREAD ? null : value;
 
                 if (agentAccountId !== settings.agentAccountId)
                   void persist({ agentAccountId, model: null, effort: null });

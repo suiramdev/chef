@@ -142,7 +142,7 @@ const run = (filename: string) =>
     await (await openDatabase(filename)).close();
     const fresh = indexSql(filename);
 
-    assert.equal(fresh.version, 8);
+    assert.equal(fresh.version, 9);
     assert.match(fresh.index, /harness_id <> 'custom-acp'/);
 
     if (process.argv[2] === "migrated") {

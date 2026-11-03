@@ -50,14 +50,14 @@ function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
 
-async function completedRuns(window: Page, threadId: string) {
+async function completedRuns(window: Page, taskId: string) {
   let completed = 0;
   let cursor = 0;
 
   for (;;) {
-    const reply = await request(window, { type: "conversation", threadId, after: cursor });
+    const reply = await request(window, { type: "thread", taskId, after: cursor });
 
-    if (reply.type !== "conversation-state") throw new Error("Expected conversation replay");
+    if (reply.type !== "thread-state") throw new Error("Expected thread replay");
     completed += reply.events.filter(
       (event) => event.type === "run-status" && event.status === "completed",
     ).length;
@@ -210,7 +210,7 @@ test("Provider runtime and model settings reach the next Run and survive restart
 
     if (project.type !== "project-created") throw new Error("Expected a real empty Project");
     await window.getByRole("link", { name: "Exit settings", exact: true }).click();
-    await window.getByRole("link", { name: "New thread", exact: true }).click();
+    await window.getByRole("link", { name: "New task", exact: true }).click();
     const picker = window.getByRole("button", { name: /^Model: / });
 
     await expect(picker).toHaveAccessibleName(/^Model: Claude/);
@@ -226,7 +226,7 @@ test("Provider runtime and model settings reach the next Run and survive restart
 
     await dialog.getByRole("option", { name: "Fixture Haiku", exact: true }).click();
     await window.getByLabel("Prompt", { exact: true }).fill("Use the configured runtime");
-    await window.getByRole("button", { name: "Start conversation", exact: true }).click();
+    await window.getByRole("button", { name: "Start thread", exact: true }).click();
 
     await expect
       .poll(async () =>
@@ -304,8 +304,8 @@ test("The provider default model and effort drive runs that keep Default", async
     await expect.poll(savedDefault).toEqual({ model: null, effort: "high" });
 
     await window.getByRole("link", { name: "Exit settings", exact: true }).click();
-    await window.getByRole("link", { name: "New thread", exact: true }).click();
-    const form = window.getByRole("form", { name: "New thread", exact: true });
+    await window.getByRole("link", { name: "New task", exact: true }).click();
+    const form = window.getByRole("form", { name: "New task", exact: true });
 
     await expect(form.getByRole("button", { name: /^Model: / })).toHaveAccessibleName(
       `Model: ${claude.name}, Default (Fixture Opus)`,
@@ -323,15 +323,15 @@ test("The provider default model and effort drive runs that keep Default", async
 
     await window.keyboard.press("Escape");
     await form.getByLabel("Prompt", { exact: true }).fill("Use the provider default");
-    await form.getByRole("button", { name: "Start conversation", exact: true }).click();
+    await form.getByRole("button", { name: "Start thread", exact: true }).click();
 
-    await expect(window).toHaveURL(/#\/threads\//);
+    await expect(window).toHaveURL(/#\/tasks\//);
 
-    const threadId = decodeURIComponent(
-      (await window.evaluate(() => location.hash)).split("/threads/")[1]!.split(/[/?]/)[0]!,
+    const taskId = decodeURIComponent(
+      (await window.evaluate(() => location.hash)).split("/tasks/")[1]!.split(/[/?]/)[0]!,
     );
 
-    await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(1);
+    await expect.poll(() => completedRuns(window, taskId), { timeout: 20_000 }).toBe(1);
     expect(await launches()).toEqual([{ model: null, effort: "high", fastMode: false }]);
 
     await window.evaluate(() => {
@@ -346,8 +346,8 @@ test("The provider default model and effort drive runs that keep Default", async
     await expect(effort).toHaveCount(0);
 
     await window.evaluate((id) => {
-      location.hash = `/threads/${id}`;
-    }, threadId);
+      location.hash = `/tasks/${id}`;
+    }, taskId);
 
     const chat = window.getByRole("form", { name: "Send message", exact: true });
 
@@ -360,7 +360,7 @@ test("The provider default model and effort drive runs that keep Default", async
     await chat.getByLabel("Message", { exact: true }).fill("Follow the new default");
     await chat.getByLabel("Message", { exact: true }).press("Enter");
 
-    await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(2);
+    await expect.poll(() => completedRuns(window, taskId), { timeout: 20_000 }).toBe(2);
     expect(await launches()).toEqual([
       { model: null, effort: "high", fastMode: false },
       { model: "fixture-haiku", effort: null, fastMode: false },
@@ -368,7 +368,7 @@ test("The provider default model and effort drive runs that keep Default", async
   });
 });
 
-test("The title model setting names new Threads with its own model", async () => {
+test("The title model setting names new Tasks with its own model", async () => {
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
   await withDesktop(async (desktop) => {
@@ -420,7 +420,7 @@ test("The title model setting names new Threads with its own model", async () =>
       .toBe("fixture-haiku");
 
     const started = await request(window, {
-      type: "start-conversation",
+      type: "start-task",
       projectId: project.projectId,
       agentAccountId: claude.id,
       mode: "checkout",
@@ -432,9 +432,9 @@ test("The title model setting names new Threads with its own model", async () =>
       approvalMode: "ask",
     });
 
-    if (started.type !== "conversation-started") throw new Error("Expected a started Thread");
+    if (started.type !== "task-started") throw new Error("Expected a started Task");
 
-    await expect.poll(() => completedRuns(window, started.threadId), { timeout: 20_000 }).toBe(1);
+    await expect.poll(() => completedRuns(window, started.taskId), { timeout: 20_000 }).toBe(1);
 
     const { titles, others } = await fixtureSpawns(fixture.logFile);
 
@@ -449,13 +449,13 @@ test("The title model setting names new Threads with its own model", async () =>
 
     if (reply.type !== "snapshot") throw new Error("Expected authoritative snapshot");
 
-    expect(reply.snapshot.threads.find((item) => item.id === started.threadId)?.name).toBe(
-      "Fixture conversation",
+    expect(reply.snapshot.tasks.find((item) => item.id === started.taskId)?.name).toBe(
+      "Fixture thread",
     );
   });
 });
 
-test("Model, effort and fast mode chosen per message reach each Run of the Thread", async () => {
+test("Model, effort and fast mode chosen per message reach each Run of the Task", async () => {
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(90_000);
   await withDesktop(async (desktop) => {
@@ -484,7 +484,7 @@ test("Model, effort and fast mode chosen per message reach each Run of the Threa
 
     if (!account) throw new Error("Expected the default Claude account");
     const started = await request(window, {
-      type: "start-conversation",
+      type: "start-task",
       projectId: project.projectId,
       agentAccountId: account.id,
       mode: "checkout",
@@ -496,15 +496,15 @@ test("Model, effort and fast mode chosen per message reach each Run of the Threa
       approvalMode: "ask",
     });
 
-    if (started.type !== "conversation-started") throw new Error("Expected a conversation");
-    const { threadId } = started;
+    if (started.type !== "task-started") throw new Error("Expected a thread");
+    const { taskId } = started;
 
-    await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(1);
+    await expect.poll(() => completedRuns(window, taskId), { timeout: 20_000 }).toBe(1);
 
     expect(
       await request(window, {
         type: "send-message",
-        threadId,
+        taskId,
         prompt: "Now answer briefly",
         context: { mentions: [], attachmentIds: [] },
         model: "fixture-haiku",
@@ -512,9 +512,9 @@ test("Model, effort and fast mode chosen per message reach each Run of the Threa
         fastMode: false,
         approvalMode: "ask",
       }),
-    ).toMatchObject({ type: "conversation-ack" });
+    ).toMatchObject({ type: "thread-ack" });
 
-    await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(2);
+    await expect.poll(() => completedRuns(window, taskId), { timeout: 20_000 }).toBe(2);
 
     const runs = await spawns(fixture.logFile);
     const responses = runs.filter((spawn) => spawn.launch.model !== null);
@@ -541,7 +541,7 @@ test("Model, effort and fast mode chosen per message reach each Run of the Threa
 
     if (restored.type !== "snapshot") throw new Error("Expected authoritative snapshot");
 
-    expect(restored.snapshot.threads.find((thread) => thread.id === threadId)).toMatchObject({
+    expect(restored.snapshot.tasks.find((task) => task.id === taskId)).toMatchObject({
       agentAccountId: account.id,
       model: "fixture-haiku",
       effort: "low",
@@ -622,15 +622,15 @@ test("The composer picks provider, model, effort and fast mode, then locks the p
 
     await desktop.resize(1280, 860);
     await theme("Light");
-    await window.getByRole("link", { name: "New thread", exact: true }).click();
-    const form = window.getByRole("form", { name: "New thread", exact: true });
+    await window.getByRole("link", { name: "New task", exact: true }).click();
+    const form = window.getByRole("form", { name: "New task", exact: true });
     const picker = form.getByRole("button", { name: /^Model: / });
     const traits = form.getByRole("button", { name: /^Model options: / });
 
     await expect(picker).toHaveAccessibleName(`Model: ${claude.name}, Default (Fixture Opus)`);
     await expect(traits).toHaveAccessibleName("Model options: Default effort, Fast mode off");
 
-    await shot("composer-new-thread-light");
+    await shot("composer-new-task-light");
 
     await picker.click();
     const dialog = window.getByRole("dialog", { name: "Choose model", exact: true });
@@ -677,18 +677,18 @@ test("The composer picks provider, model, effort and fast mode, then locks the p
     await expect(traits).toHaveText("High · Fast");
 
     await form.getByLabel("Prompt", { exact: true }).fill("Plan the composer work");
-    await form.getByRole("button", { name: "Start conversation", exact: true }).click();
+    await form.getByRole("button", { name: "Start thread", exact: true }).click();
 
-    await expect(window).toHaveURL(/#\/threads\//);
+    await expect(window).toHaveURL(/#\/tasks\//);
 
     const started = await request(window, { type: "snapshot" });
 
     if (started.type !== "snapshot") throw new Error("Expected authoritative snapshot");
-    const threadId = started.snapshot.threads[0]!.id;
+    const taskId = started.snapshot.tasks[0]!.id;
 
-    expect(started.snapshot.threads[0]).toMatchObject({ agentAccountId: claude.id });
+    expect(started.snapshot.tasks[0]).toMatchObject({ agentAccountId: claude.id });
 
-    await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(1);
+    await expect.poll(() => completedRuns(window, taskId), { timeout: 20_000 }).toBe(1);
 
     const chat = window.getByRole("form", { name: "Send message", exact: true });
     const followUp = chat.getByRole("button", { name: /^Model: / });
@@ -701,7 +701,7 @@ test("The composer picks provider, model, effort and fast mode, then locks the p
 
     await expect(
       dialog.getByRole("button", {
-        name: `${codex.name} (Locked to this thread)`,
+        name: `${codex.name} (Locked to this task)`,
         exact: true,
       }),
     ).toHaveAttribute("aria-disabled", "true");
@@ -747,9 +747,9 @@ test("The composer picks provider, model, effort and fast mode, then locks the p
 
     await expect(picker).toHaveAccessibleName(`Model: ${claude.name}, Default (Fixture Opus)`);
 
-    await shot("composer-new-thread-narrow-dark");
+    await shot("composer-new-task-narrow-dark");
     await desktop.resize(1280, 860);
-    await shot("composer-new-thread-dark");
+    await shot("composer-new-task-dark");
     await picker.click();
 
     await expect(dialog.getByRole("option", { name: "Fixture Opus", exact: true })).toBeVisible();
@@ -767,8 +767,8 @@ test("The composer picks provider, model, effort and fast mode, then locks the p
     await shot("composer-traits-menu-dark");
     await window.keyboard.press("Escape");
     await window.evaluate((id) => {
-      location.hash = `/threads/${id}`;
-    }, threadId);
+      location.hash = `/tasks/${id}`;
+    }, taskId);
 
     await stop.click();
 
@@ -777,7 +777,7 @@ test("The composer picks provider, model, effort and fast mode, then locks the p
   });
 });
 
-test("Attachments and file references reach the Run, round-trip in the transcript and stay owned by their Thread", async () => {
+test("Attachments and file references reach the Run, round-trip in the transcript and stay owned by their Task", async () => {
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(90_000);
   await withDesktop(async (desktop) => {
@@ -886,7 +886,7 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
     ];
 
     const started = await request(window, {
-      type: "start-conversation",
+      type: "start-task",
       projectId: created.projectId,
       agentAccountId: account.id,
       mode: "checkout",
@@ -898,14 +898,14 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
       approvalMode: "ask",
     });
 
-    if (started.type !== "conversation-started") throw new Error("Expected a conversation");
-    const { threadId } = started;
+    if (started.type !== "task-started") throw new Error("Expected a thread");
+    const { taskId } = started;
 
-    await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(1);
+    await expect.poll(() => completedRuns(window, taskId), { timeout: 20_000 }).toBe(1);
 
-    const replay = await request(window, { type: "conversation", threadId });
+    const replay = await request(window, { type: "thread", taskId });
 
-    if (replay.type !== "conversation-state") throw new Error("Expected conversation replay");
+    if (replay.type !== "thread-state") throw new Error("Expected thread replay");
 
     expect(
       replay.events.find((event) => event.type === "message-start" && event.role === "user"),
@@ -913,7 +913,7 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
       context: { mentions, attachments: [image.attachment, text.attachment] },
     });
 
-    const workspace = replay.thread.workspaces.find((item) => item.repositoryId === pantry.id);
+    const workspace = replay.task.workspaces.find((item) => item.repositoryId === pantry.id);
 
     if (!workspace) throw new Error("Expected the referenced Repository workspace");
     // SAFETY: the controlled fixture writes one JSON object per log line.
@@ -952,13 +952,13 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
     expect(
       await request(window, {
         type: "attachment-content",
-        threadId,
+        taskId,
         attachmentId: image.attachment.id,
       }),
     ).toMatchObject({ type: "attachment-content", attachment: image.attachment, data: pixel });
 
     const other = await request(window, {
-      type: "start-conversation",
+      type: "start-task",
       projectId: created.projectId,
       agentAccountId: account.id,
       mode: "checkout",
@@ -970,22 +970,22 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
       approvalMode: "ask",
     });
 
-    if (other.type !== "conversation-started") throw new Error("Expected a second conversation");
+    if (other.type !== "task-started") throw new Error("Expected a second thread");
 
     expect(
       await request(window, {
         type: "attachment-content",
-        threadId: other.threadId,
+        taskId: other.taskId,
         attachmentId: image.attachment.id,
       }),
     ).toMatchObject({ type: "error", field: "attachment" });
 
-    await expect.poll(() => completedRuns(window, other.threadId), { timeout: 20_000 }).toBe(1);
+    await expect.poll(() => completedRuns(window, other.taskId), { timeout: 20_000 }).toBe(1);
 
     expect(
       await request(window, {
         type: "send-message",
-        threadId: other.threadId,
+        taskId: other.taskId,
         prompt: "Reuse the shelf photo",
         context: { mentions: [], attachmentIds: [text.attachment.id] },
         model: null,

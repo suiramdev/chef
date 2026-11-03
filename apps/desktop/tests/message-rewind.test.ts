@@ -2,10 +2,10 @@
 
 import { describe, expect, test } from "bun:test";
 
-import type { ConversationEvent, EngineCapabilities } from "@chef/domain";
+import type { ThreadEvent, EngineCapabilities } from "@chef/domain";
 
-import { projectConversation } from "../src/renderer/pages/thread/model/conversation-projection";
-import { rewindBlocker } from "../src/renderer/pages/thread/model/rewind";
+import { rewindBlocker } from "../src/renderer/pages/task/model/rewind";
+import { projectThread } from "../src/renderer/pages/task/model/thread-projection";
 
 const capabilities = (rewind: boolean): EngineCapabilities => ({
   session: {
@@ -37,9 +37,9 @@ const messages: ReadonlyArray<readonly [string, string, "user" | "assistant"]> =
   ["second", "second-answer", "assistant"],
 ];
 
-const events: ConversationEvent[] = messages.flatMap(([runId, messageId, role], index) => [
+const events: ThreadEvent[] = messages.flatMap(([runId, messageId, role], index) => [
   {
-    threadId: "thread",
+    taskId: "task",
     runId,
     sequence: index * 2 + 1,
     createdAt: "2026-10-06",
@@ -48,7 +48,7 @@ const events: ConversationEvent[] = messages.flatMap(([runId, messageId, role], 
     role,
   },
   {
-    threadId: "thread",
+    taskId: "task",
     runId,
     sequence: index * 2 + 2,
     createdAt: "2026-10-06",
@@ -58,7 +58,7 @@ const events: ConversationEvent[] = messages.flatMap(([runId, messageId, role], 
   },
 ]);
 
-const { entries } = projectConversation(events);
+const { entries } = projectThread(events);
 const idle = { entries, active: false, connected: true };
 
 describe("message rewind gating", () => {

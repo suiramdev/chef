@@ -410,7 +410,7 @@ test("a phone pairs, is renamed and revoked through the real daemon on loopback"
     const revoke = window.getByRole("alertdialog", { name: "Revoke Pixel 8 (test)?" });
 
     await expect(revoke).toContainText(
-      "Its token stops working now and its open connections close, terminal included. Threads keep running on mac-maison. To use this phone again, pair it again.",
+      "Its token stops working now and its open connections close, terminal included. Tasks keep running on mac-maison. To use this phone again, pair it again.",
     );
 
     await shot("desktop-d8-revoke");

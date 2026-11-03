@@ -96,7 +96,7 @@ export function MessageScroller({
   followThreshold = 56,
   smooth = true,
   onFollowChange,
-  label = "Conversation",
+  label = "Thread",
   busy,
   navigation,
   navigationLabel = "Message navigation",
@@ -210,7 +210,7 @@ export function MessageScroller({
         railIdRef.current.set(message, id);
       }
       targets.set(id, message);
-      const sender = message.dataset.from ?? "conversation";
+      const sender = message.dataset.from ?? "thread";
       const assistantResponse =
         sender === "user"
           ? messages.slice(index + 1).find((candidate) => candidate.dataset.from === "assistant")

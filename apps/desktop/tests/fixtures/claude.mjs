@@ -730,7 +730,7 @@ async function user(message) {
 
     result(
       "",
-      { title: "Fixture conversation", branch: "fixture-change" },
+      { title: "Fixture thread", branch: "fixture-change" },
       false,
       context.prompt.includes("fixture:usage-gated")
         ? {
@@ -952,7 +952,7 @@ async function user(message) {
     await released("primary-result");
     toolResult("primary-read");
     const calls = [
-      ["primary-grep", "Grep", { pattern: "projectConversation", path: "/workspace/src" }],
+      ["primary-grep", "Grep", { pattern: "projectThread", path: "/workspace/src" }],
       [
         "primary-bash",
         "Bash",

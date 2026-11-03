@@ -7,13 +7,10 @@ import type { RephrasedMention, RephrasePromptCommand } from "@chef/protocol";
 import { Option, Schema } from "effect";
 
 import type { AgentAccountManager } from "./agent-accounts";
-import { ConversationError, type ConversationManager } from "./conversations";
-import { makeGenerate, type Generate } from "./conversations/Generation";
-import {
-  GenerationRequests,
-  type GenerationRequestsConfig,
-} from "./conversations/GenerationRequests";
 import { EngineRegistry } from "./engines/EngineRegistry";
+import { ThreadError, type ThreadManager } from "./threads";
+import { makeGenerate, type Generate } from "./threads/Generation";
+import { GenerationRequests, type GenerationRequestsConfig } from "./threads/GenerationRequests";
 
 const promptLimit = 16384;
 
@@ -44,7 +41,7 @@ function describe(target: MentionTarget): string {
   if (target.type === "file" || target.type === "folder")
     return `the ${target.type} ${target.path}`;
 
-  if (target.type === "thread") return "another conversation thread";
+  if (target.type === "task") return "another thread task";
   if (target.type === "message") return "an earlier message being replied to";
   if (target.type === "attachment") return "an attached file";
 
@@ -95,7 +92,7 @@ export class PromptRephraser {
     private readonly database: Database,
     private readonly dataDirectory: string,
     private readonly accounts: AgentAccountManager,
-    private readonly conversations: ConversationManager,
+    private readonly threads: ThreadManager,
   ) {
     this.generate = makeGenerate(database);
   }
@@ -116,7 +113,7 @@ export class PromptRephraser {
 
       for (const { start, end } of command.context.mentions) {
         if (start < previousEnd || end <= start || end > command.prompt.length)
-          throw new ConversationError(
+          throw new ThreadError(
             "Place each mention inside the prompt without overlapping another.",
             "context",
           );
@@ -127,7 +124,7 @@ export class PromptRephraser {
       const { rephraseSettings: settings } = await this.database.snapshot();
 
       if (!settings.enabled)
-        throw new ConversationError("Rephrasing is turned off. Turn it on in Settings.", "prompt");
+        throw new ThreadError("Rephrasing is turned off. Turn it on in Settings.", "prompt");
 
       const custom = settings.agentAccountId !== null;
       const agent = await this.accounts.resolve(settings.agentAccountId ?? command.agentAccountId);
@@ -137,7 +134,7 @@ export class PromptRephraser {
         ? (settings.effort ?? (settings.model === null ? agent.defaultEffort : null))
         : agent.defaultEffort;
 
-      const attached = await this.conversations.stagedAttachments(command.context.attachmentIds);
+      const attached = await this.threads.stagedAttachments(command.context.attachmentIds);
 
       const images = settings.includeImages ? attached.images : [];
       const mentions = command.context.mentions;
@@ -194,7 +191,7 @@ export class PromptRephraser {
       const decoded = Schema.decodeUnknownOption(Rephrased)(result.structuredOutput);
 
       if (Option.isNone(decoded))
-        throw new ConversationError(
+        throw new ThreadError(
           `${EngineRegistry.displayName(agent.account.harnessId)} returned an unexpected result. Try again.`,
         );
 
@@ -202,13 +199,13 @@ export class PromptRephraser {
       const restored = unmaskMentions(rewritten.trim(), command.prompt, mentions);
 
       if (!restored.prompt.trim())
-        throw new ConversationError(
+        throw new ThreadError(
           `${EngineRegistry.displayName(agent.account.harnessId)} returned an empty prompt. Try again.`,
           "prompt",
         );
 
       if (restored.prompt.length > promptLimit)
-        throw new ConversationError(
+        throw new ThreadError(
           "The rephrased prompt is longer than 16,384 characters. Shorten your prompt and try again.",
           "prompt",
         );

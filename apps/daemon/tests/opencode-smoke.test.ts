@@ -191,7 +191,7 @@ describe.skipIf(!enabled)("OpenCode smoke (real opencode serve)", () => {
           launchArguments: [],
           workspace: { cwd: workspace, additionalDirectories: [] },
           options: { model, effort: null, autoCompactWindow: null },
-          prompt: "Name a Thread about fixing a login bug.",
+          prompt: "Name a Task about fixing a login bug.",
           schema: {
             type: "object",
             properties: { title: { type: "string" } },

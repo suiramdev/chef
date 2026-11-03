@@ -5,7 +5,7 @@ const kinds = {
   response: "reply",
   metadata: "title",
   delegation: "delegation",
-} as const satisfies Record<GenerationUsage["threadUsage"][number]["phase"], GenerationKind>;
+} as const satisfies Record<GenerationUsage["taskUsage"][number]["phase"], GenerationKind>;
 
 const standaloneKinds = {
   rephrase: "rephrase",
@@ -20,7 +20,7 @@ type Tokens = Record<(typeof tokenFields)[number], number>;
 
 type Session = {
   kind: GenerationKind;
-  threadId: string | null;
+  taskId: string | null;
   costUsd: number;
   models: Map<string, { costUsd: number } & Tokens>;
 };
@@ -44,10 +44,7 @@ function keepCumulativeMaximum(session: Session, report: RunUsage) {
   }
 }
 
-export function spending(
-  usage: GenerationUsage,
-  threadNames: ReadonlyMap<string, string>,
-): Spending {
+export function spending(usage: GenerationUsage, taskNames: ReadonlyMap<string, string>): Spending {
   const sessions = new Map<string, Session>();
   const generations = new Map<GenerationKind, Set<string>>();
   let since: string | null = null;
@@ -58,17 +55,17 @@ export function spending(
     generations.set(kind, seen);
   }
 
-  for (const event of usage.threadUsage) {
+  for (const event of usage.taskUsage) {
     const kind = kinds[event.phase];
-    const query = `${event.threadId}:${event.runId}:${event.phase}`;
+    const query = `${event.taskId}:${event.runId}:${event.phase}`;
     count(kind, query);
 
     if (!event.report) continue;
     if (since === null || event.createdAt < since) since = event.createdAt;
-    const key = event.sessionId ? `${event.threadId}:${event.sessionId}` : query;
+    const key = event.sessionId ? `${event.taskId}:${event.sessionId}` : query;
     const session = sessions.get(key) ?? {
       kind,
-      threadId: event.threadId,
+      taskId: event.taskId,
       costUsd: 0,
       models: new Map(),
     };
@@ -82,14 +79,14 @@ export function spending(
     count(kind, String(index));
 
     if (since === null || generation.createdAt < since) since = generation.createdAt;
-    const session: Session = { kind, threadId: null, costUsd: 0, models: new Map() };
+    const session: Session = { kind, taskId: null, costUsd: 0, models: new Map() };
 
     keepCumulativeMaximum(session, generation.report);
     sessions.set(`standalone:${index}`, session);
   });
 
   const kindCosts = new Map<GenerationKind, number>();
-  const threadCosts = new Map<string, number>();
+  const taskCosts = new Map<string, number>();
   const modelCosts = new Map<string, number>();
   const tokens: Tokens = {
     inputTokens: 0,
@@ -104,8 +101,8 @@ export function spending(
     costUsd += session.costUsd;
     kindCosts.set(session.kind, (kindCosts.get(session.kind) ?? 0) + session.costUsd);
 
-    if (session.threadId)
-      threadCosts.set(session.threadId, (threadCosts.get(session.threadId) ?? 0) + session.costUsd);
+    if (session.taskId)
+      taskCosts.set(session.taskId, (taskCosts.get(session.taskId) ?? 0) + session.costUsd);
 
     for (const [model, values] of session.models) {
       modelCosts.set(model, (modelCosts.get(model) ?? 0) + values.costUsd);
@@ -114,8 +111,8 @@ export function spending(
     }
   }
 
-  const [priciest] = [...threadCosts]
-    .filter(([threadId, cost]) => cost > 0 && threadNames.has(threadId))
+  const [priciest] = [...taskCosts]
+    .filter(([taskId, cost]) => cost > 0 && taskNames.has(taskId))
     .sort((left, right) => right[1] - left[1]);
 
   return {
@@ -126,10 +123,10 @@ export function spending(
       costUsd: kindCosts.get(kind) ?? 0,
       count: generations.get(kind)?.size ?? 0,
     })),
-    threads: {
-      count: threadCosts.size,
+    tasks: {
+      count: taskCosts.size,
       priciest: priciest
-        ? { threadId: priciest[0], name: threadNames.get(priciest[0]) ?? "", costUsd: priciest[1] }
+        ? { taskId: priciest[0], name: taskNames.get(priciest[0]) ?? "", costUsd: priciest[1] }
         : null,
     },
     models: [...modelCosts]

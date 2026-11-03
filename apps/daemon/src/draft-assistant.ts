@@ -7,12 +7,9 @@ import type { ImproveDraftCommand } from "@chef/protocol";
 import { Option, Schema } from "effect";
 
 import type { AgentAccountManager } from "./agent-accounts";
-import { ConversationError } from "./conversations";
-import { makeGenerate, type Generate } from "./conversations/Generation";
-import {
-  GenerationRequests,
-  type GenerationRequestsConfig,
-} from "./conversations/GenerationRequests";
+import { ThreadError } from "./threads";
+import { makeGenerate, type Generate } from "./threads/Generation";
+import { GenerationRequests, type GenerationRequestsConfig } from "./threads/GenerationRequests";
 
 export const draftRequests: GenerationRequestsConfig = {
   timeout: 180_000,
@@ -60,7 +57,7 @@ export class DraftAssistant {
       const { projects } = await this.database.snapshot();
       const project = projects.find((item) => item.id === command.projectId);
 
-      if (!project) throw new ConversationError("This project no longer exists.", "project");
+      if (!project) throw new ThreadError("This project no longer exists.", "project");
 
       const agent = await this.accounts.resolve(command.agentAccountId);
       const [primary, ...others] = project.repositories.map(
@@ -77,7 +74,7 @@ export class DraftAssistant {
           ? "You can read the project's code with Read, Grep and Glob. Use them when they make the draft more accurate: real file and module names, existing patterns, what already exists. Never modify anything, never invent files or APIs you haven't seen."
           : "You can't read any code for this project: work from the draft alone and never invent files or APIs.",
         "Apply the developer's instruction. Write in the same language as the draft. Keep every concrete detail that the instruction doesn't ask you to change. Stay concise and use markdown (headings, lists, `- [ ]` checklists, code) only where it helps.",
-        "Don't implement the feature or answer as a chat: return only the new markdown.",
+        "Don't implement the feature or answer as a thread: return only the new markdown.",
         selection
           ? "Rewrite only the selected excerpt. Return the replacement for that excerpt alone; the rest of the draft is context."
           : "Rewrite the whole draft and return the complete new draft.",
@@ -107,12 +104,12 @@ export class DraftAssistant {
       const decoded = Schema.decodeUnknownOption(Improved)(result.structuredOutput);
 
       if (Option.isNone(decoded) || !decoded.value.markdown.trim())
-        throw new ConversationError("The AI returned an unexpected result. Try again.");
+        throw new ThreadError("The AI returned an unexpected result. Try again.");
 
       const markdown = decoded.value.markdown.trim();
 
       if (markdown.length > draftBodyLimit)
-        throw new ConversationError(
+        throw new ThreadError(
           "The AI's version is longer than 16,384 characters. Ask for something shorter.",
         );
 

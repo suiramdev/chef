@@ -203,8 +203,8 @@ export function ConfirmStep({
             title={operate ? "Read and operate" : "Read"}
             detail={
               operate
-                ? "Threads, diffs, prompts, approvals, runs"
-                : "Threads, transcripts, diffs, pull requests"
+                ? "Tasks, diffs, prompts, approvals, runs"
+                : "Tasks, transcripts, diffs, pull requests"
             }
           />
         ) : (
@@ -212,7 +212,7 @@ export function ConfirmStep({
             icon="check"
             tone="granted"
             title="Read"
-            detail="Threads, transcripts, diffs, pull requests"
+            detail="Tasks, transcripts, diffs, pull requests"
           />
         )}
         {sensitive.length === 0 && operate ? (

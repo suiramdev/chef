@@ -338,7 +338,7 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     await row("Plating").click();
     await editor().getByRole("button", { name: "Launch", exact: true }).click();
 
-    const form = window.getByRole("form", { name: "New thread", exact: true });
+    const form = window.getByRole("form", { name: "New task", exact: true });
 
     await expect(form.getByLabel("Prompt", { exact: true })).toHaveText(
       /^## Plating\s*Plate the dish nicely\.$/,
@@ -352,18 +352,18 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
     await picker.getByRole("button", { name: /^Claude/ }).click();
     await picker.getByRole("option", { name: "Default (Fixture Opus)", exact: true }).click();
-    await form.getByRole("button", { name: "Start conversation", exact: true }).click();
+    await form.getByRole("button", { name: "Start thread", exact: true }).click();
 
-    await expect(window).toHaveURL(/#\/threads\//);
+    await expect(window).toHaveURL(/#\/tasks\//);
 
     const message = window.getByRole("article", { name: "You message", exact: true });
 
     await expect(message).toContainText("Plate the dish nicely.");
 
-    const threadId = window.url().split("/threads/")[1]!;
+    const taskId = window.url().split("/tasks/")[1]!;
     const launched = (await snapshotOf(window)).drafts.find((item) => item.id === second.draftId);
 
-    expect(launched?.launchedThreadId).toBe(threadId);
+    expect(launched?.launchedTaskId).toBe(taskId);
 
     await window.getByRole("link", { name: "Drafts", exact: true }).click();
     const launchedToggle = list().getByRole("button", { name: "Launched 1", exact: true });
@@ -377,7 +377,7 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
       .getByRole("link", { name: /^Open “/ })
       .click();
 
-    await expect(window).toHaveURL(new RegExp(`#/threads/${threadId}$`));
+    await expect(window).toHaveURL(new RegExp(`#/tasks/${taskId}$`));
 
     await window.getByRole("link", { name: "Drafts", exact: true }).click();
     await row("Salt reduction").click();
@@ -395,15 +395,15 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
 
     await expect
       .poll(async () =>
-        (await snapshotOf(window)).activity.some((entry) => entry.threadId === threadId),
+        (await snapshotOf(window)).activity.some((entry) => entry.taskId === taskId),
       )
       .toBe(false);
 
-    await request(window, { type: "set-thread-archived", threadId, archived: true });
-    await request(window, { type: "prune-archived-threads", olderThanHours: 0 });
+    await request(window, { type: "set-task-archived", taskId, archived: true });
+    await request(window, { type: "prune-archived-tasks", olderThanHours: 0 });
     const pruned = (await snapshotOf(window)).drafts.find((item) => item.id === second.draftId);
 
-    expect(pruned?.launchedThreadId).toBeNull();
+    expect(pruned?.launchedTaskId).toBeNull();
     expect(pruned?.launchedAt).not.toBeNull();
 
     await request(window, { type: "delete-project", projectId: created.projectId });

@@ -196,7 +196,7 @@ export default function PairScreen() {
         ) : step.name === "success" ? (
           <SuccessStep
             paired={step.paired}
-            onOpenThreads={() => router.dismissTo("/")}
+            onOpenTasks={() => router.dismissTo("/")}
             onDone={close}
           />
         ) : (

@@ -249,8 +249,8 @@ export function AgentAccountsSettings({ addProvider = false }: { addProvider?: b
                     const isDefault = account.configDirectory === null;
                     const { customAgent } = account;
                     const removable = !isDefault || customAgent !== undefined;
-                    const inUse = view.snapshot.threads.some(
-                      (thread) => thread.agentAccountId === account.id,
+                    const inUse = view.snapshot.tasks.some(
+                      (task) => task.agentAccountId === account.id,
                     );
 
                     const rowError = error?.target === account.id;
@@ -264,7 +264,7 @@ export function AgentAccountsSettings({ addProvider = false }: { addProvider?: b
                       status?.authentication === "ready" && status.authKind === "subscription";
 
                     const removalReason = inUse
-                      ? "A saved Thread uses this account. It cannot be removed."
+                      ? "A saved Task uses this account. It cannot be removed."
                       : customAgent
                         ? "Removing this agent deletes its command and environment from Chef."
                         : "Removing this account keeps its native files and sign-in.";

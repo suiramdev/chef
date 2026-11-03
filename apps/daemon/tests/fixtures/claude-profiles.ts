@@ -26,8 +26,8 @@ import { Effect, Schema } from "effect";
 import { AgentAccountLogins } from "../../src/agent-account-login";
 import { AgentAccountManager } from "../../src/agent-accounts";
 import { runAgent } from "../../src/agents";
-import { ConversationManager } from "../../src/conversations";
 import { attempt, runPromise } from "../../src/errors";
+import { ThreadManager } from "../../src/threads";
 
 const execute = promisify(execFile);
 const directory = await realpath(await mkdtemp(path.join(tmpdir(), "chef-claude-profiles-")));
@@ -566,7 +566,7 @@ await runPromise(
         );
 
         const projectId = await database.createProject("Subscription guard", []);
-        const conversations = new ConversationManager(database, dataDirectory, accounts, {
+        const threads = new ThreadManager(database, dataDirectory, accounts, {
           publish: () => undefined,
           snapshotChanged: async () => undefined,
           reportError: (cause) => {
@@ -585,8 +585,8 @@ await runPromise(
         assert.equal(cloudStatus.identity, null);
         const beforeCloud = await database.snapshot();
         await assert.rejects(
-          conversations.start({
-            type: "start-conversation",
+          threads.start({
+            type: "start-task",
             projectId,
             agentAccountId: a,
             model: null,
@@ -596,7 +596,7 @@ await runPromise(
           }),
         );
 
-        assert.deepEqual((await database.snapshot()).threads, beforeCloud.threads);
+        assert.deepEqual((await database.snapshot()).tasks, beforeCloud.tasks);
         await execute(nativeA.executable, ["--fixture-provider", "firstParty"], {
           env: nativeA.environment,
         });
@@ -607,8 +607,8 @@ await runPromise(
         assert.equal((await accounts.status(b)).authKind, "subscription");
         const before = await database.snapshot();
         await assert.rejects(
-          conversations.start({
-            type: "start-conversation",
+          threads.start({
+            type: "start-task",
             projectId,
             agentAccountId: a,
             model: null,
@@ -618,7 +618,7 @@ await runPromise(
           }),
         );
 
-        assert.deepEqual((await database.snapshot()).threads, before.threads);
+        assert.deepEqual((await database.snapshot()).tasks, before.tasks);
         assert.equal((await signIn(accounts, a)).status, "completed");
 
         const originalProfile = aAccount.configDirectory!;

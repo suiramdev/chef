@@ -12,7 +12,7 @@ import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/errors";
 
-test("a Pi account reports status, models and usage and runs an auto conversation through the daemon", async () => {
+test("a Pi account reports status, models and usage and runs an auto thread through the daemon", async () => {
   const execute = promisify(execFile);
 
   await runPromise(

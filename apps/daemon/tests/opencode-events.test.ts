@@ -543,7 +543,7 @@ describe("version, server and session helpers", () => {
             protectedDirectories: ["/orig"],
           },
         },
-        { kind: "conversation" },
+        { kind: "thread" },
       ).slice(-2),
     ).toEqual([
       { permission: "external_directory", pattern: "/other/*", action: "allow" },

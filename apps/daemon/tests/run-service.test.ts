@@ -12,7 +12,7 @@ import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/errors";
 
-test("RunService completes a run in order, rejects a second reserve on a busy Thread and cancels a run", async () => {
+test("RunService completes a run in order, rejects a second reserve on a busy Task and cancels a run", async () => {
   const execute = promisify(execFile);
 
   await runPromise(

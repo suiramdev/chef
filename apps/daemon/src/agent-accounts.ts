@@ -371,7 +371,7 @@ export class AgentAccountManager {
   async remove(id: string): Promise<void> {
     if (!(await this.database.removeAgentAccount(id)))
       throw new AgentAccountError(
-        "This account is a default profile or is used by a Thread and cannot be removed.",
+        "This account is a default profile or is used by a Task and cannot be removed.",
       );
   }
 

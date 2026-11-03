@@ -79,7 +79,7 @@ await runPromise(
 
         const database = await openDatabase(filename);
         assert.deepEqual(inspect(filename), {
-          version: 8,
+          version: 9,
           tables: ["bots", "brigade_settings"],
           foreignKeyViolations: [],
         });
@@ -132,7 +132,7 @@ await runPromise(
         );
 
         assert.equal(after.defaultBotId, bot.id);
-        assert.equal(inspect(filename).version, 8);
+        assert.equal(inspect(filename).version, 9);
       }),
     (directory) =>
       attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),

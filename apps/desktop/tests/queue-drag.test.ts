@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { dropMarker, slotIndex } from "../src/renderer/pages/thread/model/use-queue-drag";
+import { dropMarker, slotIndex } from "../src/renderer/pages/task/model/use-queue-drag";
 
 const ids = ["a", "b", "c", "d"];
 

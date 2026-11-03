@@ -38,7 +38,7 @@ await Effect.runPromise(
 
             const client = yield* daemon.unix();
             const hello = yield* client.request(desktopHello);
-            assert.ok(hello.type === "hello");
+            assert.ok(hello.type === "hello", JSON.stringify(hello));
             assert.equal(hello.protocolVersion, protocolVersion);
             assert.equal(hello.environmentId, legacySnapshot.snapshot.machine.id);
             assert.deepEqual(hello.machine, {
@@ -87,7 +87,7 @@ await Effect.runPromise(
           Effect.gen(function* () {
             const client = yield* daemon.unix();
             const hello = yield* client.request(desktopHello);
-            assert.ok(hello.type === "hello");
+            assert.ok(hello.type === "hello", JSON.stringify(hello));
             assert.equal(hello.environmentId, environmentId, "a database without names migrates");
             assert.equal(hello.machine.name, defaultName);
 
@@ -109,7 +109,7 @@ await Effect.runPromise(
           Effect.gen(function* () {
             const client = yield* daemon.unix();
             const hello = yield* client.request(desktopHello);
-            assert.ok(hello.type === "hello");
+            assert.ok(hello.type === "hello", JSON.stringify(hello));
             assert.equal(hello.managed, true, "a supervised daemon says it is managed");
             assert.equal(
               hello.environmentId,

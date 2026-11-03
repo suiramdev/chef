@@ -18,7 +18,7 @@ async function planModeOf(window: Page, projectId: string) {
   const reply = await request(window, { type: "snapshot" });
 
   if (reply.type !== "snapshot") throw new Error("Expected snapshot");
-  return reply.snapshot.threads.find((thread) => thread.projectId === projectId)?.planMode;
+  return reply.snapshot.tasks.find((task) => task.projectId === projectId)?.planMode;
 }
 
 const LogRecord = Schema.Union([
@@ -65,8 +65,8 @@ test("plan mode asks to approve the plan even in auto mode, leaves plan mode onc
     const created = await request(window, { type: "create-project", name: "Plans", sources: [] });
 
     if (created.type !== "project-created") throw new Error("Expected a real Project");
-    await window.getByRole("link", { name: "New thread", exact: true }).click();
-    const form = window.getByRole("form", { name: "New thread", exact: true });
+    await window.getByRole("link", { name: "New task", exact: true }).click();
+    const form = window.getByRole("form", { name: "New task", exact: true });
     const harness = form.getByRole("button", { name: /^Model: / });
 
     await expect(harness).toHaveAccessibleName(/^Model: Claude/);
@@ -90,14 +90,14 @@ test("plan mode asks to approve the plan even in auto mode, leaves plan mode onc
     await expect(newPlan).toHaveAttribute("aria-pressed", "true");
 
     await form.getByLabel("Prompt", { exact: true }).fill("fixture:plan");
-    await form.getByRole("button", { name: "Start conversation", exact: true }).click();
+    await form.getByRole("button", { name: "Start thread", exact: true }).click();
 
-    await expect(window).toHaveURL(/#\/threads\//);
+    await expect(window).toHaveURL(/#\/tasks\//);
 
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
     const messages = window.getByRole("article", { name: "claude message", exact: true });
     const chat = window.getByRole("form", { name: "Send message", exact: true });
-    const threadPlan = chat.getByRole("button", { name: "Plan mode", exact: true });
+    const taskPlan = chat.getByRole("button", { name: "Plan mode", exact: true });
 
     await expect(approval.getByRole("heading", { name: "Review the plan" })).toBeVisible({
       timeout: 20_000,
@@ -107,7 +107,7 @@ test("plan mode asks to approve the plan even in auto mode, leaves plan mode onc
       approval.getByRole("region", { name: "Proposed plan", exact: true }),
     ).toContainText("Restock the flour.");
 
-    await expect(threadPlan).toHaveAttribute("aria-pressed", "true");
+    await expect(taskPlan).toHaveAttribute("aria-pressed", "true");
     expect(await planModeOf(window, created.projectId)).toBe(true);
 
     const planned = await records(fixture.logFile);
@@ -125,7 +125,7 @@ test("plan mode asks to approve the plan even in auto mode, leaves plan mode onc
 
     await expect(approval).toHaveCount(0);
     await expect(messages.last()).toContainText("Fixture approval allowed.");
-    await expect(threadPlan).toHaveAttribute("aria-pressed", "false");
+    await expect(taskPlan).toHaveAttribute("aria-pressed", "false");
     await expect.poll(() => planModeOf(window, created.projectId)).toBe(false);
 
     const answers = async () =>
@@ -140,9 +140,9 @@ test("plan mode asks to approve the plan even in auto mode, leaves plan mode onc
       }),
     ]);
 
-    await threadPlan.click();
+    await taskPlan.click();
 
-    await expect(threadPlan).toHaveAttribute("aria-pressed", "true");
+    await expect(taskPlan).toHaveAttribute("aria-pressed", "true");
 
     await chat.getByLabel("Message", { exact: true }).fill("fixture:plan");
     await chat.getByRole("button", { name: "Send message", exact: true }).click();
@@ -155,7 +155,7 @@ test("plan mode asks to approve the plan even in auto mode, leaves plan mode onc
 
     await expect(approval).toHaveCount(0);
     await expect(messages.last()).toContainText("Fixture approval denied.");
-    await expect(threadPlan).toHaveAttribute("aria-pressed", "true");
+    await expect(taskPlan).toHaveAttribute("aria-pressed", "true");
     expect(await planModeOf(window, created.projectId)).toBe(true);
     expect((await answers())[1]).toEqual(
       expect.objectContaining({

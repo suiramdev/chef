@@ -97,7 +97,7 @@ export const Suggestions: Story = {
   render: () => (
     <div className="flex w-96 flex-col gap-2">
       <Bubble variant="outline">
-        <BubbleContent render={<button type="button" />}>Summarize this thread</BubbleContent>
+        <BubbleContent render={<button type="button" />}>Summarize this task</BubbleContent>
       </Bubble>
       <Bubble variant="outline">
         <BubbleContent render={<button type="button" />}>Draft a reply</BubbleContent>

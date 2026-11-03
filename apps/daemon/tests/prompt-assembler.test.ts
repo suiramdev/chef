@@ -7,15 +7,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
-  type ConversationEvent,
-  defaultThreadLayout,
+  type ThreadEvent,
+  defaultTaskLayout,
   type MessageContext,
   type Project,
-  type Thread,
+  type Task,
 } from "@chef/domain";
 
-import { PromptAssembler, type PromptDatabase } from "../src/conversations/PromptAssembler";
 import type { LocatedSkill } from "../src/prompt-context";
+import { PromptAssembler, type PromptDatabase } from "../src/threads/PromptAssembler";
 
 const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
 
@@ -29,7 +29,7 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-function thread(name: string, workspaces: Thread["workspaces"] = []): Thread {
+function task(name: string, workspaces: Task["workspaces"] = []): Task {
   return {
     id: randomUUID(),
     projectId: randomUUID(),
@@ -43,17 +43,17 @@ function thread(name: string, workspaces: Thread["workspaces"] = []): Thread {
     name,
     mode: "checkout",
     workspaces,
-    layout: defaultThreadLayout,
+    layout: defaultTaskLayout,
     lastActivityAt: new Date(0).toISOString(),
     lastReadAt: null,
     archivedAt: null,
   };
 }
 
-function conversation(threadId: string, runId: string) {
-  const events: ConversationEvent[] = [];
+function thread(taskId: string, runId: string) {
+  const events: ThreadEvent[] = [];
   const identity = () => ({
-    threadId,
+    taskId,
     runId,
     sequence: events.length + 1,
     createdAt: new Date(0).toISOString(),
@@ -83,32 +83,32 @@ function conversation(threadId: string, runId: string) {
 }
 
 function fakeDatabase(
-  replays: ReadonlyMap<string, readonly ConversationEvent[]>,
-  threads: readonly Thread[] = [],
+  replays: ReadonlyMap<string, readonly ThreadEvent[]>,
+  tasks: readonly Task[] = [],
 ): PromptDatabase {
   return {
-    conversationReplay: async (threadId, after) => {
-      const events = replays.get(threadId) ?? [];
+    threadReplay: async (taskId, after) => {
+      const events = replays.get(taskId) ?? [];
       const page = events.slice(after, after + 2);
 
       return { events: page, cursor: after + page.length, watermark: events.length };
     },
-    threadConversations: async (threadId) => [threadId],
-    snapshot: async () => ({ threads }),
+    taskThreads: async (taskId) => [taskId],
+    snapshot: async () => ({ tasks }),
   };
 }
 
 test("the transcript pages through the replay, skips delegated runs and keeps the latest text", async () => {
-  const subject = thread("Bake bread");
+  const subject = task("Bake bread");
   const runId = randomUUID();
   const childRunId = randomUUID();
-  const replay = conversation(subject.id, runId);
+  const replay = thread(subject.id, runId);
 
   replay.message("user", "How long ", "should it rise?");
   replay.message("assistant", "   ");
   replay.child(childRunId);
 
-  const delegated = conversation(subject.id, childRunId);
+  const delegated = thread(subject.id, childRunId);
 
   delegated.message("assistant", "Delegated notes.");
   replay.events.push(...delegated.events);
@@ -120,15 +120,15 @@ test("the transcript pages through the replay, skips delegated runs and keeps th
   );
 
   expect(await assembler.transcript(subject)).toBe(
-    '# Chef Thread "Bake bread"\n\n## User\n\nHow long should it rise?\n\n## Assistant\n\nAbout an hour.\n',
+    '# Chef Task "Bake bread"\n\n## User\n\nHow long should it rise?\n\n## Assistant\n\nAbout an hour.\n',
   );
 
-  const empty = thread("Empty");
+  const empty = task("Empty");
 
-  expect(await assembler.transcript(empty)).toBe('# Chef Thread "Empty"\n\n(No messages yet.)\n');
+  expect(await assembler.transcript(empty)).toBe('# Chef Task "Empty"\n\n(No messages yet.)\n');
 
-  const long = thread("Long");
-  const longReplay = conversation(long.id, randomUUID());
+  const long = task("Long");
+  const longReplay = thread(long.id, randomUUID());
 
   longReplay.message("user", "a".repeat(200_000), "tail");
 
@@ -137,9 +137,7 @@ test("the transcript pages through the replay, skips delegated runs and keeps th
     directory,
   ).transcript(long);
 
-  expect(truncated.startsWith('# Chef Thread "Long"\n\n(Earlier messages omitted.)\n\n')).toBe(
-    true,
-  );
+  expect(truncated.startsWith('# Chef Task "Long"\n\n(Earlier messages omitted.)\n\n')).toBe(true);
 
   expect(truncated.endsWith("atail\n")).toBe(true);
   expect(truncated).not.toContain("## User");
@@ -167,9 +165,9 @@ test("attached context explains mentions, includes skills and splits attachments
     ],
   };
 
-  const current = thread("Current", [{ repositoryId, branch: null, workspacePath: workspace }]);
-  const other = thread("Other", [{ repositoryId, branch: "chef/rise", workspacePath: workspace }]);
-  const otherReplay = conversation(other.id, randomUUID());
+  const current = task("Current", [{ repositoryId, branch: null, workspacePath: workspace }]);
+  const other = task("Other", [{ repositoryId, branch: "chef/rise", workspacePath: workspace }]);
+  const otherReplay = thread(other.id, randomUUID());
 
   otherReplay.message("user", "Proof the dough.");
 
@@ -207,7 +205,7 @@ test("attached context explains mentions, includes skills and splits attachments
       {
         start: at("@Other"),
         end: at("@Other") + 6,
-        target: { type: "thread", threadId: other.id },
+        target: { type: "task", taskId: other.id },
       },
       { start: at("@knead"), end: at("@knead") + 6, target: { type: "skill", name: "knead" } },
       { start: at("@shape"), end: at("@shape") + 6, target: { type: "skill", name: "shape" } },
@@ -226,14 +224,14 @@ test("attached context explains mentions, includes skills and splits attachments
   );
 
   const attached = await assembler.attachedContext(current, project, prompt, request, skills);
-  const mentionDirectory = path.join(directory, "thread-mentions", current.id);
+  const mentionDirectory = path.join(directory, "task-mentions", current.id);
   const mentionPath = path.join(mentionDirectory, `${other.id}.md`);
   const notesDirectory = path.join(directory, "attachments", notes.id);
 
   expect(attached.images).toEqual([{ mediaType: "image/png", base64: png.toString("base64") }]);
   expect(attached.directories).toEqual([mentionDirectory, notesDirectory]);
   expect(await readFile(mentionPath, "utf8")).toBe(
-    '# Chef Thread "Other"\n\n## User\n\nProof the dough.\n',
+    '# Chef Task "Other"\n\n## User\n\nProof the dough.\n',
   );
 
   expect(attached.section).toBe(
@@ -242,7 +240,7 @@ test("attached context explains mentions, includes skills and splits attachments
       "Mentions in the user prompt, by their exact text:",
       `- "@oven" means the Repository oven, whose workspace is ${workspace}`,
       `- "@src/main.ts" means the file ${path.join(workspace, "src/main.ts")} (Repository oven)`,
-      `- "@Other" means the other Chef Thread "Other"; its conversation so far is in ${mentionPath}, and its workspaces are oven at ${workspace} on branch chef/rise`,
+      `- "@Other" means the other Chef Task "Other"; its thread so far is in ${mentionPath}, and its workspaces are oven at ${workspace} on branch chef/rise`,
       `- "@knead" means the Repository skill "knead": before answering, follow it (included below); its files are in ${skillDirectory}.`,
       '- "@shape" means the skill "shape": before answering, invoke the Skill tool with the skill "shape" and follow it.',
       "Attached files:",
@@ -281,7 +279,7 @@ test("attached context rejects mentions it cannot resolve", async () => {
     ],
   };
 
-  const current = thread("Current", [{ repositoryId, branch: null, workspacePath: workspace }]);
+  const current = task("Current", [{ repositoryId, branch: null, workspacePath: workspace }]);
   const assembler = new PromptAssembler(fakeDatabase(new Map(), [current]), directory);
   const context = (target: MessageContext["mentions"][number]["target"]) =>
     assembler.attachedContext(
@@ -297,11 +295,11 @@ test("attached context rejects mentions it cannot resolve", async () => {
   );
 
   await expect(context({ type: "repository", repositoryId: randomUUID() })).rejects.toThrow(
-    "A mentioned Repository has no workspace in this Thread.",
+    "A mentioned Repository has no workspace in this Task.",
   );
 
-  await expect(context({ type: "thread", threadId: randomUUID() })).rejects.toThrow(
-    "A mentioned Thread no longer exists.",
+  await expect(context({ type: "task", taskId: randomUUID() })).rejects.toThrow(
+    "A mentioned Task no longer exists.",
   );
 
   await expect(context({ type: "skill", name: "gone" })).rejects.toThrow(
@@ -310,7 +308,7 @@ test("attached context rejects mentions it cannot resolve", async () => {
 });
 
 test("attached context quotes each replied message under its chip text", async () => {
-  const current = thread("Current");
+  const current = task("Current");
   const project: Project = {
     id: current.projectId,
     name: "Bakery",
@@ -350,10 +348,10 @@ test("attached context quotes each replied message under its chip text", async (
       "",
       "Context the user attached to this message (read the files when relevant):",
       "Mentions in the user prompt, by their exact text:",
-      '- "↩ Proof longer" means the user is replying to this excerpt of one of your earlier responses in this conversation:',
+      '- "↩ Proof longer" means the user is replying to this excerpt of one of your earlier responses in this thread:',
       "  > Proof longer.",
       "  > Then bake.",
-      '- "↩ Use rye" means the user is replying to this excerpt of one of their earlier prompts in this conversation:',
+      '- "↩ Use rye" means the user is replying to this excerpt of one of their earlier prompts in this thread:',
       "  > Use rye",
     ].join("\n"),
   );

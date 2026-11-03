@@ -9,9 +9,10 @@ import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
 
 import { attempt, runPromise } from "../../src/errors";
+import { rewindToLegacyNames } from "./legacy-names";
 
 const projectId = randomUUID();
-const threadId = randomUUID();
+const taskId = randomUUID();
 const sessionId = randomUUID();
 const sessionCwd = "/tmp/chef-native-session";
 
@@ -31,6 +32,8 @@ const ResumeToken = Schema.decodeUnknownSync(
 
 function rewindToVersion5(filename: string) {
   const db = new Sqlite(filename);
+
+  rewindToLegacyNames(db);
 
   db.exec(`PRAGMA foreign_keys = OFF;
     CREATE TABLE agent_accounts_old (
@@ -60,8 +63,8 @@ function rewindToVersion5(filename: string) {
   db.prepare(
     `INSERT INTO threads (id, project_id, name, mode, harness_id, harness_session_id,
       harness_session_cwd, agent_account_id)
-      VALUES (?, ?, 'Existing thread', 'checkout', 'claude', ?, ?, ?)`,
-  ).run(threadId, projectId, sessionId, sessionCwd, claude);
+      VALUES (?, ?, 'Existing task', 'checkout', 'claude', ?, ?, ?)`,
+  ).run(taskId, projectId, sessionId, sessionCwd, claude);
 
   db.prepare(
     `INSERT INTO agent_account_settings (agent_account_id, binary_path, launch_arguments)
@@ -92,8 +95,8 @@ function inspect(filename: string) {
     version: db.pragma("user_version", { simple: true }),
     accountColumns: db.pragma("table_info(agent_accounts)"),
     accountIndexes: db.pragma("index_list(agent_accounts)"),
-    threadColumns: names(db.pragma("table_info(threads)")),
-    eventIndexes: names(db.pragma("index_list(conversation_events)")),
+    taskColumns: names(db.pragma("table_info(tasks)")),
+    eventIndexes: names(db.pragma("index_list(thread_events)")),
     foreignKeyViolations: db.pragma("foreign_key_check"),
   };
 
@@ -107,10 +110,10 @@ function inspect(filename: string) {
   db.close();
 
   assert.doesNotMatch(accountsSql, /CHECK \(harness_id/);
-  assert.equal(shape.version, 8);
+  assert.equal(shape.version, 9);
   assert.ok(names(shape.accountColumns).includes("engine_config"));
-  assert.ok(shape.threadColumns.includes("resume_token"));
-  assert.ok(shape.eventIndexes.includes("conversation_events_type"));
+  assert.ok(shape.taskColumns.includes("resume_token"));
+  assert.ok(shape.eventIndexes.includes("thread_events_type"));
   assert.deepEqual(shape.foreignKeyViolations, []);
 
   return shape;
@@ -118,7 +121,7 @@ function inspect(filename: string) {
 
 const storedToken = (filename: string, id: string) => {
   const db = new Sqlite(filename, { readonly: true });
-  const token = db.prepare("SELECT resume_token FROM conversations WHERE id = ?").pluck().get(id);
+  const token = db.prepare("SELECT resume_token FROM threads WHERE id = ?").pluck().get(id);
   db.close();
 
   return ResumeToken(token);
@@ -134,16 +137,16 @@ const fresh = (filename: string) =>
     const db = new Sqlite(filename);
     db.prepare("INSERT INTO projects (id, name) VALUES (?, ?)").run(projectId, "Fresh project");
     db.prepare(
-      "INSERT INTO threads (id, project_id, name, mode, harness_id) VALUES (?, ?, 'Fresh thread', 'checkout', 'claude')",
-    ).run(threadId, projectId);
+      "INSERT INTO tasks (id, project_id, name, mode, harness_id) VALUES (?, ?, 'Fresh task', 'checkout', 'claude')",
+    ).run(taskId, projectId);
 
     db.close();
 
     const reopened = await openDatabase(filename);
 
-    assert.equal(await reopened.conversationSession(threadId), null);
-    await reopened.setConversationSession(threadId, sessionId, sessionCwd);
-    assert.deepEqual(await reopened.conversationSession(threadId), {
+    assert.equal(await reopened.threadSession(taskId), null);
+    await reopened.setThreadSession(taskId, sessionId, sessionCwd);
+    assert.deepEqual(await reopened.threadSession(taskId), {
       sessionId,
       cwd: sessionCwd,
       resumeAt: null,
@@ -151,7 +154,7 @@ const fresh = (filename: string) =>
 
     await reopened.close();
 
-    assert.deepEqual(storedToken(filename, threadId), {
+    assert.deepEqual(storedToken(filename, taskId), {
       engine: "claude",
       value: sessionId,
       cwd: sessionCwd,
@@ -166,7 +169,7 @@ const migrated = (filename: string, freshShape: ReturnType<typeof inspect>) =>
     const claude = rewindToVersion5(filename);
 
     const database = await openDatabase(filename);
-    assert.deepEqual(await database.conversationSession(threadId), {
+    assert.deepEqual(await database.threadSession(taskId), {
       sessionId,
       cwd: sessionCwd,
       resumeAt: null,
@@ -177,7 +180,7 @@ const migrated = (filename: string, freshShape: ReturnType<typeof inspect>) =>
     const shape = inspect(filename);
     assert.deepEqual(shape.accountColumns, freshShape.accountColumns);
     assert.deepEqual(shape.accountIndexes, freshShape.accountIndexes);
-    assert.deepEqual(storedToken(filename, threadId), {
+    assert.deepEqual(storedToken(filename, taskId), {
       engine: "claude",
       value: sessionId,
       cwd: sessionCwd,
@@ -187,11 +190,11 @@ const migrated = (filename: string, freshShape: ReturnType<typeof inspect>) =>
     const attached = db
       .prepare(
         `SELECT agent_accounts.harness_id AS harnessId, settings.binary_path AS binaryPath,
-          models.model_id AS modelId, threads.agent_account_id AS threadAccount
+          models.model_id AS modelId, tasks.agent_account_id AS taskAccount
         FROM agent_accounts
         JOIN agent_account_settings AS settings ON settings.agent_account_id = agent_accounts.id
         JOIN agent_account_models AS models ON models.agent_account_id = agent_accounts.id
-        JOIN threads ON threads.agent_account_id = agent_accounts.id
+        JOIN tasks ON tasks.agent_account_id = agent_accounts.id
         WHERE agent_accounts.id = ?`,
       )
       .all(claude);
@@ -203,7 +206,7 @@ const migrated = (filename: string, freshShape: ReturnType<typeof inspect>) =>
         harnessId: "claude",
         binaryPath: "/opt/claude",
         modelId: "claude-custom",
-        threadAccount: claude,
+        taskAccount: claude,
       },
     ]);
   });

@@ -59,7 +59,7 @@ const createdPullRequest = {
   changedFiles: 1,
 };
 
-test("a Thread creates its branch's GitHub pull request through the real gh, pushing to the fork and targeting its parent, without inventing one on failure", async () => {
+test("a Task creates its branch's GitHub pull request through the real gh, pushing to the fork and targeting its parent, without inventing one on failure", async () => {
   await runEffect(
     Effect.try({
       try: () => execFileSync("gh", ["--version"]),
@@ -184,7 +184,7 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
 
           if (!account) throw new Error("Expected native default Claude account");
           const started = await request(window, {
-            type: "start-conversation",
+            type: "start-task",
             projectId: created.projectId,
             agentAccountId: account.id,
             mode: "worktree",
@@ -199,7 +199,7 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
             approvalMode: "ask",
           });
 
-          if (started.type !== "conversation-started") throw new Error("Expected a conversation");
+          if (started.type !== "task-started") throw new Error("Expected a thread");
           let branch: string | null | undefined;
           let workspacePath = "";
 
@@ -208,7 +208,7 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
               const snapshot = await request(window, { type: "snapshot" });
               const workspace =
                 snapshot.type === "snapshot"
-                  ? snapshot.snapshot.threads.find((item) => item.id === started.threadId)
+                  ? snapshot.snapshot.tasks.find((item) => item.id === started.taskId)
                       ?.workspaces[0]
                   : undefined;
 
@@ -225,11 +225,11 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
 
           const changed = async () => {
             const reply = await request(window, {
-              type: "thread-pull-requests",
-              threadId: started.threadId,
+              type: "task-pull-requests",
+              taskId: started.taskId,
             });
 
-            if (reply.type !== "thread-pull-requests") throw new Error("Expected pull requests");
+            if (reply.type !== "task-pull-requests") throw new Error("Expected pull requests");
 
             return reply.pullRequests.map((entry) => entry.changed);
           };
@@ -237,18 +237,18 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
           expect(await changed()).toEqual([false]);
 
           await window.evaluate((id) => {
-            location.hash = `/threads/${id}`;
-          }, started.threadId);
+            location.hash = `/tasks/${id}`;
+          }, started.taskId);
 
           await expect(
-            window.getByRole("region", { name: "Thread conversation", exact: true }),
+            window.getByRole("region", { name: "Task thread", exact: true }),
           ).toBeVisible();
 
           await expect(
             window.getByRole("region", { name: "Pull request", exact: true }),
           ).toHaveCount(0);
 
-          await writeFile(path.join(workspacePath, "CHANGE.txt"), "Thread change\n");
+          await writeFile(path.join(workspacePath, "CHANGE.txt"), "Task change\n");
 
           expect(await changed()).toEqual([true]);
 
@@ -265,7 +265,7 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
             "core.hooksPath=/dev/null",
             "commit",
             "-m",
-            "Thread change",
+            "Task change",
           );
 
           expect(await changed()).toEqual([true]);
@@ -275,8 +275,8 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
           });
 
           await window.evaluate((id) => {
-            location.hash = `/threads/${id}`;
-          }, started.threadId);
+            location.hash = `/tasks/${id}`;
+          }, started.taskId);
 
           const section = window.getByRole("region", { name: "Pull request", exact: true });
 
@@ -291,7 +291,7 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
 
           const refused = await request(window, {
             type: "create-pull-request",
-            threadId: started.threadId,
+            taskId: started.taskId,
             repositoryId,
             title: "Ship engine",
             body: "",
@@ -361,7 +361,7 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
           expect(
             await request(window, {
               type: "create-pull-request",
-              threadId: started.threadId,
+              taskId: started.taskId,
               repositoryId,
               title: "Ship engine",
               body: "x".repeat(8001),

@@ -31,7 +31,7 @@ export interface StreamingResponseProps {
   feedback?: StreamingResponseFeedback;
   defaultFeedback?: StreamingResponseFeedback;
   onFeedbackChange?: (feedback: StreamingResponseFeedback) => void;
-  /** Set false when a surrounding conversation log announces streamed text. */
+  /** Set false when a surrounding thread log announces streamed text. */
   announce?: boolean;
   /** Hides the built-in completion actions without changing response status. */
   showActions?: boolean;

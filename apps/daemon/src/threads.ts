@@ -1,470 +1,424 @@
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readdir, readFile, realpath, rm, rmdir } from "node:fs/promises";
-import { dirname, isAbsolute, join } from "node:path";
 
-import { worktreeFolderName, type Repository, type ThreadWorkspace } from "@chef/domain";
-import { Effect, Result, Option } from "effect";
+import type { Database } from "@chef/database";
+import {
+  defaultTaskLayout,
+  defaultTaskName,
+  type ThreadStatus,
+  type MessageAttachment,
+  type Project,
+  type PromptQueue as PromptQueueView,
+  type Task,
+  type TaskActivity,
+} from "@chef/domain";
+import type { MessageDelivery, SendMessageCommand, StartTaskCommand } from "@chef/protocol";
 
-import { attempt, noneOnErrorCode, runPromise } from "./errors";
-import { withoutGitEnvironment } from "./processes";
-import { RepositoryError } from "./projects";
+import { AgentAccountManager, type ResolvedAgentAccount } from "./agent-accounts";
+import { runEngineTurn, type AgentImage } from "./agents";
+import { unsupportedEngineOption, type RequestedEngineOptions } from "./engines/EngineOptions";
+import { EngineRegistry } from "./engines/EngineRegistry";
+import { AttachmentService } from "./threads/AttachmentService";
+import type { Coalescing } from "./threads/EventProjector";
+import { makeGenerate } from "./threads/Generation";
+import { PromptAssembler } from "./threads/PromptAssembler";
+import { PromptQueue } from "./threads/PromptQueue";
+import { RunService, type ThreadCallbacks } from "./threads/RunService";
 
-function git(directory: string, args: string[], signal?: AbortSignal): Promise<string> {
-  signal?.throwIfAborted();
-  const { promise, resolve, reject } = Promise.withResolvers<string>();
-  const child = spawn("git", ["-C", directory, ...args], {
-    env: {
-      ...withoutGitEnvironment(process.env),
-      GIT_TERMINAL_PROMPT: "0",
-    },
-    stdio: ["ignore", "pipe", "ignore"],
-    detached: process.platform !== "win32",
-  });
+export type { LiveRun } from "./threads/RunService";
 
-  let stdout = "";
-  let failure: Error | undefined;
-  const stop = () => {
-    const pid = child.pid;
+function assertEngineOptions(
+  account: ResolvedAgentAccount["account"],
+  options: RequestedEngineOptions,
+): void {
+  const driver = EngineRegistry.find(account.harnessId);
+  const unsupported = driver ? unsupportedEngineOption(driver, options) : null;
 
-    if (pid === undefined) return;
-    Effect.runSync(
-      Effect.ignore(
-        Effect.try(() => process.kill(process.platform === "win32" ? pid : -pid, "SIGKILL")),
-      ),
-    );
-  };
-
-  const timer = setTimeout(
-    () => {
-      failure = new Error("Git command timed out");
-      stop();
-    },
-    signal ? 120000 : 5000,
-  );
-
-  signal?.addEventListener("abort", stop, { once: true });
-  child.stdout.on("data", (data: Buffer) => {
-    stdout += data.toString();
-  });
-
-  child.once("error", (error) => {
-    failure = error;
-  });
-
-  child.once("close", (code) => {
-    clearTimeout(timer);
-    signal?.removeEventListener("abort", stop);
-
-    if (signal?.aborted) reject(signal.reason);
-    else if (failure || code !== 0) reject(failure ?? new Error("Git command failed"));
-    else resolve(stdout.replace(/\r?\n$/, ""));
-  });
-
-  return promise;
+  if (unsupported) throw unsupported;
 }
 
-export function inspectThreadCheckout(
-  directory: string,
-  signal: AbortSignal,
-): Promise<{ workspacePath: string; branch: string | null }> {
-  return runPromise(
-    Effect.gen(function* () {
-      const inside = yield* attempt(() =>
-        git(directory, ["rev-parse", "--is-inside-work-tree"], signal),
-      );
-
-      if (inside !== "true") return yield* Effect.fail(new Error("Not a checkout"));
-      const root = yield* attempt(() => git(directory, ["rev-parse", "--show-toplevel"], signal));
-      const workspacePath = yield* attempt(() => realpath(root));
-      const branch = yield* attempt(() => git(workspacePath, ["branch", "--show-current"], signal));
-
-      if (!branch)
-        yield* attempt(() =>
-          git(workspacePath, ["rev-parse", "--verify", "HEAD^{commit}"], signal),
-        );
-
-      return { workspacePath, branch: branch || null };
-    }).pipe(
-      Effect.mapError(
-        () =>
-          new RepositoryError(
-            "This Thread checkout is unavailable. Check its path, permissions and Git installation, then refresh.",
-            "repository",
-          ),
-      ),
-    ),
-  );
+export class ThreadError extends Error {
+  constructor(
+    message: string,
+    readonly field?: "prompt" | "account" | "project" | "repository" | "context" | "attachment",
+  ) {
+    super(message);
+  }
 }
 
-// SAFETY: callers pass only folders Chef moved into its trash; Git prunes only worktrees whose folder is gone.
-export function discardTrashedFolder(folder: string, signal: AbortSignal): Promise<void> {
-  return runPromise(
-    Effect.gen(function* () {
-      const children = yield* attempt(() => readdir(folder, { withFileTypes: true })).pipe(
-        Effect.orElseSucceed(() => []),
-      );
+export class ThreadManager {
+  private readonly attachments: AttachmentService;
+  private readonly runs: RunService;
+  private readonly queue = new PromptQueue();
 
-      const repositories = new Set<string>();
+  constructor(
+    private readonly database: Database,
+    dataDirectory: string,
+    private readonly accounts: AgentAccountManager,
+    private readonly callbacks: ThreadCallbacks,
+    coalescing?: Coalescing,
+  ) {
+    this.attachments = new AttachmentService(database, dataDirectory);
+    this.runs = new RunService({
+      database,
+      dataDirectory,
+      callbacks,
+      generate: makeGenerate(database),
+      attachments: this.attachments,
+      prompts: new PromptAssembler(database, dataDirectory),
+      runTurn: runEngineTurn,
+      coalescing,
+      settled: (threadId, status) => this.settled(threadId, status),
+    });
+  }
 
-      for (const child of children) {
-        if (!child.isDirectory()) continue;
-        const pointer = yield* attempt(() =>
-          readFile(join(folder, child.name, ".git"), "utf8"),
-        ).pipe(Effect.option);
+  async start(command: StartTaskCommand): Promise<Task> {
+    const snapshot = await this.database.snapshot();
+    const project = snapshot.projects.find((item) => item.id === command.projectId);
 
-        const gitDirectory = Option.getOrUndefined(pointer)?.match(/^gitdir: (.+)$/m)?.[1];
+    if (!project) throw new ThreadError("This Project no longer exists.", "project");
+    const agent = await this.accounts.resolve(command.agentAccountId);
 
-        if (gitDirectory && isAbsolute(gitDirectory))
-          repositories.add(dirname(dirname(gitDirectory)));
-      }
+    assertEngineOptions(agent.account, {
+      effort: command.effort,
+      fastMode: command.fastMode,
+      planMode: command.planMode ?? false,
+      approvalMode: command.approvalMode,
+    });
 
-      for (const repository of repositories)
-        yield* attempt(() => git(repository, ["worktree", "prune"], signal)).pipe(Effect.ignore);
+    const createdAt = new Date().toISOString();
+    const task: Task = {
+      id: randomUUID(),
+      projectId: project.id,
+      name: defaultTaskName,
+      mode: command.mode,
+      harnessId: agent.account.harnessId,
+      agentAccountId: agent.account.id,
+      model: command.model,
+      effort: command.effort,
+      fastMode: command.fastMode,
+      approvalMode: command.approvalMode,
+      planMode: command.planMode ?? false,
+      workspaces: [],
+      layout: defaultTaskLayout,
+      lastActivityAt: createdAt,
+      lastReadAt: createdAt,
+      archivedAt: null,
+    };
 
-      yield* attempt(() => rm(folder, { recursive: true, force: true }));
-    }),
-  );
-}
-
-function gitDefaultBranch(
-  repositoryPath: string,
-  branches: ReadonlyArray<string>,
-  signal: AbortSignal,
-): Effect.Effect<string | null> {
-  return attempt(() =>
-    git(repositoryPath, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], signal),
-  ).pipe(
-    Effect.map((remoteHead) => remoteHead.replace(/^origin\//, "")),
-    Effect.orElseSucceed(() => ""),
-    Effect.map(
-      (remoteHead) =>
-        [remoteHead, "main", "master"].find((branch) => branch && branches.includes(branch)) ??
-        null,
-    ),
-  );
-}
-
-function listBranches(repositoryPath: string, signal: AbortSignal, fetch = false) {
-  return Effect.gen(function* () {
-    if (fetch)
-      yield* Effect.ignore(
-        attempt(() =>
-          git(
-            repositoryPath,
-            ["fetch", "--quiet", "--prune", "origin"],
-            AbortSignal.any([signal, AbortSignal.timeout(15000)]),
-          ),
-        ),
-      );
-
-    const listed = yield* attempt(() =>
-      git(
-        repositoryPath,
-        ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"],
-        signal,
-      ),
+    const baseBranches = new Map(
+      (command.baseBranches ?? []).map((item) => [item.repositoryId, item.branch] as const),
     );
 
-    const current = yield* attempt(() => git(repositoryPath, ["branch", "--show-current"], signal));
-    const branches = [
-      ...new Set(
-        listed
-          .split("\n")
-          .map((ref) => ref.replace(/^refs\/(heads|remotes\/origin)\//, ""))
-          .filter((branch) => branch && branch !== "HEAD"),
-      ),
-    ].sort();
+    if (
+      baseBranches.size !== (command.baseBranches ?? []).length ||
+      [...baseBranches.keys()].some(
+        (repositoryId) => !project.repositories.some((item) => item.id === repositoryId),
+      )
+    )
+      throw new ThreadError("Choose one base branch per Repository of this Project.", "repository");
 
-    const defaultBranch = yield* gitDefaultBranch(repositoryPath, branches, signal);
+    await this.runs.reserve(
+      task,
+      project,
+      agent,
+      command.prompt,
+      command.context,
+      true,
+      baseBranches,
+    );
 
-    return { current: current || null, defaultBranch, branches };
-  });
-}
+    return task;
+  }
 
-export function repositoryBranches(
-  repositoryPath: string,
-  signal: AbortSignal,
-): Promise<{ current: string | null; defaultBranch: string | null; branches: string[] }> {
-  return runPromise(
-    listBranches(repositoryPath, signal, true).pipe(
-      Effect.mapError(
-        () =>
-          new RepositoryError(
-            "Couldn't list this Repository's branches. Check its path and Git installation.",
-            "repository",
-          ),
-      ),
-    ),
-  );
-}
+  async send(command: SendMessageCommand): Promise<MessageDelivery> {
+    const threadId = command.threadId ?? command.taskId;
 
-export function projectBaseBranch(
-  repository: Repository,
-  signal: AbortSignal,
-): Promise<string | null> {
-  if (repository.baseBranch !== null) return Promise.resolve(repository.baseBranch);
+    if (!this.runs.busy(threadId)) {
+      await this.begin(command, true);
 
-  return runPromise(
-    listBranches(repository.repositoryPath, signal).pipe(
-      Effect.map(({ defaultBranch }) => defaultBranch),
-      Effect.orElseSucceed(() => null),
-    ),
-  );
-}
-
-// SAFETY: exclusive reservation; never reuse or remove a folder Chef did not just create.
-const reserveWorktree = (threadDirectory: string, folder: string) =>
-  Effect.gen(function* () {
-    for (let suffix = 1; suffix <= 100; suffix++) {
-      const destination = join(threadDirectory, suffix === 1 ? folder : `${folder}-${suffix}`);
-      const created = yield* attempt(() => mkdir(destination)).pipe(noneOnErrorCode("EEXIST"));
-
-      if (Option.isSome(created)) return destination;
+      return "started";
     }
 
-    return yield* Effect.fail(new Error("No free worktree folder"));
-  }).pipe(
-    Effect.mapError(
-      () =>
-        new RepositoryError(
-          "Chef couldn't reserve a new workspace. Check the data directory permissions and try again.",
-          "repository",
-        ),
-    ),
-  );
+    if (await this.steer(command, command.delivery === "steer" ? "requested" : "never"))
+      return "steered";
 
-export function withWorktree(
-  repository: Repository,
-  branch: string,
-  base: string | null,
-  threadDirectory: string,
-  save: (workspace: ThreadWorkspace) => Promise<void>,
-  signal: AbortSignal,
-): Promise<ThreadWorkspace> {
-  const active = Effect.try({ try: () => signal.throwIfAborted(), catch: (cause) => cause });
+    this.queue.add(command, await this.attachments.stagedMetadata(command.context.attachmentIds));
+    await this.callbacks.snapshotChanged();
+    this.drainIfIdle(threadId);
 
-  return runPromise(
-    Effect.gen(function* () {
-      yield* active;
+    return "queued";
+  }
 
-      if (!branch || branch.startsWith("-") || branch === "HEAD")
-        return yield* Effect.fail(
-          new RepositoryError("Enter a valid new Git branch name.", "branch"),
-        );
+  queues(): PromptQueueView[] {
+    return this.queue.view();
+  }
 
-      const inside = yield* attempt(() =>
-        git(repository.repositoryPath, ["rev-parse", "--is-inside-work-tree"], signal),
-      ).pipe(
-        Effect.mapError(
-          () =>
-            new RepositoryError(
-              "This Repository checkout is unavailable. Check its path, permissions and Git installation.",
-              "repository",
-            ),
-        ),
+  async removeQueued(threadId: string, promptId: string): Promise<void> {
+    if (!this.queue.take(threadId, promptId))
+      throw new ThreadError("This queued message was already sent or removed.");
+
+    await this.callbacks.snapshotChanged();
+  }
+
+  async moveQueued(threadId: string, promptId: string, toIndex: number): Promise<void> {
+    const moved = this.queue.move(threadId, promptId, toIndex);
+
+    if (moved === "missing")
+      throw new ThreadError("This queued message was already sent or removed.");
+
+    if (moved === "moved") await this.callbacks.snapshotChanged();
+  }
+
+  async resumeQueued(threadId: string): Promise<void> {
+    if (!this.queue.resume(threadId)) return;
+
+    await this.callbacks.snapshotChanged();
+    this.drainIfIdle(threadId);
+  }
+
+  async clearQueued(threadId: string): Promise<void> {
+    if (this.queue.clear(threadId)) await this.callbacks.snapshotChanged();
+  }
+
+  async steerQueued(threadId: string, promptId: string): Promise<MessageDelivery> {
+    const taken = this.queue.take(threadId, promptId);
+
+    if (!taken) throw new ThreadError("This queued message was already sent or removed.");
+    const { message, index, paused } = taken;
+
+    try {
+      if (!this.runs.busy(threadId)) {
+        await this.begin(message.command, false);
+
+        return "started";
+      }
+
+      if (!(await this.steer(message.command, "required")))
+        throw new ThreadError("The agent can't take this message right now, so it stays queued.");
+
+      return "steered";
+    } catch (cause) {
+      this.queue.restore(message, index, paused);
+
+      throw cause;
+    } finally {
+      await this.callbacks.snapshotChanged();
+    }
+  }
+
+  private async steer(
+    command: SendMessageCommand,
+    intent: "never" | "requested" | "required",
+  ): Promise<boolean> {
+    const { task, project, agent } = await this.resolve(command);
+
+    if (
+      intent === "required" &&
+      !EngineRegistry.find(agent.account.harnessId)?.capabilities.turns.steer
+    )
+      throw new ThreadError("This agent can't take messages mid-response.");
+
+    const skills = await this.runs.validate(task, project, agent, command.prompt, command.context);
+
+    return (
+      intent !== "never" &&
+      this.runs.steer(command.threadId ?? task.id, project, command.prompt, command.context, skills)
+    );
+  }
+
+  private async resolve(
+    command: SendMessageCommand,
+  ): Promise<{ task: Task; project: Project; agent: ResolvedAgentAccount }> {
+    const snapshot = await this.database.snapshot();
+    const task = snapshot.tasks.find((item) => item.id === command.taskId);
+    const project = snapshot.projects.find((item) => item.id === task?.projectId);
+
+    if (!task || !project) throw new ThreadError("This Task no longer exists.");
+    await this.target(task.id, command.threadId);
+
+    if (!task.harnessId)
+      throw new ThreadError(
+        "This historical Task contains terminal Sessions, not an agent thread. Start a new thread in its Project.",
+        "account",
       );
 
-      if (inside !== "true")
-        return yield* Effect.fail(
-          new RepositoryError(
-            "Choose an available Repository checkout belonging to this Project.",
-            "repository",
-          ),
-        );
+    if (!task.agentAccountId)
+      throw new ThreadError("This Task's agent account is unavailable.", "account");
 
-      const resolve = (ref: string) =>
-        attempt(() =>
-          git(repository.repositoryPath, ["rev-parse", "--verify", `${ref}^{commit}`], signal),
-        );
+    const agent = await this.accounts.resolve(task.agentAccountId);
 
-      const head = yield* (
-        base === null
-          ? resolve("HEAD")
-          : resolve(`refs/heads/${base}`).pipe(
-              Effect.catch(() => resolve(`refs/remotes/origin/${base}`)),
-            )
-      ).pipe(
-        Effect.mapError(
-          () =>
-            new RepositoryError(
-              base === null
-                ? "This Repository needs an accessible checkout and an initial commit before creating a Thread."
-                : `Branch "${base}" no longer exists in ${repository.name}. Choose another base branch.`,
-              "repository",
-            ),
-        ),
+    if (agent.account.harnessId !== task.harnessId)
+      throw new ThreadError("This Task's agent account association is invalid.", "account");
+
+    assertEngineOptions(agent.account, {
+      effort: command.effort,
+      fastMode: command.fastMode,
+      planMode: command.planMode ?? false,
+      approvalMode: command.approvalMode,
+    });
+
+    return {
+      task: {
+        ...task,
+        model: command.model,
+        effort: command.effort,
+        fastMode: command.fastMode,
+        approvalMode: command.approvalMode,
+        planMode: command.planMode ?? false,
+      },
+      project,
+      agent,
+    };
+  }
+
+  private begin(command: SendMessageCommand, resume: boolean): Promise<void> {
+    const threadId = command.threadId ?? command.taskId;
+
+    return this.runs.claim(threadId, async () => {
+      const { task, project, agent } = await this.resolve(command);
+
+      await this.runs.reserve(
+        task,
+        project,
+        agent,
+        command.prompt,
+        command.context,
+        false,
+        new Map(),
+        threadId,
       );
 
-      yield* attempt(() =>
-        git(repository.repositoryPath, ["check-ref-format", `refs/heads/${branch}`], signal),
-      ).pipe(
-        Effect.mapError(
-          () =>
-            new RepositoryError(
-              "Enter a valid new Git branch name (for example feature/login).",
-              "branch",
-            ),
-        ),
+      if (resume) this.queue.resume(threadId);
+      await this.callbacks.snapshotChanged();
+    });
+  }
+
+  private settled(threadId: string, status: ThreadStatus): void {
+    if (this.runs.closing) return;
+
+    if (status === "completed") this.drainSoon(threadId);
+    else if (this.queue.pause(threadId))
+      void this.callbacks
+        .snapshotChanged()
+        .catch((cause: unknown) => this.callbacks.reportError(cause));
+  }
+
+  private drainIfIdle(threadId: string): void {
+    if (!this.runs.busy(threadId)) this.drainSoon(threadId);
+  }
+
+  private drainSoon(threadId: string): void {
+    void this.drain(threadId).catch((cause: unknown) => this.callbacks.reportError(cause));
+  }
+
+  private async drain(threadId: string): Promise<void> {
+    if (this.runs.busy(threadId) || this.runs.closing) return;
+    const message = this.queue.next(threadId);
+
+    if (!message) return;
+
+    try {
+      await this.begin(message.command, true);
+    } catch (cause) {
+      this.queue.restore(message);
+
+      if (!this.runs.busy(threadId)) {
+        this.queue.pause(threadId);
+        this.callbacks.reportError(cause);
+      }
+
+      await this.callbacks.snapshotChanged();
+    }
+  }
+
+  async create(taskId: string): Promise<string> {
+    if (this.runs.closing) throw new ThreadError("The local service is shutting down.");
+    const task = (await this.database.snapshot()).tasks.find((item) => item.id === taskId);
+
+    if (!task) throw new ThreadError("This Task no longer exists.");
+    if (!task.harnessId)
+      throw new ThreadError(
+        "This historical Task contains terminal Sessions, not an agent thread. Start a new thread in its Project.",
+        "account",
       );
 
-      yield* attempt(() => mkdir(threadDirectory, { recursive: true })).pipe(
-        Effect.mapError(
-          () =>
-            new RepositoryError(
-              "Chef can't create its worktrees folder. Check the data directory permissions.",
-              "repository",
-            ),
-        ),
-      );
+    return this.database.createThread(taskId);
+  }
 
-      const workspacePath = yield* reserveWorktree(
-        yield* attempt(() => realpath(threadDirectory)),
-        worktreeFolderName(repository.name),
-      );
+  async target(taskId: string, threadId = taskId): Promise<string> {
+    if ((await this.database.threadTask(threadId)) !== taskId)
+      throw new ThreadError("This thread no longer belongs to the Task.");
 
-      const workspace: ThreadWorkspace = {
-        repositoryId: repository.id,
-        branch,
-        workspacePath,
-      };
+    return threadId;
+  }
 
-      const reserved = yield* attempt(() => lstat(workspacePath));
-      let branchOwned = false;
-      const acquisitionReason = `chef-thread-create:${randomUUID()}`;
-      let worktreeAttempted = false;
-      const release = Effect.gen(function* () {
-        const current = yield* attempt(() => lstat(workspacePath)).pipe(noneOnErrorCode("ENOENT"));
-        const stillOwned =
-          Option.isNone(current) ||
-          (current.value.dev === reserved.dev && current.value.ino === reserved.ino);
+  async replay(taskId: string, threadId = taskId, after = 0) {
+    const task = (await this.database.snapshot()).tasks.find((item) => item.id === taskId);
 
-        if (stillOwned) {
-          if (worktreeAttempted) {
-            const worktrees = yield* attempt(() =>
-              git(repository.repositoryPath, ["worktree", "list", "--porcelain", "-z"]),
-            );
+    if (!task) throw new ThreadError("This Task no longer exists.");
+    await this.target(taskId, threadId);
+    const replay = await this.database.threadReplay(threadId, after);
 
-            if (worktrees.split("\0").includes(`worktree ${workspacePath}`))
-              yield* attempt(() =>
-                git(repository.repositoryPath, ["worktree", "remove", "--force", workspacePath]),
-              );
-          }
+    return { task, threadId, ...replay };
+  }
 
-          if (Option.isSome(current))
-            yield* attempt(() => rm(workspacePath, { recursive: true, force: true }));
+  activity(): TaskActivity[] {
+    return this.runs.activity();
+  }
 
-          yield* attempt(() => rmdir(threadDirectory)).pipe(
-            noneOnErrorCode("ENOTEMPTY"),
-            noneOnErrorCode("EEXIST"),
-            noneOnErrorCode("ENOENT"),
-          );
-        }
+  // SAFETY: thread ids are unique across Tasks, so a run is found by its thread alone.
+  cancel(threadId: string): Promise<void> {
+    return this.runs.cancel(threadId);
+  }
 
-        if (branchOwned) {
-          // SAFETY: Git compares under its ref lock so a branch moved by someone else is never deleted.
-          yield* attempt(() =>
-            git(repository.repositoryPath, [
-              "update-ref",
-              "--no-deref",
-              "-d",
-              `refs/heads/${branch}`,
-              head,
-            ]),
-          );
-        }
-      }).pipe(
-        Effect.mapError(
-          () =>
-            new RepositoryError(
-              `Thread creation failed and Git couldn't finish cleanup. Inspect branch "${branch}" and workspace "${workspacePath}" before trying again; check Git hooks, locks and permissions. Chef will not delete resources whose ownership changed.`,
-              "repository",
-            ),
-        ),
-      );
+  async rewind(taskId: string, threadId: string, messageId: string): Promise<void> {
+    const task = (await this.database.snapshot()).tasks.find((item) => item.id === taskId);
 
-      return yield* Effect.gen(function* () {
-        yield* active;
-        const acquired = yield* attempt(() =>
-          git(
-            repository.repositoryPath,
-            [
-              "update-ref",
-              "--no-deref",
-              "--create-reflog",
-              "-m",
-              acquisitionReason,
-              `refs/heads/${branch}`,
-              head,
-              "0".repeat(head.length),
-            ],
-            signal,
-          ),
-        ).pipe(Effect.result);
+    if (!task) throw new ThreadError("This Task no longer exists.");
+    if (!task.harnessId || !EngineRegistry.find(task.harnessId)?.capabilities.session.rewind)
+      throw new ThreadError("This Task's harness doesn't support rewinding.");
 
-        if (Result.isFailure(acquired)) {
-          const reason = yield* attempt(() =>
-            git(repository.repositoryPath, [
-              "reflog",
-              "show",
-              "-1",
-              "--format=%gs",
-              `refs/heads/${branch}`,
-            ]),
-          ).pipe(Effect.result);
+    await this.runs.rewind(threadId, messageId);
+  }
 
-          if (Result.isFailure(reason))
-            return yield* Effect.fail(
-              new RepositoryError(
-                `Git couldn't confirm ownership of branch "${branch}" after interrupted creation. Inspect that branch and Git hooks or locks before trying again; Chef has not deleted an unverified branch.`,
-                "branch",
-              ),
-            );
+  async respond(
+    threadId: string,
+    approvalId: string,
+    decision: "allow" | "deny",
+    answers?: Readonly<Record<string, string>>,
+    scope: "once" | "always" = "once",
+  ): Promise<void> {
+    return this.runs.respond(threadId, approvalId, decision, answers, scope);
+  }
 
-          branchOwned = reason.success === acquisitionReason;
+  async stageAttachment(input: {
+    name: string;
+    mediaType: string;
+    data: string;
+  }): Promise<MessageAttachment> {
+    if (this.runs.closing) throw new ThreadError("The local service is shutting down.");
 
-          return yield* Effect.fail(
-            new RepositoryError(
-              signal.aborted
-                ? "Thread creation was interrupted by service shutdown."
-                : "This branch already exists or cannot be created. Choose another branch name and check repository permissions.",
-              "branch",
-            ),
-          );
-        }
+    return this.attachments.stageAttachment(input);
+  }
 
-        branchOwned = true;
-        yield* active;
-        worktreeAttempted = true;
-        yield* attempt(() =>
-          git(repository.repositoryPath, ["worktree", "add", "--", workspacePath, branch], signal),
-        ).pipe(
-          Effect.mapError(
-            () =>
-              new RepositoryError(
-                "Couldn't create the worktree. Check repository permissions, checkout filters and Git hooks, then try again.",
-                "repository",
-              ),
-          ),
-        );
+  attachmentContent(
+    taskId: string,
+    attachmentId: string,
+  ): Promise<{ attachment: MessageAttachment; data: string }> {
+    return this.attachments.attachmentContent(taskId, attachmentId);
+  }
 
-        const checkedOutBranch = yield* attempt(() =>
-          git(workspacePath, ["symbolic-ref", "HEAD"], signal),
-        );
+  stagedAttachments(
+    attachmentIds: ReadonlyArray<string>,
+  ): Promise<{ images: AgentImage[]; others: MessageAttachment[] }> {
+    return this.attachments.stagedAttachments(attachmentIds);
+  }
 
-        if (checkedOutBranch !== `refs/heads/${branch}`)
-          return yield* Effect.fail(
-            new RepositoryError(
-              "Git didn't check out the requested branch. Check conflicting Git refs and try another branch name.",
-              "branch",
-            ),
-          );
+  sweepAttachments(): Promise<void> {
+    return this.attachments.sweepAttachments();
+  }
 
-        yield* active;
-        yield* attempt(() => save(workspace));
-
-        return workspace;
-      }).pipe(Effect.tapCause(() => release));
-    }),
-  );
+  close(): Promise<void> {
+    return this.runs.close();
+  }
 }
