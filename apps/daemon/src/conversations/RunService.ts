@@ -169,10 +169,17 @@ export class RunService {
   }
 
   async cancel(threadId: string): Promise<void> {
+    if (!this.runs.has(threadId))
+      throw new ConversationError("This Thread has no active run to stop.");
+
+    await this.stop(threadId, "Run stopped by you.");
+  }
+
+  async stop(threadId: string, reason: string): Promise<void> {
     const run = this.runs.get(threadId);
 
-    if (!run) throw new ConversationError("This Thread has no active run to stop.");
-    run.controller.abort(new ConversationError("Run stopped by you."));
+    if (!run) return;
+    run.controller.abort(new ConversationError(reason));
 
     for (const approval of run.approvals.values())
       approval.resolve({ decision: "deny", message: "The run was stopped.", interrupt: true });

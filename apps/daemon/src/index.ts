@@ -1,5 +1,5 @@
 import type { Stats } from "node:fs";
-import { chmod, lstat, mkdir, open, readFile, realpath, rm, rmdir, unlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readFile, unlink } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { connect } from "node:net";
 import { join, resolve, sep } from "node:path";
@@ -28,6 +28,7 @@ import { readWorkspaceChanges, readWorkspaceFileDiff } from "./changes";
 import { CommitMessageWriter } from "./commit-message";
 import { ConversationError, ConversationManager } from "./conversations";
 import { CookAssistant } from "./cook-assistant";
+import { DeletionGate } from "./deletion-gate";
 import { DeviceRegistry, RemoteAccessError } from "./devices";
 import { DraftAssistant } from "./draft-assistant";
 import { EngineOptionUnsupported } from "./engines/EngineOptions";
@@ -77,8 +78,9 @@ import {
 } from "./skills";
 import { spending } from "./spending";
 import { TerminalError, TerminalManager } from "./terminals";
-import { inspectThreadCheckout, removeThreadWorktree, repositoryBranches } from "./threads";
+import { inspectThreadCheckout, repositoryBranches } from "./threads";
 import { forgeStatus, listForgeRepositories, listTools, ToolError, updateHarness } from "./tools";
+import { Trash, type TrashedEntry } from "./trash";
 import { runWorkspaceGit } from "./workspace-git";
 
 initLogger({ env: { service: "chef-daemon" } });
@@ -592,73 +594,143 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
       };
     }
 
-    const busyThreadIds = (snapshot: Snapshot) =>
-      new Set([
-        ...snapshot.activity.map((entry) => entry.threadId),
-        ...snapshot.sessions.flatMap((session) =>
-          session.kind === "terminal" && session.status === "running" ? [session.threadId] : [],
-        ),
-      ]);
+    const deletions = new DeletionGate();
+    const trash = new Trash(
+      ["worktrees", "conversations", "attachments"].map((folder) => join(dataDir, folder)),
+      shutdownController.signal,
+      (cause) => reportError("trash_cleanup_failed", cause),
+    );
 
-    const removeThreadWorktrees = (threads: ReadonlyArray<Snapshot["threads"][number]>) =>
+    trash.empty();
+
+    const stillRunning = new RepositoryError(
+      "Chef couldn't stop every agent and terminal of these threads. Nothing was deleted; try again.",
+    );
+
+    const blockingLaunches = <A, E>(keys: ReadonlyArray<string>, use: Effect.Effect<A, E>) =>
+      Effect.acquireUseRelease(
+        attempt(() => deletions.block(keys)),
+        () => use,
+        (release) => Effect.sync(release),
+      );
+
+    // SAFETY: runs and terminals write into the worktrees and rows deleted next, so they stop first.
+    const stopThreads = (threadIds: ReadonlyArray<string>) =>
       Effect.gen(function* () {
-        const worktreesRoot = yield* attempt(() => realpath(join(dataDir, "worktrees"))).pipe(
-          noneOnErrorCode("ENOENT"),
-        );
+        const ids = new Set(threadIds);
+        const { sessions } = yield* attempt(() => store.snapshot());
 
-        if (Option.isSome(worktreesRoot))
-          for (const thread of threads)
-            for (const workspace of thread.mode === "worktree" ? thread.workspaces : [])
-              if (workspace.workspacePath.startsWith(worktreesRoot.value + sep))
-                yield* attempt(() =>
-                  removeThreadWorktree(workspace.workspacePath, shutdownController.signal),
-                );
-      });
-
-    const removeThreadData = (deleted: {
-      threadIds: ReadonlyArray<string>;
-      attachmentIds: ReadonlyArray<string>;
-    }) =>
-      Effect.gen(function* () {
         yield* Effect.forEach(
           [
-            ...deleted.attachmentIds.map((attachmentId) =>
-              join(dataDir, "attachments", attachmentId),
+            ...threadIds.map((threadId) => () => conversations.stop(threadId)),
+            ...sessions.flatMap((session) =>
+              session.kind === "terminal" &&
+              session.status === "running" &&
+              ids.has(session.threadId)
+                ? [() => terminals.terminate(session.id)]
+                : [],
             ),
-            ...deleted.threadIds.map((threadId) => join(dataDir, "conversations", threadId)),
           ],
-          (directory) =>
-            Effect.ignore(attempt(() => rm(directory, { recursive: true, force: true }))),
-          { discard: true },
-        );
-
-        yield* Effect.forEach(
-          deleted.threadIds,
-          (threadId) => Effect.ignore(attempt(() => rmdir(join(dataDir, "worktrees", threadId)))),
-          { discard: true },
-        );
-      });
-
-    const deleteIdleArchivedThreads = (
-      snapshot: Snapshot,
-      include: (thread: Snapshot["threads"][number]) => boolean,
-    ) =>
-      Effect.gen(function* () {
-        const busyThreads = busyThreadIds(snapshot);
-        const threads = snapshot.threads.filter(
-          (thread) => thread.archivedAt !== null && !busyThreads.has(thread.id) && include(thread),
-        );
-
-        yield* removeThreadWorktrees(threads);
-        yield* removeThreadData(
-          yield* attempt(() =>
-            store.deleteThreads(
-              threads.map((thread) => thread.id),
-              "archived",
+          (stop) =>
+            attempt(stop).pipe(
+              Effect.catch((cause) => Effect.sync(() => reportError("thread_stop_failed", cause))),
             ),
-          ),
+          { concurrency: "unbounded", discard: true },
+        ).pipe(
+          Effect.timeoutOrElse({
+            duration: "30 seconds",
+            orElse: () => Effect.fail(stillRunning),
+          }),
         );
       });
+
+    const deleteThreads = <E>(
+      threadIds: ReadonlyArray<string>,
+      remove: Effect.Effect<
+        { threadIds: ReadonlyArray<string>; attachmentIds: ReadonlyArray<string> },
+        E
+      >,
+    ) =>
+      blockingLaunches(
+        threadIds,
+        Effect.gen(function* () {
+          const started = Date.now();
+          yield* stopThreads(threadIds);
+          const stopped = Date.now();
+          const worktrees: Array<TrashedEntry & { threadId: string }> = [];
+          const restore = (entries: ReadonlyArray<TrashedEntry>) =>
+            Effect.forEach(
+              entries,
+              (entry) =>
+                attempt(() => trash.restore(entry)).pipe(
+                  Effect.catch((cause) =>
+                    Effect.sync(() => reportError("worktree_restore_failed", cause)),
+                  ),
+                ),
+              { discard: true },
+            );
+
+          const deleted = yield* Effect.gen(function* () {
+            for (const threadId of threadIds) {
+              const directory = join(dataDir, "worktrees", threadId);
+              const moved = yield* attempt(() => trash.move(directory)).pipe(
+                Effect.mapError(
+                  () =>
+                    new RepositoryError(
+                      `Couldn't remove the worktrees at ${directory}. Close programs using them, then try again.`,
+                    ),
+                ),
+              );
+
+              if (moved) worktrees.push({ ...moved, threadId });
+            }
+
+            return yield* remove;
+          }).pipe(Effect.tapError(() => restore(worktrees)));
+
+          const removed = new Set(deleted.threadIds);
+          yield* restore(worktrees.filter((entry) => !removed.has(entry.threadId)));
+          const data = yield* Effect.forEach(
+            [
+              ...deleted.threadIds.map((threadId) => join(dataDir, "conversations", threadId)),
+              ...deleted.attachmentIds.map((attachmentId) =>
+                join(dataDir, "attachments", attachmentId),
+              ),
+            ],
+            (path) =>
+              attempt(() => trash.move(path)).pipe(
+                Effect.catch((cause) =>
+                  Effect.sync(() => {
+                    reportError("thread_data_trash_failed", cause);
+                  }),
+                ),
+              ),
+            { concurrency: "unbounded" },
+          );
+
+          trash.release([
+            ...worktrees.filter((entry) => removed.has(entry.threadId)),
+            ...data.flatMap((entry) => (entry ? [entry] : [])),
+          ]);
+
+          log.info({
+            action: "Chef threads deleted",
+            threads: deleted.threadIds.length,
+            stopMs: stopped - started,
+            deleteMs: Date.now() - stopped,
+          });
+        }),
+      );
+
+    const deleteStoredThreads = (threadIds: ReadonlyArray<string>, match: "archived" | "any") =>
+      deleteThreads(
+        threadIds,
+        attempt(() => store.deleteThreads(threadIds, match)).pipe(
+          Effect.flatMap((deleted) =>
+            deleted.status === "deleted" ? Effect.succeed(deleted) : Effect.fail(stillRunning),
+          ),
+        ),
+      );
 
     yield* Scope.addFinalizer(scope, EngineRegistry.stopAll);
 
@@ -1287,7 +1359,11 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           }
 
           if (command.type === "start-conversation") {
-            const thread = yield* attempt(() => conversations.start(command));
+            const thread = yield* attempt(() =>
+              deletions.launch([command.projectId], "This project is being deleted.", () =>
+                conversations.start(command),
+              ),
+            );
 
             const { draftId } = command;
 
@@ -1314,13 +1390,25 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           ) {
             const delivery = yield* Match.value(command).pipe(
               Match.when({ type: "send-message" }, (message) =>
-                attempt(() => conversations.send(message)),
+                attempt(() =>
+                  deletions.launch([message.threadId], "This thread is being deleted.", () =>
+                    conversations.send(message),
+                  ),
+                ),
               ),
               Match.when({ type: "steer-queued-prompt" }, (queued) =>
-                attempt(() => conversations.steerQueued(queued.threadId, queued.promptId)),
+                attempt(() =>
+                  deletions.launch([queued.threadId], "This thread is being deleted.", () =>
+                    conversations.steerQueued(queued.threadId, queued.promptId),
+                  ),
+                ),
               ),
               Match.when({ type: "resume-queued-prompts" }, (queue) =>
-                attempt(() => conversations.resumeQueued(queue.threadId)),
+                attempt(() =>
+                  deletions.launch([queue.threadId], "This thread is being deleted.", () =>
+                    conversations.resumeQueued(queue.threadId),
+                  ),
+                ),
               ),
               Match.when({ type: "clear-queued-prompts" }, (queue) =>
                 attempt(() => conversations.clearQueued(queue.threadId)),
@@ -1364,7 +1452,9 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
           if (command.type === "open-terminal") {
             const session = yield* attempt(() =>
-              terminals.open(command.threadId, command.cols, command.rows, command.repositoryId),
+              deletions.launch([command.threadId], "This thread is being deleted.", () =>
+                terminals.open(command.threadId, command.cols, command.rows, command.repositoryId),
+              ),
             );
 
             send({ id, type: "terminal-opened", session });
@@ -1598,66 +1688,56 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           } else if (command.type === "set-default-bot") {
             yield* attempt(() => bots.setDefault(command.botId));
           } else if (command.type === "delete-project") {
-            const snapshot = yield* attempt(readSnapshot);
-            const project = snapshot.projects.find((item) => item.id === command.projectId);
+            const { projectId } = command;
+            const missing = new RepositoryError("This project no longer exists.");
 
-            if (!project)
-              return yield* Effect.fail(new RepositoryError("This project no longer exists."));
+            yield* blockingLaunches(
+              [projectId],
+              Effect.gen(function* () {
+                const { projects, threads } = yield* attempt(() => store.snapshot());
 
-            const threads = snapshot.threads.filter((thread) => thread.projectId === project.id);
-            const busyThreads = busyThreadIds(snapshot);
-            const busy = new RepositoryError(
-              "An agent or terminal is still running in this project. Stop it, then delete the project.",
+                if (!projects.some((item) => item.id === projectId))
+                  return yield* Effect.fail(missing);
+
+                yield* deleteThreads(
+                  threads.filter((thread) => thread.projectId === projectId).map(({ id }) => id),
+                  attempt(() => store.deleteProject(projectId)).pipe(
+                    Effect.flatMap((deleted) =>
+                      deleted.status === "deleted"
+                        ? Effect.succeed(deleted)
+                        : Effect.fail(deleted.status === "busy" ? stillRunning : missing),
+                    ),
+                  ),
+                );
+              }),
             );
-
-            if (threads.some((thread) => busyThreads.has(thread.id)))
-              return yield* Effect.fail(busy);
-
-            yield* removeThreadWorktrees(threads);
-            const deleted = yield* attempt(() => store.deleteProject(project.id));
-
-            if (deleted.status !== "deleted")
-              return yield* Effect.fail(
-                deleted.status === "busy"
-                  ? busy
-                  : new RepositoryError("This project no longer exists."),
-              );
-
-            yield* removeThreadData(deleted);
           } else if (command.type === "prune-archived-threads") {
-            const snapshot = yield* attempt(readSnapshot);
             const cutoff = new Date(
               Date.now() - command.olderThanHours * 60 * 60_000,
             ).toISOString();
 
-            yield* deleteIdleArchivedThreads(
-              snapshot,
-              (thread) => thread.archivedAt !== null && thread.archivedAt <= cutoff,
+            yield* deleteStoredThreads(
+              (yield* attempt(() => store.snapshot())).threads.flatMap((thread) =>
+                thread.archivedAt !== null && thread.archivedAt <= cutoff ? [thread.id] : [],
+              ),
+              "archived",
             );
           } else if (command.type === "delete-thread") {
-            const snapshot = yield* attempt(readSnapshot);
-            const thread = snapshot.threads.find((item) => item.id === command.threadId);
+            const { threads } = yield* attempt(() => store.snapshot());
 
-            if (!thread)
+            if (!threads.some((item) => item.id === command.threadId))
               return yield* Effect.fail(new RepositoryError("This thread no longer exists."));
 
-            const busy = new RepositoryError(
-              "An agent or terminal is still running in this thread. Stop it, then delete the thread.",
-            );
-
-            if (busyThreadIds(snapshot).has(thread.id)) return yield* Effect.fail(busy);
-
-            yield* removeThreadWorktrees([thread]);
-            const deleted = yield* attempt(() => store.deleteThreads([thread.id], "any"));
-
-            if (deleted.threadIds.length === 0) return yield* Effect.fail(busy);
-
-            yield* removeThreadData(deleted);
+            yield* deleteStoredThreads([command.threadId], "any");
           } else if (command.type === "delete-archived-threads") {
-            const snapshot = yield* attempt(readSnapshot);
             const requested = new Set<string>(command.threadIds);
 
-            yield* deleteIdleArchivedThreads(snapshot, (thread) => requested.has(thread.id));
+            yield* deleteStoredThreads(
+              (yield* attempt(() => store.snapshot())).threads.flatMap((thread) =>
+                thread.archivedAt !== null && requested.has(thread.id) ? [thread.id] : [],
+              ),
+              "archived",
+            );
           } else if (command.type === "restore-archived-threads") {
             yield* attempt(() => store.restoreArchivedThreads(command.threadIds));
           } else if (command.type === "select-project") {
@@ -1682,7 +1762,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
               Match.exhaustive,
             );
 
-            if (!updated)
+            // SAFETY: a Thread page marks itself read while a deletion stops its run; a deleted Thread has no read state.
+            if (!updated && command.type !== "set-thread-read")
               return yield* Effect.fail(new RepositoryError("This Thread no longer exists."));
           } else if (command.type === "create-draft") {
             const { type: _, projectId, ...draft } = command;

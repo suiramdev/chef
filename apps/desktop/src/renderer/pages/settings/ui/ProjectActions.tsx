@@ -28,7 +28,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useId, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
-import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { desktop, useBusyThreadIds, useDesktopState, userMessage } from "../../../shared/api";
 import { plural } from "../../../shared/lib/plural";
 
 export async function setProjectArchived(project: Project, archived: boolean): Promise<void> {
@@ -164,6 +164,7 @@ function DeleteProjectDialog({
   onOpenChange(open: boolean): void;
 }) {
   const { view } = useDesktopState();
+  const busy = useBusyThreadIds();
   const navigate = useNavigate();
   const inputId = useId();
   const [confirmation, setConfirmation] = useState("");
@@ -172,27 +173,19 @@ function DeleteProjectDialog({
 
   if (view.status !== "ready") return null;
   const threads = view.snapshot.threads.filter((thread) => thread.projectId === project.id);
-  const threadIds = new Set(threads.map((thread) => thread.id));
   const worktrees = threads.reduce(
     (count, thread) => count + (thread.mode === "worktree" ? thread.workspaces.length : 0),
     0,
   );
 
-  const running =
-    view.snapshot.activity.some((entry) => threadIds.has(entry.threadId)) ||
-    view.snapshot.sessions.some(
-      (session) =>
-        session.kind === "terminal" &&
-        session.status === "running" &&
-        threadIds.has(session.threadId),
-    );
+  const running = threads.filter((thread) => busy.has(thread.id)).length;
 
   const confirmed = confirmation.trim() === project.name;
 
   async function remove(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!confirmed || pending || running) return;
+    if (!confirmed || pending) return;
     setPending(true);
     setError(undefined);
 
@@ -223,6 +216,8 @@ function DeleteProjectDialog({
               {threads.length === 0
                 ? "This removes the project from Chef."
                 : `This removes the project and ${plural(threads.length, "thread")} from Chef, including their conversations.`}{" "}
+              {running > 0 &&
+                `Chef first stops the agents and terminals running in ${plural(running, "thread")}. `}
               {worktrees > 0 &&
                 `Chef also deletes the ${plural(worktrees, "worktree")} it created for them, with any uncommitted changes. `}
               Branches and your repository checkouts stay on disk. This can’t be undone.
@@ -237,19 +232,18 @@ function DeleteProjectDialog({
               spellCheck={false}
               disabled={pending}
               aria-invalid={error !== undefined || undefined}
-              aria-describedby={error || running ? `${inputId}-error` : undefined}
+              aria-describedby={error ? `${inputId}-error` : undefined}
               onChange={(event) => setConfirmation(event.target.value)}
             />
           </Field>
-          {(error || running) && (
+          {error && (
             <p id={`${inputId}-error`} role="alert" className="text-sm text-destructive">
-              {error ??
-                "An agent or terminal is still running in this project. Stop it, then delete the project."}
+              {error}
             </p>
           )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-            <Button type="submit" variant="destructive" disabled={!confirmed || pending || running}>
+            <Button type="submit" variant="destructive" disabled={!confirmed || pending}>
               {pending && <Spinner aria-hidden />}Delete project
             </Button>
           </AlertDialogFooter>

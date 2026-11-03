@@ -166,16 +166,17 @@ await Effect.runPromise(
 
             assert.deepEqual(
               deleted.threads.map((thread) => thread.name).sort(),
-              ["Active", "Restored", "Running", "Untouched"],
-              "only the archived, idle thread that was asked for is deleted",
+              ["Active", "Restored", "Untouched"],
+              "the archived threads that were asked for are deleted, the running one after it stops",
             );
 
+            assert.deepEqual(deleted.sessions, [], "the running terminal is stopped and removed");
             assert.equal(existsSync(threads.Deleted.workspacePath), false);
+            assert.equal(existsSync(threads.Running.workspacePath), false);
 
-            for (const name of ["Restored", "Untouched", "Active", "Running"] as const)
+            for (const name of ["Restored", "Untouched", "Active"] as const)
               assert.ok(existsSync(threads[name].workspacePath), `${name} keeps its worktree`);
 
-            yield* admin.request({ type: "terminate-terminal", sessionId: opened.session.id });
             admin.close();
           }),
         );

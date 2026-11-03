@@ -63,11 +63,11 @@ export function DeleteThreadDialog({
           </AlertDialogMedia>
           <AlertDialogTitle>Delete “{thread.name}” permanently?</AlertDialogTitle>
           <AlertDialogDescription>
+            {running && "Chef first stops the agent and terminals running in it. "}
             {worktrees > 0
               ? `Deletes its conversation and any uncommitted changes in the ${plural(worktrees, "worktree")} Chef created for it.`
               : "Deletes its conversation."}{" "}
             Branches and your repository checkouts stay on disk. This can’t be undone.
-            {running && " An agent or terminal is still running in it; stop it first."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -75,7 +75,7 @@ export function DeleteThreadDialog({
           <Button
             type="button"
             variant="destructive"
-            disabled={pending || running}
+            disabled={pending}
             onClick={() => void remove()}
           >
             {pending && <Spinner aria-hidden />}Delete permanently

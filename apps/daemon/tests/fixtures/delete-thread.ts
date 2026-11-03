@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { access, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -9,7 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { Response } from "@chef/protocol";
 import { Effect, Schedule } from "effect";
 
-import { type DaemonClient, withDaemon } from "./daemon-client";
+import { withDaemon } from "./daemon-client";
 
 const environment = { ...process.env };
 
@@ -33,15 +33,6 @@ const rejected = (response: Response, message: string) => {
   assert.ok(response.type === "error", JSON.stringify(response));
   assert.ok(response.message.includes(message), response.message);
 };
-
-const snapshotOf = (client: DaemonClient) =>
-  client.request({ type: "snapshot" }).pipe(
-    Effect.map((response) => {
-      assert.ok(response.type === "snapshot", JSON.stringify(response));
-
-      return response.snapshot;
-    }),
-  );
 
 const eventually = (description: string, check: () => Effect.Effect<boolean, Error>) =>
   check().pipe(
@@ -138,14 +129,23 @@ await Effect.runPromise(
 
             assert.ok(opened.type === "terminal-opened", JSON.stringify(opened));
 
-            rejected(
-              yield* admin.request({ type: "delete-thread", threadId: running.threadId }),
-              "Stop it, then delete",
+            const stopped = yield* admin.request({
+              type: "delete-thread",
+              threadId: running.threadId,
+            });
+
+            assert.ok(stopped.type === "snapshot", JSON.stringify(stopped));
+            assert.deepEqual(
+              stopped.snapshot.threads.map((thread) => thread.id),
+              [doomed.threadId],
+              "a thread with a running terminal is stopped, then deleted",
             );
 
-            assert.ok(
+            assert.deepEqual(stopped.snapshot.sessions, [], "the terminal session is gone");
+            assert.equal(
               yield* Effect.promise(() => exists(running.workspacePath)),
-              "a busy thread keeps its worktree",
+              false,
+              "the stopped thread's worktree leaves its path before the reply",
             );
 
             const deleted = yield* admin.request({
@@ -154,21 +154,21 @@ await Effect.runPromise(
             });
 
             assert.ok(deleted.type === "snapshot", JSON.stringify(deleted));
-            assert.deepEqual(
-              deleted.snapshot.threads.map((thread) => thread.id),
-              [running.threadId],
-              "only the deleted thread leaves the snapshot",
-            );
+            assert.deepEqual(deleted.snapshot.threads, [], "only the deleted thread leaves");
 
-            yield* admin.request({ type: "terminate-terminal", sessionId: opened.session.id });
-            yield* eventually("the terminal to stop", () =>
-              snapshotOf(admin).pipe(
-                Effect.map((snapshot) =>
-                  snapshot.sessions.every(
-                    (session) => session.kind !== "terminal" || session.status !== "running",
-                  ),
+            yield* eventually("the trash to empty", () =>
+              Effect.promise(() =>
+                readdir(path.join(dataDir, "worktrees", ".trash")).then(
+                  (entries) => entries.length === 0,
+                  () => true,
                 ),
               ),
+            );
+
+            assert.doesNotMatch(
+              git("-C", repository, "worktree", "list", "--porcelain"),
+              /worktrees\/[0-9a-f-]{36}\//,
+              "Git forgets the removed worktrees",
             );
 
             admin.close();
@@ -183,7 +183,7 @@ await Effect.runPromise(
         );
 
         assert.equal(yield* Effect.promise(() => exists(doomed.conversation)), false);
-        assert.ok(yield* Effect.promise(() => exists(running.conversation)));
+        assert.equal(yield* Effect.promise(() => exists(running.conversation)), false);
         assert.ok(yield* Effect.promise(() => exists(repository)), "the checkout stays");
         assert.match(
           git("-C", repository, "branch", "--list", doomed.branch),

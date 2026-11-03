@@ -362,6 +362,11 @@ export class ConversationManager {
     await this.runs.rewind(threadId, messageId);
   }
 
+  async stop(threadId: string): Promise<void> {
+    if (this.queue.clear(threadId)) await this.callbacks.snapshotChanged();
+    await this.runs.stop(threadId, "The Thread is being deleted.");
+  }
+
   async respond(
     threadId: string,
     approvalId: string,

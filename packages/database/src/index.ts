@@ -206,7 +206,10 @@ export interface Database {
   deleteThreads(
     threadIds: ReadonlyArray<string>,
     scope: "archived" | "any",
-  ): Promise<{ threadIds: ReadonlyArray<string>; attachmentIds: ReadonlyArray<string> }>;
+  ): Promise<
+    | { status: "deleted"; threadIds: ReadonlyArray<string>; attachmentIds: ReadonlyArray<string> }
+    | { status: "busy" }
+  >;
   setThreadRead(threadId: string, read: boolean): Promise<boolean>;
   setThreadPlanMode(threadId: string, planMode: boolean): Promise<boolean>;
   setThreadLayout(threadId: string, layout: ThreadLayout): Promise<void>;
@@ -856,6 +859,13 @@ export async function openDatabase(filename: string): Promise<Database> {
           port INTEGER NOT NULL,
           public_url TEXT
         )`;
+
+            // SAFETY: idempotent and outside user_version; deleting Threads checks these foreign keys row by row.
+            yield* sql`CREATE INDEX IF NOT EXISTS conversation_events_run ON conversation_events(run_id)`;
+            yield* sql`CREATE INDEX IF NOT EXISTS conversation_runs_thread ON conversation_runs(thread_id)`;
+            yield* sql`CREATE INDEX IF NOT EXISTS conversation_runs_parent ON conversation_runs(parent_run_id)`;
+            yield* sql`CREATE INDEX IF NOT EXISTS sessions_thread ON sessions(thread_id)`;
+            yield* sql`CREATE INDEX IF NOT EXISTS attachments_thread ON attachments(thread_id)`;
 
             const draftColumns = yield* sql<{ name: string }>`PRAGMA table_info(drafts)`;
 
@@ -1943,21 +1953,29 @@ export async function openDatabase(filename: string): Promise<Database> {
     deleteThreads: (candidates, scope) =>
       runtime.runPromise(
         Effect.gen(function* () {
-          if (candidates.length === 0) return { threadIds: [], attachmentIds: [] };
+          if (candidates.length === 0)
+            return { status: "deleted" as const, threadIds: [], attachmentIds: [] };
+
           const sql = yield* SqlClient.SqlClient;
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
-              const threadIds = (yield* sql<{ id: string }>`SELECT id FROM threads
+              const matching = sql<{ id: string }>`SELECT id FROM threads
                 WHERE id IN ${sql.in(candidates)}
-                  AND (${scope} = 'any' OR archived_at IS NOT NULL)
-                  AND id NOT IN (SELECT thread_id FROM conversation_runs
-                    WHERE status IN ('preparing', 'running', 'awaiting-approval'))
-                  AND id NOT IN (SELECT thread_id FROM sessions WHERE status = 'running')`).map(
-                (row) => row.id,
-              );
+                  AND (${scope} = 'any' OR archived_at IS NOT NULL)`;
 
-              if (threadIds.length === 0) return { threadIds, attachmentIds: [] };
+              const busy = yield* sql`SELECT 1 FROM conversation_runs
+                WHERE thread_id IN (${matching})
+                  AND status IN ('preparing', 'running', 'awaiting-approval')
+                UNION ALL SELECT 1 FROM sessions
+                WHERE thread_id IN (${matching}) AND status = 'running' LIMIT 1`;
+
+              if (busy.length > 0) return { status: "busy" as const };
+              const threadIds = (yield* matching).map((row) => row.id);
+
+              if (threadIds.length === 0)
+                return { status: "deleted" as const, threadIds, attachmentIds: [] };
+
               const threads = sql.in(threadIds);
               const attachmentIds = (yield* sql<{ id: string }>`SELECT id FROM attachments
                 WHERE thread_id IN ${threads}`).map((row) => row.id);
@@ -1977,7 +1995,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
               yield* sql`DELETE FROM threads WHERE id IN ${threads}`;
 
-              return { threadIds, attachmentIds };
+              return { status: "deleted" as const, threadIds, attachmentIds };
             }),
           );
         }),

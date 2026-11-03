@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, realpath, rm, rmdir } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, mkdir, readdir, readFile, realpath, rm, rmdir } from "node:fs/promises";
+import { dirname, isAbsolute, join } from "node:path";
 
 import { worktreeFolderName, type Repository, type ThreadWorkspace } from "@chef/domain";
 import { Effect, Result, Option } from "effect";
@@ -97,35 +97,33 @@ export function inspectThreadCheckout(
   );
 }
 
-// SAFETY: callers pass only paths inside Chef's worktrees folder, and Git refuses to remove a main working tree.
-export function removeThreadWorktree(workspacePath: string, signal: AbortSignal): Promise<void> {
+// SAFETY: callers pass only folders Chef moved into its trash; Git prunes only worktrees whose folder is gone.
+export function discardTrashedFolder(folder: string, signal: AbortSignal): Promise<void> {
   return runPromise(
     Effect.gen(function* () {
-      const present = yield* attempt(() => lstat(workspacePath)).pipe(noneOnErrorCode("ENOENT"));
+      const children = yield* attempt(() => readdir(folder, { withFileTypes: true })).pipe(
+        Effect.orElseSucceed(() => []),
+      );
 
-      if (Option.isNone(present)) return;
-      const directory = yield* attempt(() => realpath(workspacePath));
-      const topLevel = yield* attempt(() =>
-        git(directory, ["rev-parse", "--show-toplevel"], signal),
-      ).pipe(Effect.option);
+      const repositories = new Set<string>();
 
-      if (!Option.exists(topLevel, (path) => path === directory)) {
-        yield* attempt(() => rm(workspacePath, { recursive: true, force: true }));
+      for (const child of children) {
+        if (!child.isDirectory()) continue;
+        const pointer = yield* attempt(() =>
+          readFile(join(folder, child.name, ".git"), "utf8"),
+        ).pipe(Effect.option);
 
-        return;
+        const gitDirectory = Option.getOrUndefined(pointer)?.match(/^gitdir: (.+)$/m)?.[1];
+
+        if (gitDirectory && isAbsolute(gitDirectory))
+          repositories.add(dirname(dirname(gitDirectory)));
       }
 
-      yield* attempt(() =>
-        git(workspacePath, ["worktree", "remove", "--force", workspacePath], signal),
-      );
-    }).pipe(
-      Effect.mapError(
-        () =>
-          new RepositoryError(
-            `Couldn't remove the worktree at ${workspacePath}. Close programs using it and check for Git locks, then try again.`,
-          ),
-      ),
-    ),
+      for (const repository of repositories)
+        yield* attempt(() => git(repository, ["worktree", "prune"], signal)).pipe(Effect.ignore);
+
+      yield* attempt(() => rm(folder, { recursive: true, force: true }));
+    }),
   );
 }
 

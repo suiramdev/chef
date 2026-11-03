@@ -73,10 +73,9 @@ function PruneForm({
     : [];
 
   const running = old.filter((thread) => busy.has(thread.id)).length;
-  const count = old.length - running;
+  const count = old.length;
   const worktrees = old.reduce(
-    (total, thread) =>
-      total + (thread.mode === "worktree" && !busy.has(thread.id) ? thread.workspaces.length : 0),
+    (total, thread) => total + (thread.mode === "worktree" ? thread.workspaces.length : 0),
     0,
   );
 
@@ -146,9 +145,7 @@ function PruneForm({
           {summary}
           {valid &&
             running > 0 &&
-            ` ${plural(running, "thread")} still running will be kept; stop ${
-              running === 1 ? "it" : "them"
-            } first to prune ${running === 1 ? "it" : "them"}.`}
+            ` Chef first stops the agents and terminals running in ${plural(running, "thread")}.`}
         </FieldDescription>
       </Field>
       {error && (
