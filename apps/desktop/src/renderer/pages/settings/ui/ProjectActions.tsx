@@ -28,7 +28,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useId, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
-import { desktop, useBusyThreadIds, useDesktopState, userMessage } from "../../../shared/api";
+import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { plural } from "../../../shared/lib/plural";
 
 export async function setProjectArchived(project: Project, archived: boolean): Promise<void> {
@@ -164,7 +164,6 @@ function DeleteProjectDialog({
   onOpenChange(open: boolean): void;
 }) {
   const { view } = useDesktopState();
-  const busy = useBusyThreadIds();
   const navigate = useNavigate();
   const inputId = useId();
   const [confirmation, setConfirmation] = useState("");
@@ -177,8 +176,6 @@ function DeleteProjectDialog({
     (count, thread) => count + (thread.mode === "worktree" ? thread.workspaces.length : 0),
     0,
   );
-
-  const running = threads.filter((thread) => busy.has(thread.id)).length;
 
   const confirmed = confirmation.trim() === project.name;
 
@@ -216,8 +213,6 @@ function DeleteProjectDialog({
               {threads.length === 0
                 ? "This removes the project from Chef."
                 : `This removes the project and ${plural(threads.length, "thread")} from Chef, including their conversations.`}{" "}
-              {running > 0 &&
-                `Chef first stops the agents and terminals running in ${plural(running, "thread")}. `}
               {worktrees > 0 &&
                 `Chef also deletes the ${plural(worktrees, "worktree")} it created for them, with any uncommitted changes. `}
               Branches and your repository checkouts stay on disk. This can’t be undone.

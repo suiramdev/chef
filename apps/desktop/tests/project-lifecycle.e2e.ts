@@ -420,9 +420,7 @@ test("deleting a Project stops its running agent and terminal, then removes thei
     await window.getByRole("menuitem", { name: "Delete project…", exact: true }).click();
     const dialog = window.getByRole("alertdialog", { name: "Delete “Product”?" });
 
-    await expect(
-      dialog.getByText(/Chef first stops the agents and terminals running in 1 thread\./),
-    ).toBeVisible();
+    await expect(dialog).not.toContainText("running");
 
     await dialog.getByLabel("Type “Product” to confirm").fill("Product");
     await dialog.getByRole("button", { name: "Delete project", exact: true }).click();

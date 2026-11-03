@@ -16,7 +16,7 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
-import { desktop, useBusyThreadIds, userMessage } from "../../../shared/api";
+import { desktop, userMessage } from "../../../shared/api";
 import { plural } from "../../../shared/lib/plural";
 
 export function DeleteArchivedThreads({
@@ -65,9 +65,7 @@ function DeleteForm({
   onPendingChange: (pending: boolean) => void;
   onDone: () => void;
 }) {
-  const busy = useBusyThreadIds();
   const [error, setError] = useState<string>();
-  const running = threads.filter((thread) => busy.has(thread.id)).length;
   const count = threads.length;
   const worktrees = threads.reduce(
     (total, thread) => total + (thread.mode === "worktree" ? thread.workspaces.length : 0),
@@ -97,11 +95,7 @@ function DeleteForm({
     toast.success(`${plural(count, "archived thread")} deleted`);
   }
 
-  const description = `${
-    running > 0
-      ? `Chef first stops the agents and terminals running in ${plural(running, "thread")}. `
-      : ""
-  }Deletes ${plural(count, "thread")} and their conversations${
+  const description = `Deletes ${plural(count, "thread")} and their conversations${
     worktrees > 0 ? `, plus uncommitted changes in ${plural(worktrees, "worktree")}` : ""
   }. Branches and your repository checkouts stay on disk. This can’t be undone.`;
 

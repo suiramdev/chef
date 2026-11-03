@@ -23,7 +23,7 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { useId, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
-import { desktop, useBusyThreadIds, userMessage } from "../../../shared/api";
+import { desktop, userMessage } from "../../../shared/api";
 import { plural } from "../../../shared/lib/plural";
 
 export function PruneArchivedThreads({ threads }: { threads: ReadonlyArray<Thread> }) {
@@ -59,7 +59,6 @@ function PruneForm({
   onPendingChange: (pending: boolean) => void;
   onDone: () => void;
 }) {
-  const busy = useBusyThreadIds();
   const inputId = useId();
   const [openedAt] = useState(Date.now);
   const [hours, setHours] = useState("24");
@@ -72,7 +71,6 @@ function PruneForm({
     ? threads.filter((thread) => thread.archivedAt !== null && thread.archivedAt <= cutoff)
     : [];
 
-  const running = old.filter((thread) => busy.has(thread.id)).length;
   const count = old.length;
   const worktrees = old.reduce(
     (total, thread) => total + (thread.mode === "worktree" ? thread.workspaces.length : 0),
@@ -143,9 +141,6 @@ function PruneForm({
         </InputGroup>
         <FieldDescription id={`${inputId}-summary`} aria-live="polite">
           {summary}
-          {valid &&
-            running > 0 &&
-            ` Chef first stops the agents and terminals running in ${plural(running, "thread")}.`}
         </FieldDescription>
       </Field>
       {error && (

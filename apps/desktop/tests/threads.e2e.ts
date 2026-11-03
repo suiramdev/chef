@@ -6050,7 +6050,7 @@ test("controlled CLI: Prune stops the agent and terminal of a running archived t
     await hours.fill("0");
 
     await expect(hours).toHaveAccessibleDescription(
-      "1 thread of 1 will be deleted, with the 1 worktree Chef created for them. Chef first stops the agents and terminals running in 1 thread.",
+      "1 thread of 1 will be deleted, with the 1 worktree Chef created for them.",
     );
 
     await expect(confirm).toHaveText("Prune 1 thread");
@@ -6133,7 +6133,7 @@ test("controlled CLI: deleting a running Thread stops its agent and terminal fir
       name: "Delete “Dessert service” permanently?",
     });
 
-    await expect(confirm).toContainText("Chef first stops the agent and terminals running in it.");
+    await expect(confirm).not.toContainText("running");
 
     await confirm.getByRole("button", { name: "Delete permanently", exact: true }).click();
 
@@ -6273,7 +6273,7 @@ test("controlled CLI: Archived threads deletes the selected threads with their w
     const confirm = dialog.getByRole("button", { name: /^Delete/ });
 
     await expect(dialog).toContainText(
-      "Chef first stops the agents and terminals running in 1 thread. Deletes 3 threads and their conversations, plus uncommitted changes in 3 worktrees. Branches and your repository checkouts stay on disk. This can’t be undone.",
+      "Deletes 3 threads and their conversations, plus uncommitted changes in 3 worktrees. Branches and your repository checkouts stay on disk. This can’t be undone.",
     );
 
     await expect(confirm).toHaveText("Delete 3 threads");

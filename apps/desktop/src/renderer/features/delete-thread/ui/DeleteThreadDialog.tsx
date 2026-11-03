@@ -16,7 +16,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { desktop, useBusyThreadIds, userMessage } from "../../../shared/api";
+import { desktop, userMessage } from "../../../shared/api";
 import { plural } from "../../../shared/lib/plural";
 
 export function DeleteThreadDialog({
@@ -32,7 +32,6 @@ export function DeleteThreadDialog({
   const navigate = useNavigate();
   const [pending, setPending] = useState(false);
   const worktrees = thread.mode === "worktree" ? thread.workspaces.length : 0;
-  const running = useBusyThreadIds().has(thread.id);
 
   async function remove() {
     setPending(true);
@@ -63,7 +62,6 @@ export function DeleteThreadDialog({
           </AlertDialogMedia>
           <AlertDialogTitle>Delete “{thread.name}” permanently?</AlertDialogTitle>
           <AlertDialogDescription>
-            {running && "Chef first stops the agent and terminals running in it. "}
             {worktrees > 0
               ? `Deletes its conversation and any uncommitted changes in the ${plural(worktrees, "worktree")} Chef created for it.`
               : "Deletes its conversation."}{" "}
