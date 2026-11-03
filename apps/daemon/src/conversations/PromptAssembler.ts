@@ -23,6 +23,7 @@ const transcriptCharacterLimit = 200_000;
 
 export interface PromptDatabase {
   conversationReplay: Database["conversationReplay"];
+  threadConversations: Database["threadConversations"];
   snapshot(): Promise<{ threads: ReadonlyArray<Thread> }>;
 }
 
@@ -36,18 +37,23 @@ export class PromptAssembler {
     const children = new Set<string>();
     const messages = new Map<string, { role: string; text: string }>();
     const events: ConversationEvent[] = [];
-    let cursor = 0;
 
-    for (;;) {
-      const replay = await this.database.conversationReplay(thread.id, cursor);
+    for (const conversationId of await this.database.threadConversations(thread.id)) {
+      const conversation: ConversationEvent[] = [];
 
-      events.push(...replay.events);
+      for (let cursor = 0; ;) {
+        const replay = await this.database.conversationReplay(conversationId, cursor);
 
-      if (replay.cursor >= replay.watermark || replay.events.length === 0) break;
-      cursor = replay.cursor;
+        conversation.push(...replay.events);
+
+        if (replay.cursor >= replay.watermark || replay.events.length === 0) break;
+        cursor = replay.cursor;
+      }
+
+      events.push(...withoutRewoundRuns(conversation));
     }
 
-    for (const event of withoutRewoundRuns(events)) {
+    for (const event of events) {
       if (event.type === "run-started") children.add(event.runId);
       if (children.has(event.runId)) continue;
       if (event.type === "message-start")

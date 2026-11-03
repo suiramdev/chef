@@ -9,46 +9,58 @@ export interface QueuedMessage {
   readonly attachments: ReadonlyArray<MessageAttachment>;
 }
 
-interface ThreadQueue {
+interface ConversationQueue {
+  threadId: string;
   paused: boolean;
   messages: QueuedMessage[];
 }
 
 export class PromptQueue {
-  private readonly threads = new Map<string, ThreadQueue>();
+  private readonly conversations = new Map<string, ConversationQueue>();
 
   add(command: SendMessageCommand, attachments: ReadonlyArray<MessageAttachment>): void {
     const message = { id: randomUUID(), command, attachments };
-    const queue = this.threads.get(command.threadId);
+    const conversationId = command.conversationId ?? command.threadId;
+    const queue = this.conversations.get(conversationId);
 
     if (queue) queue.messages.push(message);
-    else this.threads.set(command.threadId, { paused: false, messages: [message] });
+    else
+      this.conversations.set(conversationId, {
+        threadId: command.threadId,
+        paused: false,
+        messages: [message],
+      });
   }
 
   restore(message: QueuedMessage, index = 0, paused = false): void {
-    const queue = this.threads.get(message.command.threadId);
+    const { threadId, conversationId = threadId } = message.command;
+    const queue = this.conversations.get(conversationId);
 
     if (queue) queue.messages.splice(index, 0, message);
-    else this.threads.set(message.command.threadId, { paused, messages: [message] });
+    else this.conversations.set(conversationId, { threadId, paused, messages: [message] });
   }
 
   take(
-    threadId: string,
+    conversationId: string,
     messageId: string,
   ): { message: QueuedMessage; index: number; paused: boolean } | undefined {
-    const queue = this.threads.get(threadId);
+    const queue = this.conversations.get(conversationId);
     const index = queue?.messages.findIndex((message) => message.id === messageId) ?? -1;
     const message = queue?.messages[index];
 
     if (!queue || !message) return undefined;
     queue.messages.splice(index, 1);
-    this.prune(threadId, queue);
+    this.prune(conversationId, queue);
 
     return { message, index, paused: queue.paused };
   }
 
-  move(threadId: string, messageId: string, toIndex: number): "moved" | "unchanged" | "missing" {
-    const messages = this.threads.get(threadId)?.messages;
+  move(
+    conversationId: string,
+    messageId: string,
+    toIndex: number,
+  ): "moved" | "unchanged" | "missing" {
+    const messages = this.conversations.get(conversationId)?.messages;
     const from = messages?.findIndex((message) => message.id === messageId) ?? -1;
 
     if (!messages || from === -1) return "missing";
@@ -60,23 +72,23 @@ export class PromptQueue {
     return "moved";
   }
 
-  clear(threadId: string): boolean {
-    return this.threads.delete(threadId);
+  clear(conversationId: string): boolean {
+    return this.conversations.delete(conversationId);
   }
 
-  next(threadId: string): QueuedMessage | undefined {
-    const queue = this.threads.get(threadId);
+  next(conversationId: string): QueuedMessage | undefined {
+    const queue = this.conversations.get(conversationId);
 
     if (!queue || queue.paused) return undefined;
     const message = queue.messages.shift();
 
-    this.prune(threadId, queue);
+    this.prune(conversationId, queue);
 
     return message;
   }
 
-  pause(threadId: string): boolean {
-    const queue = this.threads.get(threadId);
+  pause(conversationId: string): boolean {
+    const queue = this.conversations.get(conversationId);
 
     if (!queue || queue.paused) return false;
     queue.paused = true;
@@ -84,8 +96,8 @@ export class PromptQueue {
     return true;
   }
 
-  resume(threadId: string): boolean {
-    const queue = this.threads.get(threadId);
+  resume(conversationId: string): boolean {
+    const queue = this.conversations.get(conversationId);
 
     if (!queue?.paused) return false;
     queue.paused = false;
@@ -94,8 +106,9 @@ export class PromptQueue {
   }
 
   view(): PromptQueueView[] {
-    return [...this.threads].map(([threadId, queue]) => ({
-      threadId,
+    return [...this.conversations].map(([conversationId, queue]) => ({
+      threadId: queue.threadId,
+      conversationId,
       paused: queue.paused,
       prompts: queue.messages.map(({ id, command, attachments }) => ({
         id,
@@ -105,7 +118,7 @@ export class PromptQueue {
     }));
   }
 
-  private prune(threadId: string, queue: ThreadQueue): void {
-    if (queue.messages.length === 0) this.threads.delete(threadId);
+  private prune(conversationId: string, queue: ConversationQueue): void {
+    if (queue.messages.length === 0) this.conversations.delete(conversationId);
   }
 }

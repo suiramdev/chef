@@ -93,6 +93,7 @@ function fakeDatabase(
 
       return { events: page, cursor: after + page.length, watermark: events.length };
     },
+    threadConversations: async (threadId) => [threadId],
     snapshot: async () => ({ threads }),
   };
 }

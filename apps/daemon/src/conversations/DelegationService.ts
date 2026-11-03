@@ -54,7 +54,7 @@ export interface DelegationHost {
   emit(run: LiveRun, events: readonly EventBody[]): Promise<void>;
   serialize<T>(run: LiveRun, work: () => Promise<T>): Promise<T>;
   track(run: LiveRun, update: () => void): Promise<void>;
-  publish(event: ConversationEvent): void;
+  publish(event: ConversationEvent, conversationId: string): void;
   reportError(cause: unknown): void;
 }
 
@@ -110,6 +110,7 @@ export class DelegationService {
       children: new Map(),
       ended: false,
       status: "running",
+      conversationId: parent.conversationId,
     };
 
     parent.children.set(child.id, child);
@@ -146,7 +147,7 @@ export class DelegationService {
 
           recorded = true;
 
-          for (const event of events) this.host.publish(event);
+          for (const event of events) this.host.publish(event, child.conversationId);
         });
 
         await this.host.runTurn(
