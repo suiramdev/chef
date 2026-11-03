@@ -8,7 +8,12 @@ import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-str
 import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import { IconSettingsSliderHor } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsSliderHor";
-import type { Project, Thread, ThreadActivity } from "@chef/domain";
+import {
+  threadActivityStatuses,
+  type Project,
+  type Thread,
+  type ThreadActivity,
+} from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
   Collapsible,
@@ -223,11 +228,7 @@ function MainNavigation({
 }) {
   const { setOpenMobile } = useSidebar();
   const pathname = useLocation({ select: (location) => location.pathname });
-  const activity = new Map(
-    view.status === "ready"
-      ? view.snapshot.activity.map((entry) => [entry.threadId, entry.status] as const)
-      : [],
-  );
+  const activity = threadActivityStatuses(view.status === "ready" ? view.snapshot.activity : []);
 
   return (
     <SidebarContent>

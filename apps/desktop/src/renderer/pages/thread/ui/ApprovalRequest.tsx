@@ -68,7 +68,15 @@ function LabelText({ text }: { text: string }) {
   );
 }
 
-export function ApprovalRequest({ threadId, approval }: { threadId: string; approval: Approval }) {
+export function ApprovalRequest({
+  threadId,
+  conversationId,
+  approval,
+}: {
+  threadId: string;
+  conversationId: string;
+  approval: Approval;
+}) {
   const [answers, setAnswers] = useState<Record<string, string[]>>({});
   const [pending, setPending] = useState<"deny" | "once" | "always">();
   const [error, setError] = useState<string>();
@@ -108,6 +116,7 @@ export function ApprovalRequest({ threadId, approval }: { threadId: string; appr
           desktop.respondApproval({
             type: "respond-approval",
             threadId,
+            conversationId,
             approvalId: approval.approvalId,
             decision,
             scope,

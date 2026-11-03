@@ -97,12 +97,21 @@ async function project(window: Page, repositories: string[]): Promise<Project> {
   return created;
 }
 
-async function events(window: Page, threadId: string): Promise<ConversationEvent[]> {
+async function events(
+  window: Page,
+  threadId: string,
+  conversationId = threadId,
+): Promise<ConversationEvent[]> {
   const collected: ConversationEvent[] = [];
   let cursor = 0;
 
   for (;;) {
-    const reply = await request(window, { type: "conversation", threadId, after: cursor });
+    const reply = await request(window, {
+      type: "conversation",
+      threadId,
+      conversationId,
+      after: cursor,
+    });
 
     if (reply.type !== "conversation-state") throw new Error("Expected conversation replay");
 
@@ -118,12 +127,18 @@ async function events(window: Page, threadId: string): Promise<ConversationEvent
   }
 }
 
-async function finished(window: Page, threadId: string, status = "completed") {
+async function finished(
+  window: Page,
+  threadId: string,
+  status = "completed",
+  conversationId?: string,
+) {
   await expect
     .poll(
       async () =>
-        (await events(window, threadId)).filter((event) => event.type === "run-status").at(-1)
-          ?.status,
+        (await events(window, threadId, conversationId))
+          .filter((event) => event.type === "run-status")
+          .at(-1)?.status,
       { timeout: 20000 },
     )
     .toBe(status);
@@ -544,6 +559,131 @@ test("Thread header offers Stop agent only while no Chat composer is visible, an
     await expect(
       conversation.getByRole("button", { name: "Send message", exact: true }),
     ).toBeVisible();
+  });
+});
+
+test("a Thread holds independent chats that run, stop and survive closing, reopening and a restart", async () => {
+  test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const environment = { PATH: fixture.binDirectory + path.delimiter + process.env.PATH };
+    let window = await desktop.launch(environment);
+    const selected = await project(window, []);
+    const threadId = await start(window, selected, "Remember marker: alpha", []);
+
+    await finished(window, threadId);
+
+    const openThread = () =>
+      window.evaluate((id) => {
+        location.hash = `/threads/${id}`;
+      }, threadId);
+
+    const pane = (title: string) =>
+      window.getByRole("region", { name: `${title} pane`, exact: true });
+
+    const tab = (title: string) => window.getByRole("tab", { name: title, exact: true });
+    const transcript = (title: string) =>
+      pane(title).getByRole("region", { name: "Conversation transcript", exact: true });
+
+    const send = async (title: string, text: string) => {
+      await pane(title).getByLabel("Message", { exact: true }).fill(text);
+      await pane(title).getByRole("button", { name: "Send message", exact: true }).click();
+    };
+
+    const chats = async () =>
+      (await snapshot(window)).threads
+        .find((thread) => thread.id === threadId)!
+        .layout.panes.filter((item) => item.kind === "chat");
+
+    await openThread();
+
+    await expect(transcript("Chat")).toContainText("Native stored marker: alpha");
+
+    await window.getByRole("button", { name: "Add tab to Chat", exact: true }).click();
+    await window.getByRole("button", { name: "Add Chat tab", exact: true }).click();
+
+    await expect(tab("Chat 2")).toHaveAttribute("aria-selected", "true");
+    await expect(tab("Chat 1")).toHaveAttribute("aria-selected", "false");
+    await expect(
+      pane("Chat 2").getByText("Send a message to continue this conversation.", { exact: true }),
+    ).toBeVisible();
+
+    await expect(transcript("Chat 2")).not.toContainText("Native stored marker: alpha");
+    await expect.poll(async () => (await chats()).length).toBe(2);
+
+    const secondId = (await chats())[1]!.conversationId!;
+
+    expect(secondId).not.toBe(threadId);
+
+    await send("Chat 2", "Remember marker: beta");
+    await finished(window, threadId, "completed", secondId);
+    await send("Chat 2", "Repeat marker");
+
+    await expect(
+      transcript("Chat 2").getByText("Native stored marker: beta", { exact: true }),
+    ).toHaveCount(2);
+
+    await expect(transcript("Chat 2")).not.toContainText("alpha");
+
+    await send("Chat 2", "fixture:wait");
+
+    await expect
+      .poll(async () =>
+        (await snapshot(window)).activity.map((entry) => [entry.conversationId, entry.status]),
+      )
+      .toEqual([[secondId, "running"]]);
+
+    await tab("Chat 1").click();
+    await send("Chat 1", "Repeat marker");
+
+    await expect(
+      transcript("Chat 1").getByText("Native stored marker: alpha", { exact: true }),
+    ).toHaveCount(2);
+
+    await expect(transcript("Chat 1")).not.toContainText("beta");
+    await expect(
+      pane("Chat 1").getByRole("button", { name: "Stop agent", exact: true }),
+    ).toHaveCount(0);
+
+    await window.getByRole("button", { name: "Stop agent in Chat 2", exact: true }).click();
+    await finished(window, threadId, "cancelled", secondId);
+
+    expect(
+      (await events(window, threadId)).filter(
+        (event) => event.type === "run-status" && event.status === "cancelled",
+      ),
+    ).toHaveLength(0);
+
+    await tab("Chat 2").click();
+    await window.getByRole("button", { name: "Close tab: Chat 2", exact: true }).click();
+
+    await expect(tab("Chat 2")).toHaveCount(0);
+
+    await window.getByRole("button", { name: "Add tab to Chat 1", exact: true }).click();
+    await window.getByRole("button", { name: "Reopen closed tab", exact: true }).click();
+    await window.getByRole("menuitem", { name: "Reopen Chat 2", exact: true }).click();
+
+    await expect(
+      transcript("Chat 2").getByText("Native stored marker: beta", { exact: true }),
+    ).toHaveCount(2);
+
+    await desktop.close();
+    await desktop.stopDaemon();
+    window = await desktop.launch(environment);
+    await openThread();
+
+    await expect(tab("Chat 1")).toBeVisible();
+    await expect(
+      transcript("Chat 2").getByText("Native stored marker: beta", { exact: true }),
+    ).toHaveCount(2);
+
+    await tab("Chat 1").click();
+
+    await expect(
+      transcript("Chat 1").getByText("Native stored marker: alpha", { exact: true }),
+    ).toHaveCount(2);
+
+    expect((await chats()).map((item) => item.conversationId)).toEqual([undefined, secondId]);
   });
 });
 

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { desktop, userMessage } from "../../../shared/api";
 import { projectConversation, type ConversationProjection } from "./conversation-projection";
 
-export function useConversation(threadId: string): ConversationState {
+export function useConversation(threadId: string, conversationId: string): ConversationState {
   const [events, setEvents] = useState<ReadonlyArray<ConversationEvent>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -19,9 +19,9 @@ export function useConversation(threadId: string): ConversationState {
     const pending = new Map<number, ConversationEvent>();
     const kept = historySurvivingHiddenTab.current;
     const state: History =
-      kept?.threadId === threadId && kept.generation === generation
+      kept?.conversationId === conversationId && kept.generation === generation
         ? kept
-        : { threadId, generation, cursor: 0, committed: [] };
+        : { conversationId, generation, cursor: 0, committed: [] };
 
     if (state !== kept) {
       historySurvivingHiddenTab.current = state;
@@ -68,7 +68,7 @@ export function useConversation(threadId: string): ConversationState {
           let watermark: number;
 
           do {
-            const page = await desktop.conversation(threadId, cursor);
+            const page = await desktop.conversation(threadId, conversationId, cursor);
 
             if (!active) return;
             for (const event of page.events)
@@ -99,8 +99,8 @@ export function useConversation(threadId: string): ConversationState {
       }
     }
 
-    const unsubscribe = desktop.onConversationEvent((event) => {
-      if (!active || event.threadId !== threadId || event.sequence <= cursor) return;
+    const unsubscribe = desktop.onConversationEvent((id, event) => {
+      if (!active || id !== conversationId || event.sequence <= cursor) return;
       pending.set(event.sequence, event);
 
       if (!reading) flush();
@@ -122,21 +122,22 @@ export function useConversation(threadId: string): ConversationState {
       unsubscribe();
       disconnect();
     };
-  }, [threadId, generation]);
+  }, [threadId, conversationId, generation]);
 
   const projection = useMemo(() => projectConversation(events), [events]);
 
-  return { ...projection, loading, error, retry };
+  return { ...projection, events, loading, error, retry };
 }
 
 type History = {
-  threadId: string;
+  conversationId: string;
   generation: number;
   cursor: number;
   committed: ConversationEvent[];
 };
 
 export type ConversationState = ConversationProjection & {
+  events: ReadonlyArray<ConversationEvent>;
   loading: boolean;
   error: string | undefined;
   retry: () => void;

@@ -41,6 +41,7 @@ function countLabel(count: number): string {
 
 export function QueuedPrompts({
   threadId,
+  conversationId,
   queue,
   repositories,
   active,
@@ -48,6 +49,7 @@ export function QueuedPrompts({
   disabled,
 }: {
   threadId: string;
+  conversationId: string;
   queue: PromptQueue | undefined;
   repositories: ReadonlyArray<Repository>;
   active: boolean;
@@ -66,7 +68,9 @@ export function QueuedPrompts({
     prompts.map((queued) => queued.id),
     disabled,
     (promptId, toIndex) =>
-      void act(promptId, () => desktop.moveQueuedPrompt(threadId, promptId, toIndex)),
+      void act(promptId, () =>
+        desktop.moveQueuedPrompt(threadId, conversationId, promptId, toIndex),
+      ),
   );
 
   useEffect(() => {
@@ -81,7 +85,7 @@ export function QueuedPrompts({
     setError(undefined);
     setAnnouncement("");
     count.current = prompts.length;
-  }, [threadId]);
+  }, [threadId, conversationId]);
 
   useEffect(() => {
     if (prompts.length > count.current)
@@ -109,7 +113,7 @@ export function QueuedPrompts({
   }
 
   async function steerQueued(promptId: string) {
-    const delivery = await desktop.steerQueuedPrompt(threadId, promptId);
+    const delivery = await desktop.steerQueuedPrompt(threadId, conversationId, promptId);
 
     if (mounted.current)
       setAnnouncement(delivery === "steered" ? "Steered into the current response." : "Sent.");
@@ -158,7 +162,9 @@ export function QueuedPrompts({
                     variant="ghost"
                     size="xs"
                     disabled={disabled || !!pending}
-                    onClick={() => void act("clear", () => desktop.clearQueuedPrompts(threadId))}
+                    onClick={() =>
+                      void act("clear", () => desktop.clearQueuedPrompts(threadId, conversationId))
+                    }
                   >
                     {pending === "clear" ? (
                       <Spinner aria-hidden="true" />
@@ -172,7 +178,11 @@ export function QueuedPrompts({
                     variant="ghost"
                     size="xs"
                     disabled={disabled || !!pending}
-                    onClick={() => void act("resume", () => desktop.resumeQueuedPrompts(threadId))}
+                    onClick={() =>
+                      void act("resume", () =>
+                        desktop.resumeQueuedPrompts(threadId, conversationId),
+                      )
+                    }
                   >
                     {pending === "resume" ? (
                       <Spinner aria-hidden="true" />
@@ -248,7 +258,7 @@ export function QueuedPrompts({
                               disabled={disabled || !!pending}
                               onClick={() =>
                                 void act(queued.id, () =>
-                                  desktop.removeQueuedPrompt(threadId, queued.id),
+                                  desktop.removeQueuedPrompt(threadId, conversationId, queued.id),
                                 )
                               }
                             />

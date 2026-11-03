@@ -119,10 +119,11 @@ export function paneTitle(
   panes: ThreadLayout["panes"],
   pullRequestTitle = "Pull request",
 ): string {
-  if (pane.kind === "chat") return "Chat";
   if (pane.kind === "pull-request") return pullRequestTitle;
-  const number =
-    panes.filter((item) => item.kind === pane.kind).findIndex((item) => item.id === pane.id) + 1;
+  const siblings = panes.filter((item) => item.kind === pane.kind);
+  const number = siblings.findIndex((item) => item.id === pane.id) + 1;
+
+  if (pane.kind === "chat") return siblings.length > 1 ? `Chat ${number}` : "Chat";
 
   return `${pane.kind === "terminal" ? "Terminal" : "Changes"} ${number}`;
 }
