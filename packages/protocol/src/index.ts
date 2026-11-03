@@ -15,6 +15,7 @@ import {
   SkillsSource,
   SkillTarget,
   ConversationEvent,
+  ConversationId,
   AgentAccount,
   CustomAcpAgentSummary,
   AgentAccountLogin,
@@ -353,9 +354,15 @@ export const StartConversationCommand = Schema.Struct({
 
 export type StartConversationCommand = typeof StartConversationCommand.Type;
 
+// SAFETY: commands omitting conversationId address the Thread's primary conversation, whose id is the Thread id.
+const ConversationTarget = {
+  threadId: UUID,
+  conversationId: Schema.optional(ConversationId),
+};
+
 export const SendMessageCommand = Schema.Struct({
   type: Schema.Literal("send-message"),
-  threadId: UUID,
+  ...ConversationTarget,
   prompt: ConversationPrompt,
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
@@ -377,28 +384,33 @@ export const ConversationCommand = Schema.Union([
   SendMessageCommand,
   Schema.Struct({
     type: Schema.Literal("conversation"),
-    threadId: UUID,
+    ...ConversationTarget,
     after: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   }),
-  Schema.Struct({ type: Schema.Literal("cancel-run"), threadId: UUID }),
-  Schema.Struct({ type: Schema.Literal("rewind-thread"), threadId: UUID, messageId: UUID }),
+  Schema.Struct({ type: Schema.Literal("create-conversation"), threadId: UUID }),
+  Schema.Struct({ type: Schema.Literal("cancel-run"), ...ConversationTarget }),
+  Schema.Struct({ type: Schema.Literal("rewind-thread"), ...ConversationTarget, messageId: UUID }),
   Schema.Struct({
     type: Schema.Literal("remove-queued-prompt"),
-    threadId: UUID,
+    ...ConversationTarget,
     promptId: UUID,
   }),
   Schema.Struct({
     type: Schema.Literal("move-queued-prompt"),
-    threadId: UUID,
+    ...ConversationTarget,
     promptId: UUID,
     toIndex: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   }),
-  Schema.Struct({ type: Schema.Literal("steer-queued-prompt"), threadId: UUID, promptId: UUID }),
-  Schema.Struct({ type: Schema.Literal("resume-queued-prompts"), threadId: UUID }),
-  Schema.Struct({ type: Schema.Literal("clear-queued-prompts"), threadId: UUID }),
+  Schema.Struct({
+    type: Schema.Literal("steer-queued-prompt"),
+    ...ConversationTarget,
+    promptId: UUID,
+  }),
+  Schema.Struct({ type: Schema.Literal("resume-queued-prompts"), ...ConversationTarget }),
+  Schema.Struct({ type: Schema.Literal("clear-queued-prompts"), ...ConversationTarget }),
   Schema.Struct({
     type: Schema.Literal("respond-approval"),
-    threadId: UUID,
+    ...ConversationTarget,
     approvalId: Schema.String,
     decision: Schema.Literals(["allow", "deny"]),
     answers: Schema.optional(Schema.Record(Schema.String, Schema.String)),
@@ -931,6 +943,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   spending: "read",
   "list-bots": "read",
   "start-conversation": "operate",
+  "create-conversation": "operate",
   "send-message": "operate",
   "cancel-run": "operate",
   "rewind-thread": "operate",
@@ -1087,6 +1100,13 @@ export const Response = Schema.Union([
     type: Schema.Literal("conversation-started"),
     snapshot: Snapshot,
     threadId: UUID,
+    conversationId: ConversationId,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("conversation-created"),
+    threadId: UUID,
+    conversationId: ConversationId,
   }),
   Schema.Struct({
     id: Schema.String,
@@ -1113,11 +1133,16 @@ export const Response = Schema.Union([
     id: Schema.String,
     type: Schema.Literal("conversation-state"),
     thread: Thread,
+    conversationId: ConversationId,
     events: Schema.Array(ConversationEvent),
     cursor: Schema.Int,
     watermark: Schema.Int,
   }),
-  Schema.Struct({ type: Schema.Literal("conversation-event"), event: ConversationEvent }),
+  Schema.Struct({
+    type: Schema.Literal("conversation-event"),
+    conversationId: ConversationId,
+    event: ConversationEvent,
+  }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("tools"),
