@@ -824,6 +824,30 @@ test("a stored worktree redirected to the primary checkout is rejected without a
   );
 });
 
+test("a clean shell exit closes its tab and pane while keeping the saved Session", async () => {
+  await withTerminal(async (fixture) => {
+    const session = await openTerminal(fixture);
+    await input(fixture.window, "exit");
+
+    await expect(
+      fixture.window.getByRole("region", { name: "Terminal 1 pane", exact: true }),
+    ).toHaveCount(0);
+
+    await expect
+      .poll(async () => (await sessionFor(fixture.window, fixture.thread.id)).status)
+      .toBe("exited");
+
+    const state = await snapshot(fixture.window);
+    const layout = state.threads.find((item) => item.id === fixture.thread.id)!.layout;
+    const tab = layout.panes.find((pane) => pane.sessionId === session.id);
+
+    expect(await sessionFor(fixture.window, fixture.thread.id)).toMatchObject({ exitCode: 0 });
+    expect(tab).toBeDefined();
+    expect(layout.groups.some((group) => group.tabIds.includes(tab!.id))).toBe(false);
+    expect(output(await allEvents(fixture.window, session.id))).toContain("CHEF_READY");
+  });
+});
+
 test("resize changes the real PTY dimensions and a natural shell exit preserves its exit code and final output", async () => {
   await withTerminal(async (fixture) => {
     const session = await openTerminal(fixture);

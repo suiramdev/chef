@@ -66,6 +66,7 @@ import type { ThreadPrompt } from "../model/use-thread-prompt";
 import { threadForge } from "../model/use-thread-pull-requests";
 import {
   closePane,
+  closeTabAndEmptyPane,
   groupTitle,
   moveTab as moveTabInLayout,
   paneTitle,
@@ -134,6 +135,10 @@ export function ThreadWorkbench({
     (session): session is TerminalSession => session.kind === "terminal",
   );
 
+  const terminalStatuses = useRef(
+    new Map(terminals.map((session) => [session.id, session.status])),
+  );
+
   const diffs = sessions.filter((session): session is DiffSession => session.kind === "diff");
   const drag = usePaneDrag(thread.id, layout, (source, target, edge) =>
     reveal(source, target, edge),
@@ -146,6 +151,24 @@ export function ThreadWorkbench({
     latest.current = thread.layout;
     setLayout(thread.layout);
   }, [thread.layout]);
+
+  useEffect(() => {
+    const previous = terminalStatuses.current;
+    terminalStatuses.current = new Map(terminals.map((session) => [session.id, session.status]));
+
+    for (const session of terminals) {
+      if (
+        previous.get(session.id) !== "running" ||
+        session.status !== "exited" ||
+        session.exitCode !== 0
+      )
+        continue;
+
+      const tab = latest.current.panes.find((pane) => pane.sessionId === session.id);
+
+      if (tab) closeExitedTerminal(tab.id);
+    }
+  });
 
   function hostFor(id: string) {
     let host = hosts.current.get(id);
@@ -369,6 +392,16 @@ export function ThreadWorkbench({
     const next = moveTabInLayout(latest.current, groupId, tabId, toIndex);
 
     if (next !== latest.current) update(next);
+  }
+
+  function closeExitedTerminal(tabId: string) {
+    const owner = latest.current.groups.find((group) => group.tabIds.includes(tabId));
+    const focused = contentHosts.current.get(tabId)?.contains(document.activeElement) ?? false;
+    update(closeTabAndEmptyPane(latest.current, tabId));
+
+    if (!owner || !focused) return;
+    if (latest.current.groups.some((group) => group.id === owner.id)) focusPane(owner.id);
+    else addButton.current?.focus();
   }
 
   function changeWorkspace(paneId: string, repositoryId: string | null) {

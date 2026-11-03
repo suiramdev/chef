@@ -40,6 +40,35 @@ export function closePane(layout: ThreadLayout, paneId: string): ThreadLayout {
   };
 }
 
+export function closeTabAndEmptyPane(layout: ThreadLayout, tabId: string): ThreadLayout {
+  const owner = layout.groups.find((group) => group.tabIds.includes(tabId));
+
+  if (!owner) return layout;
+  const tabIds = owner.tabIds.filter((id) => id !== tabId);
+
+  if (tabIds.length === 0 && layout.rootId !== owner.id) {
+    const next = closePane(layout, owner.id);
+
+    return { ...next, groups: next.groups.filter((group) => group.id !== owner.id) };
+  }
+
+  return {
+    ...layout,
+    groups: layout.groups.map((group) =>
+      group.id === owner.id
+        ? {
+            ...group,
+            tabIds,
+            activeTabId:
+              group.activeTabId === tabId
+                ? (tabIds[Math.max(0, owner.tabIds.indexOf(tabId) - 1)] ?? null)
+                : group.activeTabId,
+          }
+        : group,
+    ),
+  };
+}
+
 export function placePane(
   input: ThreadLayout,
   paneId: string,
