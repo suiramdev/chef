@@ -899,6 +899,28 @@ export const InlineMarkdown: Story = {
   },
 };
 
+export const InlineMarkdownSend: Story = {
+  render: () => <InlineComposerDemo autoFocus />,
+  play: async ({ canvas }) => {
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    await waitFor(() => expect(input).toHaveFocus());
+
+    await userEvent.keyboard("Run `ls`{ArrowLeft}{ArrowRight}{Enter}");
+    await expect(canvas.getByRole("region", { name: "Sent message" })).toHaveTextContent(
+      "Run `ls`",
+    );
+
+    await expectSerialized(canvas, { text: "", mentions: [] });
+
+    await userEvent.keyboard("then **ship**{ArrowLeft}{ArrowRight}{Enter}");
+    await expectSerialized(canvas, { text: "", mentions: [] });
+
+    await userEvent.keyboard("next");
+    await expect(input.querySelector("code, strong")).toBeNull();
+    await expectSerialized(canvas, { text: "next", mentions: [] });
+  },
+};
+
 export const InlineMarkdownValue: Story = {
   render: () => (
     <InlineComposerDemo

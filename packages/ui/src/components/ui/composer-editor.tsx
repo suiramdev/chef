@@ -299,6 +299,14 @@ function $writeValue(value: ComposerEditorValue): ParagraphNode {
   return paragraph
 }
 
+// `select()` reuses the live selection, so its `code`/`bold` toggle would
+// otherwise survive the rewrite and format the next typed character.
+function $selectEndPlain(paragraph: ParagraphNode) {
+  const selection = paragraph.selectEnd()
+  selection.setFormat(0)
+  selection.setStyle("")
+}
+
 type ActiveTrigger = {
   character: "@" | "/" | "#"
   query: string
@@ -420,11 +428,11 @@ function ComposerEditorBridge({
         focus: () => editor.focus(),
         clear: () =>
           editor.update(
-            () => $writeValue({ text: "", mentions: [] }).selectEnd(),
+            () => $selectEndPlain($writeValue({ text: "", mentions: [] })),
             { tag: isFocused(editor) ? undefined : SKIP_DOM_SELECTION_TAG }
           ),
         setValue: (value) =>
-          editor.update(() => $writeValue(value).selectEnd(), {
+          editor.update(() => $selectEndPlain($writeValue(value)), {
             tag: isFocused(editor) ? undefined : SKIP_DOM_SELECTION_TAG,
           }),
         insertMention: (mention) =>
