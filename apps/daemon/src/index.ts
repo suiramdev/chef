@@ -603,6 +603,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
     trash.empty();
 
+    const threadDeleting = "This thread is being deleted.";
     const stillRunning = new RepositoryError(
       "Chef couldn't stop every agent and terminal of these threads. Nothing was deleted; try again.",
     );
@@ -615,10 +616,9 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
       );
 
     // SAFETY: runs and terminals write into the worktrees and rows deleted next, so they stop first.
-    const stopThreads = (threadIds: ReadonlyArray<string>) =>
+    const stopThreads = (threadIds: ReadonlyArray<string>, sessions: Snapshot["sessions"]) =>
       Effect.gen(function* () {
         const ids = new Set(threadIds);
-        const { sessions } = yield* attempt(() => store.snapshot());
 
         yield* Effect.forEach(
           [
@@ -655,7 +655,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
         threadIds,
         Effect.gen(function* () {
           const started = Date.now();
-          yield* stopThreads(threadIds);
+          yield* stopThreads(threadIds, (yield* attempt(() => store.snapshot())).sessions);
           const stopped = Date.now();
           const worktrees: Array<TrashedEntry & { threadId: string }> = [];
           const restore = (entries: ReadonlyArray<TrashedEntry>) =>
@@ -671,19 +671,34 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             );
 
           const deleted = yield* Effect.gen(function* () {
-            for (const threadId of threadIds) {
-              const directory = join(dataDir, "worktrees", threadId);
-              const moved = yield* attempt(() => trash.move(directory)).pipe(
-                Effect.mapError(
-                  () =>
-                    new RepositoryError(
-                      `Couldn't remove the worktrees at ${directory}. Close programs using them, then try again.`,
-                    ),
-                ),
-              );
+            yield* Effect.forEach(
+              threadIds,
+              (threadId) => {
+                const directory = join(dataDir, "worktrees", threadId);
 
-              if (moved) worktrees.push({ ...moved, threadId });
-            }
+                return attempt(() => trash.move(directory)).pipe(
+                  Effect.mapError(
+                    () =>
+                      new RepositoryError(
+                        `Couldn't remove the worktrees at ${directory}. Close programs using them, then try again.`,
+                      ),
+                  ),
+                  Effect.tap((moved) =>
+                    Effect.sync(() => {
+                      if (moved) worktrees.push({ ...moved, threadId });
+                    }),
+                  ),
+                  Effect.result,
+                );
+              },
+              { concurrency: "unbounded" },
+            ).pipe(
+              Effect.flatMap((moves) => {
+                const failed = moves.find(Result.isFailure);
+
+                return failed ? Effect.fail(failed.failure) : Effect.void;
+              }),
+            );
 
             return yield* remove;
           }).pipe(Effect.tapError(() => restore(worktrees)));
@@ -1391,21 +1406,21 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             const delivery = yield* Match.value(command).pipe(
               Match.when({ type: "send-message" }, (message) =>
                 attempt(() =>
-                  deletions.launch([message.threadId], "This thread is being deleted.", () =>
+                  deletions.launch([message.threadId], threadDeleting, () =>
                     conversations.send(message),
                   ),
                 ),
               ),
               Match.when({ type: "steer-queued-prompt" }, (queued) =>
                 attempt(() =>
-                  deletions.launch([queued.threadId], "This thread is being deleted.", () =>
+                  deletions.launch([queued.threadId], threadDeleting, () =>
                     conversations.steerQueued(queued.threadId, queued.promptId),
                   ),
                 ),
               ),
               Match.when({ type: "resume-queued-prompts" }, (queue) =>
                 attempt(() =>
-                  deletions.launch([queue.threadId], "This thread is being deleted.", () =>
+                  deletions.launch([queue.threadId], threadDeleting, () =>
                     conversations.resumeQueued(queue.threadId),
                   ),
                 ),
@@ -1452,7 +1467,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
           if (command.type === "open-terminal") {
             const session = yield* attempt(() =>
-              deletions.launch([command.threadId], "This thread is being deleted.", () =>
+              deletions.launch([command.threadId], threadDeleting, () =>
                 terminals.open(command.threadId, command.cols, command.rows, command.repositoryId),
               ),
             );

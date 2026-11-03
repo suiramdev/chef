@@ -14,7 +14,7 @@ import { useId, useState } from "react";
 import { toast } from "sonner";
 
 import { DeleteThreadDialog } from "../../../features/delete-thread";
-import { desktop, useBusyThreadIds, useDesktopState, userMessage } from "../../../shared/api";
+import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { plural } from "../../../shared/lib/plural";
 import { DeleteArchivedThreads } from "./DeleteArchivedThreads";
 import { PruneArchivedThreads } from "./PruneArchivedThreads";
@@ -47,7 +47,6 @@ export function ArchivedThreadsSettings() {
   const { view } = useDesktopState();
   const [selection, setSelection] = useState<ReadonlySet<Thread["id"]>>(new Set());
   const [pending, setPending] = useState(false);
-  const busy = useBusyThreadIds();
 
   if (view.status !== "ready") return null;
   const projectNames = new Map(view.snapshot.projects.map((project) => [project.id, project.name]));
@@ -130,7 +129,6 @@ export function ArchivedThreadsSettings() {
                   thread={thread}
                   archivedAt={at}
                   projectName={projectNames.get(thread.projectId) ?? "Unknown project"}
-                  running={busy.has(thread.id)}
                   selected={selection.has(thread.id)}
                   disabled={pending}
                   onSelectedChange={(checked) => toggle(thread.id, checked)}
@@ -210,7 +208,6 @@ function ArchivedThreadRow({
   thread,
   archivedAt,
   projectName,
-  running,
   selected,
   disabled,
   onSelectedChange,
@@ -218,7 +215,6 @@ function ArchivedThreadRow({
   thread: Thread;
   archivedAt: string;
   projectName: string;
-  running: boolean;
   selected: boolean;
   disabled: boolean;
   onSelectedChange: (checked: boolean) => void;
@@ -226,7 +222,6 @@ function ArchivedThreadRow({
   const [pending, setPending] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const date = new Date(archivedAt);
-  const statusId = useId();
 
   async function restore() {
     setPending(true);
@@ -258,9 +253,6 @@ function ArchivedThreadRow({
               <time dateTime={archivedAt} title={absoluteDate.format(date)}>
                 {relative(date)}
               </time>
-              {running && (
-                <span id={statusId}> · Still running. Stop it to delete it permanently.</span>
-              )}
             </>
           }
         >
@@ -278,9 +270,8 @@ function ArchivedThreadRow({
             type="button"
             variant="destructive"
             size="sm"
-            disabled={pending || disabled || running}
+            disabled={pending || disabled}
             aria-label={`Delete ${thread.name} permanently`}
-            aria-describedby={running ? statusId : undefined}
             onClick={() => setDeleting(true)}
           >
             Delete

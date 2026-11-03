@@ -35,7 +35,11 @@ export class Trash {
 
         return Option.isSome(moved) ? { original: path, trashed } : undefined;
       }).pipe(
-        Effect.tap((entry) => Effect.sync(() => entry ?? this.pending.delete(trashed))),
+        Effect.tap((entry) =>
+          Effect.sync(() => {
+            if (!entry) this.pending.delete(trashed);
+          }),
+        ),
         Effect.tapError(() => Effect.sync(() => this.pending.delete(trashed))),
       ),
     );
@@ -51,7 +55,6 @@ export class Trash {
     this.empty();
   }
 
-  // SAFETY: failed entries stay in the trash and are retried on the next call, including at startup.
   empty(): void {
     if (this.emptying) {
       this.again = true;

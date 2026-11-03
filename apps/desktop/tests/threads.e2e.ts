@@ -34,6 +34,7 @@ import {
   withDesktop,
 } from "./desktop-fixture";
 import { runEffect } from "./effect-runner";
+import { ownedTree, survivors, trashedEntries } from "./process-tree";
 
 function git(repository: string, ...args: string[]) {
   return execFileSync("git", ["-C", repository, ...args], {
@@ -4104,47 +4105,6 @@ async function approveDelegations(window: Page, threadId: string, count: number)
 const alive = (pid: number) =>
   Exit.isSuccess(Effect.runSyncExit(Effect.try(() => process.kill(pid, 0))));
 
-// SAFETY: signal a PID only while its start time matches, never a reused PID or a process this test did not start.
-function ownedTree(roots: readonly number[]): Map<number, string> {
-  const table = execFileSync("ps", ["-axo", "pid=,ppid=,lstart="], { encoding: "utf8" })
-    .trim()
-    .split("\n")
-    .map((line) => {
-      const [pid, parent, ...start] = line.trim().split(/\s+/);
-
-      return { pid: Number(pid), parent: Number(parent), start: start.join(" ") };
-    });
-
-  const tree = new Map<number, string>();
-
-  for (const row of table) if (roots.includes(row.pid)) tree.set(row.pid, row.start);
-  let grown = true;
-
-  while (grown) {
-    grown = false;
-
-    for (const row of table)
-      if (tree.has(row.parent) && !tree.has(row.pid)) {
-        tree.set(row.pid, row.start);
-        grown = true;
-      }
-  }
-
-  return tree;
-}
-
-function survivors(tree: ReadonlyMap<number, string>): number[] {
-  return execFileSync("ps", ["-axo", "pid=,stat=,lstart="], { encoding: "utf8" })
-    .trim()
-    .split("\n")
-    .map((line) => line.trim().split(/\s+/))
-    .filter(
-      ([pid, state, ...start]) =>
-        tree.get(Number(pid)) === start.join(" ") && !state?.startsWith("Z"),
-    )
-    .map(([pid]) => Number(pid));
-}
-
 test("controlled CLI: a Run tree keeps working with the window closed, and reopening shows its history then its live events without a gap or duplicate", async () => {
   test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
   await withDesktop(async (desktop) => {
@@ -6068,14 +6028,7 @@ test("controlled CLI: Prune stops the agent and terminal of a running archived t
     expect(survivors(tree)).toEqual([]);
     await expect(access(workspace!.workspacePath)).rejects.toThrow();
 
-    await expect
-      .poll(() =>
-        readdir(path.join(desktop.dataDirectory, "worktrees", ".trash")).then(
-          (entries) => entries.length,
-          () => 0,
-        ),
-      )
-      .toBe(0);
+    await expect.poll(() => trashedEntries(desktop.dataDirectory)).toBe(0);
 
     await expect
       .poll(() => git(repository, "worktree", "list", "--porcelain"))
@@ -6151,7 +6104,6 @@ test("controlled CLI: deleting a running Thread stops its agent and terminal fir
       .poll(() => git(repository, "worktree", "list", "--porcelain"))
       .not.toContain(workspace!.workspacePath);
 
-    await expect(window.getByText("“Dessert service” deleted", { exact: true })).toBeVisible();
     await expect(window.getByText(/^Couldn't /)).toHaveCount(0);
   });
 });

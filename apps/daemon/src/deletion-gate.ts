@@ -33,7 +33,6 @@ export class DeletionGate {
     return operation;
   }
 
-  // SAFETY: refuses new launches before waiting, so nothing can start between the wait and the deletion.
   async block(keys: ReadonlyArray<string>): Promise<() => void> {
     for (const key of keys) this.deleting.set(key, (this.deleting.get(key) ?? 0) + 1);
     let released = false;

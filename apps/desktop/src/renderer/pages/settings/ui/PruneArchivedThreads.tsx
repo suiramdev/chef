@@ -25,6 +25,7 @@ import { toast } from "sonner";
 
 import { desktop, userMessage } from "../../../shared/api";
 import { plural } from "../../../shared/lib/plural";
+import { worktreeCount } from "../../../shared/lib/worktree-count";
 
 export function PruneArchivedThreads({ threads }: { threads: ReadonlyArray<Thread> }) {
   const [open, setOpen] = useState(false);
@@ -72,10 +73,7 @@ function PruneForm({
     : [];
 
   const count = old.length;
-  const worktrees = old.reduce(
-    (total, thread) => total + (thread.mode === "worktree" ? thread.workspaces.length : 0),
-    0,
-  );
+  const worktrees = worktreeCount(old);
 
   async function prune(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

@@ -18,6 +18,7 @@ import { toast } from "sonner";
 
 import { desktop, userMessage } from "../../../shared/api";
 import { plural } from "../../../shared/lib/plural";
+import { worktreeCount } from "../../../shared/lib/worktree-count";
 
 export function DeleteArchivedThreads({
   threads,
@@ -67,10 +68,7 @@ function DeleteForm({
 }) {
   const [error, setError] = useState<string>();
   const count = threads.length;
-  const worktrees = threads.reduce(
-    (total, thread) => total + (thread.mode === "worktree" ? thread.workspaces.length : 0),
-    0,
-  );
+  const worktrees = worktreeCount(threads);
 
   async function remove(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { access, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { Command, Reply } from "@chef/protocol";
@@ -8,6 +8,7 @@ import type { Page } from "playwright";
 
 import { installClaudeFixture } from "./claude-fixture";
 import { withDesktop } from "./desktop-fixture";
+import { ownedTree, survivors, trashedEntries } from "./process-tree";
 
 function git(repository: string, ...args: string[]) {
   return execFileSync("git", ["-C", repository, ...args], {
@@ -65,43 +66,6 @@ async function openProject(window: Page, projectId: string) {
     location.hash = `/settings/projects/${id}`;
   }, projectId);
 }
-
-function descendants(roots: readonly number[]): Set<number> {
-  const table = execFileSync("ps", ["-axo", "pid=,ppid="], { encoding: "utf8" })
-    .trim()
-    .split("\n")
-    .map((line) => line.trim().split(/\s+/).map(Number));
-
-  const tree = new Set(roots);
-  let grown = true;
-
-  while (grown) {
-    grown = false;
-
-    for (const [pid, parent] of table)
-      if (tree.has(parent!) && !tree.has(pid!)) {
-        tree.add(pid!);
-        grown = true;
-      }
-  }
-
-  return tree;
-}
-
-function running(tree: ReadonlySet<number>): number[] {
-  return execFileSync("ps", ["-axo", "pid=,stat="], { encoding: "utf8" })
-    .trim()
-    .split("\n")
-    .map((line) => line.trim().split(/\s+/))
-    .filter(([pid, state]) => tree.has(Number(pid)) && !state?.startsWith("Z"))
-    .map(([pid]) => Number(pid));
-}
-
-const trashed = (dataDirectory: string) =>
-  readdir(path.join(dataDirectory, "worktrees", ".trash")).then(
-    (entries) => entries.length,
-    () => 0,
-  );
 
 async function sidebarProjects(window: Page) {
   await window.evaluate(() => {
@@ -325,7 +289,7 @@ test("deleting a Project from its dialog removes its threads and Chef worktrees 
     expect(await exists(path.join(repository, "README.txt"))).toBe(true);
     expect(git(repository, "branch", "--list", workspace!.branch!)).not.toBe("");
 
-    await expect.poll(() => trashed(desktop.dataDirectory)).toBe(0);
+    await expect.poll(() => trashedEntries(desktop.dataDirectory)).toBe(0);
     await expect
       .poll(() => git(repository, "worktree", "list", "--porcelain"))
       .not.toContain(workspace!.workspacePath);
@@ -400,13 +364,13 @@ test("deleting a Project stops its running agent and terminal, then removes thei
 
     await expect.poll(() => readFile(shellPidFile, "utf8").catch(() => "")).toMatch(/^\d+\n$/);
 
-    const owned = descendants([
+    const owned = ownedTree([
       agent.root,
       agent.child,
       Number(await readFile(shellPidFile, "utf8")),
     ]);
 
-    expect(running(owned).length).toBeGreaterThanOrEqual(4);
+    expect(survivors(owned).length).toBeGreaterThanOrEqual(4);
 
     await openProject(window, selected.id);
     await window.getByRole("button", { name: "More actions for Product", exact: true }).click();
@@ -426,10 +390,10 @@ test("deleting a Project stops its running agent and terminal, then removes thei
     expect(after.threads).toEqual([]);
     expect(after.sessions).toEqual([]);
     expect(after.activity).toEqual([]);
-    expect(running(owned)).toEqual([]);
+    expect(survivors(owned)).toEqual([]);
     expect(await exists(workspace!.workspacePath)).toBe(false);
 
-    await expect.poll(() => trashed(desktop.dataDirectory)).toBe(0);
+    await expect.poll(() => trashedEntries(desktop.dataDirectory)).toBe(0);
     await expect
       .poll(() => git(repository, "worktree", "list", "--porcelain"))
       .not.toContain(workspace!.workspacePath);

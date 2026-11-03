@@ -28,6 +28,7 @@ import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { plural } from "../../../shared/lib/plural";
+import { worktreeCount } from "../../../shared/lib/worktree-count";
 
 export async function setProjectArchived(project: Project, archived: boolean): Promise<void> {
   try {
@@ -168,10 +169,7 @@ function DeleteProjectDialog({
 
   if (view.status !== "ready") return null;
   const threads = view.snapshot.threads.filter((thread) => thread.projectId === project.id);
-  const worktrees = threads.reduce(
-    (count, thread) => count + (thread.mode === "worktree" ? thread.workspaces.length : 0),
-    0,
-  );
+  const worktrees = worktreeCount(threads);
 
   async function remove(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
