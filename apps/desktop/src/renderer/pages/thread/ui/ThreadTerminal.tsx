@@ -150,18 +150,7 @@ function TerminalView({
     let notice = "";
 
     const writeNotice = () => {
-      const text =
-        streamConnection === "disconnected"
-          ? "Disconnected from the shell. Press Enter to reconnect."
-          : streamConnection === "error"
-            ? "Couldn't restore the terminal history. Press Enter to reconnect."
-            : streamConnection !== "connected"
-              ? ""
-              : streamSession.status === "interrupted"
-                ? "Shell stopped. Press Enter to start a new shell."
-                : streamSession.status === "exited"
-                  ? `Process exited${streamSession.exitCode === null ? "" : ` with code ${streamSession.exitCode}`}. Press Enter to start a new shell.`
-                  : "";
+      const text = terminalNotice(streamConnection, streamSession);
 
       if (!text || notice === text) return;
       notice = text;
@@ -344,15 +333,6 @@ function TerminalView({
 
   const stopped = status.status !== "running";
   const broken = connection === "error" || connection === "disconnected";
-  const statusText = `${
-    status.status === "running"
-      ? "Running"
-      : status.status === "interrupted"
-        ? "Interrupted"
-        : `Exited${status.exitCode === null ? "" : ` (exit code ${status.exitCode})`}`
-  }${connection === "disconnected" ? " · Disconnected; shell status may have changed" : ""}${
-    connection === "error" ? " · Terminal history unavailable" : ""
-  }`;
 
   useEffect(() => {
     enterAction.current = broken
@@ -377,7 +357,7 @@ function TerminalView({
       className="flex min-h-0 flex-1 flex-col"
     >
       <p role="status" className="sr-only">
-        {stopped || broken ? statusText : ""}
+        {stopped || broken ? statusLabel(status, connection) : ""}
       </p>
       {error && (
         <p role="alert" className="sr-only">
@@ -393,4 +373,33 @@ function TerminalView({
       </p>
     </div>
   );
+}
+
+function terminalNotice(connection: TerminalConnection, session: TerminalSession): string {
+  const reconnect = "Press Enter to reconnect.";
+  const restart = "Press Enter to start a new shell.";
+
+  if (connection === "disconnected") return `Disconnected from the shell. ${reconnect}`;
+  if (connection === "error") return `Couldn't restore the terminal history. ${reconnect}`;
+  if (connection !== "connected" || session.status === "running") return "";
+  if (session.status === "interrupted") return `Shell stopped. ${restart}`;
+
+  const code = session.exitCode === null ? "" : ` with code ${session.exitCode}`;
+
+  return `Process exited${code}. ${restart}`;
+}
+
+function statusLabel(
+  { status, exitCode }: Pick<TerminalSession, "status" | "exitCode">,
+  connection: TerminalConnection,
+): string {
+  const code = exitCode === null ? "" : ` (exit code ${exitCode})`;
+  const shell = { running: "Running", interrupted: "Interrupted", exited: `Exited${code}` }[status];
+
+  if (connection === "disconnected")
+    return `${shell} · Disconnected; shell status may have changed`;
+
+  if (connection === "error") return `${shell} · Terminal history unavailable`;
+
+  return shell;
 }

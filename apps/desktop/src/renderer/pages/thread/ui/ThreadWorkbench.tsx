@@ -67,6 +67,7 @@ import { threadForge } from "../model/use-thread-pull-requests";
 import {
   closePane,
   closeTabAndEmptyPane,
+  closeTabs as closeTabsInLayout,
   groupTitle,
   moveTab as moveTabInLayout,
   paneTitle,
@@ -135,9 +136,7 @@ export function ThreadWorkbench({
     (session): session is TerminalSession => session.kind === "terminal",
   );
 
-  const terminalStatuses = useRef(
-    new Map(terminals.map((session) => [session.id, session.status])),
-  );
+  const terminalStatuses = useRef<ReadonlyMap<string, TerminalSession["status"]> | null>(null);
 
   const diffs = sessions.filter((session): session is DiffSession => session.kind === "diff");
   const drag = usePaneDrag(thread.id, layout, (source, target, edge) =>
@@ -153,8 +152,9 @@ export function ThreadWorkbench({
   }, [thread.layout]);
 
   useEffect(() => {
-    const previous = terminalStatuses.current;
-    terminalStatuses.current = new Map(terminals.map((session) => [session.id, session.status]));
+    const current = new Map(terminals.map((session) => [session.id, session.status]));
+    const previous = terminalStatuses.current ?? current;
+    terminalStatuses.current = current;
 
     for (const session of terminals) {
       if (
@@ -363,28 +363,7 @@ export function ThreadWorkbench({
   }, [layout]);
 
   function closeTabs(groupId: string, closing: ReadonlyArray<string>) {
-    const current = latest.current;
-    const closed = new Set(closing);
-    update({
-      ...current,
-      groups: current.groups.map((group) => {
-        if (group.id !== groupId) return group;
-        const tabIds = group.tabIds.filter((id) => !closed.has(id));
-        const before = group.tabIds
-          .slice(0, group.activeTabId ? group.tabIds.indexOf(group.activeTabId) : 0)
-          .filter((id) => !closed.has(id));
-
-        return {
-          ...group,
-          tabIds,
-          activeTabId:
-            group.activeTabId && closed.has(group.activeTabId)
-              ? (before.at(-1) ?? tabIds[0] ?? null)
-              : group.activeTabId,
-        };
-      }),
-    });
-
+    update(closeTabsInLayout(latest.current, groupId, closing));
     focusPane(groupId);
   }
 
