@@ -14,8 +14,8 @@ import { useId, useState } from "react";
 import { toast } from "sonner";
 
 import { DeleteThreadDialog } from "../../../features/delete-thread";
-import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { plural, useBusyThreadIds } from "./archived-threads";
+import { desktop, useBusyThreadIds, useDesktopState, userMessage } from "../../../shared/api";
+import { plural } from "../../../shared/lib/plural";
 import { DeleteArchivedThreads } from "./DeleteArchivedThreads";
 import { PruneArchivedThreads } from "./PruneArchivedThreads";
 import { SettingsPage, settingsCard, SettingsRow } from "./SettingsLayout";
@@ -192,7 +192,6 @@ function SelectionBar({
             </Button>
             <DeleteArchivedThreads
               threads={selected}
-              disabled={pending}
               pending={pending}
               onPendingChange={onPendingChange}
               onDeleted={onClear}

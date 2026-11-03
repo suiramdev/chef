@@ -23,8 +23,8 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { useId, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
-import { desktop, userMessage } from "../../../shared/api";
-import { plural, useBusyThreadIds } from "./archived-threads";
+import { desktop, useBusyThreadIds, userMessage } from "../../../shared/api";
+import { plural } from "../../../shared/lib/plural";
 
 export function PruneArchivedThreads({ threads }: { threads: ReadonlyArray<Thread> }) {
   const [open, setOpen] = useState(false);

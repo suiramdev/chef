@@ -58,7 +58,7 @@ import {
 } from "@chef/protocol";
 import { Schema } from "effect";
 
-export { DesktopStateContext, useDesktopState, type DesktopView } from "./state";
+export { DesktopStateContext, useBusyThreadIds, useDesktopState, type DesktopView } from "./state";
 
 export type ConnectionState = {
   connected: boolean;

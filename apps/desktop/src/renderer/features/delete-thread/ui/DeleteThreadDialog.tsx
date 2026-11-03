@@ -16,9 +16,8 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+import { desktop, useBusyThreadIds, userMessage } from "../../../shared/api";
+import { plural } from "../../../shared/lib/plural";
 
 export function DeleteThreadDialog({
   thread,
@@ -29,20 +28,11 @@ export function DeleteThreadDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { view } = useDesktopState();
   const router = useRouter();
   const navigate = useNavigate();
   const [pending, setPending] = useState(false);
   const worktrees = thread.mode === "worktree" ? thread.workspaces.length : 0;
-  const running =
-    view.status === "ready" &&
-    (view.snapshot.activity.some((entry) => entry.threadId === thread.id) ||
-      view.snapshot.sessions.some(
-        (session) =>
-          session.kind === "terminal" &&
-          session.status === "running" &&
-          session.threadId === thread.id,
-      ));
+  const running = useBusyThreadIds().has(thread.id);
 
   async function remove() {
     setPending(true);

@@ -18,3 +18,18 @@ export function useDesktopState() {
   if (!state) throw new Error("Desktop state is unavailable outside the application layout");
   return state;
 }
+
+export function useBusyThreadIds(): ReadonlySet<string> {
+  const { view } = useDesktopState();
+
+  return new Set(
+    view.status === "ready"
+      ? [
+          ...view.snapshot.activity.map((entry) => entry.threadId),
+          ...view.snapshot.sessions.flatMap((session) =>
+            session.kind === "terminal" && session.status === "running" ? [session.threadId] : [],
+          ),
+        ]
+      : [],
+  );
+}

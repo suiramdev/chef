@@ -16,18 +16,16 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
-import { desktop, userMessage } from "../../../shared/api";
-import { plural, useBusyThreadIds } from "./archived-threads";
+import { desktop, useBusyThreadIds, userMessage } from "../../../shared/api";
+import { plural } from "../../../shared/lib/plural";
 
 export function DeleteArchivedThreads({
   threads,
-  disabled,
   pending,
   onPendingChange,
   onDeleted,
 }: {
   threads: ReadonlyArray<Thread>;
-  disabled: boolean;
   pending: boolean;
   onPendingChange: (pending: boolean) => void;
   onDeleted: () => void;
@@ -37,7 +35,7 @@ export function DeleteArchivedThreads({
   return (
     <AlertDialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
       <AlertDialogTrigger
-        render={<Button type="button" variant="destructive" size="sm" disabled={disabled} />}
+        render={<Button type="button" variant="destructive" size="sm" disabled={pending} />}
       >
         Delete
       </AlertDialogTrigger>

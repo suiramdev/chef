@@ -29,6 +29,7 @@ import { useId, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { plural } from "../../../shared/lib/plural";
 
 export async function setProjectArchived(project: Project, archived: boolean): Promise<void> {
   try {
@@ -208,8 +209,6 @@ function DeleteProjectDialog({
     toast.success(`${project.name} deleted`);
     await navigate({ to: "/settings/projects" });
   }
-
-  const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
   return (
     <AlertDialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
