@@ -100,12 +100,16 @@ function DeleteForm({
     toast.success(`${plural(count, "archived thread")} deleted`);
   }
 
-  const summary =
+  const description =
     count === 0
-      ? "No selected thread can be deleted."
-      : `${plural(count, "thread")} will be deleted${
-          worktrees > 0 ? `, with the ${plural(worktrees, "worktree")} Chef created for them` : ""
-        }.`;
+      ? `The selected ${threads.length === 1 ? "thread is" : "threads are"} still running. Stop ${
+          threads.length === 1 ? "it" : "them"
+        } first.`
+      : `Deletes ${plural(count, "thread")} and their conversations${
+          worktrees > 0 ? `, plus uncommitted changes in ${plural(worktrees, "worktree")}` : ""
+        }. Branches and your repository checkouts stay on disk. This can’t be undone.${
+          running > 0 ? ` ${plural(running, "running thread")} will be kept.` : ""
+        }`;
 
   return (
     <form className="contents" onSubmit={(event) => void remove(event)}>
@@ -114,19 +118,8 @@ function DeleteForm({
           <IconTrashCan />
         </AlertDialogMedia>
         <AlertDialogTitle>Delete {plural(threads.length, "archived thread")}?</AlertDialogTitle>
-        <AlertDialogDescription>
-          Deletes the selected threads, including their conversations and any uncommitted changes in
-          their worktrees. Branches and your repository checkouts stay on disk. This can’t be
-          undone.
-        </AlertDialogDescription>
+        <AlertDialogDescription aria-live="polite">{description}</AlertDialogDescription>
       </AlertDialogHeader>
-      <p className="text-sm text-muted-foreground" aria-live="polite">
-        {summary}
-        {running > 0 &&
-          ` ${plural(running, "thread")} still running will be kept; stop ${
-            running === 1 ? "it" : "them"
-          } first to delete ${running === 1 ? "it" : "them"}.`}
-      </p>
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}

@@ -6147,7 +6147,7 @@ test("controlled CLI: Archived threads deletes the selected threads with their w
     let confirm = dialog.getByRole("button", { name: /^Delete/ });
 
     await expect(dialog).toContainText(
-      "2 threads will be deleted, with the 2 worktrees Chef created for them. 1 thread still running will be kept; stop it first to delete it.",
+      "Deletes 2 threads and their conversations, plus uncommitted changes in 2 worktrees. Branches and your repository checkouts stay on disk. This can’t be undone. 1 running thread will be kept.",
     );
 
     await expect(confirm).toHaveText("Delete 2 threads");
