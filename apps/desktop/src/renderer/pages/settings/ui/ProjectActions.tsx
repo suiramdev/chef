@@ -21,11 +21,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
-import { Field, FieldLabel } from "@chef/ui/components/field";
-import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
 import { useNavigate } from "@tanstack/react-router";
-import { useId, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
@@ -165,8 +163,6 @@ function DeleteProjectDialog({
 }) {
   const { view } = useDesktopState();
   const navigate = useNavigate();
-  const inputId = useId();
-  const [confirmation, setConfirmation] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -177,12 +173,10 @@ function DeleteProjectDialog({
     0,
   );
 
-  const confirmed = confirmation.trim() === project.name;
-
   async function remove(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!confirmed || pending) return;
+    if (pending) return;
     setPending(true);
     setError(undefined);
 
@@ -218,27 +212,14 @@ function DeleteProjectDialog({
               Branches and your repository checkouts stay on disk. This can’t be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <Field>
-            <FieldLabel htmlFor={inputId}>Type “{project.name}” to confirm</FieldLabel>
-            <Input
-              id={inputId}
-              value={confirmation}
-              autoComplete="off"
-              spellCheck={false}
-              disabled={pending}
-              aria-invalid={error !== undefined || undefined}
-              aria-describedby={error ? `${inputId}-error` : undefined}
-              onChange={(event) => setConfirmation(event.target.value)}
-            />
-          </Field>
           {error && (
-            <p id={`${inputId}-error`} role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-sm text-destructive">
               {error}
             </p>
           )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-            <Button type="submit" variant="destructive" disabled={!confirmed || pending}>
+            <Button type="submit" variant="destructive" disabled={pending}>
               {pending && <Spinner aria-hidden />}Delete project
             </Button>
           </AlertDialogFooter>

@@ -232,7 +232,7 @@ test("Project keeps its threads while its repository moves to another checkout, 
   });
 });
 
-test("deleting a Project after typing its name removes its threads and Chef worktrees but keeps branches and checkouts", async () => {
+test("deleting a Project from its dialog removes its threads and Chef worktrees but keeps branches and checkouts", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
   await withDesktop(async (desktop) => {
     const fixture = await installClaudeFixture(desktop.directory);
@@ -311,16 +311,9 @@ test("deleting a Project after typing its name removes its threads and Chef work
     await expect(dialog.getByText(/1 thread from Chef/)).toBeVisible();
     await expect(dialog.getByText(/1 worktree it created/)).toBeVisible();
 
-    const remove = dialog.getByRole("button", { name: "Delete project", exact: true });
+    await expect(dialog.getByRole("textbox")).toHaveCount(0);
 
-    await expect(remove).toBeDisabled();
-
-    await dialog.getByLabel("Type “Product” to confirm").fill("product");
-
-    await expect(remove).toBeDisabled();
-
-    await dialog.getByLabel("Type “Product” to confirm").fill("Product");
-    await remove.click();
+    await dialog.getByRole("button", { name: "Delete project", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/settings\/projects$/);
 
@@ -422,7 +415,6 @@ test("deleting a Project stops its running agent and terminal, then removes thei
 
     await expect(dialog).not.toContainText("running");
 
-    await dialog.getByLabel("Type “Product” to confirm").fill("Product");
     await dialog.getByRole("button", { name: "Delete project", exact: true }).click();
 
     await expect(dialog).toBeHidden();
