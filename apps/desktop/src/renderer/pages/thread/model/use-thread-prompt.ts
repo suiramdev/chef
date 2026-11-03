@@ -11,7 +11,11 @@ export type ThreadPrompt = {
   send(text: string, mentions: ReadonlyArray<PromptMention>): Promise<void>;
 };
 
-export function useThreadPrompt(thread: Thread, conversation: ConversationState): ThreadPrompt {
+export function useThreadPrompt(
+  thread: Thread,
+  conversationId: string,
+  conversation: Pick<ConversationState, "loading" | "error" | "status">,
+): ThreadPrompt {
   const { view, connectionLost } = useDesktopState();
   const [sending, setSending] = useState(false);
   const submitting = useRef(false);
@@ -49,6 +53,7 @@ export function useThreadPrompt(thread: Thread, conversation: ConversationState)
         await desktop.sendMessage({
           type: "send-message",
           threadId: thread.id,
+          conversationId,
           prompt: text,
           context: { mentions, attachmentIds: [] },
           model: thread.model,

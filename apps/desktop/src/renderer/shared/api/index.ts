@@ -3,6 +3,7 @@ import {
   AgentAccountLogin,
   TerminalEvent,
   ConversationEvent,
+  ConversationId,
   type AgentAccountModels,
   type AgentAccountStatus,
   type AgentAccountUsage,
@@ -101,7 +102,9 @@ declare global {
       connectionState(): Promise<ConnectionState>;
       onSnapshotChange(listener: (snapshot: Snapshot) => void): () => void;
       onTerminalEvent(listener: (event: TerminalEvent) => void): () => void;
-      onConversationEvent(listener: (event: ConversationEvent) => void): () => void;
+      onConversationEvent(
+        listener: (push: { conversationId: string; event: ConversationEvent }) => void,
+      ): () => void;
       onAgentAccountLogin(listener: (login: AgentAccountLogin) => void): () => void;
       onRemoteAccessChange(listener: (push: RemoteAccessPush) => void): () => void;
       onConnectionChange(listener: (state: ConnectionState) => void): () => void;
@@ -181,33 +184,58 @@ export const desktop = {
     return response;
   },
   sendMessage: (command: SendMessageCommand): Promise<MessageDelivery> => acknowledge(command),
-  steerQueuedPrompt: (threadId: string, promptId: string): Promise<MessageDelivery> =>
-    acknowledge({ type: "steer-queued-prompt", threadId, promptId }),
-  resumeQueuedPrompts: async (threadId: string): Promise<void> => {
-    await acknowledge({ type: "resume-queued-prompts", threadId });
+  steerQueuedPrompt: (
+    threadId: string,
+    conversationId: string,
+    promptId: string,
+  ): Promise<MessageDelivery> =>
+    acknowledge({ type: "steer-queued-prompt", threadId, conversationId, promptId }),
+  resumeQueuedPrompts: async (threadId: string, conversationId: string): Promise<void> => {
+    await acknowledge({ type: "resume-queued-prompts", threadId, conversationId });
   },
-  clearQueuedPrompts: async (threadId: string): Promise<void> => {
-    await acknowledge({ type: "clear-queued-prompts", threadId });
+  clearQueuedPrompts: async (threadId: string, conversationId: string): Promise<void> => {
+    await acknowledge({ type: "clear-queued-prompts", threadId, conversationId });
   },
-  removeQueuedPrompt: async (threadId: string, promptId: string): Promise<void> => {
-    await acknowledge({ type: "remove-queued-prompt", threadId, promptId });
+  removeQueuedPrompt: async (
+    threadId: string,
+    conversationId: string,
+    promptId: string,
+  ): Promise<void> => {
+    await acknowledge({ type: "remove-queued-prompt", threadId, conversationId, promptId });
   },
-  moveQueuedPrompt: async (threadId: string, promptId: string, toIndex: number): Promise<void> => {
-    await acknowledge({ type: "move-queued-prompt", threadId, promptId, toIndex });
+  moveQueuedPrompt: async (
+    threadId: string,
+    conversationId: string,
+    promptId: string,
+    toIndex: number,
+  ): Promise<void> => {
+    await acknowledge({ type: "move-queued-prompt", threadId, conversationId, promptId, toIndex });
   },
-  conversation: async (threadId: string, after = 0) => {
-    const response = await send({ type: "conversation", threadId, after });
+  conversation: async (threadId: string, conversationId: string, after = 0) => {
+    const response = await send({ type: "conversation", threadId, conversationId, after });
 
     if (response.type !== "conversation-state")
       throw new Error("Unexpected response from the local service");
 
     return response;
   },
-  cancelRun: async (threadId: string): Promise<void> => {
-    await acknowledge({ type: "cancel-run", threadId });
+  createConversation: async (threadId: string): Promise<string> => {
+    const response = await send({ type: "create-conversation", threadId });
+
+    if (response.type !== "conversation-created")
+      throw new Error("Unexpected response from the local service");
+
+    return response.conversationId;
   },
-  rewindThread: async (threadId: string, messageId: string): Promise<void> => {
-    const response = await send({ type: "rewind-thread", threadId, messageId });
+  cancelRun: async (threadId: string, conversationId: string): Promise<void> => {
+    await acknowledge({ type: "cancel-run", threadId, conversationId });
+  },
+  rewindThread: async (
+    threadId: string,
+    conversationId: string,
+    messageId: string,
+  ): Promise<void> => {
+    const response = await send({ type: "rewind-thread", threadId, conversationId, messageId });
 
     if (response.type !== "conversation-ack")
       throw new Error("Unexpected response from the local service");
@@ -521,9 +549,14 @@ export const desktop = {
     window.chef.onTerminalEvent((event) =>
       listener(Schema.decodeUnknownSync(TerminalEvent)(event)),
     ),
-  onConversationEvent: (listener: (event: ConversationEvent) => void): (() => void) =>
-    window.chef.onConversationEvent((event) =>
-      listener(Schema.decodeUnknownSync(ConversationEvent)(event)),
+  onConversationEvent: (
+    listener: (conversationId: string, event: ConversationEvent) => void,
+  ): (() => void) =>
+    window.chef.onConversationEvent((push) =>
+      listener(
+        Schema.decodeUnknownSync(ConversationId)(push.conversationId),
+        Schema.decodeUnknownSync(ConversationEvent)(push.event),
+      ),
     ),
   tools: async (): Promise<ReadonlyArray<LocalTool>> => {
     const response = await send({ type: "tools" });

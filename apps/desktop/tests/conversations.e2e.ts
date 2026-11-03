@@ -2674,7 +2674,11 @@ test("primary tool approval shows its correlated wait and denial remains a faile
     const waiting = await activitySnapshot();
 
     expect(waiting.activity).toEqual([
-      { threadId: waiting.lastThreadId, status: "awaiting-approval" },
+      {
+        threadId: waiting.lastThreadId,
+        conversationId: waiting.lastThreadId,
+        status: "awaiting-approval",
+      },
     ]);
 
     const sidebarThread = window
@@ -2724,7 +2728,17 @@ test("primary tool approval shows its correlated wait and denial remains a faile
       .poll(async () =>
         JSON.parse((await window.evaluate(() => document.body.dataset.recordedActivity)) ?? "null"),
       )
-      .toEqual([waiting.activity, [{ threadId: waiting.lastThreadId, status: "running" }], []]);
+      .toEqual([
+        waiting.activity,
+        [
+          {
+            threadId: waiting.lastThreadId,
+            conversationId: waiting.lastThreadId,
+            status: "running",
+          },
+        ],
+        [],
+      ]);
 
     expect((await activitySnapshot()).activity).toEqual([]);
 

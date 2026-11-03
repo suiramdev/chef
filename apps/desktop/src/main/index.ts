@@ -175,9 +175,14 @@ function connectOnce(): Promise<WebSocket> {
       }
 
       if (response.type === "terminal-event" || response.type === "conversation-event") {
+        const payload =
+          response.type === "conversation-event"
+            ? { conversationId: response.conversationId, event: response.event }
+            : response.event;
+
         for (const window of BrowserWindow.getAllWindows()) {
           if (!window.webContents.isDestroyed())
-            window.webContents.send(`chef:${response.type}`, response.event);
+            window.webContents.send(`chef:${response.type}`, payload);
         }
 
         return;

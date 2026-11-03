@@ -353,6 +353,7 @@ function AssistantMarkdown({
 
 const ConversationTranscript = memo(function ConversationTranscript({
   thread,
+  conversationId,
   project,
   conversation,
   active,
@@ -365,6 +366,7 @@ const ConversationTranscript = memo(function ConversationTranscript({
   viewportRef,
 }: {
   thread: Thread;
+  conversationId: string;
   project: Project;
   conversation: ConversationState;
   active: boolean;
@@ -581,7 +583,12 @@ const ConversationTranscript = memo(function ConversationTranscript({
         </Alert>
       )}
       {conversation.approvals.map((approval) => (
-        <ApprovalRequest key={approval.approvalId} threadId={thread.id} approval={approval} />
+        <ApprovalRequest
+          key={approval.approvalId}
+          threadId={thread.id}
+          conversationId={conversationId}
+          approval={approval}
+        />
       ))}
     </MessageScroller>
   );
@@ -589,6 +596,7 @@ const ConversationTranscript = memo(function ConversationTranscript({
 
 export function ThreadConversation({
   thread,
+  conversationId,
   project,
   conversation,
   pullRequests,
@@ -598,6 +606,7 @@ export function ThreadConversation({
   stopError,
 }: {
   thread: Thread;
+  conversationId: string;
   project: Project;
   conversation: ConversationState;
   pullRequests?: ReactNode;
@@ -649,7 +658,7 @@ export function ThreadConversation({
 
   const queue =
     view.status === "ready"
-      ? view.snapshot.promptQueues.find((item) => item.threadId === thread.id)
+      ? view.snapshot.promptQueues.find((item) => item.conversationId === conversationId)
       : undefined;
 
   const runningDelegations = conversation.entries.filter(
@@ -722,7 +731,7 @@ export function ThreadConversation({
     async (message: ConversationMessage) => {
       const rewound = await Effect.runPromise(
         Effect.tryPromise({
-          try: () => desktop.rewindThread(threadId, message.messageId),
+          try: () => desktop.rewindThread(threadId, conversationId, message.messageId),
           catch: (failure) => failure,
         }).pipe(
           Effect.as(true),
@@ -746,7 +755,7 @@ export function ThreadConversation({
 
       return true;
     },
-    [threadId, repositories],
+    [threadId, conversationId, repositories],
   );
 
   useEffect(() => {
@@ -831,6 +840,7 @@ export function ThreadConversation({
           desktop.sendMessage({
             type: "send-message",
             threadId: thread.id,
+            conversationId,
             prompt: prompt.text,
             context: promptContext(prompt, attachments),
             model: selection.model,
@@ -882,6 +892,7 @@ export function ThreadConversation({
       <div className="relative min-h-0 flex-1">
         <ConversationTranscript
           thread={thread}
+          conversationId={conversationId}
           project={project}
           conversation={conversation}
           active={active}
@@ -953,6 +964,7 @@ export function ThreadConversation({
           )}
           <QueuedPrompts
             threadId={thread.id}
+            conversationId={conversationId}
             queue={queue}
             repositories={project.repositories}
             active={active}
@@ -1041,11 +1053,11 @@ export function ThreadConversation({
                     label="Stop agent"
                     busy={stopping}
                     disabled={Boolean(stopReason)}
-                    aria-describedby={stopReason ? `stop-reason-${thread.id}` : undefined}
+                    aria-describedby={stopReason ? `stop-reason-${conversationId}` : undefined}
                     onStop={() => void stop()}
                   />
                   {stopReason && (
-                    <span id={`stop-reason-${thread.id}`} className="sr-only">
+                    <span id={`stop-reason-${conversationId}`} className="sr-only">
                       {stopReason}
                     </span>
                   )}

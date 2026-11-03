@@ -9,15 +9,16 @@ import { IconDotGrid2x3 } from "@central-icons-react/round-outlined-radius-3-str
 import { IconLayoutColumn } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLayoutColumn";
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
 import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
-import type {
-  DiffSession,
-  Project,
-  Session,
-  TerminalSession,
-  Thread,
-  ThreadLayout,
-  ThreadPane,
-  ThreadSplit,
+import {
+  paneConversationId,
+  type DiffSession,
+  type Project,
+  type Session,
+  type TerminalSession,
+  type Thread,
+  type ThreadLayout,
+  type ThreadPane,
+  type ThreadSplit,
 } from "@chef/domain";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
@@ -62,7 +63,7 @@ import { TabContextMenu } from "../../../shared/ui/tab-context-menu";
 import { TabReorderStatus } from "../../../shared/ui/tab-reorder-status";
 import { TabStrip } from "../../../shared/ui/tab-strip";
 import { usePaneDrag } from "../model/use-pane-drag";
-import type { ThreadPrompt } from "../model/use-thread-prompt";
+import { useThreadPrompt } from "../model/use-thread-prompt";
 import { threadForge } from "../model/use-thread-pull-requests";
 import {
   closePane,
@@ -86,14 +87,21 @@ const previewClasses: Record<PanePlacement, string> = {
   below: "inset-x-0 bottom-0 h-1/2",
 };
 
+export type WorkbenchChat = {
+  conversationId: string;
+  title: string;
+  composerVisible: boolean;
+  header: HTMLElement | null;
+  showChat(targetId?: string): void;
+  showPullRequests(): void;
+};
+
 export function ThreadWorkbench({
   thread,
   project,
   sessions,
   children,
-  prompt,
   costDetails,
-  runStatus,
   workspaceSummary,
   workspaceReason,
   changesRevision,
@@ -101,15 +109,13 @@ export function ThreadWorkbench({
   thread: Thread;
   project: Project;
   sessions: ReadonlyArray<Session>;
-  children: (workbench: { showPullRequests(): void }) => ReactNode;
-  prompt?: ThreadPrompt;
+  children: (chat: WorkbenchChat) => ReactNode;
   costDetails?: ReactNode;
-  runStatus?: (showChat: (targetId: string) => void, composerVisible: boolean) => ReactNode;
   workspaceSummary?: ReactNode;
   workspaceReason?: string;
   changesRevision?: string;
 }) {
-  const { refresh } = useDesktopState();
+  const { refresh, view } = useDesktopState();
   const [layout, setLayout] = useState(thread.layout);
   const pullRequests = usePullRequestStore((store) => store.threads[thread.id]?.pullRequests);
   const forge = forgeCopy(threadForge(thread, project.repositories, pullRequests));
@@ -120,17 +126,40 @@ export function ThreadWorkbench({
   const [opening, setOpening] = useState<ReadonlySet<string>>(new Set());
   const openingIds = useRef(new Set<string>());
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
+  const [creatingChat, setCreatingChat] = useState(false);
+  const creatingChatRef = useRef(false);
+  const mounted = useRef(true);
+  const [chatError, setChatError] = useState<string>();
+  const [recentChat, setRecentChat] = useState<string>();
+  const [statusSlot, setStatusSlot] = useState<HTMLSpanElement | null>(null);
   const hosts = useRef(new Map<string, HTMLDivElement>());
   const parking = useRef<HTMLDivElement>(null);
   const contentHosts = useRef(new Map<string, HTMLDivElement>());
   const addButton = useRef<HTMLButtonElement>(null);
   const pendingFocus = useRef<string | undefined>(undefined);
   const visible = visiblePaneIds(layout);
-  const composerVisible = layout.groups.some(
-    (group) =>
-      visible.has(group.id) &&
-      layout.panes.some((pane) => pane.kind === "chat" && pane.id === group.activeTabId),
-  );
+  const chats = layout.panes.filter((pane) => pane.kind === "chat");
+  const chatVisible = (pane: ThreadPane) =>
+    layout.groups.some((group) => visible.has(group.id) && group.activeTabId === pane.id);
+
+  const promptTarget =
+    chats.find((pane) => paneConversationId(pane, thread.id) === recentChat) ??
+    chats.find(chatVisible) ??
+    chats[0];
+
+  const promptConversationId = promptTarget
+    ? paneConversationId(promptTarget, thread.id)
+    : thread.id;
+
+  const prompt = useThreadPrompt(thread, promptConversationId, {
+    loading: false,
+    error: undefined,
+    status:
+      (view.status === "ready"
+        ? view.snapshot.activity.find((entry) => entry.conversationId === promptConversationId)
+            ?.status
+        : undefined) ?? "idle",
+  });
 
   const terminals = sessions.filter(
     (session): session is TerminalSession => session.kind === "terminal",
@@ -144,6 +173,14 @@ export function ThreadWorkbench({
   );
 
   const tabReorder = useTabReorder("application/x-chef-thread-tab", moveTab);
+
+  useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (pending.current !== 0) return;
@@ -217,7 +254,12 @@ export function ThreadWorkbench({
     focusPane(paneId);
   }
 
+  function noteChat(tab: ThreadPane | undefined) {
+    if (tab?.kind === "chat") setRecentChat(paneConversationId(tab, thread.id));
+  }
+
   function selectTab(groupId: string, tabId: string | null) {
+    noteChat(latest.current.panes.find((tab) => tab.id === tabId));
     update({
       ...latest.current,
       groups: latest.current.groups.map((group) =>
@@ -259,6 +301,7 @@ export function ThreadWorkbench({
       return;
     }
 
+    noteChat(tab);
     update({
       ...current,
       panes: current.panes.some((item) => item.id === tab.id)
@@ -287,6 +330,9 @@ export function ThreadWorkbench({
           !current.groups.some((group) => group.tabIds.includes(tab.id)),
       );
 
+    // SAFETY: agent Threads hold several chats, so adding a chat always starts a new conversation.
+    if (kind === "chat" && thread.harnessId) return undefined;
+
     return current.panes.find((tab) => tab.kind === kind);
   }
 
@@ -297,7 +343,34 @@ export function ThreadWorkbench({
 
     if (existing) return showTab(groupId, existing);
     if (current.panes.length >= 32) return;
+    if (kind === "chat") return void addChat(groupId);
     showTab(groupId, { id: crypto.randomUUID(), kind, repositoryId, sessionId: null });
+  }
+
+  async function addChat(groupId: string) {
+    if (creatingChatRef.current) return;
+    creatingChatRef.current = true;
+    setCreatingChat(true);
+    setChatError(undefined);
+
+    try {
+      const conversationId = await desktop.createConversation(thread.id);
+
+      if (!mounted.current || latest.current.panes.length >= 32) return;
+      showTab(groupId, {
+        id: crypto.randomUUID(),
+        kind: "chat",
+        repositoryId: null,
+        sessionId: null,
+        conversationId,
+      });
+    } catch (cause) {
+      if (mounted.current) setChatError(`Couldn't start a new chat. ${userMessage(cause)}`);
+    } finally {
+      creatingChatRef.current = false;
+
+      if (mounted.current) setCreatingChat(false);
+    }
   }
 
   function releasePendingFocusNextFrame(targetId: string) {
@@ -306,12 +379,15 @@ export function ThreadWorkbench({
     });
   }
 
-  function showSingleton(kind: "chat" | "pull-request", targetId?: string) {
+  function showPane(
+    tab: ThreadPane | undefined,
+    add: (groupId: string) => void,
+    targetId?: string,
+  ) {
     if (targetId) pendingFocus.current = targetId;
 
     const current = latest.current;
     const currentVisible = visiblePaneIds(current);
-    const tab = current.panes.findLast((item) => item.kind === kind);
     const owner = tab && current.groups.find((group) => group.tabIds.includes(tab.id));
 
     if (owner && tab) {
@@ -332,10 +408,36 @@ export function ThreadWorkbench({
 
       if (!group) return;
       if (tab) showTab(group.id, tab);
-      else addTab(group.id, kind);
+      else add(group.id);
 
       if (!targetId) focusPane(group.id);
     }
+  }
+
+  function showPullRequests() {
+    showPane(
+      latest.current.panes.findLast((item) => item.kind === "pull-request"),
+      (groupId) => addTab(groupId, "pull-request"),
+    );
+  }
+
+  function showChat(conversationId: string, targetId?: string) {
+    showPane(
+      latest.current.panes.find(
+        (item) => item.kind === "chat" && paneConversationId(item, thread.id) === conversationId,
+      ),
+      (groupId) => {
+        const tab: ThreadPane = {
+          id: crypto.randomUUID(),
+          kind: "chat",
+          repositoryId: null,
+          sessionId: null,
+        };
+
+        showTab(groupId, conversationId === thread.id ? tab : { ...tab, conversationId });
+      },
+      targetId,
+    );
   }
 
   useLayoutEffect(() => {
@@ -507,7 +609,7 @@ export function ThreadWorkbench({
             <h1 className="min-w-0 truncate text-sm font-semibold" title={thread.name}>
               {thread.name}
             </h1>
-            {runStatus?.((targetId) => showSingleton("chat", targetId), composerVisible)}
+            <span ref={setStatusSlot} className="contents" />
           </div>
           <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
             <Link
@@ -891,7 +993,11 @@ export function ThreadWorkbench({
                           key={kind}
                           type="button"
                           aria-label={`Add ${label} tab`}
-                          disabled={layout.panes.length >= 32 && !existingTab(kind)}
+                          aria-busy={(kind === "chat" && creatingChat) || undefined}
+                          disabled={
+                            (layout.panes.length >= 32 && !existingTab(kind)) ||
+                            (kind === "chat" && creatingChat)
+                          }
                           onClick={() => addTab(group.id, kind)}
                           className="flex w-full items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-left hover:bg-accent active:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
                         >
@@ -912,6 +1018,11 @@ export function ThreadWorkbench({
                         </button>
                       ))}
                     </div>
+                    {chatError && (
+                      <p role="alert" className="text-sm text-destructive">
+                        {chatError}
+                      </p>
+                    )}
                     {closed.length > 0 && (
                       <DropdownMenu>
                         <DropdownMenuTrigger render={<Button variant="ghost" size="sm" />}>
@@ -991,13 +1102,20 @@ export function ThreadWorkbench({
               </div>
             )}
             {pane.kind === "chat" ? (
-              children({ showPullRequests: () => showSingleton("pull-request") })
+              children({
+                conversationId: paneConversationId(pane, thread.id),
+                title,
+                composerVisible: chatVisible(pane),
+                header: statusSlot,
+                showChat: (targetId) => showChat(paneConversationId(pane, thread.id), targetId),
+                showPullRequests,
+              })
             ) : pane.kind === "pull-request" ? (
               <ThreadPullRequestPage
                 thread={thread}
                 project={project}
-                prompt={prompt}
-                onPromptSent={() => showSingleton("chat")}
+                prompt={thread.harnessId ? prompt : undefined}
+                onPromptSent={() => showChat(promptConversationId)}
               />
             ) : (
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -1009,7 +1127,7 @@ export function ThreadWorkbench({
                     selected={pane.repositoryId}
                     revision={changesRevision}
                     onSelect={(repositoryId) => changeWorkspace(pane.id, repositoryId)}
-                    onShowPullRequest={() => showSingleton("pull-request")}
+                    onShowPullRequest={showPullRequests}
                   />
                 ) : repositoryId ? (
                   pane.sessionId && !session ? (

@@ -24,19 +24,25 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { Link } from "@tanstack/react-router";
 import { Effect } from "effect";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 
 import { RepositoryIcon } from "../../../entities/repository";
 import { useAccountModels } from "../../../features/select-model";
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
 import { usePullRequestStore } from "../../../shared/model";
+import {
+  useThreadChatUsage,
+  useThreadUsageTotal,
+  type ThreadChatUsage,
+} from "../model/thread-chat-usage";
 import { useConversation } from "../model/use-conversation";
 import { useThreadPrompt } from "../model/use-thread-prompt";
 import { threadForge } from "../model/use-thread-pull-requests";
 import { statusLabels, ThreadConversation } from "./ThreadConversation";
 import { ThreadPullRequests } from "./ThreadPullRequests";
 import { ThreadUsage } from "./ThreadUsage";
-import { ThreadWorkbench } from "./ThreadWorkbench";
+import { ThreadWorkbench, type WorkbenchChat } from "./ThreadWorkbench";
 
 export function ThreadPage({ threadId }: { threadId: string }) {
   const { view } = useDesktopState();
@@ -129,9 +135,70 @@ function ConversationWorkspace({
   project: Project;
   sessions: ReadonlyArray<Session>;
 }) {
-  const conversation = useConversation(thread.id);
+  const { view } = useDesktopState();
+  const chatUsage = useThreadChatUsage();
+  const activity =
+    view.status === "ready"
+      ? view.snapshot.activity.filter((entry) => entry.threadId === thread.id)
+      : [];
+
+  return (
+    <ThreadWorkbench
+      thread={thread}
+      project={project}
+      sessions={sessions}
+      changesRevision={activity.map((entry) => `${entry.conversationId}:${entry.status}`).join()}
+      workspaceReason={
+        activity.some((entry) => entry.status === "preparing")
+          ? "Workspaces are still being prepared."
+          : project.repositories.length === 0
+            ? "This Project has no repositories."
+            : "This Thread has no prepared repository workspace."
+      }
+      costDetails={<ThreadCost thread={thread} chats={chatUsage} />}
+      workspaceSummary={<WorkspaceSummary thread={thread} project={project} />}
+    >
+      {(chat) => (
+        <ChatPane
+          key={chat.conversationId}
+          thread={thread}
+          project={project}
+          chat={chat}
+          usage={chatUsage}
+        />
+      )}
+    </ThreadWorkbench>
+  );
+}
+
+function ThreadCost({ thread, chats }: { thread: Thread; chats: ThreadChatUsage }) {
   const catalog = useAccountModels(thread.agentAccountId);
-  const prompt = useThreadPrompt(thread, conversation);
+  const total = useThreadUsageTotal(chats);
+
+  return (
+    <ThreadUsage
+      usage={total.usage}
+      modelNames={new Map(catalog.all.map((model) => [model.id, model.name]))}
+      loading={total.loading}
+      error={total.error}
+    />
+  );
+}
+
+function ChatPane({
+  thread,
+  project,
+  chat,
+  usage,
+}: {
+  thread: Thread;
+  project: Project;
+  chat: WorkbenchChat;
+  usage: ThreadChatUsage;
+}) {
+  const { conversationId } = chat;
+  const conversation = useConversation(thread.id, conversationId);
+  const prompt = useThreadPrompt(thread, conversationId, conversation);
   const { connectionLost } = useDesktopState();
   const [stopping, setStopping] = useState(false);
   const [stopError, setStopError] = useState<string>();
@@ -139,6 +206,8 @@ function ConversationWorkspace({
   const mounted = useRef(true);
   const active = ["preparing", "running", "awaiting-approval"].includes(conversation.status);
   const approval = conversation.approvals[0];
+  const { events, loading, error } = conversation;
+  const named = (label: string) => (chat.title === "Chat" ? label : `${label} in ${chat.title}`);
   const stopReason = connectionLost
     ? "Reconnect before stopping the agent."
     : conversation.loading
@@ -157,6 +226,12 @@ function ConversationWorkspace({
     };
   }, []);
 
+  useEffect(() => {
+    usage.report(conversationId, { events, loading, error });
+  }, [usage, conversationId, events, loading, error]);
+
+  useEffect(() => () => usage.forget(conversationId), [usage, conversationId]);
+
   async function stop() {
     if (
       !active ||
@@ -173,7 +248,7 @@ function ConversationWorkspace({
 
     await Effect.runPromise(
       Effect.tryPromise({
-        try: () => desktop.cancelRun(thread.id),
+        try: () => desktop.cancelRun(thread.id, conversationId),
         catch: (failure) => failure,
       }).pipe(
         Effect.catch((failure) =>
@@ -193,103 +268,83 @@ function ConversationWorkspace({
   }
 
   return (
-    <ThreadWorkbench
-      thread={thread}
-      project={project}
-      sessions={sessions}
-      prompt={prompt}
-      changesRevision={conversation.status}
-      workspaceReason={
-        conversation.status === "preparing"
-          ? "Workspaces are still being prepared."
-          : project.repositories.length === 0
-            ? "This Project has no repositories."
-            : "This Thread has no prepared repository workspace."
-      }
-      costDetails={
-        <ThreadUsage
-          usage={conversation.usage}
-          modelNames={new Map(catalog.all.map((model) => [model.id, model.name]))}
-          loading={conversation.loading}
-          error={conversation.error}
-        />
-      }
-      workspaceSummary={<WorkspaceSummary thread={thread} project={project} />}
-      runStatus={(showChat, composerVisible) => (
-        <>
-          <span role="status" className="sr-only">
-            {conversation.loading
-              ? "Restoring conversation…"
-              : approval
-                ? statusLabels["awaiting-approval"]
-                : statusLabels[conversation.status]}
-          </span>
-          {approval && (
-            <Button
-              variant="secondary"
-              size="sm"
-              aria-label="Review pending approval"
-              disabled={connectionLost || conversation.loading || Boolean(conversation.error)}
-              onClick={() => showChat(`approval-${approval.approvalId}`)}
-            >
-              Review approval
-            </Button>
-          )}
-          {(active || stopping) && (
-            <span
-              aria-hidden={composerVisible || undefined}
-              inert={composerVisible}
-              className={`transition-all transition-discrete duration-150 ease-out starting:opacity-0 motion-reduce:transition-none ${composerVisible ? "hidden opacity-0" : "inline-flex opacity-100"}`}
-            >
-              <Button
-                variant="ghost"
-                size="sm"
-                title="Stop agent"
-                aria-label="Stop agent"
-                aria-busy={stopping || undefined}
-                aria-describedby={stopReason ? `header-stop-reason-${thread.id}` : undefined}
-                disabled={Boolean(stopReason)}
-                onClick={() => void stop()}
-              >
-                {stopping ? (
-                  <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
-                ) : (
-                  <IconStop aria-hidden="true" className="size-3.5" />
-                )}
-                Stop agent
-              </Button>
-              {stopReason && (
-                <span id={`header-stop-reason-${thread.id}`} className="sr-only">
-                  {stopReason}
-                </span>
-              )}
+    <>
+      {chat.header &&
+        createPortal(
+          <>
+            <span role="status" className="sr-only">
+              {chat.title === "Chat" ? "" : `${chat.title}: `}
+              {conversation.loading
+                ? "Restoring conversation…"
+                : approval
+                  ? statusLabels["awaiting-approval"]
+                  : statusLabels[conversation.status]}
             </span>
-          )}
-        </>
-      )}
-    >
-      {({ showPullRequests }) => (
-        <ThreadConversation
-          thread={thread}
-          project={project}
-          conversation={conversation}
-          stop={stop}
-          stopping={stopping}
-          stopReason={stopReason}
-          stopError={stopError}
-          pullRequests={
-            thread.workspaces.length > 0 && (
-              <ThreadPullRequests
-                thread={thread}
-                project={project}
-                prompt={prompt}
-                onDetails={showPullRequests}
-              />
-            )
-          }
-        />
-      )}
-    </ThreadWorkbench>
+            {approval && (
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-label={named("Review pending approval")}
+                disabled={connectionLost || conversation.loading || Boolean(conversation.error)}
+                onClick={() => chat.showChat(`approval-${approval.approvalId}`)}
+              >
+                Review approval
+              </Button>
+            )}
+            {(active || stopping) && (
+              <span
+                aria-hidden={chat.composerVisible || undefined}
+                inert={chat.composerVisible}
+                className={`transition-all transition-discrete duration-150 ease-out starting:opacity-0 motion-reduce:transition-none ${chat.composerVisible ? "hidden opacity-0" : "inline-flex opacity-100"}`}
+              >
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  title={named("Stop agent")}
+                  aria-label={named("Stop agent")}
+                  aria-busy={stopping || undefined}
+                  aria-describedby={stopReason ? `header-stop-reason-${conversationId}` : undefined}
+                  disabled={Boolean(stopReason)}
+                  onClick={() => void stop()}
+                >
+                  {stopping ? (
+                    <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
+                  ) : (
+                    <IconStop aria-hidden="true" className="size-3.5" />
+                  )}
+                  Stop agent
+                </Button>
+                {stopReason && (
+                  <span id={`header-stop-reason-${conversationId}`} className="sr-only">
+                    {stopReason}
+                  </span>
+                )}
+              </span>
+            )}
+          </>,
+          chat.header,
+        )}
+      <ThreadConversation
+        thread={thread}
+        project={project}
+        conversationId={conversationId}
+        conversation={conversation}
+        stop={stop}
+        stopping={stopping}
+        stopReason={stopReason}
+        stopError={stopError}
+        pullRequests={
+          thread.workspaces.length > 0 && (
+            <ThreadPullRequests
+              thread={thread}
+              project={project}
+              prompt={prompt}
+              onDetails={chat.showPullRequests}
+            />
+          )
+        }
+      />
+    </>
   );
 }
 
