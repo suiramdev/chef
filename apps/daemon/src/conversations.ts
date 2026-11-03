@@ -67,7 +67,7 @@ export class ConversationManager {
       prompts: new PromptAssembler(database, dataDirectory),
       runTurn: runEngineTurn,
       coalescing,
-      settled: (threadId, status) => this.settled(threadId, status),
+      settled: (conversationId, status) => this.settled(conversationId, status),
     });
   }
 
@@ -134,7 +134,9 @@ export class ConversationManager {
   }
 
   async send(command: SendMessageCommand): Promise<MessageDelivery> {
-    if (!this.runs.busy(command.threadId)) {
+    const conversationId = command.conversationId ?? command.threadId;
+
+    if (!this.runs.busy(conversationId)) {
       await this.begin(command, true);
 
       return "started";
@@ -145,7 +147,7 @@ export class ConversationManager {
 
     this.queue.add(command, await this.attachments.stagedMetadata(command.context.attachmentIds));
     await this.callbacks.snapshotChanged();
-    this.drainIfIdle(command.threadId);
+    this.drainIfIdle(conversationId);
 
     return "queued";
   }
@@ -154,15 +156,15 @@ export class ConversationManager {
     return this.queue.view();
   }
 
-  async removeQueued(threadId: string, promptId: string): Promise<void> {
-    if (!this.queue.take(threadId, promptId))
+  async removeQueued(conversationId: string, promptId: string): Promise<void> {
+    if (!this.queue.take(conversationId, promptId))
       throw new ConversationError("This queued message was already sent or removed.");
 
     await this.callbacks.snapshotChanged();
   }
 
-  async moveQueued(threadId: string, promptId: string, toIndex: number): Promise<void> {
-    const moved = this.queue.move(threadId, promptId, toIndex);
+  async moveQueued(conversationId: string, promptId: string, toIndex: number): Promise<void> {
+    const moved = this.queue.move(conversationId, promptId, toIndex);
 
     if (moved === "missing")
       throw new ConversationError("This queued message was already sent or removed.");
@@ -170,25 +172,25 @@ export class ConversationManager {
     if (moved === "moved") await this.callbacks.snapshotChanged();
   }
 
-  async resumeQueued(threadId: string): Promise<void> {
-    if (!this.queue.resume(threadId)) return;
+  async resumeQueued(conversationId: string): Promise<void> {
+    if (!this.queue.resume(conversationId)) return;
 
     await this.callbacks.snapshotChanged();
-    this.drainIfIdle(threadId);
+    this.drainIfIdle(conversationId);
   }
 
-  async clearQueued(threadId: string): Promise<void> {
-    if (this.queue.clear(threadId)) await this.callbacks.snapshotChanged();
+  async clearQueued(conversationId: string): Promise<void> {
+    if (this.queue.clear(conversationId)) await this.callbacks.snapshotChanged();
   }
 
-  async steerQueued(threadId: string, promptId: string): Promise<MessageDelivery> {
-    const taken = this.queue.take(threadId, promptId);
+  async steerQueued(conversationId: string, promptId: string): Promise<MessageDelivery> {
+    const taken = this.queue.take(conversationId, promptId);
 
     if (!taken) throw new ConversationError("This queued message was already sent or removed.");
     const { message, index, paused } = taken;
 
     try {
-      if (!this.runs.busy(threadId)) {
+      if (!this.runs.busy(conversationId)) {
         await this.begin(message.command, false);
 
         return "started";
@@ -231,7 +233,13 @@ export class ConversationManager {
 
     return (
       intent !== "never" &&
-      this.runs.steer(thread.id, project, command.prompt, command.context, skills)
+      this.runs.steer(
+        command.conversationId ?? thread.id,
+        project,
+        command.prompt,
+        command.context,
+        skills,
+      )
     );
   }
 
@@ -243,6 +251,8 @@ export class ConversationManager {
     const project = snapshot.projects.find((item) => item.id === thread?.projectId);
 
     if (!thread || !project) throw new ConversationError("This Thread no longer exists.");
+    await this.target(thread.id, command.conversationId);
+
     if (!thread.harnessId)
       throw new ConversationError(
         "This historical Thread contains terminal Sessions, not an agent conversation. Start a new conversation in its Project.",
@@ -279,7 +289,9 @@ export class ConversationManager {
   }
 
   private begin(command: SendMessageCommand, resume: boolean): Promise<void> {
-    return this.runs.claim(command.threadId, async () => {
+    const conversationId = command.conversationId ?? command.threadId;
+
+    return this.runs.claim(conversationId, async () => {
       const { thread, project, agent } = await this.resolve(command);
 
       await this.runs.reserve(
@@ -290,34 +302,35 @@ export class ConversationManager {
         command.context,
         false,
         new Map(),
+        conversationId,
       );
 
-      if (resume) this.queue.resume(command.threadId);
+      if (resume) this.queue.resume(conversationId);
       await this.callbacks.snapshotChanged();
     });
   }
 
-  private settled(threadId: string, status: ConversationStatus): void {
+  private settled(conversationId: string, status: ConversationStatus): void {
     if (this.runs.closing) return;
 
-    if (status === "completed") this.drainSoon(threadId);
-    else if (this.queue.pause(threadId))
+    if (status === "completed") this.drainSoon(conversationId);
+    else if (this.queue.pause(conversationId))
       void this.callbacks
         .snapshotChanged()
         .catch((cause: unknown) => this.callbacks.reportError(cause));
   }
 
-  private drainIfIdle(threadId: string): void {
-    if (!this.runs.busy(threadId)) this.drainSoon(threadId);
+  private drainIfIdle(conversationId: string): void {
+    if (!this.runs.busy(conversationId)) this.drainSoon(conversationId);
   }
 
-  private drainSoon(threadId: string): void {
-    void this.drain(threadId).catch((cause: unknown) => this.callbacks.reportError(cause));
+  private drainSoon(conversationId: string): void {
+    void this.drain(conversationId).catch((cause: unknown) => this.callbacks.reportError(cause));
   }
 
-  private async drain(threadId: string): Promise<void> {
-    if (this.runs.busy(threadId) || this.runs.closing) return;
-    const message = this.queue.next(threadId);
+  private async drain(conversationId: string): Promise<void> {
+    if (this.runs.busy(conversationId) || this.runs.closing) return;
+    const message = this.queue.next(conversationId);
 
     if (!message) return;
 
@@ -326,8 +339,8 @@ export class ConversationManager {
     } catch (cause) {
       this.queue.restore(message);
 
-      if (!this.runs.busy(threadId)) {
-        this.queue.pause(threadId);
+      if (!this.runs.busy(conversationId)) {
+        this.queue.pause(conversationId);
         this.callbacks.reportError(cause);
       }
 
@@ -335,41 +348,64 @@ export class ConversationManager {
     }
   }
 
-  async replay(threadId: string, after = 0) {
+  async create(threadId: string): Promise<string> {
+    if (this.runs.closing) throw new ConversationError("The local service is shutting down.");
     const thread = (await this.database.snapshot()).threads.find((item) => item.id === threadId);
 
     if (!thread) throw new ConversationError("This Thread no longer exists.");
-    const replay = await this.database.conversationReplay(threadId, after);
+    if (!thread.harnessId)
+      throw new ConversationError(
+        "This historical Thread contains terminal Sessions, not an agent conversation. Start a new conversation in its Project.",
+        "account",
+      );
 
-    return { thread, ...replay };
+    return this.database.createConversation(threadId);
+  }
+
+  async target(threadId: string, conversationId = threadId): Promise<string> {
+    if ((await this.database.conversationThread(conversationId)) !== threadId)
+      throw new ConversationError("This chat no longer belongs to the Thread.");
+
+    return conversationId;
+  }
+
+  async replay(threadId: string, conversationId = threadId, after = 0) {
+    const thread = (await this.database.snapshot()).threads.find((item) => item.id === threadId);
+
+    if (!thread) throw new ConversationError("This Thread no longer exists.");
+    await this.target(threadId, conversationId);
+    const replay = await this.database.conversationReplay(conversationId, after);
+
+    return { thread, conversationId, ...replay };
   }
 
   activity(): ThreadActivity[] {
     return this.runs.activity();
   }
 
-  cancel(threadId: string): Promise<void> {
-    return this.runs.cancel(threadId);
+  // SAFETY: conversation ids are unique across Threads, so a run is found by its conversation alone.
+  cancel(conversationId: string): Promise<void> {
+    return this.runs.cancel(conversationId);
   }
 
-  async rewind(threadId: string, messageId: string): Promise<void> {
+  async rewind(threadId: string, conversationId: string, messageId: string): Promise<void> {
     const thread = (await this.database.snapshot()).threads.find((item) => item.id === threadId);
 
     if (!thread) throw new ConversationError("This Thread no longer exists.");
     if (!thread.harnessId || !EngineRegistry.find(thread.harnessId)?.capabilities.session.rewind)
       throw new ConversationError("This Thread's harness doesn't support rewinding.");
 
-    await this.runs.rewind(threadId, messageId);
+    await this.runs.rewind(conversationId, messageId);
   }
 
   async respond(
-    threadId: string,
+    conversationId: string,
     approvalId: string,
     decision: "allow" | "deny",
     answers?: Readonly<Record<string, string>>,
     scope: "once" | "always" = "once",
   ): Promise<void> {
-    return this.runs.respond(threadId, approvalId, decision, answers, scope);
+    return this.runs.respond(conversationId, approvalId, decision, answers, scope);
   }
 
   async stageAttachment(input: {

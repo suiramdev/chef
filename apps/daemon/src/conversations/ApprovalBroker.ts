@@ -41,7 +41,7 @@ export interface ApprovalPolicy {
 
 export interface ApprovalHost<Run> {
   readonly database: Pick<Database, "approvalRules" | "addApprovalRule" | "setThreadPlanMode">;
-  run(threadId: string): Run | undefined;
+  run(conversationId: string): Run | undefined;
   emit(run: Run, events: readonly EventBody[]): Promise<void>;
   snapshotChanged(): Promise<void>;
 }
@@ -166,13 +166,13 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
   }
 
   async respond(
-    threadId: string,
+    conversationId: string,
     approvalId: string,
     decision: "allow" | "deny",
     answers?: Readonly<Record<string, string>>,
     scope: "once" | "always" = "once",
   ): Promise<void> {
-    const root = this.host.run(threadId);
+    const root = this.host.run(conversationId);
     const run =
       root &&
       [root, ...root.children.values()].find((item) => approvalId.startsWith(`${item.id}:`));
@@ -206,7 +206,7 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
           await this.host.database.addApprovalRule(remembered.repositoryId, remembered.rule);
 
         if (approval.plan && decision === "allow" && root) {
-          await this.host.database.setThreadPlanMode(threadId, false);
+          await this.host.database.setThreadPlanMode(root.thread.id, false);
           root.thread = { ...root.thread, planMode: false };
           await this.host.snapshotChanged();
         }
@@ -255,6 +255,6 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
           pending.remembered?.repositoryId === remembered.repositoryId &&
           pending.remembered.allowedBy(remembered.rule)
         )
-          await this.respond(threadId, id, "allow");
+          await this.respond(conversationId, id, "allow");
   }
 }

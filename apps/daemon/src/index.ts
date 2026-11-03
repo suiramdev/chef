@@ -561,7 +561,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
     );
 
     const conversations = new ConversationManager(store, dataDir, accounts, {
-      publish: (event) => broadcast({ type: "conversation-event", event }),
+      publish: (event, conversationId) =>
+        broadcast({ type: "conversation-event", conversationId, event }),
       snapshotChanged: async () =>
         broadcast({ type: "snapshot-changed", snapshot: await readSnapshot() }),
       reportError: (cause) => reportError("conversation_failed", cause),
@@ -1278,7 +1279,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
           if (command.type === "conversation") {
             const state = yield* attempt(() =>
-              conversations.replay(command.threadId, command.after),
+              conversations.replay(command.threadId, command.conversationId, command.after),
             );
 
             send({ id, type: "conversation-state", ...state });
@@ -1295,8 +1296,23 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
               yield* attempt(() => store.markDraftLaunched(draftId, thread.id)).pipe(Effect.ignore);
 
             const snapshot = yield* attempt(() => readSnapshot());
-            send({ id, type: "conversation-started", threadId: thread.id, snapshot });
+            send({
+              id,
+              type: "conversation-started",
+              threadId: thread.id,
+              conversationId: thread.id,
+              snapshot,
+            });
+
             broadcast({ type: "snapshot-changed", snapshot });
+
+            return;
+          }
+
+          if (command.type === "create-conversation") {
+            const conversationId = yield* attempt(() => conversations.create(command.threadId));
+
+            send({ id, type: "conversation-created", threadId: command.threadId, conversationId });
 
             return;
           }
@@ -1317,32 +1333,64 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                 attempt(() => conversations.send(message)),
               ),
               Match.when({ type: "steer-queued-prompt" }, (queued) =>
-                attempt(() => conversations.steerQueued(queued.threadId, queued.promptId)),
+                attempt(async () =>
+                  conversations.steerQueued(
+                    await conversations.target(queued.threadId, queued.conversationId),
+                    queued.promptId,
+                  ),
+                ),
               ),
               Match.when({ type: "resume-queued-prompts" }, (queue) =>
-                attempt(() => conversations.resumeQueued(queue.threadId)),
+                attempt(async () =>
+                  conversations.resumeQueued(
+                    await conversations.target(queue.threadId, queue.conversationId),
+                  ),
+                ),
               ),
               Match.when({ type: "clear-queued-prompts" }, (queue) =>
-                attempt(() => conversations.clearQueued(queue.threadId)),
+                attempt(async () =>
+                  conversations.clearQueued(
+                    await conversations.target(queue.threadId, queue.conversationId),
+                  ),
+                ),
               ),
               Match.when({ type: "remove-queued-prompt" }, (queued) =>
-                attempt(() => conversations.removeQueued(queued.threadId, queued.promptId)),
+                attempt(async () =>
+                  conversations.removeQueued(
+                    await conversations.target(queued.threadId, queued.conversationId),
+                    queued.promptId,
+                  ),
+                ),
               ),
               Match.when({ type: "move-queued-prompt" }, (queued) =>
-                attempt(() =>
-                  conversations.moveQueued(queued.threadId, queued.promptId, queued.toIndex),
+                attempt(async () =>
+                  conversations.moveQueued(
+                    await conversations.target(queued.threadId, queued.conversationId),
+                    queued.promptId,
+                    queued.toIndex,
+                  ),
                 ),
               ),
               Match.when({ type: "cancel-run" }, (run) =>
-                attempt(() => conversations.cancel(run.threadId)),
+                attempt(async () =>
+                  conversations.cancel(
+                    await conversations.target(run.threadId, run.conversationId),
+                  ),
+                ),
               ),
               Match.when({ type: "rewind-thread" }, (rewind) =>
-                attempt(() => conversations.rewind(rewind.threadId, rewind.messageId)),
+                attempt(async () =>
+                  conversations.rewind(
+                    rewind.threadId,
+                    await conversations.target(rewind.threadId, rewind.conversationId),
+                    rewind.messageId,
+                  ),
+                ),
               ),
               Match.when({ type: "respond-approval" }, (approval) =>
-                attempt(() =>
+                attempt(async () =>
                   conversations.respond(
-                    approval.threadId,
+                    await conversations.target(approval.threadId, approval.conversationId),
                     approval.approvalId,
                     approval.decision,
                     approval.answers,

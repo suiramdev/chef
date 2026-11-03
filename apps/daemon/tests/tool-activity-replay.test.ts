@@ -87,7 +87,11 @@ const identity = {
 };
 
 function wireActivity(activity: ToolActivity) {
-  return { type: "conversation-event", event: { ...identity, type: "tool-activity", ...activity } };
+  return {
+    type: "conversation-event",
+    conversationId: identity.threadId,
+    event: { ...identity, type: "tool-activity", ...activity },
+  };
 }
 
 const activityLifecycle = ({
@@ -269,15 +273,29 @@ describe("durable tool activity at the database and protocol boundary", () => {
       input: "printf safe",
     };
 
-    expect(decodeResponse({ type: "conversation-event", event: oldApproval })).toEqual({
+    expect(
+      decodeResponse({
+        type: "conversation-event",
+        conversationId: identity.threadId,
+        event: oldApproval,
+      }),
+    ).toEqual({
       type: "conversation-event",
+      conversationId: identity.threadId,
       event: oldApproval,
     });
 
     const correlated = { ...oldApproval, approvalId: "approval-current", callId: "actual-tool-id" };
 
-    expect(decodeResponse({ type: "conversation-event", event: correlated })).toEqual({
+    expect(
+      decodeResponse({
+        type: "conversation-event",
+        conversationId: identity.threadId,
+        event: correlated,
+      }),
+    ).toEqual({
       type: "conversation-event",
+      conversationId: identity.threadId,
       event: correlated,
     });
 
@@ -285,6 +303,7 @@ describe("durable tool activity at the database and protocol boundary", () => {
       expect(() =>
         decodeResponse({
           type: "conversation-event",
+          conversationId: identity.threadId,
           event: {
             ...identity,
             type: "tool-activity",

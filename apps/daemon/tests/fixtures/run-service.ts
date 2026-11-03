@@ -30,6 +30,7 @@ const terminal: ReadonlySet<string> = new Set(["completed", "failed", "cancelled
 
 class Runs {
   readonly events: ConversationEvent[] = [];
+  readonly conversations = new Map<ConversationEvent, string>();
   readonly failures: unknown[] = [];
   readonly service: RunService;
   private waiting: Array<() => void> = [];
@@ -39,8 +40,9 @@ class Runs {
       database,
       dataDirectory,
       callbacks: {
-        publish: (event) => {
+        publish: (event, conversationId) => {
           this.events.push(event);
+          this.conversations.set(event, conversationId);
 
           for (const wake of this.waiting.splice(0)) wake();
         },
@@ -66,16 +68,21 @@ class Runs {
     }
   }
 
-  finished(threadId: string) {
+  finished(threadId: string, conversationId = threadId) {
     return this.next(
       (event): event is RunStatus =>
-        event.type === "run-status" && event.threadId === threadId && terminal.has(event.status),
+        event.type === "run-status" &&
+        event.threadId === threadId &&
+        this.conversations.get(event) === conversationId &&
+        terminal.has(event.status),
     );
   }
 
-  lifecycle(threadId: string) {
+  lifecycle(threadId: string, conversationId = threadId) {
     return this.events.flatMap((event) => {
-      if (event.threadId !== threadId) return [];
+      if (event.threadId !== threadId || this.conversations.get(event) !== conversationId)
+        return [];
+
       if (event.type === "message-start") return [`message-start:${event.role}`];
       if (event.type === "run-status") return [`run-status:${event.status}`];
 
@@ -162,15 +169,21 @@ await runPromise(
               archivedAt: null,
             });
 
-            const reserve = (target: Thread, scenario: ControlledScenario) =>
+            const reserve = (
+              target: Thread,
+              scenario: ControlledScenario,
+              create = true,
+              conversationId?: string,
+            ) =>
               runs.service.reserve(
                 target,
                 project,
                 agent,
                 JSON.stringify(scenario),
                 { mentions: [], attachmentIds: [] },
-                true,
+                create,
                 new Map(),
+                conversationId,
               );
 
             const completed = thread("Completed run");
@@ -199,20 +212,83 @@ await runPromise(
             );
 
             await assert.rejects(
-              reserve(held, { steps: [text("A second run.")] }),
+              reserve(held, { steps: [text("A second run.")] }, false),
               (cause: unknown) =>
                 cause instanceof ConversationError &&
                 cause.message ===
-                  "This Thread already has an active run. Wait for it to finish or stop it first.",
+                  "This chat already has an active run. Wait for it to finish or stop it first.",
             );
 
-            assert.deepEqual(runs.service.activity(), [{ threadId: held.id, status: "running" }]);
+            assert.deepEqual(runs.service.activity(), [
+              { threadId: held.id, conversationId: held.id, status: "running" },
+            ]);
+
+            const second = await database.createConversation(held.id);
+            assert.deepEqual(await database.threadConversations(held.id), [held.id, second]);
+
+            await reserve(
+              held,
+              { holdOpen: true, steps: [startMessage("msg-second"), text("Second chat.")] },
+              false,
+              second,
+            );
+
+            await runs.next(
+              (event): event is Extract<ConversationEvent, { type: "message-delta" }> =>
+                event.type === "message-delta" &&
+                event.text === "Second chat." &&
+                runs.conversations.get(event) === second,
+            );
+
+            assert.deepEqual(
+              runs.service
+                .activity()
+                .map((entry) => entry.conversationId)
+                .sort(),
+              [held.id, second].sort(),
+            );
+
+            const primaryReplay = await database.conversationReplay(held.id, 0);
+            const secondReplay = await database.conversationReplay(second, 0);
+            assert.equal(secondReplay.events[0]?.sequence, 1);
+            assert.ok(
+              secondReplay.events.some(
+                (event) => event.type === "message-delta" && event.text === "Second chat.",
+              ),
+            );
+
+            assert.ok(
+              primaryReplay.events.every(
+                (event) => event.type !== "message-delta" || event.text !== "Second chat.",
+              ),
+            );
+
+            await runs.service.cancel(second);
+            assert.equal((await runs.finished(held.id, second)).status, "cancelled");
+            assert.deepEqual(runs.service.activity(), [
+              { threadId: held.id, conversationId: held.id, status: "running" },
+            ]);
 
             await runs.service.cancel(held.id);
             const cancelled = await runs.finished(held.id);
 
             assert.equal(cancelled.status, "cancelled");
             assert.deepEqual(runs.service.activity(), []);
+            assert.deepEqual(runs.lifecycle(held.id, second), [
+              "message-start:user",
+              "message-end",
+              "run-status:preparing",
+              "run-status:running",
+              "message-start:assistant",
+              "message-end",
+              "run-status:cancelled",
+            ]);
+
+            await assert.rejects(
+              database.conversationReplay(randomUUID(), 0),
+              /Conversation no longer exists/,
+            );
+
             assert.deepEqual(runs.failures, []);
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );

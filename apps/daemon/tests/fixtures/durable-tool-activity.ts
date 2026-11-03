@@ -209,6 +209,7 @@ function replay() {
                         id: "replay-request",
                         type: "conversation-state",
                         thread,
+                        conversationId: thread.id,
                         ...replayPage,
                       }),
                     ),

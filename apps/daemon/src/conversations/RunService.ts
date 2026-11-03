@@ -59,7 +59,7 @@ const titleSchema = {
 };
 
 const activeRunMessage =
-  "This Thread already has an active run. Wait for it to finish or stop it first.";
+  "This chat already has an active run. Wait for it to finish or stop it first.";
 
 export interface LiveRun extends ApprovalRun<LiveRun> {
   finished: Promise<void>;
@@ -67,11 +67,12 @@ export interface LiveRun extends ApprovalRun<LiveRun> {
   parent?: LiveRun;
   children: Map<string, LiveRun>;
   status: ConversationStatus;
+  readonly conversationId: string;
   steering?: { session: EngineSession; projector: EventProjector };
 }
 
 export interface ConversationCallbacks {
-  publish(event: ConversationEvent): void;
+  publish(event: ConversationEvent, conversationId: string): void;
   snapshotChanged(): Promise<void>;
   reportError(cause: unknown): void;
 }
@@ -85,12 +86,14 @@ export interface RunServiceDependencies {
   readonly prompts: PromptAssembler;
   readonly runTurn: typeof runEngineTurn;
   readonly coalescing?: Coalescing;
-  readonly settled?: (threadId: string, status: ConversationStatus) => void;
+  readonly settled?: (conversationId: string, status: ConversationStatus) => void;
 }
 
 export class RunService {
   private readonly runs = new Map<string, LiveRun>();
   private readonly reserving = new Set<string>();
+  // SAFETY: chats of one Thread share its workspaces, so they may run in parallel; only workspace preparation is serialized per Thread.
+  private readonly preparing = new Map<string, Promise<void>>();
   private stopping = false;
   private readonly database: Database;
   private readonly dataDirectory: string;
@@ -100,7 +103,7 @@ export class RunService {
   private readonly prompts: PromptAssembler;
   private readonly runTurn: typeof runEngineTurn;
   private readonly coalescing?: Coalescing;
-  private readonly settled?: (threadId: string, status: ConversationStatus) => void;
+  private readonly settled?: (conversationId: string, status: ConversationStatus) => void;
   private readonly approvals: ApprovalBroker<LiveRun>;
   private readonly delegations: DelegationService;
 
@@ -117,7 +120,7 @@ export class RunService {
 
     this.approvals = new ApprovalBroker({
       database: this.database,
-      run: (threadId) => this.runs.get(threadId),
+      run: (conversationId) => this.runs.get(conversationId),
       emit: (run, events) => this.emit(run, events),
       snapshotChanged: () => this.callbacks.snapshotChanged(),
     });
@@ -131,7 +134,7 @@ export class RunService {
       emit: (run, events) => this.emit(run, events),
       serialize: (run, work) => this.serialize(run, work),
       track: (run, update) => this.track(run, update),
-      publish: (event) => this.callbacks.publish(event),
+      publish: (event, conversationId) => this.callbacks.publish(event, conversationId),
       reportError: (cause) => this.callbacks.reportError(cause),
     });
   }
@@ -140,20 +143,20 @@ export class RunService {
     return this.stopping;
   }
 
-  busy(threadId: string): boolean {
-    return this.reserving.has(threadId) || this.runs.has(threadId);
+  busy(conversationId: string): boolean {
+    return this.reserving.has(conversationId) || this.runs.has(conversationId);
   }
 
-  async claim<T>(threadId: string, work: () => Promise<T>): Promise<T> {
-    if (this.busy(threadId)) throw new ConversationError(activeRunMessage);
+  async claim<T>(conversationId: string, work: () => Promise<T>): Promise<T> {
+    if (this.busy(conversationId)) throw new ConversationError(activeRunMessage);
 
-    this.reserving.add(threadId);
+    this.reserving.add(conversationId);
 
     return runPromise(
       attempt(work).pipe(
         Effect.ensuring(
           Effect.sync(() => {
-            this.reserving.delete(threadId);
+            this.reserving.delete(conversationId);
           }),
         ),
       ),
@@ -164,14 +167,16 @@ export class RunService {
     return [...this.runs.values()].flatMap((run) => {
       const status = this.activityOf(run);
 
-      return status ? [{ threadId: run.thread.id, status }] : [];
+      return status
+        ? [{ threadId: run.thread.id, conversationId: run.conversationId, status }]
+        : [];
     });
   }
 
-  async cancel(threadId: string): Promise<void> {
-    const run = this.runs.get(threadId);
+  async cancel(conversationId: string): Promise<void> {
+    const run = this.runs.get(conversationId);
 
-    if (!run) throw new ConversationError("This Thread has no active run to stop.");
+    if (!run) throw new ConversationError("This chat has no active run to stop.");
     run.controller.abort(new ConversationError("Run stopped by you."));
 
     for (const approval of run.approvals.values())
@@ -180,28 +185,28 @@ export class RunService {
     await run.finished;
   }
 
-  async rewind(threadId: string, messageId: string): Promise<void> {
+  async rewind(conversationId: string, messageId: string): Promise<void> {
     if (this.stopping) throw new ConversationError("The local service is shutting down.");
 
-    const rewound = await this.claim(threadId, () =>
-      this.database.rewindConversation(threadId, messageId).catch((cause: unknown) => {
+    const rewound = await this.claim(conversationId, () =>
+      this.database.rewindConversation(conversationId, messageId).catch((cause: unknown) => {
         throw cause instanceof ConversationRewindError
           ? new ConversationError(cause.message)
           : cause;
       }),
     );
 
-    this.callbacks.publish(rewound);
+    this.callbacks.publish(rewound, conversationId);
   }
 
   respond(
-    threadId: string,
+    conversationId: string,
     approvalId: string,
     decision: "allow" | "deny",
     answers?: Readonly<Record<string, string>>,
     scope: "once" | "always" = "once",
   ): Promise<void> {
-    return this.approvals.respond(threadId, approvalId, decision, answers, scope);
+    return this.approvals.respond(conversationId, approvalId, decision, answers, scope);
   }
 
   async close(): Promise<void> {
@@ -321,13 +326,13 @@ export class RunService {
   }
 
   async steer(
-    threadId: string,
+    conversationId: string,
     project: Project,
     prompt: string,
     requested: PromptContext,
     skills: readonly LocatedSkill[],
   ): Promise<boolean> {
-    const run = this.runs.get(threadId);
+    const run = this.runs.get(conversationId);
     const steering = run?.steering;
     const steer = steering?.session.steer;
 
@@ -376,7 +381,7 @@ export class RunService {
             : cause;
         });
 
-      for (const event of events) this.callbacks.publish(event);
+      for (const event of events) this.callbacks.publish(event, run.conversationId);
     });
   }
 
@@ -388,9 +393,10 @@ export class RunService {
     requested: PromptContext,
     create: boolean,
     baseBranches: ReadonlyMap<string, string>,
+    conversationId = thread.id,
   ): Promise<void> {
     if (this.stopping) throw new ConversationError("The local service is shutting down.");
-    if (this.runs.has(thread.id)) throw new ConversationError(activeRunMessage);
+    if (this.runs.has(conversationId)) throw new ConversationError(activeRunMessage);
 
     const located = await this.validate(thread, project, agent, prompt, requested);
     const reservation = Promise.withResolvers<void>();
@@ -404,24 +410,25 @@ export class RunService {
       children: new Map(),
       ended: false,
       status: "preparing",
+      conversationId,
     };
 
     const events = await this.database
-      .beginConversationRun(thread, run.id, prompt, create, requested)
+      .beginConversationRun(thread, run.id, prompt, create, requested, conversationId)
       .catch((cause: unknown) => {
         throw cause instanceof AttachmentUnavailableError
           ? new ConversationError(cause.message, cause.field)
           : cause;
       });
 
-    this.runs.set(thread.id, run);
+    this.runs.set(conversationId, run);
     const start = events.find((event) => event.type === "message-start");
     const context: MessageContext = {
       mentions: requested.mentions,
       attachments: (start?.type === "message-start" && start.context?.attachments) || [],
     };
 
-    for (const event of events) this.callbacks.publish(event);
+    for (const event of events) this.callbacks.publish(event, conversationId);
     void this.execute(run, project, agent, prompt, context, located, baseBranches)
       .then(reservation.resolve, reservation.reject)
       .finally(() =>
@@ -429,10 +436,10 @@ export class RunService {
           run.ended = true;
           run.steering = undefined;
 
-          if (this.runs.get(thread.id) === run) this.runs.delete(thread.id);
+          if (this.runs.get(conversationId) === run) this.runs.delete(conversationId);
         })
           .catch((cause: unknown) => this.callbacks.reportError(cause))
-          .finally(() => this.settled?.(thread.id, run.status)),
+          .finally(() => this.settled?.(conversationId, run.status)),
       );
 
     void run.finished.catch((cause: unknown) => this.callbacks.reportError(cause));
@@ -447,7 +454,7 @@ export class RunService {
   }
 
   private activityOf(root: LiveRun): ThreadActivity["status"] | null {
-    if (root.ended || this.runs.get(root.thread.id) !== root) return null;
+    if (root.ended || this.runs.get(root.conversationId) !== root) return null;
     if (
       root.status !== "preparing" &&
       root.status !== "running" &&
@@ -468,6 +475,21 @@ export class RunService {
     update();
 
     if (this.activityOf(root) !== before) await this.callbacks.snapshotChanged();
+  }
+
+  private exclusively<T>(threadId: string, work: () => Promise<T>): Promise<T> {
+    const operation = (this.preparing.get(threadId) ?? Promise.resolve()).then(work);
+    const settled = operation.then(
+      () => undefined,
+      () => undefined,
+    );
+
+    this.preparing.set(threadId, settled);
+    void settled.then(() => {
+      if (this.preparing.get(threadId) === settled) this.preparing.delete(threadId);
+    });
+
+    return operation;
   }
 
   private serialize<T>(run: LiveRun, work: () => Promise<T>): Promise<T> {
@@ -494,7 +516,7 @@ export class RunService {
           }),
         );
 
-      for (const event of committed) this.callbacks.publish(event);
+      for (const event of committed) this.callbacks.publish(event, run.conversationId);
 
       const status = committed.findLast((event) => event.type === "run-status");
 
@@ -582,65 +604,75 @@ export class RunService {
         await mkdir(directory, { recursive: true, mode: 0o700 });
         const cwd = await realpath(directory);
 
-        const session = await this.database.conversationSession(run.thread.id);
+        const session = await this.database.conversationSession(run.conversationId);
 
-        const planned =
-          repositoryIds.length > 0
-            ? repositoryIds
-            : run.thread.workspaces.length === 0 && !session
-              ? project.repositories.map((repository) => repository.id)
-              : [];
+        await this.exclusively(run.thread.id, async () => {
+          const current = (await this.database.snapshot()).threads.find(
+            (item) => item.id === run.thread.id,
+          );
 
-        const prepared: ThreadWorkspace[] = [...run.thread.workspaces];
-        const newRepositories = planned.filter(
-          (id) => !prepared.some((workspace) => workspace.repositoryId === id),
-        );
+          if (current)
+            run.thread = { ...run.thread, name: current.name, workspaces: current.workspaces };
 
-        const needsBranch = run.thread.mode === "worktree" && newRepositories.length > 0;
-        const rename = run.thread.name === defaultThreadName;
+          const planned =
+            repositoryIds.length > 0
+              ? repositoryIds
+              : run.thread.workspaces.length === 0 && !session
+                ? project.repositories.map((repository) => repository.id)
+                : [];
 
-        if (rename || needsBranch) titling = this.titleAndBranch(run, agent, cwd, prompt, rename);
+          const prepared: ThreadWorkspace[] = [...run.thread.workspaces];
+          const newRepositories = planned.filter(
+            (id) => !prepared.some((workspace) => workspace.repositoryId === id),
+          );
 
-        const branch = needsBranch ? threadBranch((await titling) || prompt) : null;
+          const needsBranch = run.thread.mode === "worktree" && newRepositories.length > 0;
+          const rename = run.thread.name === defaultThreadName;
 
-        const acquire = async (index: number): Promise<void> => {
-          run.controller.signal.throwIfAborted();
-          const selected = newRepositories[index];
+          if (rename || needsBranch) titling = this.titleAndBranch(run, agent, cwd, prompt, rename);
 
-          if (!selected) {
-            run.thread = { ...run.thread, workspaces: prepared };
+          const branch = needsBranch ? threadBranch((await titling) || prompt) : null;
 
-            await this.database.updateThread(run.thread);
+          const acquire = async (index: number): Promise<void> => {
+            run.controller.signal.throwIfAborted();
+            const selected = newRepositories[index];
 
-            return;
-          }
+            if (!selected) {
+              run.thread = { ...run.thread, workspaces: prepared };
 
-          const repository = project.repositories.find((item) => item.id === selected)!;
+              await this.database.updateThread(run.thread);
 
-          if (run.thread.mode === "checkout") {
-            prepared.push({
-              repositoryId: repository.id,
-              ...(await inspectThreadCheckout(repository.repositoryPath, run.controller.signal)),
-            });
+              return;
+            }
 
-            await acquire(index + 1);
-          } else {
-            await withWorktree(
-              repository,
-              branch!,
-              baseBranches.get(repository.id) ??
-                (await projectBaseBranch(repository, run.controller.signal)),
-              join(this.dataDirectory, "worktrees", run.thread.id),
-              async (workspace) => {
-                prepared.push(workspace);
-                await acquire(index + 1);
-              },
-              run.controller.signal,
-            );
-          }
-        };
+            const repository = project.repositories.find((item) => item.id === selected)!;
 
-        await acquire(0);
+            if (run.thread.mode === "checkout") {
+              prepared.push({
+                repositoryId: repository.id,
+                ...(await inspectThreadCheckout(repository.repositoryPath, run.controller.signal)),
+              });
+
+              await acquire(index + 1);
+            } else {
+              await withWorktree(
+                repository,
+                branch!,
+                baseBranches.get(repository.id) ??
+                  (await projectBaseBranch(repository, run.controller.signal)),
+                join(this.dataDirectory, "worktrees", run.thread.id),
+                async (workspace) => {
+                  prepared.push(workspace);
+                  await acquire(index + 1);
+                },
+                run.controller.signal,
+              );
+            }
+          };
+
+          await acquire(0);
+        });
+
         await this.callbacks.snapshotChanged();
         const paths: string[] = [];
 
@@ -727,7 +759,11 @@ export class RunService {
           approve: (approval) => attempt(() => approve(approval)),
           ready: (token) =>
             attempt(() =>
-              this.database.setConversationSession(run.thread.id, token.value, workingDirectory),
+              this.database.setConversationSession(
+                run.conversationId,
+                token.value,
+                workingDirectory,
+              ),
             ),
           checkpoint: (sessionId, checkpoint) =>
             attempt(() => this.database.setRunCheckpoint(run.id, sessionId, checkpoint)),
