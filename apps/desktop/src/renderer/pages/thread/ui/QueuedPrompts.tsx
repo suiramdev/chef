@@ -6,7 +6,7 @@ import { IconPause } from "@central-icons-react/round-outlined-radius-3-stroke-2
 import { IconPlay } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlay";
 import { IconSend } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSend";
 import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
-import type { PromptQueue, QueuedPrompt } from "@chef/domain";
+import type { PromptQueue, QueuedPrompt, Repository } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
   Collapsible,
@@ -15,21 +15,24 @@ import {
 } from "@chef/ui/components/collapsible";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
 import { useQueueDrag } from "../model/use-queue-drag";
+import { mentionedText, unmentionedAttachments } from "./UserMessageText";
 
 export const steerUnsupported = "This agent can't take messages mid-response.";
 
-function preview(queued: QueuedPrompt): string {
-  const line = queued.prompt.trim().split("\n", 1)[0] ?? "";
-  const files =
-    queued.attachments > 0
-      ? ` (${queued.attachments} ${queued.attachments === 1 ? "attachment" : "attachments"})`
-      : "";
+function preview(queued: QueuedPrompt, repositories: ReadonlyArray<Repository>): ReactNode[] {
+  const { mentions, attachments } = queued.context;
+  const unmentioned = unmentionedAttachments(queued.context).length;
 
-  return `${line}${files}`;
+  const parts = mentionedText({ attachments, text: queued.prompt, mentions, repositories });
+
+  if (unmentioned > 0)
+    parts.push(` (${unmentioned} ${unmentioned === 1 ? "attachment" : "attachments"})`);
+
+  return parts;
 }
 
 function countLabel(count: number): string {
@@ -39,12 +42,14 @@ function countLabel(count: number): string {
 export function QueuedPrompts({
   threadId,
   queue,
+  repositories,
   active,
   canSteer,
   disabled,
 }: {
   threadId: string;
   queue: PromptQueue | undefined;
+  repositories: ReadonlyArray<Repository>;
   active: boolean;
   canSteer: boolean;
   disabled: boolean;
@@ -208,7 +213,7 @@ export function QueuedPrompts({
                         <TooltipContent>Drag to reorder</TooltipContent>
                       </Tooltip>
                       <span className="min-w-0 flex-1 truncate text-sm" title={queued.prompt}>
-                        {preview(queued)}
+                        {preview(queued, repositories)}
                       </span>
                       <Tooltip>
                         <TooltipTrigger render={<span className="inline-flex" />}>

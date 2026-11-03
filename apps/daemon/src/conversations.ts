@@ -143,7 +143,7 @@ export class ConversationManager {
     if (await this.steer(command, command.delivery === "steer" ? "requested" : "never"))
       return "steered";
 
-    this.queue.add(command);
+    this.queue.add(command, await this.attachments.stagedMetadata(command.context.attachmentIds));
     await this.callbacks.snapshotChanged();
     this.drainIfIdle(command.threadId);
 

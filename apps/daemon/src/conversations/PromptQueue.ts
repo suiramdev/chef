@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 
-import type { PromptQueue as PromptQueueView } from "@chef/domain";
+import type { MessageAttachment, PromptQueue as PromptQueueView } from "@chef/domain";
 import type { SendMessageCommand } from "@chef/protocol";
 
 export interface QueuedMessage {
   readonly id: string;
   readonly command: SendMessageCommand;
+  readonly attachments: ReadonlyArray<MessageAttachment>;
 }
 
 interface ThreadQueue {
@@ -16,8 +17,8 @@ interface ThreadQueue {
 export class PromptQueue {
   private readonly threads = new Map<string, ThreadQueue>();
 
-  add(command: SendMessageCommand): void {
-    const message = { id: randomUUID(), command };
+  add(command: SendMessageCommand, attachments: ReadonlyArray<MessageAttachment>): void {
+    const message = { id: randomUUID(), command, attachments };
     const queue = this.threads.get(command.threadId);
 
     if (queue) queue.messages.push(message);
@@ -96,10 +97,10 @@ export class PromptQueue {
     return [...this.threads].map(([threadId, queue]) => ({
       threadId,
       paused: queue.paused,
-      prompts: queue.messages.map(({ id, command }) => ({
+      prompts: queue.messages.map(({ id, command, attachments }) => ({
         id,
         prompt: command.prompt,
-        attachments: command.context.attachmentIds.length,
+        context: { mentions: command.context.mentions, attachments },
       })),
     }));
   }

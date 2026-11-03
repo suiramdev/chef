@@ -194,6 +194,22 @@ export class AttachmentService {
     return { attachment, data: data.toString("base64") };
   }
 
+  stagedMetadata(attachmentIds: ReadonlyArray<string>): Promise<MessageAttachment[]> {
+    return Promise.all(
+      attachmentIds.map(async (attachmentId) => {
+        const attachment = await this.database.stagedAttachment(attachmentId);
+
+        if (!attachment)
+          throw new ConversationError(
+            "An attachment expired or was already sent. Attach the file again.",
+            "attachment",
+          );
+
+        return attachment;
+      }),
+    );
+  }
+
   async stagedAttachments(
     attachmentIds: ReadonlyArray<string>,
   ): Promise<{ images: AgentImage[]; others: MessageAttachment[] }> {

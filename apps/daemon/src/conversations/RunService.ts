@@ -333,19 +333,7 @@ export class RunService {
 
     if (!run || run.ended || run.controller.signal.aborted || !steering || !steer) return false;
 
-    const attachments = await Promise.all(
-      requested.attachmentIds.map(async (attachmentId) => {
-        const attachment = await this.database.stagedAttachment(attachmentId);
-
-        if (!attachment)
-          throw new ConversationError(
-            "An attachment expired or was already sent. Attach the file again.",
-            "attachment",
-          );
-
-        return attachment;
-      }),
-    );
+    const attachments = await this.attachments.stagedMetadata(requested.attachmentIds);
 
     const attached = await this.prompts.attachedContext(
       run.thread,

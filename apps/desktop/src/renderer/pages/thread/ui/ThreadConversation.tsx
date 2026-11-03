@@ -70,7 +70,7 @@ import { MessageActions } from "./MessageActions";
 import { MessageAttachments, useResponseImages } from "./MessageAttachments";
 import { QueuedPrompts, steerUnsupported } from "./QueuedPrompts";
 import { delegationEntryId, RunningSubagents } from "./RunningSubagents";
-import { UserMessageText } from "./UserMessageText";
+import { unmentionedAttachments, UserMessageText } from "./UserMessageText";
 
 export const statusLabels = {
   idle: "No active agent Run",
@@ -430,14 +430,7 @@ const ConversationTranscript = memo(function ConversationTranscript({
                     message.context && (
                       <MessageAttachments
                         threadId={thread.id}
-                        attachments={message.context.attachments.filter(
-                          (attachment) =>
-                            !message.context?.mentions.some(
-                              ({ target }) =>
-                                target.type === "attachment" &&
-                                target.attachmentId === attachment.id,
-                            ),
-                        )}
+                        attachments={unmentionedAttachments(message.context)}
                       />
                     )
                   }
@@ -961,6 +954,7 @@ export function ThreadConversation({
           <QueuedPrompts
             threadId={thread.id}
             queue={queue}
+            repositories={project.repositories}
             active={active}
             canSteer={canSteer}
             disabled={connectionLost || accountDisabled}
