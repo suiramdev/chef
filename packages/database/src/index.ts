@@ -202,6 +202,7 @@ export interface Database {
   renameThread(threadId: string, name: string): Promise<boolean>;
   nameThread(threadId: string, name: string): Promise<boolean>;
   setThreadArchived(threadId: string, archived: boolean): Promise<boolean>;
+  restoreArchivedThreads(threadIds: ReadonlyArray<string>): Promise<ReadonlyArray<string>>;
   deleteThreads(
     threadIds: ReadonlyArray<string>,
     scope: "archived" | "any",
@@ -1919,6 +1920,22 @@ export async function openDatabase(filename: string): Promise<Database> {
                   WHERE singleton = 1 AND thread_id = ${threadId}`;
 
               return rows.length !== 0;
+            }),
+          );
+        }),
+      ),
+    restoreArchivedThreads: (threadIds) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          if (threadIds.length === 0) return [];
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const rows = yield* sql<{ id: string }>`UPDATE threads SET archived_at = NULL
+                WHERE id IN ${sql.in(threadIds)} AND archived_at IS NOT NULL RETURNING id`;
+
+              return rows.map((row) => row.id);
             }),
           );
         }),

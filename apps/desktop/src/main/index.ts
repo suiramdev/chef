@@ -340,7 +340,8 @@ async function requestDaemon(command: Command): Promise<Reply> {
   else if (
     command.type === "delete-project" ||
     command.type === "prune-archived-threads" ||
-    command.type === "delete-thread"
+    command.type === "delete-thread" ||
+    command.type === "delete-archived-threads"
   )
     timeout = 120000;
   else if (command.type === "forge-repositories" || command.type === "relocate-repository")

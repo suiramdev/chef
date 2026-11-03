@@ -6030,6 +6030,170 @@ test("controlled CLI: Prune deletes only threads archived longer ago than the ch
   });
 });
 
+test("Archived threads: select several threads and restore them together", async () => {
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+    });
+
+    const empty = await project(window, []);
+    const ids = [];
+
+    for (const prompt of ["Plan the starter", "Plan the main", "Plan the dessert"])
+      ids.push(await start(window, empty, prompt, []));
+
+    await Promise.all(ids.map((id) => finished(window, id)));
+
+    for (const [index, name] of ["Starter", "Main", "Dessert"].entries())
+      await request(window, { type: "rename-thread", threadId: ids[index]!, name });
+
+    for (const threadId of ids)
+      await request(window, { type: "set-thread-archived", threadId, archived: true });
+
+    const before = (await snapshot(window)).threads;
+    const [starter, main, dessert] = ids.map((id) => before.find((thread) => thread.id === id)!);
+
+    await window.evaluate(() => {
+      location.hash = "/settings/archived";
+    });
+
+    const archived = window.getByRole("list", { name: "Archived threads", exact: true });
+    const selectAll = window.getByRole("checkbox", { name: "Select all", exact: true });
+
+    await expect(archived.getByRole("listitem")).toHaveCount(3);
+    await expect(selectAll).not.toBeChecked();
+
+    for (const thread of [starter!, main!])
+      await archived.getByRole("checkbox", { name: `Select ${thread.name}`, exact: true }).click();
+
+    await expect(selectAll).toBeChecked({ indeterminate: true });
+    await expect(window.getByText("2 selected", { exact: true })).toBeVisible();
+
+    await window.getByRole("button", { name: "Restore", exact: true }).click();
+
+    await expect(window.getByText("2 threads restored", { exact: true })).toBeVisible();
+    await expect(archived.getByRole("listitem")).toHaveCount(1);
+    await expect(archived).toContainText(dessert!.name);
+    await expect(window.getByText("2 selected", { exact: true })).toBeHidden();
+
+    const after = await snapshot(window);
+    const archivedAt = (id: string) => after.threads.find((thread) => thread.id === id)?.archivedAt;
+
+    expect(archivedAt(starter!.id)).toBeNull();
+    expect(archivedAt(main!.id)).toBeNull();
+    expect(archivedAt(dessert!.id)).not.toBeNull();
+
+    await window.evaluate((id) => {
+      location.hash = `/threads/${id}`;
+    }, starter!.id);
+
+    const sidebar = window.getByRole("navigation").first();
+
+    for (const thread of [starter!, main!])
+      await expect(sidebar.getByRole("link", { name: thread.name, exact: true })).toBeVisible();
+
+    await expect(sidebar.getByRole("link", { name: dessert!.name, exact: true })).toBeHidden();
+  });
+});
+
+test("controlled CLI: Archived threads deletes the selected threads with their worktrees and keeps running ones", async () => {
+  test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repository = path.join(desktop.directory, "kitchen");
+    await commitFixture(repository);
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+    });
+
+    const selected = await project(window, [repository]);
+    const ids = [];
+
+    for (const prompt of ["Plan the starter", "Plan the main", "Plan the dessert"])
+      ids.push(await start(window, selected, prompt, []));
+
+    const threads = await Promise.all(ids.map((id) => finished(window, id)));
+    const [starter, main, running] = threads;
+    const opened = await request(window, {
+      type: "open-terminal",
+      threadId: running!.id,
+      cols: 80,
+      rows: 24,
+    });
+
+    if (opened.type !== "terminal-opened") throw new Error("Expected real terminal");
+
+    for (const thread of threads)
+      await request(window, { type: "set-thread-archived", threadId: thread.id, archived: true });
+
+    await window.evaluate(() => {
+      location.hash = "/settings/archived";
+    });
+
+    const archived = window.getByRole("list", { name: "Archived threads", exact: true });
+    const selectAll = window.getByRole("checkbox", { name: "Select all", exact: true });
+
+    await expect(archived.getByRole("listitem")).toHaveCount(3);
+
+    await selectAll.click();
+
+    await expect(selectAll).toBeChecked();
+    await expect(window.getByText("3 selected", { exact: true })).toBeVisible();
+
+    await window.getByRole("button", { name: "Delete", exact: true }).click();
+    let dialog = window.getByRole("alertdialog", { name: "Delete 3 archived threads?" });
+    let confirm = dialog.getByRole("button", { name: /^Delete/ });
+
+    await expect(dialog).toContainText(
+      "2 threads will be deleted, with the 2 worktrees Chef created for them. 1 thread still running will be kept; stop it first to delete it.",
+    );
+
+    await expect(confirm).toHaveText("Delete 2 threads");
+
+    await confirm.click();
+
+    await expect(dialog).toBeHidden();
+    await expect(window.getByText("2 archived threads deleted", { exact: true })).toBeVisible();
+    await expect(archived.getByRole("listitem")).toHaveCount(1);
+    await expect(archived).toContainText(running!.name);
+    await expect(selectAll).not.toBeChecked();
+    expect((await snapshot(window)).threads.map((thread) => thread.id)).toEqual([running!.id]);
+
+    for (const thread of [starter!, main!]) {
+      await expect(access(thread.workspaces[0]!.workspacePath)).rejects.toThrow();
+      expect(git(repository, "branch", "--list", thread.workspaces[0]!.branch!)).not.toBe("");
+    }
+
+    await expect(access(running!.workspaces[0]!.workspacePath)).resolves.toBeUndefined();
+
+    await request(window, { type: "terminate-terminal", sessionId: opened.session.id });
+
+    await expect
+      .poll(async () =>
+        (await snapshot(window)).sessions.some(
+          (session) => session.kind === "terminal" && session.status === "running",
+        ),
+      )
+      .toBe(false);
+
+    await selectAll.click();
+    await window.getByRole("button", { name: "Delete", exact: true }).click();
+    dialog = window.getByRole("alertdialog", { name: "Delete 1 archived thread?" });
+    confirm = dialog.getByRole("button", { name: /^Delete/ });
+
+    await expect(confirm).toHaveText("Delete 1 thread");
+
+    await confirm.click();
+
+    await expect(dialog).toBeHidden();
+    await expect(window.getByText("1 archived thread deleted", { exact: true })).toBeVisible();
+    await expect(window.getByText("No archived threads", { exact: true })).toBeVisible();
+    expect((await snapshot(window)).threads).toEqual([]);
+  });
+});
+
 test("Git panel stages, discards, commits, publishes and pulls a Thread workspace", async () => {
   await withDesktop(async (desktop) => {
     const fixture = await installClaudeFixture(desktop.directory);

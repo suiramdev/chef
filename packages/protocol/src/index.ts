@@ -239,6 +239,14 @@ export const SnapshotCommand = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("delete-thread"), threadId: ThreadId }),
   Schema.Struct({
+    type: Schema.Literal("restore-archived-threads"),
+    threadIds: Schema.NonEmptyArray(ThreadId),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("delete-archived-threads"),
+    threadIds: Schema.NonEmptyArray(ThreadId),
+  }),
+  Schema.Struct({
     type: Schema.Literal("set-thread-read"),
     threadId: ThreadId,
     read: Schema.Boolean,
@@ -929,6 +937,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "refresh-thread": "operate",
   "rename-thread": "operate",
   "set-thread-archived": "operate",
+  "restore-archived-threads": "operate",
   "set-thread-read": "operate",
   "set-thread-layout": "operate",
   "open-diff": "operate",
@@ -971,6 +980,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "set-default-bot": "admin",
   "prune-archived-threads": "admin",
   "delete-thread": "admin",
+  "delete-archived-threads": "admin",
   "set-forge-host-enabled": "admin",
   "create-agent-account": "admin",
   "create-custom-acp-agent": "admin",

@@ -1639,6 +1639,28 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             if (deleted.threadIds.length === 0) return yield* Effect.fail(busy);
 
             yield* removeThreadData(deleted);
+          } else if (command.type === "delete-archived-threads") {
+            const snapshot = yield* attempt(readSnapshot);
+            const requested = new Set<string>(command.threadIds);
+            const busyThreads = busyThreadIds(snapshot);
+            const threads = snapshot.threads.filter(
+              (thread) =>
+                requested.has(thread.id) &&
+                thread.archivedAt !== null &&
+                !busyThreads.has(thread.id),
+            );
+
+            yield* removeThreadWorktrees(threads);
+            yield* removeThreadData(
+              yield* attempt(() =>
+                store.deleteThreads(
+                  threads.map((thread) => thread.id),
+                  "archived",
+                ),
+              ),
+            );
+          } else if (command.type === "restore-archived-threads") {
+            yield* attempt(() => store.restoreArchivedThreads(command.threadIds));
           } else if (command.type === "select-project") {
             yield* attempt(() => store.selectProject(command.projectId));
           } else if (command.type === "select-thread") {

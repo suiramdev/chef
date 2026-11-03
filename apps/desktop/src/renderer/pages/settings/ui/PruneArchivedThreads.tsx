@@ -23,9 +23,8 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { useId, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
-import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+import { desktop, userMessage } from "../../../shared/api";
+import { plural, useBusyThreadIds } from "./archived-threads";
 
 export function PruneArchivedThreads({ threads }: { threads: ReadonlyArray<Thread> }) {
   const [open, setOpen] = useState(false);
@@ -60,7 +59,7 @@ function PruneForm({
   onPendingChange: (pending: boolean) => void;
   onDone: () => void;
 }) {
-  const { view } = useDesktopState();
+  const busy = useBusyThreadIds();
   const inputId = useId();
   const [openedAt] = useState(Date.now);
   const [hours, setHours] = useState("24");
@@ -68,17 +67,6 @@ function PruneForm({
   const threshold = hours.trim() === "" ? Number.NaN : Number(hours);
   const valid = Number.isFinite(threshold) && threshold >= 0;
   const cutoff = valid ? new Date(openedAt - threshold * 60 * 60_000).toISOString() : "";
-
-  const busy = new Set(
-    view.status === "ready"
-      ? [
-          ...view.snapshot.activity.map((entry) => entry.threadId),
-          ...view.snapshot.sessions.flatMap((session) =>
-            session.kind === "terminal" && session.status === "running" ? [session.threadId] : [],
-          ),
-        ]
-      : [],
-  );
 
   const old = valid
     ? threads.filter((thread) => thread.archivedAt !== null && thread.archivedAt <= cutoff)
