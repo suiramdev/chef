@@ -118,7 +118,7 @@ function inspect(filename: string) {
 
 const storedToken = (filename: string, id: string) => {
   const db = new Sqlite(filename, { readonly: true });
-  const token = db.prepare("SELECT resume_token FROM threads WHERE id = ?").pluck().get(id);
+  const token = db.prepare("SELECT resume_token FROM conversations WHERE id = ?").pluck().get(id);
   db.close();
 
   return ResumeToken(token);

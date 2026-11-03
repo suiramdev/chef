@@ -214,12 +214,14 @@ export interface Database {
   updateDraft(draftId: string, draft: DraftContent): Promise<boolean>;
   deleteDraft(draftId: string): Promise<boolean>;
   markDraftLaunched(draftId: string, threadId: string): Promise<boolean>;
+  // SAFETY: omitting conversationId runs in the Thread's primary conversation, whose id is the Thread id.
   beginConversationRun(
     thread: Thread,
     runId: string,
     prompt: string,
     create: boolean,
     context: ConversationRunContext,
+    conversationId?: string,
   ): Promise<ReadonlyArray<ConversationEvent>>;
   appendUserMessage(
     threadId: string,
@@ -227,6 +229,9 @@ export interface Database {
     prompt: string,
     context: ConversationRunContext,
   ): Promise<ReadonlyArray<ConversationEvent>>;
+  createConversation(threadId: string): Promise<string>;
+  conversationThread(conversationId: string): Promise<string | null>;
+  threadConversations(threadId: string): Promise<ReadonlyArray<string>>;
   stageAttachment(attachment: MessageAttachment, threadId?: string): Promise<void>;
   threadAttachment(threadId: string, attachmentId: string): Promise<MessageAttachment | null>;
   stagedAttachment(attachmentId: string): Promise<MessageAttachment | null>;
@@ -243,15 +248,15 @@ export interface Database {
     tools: ReadonlyArray<string>,
   ): Promise<ReadonlyArray<ConversationEvent>>;
   conversationReplay(
-    threadId: string,
+    conversationId: string,
     after: number,
   ): Promise<{ events: ReadonlyArray<ConversationEvent>; cursor: number; watermark: number }>;
   conversationSession(
-    threadId: string,
+    conversationId: string,
   ): Promise<{ sessionId: string; cwd: string | null; resumeAt: string | null } | null>;
-  setConversationSession(threadId: string, sessionId: string, cwd: string): Promise<void>;
+  setConversationSession(conversationId: string, sessionId: string, cwd: string): Promise<void>;
   setRunCheckpoint(runId: string, sessionId: string, checkpoint: string): Promise<void>;
-  rewindConversation(threadId: string, messageId: string): Promise<ConversationRewound>;
+  rewindConversation(conversationId: string, messageId: string): Promise<ConversationRewound>;
   interruptConversationRuns(): Promise<void>;
   createTerminalSession(session: TerminalSession): Promise<void>;
   openDiffSession(threadId: string, repositoryId: string): Promise<DiffSession>;
@@ -488,13 +493,54 @@ export async function openDatabase(filename: string): Promise<Database> {
             if (!runColumns.some((column) => column.name === "checkpoint"))
               yield* sql`ALTER TABLE conversation_runs ADD COLUMN checkpoint TEXT`;
 
-            yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS conversation_active_run ON conversation_runs(thread_id)
-            WHERE parent_run_id IS NULL AND status IN ('preparing', 'running', 'awaiting-approval')`;
-
             yield* sql`CREATE TABLE IF NOT EXISTS conversation_events (
             thread_id TEXT NOT NULL REFERENCES threads(id), run_id TEXT NOT NULL REFERENCES conversation_runs(id),
             sequence INTEGER NOT NULL, event TEXT NOT NULL, PRIMARY KEY (thread_id, sequence)
           )`;
+
+            // SAFETY: idempotent and outside user_version, like devices; each Thread keeps its history as its primary conversation, whose id is the Thread id.
+            yield* sql`CREATE TABLE IF NOT EXISTS conversations (
+            id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES threads(id), created_at TEXT NOT NULL,
+            resume_token TEXT, harness_session_cwd TEXT
+          )`;
+
+            yield* sql`CREATE INDEX IF NOT EXISTS conversations_thread ON conversations(thread_id)`;
+
+            if (!runColumns.some((column) => column.name === "conversation_id")) {
+              yield* sql`ALTER TABLE conversation_runs ADD COLUMN conversation_id TEXT REFERENCES conversations(id)`;
+              yield* sql`UPDATE conversation_runs SET conversation_id = thread_id`;
+              yield* sql`DROP INDEX IF EXISTS conversation_active_run`;
+            }
+
+            yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS conversation_active_run ON conversation_runs(conversation_id)
+            WHERE parent_run_id IS NULL AND status IN ('preparing', 'running', 'awaiting-approval')`;
+
+            const eventColumns = yield* sql<{
+              name: string;
+            }>`PRAGMA table_info(conversation_events)`;
+
+            if (!eventColumns.some((column) => column.name === "conversation_id")) {
+              yield* sql`CREATE TABLE conversation_events_next (
+              thread_id TEXT NOT NULL REFERENCES threads(id),
+              conversation_id TEXT NOT NULL REFERENCES conversations(id),
+              run_id TEXT NOT NULL REFERENCES conversation_runs(id),
+              sequence INTEGER NOT NULL, event TEXT NOT NULL, PRIMARY KEY (conversation_id, sequence)
+            )`;
+
+              yield* sql`INSERT INTO conversation_events_next (thread_id, conversation_id, run_id, sequence, event)
+              SELECT thread_id, thread_id, run_id, sequence, event FROM conversation_events`;
+
+              const typed = yield* sql`SELECT 1 FROM sqlite_master
+              WHERE type = 'index' AND name = 'conversation_events_type'`;
+
+              yield* sql`DROP TABLE conversation_events`;
+              yield* sql`ALTER TABLE conversation_events_next RENAME TO conversation_events`;
+              yield* sql`CREATE INDEX IF NOT EXISTS conversation_events_thread ON conversation_events(thread_id)`;
+
+              if (typed.length)
+                yield* sql`CREATE INDEX conversation_events_type
+                  ON conversation_events(json_extract(event, '$.type'))`;
+            }
 
             yield* sql`CREATE TABLE IF NOT EXISTS attachments (
             id TEXT PRIMARY KEY, thread_id TEXT REFERENCES threads(id), name TEXT NOT NULL,
@@ -992,6 +1038,16 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             yield* sql`DROP TABLE IF EXISTS forge_preferences`;
 
+            // SAFETY: runs after every resume_token migration so each primary conversation inherits its Thread's engine session.
+            yield* sql`INSERT OR IGNORE INTO conversations (id, thread_id, created_at, resume_token, harness_session_cwd)
+              SELECT id, id, COALESCE(
+                (SELECT MIN(json_extract(event, '$.createdAt')) FROM conversation_events
+                  WHERE conversation_id = threads.id),
+                NULLIF(last_activity_at, ''),
+                ${new Date().toISOString()}
+              ), resume_token, harness_session_cwd FROM threads
+              WHERE id NOT IN (SELECT id FROM conversations)`;
+
             yield* sql`INSERT OR IGNORE INTO machine (singleton, id) VALUES (1, ${randomUUID()})`;
             const violations = yield* sql`PRAGMA foreign_key_check`;
 
@@ -1029,20 +1085,39 @@ export async function openDatabase(filename: string): Promise<Database> {
         VALUES (${thread.id}, ${thread.projectId}, ${workspace.repositoryId}, ${workspace.branch}, ${workspace.workspacePath})`;
     });
 
+  const ensurePrimaryConversation = (threadId: string) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT OR IGNORE INTO conversations (id, thread_id, created_at)
+      SELECT id, id, ${new Date().toISOString()} FROM threads WHERE id = ${threadId}`;
+    });
+
+  const conversationOwner = (conversationId: string) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const [row] = yield* sql<{ threadId: string }>`SELECT thread_id AS threadId FROM conversations
+      WHERE id = ${conversationId}
+      UNION ALL SELECT id AS threadId FROM threads WHERE id = ${conversationId}
+      LIMIT 1`;
+
+      return row?.threadId ?? null;
+    });
+
   const insertConversationEvent = (input: ConversationEventInput) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const [run] = yield* sql<{
         status: string;
         parentRunId: string | null;
-      }>`SELECT status, parent_run_id AS parentRunId FROM conversation_runs
-      WHERE id = ${input.runId} AND thread_id = ${input.threadId}`;
+        conversationId: string;
+      }>`SELECT status, parent_run_id AS parentRunId, conversation_id AS conversationId
+      FROM conversation_runs WHERE id = ${input.runId} AND thread_id = ${input.threadId}`;
 
       if (!run || !["preparing", "running", "awaiting-approval"].includes(run.status))
         return yield* Effect.fail(new Error("Invalid conversation event transition"));
 
       const [last] = yield* sql<{ sequence: number }>`SELECT COALESCE(MAX(sequence), 0) AS sequence
-      FROM conversation_events WHERE thread_id = ${input.threadId}`;
+      FROM conversation_events WHERE conversation_id = ${run.conversationId}`;
 
       const event = Schema.decodeUnknownSync(ConversationEvent)({
         ...input,
@@ -1050,8 +1125,8 @@ export async function openDatabase(filename: string): Promise<Database> {
         createdAt: new Date().toISOString(),
       });
 
-      yield* sql`INSERT INTO conversation_events (thread_id, run_id, sequence, event)
-      VALUES (${event.threadId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
+      yield* sql`INSERT INTO conversation_events (thread_id, conversation_id, run_id, sequence, event)
+      VALUES (${event.threadId}, ${run.conversationId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
 
       if (event.type === "run-status") {
         yield* sql`UPDATE conversation_runs SET status = ${event.status} WHERE id = ${event.runId}`;
@@ -1839,6 +1914,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`DELETE FROM diff_sessions WHERE project_id = ${projectId}`;
               yield* sql`DELETE FROM conversation_events WHERE thread_id IN (${threads})`;
               yield* sql`DELETE FROM conversation_runs WHERE thread_id IN (${threads})`;
+              yield* sql`DELETE FROM conversations WHERE thread_id IN (${threads})`;
               yield* sql`DELETE FROM attachments WHERE thread_id IN (${threads})`;
               yield* sql`DELETE FROM thread_workspaces WHERE project_id = ${projectId}`;
               yield* sql`DELETE FROM drafts WHERE project_id = ${projectId}`;
@@ -1970,6 +2046,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`DELETE FROM diff_sessions WHERE thread_id IN ${threads}`;
               yield* sql`DELETE FROM conversation_events WHERE thread_id IN ${threads}`;
               yield* sql`DELETE FROM conversation_runs WHERE thread_id IN ${threads}`;
+              yield* sql`DELETE FROM conversations WHERE thread_id IN ${threads}`;
               yield* sql`DELETE FROM attachments WHERE thread_id IN ${threads}`;
               yield* sql`DELETE FROM thread_workspaces WHERE thread_id IN ${threads}`;
               yield* sql`UPDATE drafts SET launched_thread_id = NULL
@@ -2054,7 +2131,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           return rows.length !== 0;
         }),
       ),
-    beginConversationRun: (input, runId, prompt, create, requested) =>
+    beginConversationRun: (input, runId, prompt, create, requested, conversationId = input.id) =>
       runtime
         .runPromiseExit(
           Effect.gen(function* () {
@@ -2111,7 +2188,18 @@ export async function openDatabase(filename: string): Promise<Database> {
                     WHERE id = ${thread.id}`;
                 }
 
-                yield* sql`INSERT INTO conversation_runs (id, thread_id, status) VALUES (${runId}, ${thread.id}, 'preparing')`;
+                yield* ensurePrimaryConversation(thread.id);
+                const [conversation] = yield* sql<{
+                  threadId: string;
+                }>`SELECT thread_id AS threadId FROM conversations WHERE id = ${conversationId}`;
+
+                if (conversation?.threadId !== thread.id)
+                  return yield* Effect.fail(
+                    new Error("This conversation no longer belongs to the Thread"),
+                  );
+
+                yield* sql`INSERT INTO conversation_runs (id, thread_id, conversation_id, status)
+                VALUES (${runId}, ${thread.id}, ${conversationId}, 'preparing')`;
 
                 return [
                   ...(yield* insertUserMessage(thread.id, runId, prompt, requested)),
@@ -2224,14 +2312,17 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
-              const [parent] = yield* sql<{ status: string }>`SELECT status FROM conversation_runs
+              const [parent] = yield* sql<{
+                status: string;
+                conversationId: string;
+              }>`SELECT status, conversation_id AS conversationId FROM conversation_runs
               WHERE id = ${parentRunId} AND thread_id = ${threadId} AND parent_run_id IS NULL`;
 
               if (!parent || !["running", "awaiting-approval"].includes(parent.status))
                 return yield* Effect.fail(new Error("The delegating run is no longer active"));
 
-              yield* sql`INSERT INTO conversation_runs (id, thread_id, status, parent_run_id)
-              VALUES (${runId}, ${threadId}, 'running', ${parentRunId})`;
+              yield* sql`INSERT INTO conversation_runs (id, thread_id, conversation_id, status, parent_run_id)
+              VALUES (${runId}, ${threadId}, ${parent.conversationId}, 'running', ${parentRunId})`;
 
               return [
                 yield* insertConversationEvent({
@@ -2254,19 +2345,53 @@ export async function openDatabase(filename: string): Promise<Database> {
           );
         }),
       ),
-    conversationReplay: (threadId, after) =>
+    createConversation: (threadId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
+          const conversationId = randomUUID();
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
               const [thread] = yield* sql`SELECT id FROM threads WHERE id = ${threadId}`;
 
               if (!thread) return yield* Effect.fail(new Error("Thread no longer exists"));
+              yield* ensurePrimaryConversation(threadId);
+              yield* sql`INSERT INTO conversations (id, thread_id, created_at)
+              VALUES (${conversationId}, ${threadId}, ${new Date().toISOString()})`;
+
+              return conversationId;
+            }),
+          );
+        }),
+      ),
+    conversationThread: (conversationId) => runtime.runPromise(conversationOwner(conversationId)),
+    threadConversations: (threadId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ id: string }>`SELECT id FROM conversations
+          WHERE thread_id = ${threadId} ORDER BY id <> thread_id, created_at, id`;
+
+          return rows.some((row) => row.id === threadId)
+            ? rows.map((row) => row.id)
+            : [threadId, ...rows.map((row) => row.id)];
+        }),
+      ),
+    conversationReplay: (conversationId, after) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              if ((yield* conversationOwner(conversationId)) === null)
+                return yield* Effect.fail(new Error("Conversation no longer exists"));
+
               const [last] = yield* sql<{
                 sequence: number;
-              }>`SELECT COALESCE(MAX(sequence), 0) AS sequence FROM conversation_events WHERE thread_id = ${threadId}`;
+              }>`SELECT COALESCE(MAX(sequence), 0) AS sequence FROM conversation_events
+              WHERE conversation_id = ${conversationId}`;
 
               const watermark = last?.sequence ?? 0;
 
@@ -2274,7 +2399,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                 return yield* Effect.fail(new Error("Invalid conversation replay cursor"));
 
               const rows = yield* sql<{ event: string }>`SELECT event FROM conversation_events
-          WHERE thread_id = ${threadId} AND sequence > ${after} ORDER BY sequence LIMIT 128`;
+          WHERE conversation_id = ${conversationId} AND sequence > ${after} ORDER BY sequence LIMIT 128`;
 
               const events = rows.map((row) =>
                 Schema.decodeUnknownSync(Schema.fromJsonString(ConversationEvent))(row.event),
@@ -2285,32 +2410,41 @@ export async function openDatabase(filename: string): Promise<Database> {
           );
         }),
       ),
-    conversationSession: (threadId) =>
+    conversationSession: (conversationId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const [thread] = yield* sql<{
+
+          if ((yield* conversationOwner(conversationId)) === null)
+            return yield* Effect.fail(new Error("Conversation no longer exists"));
+
+          const [conversation] = yield* sql<{
             sessionId: string | null;
             cwd: string | null;
             resumeAt: string | null;
           }>`SELECT json_extract(resume_token, '$.value') AS sessionId,
             json_extract(resume_token, '$.cwd') AS cwd,
             json_extract(resume_token, '$.resumeAt') AS resumeAt
-            FROM threads WHERE id = ${threadId}`;
+            FROM conversations WHERE id = ${conversationId}`;
 
-          if (!thread) return yield* Effect.fail(new Error("Thread no longer exists"));
-          return thread.sessionId
-            ? { sessionId: thread.sessionId, cwd: thread.cwd, resumeAt: thread.resumeAt }
+          return conversation?.sessionId
+            ? {
+                sessionId: conversation.sessionId,
+                cwd: conversation.cwd,
+                resumeAt: conversation.resumeAt,
+              }
             : null;
         }),
       ),
-    setConversationSession: (threadId, sessionId, cwd) =>
+    setConversationSession: (conversationId, sessionId, cwd) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE threads SET resume_token = json_object(
-              'engine', COALESCE(harness_id, 'claude'), 'value', ${sessionId}, 'cwd', ${cwd}
-            ) WHERE id = ${threadId}`;
+          yield* ensurePrimaryConversation(conversationId);
+          yield* sql`UPDATE conversations SET resume_token = json_object(
+              'engine', COALESCE((SELECT harness_id FROM threads WHERE threads.id = conversations.thread_id), 'claude'),
+              'value', ${sessionId}, 'cwd', ${cwd}
+            ) WHERE id = ${conversationId}`;
         }),
       ),
     setRunCheckpoint: (runId, sessionId, checkpoint) =>
@@ -2322,7 +2456,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             ) WHERE id = ${runId}`;
         }),
       ),
-    rewindConversation: (threadId, messageId) =>
+    rewindConversation: (conversationId, messageId) =>
       runtime
         .runPromiseExit(
           Effect.gen(function* () {
@@ -2330,17 +2464,20 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             return yield* sql.withTransaction(
               Effect.gen(function* () {
-                const [thread] = yield* sql`SELECT id FROM threads WHERE id = ${threadId}`;
+                const threadId = yield* conversationOwner(conversationId);
 
-                if (!thread) return yield* Effect.fail(new Error("Thread no longer exists"));
+                if (threadId === null)
+                  return yield* Effect.fail(new Error("Conversation no longer exists"));
+
+                yield* ensurePrimaryConversation(threadId);
 
                 const [busy] = yield* sql`SELECT 1 FROM conversation_runs
-                  WHERE thread_id = ${threadId} AND parent_run_id IS NULL
+                  WHERE conversation_id = ${conversationId} AND parent_run_id IS NULL
                     AND status IN ('preparing', 'running', 'awaiting-approval')`;
 
                 if (busy)
                   return yield* Effect.fail(
-                    new ConversationRewindError("Stop the agent before rewinding this Thread."),
+                    new ConversationRewindError("Stop the agent before rewinding this chat."),
                   );
 
                 const runs = yield* sql<{
@@ -2351,10 +2488,10 @@ export async function openDatabase(filename: string): Promise<Database> {
                 }>`SELECT id, parent_run_id AS parentRunId,
                     json_extract(checkpoint, '$.sessionId') AS checkpointSession,
                     json_extract(checkpoint, '$.at') AS checkpoint
-                  FROM conversation_runs WHERE thread_id = ${threadId}`;
+                  FROM conversation_runs WHERE conversation_id = ${conversationId}`;
 
                 const rows = yield* sql<{ event: string }>`SELECT event FROM conversation_events
-                  WHERE thread_id = ${threadId} ORDER BY sequence`;
+                  WHERE conversation_id = ${conversationId} ORDER BY sequence`;
 
                 const events = withoutRewoundRuns(
                   rows.map((row) =>
@@ -2419,15 +2556,16 @@ export async function openDatabase(filename: string): Promise<Database> {
                 }
 
                 if (resume)
-                  yield* sql`UPDATE threads SET resume_token = json_set(resume_token,
+                  yield* sql`UPDATE conversations SET resume_token = json_set(resume_token,
                       '$.value', ${resume.sessionId}, '$.resumeAt', ${resume.at})
-                    WHERE id = ${threadId} AND resume_token IS NOT NULL`;
-                else yield* sql`UPDATE threads SET resume_token = NULL WHERE id = ${threadId}`;
+                    WHERE id = ${conversationId} AND resume_token IS NOT NULL`;
+                else
+                  yield* sql`UPDATE conversations SET resume_token = NULL WHERE id = ${conversationId}`;
 
                 const [last] = yield* sql<{
                   sequence: number;
                 }>`SELECT COALESCE(MAX(sequence), 0) AS sequence
-                  FROM conversation_events WHERE thread_id = ${threadId}`;
+                  FROM conversation_events WHERE conversation_id = ${conversationId}`;
 
                 const event = Schema.decodeUnknownSync(ConversationEvent)({
                   threadId,
@@ -2445,8 +2583,8 @@ export async function openDatabase(filename: string): Promise<Database> {
                 if (event.type !== "conversation-rewound")
                   return yield* Effect.die(new Error("Unexpected rewind event"));
 
-                yield* sql`INSERT INTO conversation_events (thread_id, run_id, sequence, event)
-                  VALUES (${threadId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
+                yield* sql`INSERT INTO conversation_events (thread_id, conversation_id, run_id, sequence, event)
+                  VALUES (${threadId}, ${conversationId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
 
                 return event;
               }),
@@ -2713,6 +2851,14 @@ export async function openDatabase(filename: string): Promise<Database> {
                       new Error("This terminal Session does not belong to this Thread workspace"),
                     );
                 }
+
+                if (
+                  pane.conversationId !== undefined &&
+                  (yield* conversationOwner(pane.conversationId)) !== threadId
+                )
+                  return yield* Effect.fail(
+                    new Error("This conversation does not belong to this Thread"),
+                  );
               }
 
               const updated = yield* sql`UPDATE threads SET layout_json = ${JSON.stringify(layout)}
@@ -2760,7 +2906,8 @@ export async function openDatabase(filename: string): Promise<Database> {
               const starts = yield* sql<{ createdAt: string }>`SELECT
                 json_extract(c.event, '$.createdAt') AS createdAt
               FROM conversation_events c JOIN threads t ON t.id = c.thread_id
-              WHERE c.sequence = 1 AND (${projectId} IS NULL OR t.project_id = ${projectId})
+              WHERE c.sequence = 1 AND c.conversation_id = c.thread_id
+                AND (${projectId} IS NULL OR t.project_id = ${projectId})
                 AND json_extract(c.event, '$.createdAt') >= ${since}`;
 
               const prompts = yield* sql<{ createdAt: string }>`SELECT
@@ -2778,7 +2925,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               FROM conversation_events c JOIN threads t ON t.id = c.thread_id
               WHERE (${projectId} IS NULL OR t.project_id = ${projectId})
                 AND json_extract(c.event, '$.type') = 'run-usage'
-              ORDER BY c.thread_id, c.sequence`;
+              ORDER BY c.thread_id, c.conversation_id, c.sequence`;
 
               return {
                 threadStarts: starts.map((row) => row.createdAt),
@@ -2814,7 +2961,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             Effect.gen(function* () {
               const usage = yield* sql<{ event: string }>`SELECT event FROM conversation_events
               WHERE json_extract(event, '$.type') = 'run-usage'
-              ORDER BY thread_id, sequence`;
+              ORDER BY thread_id, conversation_id, sequence`;
 
               const standalone = yield* sql<{
                 kind: string;
