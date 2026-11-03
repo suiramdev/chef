@@ -14,7 +14,7 @@ import { PullRequestsPage } from "../pages/pull-requests";
 import {
   AgentAccountsSettings,
   AppearanceSettings,
-  ArchivedThreadsSettings,
+  ArchivedTasksSettings,
   DevicesSettings,
   ForgesSettings,
   GeneralSettings,
@@ -23,13 +23,13 @@ import {
   RephraseSettings,
   SkillsSettings,
 } from "../pages/settings";
-import { ThreadPage } from "../pages/thread";
+import { TaskPage } from "../pages/task";
 import type { DesktopView } from "../shared/api";
 import type { PageMatch } from "./router";
 
 export function pageKey(match: PageMatch) {
   if (match.routeId === "/") return `home:${match.search.projectId ?? ""}`;
-  if (match.routeId === "/threads/$threadId") return `thread:${match.params.threadId}`;
+  if (match.routeId === "/tasks/$taskId") return `task:${match.params.taskId}`;
 
   return match.routeId.startsWith("/settings") ? "settings" : `page:${match.pathname}`;
 }
@@ -38,8 +38,8 @@ export function renderPage(match: PageMatch) {
   switch (match.routeId) {
     case "/":
       return <HomePage initialProjectId={match.search.projectId} />;
-    case "/threads/$threadId":
-      return <ThreadPage threadId={match.paramsError ? "" : match.params.threadId} />;
+    case "/tasks/$taskId":
+      return <TaskPage taskId={match.paramsError ? "" : match.params.taskId} />;
     case "/pull-requests":
       return <PullRequestsPage />;
     case "/drafts":
@@ -65,19 +65,19 @@ export function renderPage(match: PageMatch) {
     case "/settings/forges":
       return <ForgesSettings />;
     case "/settings/archived":
-      return <ArchivedThreadsSettings />;
+      return <ArchivedTasksSettings />;
     default:
       return <NotFoundPage />;
   }
 }
 
 export function pageTitle(match: PageMatch, view: DesktopView) {
-  if (match.routeId === "/") return "New thread";
-  if (match.routeId === "/threads/$threadId")
+  if (match.routeId === "/") return "New task";
+  if (match.routeId === "/tasks/$taskId")
     return (
       (view.status === "ready" &&
-        view.snapshot.threads.find((thread) => thread.id === match.params.threadId)?.name) ||
-      "Thread"
+        view.snapshot.tasks.find((task) => task.id === match.params.taskId)?.name) ||
+      "Task"
     );
 
   if (match.routeId === "/pull-requests") return "Change requests & issues";
@@ -92,7 +92,7 @@ export function PageIcon({ match }: { match: PageMatch }) {
   const Icon =
     match.routeId === "/"
       ? IconEditSmall1
-      : match.routeId === "/threads/$threadId"
+      : match.routeId === "/tasks/$taskId"
         ? IconChatBubble7
         : match.routeId === "/pull-requests"
           ? IconPullRequest

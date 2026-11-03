@@ -7,18 +7,18 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 
 const turns = [
   "What should the first release include?",
-  "Start with the smallest workflow that still feels complete. Keep the conversation, its activity, and the next action together.",
+  "Start with the smallest workflow that still feels complete. Keep the thread, its activity, and the next action together.",
   "Include streaming and recovery states too.",
   "The viewport should follow new content at the live edge. When a reader moves away, leave their reading position alone.",
   "How should we present tool results?",
   "Keep results close to the action that produced them. Show the actual output rather than inventing a summary or a successful result.",
   "What about actions that need confirmation?",
   "Pause the run, explain the impact, and ask before continuing. Keyboard navigation must leave every control reachable.",
-  "Can the transcript stay easy to navigate, including very long labels such as repository/workspaces/conversation/navigation/reader-owned-position?",
+  "Can the transcript stay easy to navigate, including very long labels such as repository/workspaces/thread/navigation/reader-owned-position?",
   "Use the rail to jump between turns without losing your place. Returning to the last turn resumes following new output.",
 ];
 
-function Conversation({ smooth = false, short = false }: { smooth?: boolean; short?: boolean }) {
+function Thread({ smooth = false, short = false }: { smooth?: boolean; short?: boolean }) {
   const viewport = useRef<HTMLElement>(null);
   const [chunks, setChunks] = useState(0);
   const [following, setFollowing] = useState(true);
@@ -81,7 +81,7 @@ function Conversation({ smooth = false, short = false }: { smooth?: boolean; sho
       {createPortal(
         <MessageScroller
           navigation="rail"
-          label="Conversation transcript"
+          label="Thread transcript"
           smooth={smooth}
           onFollowChange={setFollowing}
           viewportRef={viewport}
@@ -128,7 +128,7 @@ function Conversation({ smooth = false, short = false }: { smooth?: boolean; sho
 const meta = {
   title: "Agents/Message Scroller",
   component: MessageScroller,
-  render: () => <Conversation />,
+  render: () => <Thread />,
 } satisfies Meta<typeof MessageScroller>;
 
 export default meta;
@@ -141,7 +141,7 @@ function distanceFromEnd(viewport: HTMLElement) {
 
 export const ReaderOwnedScroll: Story = {
   play: async ({ canvas }) => {
-    const viewport = canvas.getByRole("region", { name: "Conversation transcript" });
+    const viewport = canvas.getByRole("region", { name: "Thread transcript" });
     const rail = within(canvas.getByRole("navigation", { name: "Message navigation" }));
     await waitFor(() => expect(distanceFromEnd(viewport)).toBeLessThan(2));
     await userEvent.click(canvas.getByRole("button", { name: "Deliver next chunk" }));
@@ -172,13 +172,13 @@ export const ReaderOwnedScroll: Story = {
 
 export const ResizeAndRestore: Story = {
   play: async ({ canvas }) => {
-    const viewport = canvas.getByRole("region", { name: "Conversation transcript" });
+    const viewport = canvas.getByRole("region", { name: "Thread transcript" });
     await waitFor(() => expect(distanceFromEnd(viewport)).toBeLessThan(2));
     await userEvent.click(canvas.getByRole("button", { name: "Resize transcript" }));
     await waitFor(() => expect(distanceFromEnd(viewport)).toBeLessThan(2));
     await userEvent.click(canvas.getByRole("button", { name: "Hide transcript" }));
     await expect(
-      canvas.queryByRole("region", { name: "Conversation transcript" }),
+      canvas.queryByRole("region", { name: "Thread transcript" }),
     ).not.toBeInTheDocument();
 
     await userEvent.click(canvas.getByRole("button", { name: "Deliver next chunk" }));
@@ -201,9 +201,9 @@ export const ResizeAndRestore: Story = {
 };
 
 export const KeyboardWithSmoothDefault: Story = {
-  render: () => <Conversation smooth />,
+  render: () => <Thread smooth />,
   play: async ({ canvas }) => {
-    const viewport = canvas.getByRole("region", { name: "Conversation transcript" });
+    const viewport = canvas.getByRole("region", { name: "Thread transcript" });
     const first = await canvas.findByRole("button", { name: "Go to user message 1 of 10" });
     first.focus();
     await userEvent.keyboard("{Enter}");
@@ -219,9 +219,9 @@ export const KeyboardWithSmoothDefault: Story = {
 };
 
 export const ShortTranscriptNavigation: Story = {
-  render: () => <Conversation short />,
+  render: () => <Thread short />,
   play: async ({ canvas }) => {
-    const viewport = canvas.getByRole("region", { name: "Conversation transcript" });
+    const viewport = canvas.getByRole("region", { name: "Thread transcript" });
     const first = await canvas.findByRole("button", { name: "Go to user message 1 of 2" });
     const latest = canvas.getByRole("button", { name: "Go to assistant message 2 of 2" });
     await expect(viewport.scrollHeight - viewport.clientHeight).toBeLessThan(2);
@@ -258,7 +258,7 @@ export const ShortTranscriptNavigation: Story = {
 
 export const FocusedDescendantsPreserveReaderIntent: Story = {
   play: async ({ canvas }) => {
-    const viewport = canvas.getByRole("region", { name: "Conversation transcript" });
+    const viewport = canvas.getByRole("region", { name: "Thread transcript" });
     await waitFor(() => expect(distanceFromEnd(viewport)).toBeLessThan(2));
     await userEvent.click(canvas.getByRole("button", { name: "Hide transcript" }));
     await userEvent.click(canvas.getByRole("button", { name: "Review earlier response" }));

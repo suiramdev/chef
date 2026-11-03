@@ -11,8 +11,8 @@ Voir la RFC 0001 (environnements distants) et la RFC 0003 (app mobile).
   scopes) avant de stocker quoi que ce soit ;
 - token stocké dans le Keychain / Keystore (`expo-secure-store`, `localStorage` sur le web) ;
 - `hello` à la connexion, reconnexion automatique (backoff à jitter) et relance au retour au premier plan ;
-- liste des threads de tous les environnements appairés, groupés par environnement ;
-- vue d'un thread : replay paginé puis events en direct, détection des trous de séquence ;
+- liste des tasks de tous les environnements appairés, groupés par environnement ;
+- vue d'un task : replay paginé puis events en direct, détection des trous de séquence ;
 - envoi d'un prompt de suivi, arrêt du run, réponse aux approbations (autoriser une fois / refuser).
 
 ## Lancer le daemon avec le listener TCP

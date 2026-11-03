@@ -82,22 +82,22 @@ await Effect.runPromise(
           }),
         );
 
-        const threadId = randomUUID();
-        const workspacePath = path.join(dataDir, "worktrees", threadId);
+        const taskId = randomUUID();
+        const workspacePath = path.join(dataDir, "worktrees", taskId);
         yield* Effect.promise(() => mkdir(path.dirname(workspacePath), { recursive: true }));
         git("-C", repository, "worktree", "add", "-q", "-b", "feature/scopes", workspacePath);
         const database = new DatabaseSync(path.join(dataDir, "chef.sqlite"));
         database
           .prepare(
-            "INSERT INTO threads (id, project_id, name, mode, harness_id) VALUES (?, ?, ?, ?, NULL)",
+            "INSERT INTO tasks (id, project_id, name, mode, harness_id) VALUES (?, ?, ?, ?, NULL)",
           )
-          .run(threadId, project.projectId, "Scoped work", "worktree");
+          .run(taskId, project.projectId, "Scoped work", "worktree");
 
         database
           .prepare(
-            "INSERT INTO thread_workspaces (thread_id, project_id, repository_id, branch, workspace_path) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO task_workspaces (task_id, project_id, repository_id, branch, workspace_path) VALUES (?, ?, ?, ?, ?)",
           )
-          .run(threadId, project.projectId, project.repositoryId, "feature/scopes", workspacePath);
+          .run(taskId, project.projectId, project.repositoryId, "feature/scopes", workspacePath);
 
         database.close();
 
@@ -118,16 +118,16 @@ await Effect.runPromise(
 
             assert.equal((yield* remote.request({ type: "snapshot" })).type, "snapshot");
             assert.notEqual(
-              (yield* remote.request({ type: "set-thread-read", threadId, read: true })).type,
+              (yield* remote.request({ type: "set-task-read", taskId, read: true })).type,
               "error",
               "operate commands run",
             );
 
             const forbidden = [
-              yield* remote.request({ type: "open-terminal", threadId, cols: 80, rows: 24 }),
+              yield* remote.request({ type: "open-terminal", taskId, cols: 80, rows: 24 }),
               yield* remote.request({
                 type: "workspace-git",
-                threadId,
+                taskId,
                 repositoryId: project.repositoryId,
                 action: { kind: "commit", message: "Not allowed", amend: false, push: false },
               }),
@@ -145,7 +145,7 @@ await Effect.runPromise(
             const admin = yield* daemon.unix();
             const opened = yield* admin.request({
               type: "open-terminal",
-              threadId,
+              taskId,
               cols: 80,
               rows: 24,
             });

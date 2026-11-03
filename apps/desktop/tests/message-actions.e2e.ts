@@ -33,7 +33,7 @@ test("message actions copy, quote, time and rewind prompts and responses", async
     );
 
     if (project.type !== "project-created") throw new Error("Expected a real Project");
-    await window.getByRole("link", { name: "New thread", exact: true }).click();
+    await window.getByRole("link", { name: "New task", exact: true }).click();
     const harness = window.getByRole("button", { name: /^Model: / });
 
     await expect(harness).toHaveAccessibleName(/^Model: Claude/);
@@ -43,7 +43,7 @@ test("message actions copy, quote, time and rewind prompts and responses", async
     await picker.getByRole("button", { name: /^Claude/ }).click();
     await picker.getByRole("option", { name: "Default (Fixture Opus)", exact: true }).click();
     await window.getByLabel("Prompt", { exact: true }).fill("Where is the flour?");
-    await window.getByRole("button", { name: "Start conversation", exact: true }).click();
+    await window.getByRole("button", { name: "Start thread", exact: true }).click();
     const complete = window.getByRole("status").filter({ hasText: /^Response complete$/ });
 
     await expect(complete).toBeVisible();
@@ -94,7 +94,7 @@ test("message actions copy, quote, time and rewind prompts and responses", async
 
     await prompts.last().getByRole("button", { name: "Rewind to here", exact: true }).click();
 
-    const confirm = window.getByRole("alertdialog", { name: "Rewind the conversation?" });
+    const confirm = window.getByRole("alertdialog", { name: "Rewind the thread?" });
     await confirm.getByRole("button", { name: "Rewind", exact: true }).click();
 
     await expect(confirm).toBeHidden();

@@ -141,7 +141,7 @@ export function AccountDefaultSettings({
               Model
             </label>
             <div id={`${id}-model-description`} className="text-xs text-muted-foreground">
-              Used when a conversation picks Default.
+              Used when a thread picks Default.
             </div>
           </div>
           <Select
@@ -173,7 +173,7 @@ export function AccountDefaultSettings({
                 Effort
               </label>
               <div id={`${id}-effort-description`} className="text-xs text-muted-foreground">
-                Used with the default model unless a conversation picks another effort.
+                Used with the default model unless a thread picks another effort.
               </div>
             </div>
             <Select
@@ -210,7 +210,7 @@ export function AccountDefaultSettings({
                 Title model
               </label>
               <div id={`${id}-title-model-description`} className="text-xs text-muted-foreground">
-                Names new conversations in the background.
+                Names new threads in the background.
               </div>
             </div>
             <Select

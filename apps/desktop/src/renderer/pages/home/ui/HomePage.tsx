@@ -8,7 +8,7 @@ import { desktop, useDesktopState } from "../../../shared/api";
 import { useWallpaper } from "../../../shared/model";
 import { ActivityOverview } from "./ActivityOverview";
 import { DitherHero } from "./DitherHero";
-import { NewThreadComposer } from "./NewThreadComposer";
+import { NewTaskComposer } from "./NewTaskComposer";
 
 function EmptyState({
   icon,
@@ -60,7 +60,7 @@ export function HomePage({ initialProjectId }: { initialProjectId?: string }) {
   return (
     <div className="relative flex flex-1 flex-col">
       <DitherHero wallpaper={wallpaper} />
-      <NewThreadComposer initialProjectId={initialProjectId} />
+      <NewTaskComposer initialProjectId={initialProjectId} />
       {projects.length > 0 && <ActivityOverview projects={projects} />}
     </div>
   );

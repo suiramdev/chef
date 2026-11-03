@@ -12,10 +12,10 @@ import { Effect, Schema } from "effect";
 
 import { attempt, runPromise } from "../src/errors";
 
-const golden = fileURLToPath(new URL("./golden/claude-conversation-events.json", import.meta.url));
+const golden = fileURLToPath(new URL("./golden/claude-thread-events.json", import.meta.url));
 
 const preCoalescing = fileURLToPath(
-  new URL("./golden/claude-conversation-events.pre-coalescing.json", import.meta.url),
+  new URL("./golden/claude-thread-events.pre-coalescing.json", import.meta.url),
 );
 
 const Event = Schema.StructWithRest(
@@ -61,7 +61,7 @@ function mergeDeltas(scenarios: typeof Scenarios.Type) {
   }));
 }
 
-test("the Claude adapter persists the golden ConversationEvents for recorded SDK wire scenarios (UPDATE_GOLDEN=1 regenerates)", async () => {
+test("the Claude adapter persists the golden ThreadEvents for recorded SDK wire scenarios (UPDATE_GOLDEN=1 regenerates)", async () => {
   const execute = promisify(execFile);
 
   const scenarios = await runPromise(

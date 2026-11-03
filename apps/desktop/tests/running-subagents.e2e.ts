@@ -7,7 +7,7 @@ import { expect, test } from "@playwright/test";
 import { installClaudeFixture } from "./claude-fixture";
 import { withDesktop } from "./desktop-fixture";
 
-test("the Thread lists its running subagents above the composer, links each to its delegated task, and clears the list once they finish", async () => {
+test("the Task lists its running subagents above the composer, links each to its delegated task, and clears the list once they finish", async () => {
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
   await withDesktop(async (desktop) => {
@@ -30,7 +30,7 @@ test("the Thread lists its running subagents above the composer, links each to i
     );
 
     if (created.type !== "project-created") throw new Error("Expected a real Project");
-    await window.getByRole("link", { name: "New thread", exact: true }).click();
+    await window.getByRole("link", { name: "New task", exact: true }).click();
     const harness = window.getByRole("button", { name: /^Model: / });
 
     await expect(harness).toHaveAccessibleName(/^Model: Claude/);
@@ -45,7 +45,7 @@ test("the Thread lists its running subagents above the composer, links each to i
       .getByLabel("Prompt", { exact: true })
       .fill(`fixture:delegate=${JSON.stringify([{ task, tools: ["Read"] }])}`);
 
-    await window.getByRole("button", { name: "Start conversation", exact: true }).click();
+    await window.getByRole("button", { name: "Start thread", exact: true }).click();
 
     const running = window.getByRole("region", { name: "Running subagents", exact: true });
     const delegated = window.getByRole("region", { name: "Delegated task", exact: true });

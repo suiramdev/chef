@@ -80,7 +80,7 @@ export const Project = Schema.Struct({
 
 export type Project = typeof Project.Type;
 
-export const ThreadId = UUID;
+export const TaskId = UUID;
 
 export const HarnessId = Schema.Literals([
   "claude",
@@ -275,13 +275,13 @@ export const PromptDelivery = Schema.Literals(["queue", "steer"]);
 
 export type PromptDelivery = typeof PromptDelivery.Type;
 
-export const ConversationSettings = Schema.Struct({
+export const ThreadSettings = Schema.Struct({
   busyDelivery: PromptDelivery,
 });
 
-export type ConversationSettings = typeof ConversationSettings.Type;
+export type ThreadSettings = typeof ThreadSettings.Type;
 
-export const defaultConversationSettings: ConversationSettings = {
+export const defaultThreadSettings: ThreadSettings = {
   busyDelivery: "queue",
 };
 
@@ -347,32 +347,32 @@ export const AgentAccountUsage = Schema.Struct({
 
 export type AgentAccountUsage = typeof AgentAccountUsage.Type;
 
-export const ThreadWorkspace = Schema.Struct({
+export const TaskWorkspace = Schema.Struct({
   repositoryId: UUID,
   branch: Schema.NullOr(Schema.NonEmptyString),
   workspacePath: Schema.NonEmptyString,
 });
 
-export type ThreadWorkspace = typeof ThreadWorkspace.Type;
+export type TaskWorkspace = typeof TaskWorkspace.Type;
 
-export const ConversationId = UUID;
+export const ThreadId = UUID;
 
-// SAFETY: a chat pane without a conversationId shows the Thread's primary conversation, whose id is the Thread id.
-export const ThreadPane = Schema.Struct({
+// SAFETY: a thread pane without a threadId shows the Task's primary thread, whose id is the Task id.
+export const TaskPane = Schema.Struct({
   id: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
-  kind: Schema.Literals(["chat", "terminal", "changes", "pull-request"]),
+  kind: Schema.Literals(["thread", "terminal", "changes", "pull-request"]),
   repositoryId: Schema.NullOr(UUID),
   sessionId: Schema.NullOr(UUID),
-  conversationId: Schema.optional(ConversationId),
+  threadId: Schema.optional(ThreadId),
 });
 
-export type ThreadPane = typeof ThreadPane.Type;
+export type TaskPane = typeof TaskPane.Type;
 
-export function paneConversationId(pane: ThreadPane, threadId: string): string {
-  return pane.conversationId ?? threadId;
+export function paneThreadId(pane: TaskPane, taskId: string): string {
+  return pane.threadId ?? taskId;
 }
 
-export const ThreadPaneGroup = Schema.Struct({
+export const TaskPaneGroup = Schema.Struct({
   id: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
   tabIds: Schema.Array(Schema.NonEmptyString.check(Schema.isMaxLength(64))).check(
     Schema.isMaxLength(32),
@@ -380,9 +380,9 @@ export const ThreadPaneGroup = Schema.Struct({
   activeTabId: Schema.NullOr(Schema.NonEmptyString.check(Schema.isMaxLength(64))),
 });
 
-export type ThreadPaneGroup = typeof ThreadPaneGroup.Type;
+export type TaskPaneGroup = typeof TaskPaneGroup.Type;
 
-export const ThreadSplit = Schema.Struct({
+export const TaskSplit = Schema.Struct({
   id: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
   orientation: Schema.Literals(["horizontal", "vertical"]),
   first: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
@@ -390,13 +390,13 @@ export const ThreadSplit = Schema.Struct({
   ratio: Schema.Number.check(Schema.isBetween({ minimum: 10, maximum: 90 })),
 });
 
-export type ThreadSplit = typeof ThreadSplit.Type;
+export type TaskSplit = typeof TaskSplit.Type;
 
-export const ThreadLayout = Schema.Struct({
+export const TaskLayout = Schema.Struct({
   rootId: Schema.NullOr(Schema.NonEmptyString.check(Schema.isMaxLength(64))),
-  panes: Schema.Array(ThreadPane).check(Schema.isMinLength(1), Schema.isMaxLength(32)),
-  groups: Schema.Array(ThreadPaneGroup).check(Schema.isMaxLength(32)),
-  splits: Schema.Array(ThreadSplit).check(Schema.isMaxLength(31)),
+  panes: Schema.Array(TaskPane).check(Schema.isMinLength(1), Schema.isMaxLength(32)),
+  groups: Schema.Array(TaskPaneGroup).check(Schema.isMaxLength(32)),
+  splits: Schema.Array(TaskSplit).check(Schema.isMaxLength(31)),
 }).check(
   Schema.makeFilter(
     (layout) => {
@@ -416,11 +416,11 @@ export const ThreadLayout = Schema.Struct({
       )
         return false;
 
-      const chats = layout.panes.flatMap((pane) =>
-        pane.kind === "chat" ? [pane.conversationId ?? null] : [],
+      const threads = layout.panes.flatMap((pane) =>
+        pane.kind === "thread" ? [pane.threadId ?? null] : [],
       );
 
-      if (chats.length === 0 || new Set(chats).size !== chats.length) return false;
+      if (new Set(threads).size !== threads.length) return false;
       const sessions = layout.panes.flatMap((pane) => (pane.sessionId ? [pane.sessionId] : []));
 
       if (new Set(sessions).size !== sessions.length) return false;
@@ -432,8 +432,8 @@ export const ThreadLayout = Schema.Struct({
       if (
         layout.panes.some(
           (pane) =>
-            (pane.kind === "chat" && (pane.repositoryId !== null || pane.sessionId !== null)) ||
-            (pane.kind !== "chat" && pane.conversationId !== undefined) ||
+            (pane.kind === "thread" && (pane.repositoryId !== null || pane.sessionId !== null)) ||
+            (pane.kind !== "thread" && pane.threadId !== undefined) ||
             (pane.kind !== "terminal" && pane.sessionId !== null) ||
             (pane.sessionId !== null && pane.repositoryId === null),
         )
@@ -457,22 +457,22 @@ export const ThreadLayout = Schema.Struct({
       );
     },
     {
-      message: "Expected a valid Thread pane tree with unique Session and conversation identities",
+      message: "Expected a valid Task pane tree with unique Session and thread identities",
     },
   ),
 );
 
-export type ThreadLayout = typeof ThreadLayout.Type;
+export type TaskLayout = typeof TaskLayout.Type;
 
-export const defaultThreadLayout: ThreadLayout = {
-  rootId: "chat",
-  panes: [{ id: "chat", kind: "chat", repositoryId: null, sessionId: null }],
-  groups: [{ id: "chat", tabIds: ["chat"], activeTabId: "chat" }],
+export const defaultTaskLayout: TaskLayout = {
+  rootId: "thread",
+  panes: [{ id: "thread", kind: "thread", repositoryId: null, sessionId: null }],
+  groups: [{ id: "thread", tabIds: ["thread"], activeTabId: "thread" }],
   splits: [],
 };
 
-export const Thread = Schema.Struct({
-  id: ThreadId,
+export const Task = Schema.Struct({
+  id: TaskId,
   projectId: ProjectId,
   harnessId: Schema.NullOr(HarnessId),
   agentAccountId: Schema.NullOr(UUID),
@@ -483,19 +483,38 @@ export const Thread = Schema.Struct({
   planMode: Schema.Boolean,
   name: Schema.NonEmptyString,
   mode: Schema.Literals(["worktree", "checkout"]),
-  workspaces: Schema.Array(ThreadWorkspace),
-  layout: ThreadLayout,
+  workspaces: Schema.Array(TaskWorkspace),
+  layout: TaskLayout,
   lastActivityAt: Schema.String,
   lastReadAt: Schema.NullOr(Schema.String),
   archivedAt: Schema.NullOr(Schema.String),
 });
 
+export type Task = typeof Task.Type;
+
+export const defaultTaskName = "New task";
+
+export const Thread = Schema.Struct({
+  id: ThreadId,
+  taskId: TaskId,
+  createdAt: Schema.String,
+  lastActivityAt: Schema.String,
+  lastReadAt: Schema.NullOr(Schema.String),
+});
+
 export type Thread = typeof Thread.Type;
 
-export const defaultThreadName = "New thread";
+export function isThreadUnread(read: Pick<Thread, "lastActivityAt" | "lastReadAt">): boolean {
+  return read.lastReadAt === null || read.lastReadAt < read.lastActivityAt;
+}
 
-export function isThreadUnread(thread: Pick<Thread, "lastActivityAt" | "lastReadAt">): boolean {
-  return thread.lastReadAt === null || thread.lastReadAt < thread.lastActivityAt;
+export function isTaskUnread(
+  task: Pick<Task, "id" | "lastActivityAt" | "lastReadAt">,
+  threads: ReadonlyArray<Pick<Thread, "taskId" | "lastActivityAt" | "lastReadAt">>,
+): boolean {
+  const owned = threads.filter((thread) => thread.taskId === task.id);
+
+  return owned.length === 0 ? isThreadUnread(task) : owned.some(isThreadUnread);
 }
 
 export const PullRequestCheck = Schema.Struct({
@@ -684,14 +703,14 @@ export const WorkspaceFileDiff = Schema.Struct({
 
 export type WorkspaceFileDiff = typeof WorkspaceFileDiff.Type;
 
-const ConversationIdentity = {
-  threadId: ThreadId,
+const ThreadIdentity = {
+  taskId: TaskId,
   runId: UUID,
   sequence: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
   createdAt: Schema.String,
 };
 
-export const ConversationStatus = Schema.Literals([
+export const ThreadStatus = Schema.Literals([
   "preparing",
   "running",
   "awaiting-approval",
@@ -701,28 +720,28 @@ export const ConversationStatus = Schema.Literals([
   "interrupted",
 ]);
 
-export type ConversationStatus = typeof ConversationStatus.Type;
+export type ThreadStatus = typeof ThreadStatus.Type;
 
-export const ThreadActivity = Schema.Struct({
+export const TaskActivity = Schema.Struct({
+  taskId: TaskId,
   threadId: ThreadId,
-  conversationId: ConversationId,
   status: Schema.Literals(["preparing", "running", "awaiting-approval"]),
 });
 
-export type ThreadActivity = typeof ThreadActivity.Type;
+export type TaskActivity = typeof TaskActivity.Type;
 
 const activityRank = { preparing: 0, running: 1, "awaiting-approval": 2 } as const;
 
-export function threadActivityStatuses(
-  activity: ReadonlyArray<ThreadActivity>,
-): ReadonlyMap<string, ThreadActivity["status"]> {
-  const statuses = new Map<string, ThreadActivity["status"]>();
+export function taskActivityStatuses(
+  activity: ReadonlyArray<TaskActivity>,
+): ReadonlyMap<string, TaskActivity["status"]> {
+  const statuses = new Map<string, TaskActivity["status"]>();
 
   for (const entry of activity) {
-    const current = statuses.get(entry.threadId);
+    const current = statuses.get(entry.taskId);
 
     if (current === undefined || activityRank[entry.status] > activityRank[current])
-      statuses.set(entry.threadId, entry.status);
+      statuses.set(entry.taskId, entry.status);
   }
 
   return statuses;
@@ -730,7 +749,7 @@ export function threadActivityStatuses(
 
 export const ActivityDay = Schema.Struct({
   date: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/)),
-  threads: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  tasks: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   prompts: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   durationMs: Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0)),
   costUsd: Schema.NullOr(Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0))),
@@ -799,11 +818,9 @@ export const Spending = Schema.Struct({
   costUsd: Cost,
   since: Schema.NullOr(Schema.String),
   generations: Schema.Array(Schema.Struct({ kind: GenerationKind, costUsd: Cost, count: Count })),
-  threads: Schema.Struct({
+  tasks: Schema.Struct({
     count: Count,
-    priciest: Schema.NullOr(
-      Schema.Struct({ threadId: ThreadId, name: Schema.String, costUsd: Cost }),
-    ),
+    priciest: Schema.NullOr(Schema.Struct({ taskId: TaskId, name: Schema.String, costUsd: Cost })),
   }),
   models: Schema.Array(Schema.Struct({ model: Schema.String, costUsd: Cost })),
   tokens: Schema.Struct({
@@ -948,7 +965,7 @@ export const MentionTarget = Schema.Union([
   Schema.Struct({ type: Schema.Literal("file"), ...FileReference.fields }),
   Schema.Struct({ type: Schema.Literal("folder"), ...FileReference.fields }),
   Schema.Struct({ type: Schema.Literal("skill"), name: SkillName }),
-  Schema.Struct({ type: Schema.Literal("thread"), threadId: ThreadId }),
+  Schema.Struct({ type: Schema.Literal("task"), taskId: TaskId }),
   Schema.Struct({
     type: Schema.Literal("message"),
     messageId: UUID,
@@ -992,8 +1009,8 @@ export const QueuedPrompt = Schema.Struct({
 export type QueuedPrompt = typeof QueuedPrompt.Type;
 
 export const PromptQueue = Schema.Struct({
+  taskId: TaskId,
   threadId: ThreadId,
-  conversationId: ConversationId,
   paused: Schema.Boolean,
   prompts: Schema.Array(QueuedPrompt),
 });
@@ -1013,7 +1030,7 @@ export const Draft = Schema.Struct({
   body: Schema.String.check(Schema.isMaxLength(draftBodyLimit)),
   createdAt: Schema.String,
   updatedAt: Schema.String,
-  launchedThreadId: Schema.NullOr(ThreadId),
+  launchedTaskId: Schema.NullOr(TaskId),
   launchedAt: Schema.NullOr(Schema.String),
 });
 
@@ -1090,39 +1107,39 @@ export const CookAssistantTurn = Schema.Union([
 
 export type CookAssistantTurn = typeof CookAssistantTurn.Type;
 
-export const ConversationEvent = Schema.Union([
+export const ThreadEvent = Schema.Union([
   Schema.Struct({
-    ...ConversationIdentity,
+    ...ThreadIdentity,
     type: Schema.Literal("tool-activity"),
     ...ToolActivity.fields,
   }),
   Schema.Struct({
-    ...ConversationIdentity,
+    ...ThreadIdentity,
     type: Schema.Literal("run-usage"),
     phase: Schema.Literals(["metadata", "response", "delegation"]),
     sessionId: Schema.NullOr(Schema.String),
     report: Schema.NullOr(RunUsage),
   }),
   Schema.Struct({
-    ...ConversationIdentity,
+    ...ThreadIdentity,
     type: Schema.Literal("message-start"),
     messageId: UUID,
     role: Schema.Literals(["user", "assistant"]),
     context: Schema.optional(MessageContext),
   }),
   Schema.Struct({
-    ...ConversationIdentity,
+    ...ThreadIdentity,
     type: Schema.Literal("message-delta"),
     messageId: UUID,
     text: Schema.String,
   }),
   Schema.Struct({
-    ...ConversationIdentity,
+    ...ThreadIdentity,
     type: Schema.Literal("thinking-delta"),
     text: Schema.String,
   }),
   Schema.Struct({
-    ...ConversationIdentity,
+    ...ThreadIdentity,
     type: Schema.Literal("message-end"),
     messageId: UUID,
     images: Schema.optional(
@@ -1130,13 +1147,13 @@ export const ConversationEvent = Schema.Union([
     ),
   }),
   Schema.Struct({
-    ...ConversationIdentity,
+    ...ThreadIdentity,
     type: Schema.Literal("run-status"),
-    status: ConversationStatus,
+    status: ThreadStatus,
     message: Schema.NullOr(Schema.String),
   }),
   Schema.Struct({
-    ...ConversationIdentity,
+    ...ThreadIdentity,
     type: Schema.Literal("approval-requested"),
     approvalId: Schema.String,
     toolName: Schema.String,
@@ -1147,42 +1164,40 @@ export const ConversationEvent = Schema.Union([
     alwaysAllow: Schema.optional(Schema.Struct({ label: Schema.NonEmptyString })),
   }),
   Schema.Struct({
-    ...ConversationIdentity,
+    ...ThreadIdentity,
     type: Schema.Literal("approval-resolved"),
     approvalId: Schema.String,
     decision: Schema.Literals(["allow", "deny", "withdrawn"]),
   }),
   Schema.Struct({
-    ...ConversationIdentity,
+    ...ThreadIdentity,
     type: Schema.Literal("run-started"),
     parentRunId: UUID,
     task: Schema.String,
     tools: Schema.Array(Schema.String),
   }),
   Schema.Struct({
-    ...ConversationIdentity,
-    type: Schema.Literal("conversation-rewound"),
+    ...ThreadIdentity,
+    type: Schema.Literal("thread-rewound"),
     runIds: Schema.Array(UUID).check(Schema.isMinLength(1)),
   }),
 ]);
 
-export type ConversationEvent = typeof ConversationEvent.Type;
+export type ThreadEvent = typeof ThreadEvent.Type;
 
-export function withoutRewoundRuns(
-  events: ReadonlyArray<ConversationEvent>,
-): ReadonlyArray<ConversationEvent> {
+export function withoutRewoundRuns(events: ReadonlyArray<ThreadEvent>): ReadonlyArray<ThreadEvent> {
   const rewound = new Set(
-    events.flatMap((event) => (event.type === "conversation-rewound" ? event.runIds : [])),
+    events.flatMap((event) => (event.type === "thread-rewound" ? event.runIds : [])),
   );
 
   return rewound.size === 0
     ? events
-    : events.filter((event) => event.type !== "conversation-rewound" && !rewound.has(event.runId));
+    : events.filter((event) => event.type !== "thread-rewound" && !rewound.has(event.runId));
 }
 
 export const TerminalSession = Schema.Struct({
   id: UUID,
-  threadId: ThreadId,
+  taskId: TaskId,
   repositoryId: Schema.optional(Schema.NullOr(UUID)),
   kind: Schema.Literal("terminal"),
   executionId: UUID,
@@ -1195,7 +1210,7 @@ export type TerminalSession = typeof TerminalSession.Type;
 
 export const DiffSession = Schema.Struct({
   id: UUID,
-  threadId: ThreadId,
+  taskId: TaskId,
   repositoryId: UUID,
   kind: Schema.Literal("diff"),
   file: Schema.NullOr(Schema.Struct({ path: Schema.NonEmptyString, staged: Schema.Boolean })),

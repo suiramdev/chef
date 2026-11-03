@@ -12,7 +12,7 @@ import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/errors";
 
-test("an OMP account is added once, reports its own models and runs and resumes a conversation on a chosen model over ACP", async () => {
+test("an OMP account is added once, reports its own models and runs and resumes a thread on a chosen model over ACP", async () => {
   const execute = promisify(execFile);
 
   await runPromise(

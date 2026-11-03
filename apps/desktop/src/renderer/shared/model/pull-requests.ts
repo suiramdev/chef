@@ -1,9 +1,9 @@
-import type { PullRequest, Thread, WorkspacePullRequest } from "@chef/domain";
+import type { PullRequest, Task, WorkspacePullRequest } from "@chef/domain";
 import { create } from "zustand";
 
 import { desktop, userMessage } from "../api";
 
-export interface ThreadPullRequestsLoad {
+export interface TaskPullRequestsLoad {
   workspaces: string;
   pullRequests?: ReadonlyArray<WorkspacePullRequest>;
   loading: boolean;
@@ -17,42 +17,42 @@ const freshFor = 60_000;
 let run = 0;
 const generation = new Map<string, number>();
 const readAt = new Map<string, number>();
-let activeThreads: ReadonlySet<string> = new Set();
+let activeTasks: ReadonlySet<string> = new Set();
 
 type PullRequestState = {
-  threads: Partial<Record<string, ThreadPullRequestsLoad>>;
-  load(threadId: string, workspaces: string, maxAge?: number): void;
-  pullRequestCreated(threadId: string, repositoryId: string, pullRequest: PullRequest): void;
-  pullRequestUpdated(threadId: string, repositoryId: string, pullRequest: PullRequest): void;
-  observeThreads(threadIds: ReadonlyArray<string>, active: ReadonlySet<string>): void;
+  tasks: Partial<Record<string, TaskPullRequestsLoad>>;
+  load(taskId: string, workspaces: string, maxAge?: number): void;
+  pullRequestCreated(taskId: string, repositoryId: string, pullRequest: PullRequest): void;
+  pullRequestUpdated(taskId: string, repositoryId: string, pullRequest: PullRequest): void;
+  observeTasks(taskIds: ReadonlyArray<string>, active: ReadonlySet<string>): void;
   revalidate(): void;
 };
 
-export function workspacesKey(thread: Pick<Thread, "workspaces">): string {
-  return thread.workspaces
+export function workspacesKey(task: Pick<Task, "workspaces">): string {
+  return task.workspaces
     .map((workspace) => `${workspace.repositoryId}:${workspace.branch ?? ""}`)
     .join(",");
 }
 
 export const usePullRequestStore = create<PullRequestState>()((set, get) => {
   function update(
-    threadId: string,
-    change: (current: ThreadPullRequestsLoad) => Partial<ThreadPullRequestsLoad>,
+    taskId: string,
+    change: (current: TaskPullRequestsLoad) => Partial<TaskPullRequestsLoad>,
   ) {
     set((state) => {
-      const current = state.threads[threadId];
+      const current = state.tasks[taskId];
 
       return current
-        ? { threads: { ...state.threads, [threadId]: { ...current, ...change(current) } } }
+        ? { tasks: { ...state.tasks, [taskId]: { ...current, ...change(current) } } }
         : state;
     });
   }
 
   function found(
-    current: ThreadPullRequestsLoad,
+    current: TaskPullRequestsLoad,
     repositoryId: string,
     pullRequest: PullRequest,
-  ): ThreadPullRequestsLoad["pullRequests"] {
+  ): TaskPullRequestsLoad["pullRequests"] {
     return current.pullRequests?.map((entry) =>
       entry.repositoryId === repositoryId
         ? { ...entry, result: { status: "found", pullRequest } }
@@ -61,10 +61,10 @@ export const usePullRequestStore = create<PullRequestState>()((set, get) => {
   }
 
   return {
-    threads: {},
-    load(threadId, workspaces, maxAge = Infinity) {
-      const current = get().threads[threadId];
-      const read = readAt.get(threadId);
+    tasks: {},
+    load(taskId, workspaces, maxAge = Infinity) {
+      const current = get().tasks[taskId];
+      const read = readAt.get(taskId);
 
       if (current && current.workspaces === workspaces && !current.stale) {
         if (current.loading) return;
@@ -72,11 +72,11 @@ export const usePullRequestStore = create<PullRequestState>()((set, get) => {
       }
 
       const request = ++run;
-      generation.set(threadId, request);
+      generation.set(taskId, request);
       set((state) => ({
-        threads: {
-          ...state.threads,
-          [threadId]: {
+        tasks: {
+          ...state.tasks,
+          [taskId]: {
             workspaces,
             pullRequests: current?.workspaces === workspaces ? current.pullRequests : undefined,
             loading: true,
@@ -86,16 +86,16 @@ export const usePullRequestStore = create<PullRequestState>()((set, get) => {
         },
       }));
 
-      void desktop.threadPullRequests(threadId).then(
+      void desktop.taskPullRequests(taskId).then(
         (pullRequests) => {
-          if (generation.get(threadId) !== request) return;
-          readAt.set(threadId, Date.now());
-          update(threadId, () => ({ pullRequests, loading: false, error: undefined }));
+          if (generation.get(taskId) !== request) return;
+          readAt.set(taskId, Date.now());
+          update(taskId, () => ({ pullRequests, loading: false, error: undefined }));
         },
         (failure) => {
-          if (generation.get(threadId) !== request) return;
-          readAt.set(threadId, Date.now());
-          update(threadId, () => ({
+          if (generation.get(taskId) !== request) return;
+          readAt.set(taskId, Date.now());
+          update(taskId, () => ({
             pullRequests: undefined,
             loading: false,
             error: userMessage(failure),
@@ -103,56 +103,56 @@ export const usePullRequestStore = create<PullRequestState>()((set, get) => {
         },
       );
     },
-    pullRequestCreated(threadId, repositoryId, pullRequest) {
-      update(threadId, (current) => ({
+    pullRequestCreated(taskId, repositoryId, pullRequest) {
+      update(taskId, (current) => ({
         pullRequests: found(current, repositoryId, pullRequest),
         created: [...current.created, repositoryId],
       }));
     },
-    pullRequestUpdated(threadId, repositoryId, pullRequest) {
-      update(threadId, (current) => ({
+    pullRequestUpdated(taskId, repositoryId, pullRequest) {
+      update(taskId, (current) => ({
         pullRequests: found(current, repositoryId, pullRequest),
         created: current.created.filter((id) => id !== repositoryId),
       }));
     },
-    observeThreads(threadIds, active) {
-      const ended = [...activeThreads].filter((threadId) => !active.has(threadId));
-      const known = new Set(threadIds);
-      const { threads } = get();
+    observeTasks(taskIds, active) {
+      const ended = [...activeTasks].filter((taskId) => !active.has(taskId));
+      const known = new Set(taskIds);
+      const { tasks } = get();
 
-      activeThreads = active;
+      activeTasks = active;
 
-      for (const threadId of generation.keys())
-        if (!known.has(threadId)) {
-          generation.delete(threadId);
-          readAt.delete(threadId);
+      for (const taskId of generation.keys())
+        if (!known.has(taskId)) {
+          generation.delete(taskId);
+          readAt.delete(taskId);
         }
 
-      const forgotten = Object.keys(threads).some((threadId) => !known.has(threadId));
-      const invalidated = ended.filter((threadId) => known.has(threadId) && threads[threadId]);
+      const forgotten = Object.keys(tasks).some((taskId) => !known.has(taskId));
+      const invalidated = ended.filter((taskId) => known.has(taskId) && tasks[taskId]);
 
       if (!forgotten && invalidated.length === 0) return;
       set({
-        threads: Object.fromEntries(
-          Object.entries(threads)
-            .filter(([threadId]) => known.has(threadId))
-            .map(([threadId, current]) => [
-              threadId,
-              current && invalidated.includes(threadId) ? { ...current, stale: true } : current,
+        tasks: Object.fromEntries(
+          Object.entries(tasks)
+            .filter(([taskId]) => known.has(taskId))
+            .map(([taskId, current]) => [
+              taskId,
+              current && invalidated.includes(taskId) ? { ...current, stale: true } : current,
             ]),
         ),
       });
     },
     revalidate() {
       const now = Date.now();
-      const { threads } = get();
-      const expired = Object.keys(threads).filter((threadId) => {
-        const read = readAt.get(threadId);
+      const { tasks } = get();
+      const expired = Object.keys(tasks).filter((taskId) => {
+        const read = readAt.get(taskId);
 
-        return !threads[threadId]?.loading && read !== undefined && now - read >= freshFor;
+        return !tasks[taskId]?.loading && read !== undefined && now - read >= freshFor;
       });
 
-      for (const threadId of expired) update(threadId, () => ({ stale: true }));
+      for (const taskId of expired) update(taskId, () => ({ stale: true }));
     },
   };
 });

@@ -19,15 +19,15 @@ export function useDesktopState() {
   return state;
 }
 
-export function useBusyThreadIds(): ReadonlySet<string> {
+export function useBusyTaskIds(): ReadonlySet<string> {
   const { view } = useDesktopState();
 
   return new Set(
     view.status === "ready"
       ? [
-          ...view.snapshot.activity.map((entry) => entry.threadId),
+          ...view.snapshot.activity.map((entry) => entry.taskId),
           ...view.snapshot.sessions.flatMap((session) =>
-            session.kind === "terminal" && session.status === "running" ? [session.threadId] : [],
+            session.kind === "terminal" && session.status === "running" ? [session.taskId] : [],
           ),
         ]
       : [],

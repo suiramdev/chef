@@ -74,12 +74,12 @@ export class TerminalManager {
   ) {}
 
   open(
-    threadId: string,
+    taskId: string,
     cols: number,
     rows: number,
     repositoryId?: string,
   ): Promise<TerminalSession> {
-    const operation = this.openTerminal(threadId, cols, rows, repositoryId);
+    const operation = this.openTerminal(taskId, cols, rows, repositoryId);
     this.opening.add(operation);
     void operation.then(
       () => this.opening.delete(operation),
@@ -90,26 +90,26 @@ export class TerminalManager {
   }
 
   private async openTerminal(
-    threadId: string,
+    taskId: string,
     cols: number,
     rows: number,
     repositoryId?: string,
   ): Promise<TerminalSession> {
     this.ensureOpen();
-    const thread = (await this.database.snapshot()).threads.find((item) => item.id === threadId);
+    const task = (await this.database.snapshot()).tasks.find((item) => item.id === taskId);
 
-    if (!thread) throw new TerminalError("This Thread no longer exists.");
+    if (!task) throw new TerminalError("This Task no longer exists.");
     const workspace = repositoryId
-      ? thread.workspaces.find((item) => item.repositoryId === repositoryId)
-      : thread.workspaces.length === 1
-        ? thread.workspaces[0]
+      ? task.workspaces.find((item) => item.repositoryId === repositoryId)
+      : task.workspaces.length === 1
+        ? task.workspaces[0]
         : undefined;
 
     if (!workspace)
       throw new TerminalError(
-        thread.workspaces.length > 1
+        task.workspaces.length > 1
           ? "Choose a Repository workspace before opening a terminal."
-          : "This Thread has no available Repository workspace.",
+          : "This Task has no available Repository workspace.",
       );
 
     await runPromise(
@@ -125,7 +125,7 @@ export class TerminalManager {
         Effect.mapError(
           () =>
             new TerminalError(
-              "This Thread's workspace is unavailable. Restore it before opening a terminal.",
+              "This Task's workspace is unavailable. Restore it before opening a terminal.",
             ),
         ),
       ),
@@ -211,7 +211,7 @@ export class TerminalManager {
     const terminal: LiveTerminal = {
       session: {
         id: randomUUID(),
-        threadId,
+        taskId,
         repositoryId: workspace.repositoryId,
         kind: "terminal",
         executionId: randomUUID(),

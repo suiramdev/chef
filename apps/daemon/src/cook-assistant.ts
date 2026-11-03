@@ -21,13 +21,10 @@ import { Option, Schema } from "effect";
 
 import type { AgentAccountManager } from "./agent-accounts";
 import { resolveDefaultBotId } from "./bots";
-import { ConversationError } from "./conversations";
-import { makeGenerate, type Generate } from "./conversations/Generation";
-import {
-  GenerationRequests,
-  type GenerationRequestsConfig,
-} from "./conversations/GenerationRequests";
 import { EngineRegistry } from "./engines/EngineRegistry";
+import { ThreadError } from "./threads";
+import { makeGenerate, type Generate } from "./threads/Generation";
+import { GenerationRequests, type GenerationRequestsConfig } from "./threads/GenerationRequests";
 
 export const cookAssistantRequests: GenerationRequestsConfig = {
   timeout: 120_000,
@@ -158,10 +155,9 @@ const replySchema = (
   },
 });
 
-const unexpected = () => new ConversationError("The AI returned an unexpected result. Try again.");
+const unexpected = () => new ThreadError("The AI returned an unexpected result. Try again.");
 
-const invalidSheet = () =>
-  new ConversationError("The AI returned an incomplete cook sheet. Try again.");
+const invalidSheet = () => new ThreadError("The AI returned an incomplete cook sheet. Try again.");
 
 export class CookAssistant {
   private readonly requests: GenerationRequests;
@@ -209,7 +205,7 @@ export class CookAssistant {
 
       const instructions = [
         "You help a developer hire a cook: an AI agent persona in Chef with a name, a job title, a short description, standing instructions, the harness it runs on, an approval mode and where it is available.",
-        "Read the conversation so far. Either ask exactly one short, focused question that fills the most important missing part of the cook sheet, or, once you know enough, return the complete sheet.",
+        "Read the thread so far. Either ask exactly one short, focused question that fills the most important missing part of the cook sheet, or, once you know enough, return the complete sheet.",
         "Never ask about something the developer already answered. Prefer sensible defaults over questions: a single question per turn, and skip questions whose answer you can reasonably infer.",
         `You may ask at most ${cookAssistantQuestionLimit} questions in total. You have asked ${asked}.`,
         forced
@@ -228,11 +224,11 @@ export class CookAssistant {
               "</projects>",
             ]
           : []),
-        "<conversation>",
+        "<thread>",
         ...command.transcript.map(
           (message) => `<${message.role}>\n${message.text}\n</${message.role}>`,
         ),
-        "</conversation>",
+        "</thread>",
       ];
 
       const result = await this.generate({

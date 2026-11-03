@@ -70,7 +70,7 @@ const exercise = (filename: string) =>
 
     const before = spending(
       {
-        threadUsage: [],
+        taskUsage: [],
         standalone: legacyRows.map(({ createdAt, report: usage }) => ({
           kind: "rephrase" as const,
           createdAt,
@@ -108,7 +108,7 @@ const exercise = (filename: string) =>
     const stored = inspect(filename);
 
     assert.deepEqual(stored.tables, ["generation_usage"]);
-    assert.equal(stored.version, 8);
+    assert.equal(stored.version, 9);
     assert.deepEqual(stored.rows.slice(0, 3), [
       { id: "legacy-1", kind: "rephrase" },
       { id: "legacy-2", kind: "rephrase" },

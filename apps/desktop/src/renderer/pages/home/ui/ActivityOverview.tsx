@@ -64,7 +64,7 @@ const metrics: ReadonlyArray<{
   format(value: number): string;
   directionIsNeutral?: boolean;
 }> = [
-  { key: "threads", label: "Threads started", format: (value) => counts.format(value) },
+  { key: "tasks", label: "Tasks started", format: (value) => counts.format(value) },
   { key: "prompts", label: "Prompts sent", format: (value) => counts.format(value) },
   { key: "durationMs", label: "Agent time", format: formatDuration },
   { key: "costUsd", label: "Spend", format: formatSpend, directionIsNeutral: true },
@@ -284,9 +284,9 @@ export function ActivityOverview({ projects }: { projects: ReadonlyArray<Project
   const [projectChoice, setProjectChoice] = useState<string>(allProjects);
   const projectId = projects.some((project) => project.id === projectChoice) ? projectChoice : null;
 
-  const threads = view.status === "ready" ? view.snapshot.threads : [];
-  const revision = `${threads.length}:${threads.reduce(
-    (latest, thread) => (thread.lastActivityAt > latest ? thread.lastActivityAt : latest),
+  const tasks = view.status === "ready" ? view.snapshot.tasks : [];
+  const revision = `${tasks.length}:${tasks.reduce(
+    (latest, task) => (task.lastActivityAt > latest ? task.lastActivityAt : latest),
     "",
   )}`;
 

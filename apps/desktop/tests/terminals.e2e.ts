@@ -5,7 +5,7 @@ import { mkdir, readFile, readdir, rename, symlink, unlink, writeFile } from "no
 import { createConnection } from "node:net";
 import path from "node:path";
 
-import type { TerminalEvent, TerminalSession, Thread } from "@chef/domain";
+import type { TerminalEvent, TerminalSession, Task } from "@chef/domain";
 import {
   decodeResponse,
   isPush,
@@ -27,7 +27,7 @@ type TerminalFixture = Desktop & {
   window: Page;
   environment: Record<string, string>;
   repository: string;
-  thread: Thread;
+  task: Task;
   workspacePath: string;
   pidFiles: Set<string>;
 };
@@ -96,9 +96,9 @@ async function startNewShell(window: Page): Promise<void> {
   await window.getByRole("textbox", { name: "Terminal input", exact: true }).press("Enter");
 }
 
-async function sessionFor(window: Page, threadId: string): Promise<TerminalSession> {
+async function sessionFor(window: Page, taskId: string): Promise<TerminalSession> {
   const sessions = (await snapshot(window)).sessions.filter(
-    (item): item is TerminalSession => item.kind === "terminal" && item.threadId === threadId,
+    (item): item is TerminalSession => item.kind === "terminal" && item.taskId === taskId,
   );
 
   expect(sessions).toHaveLength(1);
@@ -255,8 +255,8 @@ async function withTerminal(
       ?.repositories[0];
 
     if (!attached) throw new Error("Could not attach fixture Repository");
-    const threadId = randomUUID();
-    const workspacePath = path.join(desktop.dataDirectory, "worktrees", threadId);
+    const taskId = randomUUID();
+    const workspacePath = path.join(desktop.dataDirectory, "worktrees", taskId);
     await mkdir(path.dirname(workspacePath), { recursive: true });
     git("-C", repository, "worktree", "add", "-b", "feature/terminal", workspacePath);
     await desktop.close();
@@ -266,34 +266,34 @@ async function withTerminal(
       "-e",
       `
       import { DatabaseSync } from 'node:sqlite';
-      const [filename, threadId, projectId, repositoryId, workspacePath] = process.argv.slice(1);
+      const [filename, taskId, projectId, repositoryId, workspacePath] = process.argv.slice(1);
       const db = new DatabaseSync(filename);
       db.exec('BEGIN');
       const now = new Date().toISOString();
-      db.prepare('INSERT INTO threads (id, project_id, name, mode, harness_id, last_activity_at, last_read_at) VALUES (?, ?, ?, ?, NULL, ?, ?)')
-        .run(threadId, projectId, 'Terminal work', 'worktree', now, now);
-      db.prepare('INSERT INTO thread_workspaces (thread_id, project_id, repository_id, branch, workspace_path) VALUES (?, ?, ?, ?, ?)')
-        .run(threadId, projectId, repositoryId, 'feature/terminal', workspacePath);
+      db.prepare('INSERT INTO tasks (id, project_id, name, mode, harness_id, last_activity_at, last_read_at) VALUES (?, ?, ?, ?, NULL, ?, ?)')
+        .run(taskId, projectId, 'Terminal work', 'worktree', now, now);
+      db.prepare('INSERT INTO task_workspaces (task_id, project_id, repository_id, branch, workspace_path) VALUES (?, ?, ?, ?, ?)')
+        .run(taskId, projectId, repositoryId, 'feature/terminal', workspacePath);
       db.exec('COMMIT');
       db.close();
     `,
       path.join(desktop.dataDirectory, "chef.sqlite"),
-      threadId,
+      taskId,
       project.projectId,
       attached.id,
       workspacePath,
     ]);
 
     window = await desktop.launch(environment);
-    const thread = (await snapshot(window)).threads.find((item) => item.id === threadId);
+    const task = (await snapshot(window)).tasks.find((item) => item.id === taskId);
 
-    if (!thread) throw new Error("Expected the historical fixture Thread");
+    if (!task) throw new Error("Expected the historical fixture Task");
     const fixture = {
       ...desktop,
       window,
       environment,
       repository,
-      thread,
+      task,
       workspacePath,
       pidFiles,
     };
@@ -302,11 +302,11 @@ async function withTerminal(
       Effect.tryPromise({
         try: async () => {
           await window.evaluate((id) => {
-            location.hash = `/threads/${id}`;
-          }, thread.id);
+            location.hash = `/tasks/${id}`;
+          }, task.id);
 
           await expect(
-            window.getByRole("heading", { name: thread.name, exact: true, level: 1 }),
+            window.getByRole("heading", { name: task.name, exact: true, level: 1 }),
           ).toBeVisible();
 
           await options.beforeTerminal?.(fixture);
@@ -326,9 +326,9 @@ async function withTerminal(
               });
 
               const state = await snapshot(fixture.window);
-              const sessions = state.sessions.filter((item) => item.threadId === thread.id);
+              const sessions = state.sessions.filter((item) => item.taskId === task.id);
               await test.info().attach("terminal-sessions", {
-                body: JSON.stringify({ thread, sessions }, null, 2),
+                body: JSON.stringify({ task, sessions }, null, 2),
                 contentType: "application/json",
               });
             }
@@ -353,17 +353,17 @@ async function openTerminal(fixture: TerminalFixture): Promise<TerminalSession> 
   );
 
   await visibleOutput(fixture.window, "CHEF_READY");
-  const session = await sessionFor(fixture.window, fixture.thread.id);
+  const session = await sessionFor(fixture.window, fixture.task.id);
 
   expect(session.status).toBe("running");
 
   return session;
 }
 
-async function returnToThread(fixture: TerminalFixture): Promise<void> {
+async function returnToTask(fixture: TerminalFixture): Promise<void> {
   await fixture.window.evaluate((id) => {
-    location.hash = `/threads/${id}`;
-  }, fixture.thread.id);
+    location.hash = `/tasks/${id}`;
+  }, fixture.task.id);
 
   await expect(
     fixture.window.getByRole("textbox", { name: "Terminal input", exact: true }),
@@ -423,7 +423,7 @@ test("terminal runs in its worktree, preserves shell state through navigation an
       await mkdir(path.join(workspacePath, "nested"));
       await input(
         fixture.window,
-        "printf '%s%s\\n' 'CHEF_' \"PWD=$PWD\"; printf '%s%s\\n' 'CHEF_' \"GIT=$(git rev-parse --show-toplevel)\"; printf 'Thread-only edit\\n' > README.txt; export CHEF_TEST_STATE=still-here; cd nested",
+        "printf '%s%s\\n' 'CHEF_' \"PWD=$PWD\"; printf '%s%s\\n' 'CHEF_' \"GIT=$(git rev-parse --show-toplevel)\"; printf 'Task-only edit\\n' > README.txt; export CHEF_TEST_STATE=still-here; cd nested",
       );
 
       await visibleOutput(fixture.window, `CHEF_PWD=${workspacePath}`);
@@ -436,7 +436,7 @@ test("terminal runs in its worktree, preserves shell state through navigation an
 
       await expect
         .poll(() => readFile(path.join(workspacePath, "README.txt"), "utf8"))
-        .toBe("Thread-only edit\n");
+        .toBe("Task-only edit\n");
 
       expect(await readFile(path.join(fixture.repository, "README.txt"), "utf8")).toBe(
         "Dirty main must survive\n",
@@ -450,7 +450,7 @@ test("terminal runs in its worktree, preserves shell state through navigation an
         fixture.window.getByRole("heading", { name: "Projects", exact: true, level: 1 }),
       ).toBeVisible();
 
-      await returnToThread(fixture);
+      await returnToTask(fixture);
       await input(fixture.window, "printf '%s%s:%s\\n' 'CHEF_' \"$CHEF_TEST_STATE\" \"$PWD\"");
       await visibleOutput(fixture.window, `CHEF_still-here:${workspacePath}/nested`);
       const [shellPid] = await recordedPids(path.join(workspacePath, ".chef-shell.pid"));
@@ -481,11 +481,11 @@ test("terminal runs in its worktree, preserves shell state through navigation an
         .toContain(`CHEF_DETACHED:still-here:${shellPid}`);
 
       fixture.window = await fixture.launch(fixture.environment);
-      await returnToThread(fixture);
+      await returnToTask(fixture);
       await visibleOutput(fixture.window, `CHEF_PWD=${workspacePath}`);
       await visibleOutput(fixture.window, `CHEF_DETACHED:still-here:${shellPid}`);
 
-      expect(await sessionFor(fixture.window, fixture.thread.id)).toEqual(session);
+      expect(await sessionFor(fixture.window, fixture.task.id)).toEqual(session);
 
       await input(
         fixture.window,
@@ -590,8 +590,8 @@ test("daemon shutdown terminates the foreground tree and restart retains an inte
 
     fixture.window = await fixture.launch(fixture.environment);
     await fixture.window.evaluate((id) => {
-      location.hash = `/threads/${id}`;
-    }, fixture.thread.id);
+      location.hash = `/tasks/${id}`;
+    }, fixture.task.id);
 
     await visibleOutput(fixture.window, "Press Enter to start a new shell.");
 
@@ -601,7 +601,7 @@ test("daemon shutdown terminates the foreground tree and restart retains an inte
 
     await visibleOutput(fixture.window, "CHEF_READY");
 
-    expect(await sessionFor(fixture.window, fixture.thread.id)).toEqual({
+    expect(await sessionFor(fixture.window, fixture.task.id)).toEqual({
       ...session,
       status: "interrupted",
       exitCode: null,
@@ -658,8 +658,8 @@ test("a killed daemon recovers stale running Sessions as interrupted exactly onc
 
     fixture.window = await fixture.launch(fixture.environment);
     await fixture.window.evaluate((id) => {
-      location.hash = `/threads/${id}`;
-    }, fixture.thread.id);
+      location.hash = `/tasks/${id}`;
+    }, fixture.task.id);
 
     await expect(
       fixture.window.getByRole("region", { name: "Terminal", exact: true }).getByRole("status"),
@@ -669,7 +669,7 @@ test("a killed daemon recovers stale running Sessions as interrupted exactly onc
 
     await visibleOutput(fixture.window, "CHEF_READY");
 
-    expect(await sessionFor(fixture.window, fixture.thread.id)).toEqual({
+    expect(await sessionFor(fixture.window, fixture.task.id)).toEqual({
       ...session,
       status: "interrupted",
       exitCode: null,
@@ -707,9 +707,9 @@ for (const failure of [
     message: "Couldn't start the terminal shell. Check your shell configuration and try again.",
   },
   {
-    name: "unavailable Thread workspace",
+    name: "unavailable Task workspace",
     unavailableShell: false,
-    message: "This Thread's workspace is unavailable. Restore it before opening a terminal.",
+    message: "This Task's workspace is unavailable. Restore it before opening a terminal.",
   },
 ]) {
   test(`${failure.name} surfaces a safe error without a fake running Session`, async () => {
@@ -783,7 +783,7 @@ test("a stored worktree redirected to the primary checkout is rejected without a
                 .getByRole("region", { name: "Terminal 1 pane", exact: true })
                 .getByRole("alert"),
             ).toHaveText(
-              "This Thread's workspace is unavailable. Restore it before opening a terminal.",
+              "This Task's workspace is unavailable. Restore it before opening a terminal.",
             );
 
             expect((await snapshot(fixture.window)).sessions).toEqual([]);
@@ -820,7 +820,7 @@ test("a stored worktree redirected to the primary checkout is rejected without a
       beforeTerminal: async (fixture) => {
         originalContent = await readFile(path.join(fixture.repository, "README.txt"));
         originalEntries = (await readdir(fixture.repository)).sort();
-        moved = path.join(fixture.directory, "original-thread-workspace");
+        moved = path.join(fixture.directory, "original-task-workspace");
         await rename(fixture.workspacePath, moved);
         await symlink(fixture.repository, fixture.workspacePath, "dir");
         linked = true;
@@ -839,14 +839,14 @@ test("a clean shell exit closes its tab and pane while keeping the saved Session
     ).toHaveCount(0);
 
     await expect
-      .poll(async () => (await sessionFor(fixture.window, fixture.thread.id)).status)
+      .poll(async () => (await sessionFor(fixture.window, fixture.task.id)).status)
       .toBe("exited");
 
     const state = await snapshot(fixture.window);
-    const layout = state.threads.find((item) => item.id === fixture.thread.id)!.layout;
+    const layout = state.tasks.find((item) => item.id === fixture.task.id)!.layout;
     const tab = layout.panes.find((pane) => pane.sessionId === session.id);
 
-    expect(await sessionFor(fixture.window, fixture.thread.id)).toMatchObject({ exitCode: 0 });
+    expect(await sessionFor(fixture.window, fixture.task.id)).toMatchObject({ exitCode: 0 });
     expect(tab).toBeDefined();
     expect(layout.groups.some((group) => group.tabIds.includes(tab!.id))).toBe(false);
     expect(output(await allEvents(fixture.window, session.id))).toContain("CHEF_READY");
@@ -930,8 +930,8 @@ test("resize changes the real PTY dimensions and a natural shell exit preserves 
     expect(events.at(-1)).toMatchObject({ type: "exit", status: "exited", exitCode: 23 });
 
     await fixture.window.evaluate((id) => {
-      location.hash = `/threads/${id}`;
-    }, fixture.thread.id);
+      location.hash = `/tasks/${id}`;
+    }, fixture.task.id);
 
     await visibleOutput(fixture.window, "CHEF_FINAL_OUTPUT");
 
@@ -1072,7 +1072,7 @@ test("a large control-character paste preserves every PTY byte without disconnec
     await visibleOutput(fixture.window, "CHEF_PASTE_DONE");
 
     expect(await readFile(filename)).toEqual(Buffer.alloc(byteCount, 1));
-    expect(await sessionFor(fixture.window, fixture.thread.id)).toEqual(session);
+    expect(await sessionFor(fixture.window, fixture.task.id)).toEqual(session);
 
     await input(fixture.window, "printf '%s%s\\n' 'CHEF_' 'AFTER_PASTE'");
     await visibleOutput(fixture.window, "CHEF_AFTER_PASTE");
@@ -1160,7 +1160,7 @@ test("a real SQLite write lock stops the terminal with an explicit history failu
 
           const stopped = { ...session, status: "interrupted", exitCode: null, failure };
 
-          expect(await sessionFor(fixture.window, fixture.thread.id)).toEqual(stopped);
+          expect(await sessionFor(fixture.window, fixture.task.id)).toEqual(stopped);
 
           const retained = await replay(fixture.window, session.id);
           const events = await allEvents(fixture.window, session.id);
@@ -1193,7 +1193,7 @@ test("a real SQLite write lock stops the terminal with an explicit history failu
     fixture.window = await fixture.launch(fixture.environment);
     const recovered = await allEvents(fixture.window, session.id);
 
-    expect(await sessionFor(fixture.window, fixture.thread.id)).toEqual({
+    expect(await sessionFor(fixture.window, fixture.task.id)).toEqual({
       ...session,
       status: "interrupted",
       exitCode: null,

@@ -174,10 +174,10 @@ function connectOnce(): Promise<WebSocket> {
         return;
       }
 
-      if (response.type === "terminal-event" || response.type === "conversation-event") {
+      if (response.type === "terminal-event" || response.type === "thread-event") {
         const payload =
-          response.type === "conversation-event"
-            ? { conversationId: response.conversationId, event: response.event }
+          response.type === "thread-event"
+            ? { threadId: response.threadId, event: response.event }
             : response.event;
 
         for (const window of BrowserWindow.getAllWindows()) {
@@ -216,7 +216,7 @@ function connectOnce(): Promise<WebSocket> {
         response.type === "snapshot" ||
         response.type === "project-created" ||
         response.type === "agent-account-created" ||
-        response.type === "conversation-started"
+        response.type === "task-started"
       ) {
         for (const window of BrowserWindow.getAllWindows()) {
           if (!window.webContents.isDestroyed())
@@ -344,9 +344,9 @@ async function requestDaemon(command: Command): Promise<Reply> {
   if (clones > 0) timeout = 60000 + 120000 * Math.ceil(clones / 3);
   else if (
     command.type === "delete-project" ||
-    command.type === "prune-archived-threads" ||
-    command.type === "delete-thread" ||
-    command.type === "delete-archived-threads"
+    command.type === "prune-archived-tasks" ||
+    command.type === "delete-task" ||
+    command.type === "delete-archived-tasks"
   )
     timeout = 120000;
   else if (command.type === "forge-repositories" || command.type === "relocate-repository")
@@ -362,7 +362,7 @@ async function requestDaemon(command: Command): Promise<Reply> {
     command.type === "start-agent-account-login" ||
     command.type === "start-new-agent-account-login" ||
     command.type === "cancel-agent-account-login" ||
-    command.type === "start-conversation" ||
+    command.type === "start-task" ||
     command.type === "send-message" ||
     command.type === "cancel-run" ||
     command.type === "rewind-thread"
@@ -374,8 +374,8 @@ async function requestDaemon(command: Command): Promise<Reply> {
     client.terminate();
     reject(
       new Error(
-        command.type === "start-conversation" || command.type === "send-message"
-          ? "The local service isn't responding. The conversation may still be running; reconnect and check its transcript before trying again."
+        command.type === "start-task" || command.type === "send-message"
+          ? "The local service isn't responding. The thread may still be running; reconnect and check its transcript before trying again."
           : "The local service isn't responding",
       ),
     );

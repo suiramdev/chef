@@ -6,14 +6,14 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { openDatabase, type Database } from "@chef/database";
-import type { ConversationEvent } from "@chef/domain";
+import type { ThreadEvent } from "@chef/domain";
 import { Effect } from "effect";
 
 import { AgentAccountManager } from "../../src/agent-accounts";
-import { ConversationManager } from "../../src/conversations";
-import type { Coalescing } from "../../src/conversations/EventProjector";
 import { attempt, runPromise } from "../../src/errors";
 import { inspectRepository } from "../../src/projects";
+import { ThreadManager } from "../../src/threads";
+import type { Coalescing } from "../../src/threads/EventProjector";
 import { startMessage, text } from "../controlled-claude";
 
 const execute = promisify(execFile);
@@ -27,11 +27,11 @@ async function streamReply(
   agentAccountId: string,
   coalescing: Coalescing | undefined,
 ) {
-  const appended: ConversationEvent[] = [];
+  const appended: ThreadEvent[] = [];
   const counted: Database = {
     ...database,
-    appendConversationEvent: async (input) => {
-      const event = await database.appendConversationEvent(input);
+    appendThreadEvent: async (input) => {
+      const event = await database.appendThreadEvent(input);
 
       appended.push(event);
 
@@ -41,7 +41,7 @@ async function streamReply(
 
   const finished = Promise.withResolvers<void>();
   const failures: unknown[] = [];
-  const manager = new ConversationManager(
+  const manager = new ThreadManager(
     counted,
     dataDirectory,
     new AgentAccountManager(counted, dataDirectory),
@@ -59,8 +59,8 @@ async function streamReply(
     coalescing,
   );
 
-  const thread = await manager.start({
-    type: "start-conversation",
+  const task = await manager.start({
+    type: "start-task",
     projectId,
     agentAccountId,
     model: null,
@@ -76,10 +76,10 @@ async function streamReply(
   await manager.close();
   assert.deepEqual(failures, []);
 
-  const events: ConversationEvent[] = [];
+  const events: ThreadEvent[] = [];
 
   for (let cursor = 0; ;) {
-    const replay = await database.conversationReplay(thread.id, cursor);
+    const replay = await database.threadReplay(task.id, cursor);
 
     events.push(...replay.events);
 

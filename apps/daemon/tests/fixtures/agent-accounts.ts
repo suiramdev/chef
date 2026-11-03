@@ -5,23 +5,18 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { openDatabase, type ConversationRunContext, type Database } from "@chef/database";
-import {
-  defaultThreadLayout,
-  type AgentAccount,
-  type ConversationEvent,
-  type Thread,
-} from "@chef/domain";
+import { openDatabase, type ThreadRunContext, type Database } from "@chef/database";
+import { defaultTaskLayout, type AgentAccount, type ThreadEvent, type Task } from "@chef/domain";
 import Sqlite from "better-sqlite3";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../../src/errors";
 
-type EventBody<T = ConversationEvent> = T extends unknown
-  ? Omit<T, "threadId" | "runId" | "sequence" | "createdAt">
+type EventBody<T = ThreadEvent> = T extends unknown
+  ? Omit<T, "taskId" | "runId" | "sequence" | "createdAt">
   : never;
 
-const noContext: ConversationRunContext = {
+const noContext: ThreadRunContext = {
   mentions: [],
   attachmentIds: [],
 };
@@ -34,10 +29,7 @@ async function seedLegacy(filename: string, workspace: string) {
   );
 
   execFileSync("git", ["init", "-b", "legacy/account", workspace], { env: gitEnvironment });
-  await writeFile(
-    path.join(workspace, "README.md"),
-    "Existing committed conversation workspace.\n",
-  );
+  await writeFile(path.join(workspace, "README.md"), "Existing committed thread workspace.\n");
 
   execFileSync("git", ["-C", workspace, "add", "README.md"], { env: gitEnvironment });
   execFileSync(
@@ -59,8 +51,8 @@ async function seedLegacy(filename: string, workspace: string) {
   const machineId = randomUUID();
   const projectId = randomUUID();
   const repositoryId = randomUUID();
-  const claudeThreadId = randomUUID();
-  const terminalThreadId = randomUUID();
+  const claudeTaskId = randomUUID();
+  const terminalTaskId = randomUUID();
   const nativeSessionId = randomUUID();
   const terminalSessionId = randomUUID();
   const executionId = randomUUID();
@@ -78,9 +70,9 @@ async function seedLegacy(filename: string, workspace: string) {
     { type: "run-status", status: "completed", message: null },
   ];
 
-  const events: ConversationEvent[] = bodies.map((event, index) => ({
+  const events: ThreadEvent[] = bodies.map((event, index) => ({
     ...event,
-    threadId: claudeThreadId,
+    taskId: claudeTaskId,
     runId,
     sequence: index + 1,
     createdAt: "2026-10-06T12:00:00.000Z",
@@ -161,37 +153,37 @@ async function seedLegacy(filename: string, workspace: string) {
           );
 
           db.prepare("INSERT INTO threads VALUES (?, ?, ?, 'checkout', 'claude', ?, ?, ?)").run(
-            claudeThreadId,
+            claudeTaskId,
             projectId,
-            "Existing Claude Thread",
+            "Existing Claude Task",
             nativeSessionId,
             workspace,
-            JSON.stringify(defaultThreadLayout),
+            JSON.stringify(defaultTaskLayout),
           );
 
           db.prepare("INSERT INTO threads VALUES (?, ?, ?, 'checkout', NULL, NULL, NULL, ?)").run(
-            terminalThreadId,
+            terminalTaskId,
             projectId,
-            "Existing terminal Thread",
-            JSON.stringify(defaultThreadLayout),
+            "Existing terminal Task",
+            JSON.stringify(defaultTaskLayout),
           );
 
           const addWorkspace = db.prepare("INSERT INTO thread_workspaces VALUES (?, ?, ?, ?, ?)");
-          addWorkspace.run(claudeThreadId, projectId, repositoryId, "legacy/account", workspace);
-          addWorkspace.run(terminalThreadId, projectId, repositoryId, "legacy/account", workspace);
+          addWorkspace.run(claudeTaskId, projectId, repositoryId, "legacy/account", workspace);
+          addWorkspace.run(terminalTaskId, projectId, repositoryId, "legacy/account", workspace);
           db.prepare("INSERT INTO conversation_runs VALUES (?, ?, 'completed', NULL)").run(
             runId,
-            claudeThreadId,
+            claudeTaskId,
           );
 
           const addEvent = db.prepare("INSERT INTO conversation_events VALUES (?, ?, ?, ?)");
 
           for (const event of events)
-            addEvent.run(claudeThreadId, runId, event.sequence, JSON.stringify(event));
+            addEvent.run(claudeTaskId, runId, event.sequence, JSON.stringify(event));
 
           db.prepare("INSERT INTO sessions VALUES (?, ?, 'terminal', ?, 'exited', 0, ?)").run(
             terminalSessionId,
-            terminalThreadId,
+            terminalTaskId,
             executionId,
             repositoryId,
           );
@@ -207,7 +199,7 @@ async function seedLegacy(filename: string, workspace: string) {
             }),
           );
 
-          db.prepare("INSERT INTO navigation VALUES (1, ?, ?)").run(projectId, claudeThreadId);
+          db.prepare("INSERT INTO navigation VALUES (1, ?, ?)").run(projectId, claudeTaskId);
           db.prepare(
             "INSERT INTO disabled_forge_hosts VALUES ('github', 'disabled.example.invalid')",
           ).run();
@@ -220,8 +212,8 @@ async function seedLegacy(filename: string, workspace: string) {
     machineId,
     projectId,
     repositoryId,
-    claudeThreadId,
-    terminalThreadId,
+    claudeTaskId,
+    terminalTaskId,
     nativeSessionId,
     terminalSessionId,
     executionId,
@@ -230,7 +222,7 @@ async function seedLegacy(filename: string, workspace: string) {
     historyPrompt,
     historyReply,
     events,
-    layout: defaultThreadLayout,
+    layout: defaultTaskLayout,
   };
 }
 
@@ -262,54 +254,52 @@ async function migrationProof() {
               (database) =>
                 attempt(async () => {
                   const initial = await database.snapshot();
-                  const nativeSession = await database.conversationSession(seeded.claudeThreadId);
-                  const history = await database.conversationReplay(seeded.claudeThreadId, 0);
+                  const nativeSession = await database.threadSession(seeded.claudeTaskId);
+                  const history = await database.threadReplay(seeded.claudeTaskId, 0);
                   const terminal = await database.terminalReplay(seeded.terminalSessionId, 0);
-                  const original = initial.threads.find(
-                    (thread) => thread.id === seeded.claudeThreadId,
-                  );
+                  const original = initial.tasks.find((task) => task.id === seeded.claudeTaskId);
 
-                  const terminalThread = initial.threads.find(
-                    (thread) => thread.id === seeded.terminalThreadId,
+                  const terminalTask = initial.tasks.find(
+                    (task) => task.id === seeded.terminalTaskId,
                   );
 
                   const codex = initial.agentAccounts.find(
                     (account) => account.harnessId === "codex",
                   );
 
-                  if (!original || !terminalThread || !codex)
+                  if (!original || !terminalTask || !codex)
                     throw new Error("Expected migrated fixture identities");
 
-                  await database.updateThread({
+                  await database.updateTask({
                     ...original,
-                    name: "Renamed native Thread",
+                    name: "Renamed native Task",
                     harnessId: "codex",
                     agentAccountId: codex.id,
                   });
 
-                  await database.updateThread({
-                    ...terminalThread,
+                  await database.updateTask({
+                    ...terminalTask,
                     harnessId: "claude",
                     agentAccountId: original.agentAccountId,
                   });
 
                   const afterUpdate = await database.snapshot();
                   const reservations = await Promise.allSettled([
-                    database.beginConversationRun(
+                    database.beginThreadRun(
                       { ...original, id: randomUUID(), agentAccountId: randomUUID() },
                       randomUUID(),
                       "Missing account must not start",
                       true,
                       noContext,
                     ),
-                    database.beginConversationRun(
+                    database.beginThreadRun(
                       { ...original, id: randomUUID(), agentAccountId: codex.id },
                       randomUUID(),
                       "Wrong harness must not start",
                       true,
                       noContext,
                     ),
-                    database.beginConversationRun(
+                    database.beginThreadRun(
                       { ...original, harnessId: "codex", agentAccountId: codex.id },
                       randomUUID(),
                       "Existing ownership must not change",
@@ -319,10 +309,7 @@ async function migrationProof() {
                   ]);
 
                   const afterRejected = await database.snapshot();
-                  const unchangedHistory = await database.conversationReplay(
-                    seeded.claudeThreadId,
-                    0,
-                  );
+                  const unchangedHistory = await database.threadReplay(seeded.claudeTaskId, 0);
 
                   return {
                     initial,
@@ -345,11 +332,8 @@ async function migrationProof() {
               (database) =>
                 attempt(async () => {
                   const reopened = await database.snapshot();
-                  const reopenedSession = await database.conversationSession(seeded.claudeThreadId);
-                  const reopenedHistory = await database.conversationReplay(
-                    seeded.claudeThreadId,
-                    0,
-                  );
+                  const reopenedSession = await database.threadSession(seeded.claudeTaskId);
+                  const reopenedHistory = await database.threadReplay(seeded.claudeTaskId, 0);
 
                   const constraints = Effect.runSync(
                     Effect.acquireUseRelease(
@@ -371,8 +355,8 @@ async function migrationProof() {
                           const foreignKeyRejected = constraintRejected(
                             () =>
                               raw
-                                .prepare("UPDATE threads SET agent_account_id = ? WHERE id = ?")
-                                .run(randomUUID(), seeded.claudeThreadId),
+                                .prepare("UPDATE tasks SET agent_account_id = ? WHERE id = ?")
+                                .run(randomUUID(), seeded.claudeTaskId),
                             "SQLITE_CONSTRAINT_FOREIGNKEY",
                           );
 
@@ -449,8 +433,8 @@ async function accountCrudProof() {
                     enabled: true,
                   };
 
-                  const nativeSession = await database.conversationSession(seeded.claudeThreadId);
-                  const history = await database.conversationReplay(seeded.claudeThreadId, 0);
+                  const nativeSession = await database.threadSession(seeded.claudeTaskId);
+                  const history = await database.threadReplay(seeded.claudeTaskId, 0);
                   const terminal = await database.terminalReplay(seeded.terminalSessionId, 0);
                   const creations = [
                     await database.createAgentAccount(profile),
@@ -466,10 +450,10 @@ async function accountCrudProof() {
                   ];
 
                   const renamed = await database.snapshot();
-                  const associatedThread: Thread = {
+                  const associatedTask: Task = {
                     id: randomUUID(),
                     projectId: seeded.projectId,
-                    name: "Persistent profile conversation",
+                    name: "Persistent profile thread",
                     mode: "checkout",
                     harnessId: "claude",
                     agentAccountId: profile.id,
@@ -479,15 +463,15 @@ async function accountCrudProof() {
                     approvalMode: "ask",
                     planMode: false,
                     workspaces: [],
-                    layout: defaultThreadLayout,
+                    layout: defaultTaskLayout,
                     lastActivityAt: new Date().toISOString(),
                     lastReadAt: null,
                     archivedAt: null,
                   };
 
                   const associatedRunId = randomUUID();
-                  await database.beginConversationRun(
-                    associatedThread,
+                  await database.beginThreadRun(
+                    associatedTask,
                     associatedRunId,
                     "Persist this profile association",
                     true,
@@ -495,26 +479,19 @@ async function accountCrudProof() {
                   );
 
                   const activeRemoval = await database.removeAgentAccount(profile.id);
-                  await database.setConversationSession(
-                    associatedThread.id,
-                    randomUUID(),
-                    seeded.cwd,
-                  );
+                  await database.setThreadSession(associatedTask.id, randomUUID(), seeded.cwd);
 
-                  await database.appendConversationEvent({
+                  await database.appendThreadEvent({
                     type: "run-status",
-                    threadId: associatedThread.id,
+                    taskId: associatedTask.id,
                     runId: associatedRunId,
                     status: "completed",
                     message: null,
                   });
 
                   const beforeGuards = await database.snapshot();
-                  const associatedSession = await database.conversationSession(associatedThread.id);
-                  const associatedHistory = await database.conversationReplay(
-                    associatedThread.id,
-                    0,
-                  );
+                  const associatedSession = await database.threadSession(associatedTask.id);
+                  const associatedHistory = await database.threadReplay(associatedTask.id, 0);
 
                   const guards = {
                     duplicateCreate: await database.createAgentAccount({
@@ -632,51 +609,49 @@ async function accountCrudProof() {
                     };
 
                     await database.createAgentAccount(account);
-                    const thread: Thread = {
-                      ...associatedThread,
+                    const task: Task = {
+                      ...associatedTask,
                       id: randomUUID(),
                       name: order,
                       agentAccountId: account.id,
                     };
 
                     const runId = randomUUID();
-                    let reservation: PromiseSettledResult<ReadonlyArray<ConversationEvent>>;
+                    let reservation: PromiseSettledResult<ReadonlyArray<ThreadEvent>>;
                     let removal: PromiseSettledResult<boolean>;
 
                     if (order === "reservation-first")
                       [reservation, removal] = await Promise.allSettled([
-                        database.beginConversationRun(thread, runId, order, true, noContext),
+                        database.beginThreadRun(task, runId, order, true, noContext),
                         database.removeAgentAccount(account.id),
                       ]);
                     else
                       [removal, reservation] = await Promise.allSettled([
                         database.removeAgentAccount(account.id),
-                        database.beginConversationRun(thread, runId, order, true, noContext),
+                        database.beginThreadRun(task, runId, order, true, noContext),
                       ]);
 
                     if (removal.status === "rejected") throw removal.reason;
                     if (reservation.status === "fulfilled")
-                      await database.appendConversationEvent({
+                      await database.appendThreadEvent({
                         type: "run-status",
-                        threadId: thread.id,
+                        taskId: task.id,
                         runId,
                         status: "completed",
                         message: null,
                       });
 
                     const snapshot = await database.snapshot();
-                    const [replay] = await Promise.allSettled([
-                      database.conversationReplay(thread.id, 0),
-                    ]);
+                    const [replay] = await Promise.allSettled([database.threadReplay(task.id, 0)]);
 
                     races.push({
                       order,
                       account,
-                      thread,
+                      task,
                       reservation: reservation.status,
                       removed: removal.value,
                       accountPresent: snapshot.agentAccounts.some((item) => item.id === account.id),
-                      storedThread: snapshot.threads.find((item) => item.id === thread.id) ?? null,
+                      storedTask: snapshot.tasks.find((item) => item.id === task.id) ?? null,
                       replay: replay!.status,
                       history: replay!.status === "fulfilled" ? replay!.value : null,
                     });
@@ -694,7 +669,7 @@ async function accountCrudProof() {
                     created,
                     renames,
                     renamed,
-                    associatedThread,
+                    associatedTask,
                     associatedSession,
                     associatedHistory,
                     beforeGuards,
@@ -708,18 +683,11 @@ async function accountCrudProof() {
                     afterRemoval,
                     races,
                     final: await database.snapshot(),
-                    unchangedNativeSession: await database.conversationSession(
-                      seeded.claudeThreadId,
-                    ),
-                    unchangedHistory: await database.conversationReplay(seeded.claudeThreadId, 0),
+                    unchangedNativeSession: await database.threadSession(seeded.claudeTaskId),
+                    unchangedHistory: await database.threadReplay(seeded.claudeTaskId, 0),
                     unchangedTerminal: await database.terminalReplay(seeded.terminalSessionId, 0),
-                    unchangedAssociatedSession: await database.conversationSession(
-                      associatedThread.id,
-                    ),
-                    unchangedAssociatedHistory: await database.conversationReplay(
-                      associatedThread.id,
-                      0,
-                    ),
+                    unchangedAssociatedSession: await database.threadSession(associatedTask.id),
+                    unchangedAssociatedHistory: await database.threadReplay(associatedTask.id, 0),
                   };
                 }),
               (database) => attempt(() => database.close()).pipe(Effect.orDie),
@@ -745,16 +713,14 @@ async function accountCrudProof() {
 
                   return {
                     reopened: await database.snapshot(),
-                    reopenedNativeSession: await database.conversationSession(
-                      seeded.claudeThreadId,
-                    ),
-                    reopenedHistory: await database.conversationReplay(seeded.claudeThreadId, 0),
+                    reopenedNativeSession: await database.threadSession(seeded.claudeTaskId),
+                    reopenedHistory: await database.threadReplay(seeded.claudeTaskId, 0),
                     reopenedTerminal: await database.terminalReplay(seeded.terminalSessionId, 0),
-                    reopenedAssociatedSession: await database.conversationSession(
-                      before.associatedThread.id,
+                    reopenedAssociatedSession: await database.threadSession(
+                      before.associatedTask.id,
                     ),
-                    reopenedAssociatedHistory: await database.conversationReplay(
-                      before.associatedThread.id,
+                    reopenedAssociatedHistory: await database.threadReplay(
+                      before.associatedTask.id,
                       0,
                     ),
                     reopenedFileContents: await readFile(profileFile, "utf8"),
@@ -796,8 +762,8 @@ async function activationProof() {
       await writeFile(credentials, secret);
       await database.createAgentAccount(profile);
       const legacy = await database.snapshot();
-      const legacySession = await database.conversationSession(seeded.claudeThreadId);
-      const legacyHistory = await database.conversationReplay(seeded.claudeThreadId, 0);
+      const legacySession = await database.threadSession(seeded.claudeTaskId);
+      const legacyHistory = await database.threadReplay(seeded.claudeTaskId, 0);
       const legacyTerminal = await database.terminalReplay(seeded.terminalSessionId, 0);
       await database.close();
       database = undefined;
@@ -815,7 +781,7 @@ async function activationProof() {
 
       database = await openDatabase(filename);
       assert.deepEqual(await database.snapshot(), legacy, "v2 migration preserves all identities");
-      const thread: Thread = {
+      const task: Task = {
         id: randomUUID(),
         projectId: seeded.projectId,
         name: "Activation reservation",
@@ -828,44 +794,38 @@ async function activationProof() {
         approvalMode: "ask",
         planMode: false,
         workspaces: [],
-        layout: defaultThreadLayout,
+        layout: defaultTaskLayout,
         lastActivityAt: new Date().toISOString(),
         lastReadAt: null,
         archivedAt: null,
       };
 
       const runId = randomUUID();
-      await database.beginConversationRun(
-        thread,
-        runId,
-        "Migrated account can run",
-        true,
-        noContext,
-      );
+      await database.beginThreadRun(task, runId, "Migrated account can run", true, noContext);
 
-      await database.appendConversationEvent({
-        threadId: thread.id,
+      await database.appendThreadEvent({
+        taskId: task.id,
         runId,
         type: "run-status",
         status: "running",
         message: null,
       });
 
-      const accepted = await database.conversationReplay(thread.id, 0);
+      const accepted = await database.threadReplay(task.id, 0);
       assert.equal(await database.setAgentAccountEnabled(profile.id, false), true);
-      assert.deepEqual(await database.conversationReplay(thread.id, 0), accepted);
+      assert.deepEqual(await database.threadReplay(task.id, 0), accepted);
       const childId = randomUUID();
-      await database.beginChildRun(thread.id, runId, childId, "Accepted parent's child", []);
-      await database.appendConversationEvent({
-        threadId: thread.id,
+      await database.beginChildRun(task.id, runId, childId, "Accepted parent's child", []);
+      await database.appendThreadEvent({
+        taskId: task.id,
         runId: childId,
         type: "run-status",
         status: "completed",
         message: null,
       });
 
-      await database.appendConversationEvent({
-        threadId: thread.id,
+      await database.appendThreadEvent({
+        taskId: task.id,
         runId,
         type: "run-status",
         status: "completed",
@@ -873,12 +833,12 @@ async function activationProof() {
       });
 
       const disabled = await database.snapshot();
-      const completed = await database.conversationReplay(thread.id, 0);
+      const completed = await database.threadReplay(task.id, 0);
 
       for (const create of [true, false]) {
         await assert.rejects(
-          database.beginConversationRun(
-            create ? { ...thread, id: randomUUID() } : thread,
+          database.beginThreadRun(
+            create ? { ...task, id: randomUUID() } : task,
             randomUUID(),
             "Disabled account must not write a message",
             create,
@@ -888,13 +848,13 @@ async function activationProof() {
         );
 
         assert.deepEqual(await database.snapshot(), disabled);
-        assert.deepEqual(await database.conversationReplay(thread.id, 0), completed);
+        assert.deepEqual(await database.threadReplay(task.id, 0), completed);
       }
 
       assert.equal(await database.setAgentAccountEnabled(randomUUID(), false), false);
       assert.deepEqual(await database.snapshot(), disabled);
-      assert.deepEqual(await database.conversationSession(seeded.claudeThreadId), legacySession);
-      assert.deepEqual(await database.conversationReplay(seeded.claudeThreadId, 0), legacyHistory);
+      assert.deepEqual(await database.threadSession(seeded.claudeTaskId), legacySession);
+      assert.deepEqual(await database.threadReplay(seeded.claudeTaskId, 0), legacyHistory);
       assert.deepEqual(await database.terminalReplay(seeded.terminalSessionId, 0), legacyTerminal);
       assert.equal(await readFile(credentials, "utf8"), secret);
       await database.close();
@@ -906,13 +866,13 @@ async function activationProof() {
       );
 
       await assert.rejects(
-        database.beginConversationRun(thread, randomUUID(), "Still disabled", false, noContext),
+        database.beginThreadRun(task, randomUUID(), "Still disabled", false, noContext),
         /disabled/i,
       );
 
       await database.setAgentAccountEnabled(profile.id, true);
-      const followup = await database.beginConversationRun(
-        thread,
+      const followup = await database.beginThreadRun(
+        task,
         randomUUID(),
         "Recovered original account",
         false,
@@ -925,7 +885,7 @@ async function activationProof() {
       );
 
       assert.equal(
-        (await database.snapshot()).threads.find((item) => item.id === thread.id)?.agentAccountId,
+        (await database.snapshot()).tasks.find((item) => item.id === task.id)?.agentAccountId,
         profile.id,
       );
 
@@ -935,13 +895,13 @@ async function activationProof() {
         (value) => value.configDirectory === null,
       )) {
         const restored = {
-          ...thread,
+          ...task,
           id: randomUUID(),
           harnessId: account.harnessId,
           agentAccountId: account.id,
         };
 
-        const events = await database.beginConversationRun(
+        const events = await database.beginThreadRun(
           restored,
           randomUUID(),
           "Migrated native identity still accepts Runs",

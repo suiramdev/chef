@@ -396,19 +396,18 @@ export function DraftsPage() {
   }
 
   function actionsFor(draft: Draft): ReadonlyArray<DraftMenuAction> {
-    const threadId = draft.launchedThreadId;
-    const hasThread =
-      threadId !== null && snapshot?.threads.some((thread) => thread.id === threadId);
+    const taskId = draft.launchedTaskId;
+    const hasTask = taskId !== null && snapshot?.tasks.some((task) => task.id === taskId);
 
     return [
       { label: "Open", Icon: IconNoteText, onSelect: () => select(draft) },
       { label: "Launch", Icon: IconArrowUp, onSelect: () => launch(draft) },
-      ...(hasThread
+      ...(hasTask
         ? [
             {
-              label: "Open thread",
+              label: "Open task",
               Icon: IconArrowUpRight,
-              onSelect: () => void navigate({ to: "/threads/$threadId", params: { threadId } }),
+              onSelect: () => void navigate({ to: "/tasks/$taskId", params: { taskId } }),
             },
           ]
         : []),

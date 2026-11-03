@@ -7,7 +7,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { openDatabase } from "@chef/database";
-import type { ConversationEvent } from "@chef/domain";
+import type { ThreadEvent } from "@chef/domain";
 import { Effect } from "effect";
 
 import {
@@ -15,11 +15,11 @@ import {
   AgentAccountManager,
   snapshotAgentAccount,
 } from "../../src/agent-accounts";
-import { ConversationManager } from "../../src/conversations";
 import { EngineOptionUnsupported } from "../../src/engines/EngineOptions";
 import { piDriver } from "../../src/engines/pi/PiDriver";
 import { attempt, runPromise } from "../../src/errors";
 import { inspectRepository } from "../../src/projects";
+import { ThreadManager } from "../../src/threads";
 
 const execute = promisify(execFile);
 const executable = process.argv[2]!;
@@ -126,10 +126,10 @@ await runPromise(
 
             assert.equal((await accounts.resolve(agentAccountId)).executable, executable);
 
-            const events: ConversationEvent[] = [];
+            const events: ThreadEvent[] = [];
             const failures: unknown[] = [];
             let wake: (() => void) | undefined;
-            const conversations = new ConversationManager(database, dataDirectory, accounts, {
+            const threads = new ThreadManager(database, dataDirectory, accounts, {
               publish: (event) => {
                 events.push(event);
                 wake?.();
@@ -140,7 +140,7 @@ await runPromise(
 
             const projectId = await database.createProject("Pantry", [repository]);
             const command = {
-              type: "start-conversation" as const,
+              type: "start-task" as const,
               projectId,
               agentAccountId,
               model: null,
@@ -165,18 +165,18 @@ await runPromise(
             };
 
             await assert.rejects(
-              conversations.start({ ...command, approvalMode: "ask" }),
+              threads.start({ ...command, approvalMode: "ask" }),
               (cause) =>
                 cause instanceof EngineOptionUnsupported && cause.option === "approvalMode",
             );
 
-            const thread = await conversations.start(command);
+            const task = await threads.start(command);
 
             for (;;) {
               const ended = events.find(
                 (event) =>
                   event.type === "run-status" &&
-                  event.threadId === thread.id &&
+                  event.taskId === task.id &&
                   ["completed", "failed", "cancelled", "interrupted"].includes(event.status),
               );
 
@@ -194,9 +194,7 @@ await runPromise(
             assert.equal(
               events
                 .flatMap((event) =>
-                  event.type === "message-delta" && event.threadId === thread.id
-                    ? [event.text]
-                    : [],
+                  event.type === "message-delta" && event.taskId === task.id ? [event.text] : [],
                 )
                 .at(-1),
               "Hi from Pi.",

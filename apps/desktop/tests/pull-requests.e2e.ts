@@ -139,7 +139,7 @@ const headReply = (open: unknown[], latest: unknown[]) => ({
   },
 });
 
-test("a Thread shows the GitHub pull request of its published branch and all its checks through the real gh, with explicit no-PR, sign-in, failure and missing-CLI states", async () => {
+test("a Task shows the GitHub pull request of its published branch and all its checks through the real gh, with explicit no-PR, sign-in, failure and missing-CLI states", async () => {
   await runEffect(
     Effect.try({
       try: () => execFileSync("gh", ["--version"]),
@@ -219,7 +219,7 @@ test("a Thread shows the GitHub pull request of its published branch and all its
 
           if (!account) throw new Error("Expected native default Claude account");
           const started = await request(window, {
-            type: "start-conversation",
+            type: "start-task",
             projectId: project.id,
             agentAccountId: account.id,
             mode: "worktree",
@@ -242,23 +242,23 @@ test("a Thread shows the GitHub pull request of its published branch and all its
             approvalMode: "ask",
           });
 
-          if (started.type !== "conversation-started") throw new Error("Expected a conversation");
+          if (started.type !== "task-started") throw new Error("Expected a thread");
           let workspaces: ReadonlyArray<{
             repositoryId: string;
             branch: string | null;
             workspacePath: string;
           }> = [];
 
-          let threadName = "";
+          let taskName = "";
 
           await expect
             .poll(async () => {
               const snapshot = await request(window, { type: "snapshot" });
 
               if (snapshot.type !== "snapshot") return undefined;
-              const thread = snapshot.snapshot.threads.find((item) => item.id === started.threadId);
-              workspaces = thread?.workspaces ?? [];
-              threadName = thread?.name ?? "";
+              const task = snapshot.snapshot.tasks.find((item) => item.id === started.taskId);
+              workspaces = task?.workspaces ?? [];
+              taskName = task?.name ?? "";
 
               return {
                 workspaces: workspaces.length,
@@ -277,7 +277,7 @@ test("a Thread shows the GitHub pull request of its published branch and all its
           git(workspace.workspacePath, "config", "push.default", "upstream");
 
           for (const item of workspaces)
-            await writeFile(path.join(item.workspacePath, "CHANGE.txt"), "Thread change\n");
+            await writeFile(path.join(item.workspacePath, "CHANGE.txt"), "Task change\n");
 
           respond = (variables) =>
             variables.id === "PR_12"
@@ -314,8 +314,8 @@ test("a Thread shows the GitHub pull request of its published branch and all its
                 );
 
           await window.evaluate((id) => {
-            location.hash = `/threads/${id}`;
-          }, started.threadId);
+            location.hash = `/tasks/${id}`;
+          }, started.taskId);
 
           const section = window.getByRole("region", { name: "Pull requests", exact: true });
           const link = section.getByRole("link", { name: "#12 Fixture change 12", exact: true });
@@ -323,24 +323,24 @@ test("a Thread shows the GitHub pull request of its published branch and all its
           await expect(link).toHaveAttribute("href", "https://github.com/octo/engine/pull/12");
           await expect(section.getByText("Open", { exact: true })).toBeVisible();
 
-          const sidebarThread = window
+          const sidebarTask = window
             .getByRole("navigation", { name: "Main", exact: true })
-            .getByRole("link", { name: threadName, exact: true });
+            .getByRole("link", { name: taskName, exact: true });
 
           const firstBranch = workspaces[0]?.branch ?? "";
 
-          await expect(sidebarThread).toHaveAccessibleDescription(
+          await expect(sidebarTask).toHaveAccessibleDescription(
             new RegExp(
               `^Branch ${firstBranch} and 1 more repository in a worktree\\. Pull request #12 open\\. Last activity `,
             ),
           );
 
-          await expect(sidebarThread).toContainText(firstBranch);
-          await expect(sidebarThread).toContainText("+1");
-          await expect(sidebarThread).not.toContainText("#12");
+          await expect(sidebarTask).toContainText(firstBranch);
+          await expect(sidebarTask).toContainText("+1");
+          await expect(sidebarTask).not.toContainText("#12");
 
           await desktop.screenshot(
-            path.join(test.info().outputDir, "sidebar-thread-pull-request.png"),
+            path.join(test.info().outputDir, "sidebar-task-pull-request.png"),
           );
 
           await expect(
@@ -384,7 +384,7 @@ test("a Thread shows the GitHub pull request of its published branch and all its
           ).toBeEnabled();
 
           await desktop.screenshot(path.join(test.info().outputDir, "pull-request-details.png"));
-          await window.getByRole("tab", { name: "Chat", exact: true }).click();
+          await window.getByRole("tab", { name: "Thread", exact: true }).click();
 
           const refresh = section.getByRole("button", {
             name: "Refresh pull request",
@@ -469,7 +469,7 @@ test("a Thread shows the GitHub pull request of its published branch and all its
           await refresh.click();
 
           await expect(
-            message("This Thread checkout has moved. Restore its original path, then refresh."),
+            message("This Task checkout has moved. Restore its original path, then refresh."),
           ).toBeVisible();
 
           expect(lookups).toHaveLength(before);
@@ -644,8 +644,8 @@ test("a Thread shows the GitHub pull request of its published branch and all its
           });
 
           await window.evaluate((id) => {
-            location.hash = `/threads/${id}`;
-          }, started.threadId);
+            location.hash = `/tasks/${id}`;
+          }, started.taskId);
 
           await expect(
             window

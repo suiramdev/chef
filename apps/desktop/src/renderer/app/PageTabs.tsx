@@ -28,16 +28,13 @@ export function usePageTabsSync(view: DesktopView) {
 
   useEffect(() => {
     if (view.status !== "ready") return;
-    const threads = new Set(
-      view.snapshot.threads.flatMap((thread) => (thread.archivedAt === null ? [thread.id] : [])),
+    const tasks = new Set(
+      view.snapshot.tasks.flatMap((task) => (task.archivedAt === null ? [task.id] : [])),
     );
 
     usePageTabsStore
       .getState()
-      .prune(
-        (tab) =>
-          tab.match.routeId !== "/threads/$threadId" || threads.has(tab.match.params.threadId),
-      );
+      .prune((tab) => tab.match.routeId !== "/tasks/$taskId" || tasks.has(tab.match.params.taskId));
   }, [view, activeId]);
 }
 

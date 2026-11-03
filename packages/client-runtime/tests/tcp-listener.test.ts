@@ -127,7 +127,7 @@ test("a foreign browser origin is refused", async () => {
   expect(response.status).toBe(403);
 });
 
-test("the token connects, says hello, lists threads and is scoped to read and operate", async () => {
+test("the token connects, says hello, lists tasks and is scoped to read and operate", async () => {
   const connection = new EnvironmentConnection({
     route: { url, token },
     client: { kind: "cli", version: "test" },
@@ -143,7 +143,7 @@ test("the token connects, says hello, lists threads and is scoped to read and op
 
   const { snapshot } = await connection.call({ type: "snapshot" }, "snapshot");
 
-  expect(Array.isArray(snapshot.threads)).toBe(true);
+  expect(Array.isArray(snapshot.tasks)).toBe(true);
   expect(snapshot.machine.id).toBe(connection.hello?.environmentId ?? "");
 
   const refused = connection.call(

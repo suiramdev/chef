@@ -12,7 +12,7 @@ import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/errors";
 
-test("rewinding a Thread truncates its transcript and forks the Claude session at the kept checkpoint", async () => {
+test("rewinding a Task truncates its transcript and forks the Claude session at the kept checkpoint", async () => {
   const execute = promisify(execFile);
 
   await runPromise(

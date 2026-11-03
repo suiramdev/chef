@@ -2,10 +2,10 @@
 
 import { beforeEach, describe, expect, test } from "bun:test";
 
-import type { ThreadLayout } from "@chef/domain";
+import type { TaskLayout } from "@chef/domain";
 
 import { usePageTabsStore, type PageTab } from "../src/renderer/app/page-tabs";
-import { moveTab } from "../src/renderer/pages/thread/model/workbench-layout";
+import { moveTab } from "../src/renderer/pages/task/model/workbench-layout";
 
 // SAFETY: the store only keeps the match; visiting and moving tabs never read it.
 const page = (key: string) => ({ key, href: `#/${key}`, match: {} as PageTab["match"] });
@@ -57,35 +57,35 @@ describe("page tab move", () => {
   });
 });
 
-describe("thread layout tab move", () => {
-  const layout: ThreadLayout = {
+describe("task layout tab move", () => {
+  const layout: TaskLayout = {
     rootId: "left",
     splits: [],
     panes: [],
     groups: [
-      { id: "left", tabIds: ["chat", "terminal", "changes"], activeTabId: "terminal" },
+      { id: "left", tabIds: ["thread", "terminal", "changes"], activeTabId: "terminal" },
       { id: "right", tabIds: ["pull-request"], activeTabId: "pull-request" },
     ],
   };
 
   test("reorders only the owning group and keeps its active tab", () => {
-    const next = moveTab(layout, "left", "chat", 2);
+    const next = moveTab(layout, "left", "thread", 2);
 
     expect(next.groups).toEqual([
-      { id: "left", tabIds: ["terminal", "changes", "chat"], activeTabId: "terminal" },
+      { id: "left", tabIds: ["terminal", "changes", "thread"], activeTabId: "terminal" },
       layout.groups[1]!,
     ]);
 
     expect(moveTab(next, "left", "changes", 0).groups[0]!.tabIds).toEqual([
       "changes",
       "terminal",
-      "chat",
+      "thread",
     ]);
   });
 
   test("returns the same layout for no-op or foreign moves", () => {
     expect(moveTab(layout, "left", "terminal", 1)).toBe(layout);
     expect(moveTab(layout, "left", "pull-request", 0)).toBe(layout);
-    expect(moveTab(layout, "missing", "chat", 1)).toBe(layout);
+    expect(moveTab(layout, "missing", "thread", 1)).toBe(layout);
   });
 });

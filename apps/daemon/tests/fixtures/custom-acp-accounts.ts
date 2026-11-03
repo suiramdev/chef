@@ -17,15 +17,15 @@ import { delimiter } from "node:path";
 import { promisify } from "node:util";
 
 import { openDatabase, type Database } from "@chef/database";
-import { type ConversationEvent, SealedSecret } from "@chef/domain";
+import { type ThreadEvent, SealedSecret } from "@chef/domain";
 import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
 
 import { AgentAccountManager, snapshotAgentAccount } from "../../src/agent-accounts";
-import { ConversationManager } from "../../src/conversations";
 import { customAcpDriver } from "../../src/engines/acp/CustomAcpAgent";
 import { attempt, runPromise } from "../../src/errors";
 import { inspectRepository } from "../../src/projects";
+import { ThreadManager } from "../../src/threads";
 
 const execute = promisify(execFile);
 const fakeAgent = process.argv[2]!;
@@ -34,7 +34,7 @@ const secret = "sk-live-custom-acp-0123456789";
 // SAFETY: the agent above echoes its secret into a stored reply; the plaintext migration is checked on a value no run ever printed.
 const legacySecret = "sk-legacy-custom-acp-9876543210";
 
-type RunStatus = Extract<ConversationEvent, { type: "run-status" }>;
+type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
 
 const terminal = ["completed", "failed", "cancelled", "interrupted"];
 
@@ -78,14 +78,14 @@ function writeEngineConfig(
   db.close();
 }
 
-class Conversations {
-  readonly events: ConversationEvent[] = [];
+class Threads {
+  readonly events: ThreadEvent[] = [];
   readonly errors: unknown[] = [];
-  readonly manager: ConversationManager;
+  readonly manager: ThreadManager;
   private waiting: Array<() => void> = [];
 
   constructor(database: Database, dataDirectory: string, accounts: AgentAccountManager) {
-    this.manager = new ConversationManager(database, dataDirectory, accounts, {
+    this.manager = new ThreadManager(database, dataDirectory, accounts, {
       publish: (event) => {
         this.events.push(event);
 
@@ -96,13 +96,11 @@ class Conversations {
     });
   }
 
-  async finished(threadId: string, runs: number): Promise<RunStatus> {
+  async finished(taskId: string, runs: number): Promise<RunStatus> {
     for (;;) {
       const ended = this.events.filter(
         (event): event is RunStatus =>
-          event.type === "run-status" &&
-          event.threadId === threadId &&
-          terminal.includes(event.status),
+          event.type === "run-status" && event.taskId === taskId && terminal.includes(event.status),
       );
 
       if (ended.length >= runs) return ended[runs - 1]!;
@@ -110,10 +108,10 @@ class Conversations {
     }
   }
 
-  replies(threadId: string): string[] {
+  replies(taskId: string): string[] {
     const assistant = new Set(
       this.events.flatMap((event) =>
-        event.type === "message-start" && event.threadId === threadId && event.role === "assistant"
+        event.type === "message-start" && event.taskId === taskId && event.role === "assistant"
           ? [event.messageId]
           : [],
       ),
@@ -269,9 +267,9 @@ await runPromise(
             assert.equal(resolved.environment.FAKE_ACP_SECRET, secret);
             await assert.rejects(accounts.resolve(broken), /Broken didn't answer/);
 
-            const conversations = new Conversations(database, dataDirectory, accounts);
+            const threads = new Threads(database, dataDirectory, accounts);
             const request = {
-              type: "start-conversation",
+              type: "start-task",
               projectId,
               agentAccountId: id,
               model: null,
@@ -282,18 +280,18 @@ await runPromise(
               context: { mentions: [], attachmentIds: [] },
             } as const;
 
-            const thread = await conversations.manager.start({
+            const task = await threads.manager.start({
               ...request,
               prompt: "Who are you?",
             });
 
-            const first = await conversations.finished(thread.id, 1);
+            const first = await threads.finished(task.id, 1);
 
             assert.equal(first.status, "completed", first.message ?? undefined);
             // SAFETY: the agent deliberately prints its env var here, which proves Chef passed it.
-            assert.deepEqual(conversations.replies(thread.id), [`FAKE_ACP_SECRET=${secret}`]);
+            assert.deepEqual(threads.replies(task.id), [`FAKE_ACP_SECRET=${secret}`]);
             assert.equal(
-              (await database.snapshot()).threads.find((item) => item.id === thread.id)?.harnessId,
+              (await database.snapshot()).tasks.find((item) => item.id === task.id)?.harnessId,
               "custom-acp",
             );
 
@@ -336,22 +334,20 @@ await runPromise(
             assert.equal(updated.environment.FAKE_ACP_NO_VERSION, "1");
             assert.equal(updated.environment.FAKE_ACP_LEAK_ON_PROMPT, "1");
 
-            const leaking = await conversations.manager.start({ ...request, prompt: "Crash" });
-            const failed = await conversations.finished(leaking.id, 1);
+            const leaking = await threads.manager.start({ ...request, prompt: "Crash" });
+            const failed = await threads.finished(leaking.id, 1);
 
             assert.equal(failed.status, "failed");
             assert.match(failed.message ?? "", /dumping \[redacted\]/);
 
             const published = JSON.stringify(
-              conversations.events.filter((event) => event.threadId === leaking.id),
+              threads.events.filter((event) => event.taskId === leaking.id),
             );
 
             assert.doesNotMatch(published, new RegExp(secret));
-            assert.doesNotMatch(String(conversations.errors), new RegExp(secret));
+            assert.doesNotMatch(String(threads.errors), new RegExp(secret));
 
-            const stored = JSON.stringify(
-              (await database.conversationReplay(leaking.id, 0)).events,
-            );
+            const stored = JSON.stringify((await database.threadReplay(leaking.id, 0)).events);
 
             assert.doesNotMatch(stored, new RegExp(secret));
 

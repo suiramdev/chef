@@ -74,7 +74,7 @@ async function sidebarProjects(window: Page) {
   return window.getByRole("navigation", { name: "Main", exact: true });
 }
 
-test("Project keeps its threads while its repository moves to another checkout, gets an image and is archived then restored", async () => {
+test("Project keeps its tasks while its repository moves to another checkout, gets an image and is archived then restored", async () => {
   await withDesktop(async (desktop) => {
     const source = path.join(desktop.directory, "source");
     const clone = path.join(desktop.directory, "app-clone");
@@ -169,7 +169,7 @@ test("Project keeps its threads while its repository moves to another checkout, 
       .click();
 
     await expect(window.getByText("Archived", { exact: true })).toBeVisible();
-    await expect(window.getByRole("link", { name: "New thread", exact: true })).toHaveCount(0);
+    await expect(window.getByRole("link", { name: "New task", exact: true })).toHaveCount(0);
 
     await expect(
       (await sidebarProjects(window)).getByRole("button", { name: "Product", exact: true }),
@@ -195,7 +195,7 @@ test("Project keeps its threads while its repository moves to another checkout, 
   });
 });
 
-test("deleting a Project after typing its name removes its threads and Chef worktrees but keeps branches and checkouts", async () => {
+test("deleting a Project after typing its name removes its tasks and Chef worktrees but keeps branches and checkouts", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
   await withDesktop(async (desktop) => {
     const fixture = await installClaudeFixture(desktop.directory);
@@ -227,7 +227,7 @@ test("deleting a Project after typing its name removes its threads and Chef work
 
     const prompt = "@engine Review the selected code";
     const started = await request(window, {
-      type: "start-conversation",
+      type: "start-task",
       projectId: selected.id,
       agentAccountId: account.id,
       mode: "worktree",
@@ -242,7 +242,7 @@ test("deleting a Project after typing its name removes its threads and Chef work
       approvalMode: "ask",
     });
 
-    if (started.type !== "conversation-started") throw new Error("Expected conversation start");
+    if (started.type !== "task-started") throw new Error("Expected thread start");
 
     await expect
       .poll(
@@ -250,17 +250,16 @@ test("deleting a Project after typing its name removes its threads and Chef work
           const current = await snapshot(window);
 
           return (
-            !current.activity.some((entry) => entry.threadId === started.threadId) &&
-            (current.threads.find((thread) => thread.id === started.threadId)?.workspaces.length ??
-              0)
+            !current.activity.some((entry) => entry.taskId === started.taskId) &&
+            (current.tasks.find((task) => task.id === started.taskId)?.workspaces.length ?? 0)
           );
         },
         { timeout: 20000 },
       )
       .toBe(1);
 
-    const [workspace] = (await snapshot(window)).threads.find(
-      (thread) => thread.id === started.threadId,
+    const [workspace] = (await snapshot(window)).tasks.find(
+      (task) => task.id === started.taskId,
     )!.workspaces;
 
     expect(await exists(workspace!.workspacePath)).toBe(true);
@@ -271,7 +270,7 @@ test("deleting a Project after typing its name removes its threads and Chef work
     await window.getByRole("menuitem", { name: "Delete project…", exact: true }).click();
     const dialog = window.getByRole("alertdialog", { name: "Delete “Product”?" });
 
-    await expect(dialog.getByText(/1 thread from Chef/)).toBeVisible();
+    await expect(dialog.getByText(/1 task from Chef/)).toBeVisible();
     await expect(dialog.getByText(/1 worktree it created/)).toBeVisible();
 
     const remove = dialog.getByRole("button", { name: "Delete project", exact: true });
@@ -290,7 +289,7 @@ test("deleting a Project after typing its name removes its threads and Chef work
     const after = await snapshot(window);
 
     expect(after.projects).toEqual([]);
-    expect(after.threads).toEqual([]);
+    expect(after.tasks).toEqual([]);
     expect(await exists(workspace!.workspacePath)).toBe(false);
     expect(await exists(path.join(repository, "README.txt"))).toBe(true);
     expect(git(repository, "branch", "--list", workspace!.branch!)).not.toBe("");

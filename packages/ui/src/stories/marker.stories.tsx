@@ -18,7 +18,7 @@ const meta = {
         <MarkerIcon>
           <IconPencil />
         </MarkerIcon>
-        <MarkerContent>Sam renamed the conversation to “Launch checklist”</MarkerContent>
+        <MarkerContent>Sam renamed the thread to “Launch checklist”</MarkerContent>
       </Marker>
     </div>
   ),

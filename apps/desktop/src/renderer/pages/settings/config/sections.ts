@@ -17,5 +17,5 @@ export const settingsSections = [
   { to: "/settings/rephrase", label: "Rephrase", icon: IconMagicWand },
   { to: "/settings/skills", label: "Skills", icon: IconSparklesTwo },
   { to: "/settings/forges", label: "Source Control", icon: IconBranch },
-  { to: "/settings/archived", label: "Archived threads", icon: IconArchive },
+  { to: "/settings/archived", label: "Archived tasks", icon: IconArchive },
 ] as const;

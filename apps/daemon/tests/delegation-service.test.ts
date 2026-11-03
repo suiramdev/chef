@@ -3,23 +3,23 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 
-import { defaultThreadLayout, type Thread } from "@chef/domain";
+import { defaultTaskLayout, type Task } from "@chef/domain";
 import { Effect, Option, Stream } from "effect";
 
 import type { runEngineTurn, TurnRequest } from "../src/agents";
-import type { LiveRun } from "../src/conversations";
-import type { ApprovalPolicy } from "../src/conversations/ApprovalBroker";
+import type { EngineEvent } from "../src/engines/Engine";
+import type { LiveRun } from "../src/threads";
+import type { ApprovalPolicy } from "../src/threads/ApprovalBroker";
 import {
   type ChildLaunch,
   delegationResultLimit,
   delegationTaskLimit,
   DelegationService,
   maxActiveChildren,
-} from "../src/conversations/DelegationService";
-import type { EventBody } from "../src/conversations/EventProjector";
-import type { EngineEvent } from "../src/engines/Engine";
+} from "../src/threads/DelegationService";
+import type { EventBody } from "../src/threads/EventProjector";
 
-const thread: Thread = {
+const task: Task = {
   id: randomUUID(),
   projectId: randomUUID(),
   harnessId: "claude-code",
@@ -32,7 +32,7 @@ const thread: Thread = {
   name: "Delegation",
   mode: "worktree",
   workspaces: [],
-  layout: defaultThreadLayout,
+  layout: defaultTaskLayout,
   lastActivityAt: new Date(0).toISOString(),
   lastReadAt: null,
   archivedAt: null,
@@ -56,7 +56,7 @@ const launch: ChildLaunch = {
 function run(parent?: LiveRun): LiveRun {
   return {
     id: randomUUID(),
-    thread,
+    task,
     controller: new AbortController(),
     approvals: new Map(),
     finished: Promise.resolve(),

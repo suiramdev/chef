@@ -7,13 +7,13 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { openDatabase, type Database } from "@chef/database";
-import type { ConversationEvent } from "@chef/domain";
+import type { ThreadEvent } from "@chef/domain";
 import { Effect } from "effect";
 
 import { AgentAccountManager } from "../../src/agent-accounts";
-import { ConversationError, ConversationManager } from "../../src/conversations";
 import { attempt, runPromise } from "../../src/errors";
 import { inspectRepository } from "../../src/projects";
+import { ThreadError, ThreadManager } from "../../src/threads";
 import type { ControlledScenario, WireInput, WireMessage } from "../controlled-claude";
 
 const execute = promisify(execFile);
@@ -59,14 +59,14 @@ const answeredCallIds: ReadonlySet<string> = new Set([
   "npm-second",
 ]);
 
-class Conversations {
-  readonly events: ConversationEvent[] = [];
+class Threads {
+  readonly events: ThreadEvent[] = [];
   readonly failures: unknown[] = [];
-  readonly manager: ConversationManager;
+  readonly manager: ThreadManager;
   private waiting: Array<() => void> = [];
 
   constructor(database: Database, dataDirectory: string) {
-    this.manager = new ConversationManager(
+    this.manager = new ThreadManager(
       database,
       dataDirectory,
       new AgentAccountManager(database, dataDirectory),
@@ -77,7 +77,7 @@ class Conversations {
           if (event.type === "approval-requested" && !answeredCallIds.has(event.callId ?? "")) {
             this.failures.push(new Error(`Unexpected approval request for ${event.callId}`));
             void this.manager
-              .respond(event.threadId, event.approvalId, "deny")
+              .respond(event.taskId, event.approvalId, "deny")
               .catch((cause: unknown) => this.failures.push(cause));
           }
 
@@ -89,9 +89,7 @@ class Conversations {
     );
   }
 
-  async next<T extends ConversationEvent>(
-    match: (event: ConversationEvent) => event is T,
-  ): Promise<T> {
+  async next<T extends ThreadEvent>(match: (event: ThreadEvent) => event is T): Promise<T> {
     for (;;) {
       const found = this.events.find(match);
 
@@ -103,14 +101,14 @@ class Conversations {
 
   approval(callId: string) {
     return this.next(
-      (event): event is Extract<ConversationEvent, { type: "approval-requested" }> =>
+      (event): event is Extract<ThreadEvent, { type: "approval-requested" }> =>
         event.type === "approval-requested" && event.callId === callId,
     );
   }
 
   async finished(runId: string) {
     const status = await this.next(
-      (event): event is Extract<ConversationEvent, { type: "run-status" }> =>
+      (event): event is Extract<ThreadEvent, { type: "run-status" }> =>
         event.type === "run-status" &&
         event.runId === runId &&
         ["completed", "failed", "cancelled", "interrupted"].includes(event.status),
@@ -128,13 +126,13 @@ class Conversations {
 }
 
 async function start(
-  conversations: Conversations,
+  threads: Threads,
   projectId: string,
   agentAccountId: string,
   scenario: ControlledScenario,
 ) {
-  const thread = await conversations.manager.start({
-    type: "start-conversation",
+  const task = await threads.manager.start({
+    type: "start-task",
     projectId,
     agentAccountId,
     model: null,
@@ -146,7 +144,7 @@ async function start(
     context: { mentions: [], attachmentIds: [] },
   });
 
-  return thread.id;
+  return task.id;
 }
 
 await runPromise(
@@ -202,8 +200,8 @@ await runPromise(
 
         await runPromise(
           attempt(async () => {
-            let conversations = new Conversations(database, dataDirectory);
-            const first = await start(conversations, projectId, agentAccountId, {
+            let threads = new Threads(database, dataDirectory);
+            const first = await start(threads, projectId, agentAccountId, {
               decision: "allow",
               steps: [
                 bash("log-remembered", "git log --oneline"),
@@ -238,70 +236,52 @@ await runPromise(
               ],
             });
 
-            const log = await conversations.approval("log-remembered");
+            const log = await threads.approval("log-remembered");
             assert.deepEqual(log.alwaysAllow, { label: "`git log` commands in pantry" });
 
             await assert.rejects(
-              conversations.manager.respond(first, log.approvalId, "deny", undefined, "always"),
+              threads.manager.respond(first, log.approvalId, "deny", undefined, "always"),
               (error) =>
-                error instanceof ConversationError &&
+                error instanceof ThreadError &&
                 error.message === "Only an allowed request can be remembered.",
             );
 
-            await conversations.manager.respond(
-              first,
-              log.approvalId,
-              "allow",
-              undefined,
-              "always",
-            );
+            await threads.manager.respond(first, log.approvalId, "allow", undefined, "always");
 
             for (const callId of ["log-piped", "log-chained", "log-outside"]) {
-              const unsafe = await conversations.approval(callId);
+              const unsafe = await threads.approval(callId);
               assert.equal(unsafe.alwaysAllow, undefined, callId);
 
               await assert.rejects(
-                conversations.manager.respond(
-                  first,
-                  unsafe.approvalId,
-                  "allow",
-                  undefined,
-                  "always",
-                ),
+                threads.manager.respond(first, unsafe.approvalId, "allow", undefined, "always"),
                 (error) =>
-                  error instanceof ConversationError &&
+                  error instanceof ThreadError &&
                   error.message === "Chef can't remember this request. Allow it once instead.",
               );
 
-              await conversations.manager.respond(first, unsafe.approvalId, "allow");
+              await threads.manager.respond(first, unsafe.approvalId, "allow");
             }
 
-            const status = await conversations.approval("status");
+            const status = await threads.approval("status");
             assert.deepEqual(status.alwaysAllow, { label: "`git status` commands in pantry" });
-            await conversations.manager.respond(first, status.approvalId, "allow");
+            await threads.manager.respond(first, status.approvalId, "allow");
 
-            const userAsk = await conversations.approval("log-user-ask");
+            const userAsk = await threads.approval("log-user-ask");
             assert.equal(userAsk.alwaysAllow, undefined);
-            await conversations.manager.respond(first, userAsk.approvalId, "allow");
+            await threads.manager.respond(first, userAsk.approvalId, "allow");
 
-            const edit = await conversations.approval("edit-remembered");
+            const edit = await threads.approval("edit-remembered");
             assert.deepEqual(edit.alwaysAllow, { label: "File edits in pantry" });
-            await conversations.manager.respond(
-              first,
-              edit.approvalId,
-              "allow",
-              undefined,
-              "always",
-            );
+            await threads.manager.respond(first, edit.approvalId, "allow", undefined, "always");
 
             for (const callId of ["edit-hook", "edit-outside"]) {
-              const unsafe = await conversations.approval(callId);
+              const unsafe = await threads.approval(callId);
               assert.equal(unsafe.alwaysAllow, undefined, callId);
-              await conversations.manager.respond(first, unsafe.approvalId, "allow");
+              await threads.manager.respond(first, unsafe.approvalId, "allow");
             }
 
-            await conversations.finished(log.runId);
-            assert.deepEqual(conversations.requestedCallIds(log.runId), [
+            await threads.finished(log.runId);
+            assert.deepEqual(threads.requestedCallIds(log.runId), [
               "log-remembered",
               "log-piped",
               "log-chained",
@@ -313,28 +293,22 @@ await runPromise(
               "edit-outside",
             ]);
 
-            await start(conversations, projectId, agentAccountId, {
+            await start(threads, projectId, agentAccountId, {
               decision: "allow",
               concurrent: true,
               steps: [bash("npm-first", "npm test"), bash("npm-second", "npm test -- --watch")],
             });
 
             const [npm, covered] = await Promise.all([
-              conversations.approval("npm-first"),
-              conversations.approval("npm-second"),
+              threads.approval("npm-first"),
+              threads.approval("npm-second"),
             ]);
 
-            await conversations.manager.respond(
-              npm.threadId,
-              npm.approvalId,
-              "allow",
-              undefined,
-              "always",
-            );
+            await threads.manager.respond(npm.taskId, npm.approvalId, "allow", undefined, "always");
 
-            await conversations.finished(npm.runId);
+            await threads.finished(npm.runId);
             assert.ok(
-              conversations.events.some(
+              threads.events.some(
                 (event) =>
                   event.type === "approval-resolved" &&
                   event.approvalId === covered.approvalId &&
@@ -344,9 +318,9 @@ await runPromise(
 
             await database.close();
             database = await openDatabase(filename);
-            conversations = new Conversations(database, dataDirectory);
+            threads = new Threads(database, dataDirectory);
 
-            await start(conversations, projectId, agentAccountId, {
+            await start(threads, projectId, agentAccountId, {
               decision: "allow",
               steps: [
                 bash("log-after-restart", "git log --oneline -n 3"),
@@ -359,16 +333,16 @@ await runPromise(
               ],
             });
 
-            const again = await conversations.approval("status-again");
+            const again = await threads.approval("status-again");
             assert.deepEqual(again.alwaysAllow, { label: "`git status` commands in pantry" });
-            await conversations.manager.respond(again.threadId, again.approvalId, "allow");
+            await threads.manager.respond(again.taskId, again.approvalId, "allow");
 
-            await conversations.finished(again.runId);
-            assert.deepEqual(conversations.requestedCallIds(again.runId), ["status-again"]);
+            await threads.finished(again.runId);
+            assert.deepEqual(threads.requestedCallIds(again.runId), ["status-again"]);
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 
-        process.stdout.write("Remembered approvals persisted across runs, threads and restart.\n");
+        process.stdout.write("Remembered approvals persisted across runs, tasks and restart.\n");
       }),
     (directory) =>
       attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),

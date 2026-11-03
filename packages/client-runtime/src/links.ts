@@ -74,8 +74,8 @@ export function pairingSecretLink(link: PairingSecretLink): string {
   return pairLink(link.url, link.secret);
 }
 
-export function threadLink(environmentId: string, threadId: string): string {
-  return `chef://env/${encodeURIComponent(environmentId)}/thread/${encodeURIComponent(threadId)}`;
+export function taskLink(environmentId: string, taskId: string): string {
+  return `chef://env/${encodeURIComponent(environmentId)}/task/${encodeURIComponent(taskId)}`;
 }
 
 export function webSocketUrl(environmentUrl: string, ticket: string): string {

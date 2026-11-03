@@ -7,13 +7,13 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { openDatabase, type Database } from "@chef/database";
-import type { ApprovalMode, ConversationEvent } from "@chef/domain";
+import type { ApprovalMode, ThreadEvent } from "@chef/domain";
 import { Effect } from "effect";
 
 import { AgentAccountManager } from "../../src/agent-accounts";
-import { ConversationManager } from "../../src/conversations";
 import { attempt, runPromise } from "../../src/errors";
 import { inspectRepository } from "../../src/projects";
+import { ThreadManager } from "../../src/threads";
 import type { ControlledScenario, WireInput, WireMessage } from "../controlled-claude";
 
 const execute = promisify(execFile);
@@ -38,14 +38,14 @@ const question = "Which shelf should hold the flour?";
 
 const answeredCallIds: Readonly<Record<string, true>> = { "auto-question": true, "ask-bash": true };
 
-class Conversations {
-  readonly events: ConversationEvent[] = [];
+class Threads {
+  readonly events: ThreadEvent[] = [];
   readonly failures: unknown[] = [];
-  readonly manager: ConversationManager;
+  readonly manager: ThreadManager;
   private waiting: Array<() => void> = [];
 
   constructor(database: Database, dataDirectory: string) {
-    this.manager = new ConversationManager(
+    this.manager = new ThreadManager(
       database,
       dataDirectory,
       new AgentAccountManager(database, dataDirectory),
@@ -56,7 +56,7 @@ class Conversations {
           if (event.type === "approval-requested" && !answeredCallIds[event.callId ?? ""]) {
             this.failures.push(new Error(`Unexpected approval request for ${event.callId}`));
             void this.manager
-              .respond(event.threadId, event.approvalId, "deny")
+              .respond(event.taskId, event.approvalId, "deny")
               .catch((cause: unknown) => this.failures.push(cause));
           }
 
@@ -68,9 +68,7 @@ class Conversations {
     );
   }
 
-  async next<T extends ConversationEvent>(
-    match: (event: ConversationEvent) => event is T,
-  ): Promise<T> {
+  async next<T extends ThreadEvent>(match: (event: ThreadEvent) => event is T): Promise<T> {
     for (;;) {
       const found = this.events.find(match);
 
@@ -82,14 +80,14 @@ class Conversations {
 
   approval(callId: string) {
     return this.next(
-      (event): event is Extract<ConversationEvent, { type: "approval-requested" }> =>
+      (event): event is Extract<ThreadEvent, { type: "approval-requested" }> =>
         event.type === "approval-requested" && event.callId === callId,
     );
   }
 
   async finished(runId: string) {
     const status = await this.next(
-      (event): event is Extract<ConversationEvent, { type: "run-status" }> =>
+      (event): event is Extract<ThreadEvent, { type: "run-status" }> =>
         event.type === "run-status" &&
         event.runId === runId &&
         ["completed", "failed", "cancelled", "interrupted"].includes(event.status),
@@ -99,22 +97,22 @@ class Conversations {
     assert.equal(status.status, "completed", status.message ?? undefined);
   }
 
-  requestedCallIds(threadId: string) {
+  requestedCallIds(taskId: string) {
     return this.events.flatMap((event) =>
-      event.type === "approval-requested" && event.threadId === threadId ? [event.callId] : [],
+      event.type === "approval-requested" && event.taskId === taskId ? [event.callId] : [],
     );
   }
 }
 
 async function start(
-  conversations: Conversations,
+  threads: Threads,
   projectId: string,
   agentAccountId: string,
   approvalMode: ApprovalMode,
   scenario: ControlledScenario,
 ) {
-  const thread = await conversations.manager.start({
-    type: "start-conversation",
+  const task = await threads.manager.start({
+    type: "start-task",
     projectId,
     agentAccountId,
     model: null,
@@ -126,9 +124,9 @@ async function start(
     context: { mentions: [], attachmentIds: [] },
   });
 
-  assert.equal(thread.approvalMode, approvalMode);
+  assert.equal(task.approvalMode, approvalMode);
 
-  return thread.id;
+  return task.id;
 }
 
 await runPromise(
@@ -184,9 +182,9 @@ await runPromise(
               }),
             );
 
-            const conversations = new Conversations(database, dataDirectory);
+            const threads = new Threads(database, dataDirectory);
 
-            const auto = await start(conversations, projectId, agentAccountId, "auto", {
+            const auto = await start(threads, projectId, agentAccountId, "auto", {
               decision: "allow",
               steps: [
                 request("auto-bash", "Bash", {
@@ -213,25 +211,24 @@ await runPromise(
               ],
             });
 
-            const asked = await conversations.approval("auto-question");
+            const asked = await threads.approval("auto-question");
             assert.deepEqual(
               asked.questions?.map((item) => item.question),
               [question],
             );
 
-            await conversations.manager.respond(auto, asked.approvalId, "allow", {
+            await threads.manager.respond(auto, asked.approvalId, "allow", {
               [question]: "Top",
             });
 
-            await conversations.finished(asked.runId);
-            assert.deepEqual(conversations.requestedCallIds(auto), ["auto-question"]);
+            await threads.finished(asked.runId);
+            assert.deepEqual(threads.requestedCallIds(auto), ["auto-question"]);
             assert.equal(
-              (await database.snapshot()).threads.find((thread) => thread.id === auto)
-                ?.approvalMode,
+              (await database.snapshot()).tasks.find((task) => task.id === auto)?.approvalMode,
               "auto",
             );
 
-            const ask = await start(conversations, projectId, agentAccountId, "ask", {
+            const ask = await start(threads, projectId, agentAccountId, "ask", {
               decision: "allow",
               steps: [
                 request("ask-bash", "Bash", {
@@ -241,9 +238,9 @@ await runPromise(
               ],
             });
 
-            const bashApproval = await conversations.approval("ask-bash");
+            const bashApproval = await threads.approval("ask-bash");
             assert.ok(
-              conversations.events.some(
+              threads.events.some(
                 (event) =>
                   event.type === "run-status" &&
                   event.runId === bashApproval.runId &&
@@ -251,10 +248,10 @@ await runPromise(
               ),
             );
 
-            await conversations.manager.respond(ask, bashApproval.approvalId, "allow");
+            await threads.manager.respond(ask, bashApproval.approvalId, "allow");
 
-            await conversations.finished(bashApproval.runId);
-            assert.deepEqual(conversations.requestedCallIds(ask), ["ask-bash"]);
+            await threads.finished(bashApproval.runId);
+            assert.deepEqual(threads.requestedCallIds(ask), ["ask-bash"]);
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 
