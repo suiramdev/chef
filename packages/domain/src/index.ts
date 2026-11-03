@@ -355,14 +355,22 @@ export const ThreadWorkspace = Schema.Struct({
 
 export type ThreadWorkspace = typeof ThreadWorkspace.Type;
 
+export const ConversationId = UUID;
+
+// SAFETY: a chat pane without a conversationId shows the Thread's primary conversation, whose id is the Thread id.
 export const ThreadPane = Schema.Struct({
   id: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
   kind: Schema.Literals(["chat", "terminal", "changes", "pull-request"]),
   repositoryId: Schema.NullOr(UUID),
   sessionId: Schema.NullOr(UUID),
+  conversationId: Schema.optional(ConversationId),
 });
 
 export type ThreadPane = typeof ThreadPane.Type;
+
+export function paneConversationId(pane: ThreadPane, threadId: string): string {
+  return pane.conversationId ?? threadId;
+}
 
 export const ThreadPaneGroup = Schema.Struct({
   id: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
@@ -408,7 +416,11 @@ export const ThreadLayout = Schema.Struct({
       )
         return false;
 
-      if (layout.panes.filter((pane) => pane.kind === "chat").length !== 1) return false;
+      const chats = layout.panes.flatMap((pane) =>
+        pane.kind === "chat" ? [pane.conversationId ?? null] : [],
+      );
+
+      if (chats.length === 0 || new Set(chats).size !== chats.length) return false;
       const sessions = layout.panes.flatMap((pane) => (pane.sessionId ? [pane.sessionId] : []));
 
       if (new Set(sessions).size !== sessions.length) return false;
@@ -421,6 +433,7 @@ export const ThreadLayout = Schema.Struct({
         layout.panes.some(
           (pane) =>
             (pane.kind === "chat" && (pane.repositoryId !== null || pane.sessionId !== null)) ||
+            (pane.kind !== "chat" && pane.conversationId !== undefined) ||
             (pane.kind !== "terminal" && pane.sessionId !== null) ||
             (pane.sessionId !== null && pane.repositoryId === null),
         )
@@ -443,7 +456,9 @@ export const ThreadLayout = Schema.Struct({
         layout.splits.every((split) => visited.has(split.id))
       );
     },
-    { message: "Expected a valid Thread pane tree with unique Session identities" },
+    {
+      message: "Expected a valid Thread pane tree with unique Session and conversation identities",
+    },
   ),
 );
 
@@ -690,10 +705,28 @@ export type ConversationStatus = typeof ConversationStatus.Type;
 
 export const ThreadActivity = Schema.Struct({
   threadId: ThreadId,
+  conversationId: ConversationId,
   status: Schema.Literals(["preparing", "running", "awaiting-approval"]),
 });
 
 export type ThreadActivity = typeof ThreadActivity.Type;
+
+const activityRank = { preparing: 0, running: 1, "awaiting-approval": 2 } as const;
+
+export function threadActivityStatuses(
+  activity: ReadonlyArray<ThreadActivity>,
+): ReadonlyMap<string, ThreadActivity["status"]> {
+  const statuses = new Map<string, ThreadActivity["status"]>();
+
+  for (const entry of activity) {
+    const current = statuses.get(entry.threadId);
+
+    if (current === undefined || activityRank[entry.status] > activityRank[current])
+      statuses.set(entry.threadId, entry.status);
+  }
+
+  return statuses;
+}
 
 export const ActivityDay = Schema.Struct({
   date: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/)),
@@ -960,6 +993,7 @@ export type QueuedPrompt = typeof QueuedPrompt.Type;
 
 export const PromptQueue = Schema.Struct({
   threadId: ThreadId,
+  conversationId: ConversationId,
   paused: Schema.Boolean,
   prompts: Schema.Array(QueuedPrompt),
 });
