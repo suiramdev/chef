@@ -1,6 +1,5 @@
 import type { TerminalSession } from "@chef/domain";
 import { terminalInputLimit } from "@chef/protocol";
-import { Button } from "@chef/ui/components/button";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { useEffect, useId, useRef, useState } from "react";
@@ -13,13 +12,17 @@ import "@xterm/xterm/css/xterm.css";
 export function ThreadTerminal({
   session,
   opening,
+  error,
   onOpen,
 }: {
   session?: TerminalSession;
   opening: boolean;
+  error?: string;
   onOpen(): void;
 }) {
   const started = useRef(false);
+  const region = useRef<HTMLElement>(null);
+  const retry = useRef<HTMLButtonElement>(null);
   const start = () => {
     started.current = true;
     onOpen();
@@ -29,20 +32,49 @@ export function ThreadTerminal({
     if (!session && !started.current) start();
   });
 
+  useEffect(() => {
+    const focused = document.activeElement;
+
+    if (
+      error &&
+      !opening &&
+      (focused === document.body ||
+        region.current?.parentElement?.closest("section")?.contains(focused))
+    )
+      retry.current?.focus();
+  }, [error, opening]);
+
   return (
-    <section aria-label="Terminal" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {!session &&
-        (opening ? (
-          <p role="status" className="p-3 text-sm text-muted-foreground">
-            Opening terminal…
-          </p>
-        ) : (
-          <div className="p-3">
-            <Button type="button" variant="outline" onClick={start}>
-              Open terminal
-            </Button>
-          </div>
-        ))}
+    <section
+      ref={region}
+      aria-label="Terminal"
+      tabIndex={-1}
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
+    >
+      {!session && (
+        <div className="flex min-h-0 flex-1 flex-col items-start gap-1 bg-background px-2 py-1 font-mono text-sm text-foreground">
+          {opening && (
+            <p role="status" className="sr-only">
+              Opening terminal…
+            </p>
+          )}
+          {!opening && error && (
+            <>
+              <p role="alert" className="text-destructive">
+                {error}
+              </p>
+              <button
+                ref={retry}
+                type="button"
+                onClick={start}
+                className="text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                Press Enter to try again
+              </button>
+            </>
+          )}
+        </div>
+      )}
       {session && (
         <TerminalView
           key={`${session.id}:${session.executionId}`}
@@ -72,6 +104,9 @@ function TerminalView({
   const initialSession = useRef(session);
   const currentSession = useRef(session);
   const reconnect = useRef<(() => void) | null>(null);
+  const view = useRef<Terminal | null>(null);
+  const shownError = useRef<string | undefined>(undefined);
+  const enterAction = useRef<(() => void) | null>(null);
   const syncInputAvailability = useRef<(() => void) | null>(null);
   const [connection, setConnection] = useState<TerminalConnection>("replaying");
   const [status, setStatus] = useState({ status: session.status, exitCode: session.exitCode });
@@ -108,18 +143,50 @@ function TerminalView({
     terminal.open(element);
     terminal.textarea?.setAttribute("aria-label", "Terminal input");
     terminal.textarea?.setAttribute("aria-describedby", keyboardHintId);
+    view.current = terminal;
+    let replaying = true;
+    let streamSession = initialSession.current;
+    let streamConnection: TerminalConnection = "replaying";
+    let notice = "";
+
+    const writeNotice = () => {
+      const text =
+        streamConnection === "disconnected"
+          ? "Disconnected from the shell. Press Enter to reconnect."
+          : streamConnection === "error"
+            ? "Couldn't restore the terminal history. Press Enter to reconnect."
+            : streamConnection !== "connected"
+              ? ""
+              : streamSession.status === "interrupted"
+                ? "Shell stopped. Press Enter to start a new shell."
+                : streamSession.status === "exited"
+                  ? `Process exited${streamSession.exitCode === null ? "" : ` with code ${streamSession.exitCode}`}. Press Enter to start a new shell.`
+                  : "";
+
+      if (!text || notice === text) return;
+      notice = text;
+      terminal.write(`\r\n\x1b[2m[${text}]\x1b[0m\r\n`);
+    };
 
     const updateInputAvailability = () => {
-      const disabled = !ready || currentSession.current.status !== "running";
-      terminal.options.disableStdin = disabled;
+      terminal.options.disableStdin = !ready || currentSession.current.status !== "running";
 
-      if (terminal.textarea) terminal.textarea.disabled = disabled;
+      if (terminal.textarea) terminal.textarea.disabled = replaying;
     };
 
     syncInputAvailability.current = updateInputAvailability;
     updateInputAvailability();
 
     terminal.attachCustomKeyEventHandler((event) => {
+      if (event.key === "Enter" && terminal.options.disableStdin && enterAction.current) {
+        if (event.type === "keydown") {
+          event.preventDefault();
+          enterAction.current();
+        }
+
+        return false;
+      }
+
       if (
         event.key !== "Escape" ||
         !event.shiftKey ||
@@ -198,6 +265,8 @@ function TerminalView({
         });
       },
       session(next) {
+        streamSession = next;
+        writeNotice();
         currentSession.current = next;
         setStatus({ status: next.status, exitCode: next.exitCode });
 
@@ -207,6 +276,11 @@ function TerminalView({
       state(next) {
         const becameReady = !ready && next === "connected";
         ready = next === "connected";
+        replaying = next === "replaying";
+        streamConnection = next;
+
+        if (replaying) notice = "";
+        writeNotice();
         updateInputAvailability();
         setConnection(next);
 
@@ -263,12 +337,38 @@ function TerminalView({
 
       for (const resolve of writes) resolve();
       writes.clear();
+      view.current = null;
       terminal.dispose();
     };
   }, [session.id, keyboardHintId]);
 
   const stopped = status.status !== "running";
   const broken = connection === "error" || connection === "disconnected";
+  const statusText = `${
+    status.status === "running"
+      ? "Running"
+      : status.status === "interrupted"
+        ? "Interrupted"
+        : `Exited${status.exitCode === null ? "" : ` (exit code ${status.exitCode})`}`
+  }${connection === "disconnected" ? " · Disconnected; shell status may have changed" : ""}${
+    connection === "error" ? " · Terminal history unavailable" : ""
+  }`;
+
+  useEffect(() => {
+    enterAction.current = broken
+      ? () => reconnect.current?.()
+      : stopped && !opening
+        ? onOpen
+        : null;
+  });
+
+  useEffect(() => {
+    const terminal = view.current;
+
+    if (!terminal || !error || shownError.current === error) return;
+    shownError.current = error;
+    terminal.write(`\r\n\x1b[31m[${error}]\x1b[0m\r\n`);
+  }, [error]);
 
   return (
     <div
@@ -276,37 +376,13 @@ function TerminalView({
       data-execution-id={session.executionId}
       className="flex min-h-0 flex-1 flex-col"
     >
-      {(stopped || broken || error) && (
-        <div className="flex flex-col gap-2 border-b p-3">
-          {(stopped || broken) && (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p role="status" className="text-sm text-muted-foreground">
-                {status.status === "running"
-                  ? "Running"
-                  : status.status === "interrupted"
-                    ? "Interrupted"
-                    : `Exited${status.exitCode === null ? "" : ` (exit code ${status.exitCode})`}`}
-                {connection === "disconnected" && " · Disconnected; shell status may have changed"}
-                {connection === "error" && " · Terminal history unavailable"}
-              </p>
-              {stopped && (
-                <Button type="button" variant="outline" disabled={opening} onClick={onOpen}>
-                  {opening ? "Opening terminal…" : "Open new terminal"}
-                </Button>
-              )}
-              {broken && (
-                <Button type="button" variant="outline" onClick={() => reconnect.current?.()}>
-                  Reconnect terminal
-                </Button>
-              )}
-            </div>
-          )}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-        </div>
+      <p role="status" className="sr-only">
+        {stopped || broken ? statusText : ""}
+      </p>
+      {error && (
+        <p role="alert" className="sr-only">
+          {error}
+        </p>
       )}
       <div
         ref={host}

@@ -91,6 +91,11 @@ async function visibleOutput(window: Page, value: string): Promise<void> {
   await expect(window.locator(".xterm-accessibility-tree")).toContainText(value);
 }
 
+async function startNewShell(window: Page): Promise<void> {
+  await visibleOutput(window, "Press Enter to start a new shell.");
+  await window.getByRole("textbox", { name: "Terminal input", exact: true }).press("Enter");
+}
+
 async function sessionFor(window: Page, threadId: string): Promise<TerminalSession> {
   const sessions = (await snapshot(window)).sessions.filter(
     (item): item is TerminalSession => item.kind === "terminal" && item.threadId === threadId,
@@ -545,9 +550,7 @@ test("terminating a terminal kills the foreground job and its descendants, retai
       })
       .toEqual([]);
 
-    await expect(
-      fixture.window.getByRole("button", { name: "Open new terminal", exact: true }),
-    ).toBeEnabled();
+    await visibleOutput(fixture.window, "Press Enter to start a new shell.");
 
     await expect(
       fixture.window.getByRole("region", { name: "Terminal", exact: true }).getByRole("status"),
@@ -590,9 +593,7 @@ test("daemon shutdown terminates the foreground tree and restart retains an inte
       location.hash = `/threads/${id}`;
     }, fixture.thread.id);
 
-    await expect(
-      fixture.window.getByRole("button", { name: "Open new terminal", exact: true }),
-    ).toBeEnabled();
+    await visibleOutput(fixture.window, "Press Enter to start a new shell.");
 
     await expect(
       fixture.window.getByRole("region", { name: "Terminal", exact: true }).getByRole("status"),
@@ -606,7 +607,7 @@ test("daemon shutdown terminates the foreground tree and restart retains an inte
       exitCode: null,
     });
 
-    await fixture.window.getByRole("button", { name: "Open new terminal", exact: true }).click();
+    await startNewShell(fixture.window);
     await input(
       fixture.window,
       `printf '%s\\n' "$$" > ${quote(path.join(fixture.workspacePath, ".chef-shell.pid"))}; printf '%s%s\\n' 'CHEF_' 'NEW_EXECUTION'`,
@@ -664,9 +665,7 @@ test("a killed daemon recovers stale running Sessions as interrupted exactly onc
       fixture.window.getByRole("region", { name: "Terminal", exact: true }).getByRole("status"),
     ).toContainText("Interrupted");
 
-    await expect(
-      fixture.window.getByRole("button", { name: "Open new terminal", exact: true }),
-    ).toBeEnabled();
+    await visibleOutput(fixture.window, "Press Enter to start a new shell.");
 
     await visibleOutput(fixture.window, "CHEF_READY");
 
@@ -729,13 +728,19 @@ for (const failure of [
 
               expect((await snapshot(fixture.window)).sessions).toEqual([]);
               await expect(
-                fixture.window.getByRole("button", { name: "Open terminal", exact: true }),
+                fixture.window.getByRole("button", {
+                  name: "Press Enter to try again",
+                  exact: true,
+                }),
               ).toBeEnabled();
 
               await fixture.window.reload();
 
               await expect(
-                fixture.window.getByRole("button", { name: "Open terminal", exact: true }),
+                fixture.window.getByRole("button", {
+                  name: "Press Enter to try again",
+                  exact: true,
+                }),
               ).toBeEnabled();
 
               expect((await snapshot(fixture.window)).sessions).toEqual([]);
@@ -791,7 +796,7 @@ test("a stored worktree redirected to the primary checkout is rejected without a
             await fixture.window.reload();
 
             await expect(
-              fixture.window.getByRole("button", { name: "Open terminal", exact: true }),
+              fixture.window.getByRole("button", { name: "Press Enter to try again", exact: true }),
             ).toBeEnabled();
 
             expect((await snapshot(fixture.window)).sessions).toEqual([]);
@@ -934,9 +939,7 @@ test("resize changes the real PTY dimensions and a natural shell exit preserves 
       fixture.window.getByRole("region", { name: "Terminal", exact: true }).getByRole("status"),
     ).toContainText("Exited (exit code 23)");
 
-    await expect(
-      fixture.window.getByRole("button", { name: "Open new terminal", exact: true }),
-    ).toBeEnabled();
+    await visibleOutput(fixture.window, "Press Enter to start a new shell.");
   });
 });
 

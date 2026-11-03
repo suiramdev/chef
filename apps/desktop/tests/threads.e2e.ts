@@ -278,6 +278,14 @@ async function terminalInput(pane: Locator, command: string) {
   await textbox.press("Enter");
 }
 
+async function startNewShell(scope: Locator) {
+  await expect(scope.locator(".xterm-accessibility-tree")).toContainText(
+    "Press Enter to start a new shell.",
+  );
+
+  await scope.getByRole("textbox", { name: "Terminal input", exact: true }).press("Enter");
+}
+
 async function stopTerminal(window: Page, scope: Locator) {
   const sessionId = await scope.locator("[data-session-id]").getAttribute("data-session-id");
 
@@ -1765,11 +1773,7 @@ for (const repositoryCount of [1, 2]) {
 
       await stopTerminal(window, terminalPane());
 
-      await expect(
-        window.getByRole("button", { name: "Open new terminal", exact: true }),
-      ).toBeEnabled();
-
-      await window.getByRole("button", { name: "Open new terminal", exact: true }).click();
+      await startNewShell(terminalPane());
 
       await expect(terminal()).toBeEnabled();
 
@@ -1834,7 +1838,7 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
     await window.getByRole("button", { name: "Add Terminal tab", exact: true }).click();
 
     await expect(
-      pane("Terminal 1").getByRole("button", { name: "Open terminal", exact: true }),
+      pane("Terminal 1").getByRole("textbox", { name: "Terminal input", exact: true }),
     ).toHaveCount(0);
 
     await choose("Terminal 1", "engine");
@@ -2243,9 +2247,9 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
 
     await stopTerminal(window, pane("Terminal 2"));
 
-    await expect(
-      pane("Terminal 2").getByRole("button", { name: "Open new terminal", exact: true }),
-    ).toBeEnabled();
+    await expect(pane("Terminal 2").locator(".xterm-accessibility-tree")).toContainText(
+      "Press Enter to start a new shell.",
+    );
 
     await terminalInput(pane("Terminal 1"), "printf 'sibling:%s\\n' \"$CHEF_PANEL\"");
 
@@ -2303,9 +2307,7 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
       )?.status,
     ).toBe("interrupted");
 
-    await pane("Terminal 1")
-      .getByRole("button", { name: "Open new terminal", exact: true })
-      .click();
+    await startNewShell(pane("Terminal 1"));
 
     await terminalInput(
       pane("Terminal 1"),

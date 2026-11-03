@@ -856,7 +856,10 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
       window.getByRole("region", { name: "Terminal 1 pane", exact: true }),
     ).toBeVisible();
 
-    await expect(window.getByRole("button", { name: "Open terminal", exact: true })).toHaveCount(0);
+    await expect(window.getByRole("textbox", { name: "Terminal input", exact: true })).toHaveCount(
+      0,
+    );
+
     await expect(
       window.getByText(
         "This thread has no prepared workspace. A terminal needs a Repository workspace.",

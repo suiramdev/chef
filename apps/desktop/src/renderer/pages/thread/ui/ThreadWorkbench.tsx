@@ -1022,11 +1022,6 @@ export function ThreadWorkbench({
               />
             ) : (
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                {errors[pane.id] && (
-                  <p role="alert" className="px-3 pt-3 text-sm text-destructive">
-                    {errors[pane.id]}
-                  </p>
-                )}
                 {pane.kind === "changes" ? (
                   <ThreadChanges
                     thread={thread}
@@ -1046,6 +1041,7 @@ export function ThreadWorkbench({
                     <ThreadTerminal
                       session={session}
                       opening={opening.has(pane.id)}
+                      error={errors[pane.id]}
                       onOpen={() => void open(pane)}
                     />
                   )
