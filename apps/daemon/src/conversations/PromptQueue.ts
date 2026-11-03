@@ -46,6 +46,19 @@ export class PromptQueue {
     return { message, index, paused: queue.paused };
   }
 
+  move(threadId: string, messageId: string, toIndex: number): "moved" | "unchanged" | "missing" {
+    const messages = this.threads.get(threadId)?.messages;
+    const from = messages?.findIndex((message) => message.id === messageId) ?? -1;
+
+    if (!messages || from === -1) return "missing";
+    const to = Math.max(0, Math.min(toIndex, messages.length - 1));
+
+    if (to === from) return "unchanged";
+    messages.splice(to, 0, ...messages.splice(from, 1));
+
+    return "moved";
+  }
+
   clear(threadId: string): boolean {
     return this.threads.delete(threadId);
   }

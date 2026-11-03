@@ -192,6 +192,9 @@ export const desktop = {
   removeQueuedPrompt: async (threadId: string, promptId: string): Promise<void> => {
     await acknowledge({ type: "remove-queued-prompt", threadId, promptId });
   },
+  moveQueuedPrompt: async (threadId: string, promptId: string, toIndex: number): Promise<void> => {
+    await acknowledge({ type: "move-queued-prompt", threadId, promptId, toIndex });
+  },
   conversation: async (threadId: string, after = 0) => {
     const response = await send({ type: "conversation", threadId, after });
 

@@ -120,6 +120,47 @@ test("Messages sent while the agent works queue above the composer, survive a re
 
     await expect(queued).toHaveText(["Queued follow-up", "Second follow-up", "Dropped follow-up"]);
 
+    const handles = queue.getByRole("button", { name: "Reorder message", exact: true });
+    const movement = window.getByRole("status", { name: "Queued message movement" });
+
+    await expect(handles.first()).toHaveAccessibleDescription(/Press Enter or Space to pick up/);
+
+    await handles.last().dragTo(queue.getByRole("listitem").first(), {
+      targetPosition: { x: 60, y: 2 },
+    });
+
+    await expect(queued).toHaveText(["Dropped follow-up", "Queued follow-up", "Second follow-up"]);
+
+    await desktop.screenshot(test.info().outputPath("queued-message-reordered.png"));
+    await handles.first().dragTo(message);
+
+    await expect(queued).toHaveText(["Dropped follow-up", "Queued follow-up", "Second follow-up"]);
+
+    await queued.first().dblclick();
+
+    await expect(queue.getByRole("listitem").first()).not.toHaveAttribute("data-dragging");
+
+    await handles.first().focus();
+    await handles.first().press("Enter");
+    await handles.first().press("ArrowDown");
+
+    await expect(movement).toHaveText("Message moved to position 2 of 3.");
+    await expect(queue.getByRole("listitem").nth(1)).toHaveAttribute("data-drop", "after");
+
+    await handles.first().press("Escape");
+
+    await expect(movement).toHaveText("Move cancelled. Message stays at position 1 of 3.");
+    await expect(queued).toHaveText(["Dropped follow-up", "Queued follow-up", "Second follow-up"]);
+
+    await handles.first().press("Enter");
+    await handles.first().press("ArrowDown");
+    await handles.first().press("ArrowDown");
+    await handles.first().press("Space");
+
+    await expect(queued).toHaveText(["Queued follow-up", "Second follow-up", "Dropped follow-up"]);
+    await expect(movement).toHaveText("Message moved to position 3 of 3.");
+    await expect(handles.last()).toBeFocused();
+
     await queue.getByRole("button", { name: "Remove queued message", exact: true }).last().click();
 
     await expect(queued).toHaveText(["Queued follow-up", "Second follow-up"]);
@@ -151,11 +192,18 @@ test("Messages sent while the agent works queue above the composer, survive a re
     expect(await completedRuns(window, threadId)).toBe(1);
 
     await desktop.screenshot(test.info().outputPath("queued-message-paused.png"));
+    await handles.last().dragTo(queue.getByRole("listitem").first(), {
+      targetPosition: { x: 60, y: 2 },
+    });
+
+    await expect(queued).toHaveText(["Second follow-up", "Queued follow-up"]);
+
     await queue.getByRole("button", { name: "Send", exact: true }).first().click();
 
     await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(2);
     await expect(queue).toHaveAccessibleName("1 message queued, paused after the run stopped");
-    await expect(queued).toHaveText(["Second follow-up"]);
+    await expect(queued).toHaveText(["Queued follow-up"]);
+    await expect(handles).toBeDisabled();
 
     await queue.getByRole("button", { name: "Resume", exact: true }).click();
 
@@ -163,7 +211,7 @@ test("Messages sent while the agent works queue above the composer, survive a re
     await expect(queue).toHaveCount(0);
     await expect(
       window.getByRole("region", { name: "Conversation transcript", exact: true }),
-    ).toContainText("Second follow-up");
+    ).toContainText(/Second follow-up[\s\S]*Queued follow-up/);
 
     await window.evaluate(() => {
       location.hash = "/settings/general";

@@ -1,5 +1,6 @@
 import { IconArrowCornerDownRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowCornerDownRight";
 import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
+import { IconDotGrid2x3 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid2x3";
 import { IconListBullets } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconListBullets";
 import { IconPause } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPause";
 import { IconPlay } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlay";
@@ -17,6 +18,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/too
 import { useEffect, useId, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
+import { useQueueDrag } from "../model/use-queue-drag";
 
 export const steerUnsupported = "This agent can't take messages mid-response.";
 
@@ -55,6 +57,12 @@ export function QueuedPrompts({
   const mounted = useRef(true);
   const prompts = queue?.prompts ?? [];
   const count = useRef(prompts.length);
+  const drag = useQueueDrag(
+    prompts.map((queued) => queued.id),
+    disabled,
+    (promptId, toIndex) =>
+      void act(promptId, () => desktop.moveQueuedPrompt(threadId, promptId, toIndex)),
+  );
 
   useEffect(() => {
     mounted.current = true;
@@ -179,8 +187,26 @@ export function QueuedPrompts({
                   return (
                     <li
                       key={queued.id}
-                      className="flex min-w-0 items-center gap-1 py-1 pr-1.5 pl-3"
+                      className="relative flex min-w-0 items-center gap-1 py-1 pr-1.5 pl-1 before:pointer-events-none before:absolute before:inset-x-1 before:z-10 before:hidden before:h-0.5 before:rounded-full before:bg-primary data-dragging:opacity-50 data-[drop=after]:before:bottom-0 data-[drop=after]:before:block data-[drop=before]:before:top-0 data-[drop=before]:before:block"
+                      {...drag.target(queued.id)}
                     >
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              aria-label="Reorder message"
+                              className="cursor-grab active:cursor-grabbing"
+                              {...drag.handle(queued.id)}
+                            />
+                          }
+                        >
+                          <IconDotGrid2x3 aria-hidden="true" />
+                        </TooltipTrigger>
+                        <TooltipContent>Drag to reorder</TooltipContent>
+                      </Tooltip>
                       <span className="min-w-0 flex-1 truncate text-sm" title={queued.prompt}>
                         {preview(queued)}
                       </span>
@@ -233,6 +259,10 @@ export function QueuedPrompts({
               </ul>
             </CollapsibleContent>
           </Collapsible>
+          <p id={drag.instructionsId} className="sr-only">
+            Press Enter or Space to pick up this message, then the Up and Down arrows to move it.
+            Press Enter or Space again to drop it, or Escape to cancel.
+          </p>
           {steerReason && (
             <span id={`${id}-steer-reason`} className="sr-only">
               {steerReason}
@@ -247,6 +277,9 @@ export function QueuedPrompts({
       )}
       <p role="status" className="sr-only">
         {announcement}
+      </p>
+      <p role="status" aria-label="Queued message movement" className="sr-only">
+        {drag.announcement}
       </p>
     </>
   );

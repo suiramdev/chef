@@ -161,6 +161,15 @@ export class ConversationManager {
     await this.callbacks.snapshotChanged();
   }
 
+  async moveQueued(threadId: string, promptId: string, toIndex: number): Promise<void> {
+    const moved = this.queue.move(threadId, promptId, toIndex);
+
+    if (moved === "missing")
+      throw new ConversationError("This queued message was already sent or removed.");
+
+    if (moved === "moved") await this.callbacks.snapshotChanged();
+  }
+
   async resumeQueued(threadId: string): Promise<void> {
     if (!this.queue.resume(threadId)) return;
 
