@@ -4,12 +4,11 @@ import {
   TerminalEvent,
   ConversationEvent,
   type AgentAccountModels,
+  type AgentAccountProviders,
   type AgentAccountStatus,
-  type AgentAccountUsage,
   type ForgeItems,
   type ForgeProvider,
   type ForgeStatus,
-  type HarnessId,
   type LocalTool,
   type MessageAttachment,
   type PullRequest,
@@ -48,6 +47,7 @@ import {
   type SendMessageCommand,
   type MessageDelivery,
   type ForgePage,
+  type McpServerCommand,
   type ForgeQuery,
   type Reply,
   type RequestField,
@@ -136,21 +136,19 @@ async function acknowledge(command: Command): Promise<MessageDelivery> {
 }
 
 export const desktop = {
-  request: async (command: SnapshotCommand): Promise<Snapshot> => {
+  mcpServer: async (
+    command: Exclude<McpServerCommand, { type: "list-mcp-servers" }>,
+  ): Promise<Snapshot> => {
     const response = await send(command);
 
     if (response.type !== "snapshot") throw new Error("Unexpected response from the local service");
     return response.snapshot;
   },
-  createAgentAccount: async (
-    command: Extract<SnapshotCommand, { type: "create-agent-account" | "create-custom-acp-agent" }>,
-  ): Promise<{ agentAccountId: string; snapshot: Snapshot }> => {
+  request: async (command: SnapshotCommand): Promise<Snapshot> => {
     const response = await send(command);
 
-    if (response.type !== "agent-account-created")
-      throw new Error("Unexpected response from the local service");
-
-    return response;
+    if (response.type !== "snapshot") throw new Error("Unexpected response from the local service");
+    return response.snapshot;
   },
   createProject: async (
     command: CreateProjectCommand,
@@ -203,12 +201,6 @@ export const desktop = {
   cancelRun: async (threadId: string): Promise<void> => {
     await acknowledge({ type: "cancel-run", threadId });
   },
-  rewindThread: async (threadId: string, messageId: string): Promise<void> => {
-    const response = await send({ type: "rewind-thread", threadId, messageId });
-
-    if (response.type !== "conversation-ack")
-      throw new Error("Unexpected response from the local service");
-  },
   respondApproval: async (
     command: Extract<Command, { type: "respond-approval" }>,
   ): Promise<void> => {
@@ -221,14 +213,6 @@ export const desktop = {
       throw new Error("Unexpected response from the local service");
 
     return response.status;
-  },
-  agentAccountUsage: async (agentAccountId: string): Promise<AgentAccountUsage> => {
-    const response = await send({ type: "agent-account-usage", agentAccountId });
-
-    if (response.type !== "agent-account-usage")
-      throw new Error("Unexpected response from the local service");
-
-    return response.usage;
   },
   agentAccountLogin: async (command: AgentAccountLoginCommand): Promise<AgentAccountLogin> => {
     const response = await send(command);
@@ -432,16 +416,14 @@ export const desktop = {
     if (response.type !== "files") throw new Error("Unexpected response from the local service");
     return response.files;
   },
-  listSkills: async (
-    query: Omit<Extract<Command, { type: "list-skills" }>, "type">,
-  ): Promise<ReadonlyArray<Skill>> => {
-    const response = await send({ type: "list-skills", ...query });
+  listSkills: async (): Promise<ReadonlyArray<Skill>> => {
+    const response = await send({ type: "list-skills" });
 
     if (response.type !== "skills") throw new Error("Unexpected response from the local service");
     return response.skills;
   },
-  skillCatalog: async (agentAccountId: string): Promise<SkillCatalog> => {
-    const response = await send({ type: "skill-catalog", agentAccountId });
+  skillCatalog: async (): Promise<SkillCatalog> => {
+    const response = await send({ type: "skill-catalog" });
 
     if (response.type !== "skill-catalog")
       throw new Error("Unexpected response from the local service");
@@ -528,12 +510,6 @@ export const desktop = {
     if (response.type !== "tools") throw new Error("Unexpected response from the local service");
     return response.tools;
   },
-  updateHarness: async (harness: HarnessId): Promise<ReadonlyArray<LocalTool>> => {
-    const response = await send({ type: "update-harness", harness });
-
-    if (response.type !== "tools") throw new Error("Unexpected response from the local service");
-    return response.tools;
-  },
   agentAccountModels: async (agentAccountId: string): Promise<AgentAccountModels> => {
     const response = await send({ type: "agent-account-models", agentAccountId });
 
@@ -541,6 +517,29 @@ export const desktop = {
       throw new Error("Unexpected response from the local service");
 
     return response.models;
+  },
+  agentAccountProviders: async (agentAccountId: string): Promise<AgentAccountProviders> => {
+    const response = await send({ type: "agent-account-providers", agentAccountId });
+
+    if (response.type !== "agent-account-providers")
+      throw new Error("Unexpected response from the local service");
+
+    return response.providers;
+  },
+  signOutAgentAccountProvider: async (
+    agentAccountId: string,
+    providerId: string,
+  ): Promise<AgentAccountProviders> => {
+    const response = await send({
+      type: "sign-out-agent-account-provider",
+      agentAccountId,
+      providerId,
+    });
+
+    if (response.type !== "agent-account-providers")
+      throw new Error("Unexpected response from the local service");
+
+    return response.providers;
   },
   forgeRepositories: async (query: ForgeQuery): Promise<ForgePage> => {
     const response = await send({ type: "forge-repositories", query });

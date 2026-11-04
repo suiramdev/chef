@@ -3,16 +3,8 @@ import { AccordionContent, AccordionItem, AccordionTrigger } from "@chef/ui/comp
 import { Switch } from "@chef/ui/components/switch";
 import type { ReactNode } from "react";
 
-import { harnessName } from "../../../features/select-model";
 import type { AgentAccountStatusLoad } from "../../../shared/model";
 import { HarnessIcon } from "../../../shared/ui/harness-icon";
-
-const subscriptionNames: Record<string, string> = {
-  pro: "Claude Pro Subscription",
-  max: "Claude Max Subscription",
-  team: "Claude Team Subscription",
-  enterprise: "Claude Enterprise Subscription",
-};
 
 export function ProviderAccount({
   account,
@@ -37,36 +29,25 @@ export function ProviderAccount({
   const verified =
     !load?.loading && !load?.error && status?.available && status.authentication === "ready";
 
-  const subscriptionReady = verified && status.authKind === "subscription";
-
   const connection =
     !load || load.loading
       ? "Checking…"
       : load.error || !status
         ? "Status unavailable"
         : !status.available
-          ? "CLI unavailable"
+          ? "Unavailable"
           : status.authentication === "required"
             ? "Sign-in required"
             : status.authentication !== "ready"
               ? "Connection unverified"
-              : account.configDirectory !== null && !subscriptionReady
-                ? "Subscription required"
-                : "Connected";
-
-  const plan = status?.subscriptionType
-    ? (subscriptionNames[status.subscriptionType] ??
-      `Claude Subscription (${status.subscriptionType})`)
-    : "Claude Subscription (plan unavailable)";
+              : "Connected";
 
   const billing = status?.available
-    ? status.authKind === "subscription"
-      ? plan
-      : status.authKind === "api-key"
-        ? "API billing"
-        : status.authKind === "other"
-          ? `Sign-in managed by ${harnessName(account)}`
-          : "Billing unverified"
+    ? status.authKind === "api-key"
+      ? "API billing"
+      : status.authKind === "other"
+        ? "Billed by each provider"
+        : "Billing unverified"
     : undefined;
 
   return (

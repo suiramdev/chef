@@ -17,9 +17,11 @@ const externals = [
   "--external",
   "node-pty",
   "--external",
-  "@anthropic-ai/claude-agent-sdk",
-  "--external",
   "@napi-rs/keyring",
+  "--external",
+  "@earendil-works/pi-coding-agent",
+  "--external",
+  "@earendil-works/pi-mcp",
 ];
 
 export function runNodeDaemonFixture(fixture: string): Promise<void> {

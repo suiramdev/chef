@@ -102,7 +102,7 @@ async function osKeychain(account: string): Promise<KeychainEntry> {
   };
 }
 
-// SAFETY: one master key seals every custom ACP agent's env values. It lives in the OS keychain when one is reachable, otherwise in a 0600 key file in the data directory; it is loaded on first use and a failed load is retried on the next one.
+// SAFETY: one master key seals every saved Pi provider credential and MCP server secret. It lives in the OS keychain when one is reachable, otherwise in a 0600 key file in the data directory; it is loaded on first use and a failed load is retried on the next one.
 export class SecretStore {
   private loading: Promise<Buffer> | null = null;
 
@@ -197,7 +197,7 @@ export class SecretStore {
   private async assertNothingSealed(): Promise<void> {
     if (await this.options.hasSealedSecrets())
       throw new SecretKeyUnavailableError(
-        "Saved custom ACP agent secrets were sealed with a key Chef can't reach now.",
+        "Saved Pi provider credentials or MCP server secrets were sealed with a key Chef can't reach now.",
       );
   }
 

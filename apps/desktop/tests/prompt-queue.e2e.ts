@@ -1,12 +1,8 @@
-import { execFileSync } from "node:child_process";
-import { symlink } from "node:fs/promises";
-import path from "node:path";
-
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Page } from "@playwright/test";
 
-import { installClaudeFixture } from "./claude-fixture";
-import { withDesktop } from "./desktop-fixture";
+import { withPiDesktop } from "./pi-fixture";
+import { lastUserText } from "./pi-model-server";
 
 function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -30,21 +26,14 @@ async function completedRuns(window: Page, threadId: string) {
 }
 
 test("Messages sent while the agent works queue above the composer, survive a reload and wait after Stop", async () => {
-  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
-    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
-    const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-    await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
-    const environment = {
-      PATH: fixture.binDirectory,
-      CHEF_NODE_EXECUTABLE: process.execPath,
-      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-    };
+  await withPiDesktop(async (desktop, pi) => {
+    pi.server.script("fixture:wait", () => ({ chunks: ["Working "], end: "hangUntilAborted" }));
+    pi.server.script("fixture:steer", () => ({
+      chunks: ["Working ", { hold: "steer" }, "on it."],
+    }));
 
-    let window = await desktop.launch(environment);
+    let { window } = await pi.launch();
     await window.emulateMedia({ reducedMotion: "reduce" });
     const project = await request(window, { type: "create-project", name: "Queue", sources: [] });
 
@@ -52,11 +41,9 @@ test("Messages sent while the agent works queue above the composer, survive a re
 
     expect(project.snapshot.conversationSettings).toEqual({ busyDelivery: "queue" });
 
-    const account = project.snapshot.agentAccounts.find(
-      (item) => item.harnessId === "claude" && item.configDirectory === null,
-    );
+    const account = project.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
 
-    if (!account) throw new Error("Expected the default Claude account");
+    if (!account) throw new Error("Expected the seeded Pi account");
     const started = await request(window, {
       type: "start-conversation",
       projectId: project.projectId,
@@ -66,7 +53,6 @@ test("Messages sent while the agent works queue above the composer, survive a re
       context: { mentions: [], attachmentIds: [] },
       model: null,
       effort: null,
-      fastMode: false,
       approvalMode: "auto",
     });
 
@@ -105,10 +91,7 @@ test("Messages sent while the agent works queue above the composer, survive a re
       "Queued. 1 message waiting.",
     );
 
-    const steer = queue.getByRole("button", { name: "Steer", exact: true });
-
-    await expect(steer).toBeDisabled();
-    await expect(steer).toHaveAccessibleDescription("This agent can't take messages mid-response.");
+    await expect(queue.getByRole("button", { name: "Steer", exact: true })).toBeEnabled();
 
     await message.fill("Second follow-up");
     await chat.getByRole("button", { name: "Queue message", exact: true }).click();
@@ -182,7 +165,7 @@ test("Messages sent while the agent works queue above the composer, survive a re
     await desktop.screenshot(test.info().outputPath("conversation-settings-steer.png"));
     await desktop.close();
     await desktop.stopDaemon();
-    window = await desktop.launch(environment);
+    ({ window } = await pi.launch());
     await window.evaluate(() => {
       location.hash = "/settings/general";
     });
@@ -200,8 +183,9 @@ test("Messages sent while the agent works queue above the composer, survive a re
     const restartedChat = window.getByRole("form", { name: "Send message", exact: true });
     const restartedMessage = restartedChat.getByLabel("Message", { exact: true });
 
-    await restartedMessage.fill("fixture:wait Keep going");
+    await restartedMessage.fill("fixture:steer Keep going");
     await restartedMessage.press("Enter");
+    await pi.server.waiting("steer");
 
     await expect(
       restartedChat.getByRole("button", { name: "Stop agent", exact: true }),
@@ -211,25 +195,32 @@ test("Messages sent while the agent works queue above the composer, survive a re
 
     await expect(
       restartedChat.getByRole("button", { name: "Queue message", exact: true }),
-    ).toBeEnabled();
+    ).toHaveCount(0);
 
-    await restartedMessage.press("Enter");
+    await desktop.screenshot(test.info().outputPath("composer-steer-message.png"));
+    await restartedChat.getByRole("button", { name: "Steer message", exact: true }).click();
 
+    await expect(restartedMessage).toHaveText("");
+    await expect(
+      window.getByRole("article", { name: "You message", exact: true }).last(),
+    ).toContainText("Steer if you can");
+
+    await expect(window.getByRole("region", { name: /queued/ })).toHaveCount(0);
     await expect(
       window.getByRole("status").filter({ hasText: "Your message is queued instead." }),
-    ).toHaveText("This agent can't take messages mid-response. Your message is queued instead.");
+    ).toHaveCount(0);
 
-    await desktop.screenshot(test.info().outputPath("steer-fallback-notice.png"));
+    pi.server.release("steer");
 
-    const restartedQueue = window.getByRole("region", { name: /queued/ });
+    await expect
+      .poll(() => pi.server.conversationRequests().map((request) => lastUserText(request).trim()))
+      .toContain("Steer if you can");
 
-    await expect(restartedQueue.getByRole("listitem").locator("[title]")).toHaveText([
-      "Steer if you can",
-    ]);
+    await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(4);
+    await expect(
+      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+    ).toContainText("Fixture resumed reply.");
 
-    await restartedChat.getByRole("button", { name: "Stop agent", exact: true }).click();
-    await restartedQueue.getByRole("button", { name: "Clear all", exact: true }).click();
-
-    await expect(restartedQueue).toHaveCount(0);
+    await expect(window.getByRole("region", { name: /queued/ })).toHaveCount(0);
   });
 });

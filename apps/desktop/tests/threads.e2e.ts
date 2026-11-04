@@ -27,13 +27,29 @@ import { expect, test } from "@playwright/test";
 import { Effect, Exit, Schema } from "effect";
 import type { Locator, Page } from "playwright";
 
-import { forceClaudeVersionProbe, installClaudeFixture } from "./claude-fixture";
 import {
   expectNoPaneScrollAbove,
   expectReachableWithoutScrolling,
   withDesktop,
 } from "./desktop-fixture";
 import { runEffect } from "./effect-runner";
+import { fixtureGenerations, fixtureReply, piAccount, withPiDesktop } from "./pi-fixture";
+import {
+  failAfterPartial,
+  failBeforeStream,
+  firstUserText,
+  isResumed,
+  lastToolResult,
+  messageText,
+  stepOf,
+  steps,
+  toolResults,
+  type PiMatch,
+  type PiModelServer,
+  type PiScript,
+  type PiToolCall,
+  type PiTurn,
+} from "./pi-model-server";
 
 function git(repository: string, ...args: string[]) {
   return execFileSync("git", ["-C", repository, ...args], {
@@ -131,6 +147,84 @@ async function finished(window: Page, threadId: string, status = "completed") {
   return (await snapshot(window)).threads.find((item) => item.id === threadId)!;
 }
 
+async function pendingApprovals(window: Page, threadId: string) {
+  const transcript = await events(window, threadId);
+  const resolved = new Set(
+    transcript.flatMap((event) => (event.type === "approval-resolved" ? [event.approvalId] : [])),
+  );
+
+  return transcript.flatMap((event) =>
+    event.type === "approval-requested" && !resolved.has(event.approvalId) ? [event] : [],
+  );
+}
+
+async function decideApproval(window: Page, threadId: string, decision: "allow" | "deny") {
+  await expect
+    .poll(async () => (await pendingApprovals(window, threadId)).length, { timeout: 20000 })
+    .toBe(1);
+
+  const [approval] = await pendingApprovals(window, threadId);
+  const reply = await request(window, {
+    type: "respond-approval",
+    threadId,
+    approvalId: approval!.approvalId,
+    decision,
+  });
+
+  expect(reply.type).toBe("conversation-ack");
+
+  return approval!;
+}
+
+const directoryProbe = "pwd -P; git rev-parse --show-toplevel";
+
+function probeDirectory(server: PiModelServer, match: PiMatch) {
+  const probe = server.script(match, (turn, step) =>
+    [{ toolCall: { name: "bash", arguments: { command: directoryProbe } } }, fixtureReply(turn)].at(
+      step,
+    ),
+  );
+
+  return () =>
+    probe.requests
+      .filter((turn) => stepOf(turn) === 1)
+      .map((turn) => lastToolResult(turn)?.trim().split("\n"));
+}
+
+function approvalScript(command: string): PiScript {
+  return (turn, step) =>
+    [
+      { toolCall: { name: "bash", arguments: { command } } },
+      {
+        text: lastToolResult(turn)?.includes("denied")
+          ? "Fixture approval denied."
+          : "Fixture approval allowed.",
+      },
+    ].at(step);
+}
+
+function delegateScript(
+  server: PiModelServer,
+  match: PiMatch,
+  delegations: readonly { readonly task: string; readonly tools?: readonly string[] }[],
+) {
+  return server.script(match, (turn, step) =>
+    [
+      {
+        toolCalls: delegations.map(({ task, tools }): PiToolCall => ({
+          name: "delegate",
+          arguments: tools ? { task, tools } : { task },
+        })),
+      },
+      {
+        text: `Delegations: ${toolResults(turn)
+          .map((result, index) => `${index}=${result}`)
+          .join(" | ")}`,
+      },
+    ].at(step),
+  );
+}
+
 async function start(
   window: Page,
   selected: Project,
@@ -138,11 +232,8 @@ async function start(
   repositoryIds: string[],
   mode: "worktree" | "checkout" = "worktree",
 ) {
-  const account = (await snapshot(window)).agentAccounts.find(
-    (item) => item.harnessId === "claude" && item.configDirectory === null,
-  );
+  const account = await piAccount(window);
 
-  if (!account) throw new Error("Expected native default Claude account");
   const names = repositoryIds.map(
     (id) => `@${selected.repositories.find((repository) => repository.id === id)!.name}`,
   );
@@ -170,7 +261,6 @@ async function start(
     },
     model: null,
     effort: null,
-    fastMode: false,
     approvalMode: "ask",
   });
 
@@ -291,14 +381,62 @@ async function beginPaneDrag(window: Page, title: string) {
   await window.mouse.move(x + 12, y, { steps: 3 });
 }
 
+async function isolatedBin(directory: string) {
+  const bin = path.join(directory, "isolated-bin");
+
+  await mkdir(bin);
+  await symlink(process.execPath, path.join(bin, "node"));
+
+  return bin;
+}
+
+async function gatedGit(directory: string, name: string) {
+  const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  const gitDirectory = path.join(directory, `${name}-git`);
+  const gate = path.join(directory, `${name}-gate`);
+
+  await mkdir(gitDirectory);
+  await writeFile(
+    path.join(gitDirectory, "git"),
+    `#!/usr/bin/env node
+const fs = require("node:fs");
+const path = require("node:path");
+const { spawn } = require("node:child_process");
+const gate = ${JSON.stringify(gate)};
+(async () => {
+  const args = process.argv.slice(2);
+  if (args.includes("--show-current") && fs.existsSync(gate + ".armed")) {
+    fs.writeFileSync(gate + ".waiting", String(process.pid));
+    if (!fs.existsSync(gate + ".released")) {
+      const { promise, resolve } = Promise.withResolvers();
+      const watcher = fs.watch(path.dirname(gate), () => {
+        if (fs.existsSync(gate + ".released")) { watcher.close(); resolve(); }
+      });
+      if (fs.existsSync(gate + ".released")) { watcher.close(); resolve(); }
+      await promise;
+    }
+  }
+  const child = spawn(${JSON.stringify(realGit)}, args, { stdio: "inherit" });
+  child.on("error", () => process.exit(1));
+  child.on("exit", (code, signal) => {
+    if (signal) process.kill(process.pid, signal);
+    else process.exit(code ?? 1);
+  });
+})().catch(() => process.exit(1));
+`,
+    { mode: 0o755 },
+  );
+
+  return { directory: gitDirectory, gate };
+}
+
 test("Thread header identifies only its actual workspaces, never its Project as a branch", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
-    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
+  await withPiDesktop(async (desktop) => {
+    const bin = await isolatedBin(desktop.directory);
     await symlink(
       execFileSync("which", ["git"], { encoding: "utf8" }).trim(),
-      path.join(fixture.binDirectory, "git"),
+      path.join(bin, "git"),
     );
 
     const repositories = ["engine", "docs"].map((name) => path.join(desktop.directory, name));
@@ -306,7 +444,7 @@ test("Thread header identifies only its actual workspaces, never its Project as 
     for (const repository of repositories) await commitFixture(repository);
 
     const window = await desktop.launch({
-      PATH: fixture.binDirectory,
+      PATH: bin,
       CHEF_NODE_EXECUTABLE: process.execPath,
     });
 
@@ -407,16 +545,16 @@ test("Thread header identifies only its actual workspaces, never its Project as 
 
 test("Thread header offers Stop agent only while no Chat composer is visible, and stops the run once", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
-    const gate = path.join(desktop.directory, "header-stop");
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      CHEF_FIXTURE_GATE: gate,
-    });
+  await withPiDesktop(async (desktop, pi) => {
+    const hanging = pi.server.script("Keep working until stopped", () => ({
+      chunks: ["Working until stopped."],
+      end: "hangUntilAborted",
+    }));
+
+    const window = await desktop.launch();
 
     const selected = await project(window, []);
-    const threadId = await start(window, selected, "fixture:approval-gated", []);
+    const threadId = await start(window, selected, "Keep working until stopped", []);
 
     await window.evaluate((id) => {
       location.hash = `/threads/${id}`;
@@ -512,6 +650,8 @@ test("Thread header offers Stop agent only while no Chat composer is visible, an
 
     await finished(window, threadId, "cancelled");
 
+    await expect.poll(() => hanging.requests.map((item) => item.aborted)).toEqual([true]);
+
     await expect(stops).toHaveCount(0);
     expect(
       (await events(window, threadId)).filter(
@@ -530,8 +670,7 @@ test("Thread header offers Stop agent only while no Chat composer is visible, an
 });
 
 test("Thread changes read external edits from the selected workspace and never retain another Thread's diff", async () => {
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  await withPiDesktop(async (desktop) => {
     const repositories = ["frontend", "backend"].map((name) => path.join(desktop.directory, name));
 
     for (const repository of repositories)
@@ -540,10 +679,7 @@ test("Thread changes read external edits from the selected workspace and never r
         repository.endsWith("backend") ? "Original line\nUnchanged line\n" : undefined,
       );
 
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-    });
+    const window = await desktop.launch();
 
     const remoteRequests: string[] = [];
     await window.route(/^https?:\/\//, async (route) => {
@@ -1573,17 +1709,14 @@ test("Thread changes read external edits from the selected workspace and never r
 
 for (const repositoryCount of [1, 2]) {
   test(`conversation Threads expose terminal opening with ${repositoryCount} prepared workspaces`, async () => {
-    test.skip(process.platform === "win32", "Uses a real POSIX shell and controlled Claude CLI");
-    await withDesktop(async (desktop) => {
-      const fixture = await installClaudeFixture(desktop.directory);
+    test.skip(process.platform === "win32", "Uses a real POSIX shell");
+    await withPiDesktop(async (desktop) => {
       const repositories = Array.from({ length: repositoryCount }, (_, index) =>
         path.join(desktop.directory, `terminal-repository-${index}`),
       );
 
       for (const repository of repositories) await commitFixture(repository);
       const environment = {
-        PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-        CHEF_FIXTURE_LOG_FILE: fixture.logFile,
         SHELL: "/bin/sh",
         ENV: "/dev/null",
       };
@@ -1784,16 +1917,13 @@ for (const repositoryCount of [1, 2]) {
 }
 
 test("Thread workspace keeps independent shells and chat while splitting, moving, closing and restoring panes", async () => {
-  test.skip(process.platform === "win32", "Uses a real POSIX shell and controlled Claude CLI");
+  test.skip(process.platform === "win32", "Uses a real POSIX shell");
   test.setTimeout(120_000);
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  await withPiDesktop(async (desktop) => {
     const repositories = ["engine", "docs"].map((name) => path.join(desktop.directory, name));
 
     for (const repository of repositories) await commitFixture(repository);
     const environment = {
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
       SHELL: "/bin/sh",
       ENV: "/dev/null",
     };
@@ -2347,15 +2477,12 @@ test("Thread workspace keeps independent shells and chat while splitting, moving
 });
 
 test("Thread layout rejects malformed trees and foreign workspace or Session references without changing the saved workspace", async () => {
-  test.skip(process.platform === "win32", "Uses controlled Claude and a real POSIX shell");
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  test.skip(process.platform === "win32", "Uses a real POSIX shell");
+  await withPiDesktop(async (desktop) => {
     const repositories = ["engine", "docs"].map((name) => path.join(desktop.directory, name));
 
     for (const repository of repositories) await commitFixture(repository);
     const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
       SHELL: "/bin/sh",
       ENV: "/dev/null",
     });
@@ -2521,15 +2648,12 @@ test("Thread layout rejects malformed trees and foreign workspace or Session ref
 });
 
 test("previous fixed Thread layout migrates its selected Changes, size and older terminal histories once", async () => {
-  test.skip(process.platform === "win32", "Uses controlled Claude and a real POSIX shell");
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  test.skip(process.platform === "win32", "Uses a real POSIX shell");
+  await withPiDesktop(async (desktop) => {
     const repositories = ["engine", "docs"].map((name) => path.join(desktop.directory, name));
 
     for (const repository of repositories) await commitFixture(repository);
     const environment = {
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
       SHELL: "/bin/sh",
       ENV: "/dev/null",
     };
@@ -2691,7 +2815,7 @@ test("previous fixed Thread layout migrates its selected Changes, size and older
 });
 
 test("controlled CLI: multiple mentions acquire distinct real worktrees, preserve dirty original checkouts and resume the same conversation", async () => {
-  await withDesktop(async (desktop) => {
+  await withPiDesktop(async (desktop, pi) => {
     const unrelated = spawn("/bin/sleep", ["3600"], { detached: true, stdio: "ignore" });
     const unrelatedExit = once(unrelated, "exit");
     const unrelatedPid = unrelated.pid;
@@ -2701,10 +2825,7 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
     await runEffect(
       Effect.tryPromise({
         try: async () => {
-          const fixture = await installClaudeFixture(desktop.directory);
           const environment = {
-            PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-            CHEF_FIXTURE_LOG_FILE: fixture.logFile,
             SHELL: "/bin/sh",
             ENV: "/dev/null",
           };
@@ -2732,7 +2853,7 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
 
           const thread = await finished(window, threadId);
 
-          expect(thread.harnessId).toBe("claude");
+          expect(thread.harnessId).toBe("pi");
           expect(thread.name).toBe("Fixture conversation");
           expect(thread.workspaces).toHaveLength(2);
           expect(new Set(thread.workspaces.map((workspace) => workspace.workspacePath)).size).toBe(
@@ -2802,6 +2923,25 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
           }
 
           const before = await events(window, threadId);
+          const probe = pi.server.script("Continue the same conversation", (_request, step) =>
+            [
+              {
+                toolCall: {
+                  name: "bash",
+                  arguments: { command: "pwd -P; git rev-parse --show-toplevel" },
+                },
+              },
+              ...originals.map(({ repository }) => ({
+                toolCall: {
+                  name: "read",
+                  arguments: { path: path.join(repository, "README.txt") },
+                },
+              })),
+              { toolCall: { name: "read", arguments: { path: "README.txt" } } },
+              { text: "Fixture resumed reply." },
+            ].at(step),
+          );
+
           const followUp = await request(window, {
             type: "send-message",
             threadId,
@@ -2809,11 +2949,23 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
             context: { mentions: [], attachmentIds: [] },
             model: null,
             effort: null,
-            fastMode: false,
             approvalMode: "ask",
           });
 
           expect(followUp.type).toBe("conversation-ack");
+
+          const asked = [
+            await decideApproval(window, threadId, "allow"),
+            await decideApproval(window, threadId, "deny"),
+            await decideApproval(window, threadId, "deny"),
+          ];
+
+          expect(asked.map((approval) => approval.toolName)).toEqual(["Bash", "Read", "Read"]);
+
+          for (const [index, original] of originals.entries())
+            expect(JSON.parse(asked[index + 1]!.input)).toMatchObject({
+              path: path.join(original.repository, "README.txt"),
+            });
 
           const after = await finished(window, threadId);
 
@@ -2831,42 +2983,16 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
 
           expect(transcript.slice(0, before.length)).toEqual(before);
 
-          const log = (await readFile(fixture.logFile, "utf8"))
-            .trim()
-            .split("\n")
-            .map((line) => JSON.parse(line));
+          const turns = pi.server.conversationRequests();
 
-          const turns = log.filter(
-            (entry) => entry.kind === "prompt" && !entry.prompt.includes("CHEF_TITLE_REQUEST"),
-          );
+          expect(turns).toHaveLength(1 + probe.requests.length);
+          expect(probe.requests).toHaveLength(5);
+          expect(isResumed(turns[0]!)).toBe(false);
 
-          expect(turns).toHaveLength(2);
-          expect(turns[1].resumed).toBe(true);
-          expect(turns[1].sessionId).toBe(turns[0].sessionId);
-
-          const execution = log
-            .filter(
-              (entry) =>
-                entry.kind === "spawn" &&
-                entry.arguments.some((value: string) => value.startsWith("--resume=")),
-            )
-            .at(-1);
-
-          expect(execution.arguments).toContain("--permission-mode");
-          expect(execution.arguments).toContain("default");
-          expect(execution.arguments.join(" ")).not.toMatch(
-            /dangerously-skip|bypassPermissions|acceptEdits/,
-          );
-
-          const settingsIndex = execution.arguments.indexOf("--settings");
-          const settings = JSON.parse(execution.arguments[settingsIndex + 1]);
-
-          expect(settings.permissions.ask).toEqual(
-            expect.arrayContaining(["Bash", "Edit", "Write"]),
-          );
-
-          for (const original of originals)
-            expect(settings.permissions.ask).toContain(`Read(/${original.repository}/**)`);
+          for (const turn of probe.requests) {
+            expect(isResumed(turn)).toBe(true);
+            expect(firstUserText(turn)).toBe(firstUserText(turns[0]!));
+          }
 
           const first = thread.workspaces.find(
             (workspace) =>
@@ -2874,23 +3000,15 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
               selected.repositories.find((repository) => repository.name === "frontend")!.id,
           )!.workspacePath;
 
-          const others = thread.workspaces
-            .map((workspace) => workspace.workspacePath)
-            .filter((workspacePath) => workspacePath !== first);
+          expect(lastToolResult(probe.requests[1]!)?.trim().split("\n")).toEqual([first, first]);
 
-          for (const turn of turns)
-            expect({ cwd: turn.cwd, pwd: turn.pwd, gitRoot: turn.gitRoot }).toEqual({
-              cwd: first,
-              pwd: first,
-              gitRoot: first,
-            });
+          for (const turn of probe.requests.slice(2, 4))
+            expect(lastToolResult(turn)).toBe("The user denied this request.");
 
-          const directoryArguments = execution.arguments.filter(
-            (value: string, index: number) => execution.arguments[index - 1] === "--add-dir",
+          expect(lastToolResult(probe.requests[4]!)).toContain("Committed content");
+          expect(firstUserText(turns[0]!)).toContain(
+            `"workingDirectory":{"path":${JSON.stringify(first)}`,
           );
-
-          expect(directoryArguments.sort()).toEqual(others.sort());
-          expect(turns[0].prompt).toContain(`"workingDirectory":{"path":${JSON.stringify(first)}`);
 
           for (const original of originals) {
             expect(git(original.repository, "rev-parse", "HEAD")).toBe(original.head);
@@ -2944,8 +3062,7 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
 
 test("controlled CLI: a new worktree starts from the base branch chosen under the composer", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  await withPiDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "engine");
 
     await commitFixture(repository);
@@ -2956,9 +3073,7 @@ test("controlled CLI: a new worktree starts from the base branch chosen under th
     const releaseHead = git(repository, "rev-parse", "HEAD");
     git(repository, "checkout", "main");
 
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-    });
+    const window = await desktop.launch();
 
     await project(window, [repository]);
     await window.getByRole("link", { name: "New thread", exact: true }).click();
@@ -2994,8 +3109,7 @@ test("controlled CLI: a new worktree starts from the base branch chosen under th
 
 test("controlled CLI: branch pickers list origin's branches that were never checked out", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  await withPiDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "engine");
     const remote = path.join(desktop.directory, "engine-remote.git");
     const teammate = path.join(desktop.directory, "teammate");
@@ -3012,9 +3126,7 @@ test("controlled CLI: branch pickers list origin's branches that were never chec
     git(teammate, "push", "--quiet", "origin", "remote-only");
     const remoteHead = git(teammate, "rev-parse", "HEAD");
 
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-    });
+    const window = await desktop.launch();
 
     const created = await project(window, [repository]);
     await window.evaluate((id) => {
@@ -3058,8 +3170,7 @@ test("controlled CLI: branch pickers list origin's branches that were never chec
 
 test("controlled CLI: a new worktree starts from main even when the checkout is on another branch", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  await withPiDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "engine");
 
     await commitFixture(repository);
@@ -3069,9 +3180,7 @@ test("controlled CLI: a new worktree starts from main even when the checkout is 
     git(repository, "add", "RELEASE.txt");
     commit(repository, "Release work");
 
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-    });
+    const window = await desktop.launch();
 
     await project(window, [repository]);
     await window.getByRole("link", { name: "New thread", exact: true }).click();
@@ -3095,8 +3204,7 @@ test("controlled CLI: a new worktree starts from main even when the checkout is 
 
 test("controlled CLI: a Project's base branch is where new worktrees start", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  await withPiDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "engine");
 
     await commitFixture(repository);
@@ -3107,9 +3215,7 @@ test("controlled CLI: a Project's base branch is where new worktrees start", asy
     const devHead = git(repository, "rev-parse", "HEAD");
     git(repository, "checkout", "main");
 
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-    });
+    const window = await desktop.launch();
 
     const created = await project(window, [repository]);
     await window.evaluate((id) => {
@@ -3156,8 +3262,7 @@ test("controlled CLI: a Project's base branch is where new worktrees start", asy
 
 test("controlled CLI: without a Project base branch, new worktrees start from origin's default branch", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  await withPiDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "engine");
 
     await commitFixture(repository);
@@ -3170,9 +3275,7 @@ test("controlled CLI: without a Project base branch, new worktrees start from or
     git(repository, "update-ref", "refs/remotes/origin/trunk", trunkHead);
     git(repository, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
 
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-    });
+    const window = await desktop.launch();
 
     await project(window, [repository]);
     await window.getByRole("link", { name: "New thread", exact: true }).click();
@@ -3196,17 +3299,14 @@ test("controlled CLI: without a Project base branch, new worktrees start from or
 
 test("controlled CLI: a Thread groups its worktrees in one folder named after each Repository", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  await withPiDesktop(async (desktop) => {
     const repositories = ["first", "second"].map((parent) =>
       path.join(desktop.directory, parent, "engine"),
     );
 
     for (const repository of repositories) await commitFixture(repository);
 
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-    });
+    const window = await desktop.launch();
 
     const selected = await project(window, repositories);
     const threadId = await start(window, selected, "Discuss the product", []);
@@ -3226,17 +3326,15 @@ test("controlled CLI: a Thread groups its worktrees in one folder named after ea
 });
 
 test("controlled CLI: unmentioned conversations prepare every Project repository and empty Projects provision none", async () => {
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  await withPiDesktop(async (desktop, pi) => {
     const repository = path.join(desktop.directory, "unused");
     await commitFixture(repository);
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-    });
+    const window = await desktop.launch();
+    const probed = probeDirectory(pi.server, "Discuss the product");
 
     const populated = await project(window, [repository]);
     const general = await start(window, populated, "Discuss the product", [], "worktree");
+    await decideApproval(window, general, "allow");
     const generalThread = await finished(window, general);
     const [workspace] = generalThread.workspaces;
 
@@ -3255,37 +3353,30 @@ test("controlled CLI: unmentioned conversations prepare every Project repository
       ),
     ).toBe(true);
 
-    const log = (await readFile(fixture.logFile, "utf8"))
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line));
-
-    const generalTurn = log.find(
-      (entry) =>
-        entry.kind === "prompt" && entry.prompt.includes("User prompt:\nDiscuss the product"),
-    );
-
-    expect({ cwd: generalTurn.cwd, pwd: generalTurn.pwd, gitRoot: generalTurn.gitRoot }).toEqual({
-      cwd: workspace!.workspacePath,
-      pwd: workspace!.workspacePath,
-      gitRoot: workspace!.workspacePath,
-    });
+    expect(probed()).toEqual([[workspace!.workspacePath, workspace!.workspacePath]]);
   });
 });
 
 test("controlled CLI: the Thread title arrives in the background while the response streams", async () => {
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
-    const gate = path.join(desktop.directory, "title-gate");
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-      CHEF_FIXTURE_GATE: gate,
-      CHEF_FIXTURE_TITLE_GATE: "1",
-    });
+  await withPiDesktop(async (desktop, pi) => {
+    const failing = "Plan the launch without a title";
+    const titleFailure = failBeforeStream("Title service unavailable for this prompt.");
+    pi.server.generate("title", (turn) =>
+      turn.messages.some((message) => messageText(message).includes(failing))
+        ? titleFailure.turn
+        : { ...fixtureGenerations.title(turn), chunks: [{ hold: "title" }] },
+    );
+
+    pi.server.script("Plan the launch", () => ({
+      chunks: ["Fixture streamed ", { hold: "reply" }, "reply."],
+    }));
+
+    const window = await desktop.launch();
 
     const selected = await project(window, []);
     const threadId = await start(window, selected, "Plan the launch", []);
+
+    await pi.server.waiting("title");
 
     await expect
       .poll(
@@ -3306,32 +3397,55 @@ test("controlled CLI: the Thread title arrives in the background while the respo
         ?.status,
     ).toBe("running");
 
-    await writeFile(`${gate}.title`, "");
+    pi.server.release("title");
+
+    await expect
+      .poll(async () => (await snapshot(window)).threads.find((item) => item.id === threadId)?.name)
+      .toBe("Fixture conversation");
+
+    expect(
+      (await events(window, threadId)).filter((event) => event.type === "run-status").at(-1)
+        ?.status,
+    ).toBe("running");
+
+    pi.server.release("reply");
 
     expect((await finished(window, threadId)).name).toBe("Fixture conversation");
 
-    const failedTitle = await start(window, selected, "fixture:title-failure Plan the launch", []);
+    const failedTitle = await start(window, selected, failing, []);
 
     expect((await finished(window, failedTitle)).name).toBe("New thread");
+    await expect
+      .poll(() =>
+        pi.server.requests
+          .filter(
+            (turn) =>
+              turn.kind === "title" &&
+              turn.messages.some((message) => messageText(message).includes(failing)),
+          )
+          .map((turn) => turn.status)
+          .filter((status, index, all) => all.indexOf(status) === index),
+      )
+      .toEqual([400]);
+
+    expect((await snapshot(window)).threads.find((item) => item.id === failedTitle)?.name).toBe(
+      "New thread",
+    );
   });
 });
 
 test("controlled CLI: a single-workspace conversation runs its harness in that worktree, including after a restart", async () => {
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  await withPiDesktop(async (desktop, pi) => {
     const repository = path.join(desktop.directory, "engine");
     await commitFixture(repository);
-    const environment = {
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-    };
-
-    let window = await desktop.launch(environment);
+    const probed = probeDirectory(pi.server, (turn) => turn.kind === "conversation");
+    let window = await desktop.launch();
     const selected = await project(window, [repository]);
     const threadId = await start(window, selected, "Work in @engine", [
       selected.repositories[0]!.id,
     ]);
 
+    await decideApproval(window, threadId, "allow");
     const thread = await finished(window, threadId);
     const [workspace] = thread.workspaces;
 
@@ -3340,7 +3454,7 @@ test("controlled CLI: a single-workspace conversation runs its harness in that w
 
     await desktop.close();
     await desktop.stopDaemon();
-    window = await desktop.launch(environment);
+    window = await desktop.launch();
     await request(window, {
       type: "send-message",
       threadId,
@@ -3348,40 +3462,25 @@ test("controlled CLI: a single-workspace conversation runs its harness in that w
       context: { mentions: [], attachmentIds: [] },
       model: null,
       effort: null,
-      fastMode: false,
       approvalMode: "ask",
     });
 
+    await decideApproval(window, threadId, "allow");
     await finished(window, threadId);
-    const log = (await readFile(fixture.logFile, "utf8"))
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line));
 
-    const turns = log.filter(
-      (entry) => entry.kind === "prompt" && !entry.prompt.includes("CHEF_TITLE_REQUEST"),
-    );
+    const turns = pi.server.conversationRequests().filter((turn) => stepOf(turn) === 0);
 
     expect(turns).toHaveLength(2);
-    expect(turns[1].resumed).toBe(true);
-
-    for (const turn of turns)
-      expect({ cwd: turn.cwd, pwd: turn.pwd, gitRoot: turn.gitRoot }).toEqual({
-        cwd: workspace!.workspacePath,
-        pwd: workspace!.workspacePath,
-        gitRoot: workspace!.workspacePath,
-      });
-
-    for (const spawned of log.filter(
-      (entry) => entry.kind === "spawn" && entry.arguments.includes("--add-dir"),
-    ))
-      expect(spawned.arguments).not.toContain(workspace!.workspacePath);
+    expect(turns.map(isResumed)).toEqual([false, true]);
+    expect(probed()).toEqual([
+      [workspace!.workspacePath, workspace!.workspacePath],
+      [workspace!.workspacePath, workspace!.workspacePath],
+    ]);
   });
 });
 
 test("controlled CLI: a failed second worktree rolls back every newly owned Git resource", async () => {
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  await withPiDesktop(async (desktop) => {
     const first = path.join(desktop.directory, "first");
     const second = path.join(desktop.directory, "second");
     await commitFixture(first);
@@ -3395,9 +3494,7 @@ test("controlled CLI: a failed second worktree rolls back every newly owned Git 
       status: git(repository, "status", "--porcelain=v1"),
     }));
 
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-    });
+    const window = await desktop.launch();
 
     const selected = await project(window, [first, second]);
     const id = await start(
@@ -3427,8 +3524,7 @@ test("controlled CLI: a failed second worktree rolls back every newly owned Git 
 });
 
 test("controlled CLI: checkout conversations preserve dirty/unborn/detached checkouts and distinct conversation identities", async () => {
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  await withPiDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "checkout");
     const unborn = path.join(desktop.directory, "unborn");
     await commitFixture(repository);
@@ -3436,9 +3532,7 @@ test("controlled CLI: checkout conversations preserve dirty/unborn/detached chec
     await writeFile(path.join(repository, "README.txt"), "Dirty checkout\n");
     const refs = git(repository, "for-each-ref", "--format=%(refname) %(objectname)");
     const status = git(repository, "status", "--porcelain=v1");
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-    });
+    const window = await desktop.launch();
 
     const selected = await project(window, [repository, unborn]);
     const attached = selected.repositories.find((item) => item.repositoryPath === repository)!;
@@ -3486,14 +3580,9 @@ test("controlled CLI: checkout conversations preserve dirty/unborn/detached chec
 });
 
 test("controlled CLI: approvals bind to their run, single-flight is enforced, and restart interrupts pending execution", async () => {
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
-    const environment = {
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-    };
-
-    let window = await desktop.launch(environment);
+  await withPiDesktop(async (desktop, pi) => {
+    pi.server.script("fixture:approval", approvalScript("printf controlled-fixture"));
+    let window = await desktop.launch();
     const selected = await project(window, []);
     const id = await start(window, selected, "fixture:approval", []);
     await finished(window, id, "awaiting-approval");
@@ -3512,7 +3601,6 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
           context: { mentions: [], attachmentIds: [] },
           model: null,
           effort: null,
-          fastMode: false,
           approvalMode: "ask",
         })
       ).type,
@@ -3537,7 +3625,6 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
       context: { mentions: [], attachmentIds: [] },
       model: null,
       effort: null,
-      fastMode: false,
       approvalMode: "ask",
     });
 
@@ -3556,7 +3643,7 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
 
     await desktop.close();
     await desktop.stopDaemon();
-    window = await desktop.launch(environment);
+    window = await desktop.launch();
 
     expect(
       (await events(window, id)).filter((event) => event.type === "run-status").at(-1)?.status,
@@ -3580,7 +3667,6 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
       context: { mentions: [], attachmentIds: [] },
       model: null,
       effort: null,
-      fastMode: false,
       approvalMode: "ask",
     });
 
@@ -3597,86 +3683,78 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
 
 test("controlled CLI: approved delegations through Chef create linked child Runs, and over-limit, forbidden-tool or denied ones never start a process", async () => {
   test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  await withPiDesktop(async (desktop, pi) => {
     const repository = path.join(desktop.directory, "engine");
     await commitFixture(repository);
-    const environment = {
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-    };
-
-    const window = await desktop.launch(environment);
+    const window = await desktop.launch();
     const selected = await project(window, [repository]);
     const delegations = [
-      { task: "First child fixture:child-wait" },
-      { task: "Second child fixture:child-wait", tools: ["Read", "Bash"] },
+      { task: "First child waits" },
+      { task: "Second child waits", tools: ["Read", "Bash"] },
       { task: "Third child over the limit" },
       { task: "Fourth child with a forbidden tool", tools: ["WebFetch"] },
       { task: "Fifth child the user denies" },
       { task: "Sixth child with an inherited key", tools: ["constructor"] },
     ];
 
-    const threadId = await start(
-      window,
-      selected,
-      `fixture:delegate=${JSON.stringify(delegations)}`,
-      [selected.repositories[0]!.id],
+    const parent = delegateScript(pi.server, "Delegate the six children", delegations);
+    const children = delegations.map(({ task }, index) =>
+      pi.server.script(
+        `Delegated task:\n${task}`,
+        steps(
+          { toolCall: { name: "read", arguments: { path: "README.txt" } } },
+          { chunks: [{ hold: `child-${index}` }, `Child result for ${task}`] },
+        ),
+      ),
     );
 
-    const log = async () =>
-      (await readFile(fixture.logFile, "utf8"))
-        .trim()
-        .split("\n")
-        .map((line) => JSON.parse(line));
+    const threadId = await start(window, selected, "Delegate the six children", [
+      selected.repositories[0]!.id,
+    ]);
 
-    const approvals = async () =>
-      (await events(window, threadId)).filter((event) => event.type === "approval-requested");
-
-    await expect.poll(async () => (await approvals()).length, { timeout: 20000 }).toBe(6);
+    await expect
+      .poll(async () => (await pendingApprovals(window, threadId)).length, { timeout: 20000 })
+      .toBe(1);
 
     await window.evaluate((id) => {
       location.hash = `/threads/${id}`;
     }, threadId);
 
-    const first = window.getByRole("region", { name: "Agent approval" }).first();
+    const approvalRegion = window.getByRole("region", { name: "Agent approval" });
 
-    await expect(first.getByText("Approve a delegated task", { exact: true })).toBeVisible();
-    await expect(first.getByText("First child fixture:child-wait", { exact: true })).toBeVisible();
+    await expect(approvalRegion).toHaveCount(1);
+    await expect(
+      approvalRegion.getByText("Approve a delegated task", { exact: true }),
+    ).toBeVisible();
 
-    const second = window.getByRole("region", { name: "Agent approval" }).nth(1);
+    await expect(approvalRegion.getByText(delegations[0]!.task, { exact: true })).toBeVisible();
 
-    await expect(second.getByText("Tools: Read, Bash", { exact: true })).toBeVisible();
+    const asked = [];
 
-    const pending = await approvals();
-    const spawnsBefore = (await log()).filter((entry) => entry.kind === "spawn").length;
+    for (const index of delegations.keys()) {
+      if (index === 1)
+        await expect(approvalRegion.getByText("Tools: Read, Bash", { exact: true })).toBeVisible();
 
-    for (const [index, approval] of pending.entries()) {
-      if (approval.type !== "approval-requested") throw new Error("Expected an approval");
-      const reply = await request(window, {
-        type: "respond-approval",
-        threadId,
-        approvalId: approval.approvalId,
-        decision: index === 4 ? "deny" : "allow",
-      });
-
-      expect(reply.type).toBe("conversation-ack");
+      asked.push(await decideApproval(window, threadId, index === 4 ? "deny" : "allow"));
     }
 
-    await expect
-      .poll(
-        async () =>
-          (await log()).filter(
-            (entry) => entry.kind === "prompt" && entry.prompt.includes("Delegated task:\n"),
-          ).length,
-      )
-      .toBe(2);
+    expect(asked.map((approval) => approval.toolName)).toEqual(delegations.map(() => "delegate"));
+    expect(asked.map((approval) => JSON.parse(approval.input).task)).toEqual(
+      delegations.map(({ task }) => task),
+    );
 
-    const childPids = (await log())
-      .filter((entry) => entry.kind === "prompt" && entry.prompt.includes("Delegated task:\n"))
-      .map((entry) => entry.pid);
+    await pi.server.waiting("child-0");
+    await pi.server.waiting("child-1");
 
-    for (const pid of childPids) expect(process.kill(pid, 0)).toBe(true);
+    const live = await events(window, threadId);
+
+    for (const child of live.filter((event) => event.type === "run-started"))
+      expect(
+        live.filter((event) => event.runId === child.runId && event.type === "run-status").at(-1),
+      ).toMatchObject({ status: "running" });
+
+    pi.server.release("child-0");
+    pi.server.release("child-1");
 
     const thread = await finished(window, threadId);
     const transcript = await events(window, threadId);
@@ -3710,33 +3788,34 @@ test("controlled CLI: approved delegations through Chef create linked child Runs
       ).toContain("Child result for");
     }
 
-    const results = (await log()).filter((entry) => entry.kind === "delegation-result");
+    const results = toolResults(parent.requests.find((turn) => stepOf(turn) === 1)!);
 
-    expect(results.find((entry) => entry.index === 2).text).toContain(
-      "refused: At most 2 delegated runs can be active at once.",
+    expect(results).toHaveLength(6);
+    expect(results[0]).toContain(`Child result for ${delegations[0]!.task}`);
+    expect(results[1]).toContain(`Child result for ${delegations[1]!.task}`);
+    expect(results[2]).toContain("At most 2 delegated runs can be active at once.");
+    expect(results[3]).toContain(
+      "Delegated runs may only use Read, Grep, Glob, Bash, Edit, Write, each once. Refused: WebFetch.",
     );
 
-    expect(results.find((entry) => entry.index === 3).text).toContain(
-      "refused: Delegated runs may only use Read, Grep, Glob, Bash, Edit, Write, each once. Refused: WebFetch.",
+    expect(results[4]).toBe("The user denied this request.");
+    expect(results[5]).toContain(
+      "Delegated runs may only use Read, Grep, Glob, Bash, Edit, Write, each once. Refused: constructor.",
     );
 
-    expect(results.find((entry) => entry.index === 4).text).toBe("denied");
-    expect(results.find((entry) => entry.index === 5).text).toContain(
-      "refused: Delegated runs may only use Read, Grep, Glob, Bash, Edit, Write, each once. Refused: constructor.",
-    );
+    expect(children.map((child) => child.requests.length)).toEqual([2, 2, 0, 0, 0, 0]);
+    expect(pi.server.requests.filter((turn) => turn.kind === "child")).toHaveLength(4);
 
-    expect((await log()).filter((entry) => entry.kind === "spawn").length - spawnsBefore).toBe(2);
+    for (const child of children.slice(0, 2)) {
+      const [first, second] = child.requests;
 
-    const parentTurn = (await log()).find(
-      (entry) => entry.kind === "prompt" && entry.prompt.includes("fixture:delegate="),
-    );
+      expect(isResumed(first!)).toBe(false);
+      expect(firstUserText(first!)).not.toBe(firstUserText(parent.requests[0]!));
+      expect(firstUserText(first!)).toContain(
+        `"workingDirectory":{"path":${JSON.stringify(thread.workspaces[0]!.workspacePath)}`,
+      );
 
-    for (const entry of (await log()).filter(
-      (item) => item.kind === "prompt" && item.prompt.includes("Delegated task:\n"),
-    )) {
-      expect(entry.cwd).toBe(thread.workspaces[0]!.workspacePath);
-      expect(entry.resumed).toBe(false);
-      expect(entry.sessionId).not.toBe(parentTurn.sessionId);
+      expect(lastToolResult(second!)).toContain("Committed content");
     }
 
     await window.reload();
@@ -3760,78 +3839,37 @@ test("controlled CLI: approved delegations through Chef create linked child Runs
 
 test("controlled CLI: stopping a parent stops its delegated children and every process they own, with final statuses visible in the tree", async () => {
   test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  await withPiDesktop(async (desktop, pi) => {
     const repository = path.join(desktop.directory, "engine");
     await commitFixture(repository);
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
-    });
+    const window = await desktop.launch();
 
     const selected = await project(window, [repository]);
     const delegations = [
-      { task: "First stuck child fixture:child-hang" },
-      { task: "Second stuck child fixture:child-hang" },
+      { task: "First stuck child", tools: ["Bash"] },
+      { task: "Second stuck child", tools: ["Bash"] },
     ];
 
-    const threadId = await start(
-      window,
-      selected,
-      `fixture:delegate=${JSON.stringify(delegations)}`,
-      [selected.repositories[0]!.id],
+    const pidFiles = delegations.map((_, index) =>
+      path.join(desktop.directory, `stuck-child-${index}.pid`),
     );
 
-    await expect
-      .poll(
-        async () =>
-          (await events(window, threadId)).filter((event) => event.type === "approval-requested")
-            .length,
-        { timeout: 20000 },
-      )
-      .toBe(2);
+    delegateScript(pi.server, "Delegate two stuck children", delegations);
 
-    for (const approval of (await events(window, threadId)).filter(
-      (event) => event.type === "approval-requested",
-    ))
-      if (approval.type === "approval-requested")
-        await request(window, {
-          type: "respond-approval",
-          threadId,
-          approvalId: approval.approvalId,
-          decision: "allow",
-        });
+    for (const [index, { task }] of delegations.entries())
+      pi.server.script(`Delegated task:\n${task}`, (_turn, step) =>
+        step === 0 ? stuckShell(pidFiles[index]!, "Child working until stopped.") : undefined,
+      );
 
-    const owned = async () =>
-      (await readFile(fixture.pidFile, "utf8"))
-        .trim()
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => JSON.parse(line))
-        .filter((entry) => entry.delegated);
+    const threadId = await start(window, selected, "Delegate two stuck children", [
+      selected.repositories[0]!.id,
+    ]);
 
-    await expect.poll(async () => (await owned()).length, { timeout: 20000 }).toBe(2);
+    await approveAll(window, threadId, 4);
 
-    const table = execFileSync("ps", ["-axo", "pid=,ppid="], { encoding: "utf8" })
-      .trim()
-      .split("\n")
-      .map((line) => line.trim().split(/\s+/).map(Number));
+    const tree = ownedTree((await Promise.all(pidFiles.map(shellPids))).flat());
 
-    const tree = new Set<number>((await owned()).flatMap((entry) => [entry.root, entry.child]));
-    let grown = true;
-
-    while (grown) {
-      grown = false;
-
-      for (const [pid, parent] of table)
-        if (tree.has(parent!) && !tree.has(pid!)) {
-          tree.add(pid!);
-          grown = true;
-        }
-    }
-
-    expect(tree.size).toBeGreaterThanOrEqual(6);
+    expect(tree.size).toBeGreaterThanOrEqual(4);
 
     await window.evaluate((id) => {
       location.hash = `/threads/${id}`;
@@ -3855,13 +3893,7 @@ test("controlled CLI: stopping a parent stops its delegated children and every p
 
     await finished(window, threadId, "cancelled");
 
-    const alive = execFileSync("ps", ["-axo", "pid=,stat="], { encoding: "utf8" })
-      .trim()
-      .split("\n")
-      .map((line) => line.trim().split(/\s+/))
-      .filter(([pid, state]) => tree.has(Number(pid)) && !state?.startsWith("Z"));
-
-    expect(alive).toEqual([]);
+    expect(survivors(tree)).toEqual([]);
 
     const transcript = await events(window, threadId);
     const parentRunId = transcript[0]!.runId;
@@ -3910,7 +3942,6 @@ test("controlled CLI: stopping a parent stops its delegated children and every p
       context: { mentions: [], attachmentIds: [] },
       model: null,
       effort: null,
-      fastMode: false,
       approvalMode: "ask",
     });
 
@@ -3920,100 +3951,51 @@ test("controlled CLI: stopping a parent stops its delegated children and every p
 
 test("controlled CLI: a child crashing while its tree stops never keeps its siblings, their processes or any Run alive", async () => {
   test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  await withPiDesktop(async (desktop, pi) => {
     const repository = path.join(desktop.directory, "engine");
     await commitFixture(repository);
-    const trigger = path.join(desktop.directory, "crash-child-now");
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
-    });
+    const window = await desktop.launch();
 
     const selected = await project(window, [repository]);
-    const delegations = [
-      { task: "Stuck sibling fixture:child-hang" },
-      { task: `Crashing child fixture:child-fail-on-stop=${trigger}` },
-    ];
-
-    const threadId = await start(
-      window,
-      selected,
-      `fixture:delegate=${JSON.stringify(delegations)}`,
-      [selected.repositories[0]!.id],
+    const delegations = [{ task: "Stuck sibling", tools: ["Bash"] }, { task: "Crashing child" }];
+    const pidFile = path.join(desktop.directory, "stuck-sibling.pid");
+    const crash = failAfterPartial(
+      ["Child working until the stop.", { hold: "crash" }],
+      "Controlled child crash during the stop.",
     );
 
-    await expect
-      .poll(
-        async () =>
-          (await events(window, threadId)).filter((event) => event.type === "approval-requested")
-            .length,
-        { timeout: 20000 },
-      )
-      .toBe(2);
+    delegateScript(pi.server, "Delegate a sibling and a crashing child", delegations);
+    pi.server.script(`Delegated task:\n${delegations[0]!.task}`, (_turn, step) =>
+      step === 0 ? stuckShell(pidFile, "Child working until stopped.") : undefined,
+    );
 
-    for (const approval of await events(window, threadId))
-      if (approval.type === "approval-requested")
-        await request(window, {
-          type: "respond-approval",
-          threadId,
-          approvalId: approval.approvalId,
-          decision: "allow",
-        });
+    const crashing = pi.server.script(`Delegated task:\n${delegations[1]!.task}`, (_turn, step) =>
+      step === 0 ? crash.turn : undefined,
+    );
 
-    const recorded = async () =>
-      (await readFile(fixture.pidFile, "utf8"))
-        .trim()
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => JSON.parse(line));
+    delegateScript(pi.server, "Delegate a fresh child", [{ task: "A fresh child" }]);
 
-    await expect
-      .poll(
-        async () => (await recorded()).filter((entry) => entry.delegated || entry.failing).length,
-        { timeout: 20000 },
-      )
-      .toBe(2);
+    const threadId = await start(window, selected, "Delegate a sibling and a crashing child", [
+      selected.repositories[0]!.id,
+    ]);
 
-    const sibling = (await recorded()).find((entry) => entry.delegated);
-    const crashing = (await recorded()).find((entry) => entry.failing).root;
-    const table = execFileSync("ps", ["-axo", "pid=,ppid="], { encoding: "utf8" })
-      .trim()
-      .split("\n")
-      .map((line) => line.trim().split(/\s+/).map(Number));
+    await approveAll(window, threadId, 3);
 
-    const tree = new Set<number>([sibling.root, sibling.child]);
-    let grown = true;
+    const tree = ownedTree(await shellPids(pidFile));
 
-    while (grown) {
-      grown = false;
+    expect(tree.size).toBeGreaterThanOrEqual(2);
 
-      for (const [pid, parent] of table)
-        if (tree.has(parent!) && !tree.has(pid!)) {
-          tree.add(pid!);
-          grown = true;
-        }
-    }
-
-    expect(tree.size).toBeGreaterThanOrEqual(3);
-
-    await writeFile(trigger, "");
+    await pi.server.waiting("crash");
+    pi.server.release("crash");
 
     expect(await request(window, { type: "cancel-run", threadId })).toMatchObject({
       type: "conversation-ack",
     });
 
-    const survivors = execFileSync("ps", ["-axo", "pid=,stat="], { encoding: "utf8" })
-      .trim()
-      .split("\n")
-      .map((line) => line.trim().split(/\s+/))
-      .filter(
-        ([pid, state]) =>
-          (tree.has(Number(pid)) || Number(pid) === crashing) && !state?.startsWith("Z"),
-      );
+    await finished(window, threadId, "cancelled");
 
-    expect(survivors).toEqual([]);
+    await expect.poll(() => survivors(tree)).toEqual([]);
+    expect(crashing.requests).toHaveLength(1);
 
     const transcript = await events(window, threadId);
     const parentRunId = transcript[0]!.runId;
@@ -4037,7 +4019,7 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
     expect(crashedFinal).toHaveLength(1);
     expect(ended?.status).toMatch(/^(cancelled|failed)$/);
     expect(ended?.message).toMatch(
-      ended?.status === "failed" ? /exited with code 3/ : /exited with code 3|terminated by signal/,
+      ended?.status === "failed" ? crash.shown : /Controlled child crash during the stop|stopped/,
     );
 
     expect(final(parentRunId)).toEqual([expect.objectContaining({ status: "cancelled" })]);
@@ -4065,11 +4047,10 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
     await request(window, {
       type: "send-message",
       threadId,
-      prompt: `fixture:delegate=${JSON.stringify([{ task: "A fresh child" }])}`,
+      prompt: "Delegate a fresh child",
       context: { mentions: [], attachmentIds: [] },
       model: null,
       effort: null,
-      fastMode: false,
       approvalMode: "ask",
     });
 
@@ -4106,24 +4087,48 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
   });
 });
 
-async function approveDelegations(window: Page, threadId: string, count: number) {
+async function approveAll(window: Page, threadId: string, count: number) {
+  const decided = new Set<string>();
+
   await expect
     .poll(
-      async () =>
-        (await events(window, threadId)).filter((event) => event.type === "approval-requested")
-          .length,
+      async () => {
+        for (const approval of await pendingApprovals(window, threadId)) {
+          if (decided.has(approval.approvalId)) continue;
+          decided.add(approval.approvalId);
+          await request(window, {
+            type: "respond-approval",
+            threadId,
+            approvalId: approval.approvalId,
+            decision: "allow",
+          });
+        }
+
+        return decided.size;
+      },
       { timeout: 20000 },
     )
     .toBe(count);
+}
 
-  for (const approval of await events(window, threadId))
-    if (approval.type === "approval-requested")
-      await request(window, {
-        type: "respond-approval",
-        threadId,
-        approvalId: approval.approvalId,
-        decision: "allow",
-      });
+function stuckShell(pidFile: string, text: string): PiTurn {
+  return {
+    text,
+    toolCall: {
+      name: "bash",
+      arguments: {
+        command: `trap '' TERM HUP; sleep 3600 & echo "$$ $!" > ${JSON.stringify(pidFile)}; wait`,
+      },
+    },
+  };
+}
+
+async function shellPids(pidFile: string): Promise<number[]> {
+  await expect
+    .poll(() => readFile(pidFile, "utf8").catch(() => ""), { timeout: 20000 })
+    .toMatch(/^\d+ \d+\n$/);
+
+  return (await readFile(pidFile, "utf8")).trim().split(" ").map(Number);
 }
 
 const alive = (pid: number) =>
@@ -4172,27 +4177,33 @@ function survivors(tree: ReadonlyMap<number, string>): number[] {
 
 test("controlled CLI: a Run tree keeps working with the window closed, and reopening shows its history then its live events without a gap or duplicate", async () => {
   test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  await withPiDesktop(async (desktop, pi) => {
     const repository = path.join(desktop.directory, "engine");
     await commitFixture(repository);
-    const gate = path.join(desktop.directory, "child-gate");
-    const environment = {
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-      CHEF_FIXTURE_GATE: gate,
-    };
-
-    let window = await desktop.launch(environment);
-    const selected = await project(window, [repository]);
-    const threadId = await start(
-      window,
-      selected,
-      `fixture:delegate=${JSON.stringify([{ task: "Gated child fixture:child-gated" }])}`,
-      [selected.repositories[0]!.id],
+    const task = "Gated child";
+    delegateScript(pi.server, "Delegate the gated child", [{ task }]);
+    const gated = pi.server.script(`Delegated task:\n${task}`, (_turn, step) =>
+      step === 0
+        ? {
+            chunks: [
+              "before-close ",
+              { hold: "closed" },
+              "while-closed ",
+              { hold: "reopened" },
+              "after-reopen ",
+              "gated-done",
+            ],
+          }
+        : undefined,
     );
 
-    await approveDelegations(window, threadId, 1);
+    let window = await desktop.launch();
+    const selected = await project(window, [repository]);
+    const threadId = await start(window, selected, "Delegate the gated child", [
+      selected.repositories[0]!.id,
+    ]);
+
+    await approveAll(window, threadId, 1);
     await window.evaluate((id) => {
       location.hash = `/threads/${id}`;
     }, threadId);
@@ -4207,18 +4218,11 @@ test("controlled CLI: a Run tree keeps working with the window closed, and reope
 
     await expect(delegated().getByText("before-close", { exact: true })).toBeVisible();
 
-    const log = async () =>
-      (await readFile(fixture.logFile, "utf8"))
-        .trim()
-        .split("\n")
-        .map((line) => JSON.parse(line));
-
-    const childPid = (await log()).find(
-      (entry) => entry.kind === "prompt" && entry.prompt.includes("Delegated task:\n"),
-    ).pid;
+    await pi.server.waiting("closed");
+    const [childTurn] = gated.requests;
 
     await desktop.close();
-    await writeFile(`${gate}.closed`, "");
+    pi.server.release("closed");
 
     const recordedWhileClosed = () =>
       Number(
@@ -4243,9 +4247,9 @@ test("controlled CLI: a Run tree keeps working with the window closed, and reope
       );
 
     await expect.poll(recordedWhileClosed).toBe(1);
-    expect(alive(childPid)).toBe(true);
+    expect(childTurn!.aborted).toBe(false);
 
-    window = await desktop.launch(environment);
+    window = await desktop.launch();
     await window.evaluate((id) => {
       location.hash = `/threads/${id}`;
     }, threadId);
@@ -4257,9 +4261,9 @@ test("controlled CLI: a Run tree keeps working with the window closed, and reope
         .filter({ hasText: /^Delegated task · Running$/ }),
     ).toBeVisible();
 
-    expect(alive(childPid)).toBe(true);
+    expect(childTurn!.aborted).toBe(false);
 
-    await writeFile(`${gate}.reopened`, "");
+    pi.server.release("reopened");
 
     await expect(
       delegated().getByRole("button", { name: /^.*Delegated task.*Completed/ }),
@@ -4306,40 +4310,27 @@ test("controlled CLI: a Run tree keeps working with the window closed, and reope
 for (const stop of ["SIGTERM", "SIGKILL"] as const) {
   test(`controlled CLI: after a daemon ${stop}, a reopened Run tree shows its stopped Runs as interrupted, never as running`, async () => {
     test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
-    await withDesktop(async (desktop) => {
-      const fixture = await installClaudeFixture(desktop.directory);
+    await withPiDesktop(async (desktop, pi) => {
       const repository = path.join(desktop.directory, "engine");
       await commitFixture(repository);
-      const environment = {
-        PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-        CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-        CHEF_FIXTURE_PID_FILE: fixture.pidFile,
-      };
-
-      let window = await desktop.launch(environment);
-      const selected = await project(window, [repository]);
-      const threadId = await start(
-        window,
-        selected,
-        `fixture:delegate=${JSON.stringify([{ task: "Stuck child fixture:child-hang" }])}`,
-        [selected.repositories[0]!.id],
+      const task = "Stuck child";
+      const pidFile = path.join(desktop.directory, "stuck-child.pid");
+      delegateScript(pi.server, "Delegate the stuck child", [{ task, tools: ["Bash"] }]);
+      pi.server.script(`Delegated task:\n${task}`, (_turn, step) =>
+        step === 0 ? stuckShell(pidFile, "Child working until stopped.") : undefined,
       );
 
-      await approveDelegations(window, threadId, 1);
+      let window = await desktop.launch();
+      const selected = await project(window, [repository]);
+      const threadId = await start(window, selected, "Delegate the stuck child", [
+        selected.repositories[0]!.id,
+      ]);
 
-      const owned = async () =>
-        (await readFile(fixture.pidFile, "utf8"))
-          .trim()
-          .split("\n")
-          .filter(Boolean)
-          .map((line) => JSON.parse(line))
-          .filter((entry) => entry.delegated);
+      await approveAll(window, threadId, 2);
 
-      await expect.poll(async () => (await owned()).length, { timeout: 20000 }).toBe(1);
+      const tree = ownedTree(await shellPids(pidFile));
 
-      const tree = ownedTree((await owned()).flatMap((entry) => [entry.root, entry.child]));
-
-      expect(tree.size).toBeGreaterThanOrEqual(3);
+      expect(tree.size).toBeGreaterThanOrEqual(2);
 
       await desktop.close();
 
@@ -4363,7 +4354,7 @@ for (const stop of ["SIGTERM", "SIGKILL"] as const) {
               await expect.poll(() => alive(daemon)).toBe(false);
             }
 
-            window = await desktop.launch(environment);
+            window = await desktop.launch();
             await window.evaluate((id) => {
               location.hash = `/threads/${id}`;
             }, threadId);
@@ -4450,7 +4441,6 @@ for (const stop of ["SIGTERM", "SIGKILL"] as const) {
               context: { mentions: [], attachmentIds: [] },
               model: null,
               effort: null,
-              fastMode: false,
               approvalMode: "ask",
             });
 
@@ -4473,52 +4463,42 @@ for (const stop of ["SIGTERM", "SIGKILL"] as const) {
 
 test("controlled CLI: actual process-tree cancellation and bounded durable replay preserve partial output", async () => {
   test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
-    });
+  await withPiDesktop(async (desktop, pi) => {
+    const pidFile = path.join(desktop.directory, "waiting-shell.pid");
+    const eventsFile = path.join(desktop.directory, "many-events.txt");
+    await writeFile(eventsFile, "Many events fixture\n");
+    const waiting = pi.server.script("Wait for cancellation", (_turn, step) =>
+      step === 0 ? stuckShell(pidFile, "Fixture waiting for cancellation.") : undefined,
+    );
+
+    const manyEvents: PiTurn[] = [
+      ...Array.from({ length: 150 }, (_, index) => ({
+        text: `chunk-${index} `,
+        toolCall: { name: "read", arguments: { path: eventsFile } },
+      })),
+      { text: "Fixture long event stream" },
+    ];
+
+    pi.server.script("Stream many events", (_turn, step) => manyEvents[step]);
+    const window = await desktop.launch();
 
     const selected = await project(window, []);
-    const id = await start(window, selected, "fixture:wait", []);
+    const id = await start(window, selected, "Wait for cancellation", []);
 
-    await expect.poll(async () => (await readFile(fixture.pidFile, "utf8")).trim()).not.toBe("");
+    await decideApproval(window, id, "allow");
 
-    const owned = JSON.parse((await readFile(fixture.pidFile, "utf8")).trim().split("\n").at(-1)!);
-    const table = execFileSync("ps", ["-axo", "pid=,ppid=,stat="], { encoding: "utf8" })
-      .trim()
-      .split("\n")
-      .map((line) => line.trim().split(/\s+/));
+    const descendants = ownedTree(await shellPids(pidFile));
 
-    const descendants = new Set<number>([owned.root, owned.child]);
-    let expanded = true;
-
-    while (expanded) {
-      expanded = false;
-
-      for (const [pid, parent] of table)
-        if (descendants.has(Number(parent)) && !descendants.has(Number(pid))) {
-          descendants.add(Number(pid));
-          expanded = true;
-        }
-    }
-
-    expect(descendants.size).toBeGreaterThanOrEqual(3);
+    expect(descendants.size).toBeGreaterThanOrEqual(2);
 
     const cancellation = await request(window, { type: "cancel-run", threadId: id });
 
     expect(cancellation.type).toBe("conversation-ack");
 
     await finished(window, id, "cancelled");
-    const remaining = execFileSync("ps", ["-axo", "pid=,stat="], { encoding: "utf8" })
-      .trim()
-      .split("\n")
-      .map((line) => line.trim().split(/\s+/));
 
-    expect(
-      remaining.filter(([pid, state]) => descendants.has(Number(pid)) && !state?.startsWith("Z")),
-    ).toEqual([]);
+    expect(survivors(descendants)).toEqual([]);
+    expect(waiting.requests).toHaveLength(1);
 
     expect(
       (await events(window, id))
@@ -4530,11 +4510,10 @@ test("controlled CLI: actual process-tree cancellation and bounded durable repla
     await request(window, {
       type: "send-message",
       threadId: id,
-      prompt: "fixture:many-events",
+      prompt: "Stream many events",
       context: { mentions: [], attachmentIds: [] },
       model: null,
       effort: null,
-      fastMode: false,
       approvalMode: "ask",
     });
 
@@ -4551,7 +4530,7 @@ test("controlled CLI: actual process-tree cancellation and bounded durable repla
         .filter((event) => event.type === "message-delta")
         .map((event) => event.text)
         .join(""),
-    ).not.toContain("Controlled private subagent text");
+    ).toContain("chunk-149 ");
 
     const first = await request(window, { type: "conversation", threadId: id });
 
@@ -4675,14 +4654,13 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
   );
 
   test.setTimeout(120_000);
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
-    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
-    const gitExecutable = execFileSync("which", ["git"], {
-      encoding: "utf8",
-    }).trim();
+  await withPiDesktop(async (desktop, pi) => {
+    const bin = await isolatedBin(desktop.directory);
+    const { directory: gitDirectory, gate: gitGate } = await gatedGit(
+      desktop.directory,
+      "preparation",
+    );
 
-    await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
     const repository = path.join(desktop.directory, "header-repository");
     await commitFixture(repository);
     const secondRepository = path.join(desktop.directory, "header-secondary");
@@ -4690,14 +4668,23 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
     await writeFile(path.join(repository, "README.txt"), "Uncommitted work stays here\n");
     await writeFile(path.join(repository, "untracked.txt"), "Untracked work stays here\n");
     const dirty = git(repository, "status", "--porcelain");
-    const gate = path.join(desktop.directory, "header-conversation");
-    const versionGate = path.join(desktop.directory, "header-version");
+    pi.server.script("fixture:approval-gated", (turn, step) =>
+      step === 0
+        ? {
+            chunks: [{ hold: isResumed(turn) ? "followup-approval" : "approval" }],
+            toolCall: { name: "bash", arguments: { command: "printf controlled-fixture" } },
+          }
+        : approvalScript("printf controlled-fixture")(turn, step),
+    );
+
     const window = await desktop.launch({
-      PATH: fixture.binDirectory,
+      PATH: `${gitDirectory}${path.delimiter}${bin}`,
       CHEF_NODE_EXECUTABLE: process.execPath,
-      CHEF_FIXTURE_GATE: gate,
-      CHEF_FIXTURE_CLAUDE_VERSION_GATE: versionGate,
+      SHELL: "/bin/sh",
+      ENV: "/dev/null",
     });
+
+    await piAccount(window);
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     const selected = await project(window, [repository, secondRepository]);
@@ -4719,7 +4706,7 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
       exact: true,
     });
 
-    await expect(accountChoice).toHaveAccessibleName(/^Model: Claude/);
+    await expect(accountChoice).toHaveAccessibleName(/^Model: Pi/);
 
     await projectChoice.focus();
     await window.keyboard.press("Tab");
@@ -4765,10 +4752,6 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
 
     await window.keyboard.press("Tab");
 
-    await expect(window.getByRole("button", { name: "Plan mode", exact: true })).toBeFocused();
-
-    await window.keyboard.press("Tab");
-
     await expect(startButton).toBeFocused();
 
     await window.keyboard.press("Tab");
@@ -4788,26 +4771,26 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
     await runEffect(
       Effect.tryPromise({
         try: async () => {
-          await forceClaudeVersionProbe(fixture);
-          await writeFile(`${versionGate}.armed`, "");
+          await writeFile(`${gitGate}.armed`, "");
           await startButton.press("Enter");
 
           await expect
-            .poll(async () => readFile(`${versionGate}.waiting`, "utf8").catch(() => null))
+            .poll(async () => readFile(`${gitGate}.waiting`, "utf8").catch(() => null))
             .toMatch(/^\d+$/);
 
-          await expect(startButton).toBeDisabled();
-          await expect(startButton).toHaveAttribute("aria-busy", "true");
-          await expect(
-            window.getByRole("status").filter({ hasText: /^Starting conversation…$/ }),
-          ).toBeVisible();
+          const [preparing] = (await snapshot(window)).threads;
 
-          await expect(prompt).toHaveText("fixture:approval-gated");
+          expect(preparing).toMatchObject({ mode: "checkout", workspaces: [] });
+          expect(
+            (await events(window, preparing!.id))
+              .filter((event) => event.type === "run-status")
+              .map((event) => event.status),
+          ).toEqual(["preparing"]);
 
-          expect((await snapshot(window)).threads).toHaveLength(0);
+          expect(pi.server.conversationRequests()).toEqual([]);
 
           await desktop.screenshot(test.info().outputPath("thread-ui-native-start-pending.png"));
-          await writeFile(`${versionGate}.released`, "");
+          await writeFile(`${gitGate}.released`, "");
 
           const stop = window.getByRole("button", {
             name: "Stop agent",
@@ -4849,7 +4832,7 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
             await parkedChat.evaluate((node) => Boolean(node.closest("[hidden][inert]"))),
           ).toBe(true);
 
-          await writeFile(`${gate}.approval`, "");
+          pi.server.release("approval");
 
           await expect(liveStatus).toHaveText("Waiting for your approval");
           expect(await liveOwner.evaluate((node) => node.isConnected)).toBe(true);
@@ -5080,9 +5063,7 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
 
           await transcript.focus();
           await transcript.press("PageDown");
-          await expectReachableWithoutScrolling(
-            approval.getByText("Controlled fixture approval only", { exact: true }),
-          );
+          await expectReachableWithoutScrolling(approval.getByText("Bash", { exact: true }));
 
           await desktop.screenshot(test.info().outputPath("thread-ui-hidden-approval-tool.png"));
           await transcript.press("PageDown");
@@ -5179,7 +5160,6 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
           expect(git(repository, "status", "--porcelain")).toBe(dirty);
 
           await window.getByRole("tab", { name: "Chat", exact: true }).click();
-          await unlink(`${gate}.approval`);
           const followupLiveOwner = await liveStatus.elementHandle();
 
           if (!followupLiveOwner)
@@ -5203,7 +5183,7 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
             await parkedChat.evaluate((node) => Boolean(node.closest("[hidden][inert]"))),
           ).toBe(true);
 
-          await writeFile(`${gate}.approval`, "");
+          pi.server.release("followup-approval");
 
           await expect(liveStatus).toHaveText("Waiting for your approval");
           expect(await followupLiveOwner.evaluate((node) => node.isConnected)).toBe(true);
@@ -5245,8 +5225,9 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
       }).pipe(
         Effect.ensuring(
           Effect.promise(async () => {
-            await writeFile(`${versionGate}.released`, "");
-            await writeFile(`${gate}.approval`, "");
+            await writeFile(`${gitGate}.released`, "");
+            pi.server.release("approval");
+            pi.server.release("followup-approval");
           }),
         ),
       ),
@@ -5256,16 +5237,15 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
 
 test("New Thread onboarding and restored empty Thread offer real recovery destinations", async () => {
   test.skip(process.platform === "win32", "Uses the isolated POSIX controlled native CLI");
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
-    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
+  await withPiDesktop(async (desktop) => {
+    const bin = await isolatedBin(desktop.directory);
     await symlink(
       execFileSync("which", ["git"], { encoding: "utf8" }).trim(),
-      path.join(fixture.binDirectory, "git"),
+      path.join(bin, "git"),
     );
 
     const environment = {
-      PATH: fixture.binDirectory,
+      PATH: bin,
       CHEF_NODE_EXECUTABLE: process.execPath,
     };
 
@@ -5377,12 +5357,6 @@ test("New Thread onboarding and restored empty Thread offer real recovery destin
 
     await window.keyboard.press("Tab");
 
-    await expect(
-      conversation.getByRole("button", { name: "Plan mode", exact: true }),
-    ).toBeFocused();
-
-    await window.keyboard.press("Tab");
-
     await expect(followup).toBeFocused();
     await expect(tooltip).toBeVisible();
 
@@ -5396,7 +5370,7 @@ test("New Thread onboarding and restored empty Thread offer real recovery destin
     ).toBe(true);
 
     await expect(
-      conversation.getByRole("article", { name: "claude message", exact: true }),
+      conversation.getByRole("article", { name: "Pi message", exact: true }),
     ).toBeVisible();
 
     await window.evaluate((id) => {
@@ -5506,49 +5480,18 @@ test("New Thread onboarding and restored empty Thread offer real recovery destin
 
 test("Thread Refresh preserves Git inspection errors but uses only global Reconnect when an in-flight inspection disconnects", async () => {
   test.skip(process.platform === "win32", "Uses the isolated POSIX controlled native CLI");
-  await withDesktop(async (desktop) => {
+  await withPiDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "refresh-recovery");
     await commitFixture(repository);
     const movedRepository = `${repository}-moved`;
-    const fixture = await installClaudeFixture(desktop.directory);
-    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
-    const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-    const gitDirectory = path.join(desktop.directory, "inspection-git");
-    const gitGate = path.join(desktop.directory, "inspection-gate");
-    await mkdir(gitDirectory);
-    await writeFile(
-      path.join(gitDirectory, "git"),
-      `#!/usr/bin/env node
-const fs = require("node:fs");
-const path = require("node:path");
-const { spawn } = require("node:child_process");
-const gate = ${JSON.stringify(gitGate)};
-(async () => {
-  const args = process.argv.slice(2);
-  if (args.includes("--show-current") && fs.existsSync(gate + ".armed")) {
-    fs.writeFileSync(gate + ".waiting", String(process.pid));
-    if (!fs.existsSync(gate + ".released")) {
-      const { promise, resolve } = Promise.withResolvers();
-      const watcher = fs.watch(path.dirname(gate), () => {
-        if (fs.existsSync(gate + ".released")) { watcher.close(); resolve(); }
-      });
-      if (fs.existsSync(gate + ".released")) { watcher.close(); resolve(); }
-      await promise;
-    }
-  }
-  const child = spawn(${JSON.stringify(realGit)}, args, { stdio: "inherit" });
-  child.on("error", () => process.exit(1));
-  child.on("exit", (code, signal) => {
-    if (signal) process.kill(process.pid, signal);
-    else process.exit(code ?? 1);
-  });
-})().catch(() => process.exit(1));
-`,
-      { mode: 0o755 },
+    const bin = await isolatedBin(desktop.directory);
+    const { directory: gitDirectory, gate: gitGate } = await gatedGit(
+      desktop.directory,
+      "inspection",
     );
 
     const window = await desktop.launch({
-      PATH: `${gitDirectory}${path.delimiter}${fixture.binDirectory}`,
+      PATH: `${gitDirectory}${path.delimiter}${bin}`,
       CHEF_NODE_EXECUTABLE: process.execPath,
     });
 
@@ -5682,24 +5625,26 @@ const gate = ${JSON.stringify(gitGate)};
 
 test("parked Chat announces a delegated child approval without changing its running parent's status", async () => {
   test.skip(process.platform === "win32", "Uses the isolated POSIX controlled native CLI");
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  await withPiDesktop(async (desktop, pi) => {
     const repository = path.join(desktop.directory, "child-approval-repository");
     await commitFixture(repository);
-    const gate = path.join(desktop.directory, "child-approval");
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      CHEF_FIXTURE_GATE: gate,
-    });
+    const task = "Inspect the controlled child";
+    delegateScript(pi.server, "Delegate the child that asks", [{ task, tools: ["Bash"] }]);
+    pi.server.script(`Delegated task:\n${task}`, (turn, step) =>
+      step === 0
+        ? {
+            chunks: [{ hold: "child-approval" }],
+            toolCall: { name: "bash", arguments: { command: "printf controlled-child-fixture" } },
+          }
+        : approvalScript("printf controlled-child-fixture")(turn, step),
+    );
+
+    const window = await desktop.launch();
 
     const selected = await project(window, [repository]);
-    const task = "Inspect the controlled child fixture:child-approval-gated";
-    const threadId = await start(
-      window,
-      selected,
-      `fixture:delegate=${JSON.stringify([{ task, tools: ["Bash"] }])}`,
-      [selected.repositories[0]!.id],
-    );
+    const threadId = await start(window, selected, "Delegate the child that asks", [
+      selected.repositories[0]!.id,
+    ]);
 
     await window.evaluate((id) => {
       location.hash = `/threads/${id}`;
@@ -5774,7 +5719,7 @@ test("parked Chat announces a delegated child approval without changing its runn
             true,
           );
 
-          await writeFile(`${gate}.child-approval`, "");
+          pi.server.release("child-approval");
 
           await expect
             .poll(() => durableRuns().find((run) => run.id === child.id)?.status)
@@ -5837,18 +5782,14 @@ test("parked Chat announces a delegated child approval without changing its runn
           await desktop.screenshot(test.info().outputPath("thread-ui-child-approval-complete.png"));
         },
         catch: (error) => error,
-      }).pipe(Effect.ensuring(Effect.promise(() => writeFile(`${gate}.child-approval`, "")))),
+      }).pipe(Effect.ensuring(Effect.sync(() => pi.server.release("child-approval")))),
     );
   });
 });
 
 test("sidebar Threads show last activity and unread state, rename from the context menu, and archive to Settings until restored", async () => {
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-    });
+  await withPiDesktop(async (desktop) => {
+    const window = await desktop.launch();
 
     const empty = await project(window, []);
     const openedId = await start(window, empty, "Plan the menu", []);
@@ -5944,12 +5885,10 @@ test("sidebar Threads show last activity and unread state, rename from the conte
 
 test("controlled CLI: Prune deletes only threads archived longer ago than the chosen hours, with their worktrees", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  await withPiDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "kitchen");
     await commitFixture(repository);
-    const environment = { PATH: fixture.binDirectory + path.delimiter + process.env.PATH };
-    let window = await desktop.launch(environment);
+    let window = await desktop.launch();
     const selected = await project(window, [repository]);
     const ids = [];
 
@@ -5980,7 +5919,7 @@ test("controlled CLI: Prune deletes only threads archived longer ago than the ch
       older!.id,
     ]);
 
-    window = await desktop.launch(environment);
+    window = await desktop.launch();
     await window.evaluate(() => {
       location.hash = "/settings/archived";
     });
@@ -6031,8 +5970,7 @@ test("controlled CLI: Prune deletes only threads archived longer ago than the ch
 });
 
 test("Git panel stages, discards, commits, publishes and pulls a Thread workspace", async () => {
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  await withPiDesktop(async (desktop, pi) => {
     const repository = path.join(desktop.directory, "app");
     const remote = path.join(desktop.directory, "app-remote.git");
 
@@ -6049,11 +5987,7 @@ test("Git panel stages, discards, commits, publishes and pulls a Thread workspac
     ] as const)
       git(repository, "config", key, value);
 
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-      CHEF_FIXTURE_GATE: path.join(desktop.directory, "gate"),
-    });
+    const window = await desktop.launch();
 
     await window.route(/^https?:\/\//, (route) => route.abort());
 
@@ -6103,17 +6037,17 @@ test("Git panel stages, discards, commits, publishes and pulls a Thread workspac
 
     const message = changes.getByRole("textbox", { name: "Commit message", exact: true });
     const generate = changes.getByRole("button", { name: "Generate commit message", exact: true });
-    const commitPrompts = async () =>
-      (await readFile(fixture.logFile, "utf8"))
-        .split("\n")
-        .filter((line) => line.includes('"kind":"commit-message"'));
+    const commitPrompts = () =>
+      pi.server.requests
+        .filter((turn) => turn.kind === "commit-message")
+        .map((turn) => firstUserText(turn));
 
     await generate.click();
 
     await expect(message).toHaveValue("Update README.txt\n\nFollows Fixture");
     await expect(message).toBeFocused();
 
-    const [stagedPrompt] = await commitPrompts();
+    const [stagedPrompt] = commitPrompts();
 
     expect(stagedPrompt).toContain("Edited in the panel");
     expect(stagedPrompt).not.toContain("notes.txt");
@@ -6146,7 +6080,7 @@ test("Git panel stages, discards, commits, publishes and pulls a Thread workspac
     await generate.click();
 
     await expect(message).toHaveValue("docs: Add notes.txt\n\nFollows Update readme");
-    expect((await commitPrompts())[1]).toContain("--- new file notes.txt\\nNotes");
+    expect(commitPrompts().at(-1)).toContain("--- new file notes.txt\nNotes");
 
     await message.fill("Add notes");
     await changes.getByRole("button", { name: "More commit actions", exact: true }).click();
@@ -6185,12 +6119,8 @@ test("Git panel stages, discards, commits, publishes and pulls a Thread workspac
 });
 
 test("an archived Thread is deleted permanently from Settings after confirmation", async () => {
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-    });
+  await withPiDesktop(async (desktop) => {
+    const window = await desktop.launch();
 
     const empty = await project(window, []);
     const keptId = await start(window, empty, "Plan the menu", []);
@@ -6240,12 +6170,8 @@ test("an archived Thread is deleted permanently from Settings after confirmation
 });
 
 test("a sidebar Thread is deleted permanently from its context menu and leaves its page", async () => {
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-    });
+  await withPiDesktop(async (desktop) => {
+    const window = await desktop.launch();
 
     const empty = await project(window, []);
     const keptId = await start(window, empty, "Plan the menu", []);
@@ -6285,16 +6211,12 @@ test("a sidebar Thread is deleted permanently from its context menu and leaves i
 });
 
 test("Thread pane tabs reorder by drag and by keyboard and keep their order after a reload", async () => {
-  test.skip(process.platform === "win32", "Uses controlled Claude");
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
+  test.skip(process.platform === "win32", "Uses POSIX Git fixtures");
+  await withPiDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "engine");
 
     await commitFixture(repository);
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-    });
+    const window = await desktop.launch();
 
     const selected = await project(window, [repository]);
     const engine = selected.repositories[0]!;

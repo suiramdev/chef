@@ -16,8 +16,10 @@ import {
   type EngineEvent,
   type EngineSession,
 } from "./engines/Engine";
-import { effectiveApprovalMode, unsupportedEngineOption } from "./engines/EngineOptions";
+import { unsupportedEngineOption } from "./engines/EngineOptions";
 import { EngineRegistry } from "./engines/EngineRegistry";
+import type { McpScope } from "./engines/pi/PiMcp";
+import type { PiAccountRuntime } from "./engines/pi/PiRuntime";
 import { attempt, runPromise } from "./errors";
 
 type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };
@@ -31,7 +33,6 @@ export interface AgentApprovalRequest {
   input: string;
   callId?: string;
   questions?: readonly ApprovalQuestion[];
-  plan?: string;
   action?: AgentApprovalAction;
   signal: AbortSignal;
 }
@@ -65,22 +66,16 @@ export interface AgentImage {
 
 export interface AgentRequest {
   harnessId: HarnessId;
-  executable: string;
+  pi: PiAccountRuntime;
   environment: Readonly<Record<string, string | undefined>>;
   model: string | null;
   effort: EffortLevel | null;
-  fastMode: boolean;
-  planMode?: boolean;
   approvalMode?: ApprovalMode;
-  launchArguments: readonly string[];
-  autoCompactWindow: number | null;
   prompt: string;
   images?: ReadonlyArray<AgentImage>;
   cwd: string;
-  directories: string[];
   protectedDirectories?: readonly string[];
   resume: string | null;
-  resumeAt?: string | null;
   signal: AbortSignal;
   schema?: { readonly [key: string]: Json };
   systemPrompt?: string;
@@ -92,6 +87,7 @@ export interface AgentRequest {
   onApproval(request: AgentApprovalRequest): Promise<AgentApprovalDecision>;
   tools?: readonly string[];
   delegate?: AgentDelegate;
+  mcp?: McpScope;
 }
 
 class AgentCallbackFailed extends Data.TaggedError("AgentCallbackFailed")<{
@@ -114,7 +110,6 @@ function dispatch(
   return Match.value(event).pipe(
     Match.discriminatorsExhaustive("type")({
       "session.ready": ({ resumeToken }) => notify(() => request.onSession?.(resumeToken.value)),
-      "session.checkpoint": () => Effect.void,
       "turn.started": () => Effect.void,
       "message.delta": ({ text }) => notify(() => request.onText?.(text)),
       "reasoning.delta": ({ text }) => notify(() => request.onThinking?.(text)),
@@ -160,13 +155,7 @@ export function runEngineTurn<A, E>(
     Effect.scoped(
       Effect.gen(function* () {
         const driver = yield* EngineRegistry.get(request.harnessId);
-        const approvalMode = effectiveApprovalMode(driver, request.approvalMode);
-        const unsupported = unsupportedEngineOption(driver, {
-          effort: request.effort,
-          fastMode: request.fastMode,
-          planMode: request.planMode ?? false,
-          approvalMode,
-        });
+        const unsupported = unsupportedEngineOption(driver, { effort: request.effort });
 
         if (unsupported) return yield* unsupported;
 
@@ -183,37 +172,23 @@ export function runEngineTurn<A, E>(
 
         const session = yield* driver
           .openSession({
-            executable: request.executable,
+            pi: request.pi,
             environment: request.environment,
-            launchArguments: request.launchArguments,
-            workspace: {
-              cwd: request.cwd,
-              additionalDirectories: request.directories,
-              protectedDirectories: request.protectedDirectories,
-            },
+            workspace: { cwd: request.cwd, protectedDirectories: request.protectedDirectories },
             options: {
               model: request.model,
               effort: request.effort,
-              fastMode: request.fastMode,
-              planMode: request.planMode,
-              approvalMode,
-              autoCompactWindow: request.autoCompactWindow,
+              approvalMode: request.approvalMode ?? "ask",
             },
             resume: Option.fromNullishOr(request.resume).pipe(
-              Option.map((value) => ({
-                engine: driver.kind,
-                value,
-                cwd: request.cwd,
-                resumeAt: driver.capabilities.session.rewind
-                  ? (request.resumeAt ?? undefined)
-                  : undefined,
-              })),
+              Option.map((value) => ({ engine: driver.kind, value })),
             ),
-            // SAFETY: Chef's delegate tool is an injected MCP tool; an engine that can't inject one runs without delegation.
-            delegate: driver.capabilities.tools.mcpInjection ? request.delegate : undefined,
+            // SAFETY: an engine without Chef's delegate tool runs without delegation.
+            delegate: driver.capabilities.tools.delegation ? request.delegate : undefined,
             systemPrompt: request.systemPrompt,
             tools: request.tools,
             schema: request.schema,
+            mcp: request.mcp,
           })
           .pipe(Effect.raceFirst(stopped));
 

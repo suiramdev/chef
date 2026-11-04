@@ -2,13 +2,7 @@ import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import type { Database } from "@chef/database";
-import {
-  type ConversationEvent,
-  type MessageContext,
-  type Project,
-  type Thread,
-  withoutRewoundRuns,
-} from "@chef/domain";
+import type { ConversationEvent, MessageContext, Project, Thread } from "@chef/domain";
 
 import type { AgentImage } from "../agents";
 import { ConversationError } from "../conversations";
@@ -47,7 +41,7 @@ export class PromptAssembler {
       cursor = replay.cursor;
     }
 
-    for (const event of withoutRewoundRuns(events)) {
+    for (const event of events) {
       if (event.type === "run-started") children.add(event.runId);
       if (children.has(event.runId)) continue;
       if (event.type === "message-start")
@@ -81,7 +75,7 @@ export class PromptAssembler {
     prompt: string,
     request: MessageContext,
     skills: readonly LocatedSkill[],
-  ): Promise<{ section: string; images: AgentImage[]; directories: string[] }> {
+  ): Promise<{ section: string; images: AgentImage[] }> {
     const workspaceOf = (repositoryId: string) => {
       const repository = project.repositories.find((item) => item.id === repositoryId);
       const root = thread.workspaces.find(
@@ -98,8 +92,6 @@ export class PromptAssembler {
     };
 
     const meanings = new Map<string, string>();
-    const skillBodies: string[] = [];
-    const directories: string[] = [];
     const threads = request.mentions.some(({ target }) => target.type === "thread")
       ? (await this.database.snapshot()).threads
       : [];
@@ -142,8 +134,6 @@ export class PromptAssembler {
         const path = join(directory, `${mentioned.id}.md`);
         await mkdir(directory, { recursive: true, mode: 0o700 });
         await writeFile(path, await this.transcript(mentioned), { mode: 0o600 });
-
-        if (!directories.includes(directory)) directories.push(directory);
 
         const workspaces = mentioned.workspaces.flatMap((workspace) => {
           const repository = project.repositories.find(
@@ -193,23 +183,10 @@ export class PromptAssembler {
             "context",
           );
 
-        if (skill.scope === "user")
-          meanings.set(
-            key,
-            `- ${text} means the skill "${skill.name}": before answering, invoke the Skill tool with the skill "${skill.name}" and follow it.`,
-          );
-        else {
-          meanings.set(
-            key,
-            `- ${text} means the Repository skill "${skill.name}": before answering, follow it (included below); its files are in ${skill.directory}.`,
-          );
-
-          skillBodies.push(
-            `<skill name="${skill.name}">`,
-            await readFile(join(skill.directory, "SKILL.md"), "utf8"),
-            "</skill>",
-          );
-        }
+        meanings.set(
+          key,
+          `- ${text} means the skill "${skill.name}": before answering, read its file ${join(skill.directory, "SKILL.md")} and follow it, resolving relative paths against ${skill.directory}.`,
+        );
       }
     }
 
@@ -237,7 +214,6 @@ export class PromptAssembler {
         imageNames.push(attachment.name);
       } else {
         attached.push(`- ${path} (${attachment.name}, ${mediaType}, ${attachment.size} bytes)`);
-        directories.push(directory);
       }
     }
 
@@ -249,7 +225,6 @@ export class PromptAssembler {
       ...(imageNames.length
         ? [`Attached images, included with this message: ${imageNames.join(", ")}`]
         : []),
-      ...skillBodies,
     ];
 
     return {
@@ -257,7 +232,6 @@ export class PromptAssembler {
         ? `\n\nContext the user attached to this message (read the files when relevant):\n${lines.join("\n")}`
         : "",
       images: await Promise.all(images),
-      directories,
     };
   }
 }

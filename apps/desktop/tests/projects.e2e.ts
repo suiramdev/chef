@@ -508,16 +508,6 @@ test("Settings probes genuine available and missing tools without depending on u
     });
 
     await window.getByRole("link", { name: "Settings", exact: true }).click();
-    await window.getByRole("link", { name: "Provider", exact: true }).click();
-
-    for (const harness of ["Claude Code", "Codex"]) {
-      await expect(
-        window
-          .getByRole("region", { name: harness, exact: true })
-          .getByText("Not installed", { exact: true }),
-      ).toBeVisible();
-    }
-
     await window.getByRole("link", { name: "Source Control", exact: true }).click();
 
     await expect(

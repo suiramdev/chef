@@ -28,7 +28,6 @@ export interface ProjectorOptions {
     request: AgentApprovalRequest,
   ) => Effect.Effect<AgentApprovalDecision, unknown>;
   readonly ready?: (token: ResumeToken) => Effect.Effect<void, unknown>;
-  readonly checkpoint?: (sessionId: string, checkpoint: string) => Effect.Effect<void, unknown>;
   readonly coalescing?: Coalescing;
 }
 
@@ -136,10 +135,6 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
       Match.discriminatorsExhaustive("type")({
         "session.ready": ({ resumeToken }) =>
           options.ready ? Effect.andThen(flush, options.ready(resumeToken)) : flush,
-        "session.checkpoint": ({ sessionId, checkpoint }) =>
-          options.checkpoint
-            ? Effect.andThen(flush, options.checkpoint(sessionId, checkpoint))
-            : Effect.void,
         "turn.started": () => flush,
         "message.delta": ({ text }) => append("message-delta", text, scope, failed),
         "reasoning.delta": ({ text }) => append("thinking-delta", text, scope, failed),

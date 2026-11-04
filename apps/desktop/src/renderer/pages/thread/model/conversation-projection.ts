@@ -1,10 +1,9 @@
-import {
-  type ConversationEvent,
-  type ConversationStatus,
-  type MessageContext,
-  type MessageImage,
-  type ToolActivity,
-  withoutRewoundRuns,
+import type {
+  ConversationEvent,
+  ConversationStatus,
+  MessageContext,
+  MessageImage,
+  ToolActivity,
 } from "@chef/domain";
 
 import { projectThreadUsage, type ThreadUsageSummary } from "./thread-usage";
@@ -186,7 +185,7 @@ export function projectConversation(
   let status: ConversationProjection["status"] = "idle";
   let statusMessage: string | null = null;
 
-  for (const event of withoutRewoundRuns(events)) {
+  for (const event of events) {
     const delegation = delegations.get(event.runId);
 
     switch (event.type) {

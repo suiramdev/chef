@@ -23,7 +23,8 @@ if (argv[0] !== "--yes" || argv[1] !== "skills@1") {
 }
 
 const [command, ...rest] = argv.slice(2);
-const global = rest.includes("--global");
+const global = rest.includes("--global") || rest.includes("-g");
+const agent = rest[rest.indexOf("--agent") + 1];
 
 const positional = rest.filter(
   (arg, index) => !arg.startsWith("-") && rest[index - 1] !== "--agent",
@@ -36,14 +37,17 @@ if (process.env.SKILLS_FIXTURE_LOG)
       command,
       args: rest,
       cwd: process.cwd(),
-      claudeConfigDirectory: process.env.CLAUDE_CONFIG_DIR ?? null,
       stdin: process.stdin.isTTY ?? false,
     })}\n`,
   );
 
-const skillsDirectory = global
-  ? join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "skills")
-  : join(process.cwd(), ".claude", "skills");
+if (rest.includes("--agent") && agent !== "pi") {
+  console.error(`unsupported agent in this fixture: ${agent}`);
+  process.exit(2);
+}
+
+const base = global ? homedir() : process.cwd();
+const skillsDirectory = join(base, ".agents", "skills");
 
 const lockFile = global
   ? join(homedir(), ".agents", ".skill-lock.json")

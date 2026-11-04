@@ -25,9 +25,7 @@ import {
   useAccountModels,
   type ModelTraits,
 } from "../../../features/select-model";
-import { PlanModeControl } from "../../../features/toggle-plan-mode";
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
-import { engineEnforcesApprovals, engineSupports } from "../../../shared/lib/engine-capabilities";
 import { useEnvironmentStore, usePageTab } from "../../../shared/model";
 import {
   emptyComposerValue,
@@ -73,9 +71,8 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   const project = projects.find((item) => item.id === projectId);
   const { accountStatuses, loadAccounts, refreshAccounts } = useEnvironmentStore();
   const [model, setModel] = useState<string | null>(null);
-  const [traits, setTraits] = useState<ModelTraits>({ effort: null, fastMode: false });
+  const [traits, setTraits] = useState<ModelTraits>({ effort: null });
   const [approvalMode, setApprovalMode] = useState<ApprovalMode>("auto");
-  const [planMode, setPlanMode] = useState(false);
 
   const mentionedRepositoryIds = [
     ...new Set(
@@ -112,14 +109,6 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
       ? "This account is disabled in Chef. Enable it in Provider settings before starting."
       : undefined;
 
-  const subscriptionRequirement =
-    selectedAccount &&
-    selectedAccount.configDirectory !== null &&
-    selectedStatus?.available &&
-    (selectedStatus.authentication !== "ready" || selectedStatus.authKind !== "subscription")
-      ? "Additional Claude profiles require a confirmed subscription. Sign in with Claude in Provider settings, then refresh providers."
-      : undefined;
-
   const prerequisite =
     disabledAccountMessage ??
     (error?.field === "account"
@@ -127,24 +116,22 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
       : (selectedLoad?.error ??
         (selectedStatus && !selectedStatus.available
           ? (selectedStatus.message ??
-            "This provider is unavailable. Install its native CLI, then refresh providers.")
-          : (subscriptionRequirement ??
-            (selectedStatus?.authentication === "required"
+            "This provider is unavailable. Refresh providers to try again.")
+          : selectedStatus?.authentication === "required"
+            ? (selectedStatus.message ??
+              "Sign in to a model provider in Provider settings, then refresh providers.")
+            : selectedStatus?.authentication === "unknown"
               ? (selectedStatus.message ??
-                "Sign in to this profile in Provider settings, then refresh providers.")
-              : selectedStatus?.authentication === "unknown"
-                ? (selectedStatus.message ??
-                  "Native authentication is unverified. Check this account's connection before starting.")
-                : !selectedAccount && !accountsLoading
-                  ? "Choose an available provider. Install or connect its native CLI, then refresh providers."
-                  : undefined)))));
+                "Sign-in is unverified. Check this account's connection before starting.")
+              : !selectedAccount && !accountsLoading
+                ? "Choose an available provider. Connect a model provider in Provider settings, then refresh providers."
+                : undefined)));
 
   const catalog = useAccountModels(selectedAccount?.id ?? null);
   const selectedModel =
     model === null ? catalog.default.model : catalog.all.find((item) => item.id === model);
 
-  const startBlocked =
-    subscriptionRequirement !== undefined || disabledAccountMessage !== undefined;
+  const startBlocked = disabledAccountMessage !== undefined;
 
   const current = useRef(true);
   const submitting = useRef(false);
@@ -189,12 +176,8 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
     if (agentAccountId !== null) return;
     const initial =
       available.find(
-        (account) =>
-          accountStatuses[account.id]?.status?.authentication === "ready" &&
-          (account.configDirectory === null ||
-            accountStatuses[account.id]?.status?.authKind === "subscription"),
-      ) ??
-      (accountsLoading ? undefined : available.find((account) => account.configDirectory === null));
+        (account) => accountStatuses[account.id]?.status?.authentication === "ready",
+      ) ?? (accountsLoading ? undefined : available[0]);
 
     if (initial) setAgentAccountId(initial.id);
   }, [agentAccountId, accountsLoading, available, accountStatuses]);
@@ -209,7 +192,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   useEffect(() => {
     if (model !== null && catalog.loaded && !selectedModel?.enabled) {
       setModel(null);
-      setTraits({ effort: null, fastMode: false });
+      setTraits({ effort: null });
     }
   }, [model, catalog.loaded, selectedModel?.enabled]);
 
@@ -256,12 +239,10 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
         "account",
       );
 
-    if (subscriptionRequirement) return fail(subscriptionRequirement, "account");
-
     if (selectedStatus.authentication === "required")
       return fail(
         selectedStatus.message ??
-          "Sign in to this profile in Provider settings, then refresh providers.",
+          "Sign in to a model provider in Provider settings, then refresh providers.",
         "account",
       );
 
@@ -284,9 +265,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
         draftId: draftId ?? undefined,
         model,
         effort: traits.effort,
-        fastMode: traits.fastMode,
-        approvalMode: engineEnforcesApprovals(selectedAccount) ? approvalMode : "auto",
-        planMode: planMode && engineSupports(selectedAccount, "approvals.planMode"),
+        approvalMode,
         baseBranches:
           mode === "worktree"
             ? Object.entries(baseBranches)
@@ -410,16 +389,11 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
                 onValueChange={setTraits}
                 disabled={busy}
               />
-              {engineEnforcesApprovals(selectedAccount) && (
-                <ApprovalModeControl
-                  value={approvalMode}
-                  onValueChange={setApprovalMode}
-                  disabled={busy}
-                />
-              )}
-              {engineSupports(selectedAccount, "approvals.planMode") && (
-                <PlanModeControl value={planMode} onValueChange={setPlanMode} disabled={busy} />
-              )}
+              <ApprovalModeControl
+                value={approvalMode}
+                onValueChange={setApprovalMode}
+                disabled={busy}
+              />
             </>
           }
           submit={

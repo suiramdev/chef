@@ -1,10 +1,5 @@
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
-import {
-  type AgentAccount,
-  type InstalledSkill,
-  skillContentLimit,
-  skillDescriptionLimit,
-} from "@chef/domain";
+import { type InstalledSkill, skillContentLimit, skillDescriptionLimit } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
   Dialog,
@@ -23,30 +18,19 @@ import {
   FieldLabel,
 } from "@chef/ui/components/field";
 import { Input } from "@chef/ui/components/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@chef/ui/components/select";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Textarea } from "@chef/ui/components/textarea";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { desktop, RequestError, userMessage } from "../../../shared/api";
-import { type ChangeSkills, isSkillName, type SkillLocationOption } from "../lib/skill-locations";
+import { type ChangeSkills, isSkillName } from "../lib/skills";
 import { CommandError } from "./CommandError";
 
 export function SkillEditorDialog({
-  account,
-  locations,
   change,
   skill,
 }: {
-  account: AgentAccount;
-  locations: ReadonlyArray<SkillLocationOption>;
   change: ChangeSkills;
   skill?: InstalledSkill;
 }) {
@@ -66,7 +50,7 @@ export function SkillEditorDialog({
           skill ? (
             <Button type="button" variant="ghost" size="sm" aria-label={`Edit ${skill.name}`} />
           ) : (
-            <Button type="button" size="sm" disabled={locations.length === 0} />
+            <Button type="button" size="sm" />
           )
         }
       >
@@ -80,14 +64,7 @@ export function SkillEditorDialog({
         )}
       </DialogTrigger>
       <DialogContent className="max-h-full overflow-y-auto sm:max-w-xl">
-        <SkillForm
-          key={session}
-          account={account}
-          locations={locations}
-          change={change}
-          skill={skill}
-          onDone={() => setOpen(false)}
-        />
+        <SkillForm key={session} change={change} skill={skill} onDone={() => setOpen(false)} />
       </DialogContent>
     </Dialog>
   );
@@ -96,14 +73,10 @@ export function SkillEditorDialog({
 type Problem = { field: "name" | "description" | "form"; message: string };
 
 function SkillForm({
-  account,
-  locations,
   change,
   skill,
   onDone,
 }: {
-  account: AgentAccount;
-  locations: ReadonlyArray<SkillLocationOption>;
   change: ChangeSkills;
   skill?: InstalledSkill;
   onDone(): void;
@@ -114,37 +87,33 @@ function SkillForm({
   const [name, setName] = useState(skill?.name ?? "");
   const [description, setDescription] = useState(skill?.description ?? "");
   const [content, setContent] = useState("");
-  const [locationKey, setLocationKey] = useState(locations[0]?.key);
   const [loading, setLoading] = useState(skill !== undefined);
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<Problem>();
-  const location = locations.find((item) => item.key === locationKey) ?? locations[0];
   const trimmedName = name.trim();
 
   useEffect(() => {
-    if (!skill || !location) return;
+    if (!skill) return;
     let current = true;
 
-    desktop
-      .readSkill({ agentAccountId: account.id, target: location.target, name: skill.name })
-      .then(
-        (document) => {
-          if (!current) return;
-          setDescription(document.description);
-          setContent(document.content);
-          setLoading(false);
-        },
-        (cause: unknown) => {
-          if (!current) return;
-          setProblem({ field: "form", message: userMessage(cause) });
-          setLoading(false);
-        },
-      );
+    desktop.readSkill({ name: skill.name }).then(
+      (document) => {
+        if (!current) return;
+        setDescription(document.description);
+        setContent(document.content);
+        setLoading(false);
+      },
+      (cause: unknown) => {
+        if (!current) return;
+        setProblem({ field: "form", message: userMessage(cause) });
+        setLoading(false);
+      },
+    );
 
     return () => {
       current = false;
     };
-  }, [account.id, location, skill]);
+  }, [skill]);
 
   useEffect(() => {
     if (problem?.field === "name") nameInput.current?.focus();
@@ -164,7 +133,7 @@ function SkillForm({
     if (description.trim().length === 0)
       return {
         field: "description",
-        message: "Describe when Claude should use this skill.",
+        message: "Describe when Pi should use this skill.",
       };
 
     return undefined;
@@ -173,7 +142,7 @@ function SkillForm({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (pending || loading || !location) return;
+    if (pending || loading) return;
     const invalid = validate();
 
     if (invalid) {
@@ -188,8 +157,6 @@ function SkillForm({
     try {
       await change({
         type: skill ? "update-skill" : "create-skill",
-        agentAccountId: account.id,
-        target: location.target,
         name: skill?.name ?? trimmedName,
         description: description.trim(),
         content,
@@ -210,7 +177,6 @@ function SkillForm({
   }
 
   const disabled = pending || loading;
-  const items = locations.map((item) => ({ value: item.key, label: item.label }));
 
   return (
     <form
@@ -224,62 +190,35 @@ function SkillForm({
         <DialogDescription>
           {skill
             ? `Saved to ${skill.directory}/SKILL.md.`
-            : "Chef writes a SKILL.md that Claude Code picks up in new threads."}
+            : "Chef writes a SKILL.md that Pi can use in every project."}
         </DialogDescription>
       </DialogHeader>
       <FieldGroup>
         {!skill && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field data-invalid={problem?.field === "name" || undefined}>
-              <FieldLabel htmlFor={`${id}-name`}>Name</FieldLabel>
-              <Input
-                ref={nameInput}
-                id={`${id}-name`}
-                value={name}
-                disabled={disabled}
-                maxLength={128}
-                spellCheck={false}
-                autoComplete="off"
-                placeholder="review-pr"
-                aria-invalid={problem?.field === "name" || undefined}
-                onChange={(event) => {
-                  setName(event.target.value);
+          <Field data-invalid={problem?.field === "name" || undefined}>
+            <FieldLabel htmlFor={`${id}-name`}>Name</FieldLabel>
+            <Input
+              ref={nameInput}
+              id={`${id}-name`}
+              value={name}
+              disabled={disabled}
+              maxLength={128}
+              spellCheck={false}
+              autoComplete="off"
+              placeholder="review-pr"
+              aria-invalid={problem?.field === "name" || undefined}
+              onChange={(event) => {
+                setName(event.target.value);
 
-                  if (problem?.field === "name") setProblem(undefined);
-                }}
-              />
-              {problem?.field === "name" ? (
-                <FieldError>{problem.message}</FieldError>
-              ) : (
-                <FieldDescription>Type /{trimmedName || "name"} to mention it.</FieldDescription>
-              )}
-            </Field>
-            <Field>
-              <FieldLabel htmlFor={`${id}-location`}>Location</FieldLabel>
-              <Select
-                items={items}
-                value={location?.key}
-                disabled={disabled}
-                onValueChange={(next) => next && setLocationKey(next)}
-              >
-                <SelectTrigger id={`${id}-location`} className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {items.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <FieldDescription>
-                {location?.target.type === "repository"
-                  ? "Shared with everyone who clones the repository."
-                  : "Available in every project."}
-              </FieldDescription>
-            </Field>
-          </div>
+                if (problem?.field === "name") setProblem(undefined);
+              }}
+            />
+            {problem?.field === "name" ? (
+              <FieldError>{problem.message}</FieldError>
+            ) : (
+              <FieldDescription>Type /{trimmedName || "name"} to mention it.</FieldDescription>
+            )}
+          </Field>
         )}
         <Field data-invalid={problem?.field === "description" || undefined}>
           <FieldLabel htmlFor={`${id}-description`}>Description</FieldLabel>
@@ -300,7 +239,7 @@ function SkillForm({
           {problem?.field === "description" ? (
             <FieldError>{problem.message}</FieldError>
           ) : (
-            <FieldDescription>Claude reads this to decide when the skill applies.</FieldDescription>
+            <FieldDescription>Pi reads this to decide when the skill applies.</FieldDescription>
           )}
         </Field>
         <Field>

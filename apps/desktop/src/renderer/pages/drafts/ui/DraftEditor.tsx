@@ -27,6 +27,7 @@ import {
 } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { engineSupports } from "../../../shared/lib/engine-capabilities";
 import { formatCompactRelativeTime } from "../../../shared/lib/relative-time";
 import { isLaunchable, unwrittenDraftMessage, useLaunchDraft } from "../model/launch";
 import { AskAiBar } from "./AskAiBar";
@@ -92,8 +93,9 @@ export function DraftEditor({
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const snapshot = view.status === "ready" ? view.snapshot : undefined;
   const agentAccountId =
-    snapshot?.agentAccounts.find((account) => account.enabled && account.harnessId === "claude")
-      ?.id ?? null;
+    snapshot?.agentAccounts.find(
+      (account) => account.enabled && engineSupports(account, "tools.structuredOutput"),
+    )?.id ?? null;
 
   const launchedThread = draft.launchedThreadId
     ? snapshot?.threads.find((thread) => thread.id === draft.launchedThreadId)

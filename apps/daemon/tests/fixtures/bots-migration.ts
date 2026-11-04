@@ -9,6 +9,7 @@ import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
 
 import { attempt, runPromise } from "../../src/errors";
+import { restoreVersion11 } from "./claude-era-database";
 
 const projectId = randomUUID();
 
@@ -19,8 +20,7 @@ const developer = {
   instructions:
     "You are a software developer. Read the surrounding code before changing it, keep changes small and focused, match the existing style, and verify your work with the project's own checks before reporting back.",
   image: null,
-  harnessId: "claude",
-  agentAccountId: null,
+  harnessId: "pi",
   model: null,
   effort: null,
   approvalMode: "ask",
@@ -34,6 +34,7 @@ const Names = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema
 function rewindToVersion7(filename: string) {
   const db = new Sqlite(filename);
 
+  restoreVersion11(db);
   db.exec(`DROP TABLE brigade_settings;
     DROP TABLE bots;
     PRAGMA user_version = 7;`);
@@ -79,7 +80,7 @@ await runPromise(
 
         const database = await openDatabase(filename);
         assert.deepEqual(inspect(filename), {
-          version: 8,
+          version: 12,
           tables: ["bots", "brigade_settings"],
           foreignKeyViolations: [],
         });
@@ -94,45 +95,32 @@ await runPromise(
         assert.deepEqual(before.bots, []);
         assert.equal(before.defaultBotId, null);
 
-        const profile = {
-          id: randomUUID(),
-          harnessId: "claude",
-          name: "Work profile",
-          enabled: true,
-          configDirectory: path.join(directory, "claude-work"),
-        } as const;
+        assert.deepEqual(
+          before.agentAccounts.map(({ harnessId }) => harnessId),
+          ["pi"],
+          "the migrated database runs only on its Pi account",
+        );
 
-        assert.ok(await database.createAgentAccount(profile));
+        const pi = before.agentAccounts[0]!;
+
         const bot = await database.createBot({
           ...developer,
           id: randomUUID(),
-          agentAccountId: profile.id,
+          agentAccountId: pi.id,
           createdAt: new Date().toISOString(),
           archivedAt: null,
         });
 
         assert.ok(await database.setDefaultBotId(bot.id));
-        assert.ok(await database.removeAgentAccount(profile.id));
-        assert.equal(
-          (await database.bot(bot.id))?.agentAccountId,
-          null,
-          "removing an account detaches it from its bots",
-        );
-
         await database.close();
 
         const reopened = await openDatabase(filename);
         const after = await reopened.snapshot();
         await reopened.close();
 
-        assert.deepEqual(
-          after.bots.map((item) => item.id),
-          [bot.id],
-          "bots survive reopening a migrated database",
-        );
-
+        assert.deepEqual(after.bots, [bot], "bots survive reopening a migrated database");
         assert.equal(after.defaultBotId, bot.id);
-        assert.equal(inspect(filename).version, 8);
+        assert.equal(inspect(filename).version, 12);
       }),
     (directory) =>
       attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),

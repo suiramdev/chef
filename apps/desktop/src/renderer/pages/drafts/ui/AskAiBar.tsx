@@ -192,7 +192,7 @@ export function AskAiBar({
           {(phase.kind === "compose" && phase.error) || agentAccountId === null ? (
             <p role="alert" className="px-4 pb-1 text-sm text-destructive">
               {agentAccountId === null
-                ? "Enable a Claude Code account in Provider settings to use AI on drafts."
+                ? "Turn on Pi in Provider settings to use AI on drafts."
                 : phase.kind === "compose" && phase.error}
             </p>
           ) : null}

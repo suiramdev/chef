@@ -1,57 +1,95 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { openDatabase, type ConversationRunContext } from "@chef/database";
+import { openDatabase, type ConversationRunContext, type Database } from "@chef/database";
 import { defaultThreadLayout, type ConversationEvent, type Thread } from "@chef/domain";
 import { decodeResponse } from "@chef/protocol";
 import { Effect, Schema } from "effect";
 
+import type { ResolvedAgentAccount } from "../../src/agent-accounts";
+import { runAgent } from "../../src/agents";
 import { attempt, runPromise } from "../../src/errors";
 import {
-  assistant,
-  startMessage,
-  toolResult,
-  toolStart,
-  withControlledClaude,
-  type WireMessage,
-} from "../controlled-claude";
+  act,
+  bash,
+  fauxModel,
+  isolate,
+  piAccounts,
+  read,
+  reply,
+  scriptedPi,
+} from "../controlled-pi";
 
 const noContext: ConversationRunContext = {
   mentions: [],
   attachmentIds: [],
 };
 
+function runPi(
+  database: Database,
+  agent: ResolvedAgentAccount,
+  threadId: string,
+  runId: string,
+  cwd: string,
+  tools?: readonly string[],
+) {
+  return runAgent({
+    harnessId: "pi",
+    pi: agent.pi,
+    environment: agent.environment,
+    model: fauxModel,
+    effort: null,
+    prompt: "Inspect the workspace.",
+    cwd,
+    resume: null,
+    signal: new AbortController().signal,
+    tools,
+    onApproval: async () => ({ decision: "allow" }),
+    onToolActivity: async (activity) => {
+      await database.appendConversationEvent({
+        threadId,
+        runId,
+        type: "tool-activity",
+        ...activity,
+      });
+    },
+  });
+}
+
 function replay() {
   return runPromise(
     Effect.acquireUseRelease(
-      attempt(() => mkdtemp(path.join(tmpdir(), "chef-tool-replay-db-"))),
+      attempt(async () => realpath(await mkdtemp(path.join(tmpdir(), "chef-tool-replay-db-")))),
       (directory) =>
         Effect.gen(function* () {
+          yield* attempt(() => isolate(directory));
+
           const filename = path.join(directory, "conversation.sqlite");
+          const workspace = path.join(directory, "workspace");
+          const dataDirectory = path.join(directory, "data");
+
+          yield* attempt(() => mkdir(workspace));
+          yield* attempt(() => mkdir(dataDirectory, { mode: 0o700 }));
+
           const { thread, oldRunId, parentRunId, childRunId } = yield* Effect.acquireUseRelease(
             attempt(() => openDatabase(filename)),
             (initial) =>
               attempt(async () => {
                 const projectId = await initial.createProject("Tool activity replay", []);
-                const account = (await initial.snapshot()).agentAccounts.find(
-                  (item) => item.harnessId === "claude" && item.configDirectory === null,
-                );
-
-                if (!account)
-                  throw new Error("Expected the persisted Claude Code default account.");
+                const pi = scriptedPi();
+                const { accounts, agentAccountId } = await piAccounts(initial, dataDirectory, pi);
+                const agent = await accounts.resolve(agentAccountId);
 
                 const thread = {
                   id: randomUUID(),
                   projectId,
-                  harnessId: "claude",
-                  agentAccountId: account.id,
+                  harnessId: "pi",
+                  agentAccountId,
                   model: null,
                   effort: null,
-                  fastMode: false,
                   approvalMode: "ask",
-                  planMode: false,
                   name: "Replay actual tools",
                   mode: "checkout",
                   workspaces: [],
@@ -96,43 +134,14 @@ function replay() {
                   message: null,
                 });
 
-                const steps: WireMessage[] = [startMessage("msg-durable-parent")];
+                pi.script(
+                  ...Array.from({ length: 43 }, (_, index) =>
+                    act(bash(`durable-${index}`, `printf tool-${index}`)),
+                  ),
+                  reply("Inspected."),
+                );
 
-                for (let index = 0; index < 43; index++) {
-                  const callId = `durable-${index}`;
-
-                  steps.push(
-                    toolStart(callId, "Bash", index),
-                    assistant("msg-durable-parent", [
-                      {
-                        type: "tool_use",
-                        id: callId,
-                        name: "Bash",
-                        input: {
-                          command: `printf tool-${index}`,
-                          private: "PRIVATE_DURABLE_INPUT",
-                        },
-                      },
-                    ]),
-                    toolResult(callId),
-                  );
-                }
-
-                await withControlledClaude(async (run) => {
-                  await run(
-                    { steps },
-                    {
-                      onToolActivity: async (activity) => {
-                        await initial.appendConversationEvent({
-                          threadId: thread.id,
-                          runId: parentRunId,
-                          type: "tool-activity",
-                          ...activity,
-                        });
-                      },
-                    },
-                  );
-                });
+                await runPi(initial, agent, thread.id, parentRunId, workspace);
 
                 await initial.beginChildRun(
                   thread.id,
@@ -142,35 +151,9 @@ function replay() {
                   ["Read"],
                 );
 
-                await withControlledClaude(async (run) => {
-                  await run(
-                    {
-                      steps: [
-                        startMessage("msg-durable-child"),
-                        toolStart("child-read", "Read"),
-                        assistant("msg-durable-child", [
-                          {
-                            type: "tool_use",
-                            id: "child-read",
-                            name: "Read",
-                            input: { file_path: "/workspace/child.ts" },
-                          },
-                        ]),
-                        toolResult("child-read", true),
-                      ],
-                    },
-                    {
-                      onToolActivity: async (activity) => {
-                        await initial.appendConversationEvent({
-                          threadId: thread.id,
-                          runId: childRunId,
-                          type: "tool-activity",
-                          ...activity,
-                        });
-                      },
-                    },
-                  );
-                });
+                pi.script(act(read("child-read", "/workspace/child.ts")), reply("Unreadable."));
+
+                await runPi(initial, agent, thread.id, childRunId, workspace, ["Read"]);
 
                 await initial.appendConversationEvent({
                   threadId: thread.id,

@@ -30,8 +30,6 @@ const runFixture = async (mode: "fresh" | "migrated") => {
             "--external",
             "better-sqlite3",
             "--external",
-            "@anthropic-ai/claude-agent-sdk",
-            "--external",
             "@napi-rs/keyring",
           ]);
 
@@ -61,7 +59,7 @@ test(
 );
 
 test(
-  "a version 5 database keeps its accounts, settings, models and resumable Claude sessions",
+  "a version 5 database rebuilds its accounts to the fresh shape and its Claude Thread resumes in Pi sessions",
   () => runFixture("migrated"),
   70_000,
 );

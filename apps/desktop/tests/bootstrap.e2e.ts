@@ -319,7 +319,7 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
         environmentId: machineId,
         managed: false,
         scopes: ["admin"],
-        capabilities: { hello: true, "engine:claude": true },
+        capabilities: { hello: true, "engine:pi": true },
       },
     });
 

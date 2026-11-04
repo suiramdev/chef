@@ -30,8 +30,6 @@ test("a version 4 database keeps its rephrase usage, now as generation usage, wi
             "--external",
             "better-sqlite3",
             "--external",
-            "@anthropic-ai/claude-agent-sdk",
-            "--external",
             "@napi-rs/keyring",
           ]);
 

@@ -1,12 +1,12 @@
 import type {
   AgentAccountLogin,
   AgentAccountModels,
-  AgentHarnessId,
+  AgentAccountProviders,
   AgentAccountStatus,
   ForgeProvider,
   ForgeStatus,
-  HarnessId,
   LocalTool,
+  ModelProviderLoginMethod,
 } from "@chef/domain";
 import { create } from "zustand";
 
@@ -20,9 +20,15 @@ export interface AgentAccountStatusLoad {
   error?: string;
 }
 
+export interface AgentAccountLoginAttempt {
+  providerId: string;
+  method: ModelProviderLoginMethod;
+}
+
 export interface AgentAccountLoginLoad {
   login?: AgentAccountLogin;
-  pending: "start" | "code" | "cancel" | null;
+  pending: "start" | "answer" | "cancel" | null;
+  provider?: AgentAccountLoginAttempt;
   error?: string;
 }
 
@@ -30,6 +36,14 @@ export interface AgentAccountModelsLoad {
   models?: AgentAccountModels;
   loading: boolean;
   error?: string;
+}
+
+export interface AgentAccountProvidersLoad {
+  providers?: AgentAccountProviders;
+  loading: boolean;
+  error?: string;
+  signingOut: string | null;
+  signOutError?: { providerId: string; message: string };
 }
 
 export const forgeProviders = ["github", "gitlab", "gitea", "forgejo"] as const;
@@ -40,18 +54,18 @@ type EnvironmentState = {
   tools: ReadonlyArray<LocalTool> | undefined;
   toolsLoading: boolean;
   toolsError: string | undefined;
-  updatingHarness: HarnessId | undefined;
-  updateHarness(id: HarnessId): Promise<void>;
   accountStatuses: Partial<Record<string, AgentAccountStatusLoad>>;
   syncAccounts(ids: readonly string[]): void;
   loadAccounts(): void;
   refreshAccounts(): void;
   accountLogins: Partial<Record<string, AgentAccountLoginLoad>>;
-  startLogin(key: string): void;
-  startNewLogin(key: `new:${string}`, harnessId: AgentHarnessId, name: string): void;
-  submitLoginCode(key: string, code: string): void;
-  cancelLogin(key: string): void;
-  releaseLogin(key: `new:${string}`): void;
+  startProviderLogin(
+    agentAccountId: string,
+    providerId: string,
+    method: ModelProviderLoginMethod,
+  ): void;
+  answerLoginPrompt(agentAccountId: string, promptId: string, value: string): void;
+  cancelLogin(agentAccountId: string): void;
   receiveLogin(login: AgentAccountLogin): void;
   forgeStatuses: Partial<Record<ForgeProvider, ForgeStatusLoad>>;
   loadTools(): void;
@@ -59,6 +73,10 @@ type EnvironmentState = {
   accountModels: Partial<Record<string, AgentAccountModelsLoad>>;
   loadAccountModels(agentAccountId: string): void;
   refreshAccountModels(agentAccountId: string): void;
+  accountProviders: Partial<Record<string, AgentAccountProvidersLoad>>;
+  loadAccountProviders(agentAccountId: string): void;
+  refreshAccountProviders(agentAccountId: string): void;
+  signOutProvider(agentAccountId: string, providerId: string): void;
   loadForges(): void;
   refreshForges(): void;
   refreshForge(provider: ForgeProvider): void;
@@ -71,8 +89,6 @@ let accountRun = 0;
 const accountIds = new Set<string>();
 const accountGeneration = new Map<string, number>();
 const accountReadAt = new Map<string, number>();
-const draftSlots = new Map<string, string>();
-const unclaimedLogins = new Map<string, AgentAccountLogin>();
 const accountPending = new Set<string>();
 const forgeRun: Record<ForgeProvider, number> = { github: 0, gitlab: 0, gitea: 0, forgejo: 0 };
 const forgeReadAt: Partial<Record<ForgeProvider, number>> = {};
@@ -81,6 +97,10 @@ let modelsRun = 0;
 const modelsGeneration = new Map<string, number>();
 const modelsReadAt = new Map<string, number>();
 const modelsPending = new Set<string>();
+let providersRun = 0;
+const providersGeneration = new Map<string, number>();
+const providersReadAt = new Map<string, number>();
+const providersPending = new Set<string>();
 
 export const useEnvironmentStore = create<EnvironmentState>()((set, get) => {
   function readTools(force: boolean) {
@@ -145,48 +165,42 @@ export const useEnvironmentStore = create<EnvironmentState>()((set, get) => {
   }
 
   function setLogin(
-    key: string,
+    agentAccountId: string,
     update: (current?: AgentAccountLoginLoad) => AgentAccountLoginLoad,
   ) {
     set((state) => ({
-      accountLogins: { ...state.accountLogins, [key]: update(state.accountLogins[key]) },
+      accountLogins: {
+        ...state.accountLogins,
+        [agentAccountId]: update(state.accountLogins[agentAccountId]),
+      },
     }));
   }
 
   function requestLogin(
-    key: string,
+    agentAccountId: string,
     pending: NonNullable<AgentAccountLoginLoad["pending"]>,
-    command: (agentAccountId: string) => Promise<AgentAccountLogin>,
+    command: () => Promise<AgentAccountLogin>,
+    attempt?: AgentAccountLoginAttempt,
   ) {
-    const current = get().accountLogins[key];
-    const agentAccountId = key.startsWith("new:") ? current?.login?.agentAccountId : key;
-
-    if (current?.pending || (pending !== "start" && !agentAccountId)) return;
-    setLogin(key, (previous) => ({
+    if (get().accountLogins[agentAccountId]?.pending) return;
+    setLogin(agentAccountId, (previous) => ({
       login: pending === "start" ? undefined : previous?.login,
       pending,
+      provider: pending === "start" ? attempt : previous?.provider,
     }));
 
-    void command(agentAccountId ?? "").then(
-      (reply) => {
-        if (pending === "start" && key.startsWith("new:")) {
-          draftSlots.set(reply.agentAccountId, key);
-          const overtaken = unclaimedLogins.get(reply.agentAccountId);
-
-          unclaimedLogins.delete(reply.agentAccountId);
-
-          if (overtaken) setLogin(key, () => ({ login: overtaken, pending: "start" }));
-        }
-
-        setLogin(key, (previous) => ({
+    void command().then(
+      (reply) =>
+        setLogin(agentAccountId, (previous) => ({
           login: pending === "cancel" ? reply : (previous?.login ?? reply),
-          pending: pending === "code" && previous?.pending === "code" ? "code" : null,
-        }));
-      },
+          pending: null,
+          provider: previous?.provider,
+        })),
       (failure) =>
-        setLogin(key, (previous) => ({
+        setLogin(agentAccountId, (previous) => ({
           login: previous?.login,
           pending: null,
+          provider: previous?.provider,
           error: userMessage(failure),
         })),
     );
@@ -254,26 +268,62 @@ export const useEnvironmentStore = create<EnvironmentState>()((set, get) => {
     );
   }
 
+  function setProviders(
+    id: string,
+    update: (current?: AgentAccountProvidersLoad) => AgentAccountProvidersLoad,
+  ) {
+    set((state) => ({
+      accountProviders: { ...state.accountProviders, [id]: update(state.accountProviders[id]) },
+    }));
+  }
+
+  function readProviders(id: string, force: boolean) {
+    if (!accountIds.has(id) || (providersPending.has(id) && !force)) return;
+    const readAt = providersReadAt.get(id);
+
+    if (!force && readAt !== undefined && Date.now() - readAt < freshFor) return;
+    const run = ++providersRun;
+
+    providersGeneration.set(id, run);
+    providersPending.add(id);
+    setProviders(id, (current) => ({
+      providers: current?.providers,
+      loading: true,
+      signingOut: current?.signingOut ?? null,
+      signOutError: current?.signOutError,
+    }));
+
+    void desktop.agentAccountProviders(id).then(
+      (providers) => {
+        if (providersGeneration.get(id) !== run || !accountIds.has(id)) return;
+        providersPending.delete(id);
+        providersReadAt.set(id, Date.now());
+        setProviders(id, (current) => ({
+          providers,
+          loading: false,
+          signingOut: current?.signingOut ?? null,
+          signOutError: current?.signOutError,
+        }));
+      },
+      (failure) => {
+        if (providersGeneration.get(id) !== run || !accountIds.has(id)) return;
+        providersPending.delete(id);
+        providersReadAt.delete(id);
+        setProviders(id, (current) => ({
+          providers: current?.providers,
+          loading: false,
+          error: userMessage(failure),
+          signingOut: current?.signingOut ?? null,
+          signOutError: current?.signOutError,
+        }));
+      },
+    );
+  }
+
   return {
     tools: undefined,
     toolsLoading: false,
     toolsError: undefined,
-    updatingHarness: undefined,
-    updateHarness: async (id) => {
-      if (get().updatingHarness) return;
-      set({ updatingHarness: id });
-
-      try {
-        const tools = await desktop.updateHarness(id);
-
-        toolsRun++;
-        toolsReadAt = Date.now();
-        set({ tools, toolsLoading: false, toolsError: undefined });
-        get().refreshAccounts();
-      } finally {
-        set({ updatingHarness: undefined });
-      }
-    },
     accountStatuses: {},
     syncAccounts: (ids) => {
       if (ids.length === accountIds.size && ids.every((id) => accountIds.has(id))) return;
@@ -287,6 +337,9 @@ export const useEnvironmentStore = create<EnvironmentState>()((set, get) => {
         modelsGeneration.delete(id);
         modelsReadAt.delete(id);
         modelsPending.delete(id);
+        providersGeneration.delete(id);
+        providersReadAt.delete(id);
+        providersPending.delete(id);
       }
 
       accountIds.clear();
@@ -297,12 +350,13 @@ export const useEnvironmentStore = create<EnvironmentState>()((set, get) => {
           Object.entries(state.accountStatuses).filter(([id]) => next.has(id)),
         ),
         accountLogins: Object.fromEntries(
-          Object.entries(state.accountLogins).filter(
-            ([key]) => next.has(key) || key.startsWith("new:"),
-          ),
+          Object.entries(state.accountLogins).filter(([id]) => next.has(id)),
         ),
         accountModels: Object.fromEntries(
           Object.entries(state.accountModels).filter(([id]) => next.has(id)),
+        ),
+        accountProviders: Object.fromEntries(
+          Object.entries(state.accountProviders).filter(([id]) => next.has(id)),
         ),
       }));
     },
@@ -313,62 +367,61 @@ export const useEnvironmentStore = create<EnvironmentState>()((set, get) => {
       for (const id of accountIds) readAccount(id, true);
     },
     accountLogins: {},
-    startLogin: (key) =>
-      requestLogin(key, "start", () =>
-        desktop.agentAccountLogin({ type: "start-agent-account-login", agentAccountId: key }),
+    startProviderLogin: (agentAccountId, providerId, method) =>
+      requestLogin(
+        agentAccountId,
+        "start",
+        () =>
+          desktop.agentAccountLogin({
+            type: "start-agent-account-login",
+            agentAccountId,
+            provider: { providerId, method },
+          }),
+        { providerId, method },
       ),
-    startNewLogin: (key, harnessId, name) =>
-      requestLogin(key, "start", () =>
-        desktop.agentAccountLogin({ type: "start-new-agent-account-login", harnessId, name }),
-      ),
-    submitLoginCode: (key, code) =>
-      requestLogin(key, "code", (agentAccountId) =>
+    answerLoginPrompt: (agentAccountId, promptId, value) =>
+      requestLogin(agentAccountId, "answer", () =>
         desktop.agentAccountLogin({
-          type: "submit-agent-account-login-code",
+          type: "answer-agent-account-login-prompt",
           agentAccountId,
-          code,
+          promptId,
+          value,
         }),
       ),
-    cancelLogin: (key) =>
-      requestLogin(key, "cancel", (agentAccountId) =>
+    cancelLogin: (agentAccountId) =>
+      requestLogin(agentAccountId, "cancel", () =>
         desktop.agentAccountLogin({ type: "cancel-agent-account-login", agentAccountId }),
       ),
-    releaseLogin: (key) => {
-      const login = get().accountLogins[key]?.login;
-
-      if (login?.status === "waiting")
-        void desktop
-          .agentAccountLogin({
-            type: "cancel-agent-account-login",
-            agentAccountId: login.agentAccountId,
-          })
-          .catch(() => undefined);
-
-      for (const [id, slot] of draftSlots) if (slot === key) draftSlots.delete(id);
-      set((state) => ({
-        accountLogins: Object.fromEntries(
-          Object.entries(state.accountLogins).filter(([slot]) => slot !== key),
-        ),
-      }));
-    },
     receiveLogin: (login) => {
       const id = login.agentAccountId;
-      const key = draftSlots.get(id) ?? (accountIds.has(id) ? id : undefined);
 
-      if (!key) {
-        if (login.status === "waiting") unclaimedLogins.set(id, login);
-        else unclaimedLogins.delete(id);
+      if (!accountIds.has(id)) return;
+      const attempt = get().accountLogins[id]?.provider;
 
+      if (
+        login.status !== "waiting" &&
+        attempt &&
+        login.provider &&
+        (login.provider.providerId !== attempt.providerId ||
+          login.provider.method !== attempt.method)
+      )
         return;
-      }
 
-      setLogin(key, (current) => ({
+      setLogin(id, (current) => ({
         login,
         pending: login.status === "waiting" ? (current?.pending ?? null) : null,
+        provider: login.provider
+          ? { providerId: login.provider.providerId, method: login.provider.method }
+          : current?.provider,
       }));
 
-      if (login.status !== "waiting" && key !== id) draftSlots.delete(id);
-      if (login.status === "completed" && accountIds.has(id)) readAccount(id, true);
+      if (login.status !== "completed") return;
+      readAccount(id, true);
+
+      if (!login.provider) return;
+      readProviders(id, true);
+
+      if (get().accountModels[id] !== undefined) readModels(id, true);
     },
     forgeStatuses: {},
     loadTools: () => readTools(false),
@@ -376,6 +429,41 @@ export const useEnvironmentStore = create<EnvironmentState>()((set, get) => {
     accountModels: {},
     loadAccountModels: (id) => readModels(id, false),
     refreshAccountModels: (id) => readModels(id, true),
+    accountProviders: {},
+    loadAccountProviders: (id) => readProviders(id, false),
+    refreshAccountProviders: (id) => readProviders(id, true),
+    signOutProvider: (id, providerId) => {
+      if (!accountIds.has(id) || get().accountProviders[id]?.signingOut) return;
+      setProviders(id, (current) => ({
+        providers: current?.providers,
+        loading: current?.loading ?? false,
+        error: current?.error,
+        signingOut: providerId,
+      }));
+
+      void desktop.signOutAgentAccountProvider(id, providerId).then(
+        (providers) => {
+          if (!accountIds.has(id)) return;
+          providersGeneration.set(id, ++providersRun);
+          providersPending.delete(id);
+          providersReadAt.set(id, Date.now());
+          setProviders(id, () => ({ providers, loading: false, signingOut: null }));
+          readAccount(id, true);
+
+          if (get().accountModels[id] !== undefined) readModels(id, true);
+        },
+        (failure) => {
+          if (!accountIds.has(id)) return;
+          setProviders(id, (current) => ({
+            providers: current?.providers,
+            loading: current?.loading ?? false,
+            error: current?.error,
+            signingOut: null,
+            signOutError: { providerId, message: userMessage(failure) },
+          }));
+        },
+      );
+    },
     loadForges: () => {
       for (const provider of forgeProviders) readForge(provider, false);
     },
@@ -402,8 +490,14 @@ export const useEnvironmentStore = create<EnvironmentState>()((set, get) => {
       modelsGeneration.clear();
       modelsReadAt.clear();
       modelsPending.clear();
+      providersGeneration.clear();
+      providersReadAt.clear();
+      providersPending.clear();
 
       for (const id of accountIds) if (get().accountModels[id] !== undefined) readModels(id, true);
+
+      for (const id of accountIds)
+        if (get().accountProviders[id] !== undefined) readProviders(id, true);
 
       if (get().tools !== undefined) readTools(true);
       for (const id of accountIds)

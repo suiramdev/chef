@@ -2,7 +2,7 @@
 
 import { test } from "bun:test";
 import { execFile } from "node:child_process";
-import { chmod, copyFile, mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,7 +12,7 @@ import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/errors";
 
-test("prompts sent during a run queue in order, pause on stop and steer engines that can take them", async () => {
+test("prompts sent during a run queue in order, pause on stop or failure, and steer into Pi's running turn", async () => {
   const execute = promisify(execFile);
 
   await runPromise(
@@ -30,9 +30,13 @@ test("prompts sent during a run queue in order, pause on stop and steer engines 
             "--external",
             "better-sqlite3",
             "--external",
-            "@anthropic-ai/claude-agent-sdk",
-            "--external",
             "@napi-rs/keyring",
+            "--external",
+            "@earendil-works/pi-coding-agent",
+            "--external",
+            "@earendil-works/pi-ai",
+            "--external",
+            "@earendil-works/pi-mcp",
           ]);
 
           await symlink(
@@ -41,21 +45,7 @@ test("prompts sent during a run queue in order, pause on stop and steer engines 
             "dir",
           );
 
-          const executables = [];
-
-          for (const name of ["claude", "codex", "pi"]) {
-            const executable = path.join(directory, "bin", name);
-            await mkdir(path.dirname(executable), { recursive: true });
-            await copyFile(
-              fileURLToPath(new URL(`./fixtures/controlled-${name}.mjs`, import.meta.url)),
-              executable,
-            );
-
-            await chmod(executable, 0o700);
-            executables.push(executable);
-          }
-
-          const { stdout } = await execute("node", [outfile, ...executables], {
+          const { stdout } = await execute("node", [outfile], {
             timeout: 90_000,
             maxBuffer: 1024 * 1024,
           });

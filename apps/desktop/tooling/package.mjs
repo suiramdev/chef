@@ -8,6 +8,8 @@ import { promisify } from "node:util";
 
 import { packager } from "@electron/packager";
 
+import { copyPackageClosure } from "./package-closure.mjs";
+
 const desktopDir = fileURLToPath(new URL("../", import.meta.url));
 const daemonDir = path.resolve(desktopDir, "../daemon");
 const desktopRequire = createRequire(path.join(desktopDir, "package.json"));
@@ -113,16 +115,6 @@ try {
     return { sourceDir, destinationDir, require: createRequire(manifestPath) };
   }
 
-  await copyRuntimePackage(
-    daemonRequire,
-    "@anthropic-ai/claude-agent-sdk",
-    ["sdk.mjs", "LICENSE.md", "README.md"],
-    path.join(
-      path.dirname(daemonRequire.resolve("@anthropic-ai/claude-agent-sdk")),
-      "package.json",
-    ),
-  );
-
   const sqlite = await copyRuntimePackage(daemonRequire, "better-sqlite3", ["lib", "LICENSE"]);
   const bindings = await copyRuntimePackage(sqlite.require, "bindings", [
     "bindings.js",
@@ -164,6 +156,14 @@ try {
     const sourceDir = path.dirname(manifestPath);
     await cp(sourceDir, path.join(modulesDir, name), { recursive: true, dereference: true });
   }
+
+  const piPackages = await copyPackageClosure(
+    daemonDir,
+    "@earendil-works/pi-coding-agent",
+    modulesDir,
+  );
+
+  console.log(`Bundled Pi with ${piPackages} packages.`);
 
   const pty = await copyRuntimePackage(daemonRequire, "node-pty", ["lib", "LICENSE"]);
   const ptyLoader = pty.require("./lib/utils.js");

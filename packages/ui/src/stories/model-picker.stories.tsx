@@ -20,21 +20,21 @@ import { useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
 const providers: ReadonlyArray<ModelPickerProvider> = [
-  { id: "claude-code", name: "Claude Code", icon: <IconAsterisk />, status: "Subscription" },
+  { id: "anthropic", name: "Anthropic", icon: <IconAsterisk />, status: "API key" },
   { id: "codex", name: "Codex", icon: <IconOpenai />, defaultModel: { name: "GPT-5" } },
 ];
 
 const initialModels: ReadonlyArray<ModelPickerModel> = [
   {
     id: "claude-opus-4-1",
-    providerId: "claude-code",
+    providerId: "anthropic",
     name: "Claude Opus 4.1",
     description: "Deepest reasoning for hard problems",
     favorite: false,
   },
   {
     id: "claude-sonnet-4-5",
-    providerId: "claude-code",
+    providerId: "anthropic",
     name: "Claude Sonnet 4.5",
     description: "Best balance for everyday coding",
     favorite: true,
@@ -42,7 +42,7 @@ const initialModels: ReadonlyArray<ModelPickerModel> = [
   },
   {
     id: "claude-haiku-4-5",
-    providerId: "claude-code",
+    providerId: "anthropic",
     name: "Claude Haiku 4.5",
     description: "Fast and lightweight",
     favorite: false,
@@ -141,7 +141,7 @@ function ModelPickerDemo({ initialValue, lockedProviderId, loadingProviderIds }:
 const meta = {
   title: "Primitives/Model Picker",
   component: ModelPickerDemo,
-  args: { initialValue: { providerId: "claude-code", modelId: "claude-sonnet-4-5" } },
+  args: { initialValue: { providerId: "anthropic", modelId: "claude-sonnet-4-5" } },
   parameters: { layout: "padded" },
 } satisfies Meta<typeof ModelPickerDemo>;
 
@@ -167,15 +167,16 @@ export const KeyboardSelection: Story = {
   play: async ({ canvasElement }) => {
     const { trigger, dialog, page, search } = await openPicker(
       canvasElement,
-      "Model: Claude Code, Claude Sonnet 4.5",
+      "Model: Anthropic, Claude Sonnet 4.5",
     );
 
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
     await expect(trigger).toHaveAttribute("type", "button");
     await expect(page.getByRole("status")).toHaveTextContent("Submits: 0");
-    await expect(
-      dialog.getByRole("button", { name: "Claude Code (Subscription)" }),
-    ).toHaveAttribute("aria-pressed", "true");
+    await expect(dialog.getByRole("button", { name: "Anthropic (API key)" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
 
     await expect(dialog.getByRole("option", { name: "Claude Sonnet 4.5" })).toHaveAttribute(
       "aria-selected",
@@ -195,9 +196,9 @@ export const KeyboardSelection: Story = {
 
     await waitFor(() => expect(page.queryByRole("dialog")).not.toBeInTheDocument());
     await waitFor(() => expect(trigger).toHaveFocus());
-    await expect(trigger).toHaveAccessibleName("Model: Claude Code, Claude Haiku 4.5");
+    await expect(trigger).toHaveAccessibleName("Model: Anthropic, Claude Haiku 4.5");
     await expect(page.getByRole("status")).toHaveTextContent(
-      "Selected: claude-code / claude-haiku-4-5",
+      "Selected: anthropic / claude-haiku-4-5",
     );
   },
 };
@@ -206,7 +207,7 @@ export const SearchAcrossProviders: Story = {
   play: async ({ canvasElement }) => {
     const { dialog, page, trigger } = await openPicker(
       canvasElement,
-      "Model: Claude Code, Claude Sonnet 4.5",
+      "Model: Anthropic, Claude Sonnet 4.5",
     );
 
     await userEvent.keyboard("codex");
@@ -230,7 +231,7 @@ export const FavoritesAndDefault: Story = {
   play: async ({ canvasElement }) => {
     const { dialog, page, trigger } = await openPicker(
       canvasElement,
-      "Model: Claude Code, Claude Sonnet 4.5",
+      "Model: Anthropic, Claude Sonnet 4.5",
     );
 
     await userEvent.click(dialog.getByRole("button", { name: "Codex" }));
@@ -262,11 +263,11 @@ export const AddProvider: Story = {
   play: async ({ canvasElement }) => {
     const { dialog, page, search, trigger } = await openPicker(
       canvasElement,
-      "Model: Claude Code, Claude Sonnet 4.5",
+      "Model: Anthropic, Claude Sonnet 4.5",
     );
 
     await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
-    await expect(dialog.getByRole("button", { name: "Claude Code (Subscription)" })).toHaveFocus();
+    await expect(dialog.getByRole("button", { name: "Anthropic (API key)" })).toHaveFocus();
     await userEvent.keyboard("{End}");
     const add = dialog.getByRole("button", { name: "Add provider" });
     await expect(add).toHaveFocus();
@@ -275,7 +276,7 @@ export const AddProvider: Story = {
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(page.queryByRole("dialog")).not.toBeInTheDocument());
     await expect(page.getByRole("status")).toHaveTextContent("Add provider requests: 1");
-    await expect(trigger).toHaveAccessibleName("Model: Claude Code, Claude Sonnet 4.5");
+    await expect(trigger).toHaveAccessibleName("Model: Anthropic, Claude Sonnet 4.5");
     await expect(search).not.toBeInTheDocument();
   },
 };
@@ -288,7 +289,7 @@ export const LockedProvider: Story = {
   },
   play: async ({ canvasElement }) => {
     const { dialog, search } = await openPicker(canvasElement, "Model: Codex, GPT-5");
-    const claude = dialog.getByRole("button", { name: "Claude Code (Locked to this thread)" });
+    const claude = dialog.getByRole("button", { name: "Anthropic (Locked to this thread)" });
     await expect(claude).toHaveAttribute("aria-disabled", "true");
     await userEvent.click(claude);
     await expect(dialog.getByRole("listbox", { name: "Codex models" })).toBeInTheDocument();

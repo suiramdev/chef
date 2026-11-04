@@ -3,10 +3,8 @@ import { IconBubbleQuestion } from "@central-icons-react/round-outlined-radius-3
 import { IconChevronRightSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRightSmall";
 import { IconConsole } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconConsole";
 import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText";
-import { IconGlobe } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconGlobe";
 import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
 import { IconPencilLine } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencilLine";
-import { IconPlan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlan";
 import { IconShield } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShield";
 import type { ConversationEvent } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
@@ -22,7 +20,6 @@ import { Effect, Option, Schema } from "effect";
 import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
-import { ResponseMarkdown } from "../../../shared/ui/markdown";
 
 type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
 
@@ -35,6 +32,7 @@ const ToolInput = Schema.fromJsonString(
     command: Schema.optional(Schema.String),
     description: Schema.optional(Schema.String),
     file_path: Schema.optional(Schema.String),
+    path: Schema.optional(Schema.String),
     url: Schema.optional(Schema.String),
     pattern: Schema.optional(Schema.String),
     query: Schema.optional(Schema.String),
@@ -44,16 +42,10 @@ const ToolInput = Schema.fromJsonString(
 type Icon = ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" }>;
 
 const tools: Array<{ names: string[]; title: string; icon: Icon }> = [
-  { names: ["Bash", "BashOutput", "KillShell"], title: "Run command", icon: IconConsole },
-  {
-    names: ["Edit", "MultiEdit", "Write", "NotebookEdit"],
-    title: "Edit file",
-    icon: IconPencilLine,
-  },
+  { names: ["Bash"], title: "Run command", icon: IconConsole },
+  { names: ["Edit", "Write"], title: "Edit file", icon: IconPencilLine },
   { names: ["Read"], title: "Read file", icon: IconFileText },
   { names: ["Grep", "Glob"], title: "Search files", icon: IconMagnifyingGlass },
-  { names: ["WebFetch"], title: "Fetch web page", icon: IconGlobe },
-  { names: ["WebSearch"], title: "Search the web", icon: IconGlobe },
 ];
 
 function LabelText({ text }: { text: string }) {
@@ -146,9 +138,8 @@ export function ApprovalRequest({ threadId, approval }: { threadId: string; appr
   }
 
   const questions = approval.questions ?? [];
-  const plan = approval.plan;
   const delegation =
-    approval.toolName === "mcp__chef__delegate"
+    approval.toolName === "delegate"
       ? Option.getOrUndefined(Schema.decodeUnknownOption(DelegationInput)(approval.input))
       : undefined;
 
@@ -156,15 +147,14 @@ export function ApprovalRequest({ threadId, approval }: { threadId: string; appr
   const known = tools.find((tool) => tool.names.includes(approval.toolName));
   const { title, icon: ToolIcon } = questions.length
     ? { title: "The agent has a question", icon: IconBubbleQuestion }
-    : plan !== undefined
-      ? { title: "Review the plan", icon: IconPlan }
-      : delegation
-        ? { title: "Approve a delegated task", icon: IconAgent }
-        : (known ?? { title: `Use ${approval.toolName}`, icon: IconShield });
+    : delegation
+      ? { title: "Approve a delegated task", icon: IconAgent }
+      : (known ?? { title: `Use ${approval.toolName}`, icon: IconShield });
 
   const target =
     toolInput?.command ??
     toolInput?.file_path ??
+    toolInput?.path ??
     toolInput?.url ??
     toolInput?.pattern ??
     toolInput?.query;
@@ -186,11 +176,7 @@ export function ApprovalRequest({ threadId, approval }: { threadId: string; appr
         </span>
         <div className="min-w-0 flex-1 pt-px">
           <h2 className="text-sm leading-5 font-semibold">{title}</h2>
-          {plan !== undefined ? (
-            <p className="text-xs leading-5 text-muted-foreground">
-              Approve to turn off plan mode and let the agent carry it out.
-            </p>
-          ) : delegation ? (
+          {delegation ? (
             <p className="text-xs leading-5 text-muted-foreground">
               {delegation.tools
                 ? `Tools: ${delegation.tools.join(", ") || "none"}`
@@ -205,24 +191,7 @@ export function ApprovalRequest({ threadId, approval }: { threadId: string; appr
           )}
         </div>
       </header>
-      {plan !== undefined ? (
-        <div className="overflow-hidden rounded-sm bg-muted">
-          <ScrollArea
-            className="flex max-h-96 flex-col"
-            viewportProps={{ role: "region", "aria-label": "Proposed plan" }}
-          >
-            <div className="px-3 py-2 text-sm">
-              {plan.trim() ? (
-                <ResponseMarkdown text={plan} />
-              ) : (
-                <p className="text-muted-foreground">
-                  The agent didn't include the plan text. Check Request details before approving.
-                </p>
-              )}
-            </div>
-          </ScrollArea>
-        </div>
-      ) : delegation ? (
+      {delegation ? (
         <p className="rounded-sm bg-muted px-2.5 py-2 text-sm leading-6 whitespace-pre-wrap break-words">
           {delegation.task}
         </p>
@@ -336,8 +305,7 @@ export function ApprovalRequest({ threadId, approval }: { threadId: string; appr
             disabled={busy}
             onClick={() => void respond("deny")}
           >
-            {pending === "deny" && <Spinner />}
-            {plan !== undefined ? "Keep planning" : "Deny"}
+            {pending === "deny" && <Spinner />}Deny
           </Button>
           {alwaysAllow && (
             <Button
@@ -352,7 +320,7 @@ export function ApprovalRequest({ threadId, approval }: { threadId: string; appr
           )}
           <Button type="button" disabled={busy} onClick={() => void respond("allow")}>
             {pending === "once" && <Spinner />}
-            {questions.length ? "Send answers" : plan !== undefined ? "Approve plan" : "Allow once"}
+            {questions.length ? "Send answers" : "Allow once"}
           </Button>
         </div>
       </footer>

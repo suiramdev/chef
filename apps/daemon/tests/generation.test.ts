@@ -1,6 +1,10 @@
 /// <reference types="bun-types" />
 
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import type { GenerationUsageKind } from "@chef/database";
 import type { RunUsage } from "@chef/domain";
@@ -15,7 +19,6 @@ import {
 } from "../src/conversations/GenerationRequests";
 import { cookAssistantRequests } from "../src/cook-assistant";
 import { draftRequests } from "../src/draft-assistant";
-import { claudeCodeDriver } from "../src/engines/claude/ClaudeCodeDriver";
 import {
   EngineTurnFailed,
   EngineUnavailable,
@@ -23,7 +26,30 @@ import {
   type GenerateInput,
   type GenerationProgress,
 } from "../src/engines/Engine";
+import { piDriver } from "../src/engines/pi/PiDriver";
+import { PiRuntime } from "../src/engines/pi/PiRuntime";
 import { rephraseRequests } from "../src/rephrase";
+import { SecretStore } from "../src/secrets";
+
+const dataDirectory = await realpath(await mkdtemp(path.join(tmpdir(), "chef-generation-")));
+
+afterAll(() => rm(dataDirectory, { recursive: true, force: true }));
+
+// SAFETY: the fake engine never opens the Pi runtime, so neither credential store is read.
+const pi = new PiRuntime({
+  dataDirectory,
+  database: {
+    piCredential: async () => null,
+    piCredentialTypes: async () => [],
+    savePiCredential: async () => false,
+    deletePiCredential: async () => undefined,
+  },
+  secrets: new SecretStore({
+    directory: dataDirectory,
+    backend: "file",
+    hasSealedSecrets: async () => false,
+  }),
+}).account(randomUUID());
 
 const report: RunUsage = {
   complete: true,
@@ -35,11 +61,10 @@ const report: RunUsage = {
 
 function fakeEngines(generate: EngineDriver["generate"]) {
   const driver: EngineDriver = {
-    kind: "claude-code",
+    ...piDriver,
     displayName: "Fake engine",
-    capabilities: claudeCodeDriver.capabilities,
-    openSession: () => Effect.die("One-shot generations never open a session."),
     generate,
+    openSession: () => Effect.die("One-shot generations never open a session."),
   };
 
   return { get: () => Effect.succeed(driver) };
@@ -62,12 +87,7 @@ const completing = (input: GenerateInput) =>
 
 function generation(signal = new AbortController().signal) {
   return {
-    agent: {
-      account: { harnessId: "claude" },
-      executable: "claude",
-      environment: {},
-      launchArguments: [],
-    },
+    agent: { account: { harnessId: "pi" }, pi, environment: {} },
     model: null,
     effort: null,
     cwd: "/",
@@ -137,11 +157,11 @@ describe("one-shot generation helper", () => {
   });
 
   test("engine errors reject with the historical plain errors and turn failures with their cause", async () => {
-    const cause = new ConversationError("Claude Code returned an error.");
+    const cause = new ConversationError("Pi returned an error.");
     const outcomes = await Promise.all(
       [
         new EngineUnavailable({
-          message: "This Chef build has no conversation adapter for codex.",
+          message: "Pi is not installed in PATH or its usual local installation directories.",
         }),
         new EngineTurnFailed({ cause }),
       ].map((error) =>
@@ -156,7 +176,7 @@ describe("one-shot generation helper", () => {
     );
 
     expect(outcomes[0]).toEqual(
-      new Error("This Chef build has no conversation adapter for codex."),
+      new Error("Pi is not installed in PATH or its usual local installation directories."),
     );
 
     expect(outcomes[0] instanceof Error && outcomes[0].constructor).toBe(Error);
@@ -261,17 +281,18 @@ describe("generation requests", () => {
     const typed = new TypeError("Unexpected.");
 
     const outcomes = await Promise.all(
-      [new Error("Claude Code is not signed in."), new Error(""), own, typed].map((error, index) =>
-        requests
-          .run(String(index), async () => {
-            throw error;
-          })
-          .catch((cause: unknown) => cause),
+      [new Error("Pi has no model provider configured."), new Error(""), own, typed].map(
+        (error, index) =>
+          requests
+            .run(String(index), async () => {
+              throw error;
+            })
+            .catch((cause: unknown) => cause),
       ),
     );
 
     expect(outcomes).toEqual([
-      new ConversationError("Claude Code is not signed in."),
+      new ConversationError("Pi has no model provider configured."),
       new ConversationError("Couldn't generate. Try again."),
       own,
       typed,

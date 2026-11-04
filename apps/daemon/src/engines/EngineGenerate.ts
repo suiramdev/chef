@@ -44,7 +44,6 @@ const step = (
       "turn.completed": ({ structuredOutput }) =>
         Effect.succeed({ ...generated, structuredOutput }),
       "session.ready": () => Effect.succeed(generated),
-      "session.checkpoint": () => Effect.succeed(generated),
       "turn.started": () => Effect.succeed(generated),
       "message.delta": () => Effect.succeed(generated),
       "reasoning.delta": () => Effect.succeed(generated),
@@ -61,11 +60,10 @@ export const generateInSession = (
   Effect.scoped(
     Effect.gen(function* () {
       const session = yield* openSession({
-        executable: input.executable,
+        pi: input.pi,
         environment: input.environment,
-        launchArguments: input.launchArguments,
         workspace: input.workspace,
-        options: { ...input.options, fastMode: false },
+        options: input.options,
         resume: Option.none(),
         systemPrompt: input.systemPrompt,
         tools: input.tools,

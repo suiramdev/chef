@@ -11,7 +11,7 @@ const environment: DaemonEnvironment = {
   daemonVersion: "1.2.0",
   environmentId: "environment-1",
   machine: { id: "environment-1", name: "studio", platform: "darwin" },
-  capabilities: { hello: true, "engine:claude": true },
+  capabilities: { hello: true, "engine:pi": true },
   managed: false,
   scopes: ["admin"],
 };

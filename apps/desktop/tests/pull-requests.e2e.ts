@@ -10,9 +10,8 @@ import { expect, test } from "@playwright/test";
 import { Effect, Schema } from "effect";
 import type { Page } from "playwright";
 
-import { installClaudeFixture } from "./claude-fixture";
-import { withDesktop } from "./desktop-fixture";
 import { runEffect } from "./effect-runner";
+import { withPiDesktop } from "./pi-fixture";
 
 const Variables = Schema.Struct({
   owner: Schema.optional(Schema.String),
@@ -184,7 +183,7 @@ test("a Thread shows the GitHub pull request of its published branch and all its
   await runEffect(
     Effect.tryPromise({
       try: () =>
-        withDesktop(async (desktop) => {
+        withPiDesktop(async (desktop, pi) => {
           const engine = path.join(desktop.directory, "engine");
           const web = path.join(desktop.directory, "web");
           await repository(engine, "git@github.com:ada/engine.git");
@@ -197,11 +196,9 @@ test("a Thread shows the GitHub pull request of its published branch and all its
             "github.com:\n  users:\n    ada:\n      oauth_token: gho_fixture\n  oauth_token: gho_fixture\n  user: ada\n";
 
           await writeFile(hosts, signIn);
-          const fixture = await installClaudeFixture(desktop.directory);
-          let window = await desktop.launch({
-            PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-            CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-          });
+          const launched = await pi.launch();
+          const { account } = launched;
+          let { window } = launched;
 
           const created = await request(window, {
             type: "create-project",
@@ -213,11 +210,6 @@ test("a Thread shows the GitHub pull request of its published branch and all its
           const project = created.snapshot.projects.find((item) => item.id === created.projectId);
 
           if (!project) throw new Error("Expected the registered Project");
-          const account = created.snapshot.agentAccounts.find(
-            (item) => item.harnessId === "claude" && item.configDirectory === null,
-          );
-
-          if (!account) throw new Error("Expected native default Claude account");
           const started = await request(window, {
             type: "start-conversation",
             projectId: project.id,
@@ -238,7 +230,6 @@ test("a Thread shows the GitHub pull request of its published branch and all its
             },
             model: null,
             effort: null,
-            fastMode: false,
             approvalMode: "ask",
           });
 
@@ -638,10 +629,10 @@ test("a Thread shows the GitHub pull request of its published branch and all its
             await symlink(executable, path.join(withoutGh, command));
           }
 
-          window = await desktop.launch({
+          ({ window } = await pi.launch({
             PATH: withoutGh,
             CHEF_NODE_EXECUTABLE: process.execPath,
-          });
+          }));
 
           await window.evaluate((id) => {
             location.hash = `/threads/${id}`;

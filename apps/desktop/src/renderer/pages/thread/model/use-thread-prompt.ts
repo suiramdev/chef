@@ -53,7 +53,6 @@ export function useThreadPrompt(thread: Thread, conversation: ConversationState)
           context: { mentions, attachmentIds: [] },
           model: thread.model,
           effort: thread.effort,
-          fastMode: thread.fastMode,
           approvalMode: thread.approvalMode,
           delivery,
         });

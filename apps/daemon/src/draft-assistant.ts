@@ -63,9 +63,7 @@ export class DraftAssistant {
       if (!project) throw new ConversationError("This project no longer exists.", "project");
 
       const agent = await this.accounts.resolve(command.agentAccountId);
-      const [primary, ...others] = project.repositories.map(
-        (repository) => repository.repositoryPath,
-      );
+      const primary = project.repositories[0]?.repositoryPath;
 
       const scratch = join(this.dataDirectory, "draft-assistant");
       await mkdir(scratch, { recursive: true, mode: 0o700 });
@@ -96,7 +94,6 @@ export class DraftAssistant {
         model: agent.defaultModel,
         effort: agent.defaultEffort,
         cwd: primary ? await realpath(primary) : await realpath(scratch),
-        additionalDirectories: others,
         signal,
         tools: primary ? readOnlyTools : [],
         schema: improvedSchema,

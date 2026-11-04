@@ -210,7 +210,6 @@ function connectOnce(): Promise<WebSocket> {
       if (
         response.type === "snapshot" ||
         response.type === "project-created" ||
-        response.type === "agent-account-created" ||
         response.type === "conversation-started"
       ) {
         for (const window of BrowserWindow.getAllWindows()) {
@@ -346,7 +345,6 @@ async function requestDaemon(command: Command): Promise<Reply> {
   else if (command.type === "forge-repositories" || command.type === "relocate-repository")
     timeout = 30000;
   else if (command.type === "forge-status") timeout = 50000;
-  else if (command.type === "update-harness") timeout = 200000;
   else if (command.type === "rephrase-prompt" || command.type === "generate-commit-message")
     timeout = 120000;
   else if (command.type === "improve-draft") timeout = 210000;
@@ -354,12 +352,12 @@ async function requestDaemon(command: Command): Promise<Reply> {
     command.type === "agent-account-status" ||
     command.type === "agent-account-models" ||
     command.type === "start-agent-account-login" ||
-    command.type === "start-new-agent-account-login" ||
     command.type === "cancel-agent-account-login" ||
+    command.type === "agent-account-providers" ||
+    command.type === "sign-out-agent-account-provider" ||
     command.type === "start-conversation" ||
     command.type === "send-message" ||
-    command.type === "cancel-run" ||
-    command.type === "rewind-thread"
+    command.type === "cancel-run"
   )
     timeout = 30000;
 

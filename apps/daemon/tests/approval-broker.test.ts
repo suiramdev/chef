@@ -33,20 +33,15 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-function thread(
-  approvalMode: Thread["approvalMode"],
-  harnessId: Thread["harnessId"] = "claude",
-): Thread {
+function thread(approvalMode: Thread["approvalMode"]): Thread {
   return {
     id: randomUUID(),
     projectId: randomUUID(),
-    harnessId,
+    harnessId: "pi",
     agentAccountId: null,
     model: null,
     effort: null,
-    fastMode: false,
     approvalMode,
-    planMode: false,
     name: "Approvals",
     mode: "checkout",
     workspaces: [],
@@ -57,12 +52,12 @@ function thread(
   };
 }
 
-function harness(approvalMode: Thread["approvalMode"], harnessId?: Thread["harnessId"]) {
+function harness(approvalMode: Thread["approvalMode"]) {
   const rules = new Map<string, ApprovalRule[]>();
   const emitted: EventBody[] = [];
   const root: TestRun = {
     id: randomUUID(),
-    thread: thread(approvalMode, harnessId),
+    thread: thread(approvalMode),
     controller: new AbortController(),
     approvals: new Map(),
     children: new Map(),
@@ -75,13 +70,11 @@ function harness(approvalMode: Thread["approvalMode"], harnessId?: Thread["harne
       addApprovalRule: async (repositoryId, rule) => {
         rules.set(repositoryId, [...(rules.get(repositoryId) ?? []), rule]);
       },
-      setThreadPlanMode: async () => true,
     },
     run: (threadId) => (threadId === root.thread.id ? root : undefined),
     emit: async (_run, events) => {
       emitted.push(...events);
     },
-    snapshotChanged: async () => {},
   });
 
   const requested = async (count = 1): Promise<string[]> => {
@@ -141,22 +134,17 @@ test("auto mode allows actions without asking", async () => {
   expect(emitted).toEqual([]);
 });
 
-test("auto mode still asks for questions and plans", async () => {
+test("auto mode still asks questions", async () => {
   const { root, broker, requested } = harness("auto");
   const approve = broker.permission(root, policy());
-  const question = { question: "Which?", header: "Pick", options: [], multiSelect: false };
+  const question = { question: "Which?", options: [], multiSelect: false };
 
   const asked = approve(request({ toolName: "AskUserQuestion", questions: [question] }));
   const [questionId] = await requested();
 
-  const planned = approve(request({ toolName: "ExitPlanMode", plan: "Do it" }));
-  const [, planId] = await requested(2);
-
   await broker.respond(root.thread.id, questionId!, "allow", { "Which?": "This" });
-  await broker.respond(root.thread.id, planId!, "deny");
 
   expect(await asked).toEqual({ decision: "allow", answers: { "Which?": "This" } });
-  expect((await planned).decision).toBe("deny");
   expect(root.approvals.size).toBe(0);
 });
 
@@ -173,12 +161,51 @@ test("respond resolves the pending approval and remembers an always allow", asyn
 
   expect(await first).toEqual({ decision: "allow", answers: undefined });
   expect(rules.get("repo")).toHaveLength(1);
-  expect(emitted).toContainEqual({ type: "approval-resolved", approvalId, decision: "allow" });
+  expect(emitted).toContainEqual({
+    type: "approval-resolved",
+    approvalId: approvalId!,
+    decision: "allow",
+  });
+
   expect(await approve(request())).toEqual({ decision: "allow" });
 
   await expect(broker.respond(root.thread.id, approvalId!, "allow")).rejects.toThrow(
     "can no longer be answered",
   );
+});
+
+test("an always allow also answers the pending requests its rule covers", async () => {
+  const { root, broker, rules, emitted, requested } = harness("ask");
+  const approve = broker.permission(root, policy());
+  const command = (line: string) =>
+    request({ input: line, action: { kind: "command", command: line } });
+
+  const first = approve(command("npm test"));
+  const covered = approve(command("npm test -- --watch"));
+  const other = approve(command("npm run build"));
+  const [firstId, coveredId, otherId] = await requested(3);
+
+  await broker.respond(root.thread.id, firstId!, "allow", undefined, "always");
+
+  expect(await first).toMatchObject({ decision: "allow" });
+  expect(await covered).toMatchObject({ decision: "allow" });
+  expect(rules.get("repo")).toEqual([{ kind: "command-prefix", words: ["npm", "test"] }]);
+  expect(emitted).toContainEqual({
+    type: "approval-resolved",
+    approvalId: coveredId!,
+    decision: "allow",
+  });
+
+  expect(root.approvals.has(otherId!)).toBe(true);
+  expect(emitted.at(-1)).toEqual({
+    type: "run-status",
+    status: "awaiting-approval",
+    message: null,
+  });
+
+  await broker.respond(root.thread.id, otherId!, "deny");
+
+  expect((await other).decision).toBe("deny");
 });
 
 test("an aborted run denies its pending approval", async () => {
@@ -256,33 +283,19 @@ test("a remembered rule allows edits outside protected directories but not insid
   expect((await pending).decision).toBe("allow");
 });
 
-test("approval status names the run's engine", async () => {
-  for (const [harnessId, name] of [
-    ["claude", "Claude Code"],
-    ["codex", "Codex"],
-  ] as const) {
-    const { root, broker, emitted, requested } = harness("ask", harnessId);
-    const approve = broker.permission(root, policy());
+test("approval status names Pi as the engine waiting", async () => {
+  const { root, broker, emitted, requested } = harness("ask");
+  const asked = broker.permission(root, policy())(request());
+  const [id] = await requested();
 
-    const asked = approve(request());
-    const planned = approve(request({ toolName: "ExitPlanMode", plan: "Do it" }));
-    const ids = await requested(2);
+  expect(emitted).toContainEqual({
+    type: "run-status",
+    status: "awaiting-approval",
+    message: "Pi needs your decision before continuing.",
+  });
 
-    expect(emitted).toContainEqual({
-      type: "run-status",
-      status: "awaiting-approval",
-      message: `${name} needs your decision before continuing.`,
-    });
-
-    expect(emitted).toContainEqual({
-      type: "run-status",
-      status: "awaiting-approval",
-      message: `${name} finished planning. Review the plan before it continues.`,
-    });
-
-    for (const id of ids) await broker.respond(root.thread.id, id, "deny");
-    await Promise.all([asked, planned]);
-  }
+  await broker.respond(root.thread.id, id!, "deny");
+  await asked;
 });
 
 test("a withdrawn approval clears its card and resumes the run", async () => {
@@ -298,7 +311,7 @@ test("a withdrawn approval clears its card and resumes the run", async () => {
 
   expect(await first).toMatchObject({ decision: "deny", interrupt: true });
   expect(emitted.slice(-2)).toEqual([
-    { type: "approval-resolved", approvalId: firstId, decision: "withdrawn" },
+    { type: "approval-resolved", approvalId: firstId!, decision: "withdrawn" },
     { type: "run-status", status: "awaiting-approval", message: null },
   ]);
 
@@ -327,7 +340,7 @@ test("a withdrawn approval clears its card and resumes the run", async () => {
   await fourth;
 
   expect(emitted.slice(-2)).toEqual([
-    { type: "approval-resolved", approvalId: fourthId, decision: "withdrawn" },
+    { type: "approval-resolved", approvalId: fourthId!, decision: "withdrawn" },
     { type: "run-status", status: "running", message: null },
   ]);
 });

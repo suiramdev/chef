@@ -1,45 +1,64 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
 import { openDatabase } from "@chef/database";
 import type { ConversationEvent } from "@chef/domain";
-import { Effect } from "effect";
-
 import {
-  AgentAccountError,
-  AgentAccountManager,
-  snapshotAgentAccount,
-} from "../../src/agent-accounts";
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxToolCall,
+  getSystemMessageText,
+  type FauxResponseStep,
+} from "@earendil-works/pi-ai";
+import { Effect, Schema } from "effect";
+
+import { AgentAccountManager } from "../../src/agent-accounts";
 import { ConversationManager } from "../../src/conversations";
-import { EngineOptionUnsupported } from "../../src/engines/EngineOptions";
-import { piDriver } from "../../src/engines/pi/PiDriver";
+import { PiRuntime } from "../../src/engines/pi/PiRuntime";
 import { attempt, runPromise } from "../../src/errors";
 import { inspectRepository } from "../../src/projects";
+import { SecretStore } from "../../src/secrets";
 
 const execute = promisify(execFile);
-const executable = process.argv[2]!;
+
+// SAFETY: the bundle runs from a temp directory whose node_modules links the repository's, so this is the installed SDK's own manifest.
+const { version: sdkVersion } = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ version: Schema.String })),
+)(
+  await readFile(
+    new URL("./node_modules/@earendil-works/pi-coding-agent/package.json", import.meta.url),
+    "utf8",
+  ),
+);
 
 await runPromise(
   Effect.acquireUseRelease(
     attempt(async () => realpath(await mkdtemp(path.join(tmpdir(), "chef-pi-account-")))),
     (directory) =>
       attempt(async () => {
+        // SAFETY: provider keys in the developer's environment would give Pi real models; only the faux provider may answer here.
         for (const key of Object.keys(process.env))
-          if (/^(ANTHROPIC_|CLAUDE_|GIT_|PI_)/i.test(key)) delete process.env[key];
+          if (/^(ANTHROPIC_|GIT_|PI_|AWS_|GOOGLE_|AZURE_)|API_KEY|TOKEN/i.test(key))
+            delete process.env[key];
 
-        const log = path.join(directory, "pi-log.jsonl");
+        const gitExecutable = (await execute("which", ["git"])).stdout.trim();
+        const bin = path.join(directory, "bin");
+
+        await mkdir(bin);
+        await symlink(gitExecutable, path.join(bin, "git"));
 
         Object.assign(process.env, {
           HOME: directory,
+          PATH: bin,
           GIT_CONFIG_GLOBAL: path.join(directory, "gitconfig"),
           GIT_CONFIG_NOSYSTEM: "1",
-          CHEF_PI_LOG: log,
         });
+
+        await assert.rejects(execute("pi", ["--version"]), { code: "ENOENT" });
 
         const checkout = path.join(directory, "pantry");
         await mkdir(checkout);
@@ -66,39 +85,35 @@ await runPromise(
 
         await runPromise(
           attempt(async () => {
-            const accounts = new AgentAccountManager(database, dataDirectory);
-            const agentAccountId = await accounts.create("pi", "  Pi  ");
+            const faux = fauxProvider({
+              provider: "faux",
+              models: [{ id: "m1", name: "Faux One", reasoning: true }, { id: "m2" }],
+            });
+
+            const piRuntime = (nativeProviders: (typeof faux.provider)[]) =>
+              new PiRuntime({
+                dataDirectory,
+                database,
+                secrets: new SecretStore({
+                  directory: dataDirectory,
+                  backend: "file",
+                  hasSealedSecrets: () => database.hasSealedSecrets(),
+                }),
+                nativeProviders,
+              });
+
+            const accounts = new AgentAccountManager(
+              database,
+              dataDirectory,
+              piRuntime([faux.provider]),
+            );
+
             const account = (await database.snapshot()).agentAccounts.find(
-              (item) => item.id === agentAccountId,
-            )!;
-
-            assert.deepEqual(account, {
-              id: agentAccountId,
-              harnessId: "pi",
-              name: "Pi",
-              enabled: true,
-              configDirectory: null,
-            });
-
-            await assert.rejects(accounts.create("pi", "Second Pi"), /already added/);
-            assert.equal(
-              await database.createAgentAccount({ ...account, id: randomUUID() }),
-              false,
+              (item) => item.harnessId === "pi",
             );
 
-            assert.deepEqual(snapshotAgentAccount(account), {
-              ...account,
-              capabilities: piDriver.capabilities,
-            });
-
-            assert.ok(
-              await database.setAgentAccountRuntime({
-                agentAccountId,
-                binaryPath: executable,
-                launchArguments: [],
-                autoCompactWindow: null,
-              }),
-            );
+            assert.ok(account, "a fresh database holds the Pi account");
+            const agentAccountId = account.id;
 
             const signal = new AbortController().signal;
             const status = await accounts.status(agentAccountId);
@@ -106,25 +121,32 @@ await runPromise(
             assert.equal(status.available, true);
             assert.equal(status.authentication, "ready");
             assert.equal(status.authKind, "other");
-            assert.equal(status.version, "1.3.0");
+            assert.equal(status.version, sdkVersion);
+            assert.match(
+              status.message ?? "",
+              /^Pi can use faux\. Each provider bills its own usage\.$/i,
+            );
+
+            const unconfigured = await new AgentAccountManager(
+              database,
+              dataDirectory,
+              piRuntime([]),
+            ).status(agentAccountId);
+
+            assert.equal(unconfigured.available, true);
+            assert.equal(unconfigured.authentication, "required");
+            assert.match(
+              unconfigured.message ?? "",
+              /^Pi has no model provider yet\. Add an API key or sign in to one in Settings › Provider\.$/,
+            );
 
             const models = await accounts.models(agentAccountId, signal);
 
             assert.equal(models.status, "available");
             assert.deepEqual(
               models.models.map((model) => model.id),
-              ["controlled/model", "other/plain"],
+              ["faux/m1", "faux/m2"],
             );
-
-            assert.equal((await accounts.usage(agentAccountId, signal)).status, "not-applicable");
-            await assert.rejects(
-              accounts.loginTarget(account),
-              (cause) =>
-                cause instanceof AgentAccountError &&
-                cause.message === "Sign-in isn't available for Pi yet.",
-            );
-
-            assert.equal((await accounts.resolve(agentAccountId)).executable, executable);
 
             const events: ConversationEvent[] = [];
             const failures: unknown[] = [];
@@ -143,32 +165,33 @@ await runPromise(
               type: "start-conversation" as const,
               projectId,
               agentAccountId,
-              model: null,
+              model: "faux/m1",
               effort: null,
-              fastMode: false,
-              approvalMode: "auto" as const,
+              approvalMode: "ask" as const,
               mode: "checkout" as const,
-              prompt: JSON.stringify({
-                steps: [
-                  {
-                    type: "message_update",
-                    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-                    assistantMessageEvent: {
-                      type: "text_delta",
-                      contentIndex: 0,
-                      delta: "Hi from Pi.",
-                    },
-                  },
-                ],
-              }),
+              prompt: "Say hi.",
               context: { mentions: [], attachmentIds: [] },
             };
 
-            await assert.rejects(
-              conversations.start({ ...command, approvalMode: "ask" }),
-              (cause) =>
-                cause instanceof EngineOptionUnsupported && cause.option === "approvalMode",
-            );
+            // SAFETY: the title request and the reply run concurrently, so each answer is chosen by what was asked, not by arrival order.
+            const reply: FauxResponseStep = (context) =>
+              context.messages.some(
+                (message) =>
+                  message.role === "system" &&
+                  getSystemMessageText(message).includes("You name software conversations"),
+              )
+                ? fauxAssistantMessage(
+                    [
+                      fauxToolCall("submit_result", {
+                        title: "Pantry greeting",
+                        branch: "pantry-greeting",
+                      }),
+                    ],
+                    { stopReason: "toolUse" },
+                  )
+                : fauxAssistantMessage("Hi from Pi.");
+
+            faux.setResponses([reply, reply]);
 
             const thread = await conversations.start(command);
 
@@ -202,26 +225,27 @@ await runPromise(
               "Hi from Pi.",
             );
 
-            assert.ok(
-              failures.every(
-                (cause) =>
-                  cause instanceof EngineOptionUnsupported && cause.option === "structuredOutput",
-              ),
+            assert.deepEqual(failures, []);
+            assert.equal(
+              (await database.snapshot()).threads.find((item) => item.id === thread.id)?.name,
+              "Pantry greeting",
             );
 
-            const launches = (await readFile(log, "utf8"))
-              .split("\n")
-              .filter(Boolean)
-              .map((line) => JSON.parse(line))
-              .filter((entry) => entry.argv !== undefined);
+            // SAFETY: Pi keeps its sessions under Chef's data directory, never in the user's ~/.pi.
+            await assert.rejects(access(path.join(directory, ".pi")), { code: "ENOENT" });
 
-            assert.ok(launches.some((entry) => entry.argv.includes("--no-approve")));
+            await accounts.setEnabled(agentAccountId, false);
+            const beforeDisabledStart = await database.snapshot();
+
+            await assert.rejects(conversations.start(command), /disabled/i);
+            assert.deepEqual(await database.snapshot(), beforeDisabledStart);
 
             console.log(
               JSON.stringify({
                 status: status.authentication,
+                version: status.version,
                 models: models.models.length,
-                failures: failures.length,
+                reply: "Hi from Pi.",
               }),
             );
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),

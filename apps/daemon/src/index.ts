@@ -22,7 +22,12 @@ import { WebSocketServer, type RawData, type WebSocket } from "ws";
 
 import { activityDays, activitySince } from "./activity";
 import { AgentAccountLogins } from "./agent-account-login";
-import { AgentAccountError, AgentAccountManager, snapshotAgentAccount } from "./agent-accounts";
+import {
+  AgentAccountError,
+  AgentAccountManager,
+  removeClaudeProfileDirectories,
+  snapshotAgentAccount,
+} from "./agent-accounts";
 import { BotError, Bots, resolveDefaultBotId } from "./bots";
 import { readWorkspaceChanges, readWorkspaceFileDiff } from "./changes";
 import { CommitMessageWriter } from "./commit-message";
@@ -31,7 +36,8 @@ import { CookAssistant } from "./cook-assistant";
 import { DeviceRegistry, RemoteAccessError } from "./devices";
 import { DraftAssistant } from "./draft-assistant";
 import { EngineOptionUnsupported } from "./engines/EngineOptions";
-import { EngineRegistry } from "./engines/EngineRegistry";
+import { PiProviderPolicyError } from "./engines/pi/PiProviderPolicy";
+import { PiRuntime } from "./engines/pi/PiRuntime";
 import { helloReply } from "./environment";
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
 import { forgeItems } from "./forge-items";
@@ -42,6 +48,7 @@ import {
   pairingNetwork,
   TcpListener,
 } from "./listener";
+import { McpServerError, McpServers } from "./mcp-servers";
 import { inspectRepository, RepositoryError, withRepositories } from "./projects";
 import { listSkills, listWorkspaceFiles } from "./prompt-context";
 import {
@@ -61,24 +68,23 @@ import {
   remoteAuthConfig,
 } from "./remote";
 import { PromptRephraser } from "./rephrase";
-import { secretStoreBackend } from "./secrets";
+import { SecretStore, secretStoreBackend } from "./secrets";
 import {
   createSkill,
   deleteSkill,
   installSkills,
   readSkillDocument,
   removeSkill,
-  repositorySkillLocation,
   SkillError,
+  skillLocation,
   skillCatalog,
   updateSkill,
   updateSkills,
-  userSkillLocation,
 } from "./skills";
 import { spending } from "./spending";
 import { TerminalError, TerminalManager } from "./terminals";
 import { inspectThreadCheckout, removeThreadWorktree, repositoryBranches } from "./threads";
-import { forgeStatus, listForgeRepositories, listTools, ToolError, updateHarness } from "./tools";
+import { forgeStatus, listForgeRepositories, listTools, ToolError } from "./tools";
 import { runWorkspaceGit } from "./workspace-git";
 
 initLogger({ env: { service: "chef-daemon" } });
@@ -244,6 +250,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
     yield* attempt(() => chmod(join(dataDir, "chef.sqlite"), 0o600));
     yield* attempt(() => database.interruptTerminalSessions());
     yield* attempt(() => database.interruptConversationRuns());
+    yield* attempt(() => removeClaudeProfileDirectories(dataDir));
     const server = createServer();
     const sockets = new WebSocketServer({ noServer: true, maxPayload: requestPayloadLimit });
     const access = new WeakMap<WebSocket, ConnectionAccess>();
@@ -535,29 +542,33 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
       reportError: (cause) => reportError("terminal_failed", cause),
     });
 
+    const secrets = new SecretStore({
+      directory: dataDir,
+      backend: secretStoreBackend(process.env.CHEF_SECRET_STORE),
+      hasSealedSecrets: () => store.hasSealedSecrets(),
+    });
+
+    const mcpServers = new McpServers({
+      database: store,
+      secrets,
+      dataDirectory: dataDir,
+      changed: () =>
+        void readSnapshot().then(
+          (snapshot) => broadcast({ type: "snapshot-changed", snapshot }),
+          (cause: unknown) => reportError("mcp_failed", cause),
+        ),
+    });
+
     const accounts = new AgentAccountManager(
       store,
       dataDir,
-      secretStoreBackend(process.env.CHEF_SECRET_STORE),
+      new PiRuntime({ dataDirectory: dataDir, database: store, secrets, mcp: mcpServers }),
     );
 
     const bots = new Bots(store);
 
-    yield* attempt(() => accounts.sealPlaintextCustomAgents()).pipe(
-      Effect.tap((sealed) =>
-        sealed > 0
-          ? Effect.sync(() => log.info({ action: "custom_acp_agents_sealed", agents: sealed }))
-          : Effect.void,
-      ),
-      Effect.catch((cause) =>
-        Effect.sync(() => reportError("custom_acp_agents_seal_failed", cause)),
-      ),
-    );
-
-    const logins = new AgentAccountLogins(
-      accounts,
-      (login) => broadcast({ type: "agent-account-login-changed", login }),
-      async () => broadcast({ type: "snapshot-changed", snapshot: await readSnapshot() }),
+    const logins = new AgentAccountLogins(accounts, (login) =>
+      broadcast({ type: "agent-account-login-changed", login }),
     );
 
     const conversations = new ConversationManager(store, dataDir, accounts, {
@@ -575,13 +586,10 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
     async function readSnapshot(): Promise<Snapshot> {
       const snapshot = await store.snapshot();
-      const customAgents = await store.customAcpAgents();
 
       return {
         ...snapshot,
-        agentAccounts: snapshot.agentAccounts.map((account) =>
-          snapshotAgentAccount(account, customAgents),
-        ),
+        agentAccounts: snapshot.agentAccounts.map(snapshotAgentAccount),
         sessions: snapshot.sessions.map((session) =>
           session.kind === "terminal" ? terminals.projectSession(session) : session,
         ),
@@ -589,6 +597,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
         promptQueues: conversations.queues(),
         projectsDirectory,
         defaultBotId: resolveDefaultBotId(snapshot.defaultBotId, snapshot.bots),
+        mcpServers: await mcpServers.list(),
       };
     }
 
@@ -638,8 +647,6 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           { discard: true },
         );
       });
-
-    yield* Scope.addFinalizer(scope, EngineRegistry.stopAll);
 
     yield* Scope.addFinalizer(
       scope,
@@ -805,7 +812,6 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
           if (
             command.type === "tools" ||
-            command.type === "update-harness" ||
             command.type === "agent-account-models" ||
             command.type === "forge-repositories" ||
             command.type === "forge-status"
@@ -814,11 +820,6 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
               Match.withReturnType<Effect.Effect<Response, unknown>>(),
               Match.when({ type: "tools" }, () =>
                 attempt(() => listTools()).pipe(
-                  Effect.map((tools) => ({ id, type: "tools", tools })),
-                ),
-              ),
-              Match.when({ type: "update-harness" }, ({ harness }) =>
-                attempt(() => updateHarness(harness)).pipe(
                   Effect.map((tools) => ({ id, type: "tools", tools })),
                 ),
               ),
@@ -841,6 +842,21 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             );
 
             send(response);
+
+            return;
+          }
+
+          if (
+            command.type === "agent-account-providers" ||
+            command.type === "sign-out-agent-account-provider"
+          ) {
+            const providers = yield* attempt(() =>
+              command.type === "agent-account-providers"
+                ? accounts.providers(command.agentAccountId)
+                : accounts.signOutProvider(command.agentAccountId, command.providerId),
+            );
+
+            send({ id, type: "agent-account-providers", providers });
 
             return;
           }
@@ -1011,35 +1027,17 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             command.type === "update-skills" ||
             command.type === "remove-skill"
           ) {
-            const snapshot = yield* attempt(() => store.snapshot());
-            const account = yield* attempt(() => accounts.account(command.agentAccountId));
+            const location = skillLocation(dataDir);
             const signal = shutdownController.signal;
 
-            if (command.type !== "skill-catalog") {
-              const { target } = command;
-              const repository =
-                target.type === "repository"
-                  ? snapshot.projects
-                      .find((item) => item.id === target.projectId)
-                      ?.repositories.find((item) => item.id === target.repositoryId)
-                  : undefined;
+            if (command.type === "read-skill") {
+              const document = yield* attempt(() => readSkillDocument(location, command.name));
+              send({ id, type: "skill-document", document });
 
-              if (target.type === "repository" && !repository)
-                return yield* Effect.fail(
-                  new RepositoryError("This Repository no longer belongs to the Project."),
-                );
+              return;
+            }
 
-              const location = repository
-                ? repositorySkillLocation(repository.repositoryPath, account.configDirectory)
-                : userSkillLocation(account.configDirectory);
-
-              if (command.type === "read-skill") {
-                const document = yield* attempt(() => readSkillDocument(location, command.name));
-                send({ id, type: "skill-document", document });
-
-                return;
-              }
-
+            if (command.type !== "skill-catalog")
               yield* attempt(() =>
                 Match.value(command).pipe(
                   Match.when({ type: "create-skill" }, (input) => createSkill(location, input)),
@@ -1057,29 +1055,22 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                   Match.exhaustive,
                 ),
               );
-            }
 
-            const catalog = yield* attempt(() =>
-              skillCatalog({
-                configDirectory: account.configDirectory,
-                repositories: snapshot.projects
-                  .filter((project) => project.archivedAt === null)
-                  .flatMap((project) =>
-                    project.repositories.map((repository) => ({
-                      projectId: project.id,
-                      repositoryId: repository.id,
-                      path: repository.repositoryPath,
-                    })),
-                  ),
-              }),
-            );
+            const catalog = yield* attempt(() => skillCatalog(location));
 
             send({ id, type: "skill-catalog", catalog });
 
             return;
           }
 
-          if (command.type === "search-files" || command.type === "list-skills") {
+          if (command.type === "list-skills") {
+            const skills = yield* attempt(() => listSkills(skillLocation(dataDir).directory));
+            send({ id, type: "skills", skills });
+
+            return;
+          }
+
+          if (command.type === "search-files") {
             const snapshot = yield* attempt(() => store.snapshot());
             const project = snapshot.projects.find((item) => item.id === command.projectId);
 
@@ -1103,22 +1094,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                   ?.workspacePath ?? repository.repositoryPath,
             }));
 
-            if (command.type === "search-files") {
-              const files = yield* attempt(() => listWorkspaceFiles(roots, command.query));
-              send({ id, type: "files", files });
-
-              return;
-            }
-
-            const account = yield* attempt(() => accounts.account(command.agentAccountId));
-            const skills = yield* attempt(() =>
-              listSkills({
-                configDirectory: account.configDirectory,
-                repositoryPaths: roots.map((root) => root.path),
-              }),
-            );
-
-            send({ id, type: "skills", skills });
+            const files = yield* attempt(() => listWorkspaceFiles(roots, command.query));
+            send({ id, type: "files", files });
 
             return;
           }
@@ -1130,31 +1107,19 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             return;
           }
 
-          if (command.type === "agent-account-usage") {
-            const usage = yield* attempt(() =>
-              accounts.usage(command.agentAccountId, shutdownController.signal),
-            );
-
-            send({ id, type: "agent-account-usage", usage });
-
-            return;
-          }
-
           if (
             command.type === "start-agent-account-login" ||
-            command.type === "start-new-agent-account-login" ||
-            command.type === "submit-agent-account-login-code" ||
+            command.type === "answer-agent-account-login-prompt" ||
             command.type === "cancel-agent-account-login"
           ) {
             const login = yield* Match.value(command).pipe(
-              Match.when({ type: "start-agent-account-login" }, ({ agentAccountId }) =>
-                attempt(() => logins.start(agentAccountId)),
+              Match.when({ type: "start-agent-account-login" }, ({ agentAccountId, provider }) =>
+                attempt(() => logins.start(agentAccountId, provider)),
               ),
-              Match.when({ type: "start-new-agent-account-login" }, ({ harnessId, name }) =>
-                attempt(() => logins.startNew(harnessId, name)),
-              ),
-              Match.when({ type: "submit-agent-account-login-code" }, ({ agentAccountId, code }) =>
-                attempt(async () => logins.submitCode(agentAccountId, code)),
+              Match.when(
+                { type: "answer-agent-account-login-prompt" },
+                ({ agentAccountId, promptId, value }) =>
+                  attempt(async () => logins.answer(agentAccountId, promptId, value)),
               ),
               Match.when({ type: "cancel-agent-account-login" }, ({ agentAccountId }) =>
                 attempt(() => logins.cancel(agentAccountId)),
@@ -1212,6 +1177,12 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           if (command.type === "cancel-cook-assistant-turn") {
             cookAssistant.cancel(command.requestId);
             send({ id, type: "cook-assistant-turn-cancelled" });
+
+            return;
+          }
+
+          if (command.type === "list-mcp-servers") {
+            send({ id, type: "mcp-servers", mcpServers: yield* attempt(() => mcpServers.list()) });
 
             return;
           }
@@ -1287,7 +1258,6 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             command.type === "resume-queued-prompts" ||
             command.type === "clear-queued-prompts" ||
             command.type === "cancel-run" ||
-            command.type === "rewind-thread" ||
             command.type === "respond-approval"
           ) {
             const delivery = yield* Match.value(command).pipe(
@@ -1308,9 +1278,6 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
               ),
               Match.when({ type: "cancel-run" }, (run) =>
                 attempt(() => conversations.cancel(run.threadId)),
-              ),
-              Match.when({ type: "rewind-thread" }, (rewind) =>
-                attempt(() => conversations.rewind(rewind.threadId, rewind.messageId)),
               ),
               Match.when({ type: "respond-approval" }, (approval) =>
                 attempt(() =>
@@ -1374,28 +1341,12 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           }
 
           let createdProjectId: string | undefined;
-          let createdAgentAccountId: string | undefined;
           let createdDraftId: string | undefined;
 
-          if (command.type === "create-agent-account") {
-            createdAgentAccountId = yield* attempt(() =>
-              accounts.create(command.harnessId, command.name),
-            );
-          } else if (command.type === "create-custom-acp-agent") {
-            createdAgentAccountId = yield* attempt(() =>
-              accounts.createCustom(command.name, command),
-            );
-          } else if (command.type === "update-custom-acp-agent") {
-            yield* attempt(() =>
-              accounts.updateCustom(command.agentAccountId, command.name, command),
-            );
-          } else if (command.type === "rename-agent-account") {
+          if (command.type === "rename-agent-account") {
             yield* attempt(() => accounts.rename(command.agentAccountId, command.name));
           } else if (command.type === "set-agent-account-enabled") {
             yield* attempt(() => accounts.setEnabled(command.agentAccountId, command.enabled));
-          } else if (command.type === "remove-agent-account") {
-            yield* attempt(() => accounts.remove(command.agentAccountId));
-            yield* attempt(() => logins.cancel(command.agentAccountId));
           } else if (command.type === "create-project") {
             const name = command.name;
 
@@ -1570,6 +1521,24 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             yield* attempt(() => bots.reorder(command.botIds));
           } else if (command.type === "set-default-bot") {
             yield* attempt(() => bots.setDefault(command.botId));
+          } else if (command.type === "create-mcp-server") {
+            const { type: _, ...input } = command;
+            yield* attempt(() => mcpServers.create(input));
+          } else if (command.type === "update-mcp-server") {
+            const { type: _, ...input } = command;
+            yield* attempt(() => mcpServers.update(input));
+          } else if (command.type === "remove-mcp-server") {
+            yield* attempt(() => mcpServers.remove(command.name));
+          } else if (command.type === "set-mcp-server-enabled") {
+            yield* attempt(() => mcpServers.setEnabled(command.name, command.enabled));
+          } else if (command.type === "check-mcp-server") {
+            mcpServers.check(command.name);
+          } else if (command.type === "sign-in-mcp-server") {
+            yield* attempt(() => mcpServers.signIn(command.name));
+          } else if (command.type === "cancel-mcp-server-sign-in") {
+            mcpServers.cancelSignIn(command.name);
+          } else if (command.type === "sign-out-mcp-server") {
+            yield* attempt(() => mcpServers.signOut(command.name));
           } else if (command.type === "delete-project") {
             const snapshot = yield* attempt(readSnapshot);
             const project = snapshot.projects.find((item) => item.id === command.projectId);
@@ -1690,15 +1659,6 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             yield* attempt(() => store.selectDiffFile(command.sessionId, command.file));
           } else if (command.type === "set-forge-host-enabled") {
             yield* attempt(() => store.setForgeHostEnabled(command.host, command.enabled));
-          } else if (command.type === "set-agent-account-runtime") {
-            yield* attempt(() =>
-              accounts.setRuntime({
-                agentAccountId: command.agentAccountId,
-                binaryPath: command.binaryPath?.trim() || null,
-                launchArguments: command.launchArguments,
-                autoCompactWindow: command.autoCompactWindow,
-              }),
-            );
           } else if (command.type === "set-agent-account-models") {
             yield* attempt(() => accounts.setModels(command.agentAccountId, command.models));
           } else if (command.type === "set-rephrase-settings") {
@@ -1714,18 +1674,11 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           }
 
           const snapshot = yield* attempt(readSnapshot);
-          const response: Response = createdAgentAccountId
-            ? {
-                id,
-                type: "agent-account-created",
-                agentAccountId: createdAgentAccountId,
-                snapshot,
-              }
-            : createdProjectId
-              ? { id, type: "project-created", snapshot, projectId: createdProjectId }
-              : createdDraftId
-                ? { id, type: "draft-created", snapshot, draftId: createdDraftId }
-                : { id, type: "snapshot", snapshot };
+          const response: Response = createdProjectId
+            ? { id, type: "project-created", snapshot, projectId: createdProjectId }
+            : createdDraftId
+              ? { id, type: "draft-created", snapshot, draftId: createdDraftId }
+              : { id, type: "snapshot", snapshot };
 
           send(response);
 
@@ -1749,7 +1702,9 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                     cause instanceof AgentAccountError ||
                     cause instanceof AgentAccountDisabledError ||
                     cause instanceof BotError ||
-                    cause instanceof RemoteAccessError
+                    cause instanceof McpServerError ||
+                    cause instanceof RemoteAccessError ||
+                    cause instanceof PiProviderPolicyError
                   )
                 )
                   reportError("request_failed", cause);
@@ -1767,7 +1722,9 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                     cause instanceof AgentAccountError ||
                     cause instanceof AgentAccountDisabledError ||
                     cause instanceof BotError ||
-                    cause instanceof RemoteAccessError
+                    cause instanceof McpServerError ||
+                    cause instanceof RemoteAccessError ||
+                    cause instanceof PiProviderPolicyError
                       ? cause.message
                       : "Couldn't process the request. Check the fields and try again.",
                   field:
@@ -1776,12 +1733,17 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                     cause instanceof ConversationError ||
                     cause instanceof AgentAccountError ||
                     cause instanceof AgentAccountDisabledError ||
-                    cause instanceof BotError
+                    cause instanceof BotError ||
+                    cause instanceof McpServerError ||
+                    cause instanceof PiProviderPolicyError
                       ? cause.field
                       : undefined,
                   sourceIndex: cause instanceof RepositoryError ? cause.sourceIndex : undefined,
                   code:
-                    cause instanceof RemoteAccessError || cause instanceof BotError
+                    cause instanceof RemoteAccessError ||
+                    cause instanceof BotError ||
+                    cause instanceof McpServerError ||
+                    cause instanceof PiProviderPolicyError
                       ? cause.code
                       : undefined,
                   details: cause instanceof RemoteAccessError ? cause.details : undefined,
@@ -1828,7 +1790,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
     const shutdown = () => (stopping ??= Effect.runPromise(Scope.close(scope, Exit.void)));
 
     for (const signal of ["SIGINT", "SIGTERM"] as const) {
-      process.once(signal, () => {
+      // SAFETY: signal-exit (loaded by Pi's proper-lockfile) re-sends a signal once only its own listeners remain, which would kill the daemon before its finalizers stop Pi's tool processes; a lasting listener keeps the graceful shutdown in charge, and shutdown() is already idempotent.
+      process.on(signal, () => {
         void shutdown().catch((cause: unknown) => {
           reportError("daemon_shutdown_failed", cause);
           process.exitCode = 1;

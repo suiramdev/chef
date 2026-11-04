@@ -78,12 +78,7 @@ export class ConversationManager {
     if (!project) throw new ConversationError("This Project no longer exists.", "project");
     const agent = await this.accounts.resolve(command.agentAccountId);
 
-    assertEngineOptions(agent.account, {
-      effort: command.effort,
-      fastMode: command.fastMode,
-      planMode: command.planMode ?? false,
-      approvalMode: command.approvalMode,
-    });
+    assertEngineOptions(agent.account, { effort: command.effort });
 
     const createdAt = new Date().toISOString();
     const thread: Thread = {
@@ -95,9 +90,7 @@ export class ConversationManager {
       agentAccountId: agent.account.id,
       model: command.model,
       effort: command.effort,
-      fastMode: command.fastMode,
       approvalMode: command.approvalMode,
-      planMode: command.planMode ?? false,
       workspaces: [],
       layout: defaultThreadLayout,
       lastActivityAt: createdAt,
@@ -212,13 +205,7 @@ export class ConversationManager {
     )
       throw new ConversationError("This agent can't take messages mid-response.");
 
-    const skills = await this.runs.validate(
-      thread,
-      project,
-      agent,
-      command.prompt,
-      command.context,
-    );
+    const skills = await this.runs.validate(thread, project, command.prompt, command.context);
 
     return (
       intent !== "never" &&
@@ -248,21 +235,14 @@ export class ConversationManager {
     if (agent.account.harnessId !== thread.harnessId)
       throw new ConversationError("This Thread's agent account association is invalid.", "account");
 
-    assertEngineOptions(agent.account, {
-      effort: command.effort,
-      fastMode: command.fastMode,
-      planMode: command.planMode ?? false,
-      approvalMode: command.approvalMode,
-    });
+    assertEngineOptions(agent.account, { effort: command.effort });
 
     return {
       thread: {
         ...thread,
         model: command.model,
         effort: command.effort,
-        fastMode: command.fastMode,
         approvalMode: command.approvalMode,
-        planMode: command.planMode ?? false,
       },
       project,
       agent,
@@ -341,16 +321,6 @@ export class ConversationManager {
 
   cancel(threadId: string): Promise<void> {
     return this.runs.cancel(threadId);
-  }
-
-  async rewind(threadId: string, messageId: string): Promise<void> {
-    const thread = (await this.database.snapshot()).threads.find((item) => item.id === threadId);
-
-    if (!thread) throw new ConversationError("This Thread no longer exists.");
-    if (!thread.harnessId || !EngineRegistry.find(thread.harnessId)?.capabilities.session.rewind)
-      throw new ConversationError("This Thread's harness doesn't support rewinding.");
-
-    await this.runs.rewind(threadId, messageId);
   }
 
   async respond(

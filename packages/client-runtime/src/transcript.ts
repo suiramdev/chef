@@ -1,4 +1,4 @@
-import { type ConversationEvent, type ConversationStatus, withoutRewoundRuns } from "@chef/domain";
+import type { ConversationEvent, ConversationStatus } from "@chef/domain";
 
 export type TranscriptItem =
   | {
@@ -63,7 +63,7 @@ export function buildTranscript(events: ReadonlyArray<ConversationEvent>): Array
     } else items[position] = item;
   };
 
-  for (const event of withoutRewoundRuns(events)) {
+  for (const event of events) {
     if (event.type === "message-start") {
       upsert(`message:${event.messageId}`, {
         kind: "message",
@@ -123,10 +123,8 @@ export function buildTranscript(events: ReadonlyArray<ConversationEvent>): Array
 export function latestRunStatus(
   events: ReadonlyArray<ConversationEvent>,
 ): ConversationStatus | null {
-  const visible = withoutRewoundRuns(events);
-
-  for (let index = visible.length - 1; index >= 0; index -= 1) {
-    const event = visible[index];
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index];
 
     if (event?.type === "run-status") return event.status;
   }

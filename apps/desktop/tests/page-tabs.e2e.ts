@@ -1,27 +1,11 @@
-import { execFileSync } from "node:child_process";
-import { symlink } from "node:fs/promises";
-import path from "node:path";
-
 import { expect, test } from "@playwright/test";
 
-import { installClaudeFixture } from "./claude-fixture";
-import { withDesktop } from "./desktop-fixture";
+import { withPiDesktop } from "./pi-fixture";
 
 test("page tabs keep the New thread and follow-up drafts while switching to Settings and back", async () => {
-  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(90_000);
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
-    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
-    const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-    await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
-
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory,
-      CHEF_NODE_EXECUTABLE: process.execPath,
-      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-    });
+  await withPiDesktop(async (_desktop, pi) => {
+    const { window } = await pi.launch();
 
     const created = await window.evaluate(() =>
       globalThis.window.chef.request({ type: "create-project", name: "Tabs", sources: [] }),

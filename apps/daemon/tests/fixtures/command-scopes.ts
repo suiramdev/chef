@@ -116,7 +116,13 @@ await Effect.runPromise(
             assert.ok(hello.type === "hello");
             assert.deepEqual(hello.scopes, ["read", "operate"]);
 
-            assert.equal((yield* remote.request({ type: "snapshot" })).type, "snapshot");
+            const visible = yield* remote.request({ type: "snapshot" });
+            assert.ok(visible.type === "snapshot", JSON.stringify(visible));
+            const piAccount = visible.snapshot.agentAccounts.find(
+              (item) => item.harnessId === "pi",
+            );
+
+            assert.ok(piAccount);
             assert.notEqual(
               (yield* remote.request({ type: "set-thread-read", threadId, read: true })).type,
               "error",
@@ -132,7 +138,11 @@ await Effect.runPromise(
                 action: { kind: "commit", message: "Not allowed", amend: false, push: false },
               }),
               yield* remote.request({ type: "create-project", name: "Nope", sources: [] }),
-              yield* remote.request({ type: "update-harness", harness: "claude" }),
+              yield* remote.request({
+                type: "rename-agent-account",
+                agentAccountId: piAccount.id,
+                name: "Hijacked",
+              }),
               yield* remote.request({ type: "rename-machine", name: "Hijacked" }),
             ];
 

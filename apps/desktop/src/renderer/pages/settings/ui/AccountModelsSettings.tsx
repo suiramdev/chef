@@ -115,7 +115,6 @@ export function AccountModelsSettings({
         custom: true,
         favorite: false,
         enabled: true,
-        fastMode: false,
         reasoning: false,
         effortLevels: [],
       },
@@ -131,11 +130,7 @@ export function AccountModelsSettings({
   function row(model: VisibleModel) {
     const group = models.filter((item) => item.favorite === model.favorite);
     const index = group.findIndex((item) => item.id === model.id);
-    const tags = [
-      model.fastMode && "Fast mode",
-      model.reasoning && "Reasoning",
-      model.custom && "Custom",
-    ].filter(Boolean);
+    const tags = [model.reasoning && "Reasoning", model.custom && "Custom"].filter(Boolean);
 
     return (
       <li key={model.id} className="flex h-10 items-center gap-2 px-3">

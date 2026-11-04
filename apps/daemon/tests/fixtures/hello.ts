@@ -52,7 +52,11 @@ await Effect.runPromise(
             assert.equal(hello.managed, false);
             assert.deepEqual(hello.scopes, ["admin"], "the Unix socket is fully trusted");
             assert.equal(hello.capabilities["tcp-listener"], false);
-            assert.equal(hello.capabilities["engine:claude"], true);
+            assert.deepEqual(
+              Object.keys(hello.capabilities).filter((key) => key.startsWith("engine:")),
+              ["engine:pi"],
+            );
+
             assert.equal(typeof hello.capabilities["request-payload-limit"], "number");
             assert.match(hello.daemonVersion, /^\d+\.\d+\.\d+/);
 

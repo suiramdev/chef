@@ -7,7 +7,6 @@ import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import { ComposerControlSeparator } from "@chef/ui/components/composer";
-import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Spinner } from "@chef/ui/components/spinner";
@@ -22,10 +21,10 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { toast } from "sonner";
 
 import { ApprovalModeControl } from "../../../features/select-approval-mode";
 import {
+  harnessName,
   hasTraits,
   ModelSelector,
   supportedTraits,
@@ -33,14 +32,9 @@ import {
   useAccountModels,
   type ModelTraits,
 } from "../../../features/select-model";
-import { PlanModeControl } from "../../../features/toggle-plan-mode";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
-import {
-  engineEnforcesApprovals,
-  engineSupports,
-  type EngineAccount,
-} from "../../../shared/lib/engine-capabilities";
+import { engineSupports } from "../../../shared/lib/engine-capabilities";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import {
   emptyComposerValue,
@@ -49,8 +43,6 @@ import {
   promptContext,
   PromptSubmit,
   messageMention,
-  sentMention,
-  withoutMention,
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
@@ -61,7 +53,6 @@ import type {
 } from "../model/conversation-projection";
 import { useCookingPhrase } from "../model/cooking-phrases";
 import { promptDelivery } from "../model/prompt-delivery";
-import { rewindBlocker } from "../model/rewind";
 import type { ConversationState } from "../model/use-conversation";
 import { ApprovalRequest } from "./ApprovalRequest";
 import { Message } from "./conversation-transcript";
@@ -95,32 +86,6 @@ const delegationStatusLabels: Record<Delegation["status"], string> = {
 
 const isActive = (status: Delegation["status"] | "idle") =>
   ["preparing", "running", "awaiting-approval"].includes(status);
-
-function restoredPrompt(
-  message: ConversationMessage,
-  repositories: Project["repositories"],
-): ComposerEditorValue {
-  const restored = (message.context?.mentions ?? []).flatMap(({ start, end, target }) =>
-    start < end && end <= message.text.length
-      ? [
-          {
-            target,
-            item: {
-              start,
-              end,
-              mention: sentMention(target, message.text.slice(start, end), repositories),
-            },
-          },
-        ]
-      : [],
-  );
-
-  return restored.reduce<ComposerEditorValue>(
-    (value, { target, item }) =>
-      target.type === "attachment" ? withoutMention(value, item.mention.key) : value,
-    { text: message.text, mentions: restored.map(({ item }) => item) },
-  );
-}
 
 function DelegatedRun({ delegation }: { delegation: Delegation }) {
   const active = isActive(delegation.status);
@@ -358,9 +323,7 @@ const ConversationTranscript = memo(function ConversationTranscript({
   active,
   connectionLost,
   pullRequests,
-  account,
   onReply,
-  onRewind,
   onFollowChange,
   viewportRef,
 }: {
@@ -370,9 +333,7 @@ const ConversationTranscript = memo(function ConversationTranscript({
   active: boolean;
   connectionLost: boolean;
   pullRequests?: ReactNode;
-  account: EngineAccount | undefined;
   onReply(message: ConversationMessage): void;
-  onRewind(message: ConversationMessage): Promise<boolean>;
   onFollowChange(following: boolean): void;
   viewportRef: RefObject<HTMLElement | null>;
 }) {
@@ -425,7 +386,13 @@ const ConversationTranscript = memo(function ConversationTranscript({
                 <Message
                   key={message.id}
                   from={message.role}
-                  label={message.role === "user" ? "You" : (thread.harnessId ?? "Agent")}
+                  label={
+                    message.role === "user"
+                      ? "You"
+                      : thread.harnessId
+                        ? harnessName(thread.harnessId)
+                        : "Agent"
+                  }
                   context={
                     message.context && (
                       <MessageAttachments
@@ -448,19 +415,6 @@ const ConversationTranscript = memo(function ConversationTranscript({
                         createdAt={message.createdAt}
                         align={message.role === "user" ? "end" : "start"}
                         onReply={message.text.trim() ? () => onReply(message) : undefined}
-                        rewind={{
-                          role: message.role,
-                          disabledReason: rewindBlocker(
-                            account,
-                            {
-                              entries: conversation.entries,
-                              active,
-                              connected: !connectionLost,
-                            },
-                            message,
-                          ),
-                          onRewind: () => onRewind(message),
-                        }}
                       />
                     )
                   }
@@ -632,16 +586,14 @@ export function ThreadConversation({
   const input = useRef<PromptComposerHandle>(null);
   const restoreFocus = useRef(false);
   const focusComposer = useRef(false);
-  const shownThreadId = useRef(thread.id);
   const viewport = useRef<HTMLElement>(null);
   const [following, setFollowing] = useState(true);
   const [selection, setSelection] = useState<{ model: string | null; traits: ModelTraits }>({
     model: thread.model,
-    traits: { effort: thread.effort, fastMode: thread.fastMode },
+    traits: { effort: thread.effort },
   });
 
   const [approvalMode, setApprovalMode] = useState(thread.approvalMode);
-  const [planMode, setPlanMode] = useState(thread.planMode);
 
   const catalog = useAccountModels(thread.agentAccountId);
   const selectedModel =
@@ -687,7 +639,7 @@ export function ThreadConversation({
     return () => cancelAnimationFrame(frame);
   }, [prompt]);
 
-  const harness = thread.harnessId ?? "Agent";
+  const harness = thread.harnessId ? harnessName(thread.harnessId) : "Agent";
   const reply = useCallback(
     (message: ConversationMessage) => {
       const mention = messageMention(
@@ -718,58 +670,16 @@ export function ThreadConversation({
     [harness],
   );
 
-  const threadId = thread.id;
-  const repositories = project.repositories;
-
-  useEffect(() => {
-    shownThreadId.current = threadId;
-  }, [threadId]);
-
-  const rewind = useCallback(
-    async (message: ConversationMessage) => {
-      const rewound = await Effect.runPromise(
-        Effect.tryPromise({
-          try: () => desktop.rewindThread(threadId, message.messageId),
-          catch: (failure) => failure,
-        }).pipe(
-          Effect.as(true),
-          Effect.catch((failure) =>
-            Effect.sync(() => {
-              toast.error(userMessage(failure));
-
-              return false;
-            }),
-          ),
-        ),
-      );
-
-      if (!rewound) return false;
-
-      if (mounted.current && shownThreadId.current === threadId && message.role === "user") {
-        focusComposer.current = true;
-        setError(undefined);
-        setPrompt(restoredPrompt(message, repositories));
-      }
-
-      return true;
-    },
-    [threadId, repositories],
-  );
-
   useEffect(() => {
     setSelection({
       model: thread.model,
-      traits: { effort: thread.effort, fastMode: thread.fastMode },
+      traits: { effort: thread.effort },
     });
-  }, [thread.model, thread.effort, thread.fastMode]);
+  }, [thread.model, thread.effort]);
 
   useEffect(() => {
     setApprovalMode(thread.approvalMode);
   }, [thread.approvalMode]);
-
-  useEffect(() => {
-    setPlanMode(thread.planMode);
-  }, [thread.planMode]);
 
   useEffect(() => {
     setPrompt(projectIndependentValue);
@@ -842,9 +752,7 @@ export function ThreadConversation({
             context: promptContext(prompt, attachments),
             model: selection.model,
             effort: selection.traits.effort,
-            fastMode: selection.traits.fastMode,
-            approvalMode: engineEnforcesApprovals(account) ? approvalMode : "auto",
-            planMode: planMode && engineSupports(account, "approvals.planMode"),
+            approvalMode,
             delivery: promptDelivery(active, busyDelivery, canSteer),
           }),
         catch: (failure) => failure,
@@ -894,9 +802,7 @@ export function ThreadConversation({
           active={active}
           connectionLost={connectionLost}
           pullRequests={pullRequests}
-          account={account}
           onReply={reply}
-          onRewind={rewind}
           onFollowChange={setFollowing}
           viewportRef={viewport}
         />
@@ -1014,20 +920,11 @@ export function ThreadConversation({
                     />
                   </>
                 )}
-                {engineEnforcesApprovals(account) && (
-                  <ApprovalModeControl
-                    value={approvalMode}
-                    onValueChange={setApprovalMode}
-                    disabled={sending}
-                  />
-                )}
-                {engineSupports(account, "approvals.planMode") && (
-                  <PlanModeControl
-                    value={planMode}
-                    onValueChange={setPlanMode}
-                    disabled={sending}
-                  />
-                )}
+                <ApprovalModeControl
+                  value={approvalMode}
+                  onValueChange={setApprovalMode}
+                  disabled={sending}
+                />
               </>
             }
             submit={

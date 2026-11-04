@@ -8,10 +8,9 @@ import { providerState } from "../src/renderer/features/select-model/model/provi
 
 const account: AgentAccount = {
   id: "00000000-0000-4000-8000-000000000001",
-  harnessId: "omp",
-  name: "OMP",
+  harnessId: "pi",
+  name: "Pi",
   enabled: true,
-  configDirectory: null,
 };
 
 const status = (overrides: Partial<AgentAccountStatus>): AgentAccountStatus => ({
@@ -20,7 +19,6 @@ const status = (overrides: Partial<AgentAccountStatus>): AgentAccountStatus => (
   authentication: "ready",
   authKind: "other",
   identity: null,
-  subscriptionType: null,
   version: "1.0.0",
   message: null,
   ...overrides,
@@ -31,7 +29,7 @@ const state = (overrides: Partial<AgentAccountStatus>) =>
 
 describe("provider state in the model picker", () => {
   test("an engine ready on its own sign-in shows no billing warning", () => {
-    expect(state({ message: "Sign-in managed by OMP." })).toEqual({ disabled: false });
+    expect(state({ message: "Sign-in managed by Pi." })).toEqual({ disabled: false });
   });
 
   test("real failures keep their warning", () => {

@@ -2,142 +2,71 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { EngineCapabilities, type AgentAccount } from "@chef/domain";
+import type { EffortLevel } from "@chef/domain";
 import { SnapshotAgentAccount } from "@chef/protocol";
 import { Schema } from "effect";
 
 import { snapshotAgentAccount } from "../src/agent-accounts";
-import { ompDriver, opencodeAcpDriver } from "../src/engines/acp/AcpDriver";
-import { claudeCodeDriver } from "../src/engines/claude/ClaudeCodeDriver";
-import { claudeModels } from "../src/engines/claude/ClaudeProbe";
-import { codexDriver } from "../src/engines/codex/CodexDriver";
-import {
-  EngineOptionUnsupported,
-  effectiveApprovalMode,
-  unsupportedEngineOption,
-  type RequestedEngineOptions,
-} from "../src/engines/EngineOptions";
-import { openCodeDriver } from "../src/engines/opencode/OpenCodeDriver";
+import { EngineOptionUnsupported, unsupportedEngineOption } from "../src/engines/EngineOptions";
 import { piDriver } from "../src/engines/pi/PiDriver";
 
-const account = (harnessId: AgentAccount["harnessId"]): AgentAccount => ({
-  id: "6f1c5d8e-6d0b-4c1a-9a51-6d1f4c2b9e10",
-  harnessId,
-  name: "Personal",
-  enabled: true,
-  configDirectory: null,
-});
-
-const everything: RequestedEngineOptions = {
-  effort: "high",
-  fastMode: true,
-  planMode: true,
-  approvalMode: "ask",
+const withoutEffort = {
+  displayName: "Fake Engine",
+  capabilities: {
+    ...piDriver.capabilities,
+    options: { ...piDriver.capabilities.options, effort: false },
+  },
 };
 
 describe("engine capabilities", () => {
-  test("the snapshot carries the Claude driver's capabilities", () => {
-    const projected = snapshotAgentAccount(account("claude"));
+  test("a Pi account reaches clients as a valid snapshot account carrying Pi's capabilities", () => {
+    const projected = snapshotAgentAccount({
+      id: "6f1c5d8e-6d0b-4c1a-9a51-6d1f4c2b9e10",
+      harnessId: "pi",
+      name: "Pi",
+      enabled: true,
+    });
 
-    expect(projected.capabilities).toEqual(claudeCodeDriver.capabilities);
     expect(Schema.is(SnapshotAgentAccount)(projected)).toBe(true);
-    expect(Schema.is(EngineCapabilities)(projected.capabilities)).toBe(true);
+    expect(projected.capabilities).toEqual(piDriver.capabilities);
   });
 
-  test("the snapshot carries the Codex driver's capabilities", () => {
-    const projected = snapshotAgentAccount(account("codex"));
+  const rows: ReadonlyArray<{
+    readonly name: string;
+    readonly driver: Pick<typeof piDriver, "displayName" | "capabilities">;
+    readonly effort: EffortLevel | null;
+    readonly refused: boolean;
+  }> = [
+    { name: "Pi takes an effort level", driver: piDriver, effort: "high", refused: false },
+    { name: "Pi takes the default effort", driver: piDriver, effort: null, refused: false },
+    {
+      name: "an engine without effort refuses an effort level",
+      driver: withoutEffort,
+      effort: "low",
+      refused: true,
+    },
+    {
+      name: "an engine without effort takes the default effort",
+      driver: withoutEffort,
+      effort: null,
+      refused: false,
+    },
+  ];
 
-    expect(projected.capabilities).toEqual(codexDriver.capabilities);
-    expect(Schema.is(SnapshotAgentAccount)(projected)).toBe(true);
-  });
+  for (const row of rows)
+    test(row.name, () => {
+      const refusal = unsupportedEngineOption(row.driver, { effort: row.effort });
 
-  test("an account without a driver keeps no capabilities", () => {
-    expect(snapshotAgentAccount(account("amp"))).toEqual(account("amp"));
-  });
+      expect(refusal === null).toBe(!row.refused);
+    });
 
-  test("Claude models announce their own effort levels and fast mode", () => {
-    const { models } = claudeModels([
-      {
-        value: "opus",
-        displayName: "Opus",
-        description: "Most capable",
-        supportsEffort: true,
-        supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"],
-        supportsFastMode: true,
-      },
-      { value: "haiku", displayName: "Haiku", description: "Fastest" },
-    ]);
+  test("a refused effort is a typed error naming the engine and the option", () => {
+    const refusal = unsupportedEngineOption(withoutEffort, { effort: "high" });
 
-    expect(
-      models.map(({ id, effortLevels, fastMode }) => ({ id, effortLevels, fastMode })),
-    ).toEqual([
-      { id: "opus", effortLevels: ["low", "medium", "high", "xhigh", "max"], fastMode: true },
-      { id: "haiku", effortLevels: [], fastMode: false },
-    ]);
-  });
-
-  test("only Claude Code can rewind its session", () => {
-    expect(
-      [claudeCodeDriver, codexDriver, piDriver, openCodeDriver, ompDriver, opencodeAcpDriver].map(
-        (driver) => [driver.kind, driver.capabilities.session.rewind] as const,
-      ),
-    ).toEqual([
-      ["claude-code", true],
-      ["codex", false],
-      ["pi", false],
-      ["opencode", false],
-      ["omp", false],
-      ["opencode-acp", false],
-    ]);
-  });
-
-  test("Claude accepts every option Chef can send today", () => {
-    expect(unsupportedEngineOption(claudeCodeDriver, everything)).toBeNull();
-  });
-
-  test("an option the engine lacks is rejected with a typed error", () => {
-    const bare = {
-      displayName: "Fake Engine",
-      capabilities: {
-        ...claudeCodeDriver.capabilities,
-        approvals: { ...claudeCodeDriver.capabilities.approvals, enforcement: "none" as const },
-        options: { ...claudeCodeDriver.capabilities.options, effort: false, fastMode: false },
-      },
-    };
-
-    const reject = (options: Partial<RequestedEngineOptions>) =>
-      unsupportedEngineOption(bare, {
-        effort: null,
-        fastMode: false,
-        planMode: false,
-        approvalMode: "auto",
-        ...options,
-      });
-
-    expect(reject({})).toBeNull();
-    expect(reject({ effort: "high" })).toBeInstanceOf(EngineOptionUnsupported);
-    expect(reject({ effort: "high" })?.option).toBe("effort");
-    expect(reject({ fastMode: true })?.option).toBe("fastMode");
-    expect(reject({ approvalMode: "ask" })?.option).toBe("approvalMode");
-    expect(reject({ approvalMode: "ask" })?.message).toStartWith("Fake Engine ");
-    expect(
-      unsupportedEngineOption(
-        {
-          ...bare,
-          capabilities: {
-            ...bare.capabilities,
-            approvals: { ...bare.capabilities.approvals, planMode: false },
-          },
-        },
-        { effort: null, fastMode: false, planMode: true, approvalMode: "auto" },
-      )?.option,
-    ).toBe("planMode");
-  });
-
-  test("a missing approval mode means auto without approvals and ask with them", () => {
-    expect(effectiveApprovalMode(piDriver, undefined)).toBe("auto");
-    expect(effectiveApprovalMode(claudeCodeDriver, undefined)).toBe("ask");
-    expect(effectiveApprovalMode(piDriver, "ask")).toBe("ask");
-    expect(effectiveApprovalMode(claudeCodeDriver, "auto")).toBe("auto");
+    expect(refusal).toBeInstanceOf(EngineOptionUnsupported);
+    expect(refusal?.option).toBe("effort");
+    expect(refusal?.message).toBe(
+      "Fake Engine doesn't support effort levels. Use the default effort.",
+    );
   });
 });

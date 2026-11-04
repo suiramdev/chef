@@ -125,11 +125,6 @@
     "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":12,\"createdAt\":\"2026-03-02T09:00:31.250Z\",\"type\":\"approval-resolved\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006\",\"decision\":\"deny\"}"
   },
   {
-    "name": "golden plan mode approval: approval-requested (approvalId+toolName+callId+input+plan)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":10,\"createdAt\":\"2026-03-02T09:00:32.500Z\",\"type\":\"approval-requested\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006\",\"toolName\":\"ExitPlanMode\",\"callId\":\"plan-exit\",\"input\":\"{\\\"plan\\\":\\\"1. Sort the shelves.\\\\n2. Label the jars.\\\"}\",\"plan\":\"1. Sort the shelves.\\n2. Label the jars.\"}"
-  },
-  {
     "name": "golden failed run: run-status (status+message, failed)",
     "schema": "ConversationEvent",
     "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":13,\"createdAt\":\"2026-03-02T09:00:33.750Z\",\"type\":\"run-status\",\"status\":\"failed\",\"message\":\"Controlled CLI lost the inventory.\"}"
@@ -242,7 +237,7 @@
   {
     "name": "approval-requested with every optional field",
     "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":17,\"type\":\"approval-requested\",\"approvalId\":\"approval-2\",\"toolName\":\"ExitPlanMode\",\"callId\":\"toolu_03\",\"input\":\"{\\\"plan\\\":\\\"x\\\"}\",\"questions\":[{\"question\":\"Pick\",\"options\":[],\"multiSelect\":true}],\"plan\":\"x\",\"alwaysAllow\":{\"label\":\"Always\"}}"
+    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":17,\"type\":\"approval-requested\",\"approvalId\":\"approval-2\",\"toolName\":\"AskUserQuestion\",\"callId\":\"toolu_03\",\"input\":\"{\\\"question\\\":\\\"x\\\"}\",\"questions\":[{\"question\":\"Pick\",\"options\":[],\"multiSelect\":true}],\"alwaysAllow\":{\"label\":\"Always\"}}"
   },
   {
     "name": "approval-resolved deny",
@@ -433,23 +428,23 @@
   {
     "name": "agent account settings defaults",
     "schema": "AgentAccountSettings",
-    "stored": "{\"agentAccountId\":\"00000000-0000-4000-8000-000000000920\",\"binaryPath\":null,\"launchArguments\":[],\"autoCompactWindow\":null,\"defaultModel\":null,\"defaultEffort\":null,\"titleModel\":null,\"models\":[]}"
+    "stored": "{\"agentAccountId\":\"00000000-0000-4000-8000-000000000920\",\"defaultModel\":null,\"defaultEffort\":null,\"titleModel\":null,\"models\":[]}"
   },
   {
     "name": "agent account settings customised",
     "schema": "AgentAccountSettings",
-    "stored": "{\"agentAccountId\":\"00000000-0000-4000-8000-000000000920\",\"binaryPath\":\"/opt/claude/bin/claude\",\"launchArguments\":[\"--verbose\",\"--debug=api\"],\"autoCompactWindow\":400000,\"defaultModel\":\"claude-opus-4-5\",\"defaultEffort\":\"xhigh\",\"titleModel\":\"claude-haiku-4-5\",\"models\":[{\"id\":\"claude-opus-4-5\",\"name\":null,\"custom\":false,\"favorite\":true,\"enabled\":true},{\"id\":\"my-proxy/model\",\"name\":\"Proxy model\",\"custom\":true,\"favorite\":false,\"enabled\":false}]}"
+    "stored": "{\"agentAccountId\":\"00000000-0000-4000-8000-000000000920\",\"defaultModel\":\"claude-opus-4-5\",\"defaultEffort\":\"xhigh\",\"titleModel\":\"claude-haiku-4-5\",\"models\":[{\"id\":\"claude-opus-4-5\",\"name\":null,\"custom\":false,\"favorite\":true,\"enabled\":true},{\"id\":\"my-proxy/model\",\"name\":\"Proxy model\",\"custom\":true,\"favorite\":false,\"enabled\":false}]}"
   },
   {
-    "name": "agent account settings with out-of-range compact window",
+    "name": "agent account settings with a default model id containing spaces",
     "schema": "AgentAccountSettings",
-    "stored": "{\"agentAccountId\":\"00000000-0000-4000-8000-000000000920\",\"binaryPath\":null,\"launchArguments\":[],\"autoCompactWindow\":5,\"defaultModel\":null,\"defaultEffort\":null,\"titleModel\":null,\"models\":[]}",
+    "stored": "{\"agentAccountId\":\"00000000-0000-4000-8000-000000000920\",\"defaultModel\":\"claude opus\",\"defaultEffort\":null,\"titleModel\":null,\"models\":[]}",
     "invalid": true
   },
   {
-    "name": "agent account settings with empty launch argument",
+    "name": "agent account settings with a blank model name",
     "schema": "AgentAccountSettings",
-    "stored": "{\"agentAccountId\":\"00000000-0000-4000-8000-000000000920\",\"binaryPath\":null,\"launchArguments\":[\"\"],\"autoCompactWindow\":null,\"defaultModel\":null,\"defaultEffort\":null,\"titleModel\":null,\"models\":[]}",
+    "stored": "{\"agentAccountId\":\"00000000-0000-4000-8000-000000000920\",\"defaultModel\":null,\"defaultEffort\":null,\"titleModel\":null,\"models\":[{\"id\":\"my-proxy/model\",\"name\":\" \",\"custom\":true,\"favorite\":false,\"enabled\":true}]}",
     "invalid": true
   }
 ]

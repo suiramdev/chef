@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { execFile } from "node:child_process";
-import { chmod, copyFile, mkdtemp, rm, symlink } from "node:fs/promises";
+import { mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,7 +12,7 @@ import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/errors";
 
-test("a Pi account reports status, models and usage and runs an auto conversation through the daemon", async () => {
+test("the seeded Pi account runs in the daemon without a pi binary: status, models and a titled conversation in ask mode, and refuses runs once disabled", async () => {
   const execute = promisify(execFile);
 
   await runPromise(
@@ -21,6 +21,7 @@ test("a Pi account reports status, models and usage and runs an auto conversatio
       (directory) =>
         attempt(async () => {
           const outfile = path.join(directory, "pi-account.mjs");
+          // SAFETY: the Pi SDK stays external; bundled, it can't find its own package and reports version 0.0.0.
           await execute(process.execPath, [
             "build",
             fileURLToPath(new URL("./fixtures/pi-account.ts", import.meta.url)),
@@ -30,9 +31,11 @@ test("a Pi account reports status, models and usage and runs an auto conversatio
             "--external",
             "better-sqlite3",
             "--external",
-            "@anthropic-ai/claude-agent-sdk",
-            "--external",
             "@napi-rs/keyring",
+            "--external",
+            "@earendil-works/pi-coding-agent",
+            "--external",
+            "@earendil-works/pi-ai",
           ]);
 
           await symlink(
@@ -41,14 +44,7 @@ test("a Pi account reports status, models and usage and runs an auto conversatio
             "dir",
           );
 
-          const executable = path.join(directory, "pi");
-          await copyFile(
-            fileURLToPath(new URL("./fixtures/controlled-pi.mjs", import.meta.url)),
-            executable,
-          );
-
-          await chmod(executable, 0o700);
-          const { stdout } = await execute("node", [outfile, executable], {
+          const { stdout } = await execute("node", [outfile], {
             timeout: 60_000,
             maxBuffer: 1024 * 1024,
           });
@@ -58,7 +54,7 @@ test("a Pi account reports status, models and usage and runs an auto conversatio
           expect(JSON.parse(stdout.trim().split("\n").at(-1) ?? "")).toMatchObject({
             status: "ready",
             models: 2,
-            failures: 1,
+            reply: "Hi from Pi.",
           });
         }),
       (directory) =>

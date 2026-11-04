@@ -39,10 +39,8 @@ export const cookAssistantRequests: GenerationRequestsConfig = {
   },
 };
 
-export const cookAssistantFallbackHarnesses = ["claude", "codex", "opencode"] as const;
-
 export const cookAssistantDisabledMessage =
-  "The cook assistant needs Claude, Codex or OpenCode. Add or turn on one of these agent accounts in Settings, or start from a blank cook.";
+  "The cook assistant needs Pi. Turn on Pi and add a model provider in Settings, or start from a blank cook.";
 
 type CookAssistantSnapshot = {
   readonly agentAccounts: ReadonlyArray<AgentAccount>;
@@ -74,13 +72,7 @@ export function cookAssistantAccount(
       : accounts.find((account) => account.id === bot.agentAccountId)
     : undefined;
 
-  return (
-    preferred ??
-    cookAssistantFallbackHarnesses
-      .map((harnessId) => accounts.find((account) => account.harnessId === harnessId))
-      .find((account) => account !== undefined) ??
-    null
-  );
+  return preferred ?? accounts.find((account) => account.harnessId === "pi") ?? null;
 }
 
 const ProposedSheet = Schema.Struct({

@@ -112,7 +112,6 @@ export default function ThreadScreen() {
           prompt: prompt.trim(),
           model: thread.model,
           effort: thread.effort,
-          fastMode: thread.fastMode,
           approvalMode: thread.approvalMode,
           context: { mentions: [], attachmentIds: [] },
         },

@@ -411,23 +411,6 @@
     "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":12,\"createdAt\":\"2026-03-02T09:00:31.250Z\",\"type\":\"approval-resolved\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006\",\"decision\":\"deny\"}"
   },
   {
-    "name": "golden plan mode approval: approval-requested (approvalId+toolName+callId+input+plan)",
-    "decodes": true,
-    "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
-      "runId": "00000000-0000-4000-8000-000000000003",
-      "sequence": 10,
-      "createdAt": "2026-03-02T09:00:32.500Z",
-      "type": "approval-requested",
-      "approvalId": "00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006",
-      "toolName": "ExitPlanMode",
-      "callId": "plan-exit",
-      "input": "{\"plan\":\"1. Sort the shelves.\\n2. Label the jars.\"}",
-      "plan": "1. Sort the shelves.\n2. Label the jars."
-    },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":10,\"createdAt\":\"2026-03-02T09:00:32.500Z\",\"type\":\"approval-requested\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006\",\"toolName\":\"ExitPlanMode\",\"callId\":\"plan-exit\",\"input\":\"{\\\"plan\\\":\\\"1. Sort the shelves.\\\\n2. Label the jars.\\\"}\",\"plan\":\"1. Sort the shelves.\\n2. Label the jars.\"}"
-  },
-  {
     "name": "golden failed run: run-status (status+message, failed)",
     "decodes": true,
     "decoded": {
@@ -858,9 +841,9 @@
       "createdAt": "2026-03-02T10:00:00.000Z",
       "type": "approval-requested",
       "approvalId": "approval-2",
-      "toolName": "ExitPlanMode",
+      "toolName": "AskUserQuestion",
       "callId": "toolu_03",
-      "input": "{\"plan\":\"x\"}",
+      "input": "{\"question\":\"x\"}",
       "questions": [
         {
           "question": "Pick",
@@ -868,12 +851,11 @@
           "multiSelect": true
         }
       ],
-      "plan": "x",
       "alwaysAllow": {
         "label": "Always"
       }
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":17,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"approval-requested\",\"approvalId\":\"approval-2\",\"toolName\":\"ExitPlanMode\",\"callId\":\"toolu_03\",\"input\":\"{\\\"plan\\\":\\\"x\\\"}\",\"questions\":[{\"question\":\"Pick\",\"options\":[],\"multiSelect\":true}],\"plan\":\"x\",\"alwaysAllow\":{\"label\":\"Always\"}}"
+    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":17,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"approval-requested\",\"approvalId\":\"approval-2\",\"toolName\":\"AskUserQuestion\",\"callId\":\"toolu_03\",\"input\":\"{\\\"question\\\":\\\"x\\\"}\",\"questions\":[{\"question\":\"Pick\",\"options\":[],\"multiSelect\":true}],\"alwaysAllow\":{\"label\":\"Always\"}}"
   },
   {
     "name": "approval-resolved deny",
@@ -1246,24 +1228,18 @@
     "decodes": true,
     "decoded": {
       "agentAccountId": "00000000-0000-4000-8000-000000000920",
-      "binaryPath": null,
-      "launchArguments": [],
-      "autoCompactWindow": null,
       "models": [],
       "defaultModel": null,
       "defaultEffort": null,
       "titleModel": null
     },
-    "encoded": "{\"agentAccountId\":\"00000000-0000-4000-8000-000000000920\",\"binaryPath\":null,\"launchArguments\":[],\"autoCompactWindow\":null,\"models\":[],\"defaultModel\":null,\"defaultEffort\":null,\"titleModel\":null}"
+    "encoded": "{\"agentAccountId\":\"00000000-0000-4000-8000-000000000920\",\"models\":[],\"defaultModel\":null,\"defaultEffort\":null,\"titleModel\":null}"
   },
   {
     "name": "agent account settings customised",
     "decodes": true,
     "decoded": {
       "agentAccountId": "00000000-0000-4000-8000-000000000920",
-      "binaryPath": "/opt/claude/bin/claude",
-      "launchArguments": ["--verbose", "--debug=api"],
-      "autoCompactWindow": 400000,
       "models": [
         {
           "id": "claude-opus-4-5",
@@ -1284,14 +1260,14 @@
       "defaultEffort": "xhigh",
       "titleModel": "claude-haiku-4-5"
     },
-    "encoded": "{\"agentAccountId\":\"00000000-0000-4000-8000-000000000920\",\"binaryPath\":\"/opt/claude/bin/claude\",\"launchArguments\":[\"--verbose\",\"--debug=api\"],\"autoCompactWindow\":400000,\"models\":[{\"id\":\"claude-opus-4-5\",\"name\":null,\"custom\":false,\"favorite\":true,\"enabled\":true},{\"id\":\"my-proxy/model\",\"name\":\"Proxy model\",\"custom\":true,\"favorite\":false,\"enabled\":false}],\"defaultModel\":\"claude-opus-4-5\",\"defaultEffort\":\"xhigh\",\"titleModel\":\"claude-haiku-4-5\"}"
+    "encoded": "{\"agentAccountId\":\"00000000-0000-4000-8000-000000000920\",\"models\":[{\"id\":\"claude-opus-4-5\",\"name\":null,\"custom\":false,\"favorite\":true,\"enabled\":true},{\"id\":\"my-proxy/model\",\"name\":\"Proxy model\",\"custom\":true,\"favorite\":false,\"enabled\":false}],\"defaultModel\":\"claude-opus-4-5\",\"defaultEffort\":\"xhigh\",\"titleModel\":\"claude-haiku-4-5\"}"
   },
   {
-    "name": "agent account settings with out-of-range compact window",
+    "name": "agent account settings with a default model id containing spaces",
     "decodes": false
   },
   {
-    "name": "agent account settings with empty launch argument",
+    "name": "agent account settings with a blank model name",
     "decodes": false
   }
 ]

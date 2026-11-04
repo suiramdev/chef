@@ -6,7 +6,6 @@ import {
   AgentAccountSettings,
   ApprovalRule,
   Bot,
-  CustomAcpAgent,
   ConversationEvent,
   defaultThreadLayout,
   defaultThreadName,
@@ -21,7 +20,6 @@ import {
   RephraseSettings,
   ConversationSettings,
   RunUsage,
-  StoredCustomAcpAgent,
   defaultRephraseSettings,
   defaultConversationSettings,
   Repository,
@@ -29,13 +27,13 @@ import {
   Session,
   TerminalEvent,
   TerminalSession,
+  McpServerSettings,
   Thread,
   ThreadId,
   ThreadLayout,
   ThreadPane,
   ThreadSplit,
   ThreadWorkspace,
-  withoutRewoundRuns,
 } from "@chef/domain";
 import { Cause, Effect, Exit, ManagedRuntime, Option, Schema, Struct } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
@@ -74,10 +72,6 @@ export type ConversationRunContext = Omit<MessageContext, "attachments"> & {
 
 export type DraftContent = Pick<Draft, "title" | "body">;
 
-export type ConversationRewound = Extract<ConversationEvent, { type: "conversation-rewound" }>;
-
-export class ConversationRewindError extends Error {}
-
 export type StoredDevice = {
   readonly id: string;
   readonly name: string;
@@ -95,6 +89,31 @@ export type StoredRemoteListener = {
   readonly host: string;
   readonly port: number;
   readonly publicUrl: string | null;
+};
+
+const PiCredentialTypeSchema = Schema.Literals(["api_key", "oauth"]);
+
+export type PiCredentialType = typeof PiCredentialTypeSchema.Type;
+
+// SAFETY: `sealed` is the SecretStore envelope of the whole credential; only its type is stored in the clear, so listing never opens a secret.
+export type StoredPiCredential = {
+  readonly agentAccountId: string;
+  readonly providerId: string;
+  readonly type: PiCredentialType;
+  readonly sealed: string;
+};
+
+// SAFETY: `sealed` is the SecretStore envelope of the server's env or header values; only their names are in the clear, inside the settings.
+export type StoredMcpServer = {
+  readonly settings: McpServerSettings;
+  readonly sealed: string | null;
+};
+
+// SAFETY: `sealed` is the SecretStore envelope of Pi's whole OAuth state for the server at that URL.
+export type StoredMcpOAuthCredential = {
+  readonly serverName: string;
+  readonly serverUrl: string;
+  readonly sealed: string;
 };
 
 export class AgentAccountDisabledError extends Error {
@@ -143,9 +162,6 @@ export interface Database {
   setRephraseSettings(settings: RephraseSettings): Promise<void>;
   setConversationSettings(settings: ConversationSettings): Promise<void>;
   agentAccountSettings(agentAccountId: string): Promise<AgentAccountSettings>;
-  setAgentAccountRuntime(
-    runtime: Omit<AgentAccountSettings, "models" | "defaultModel" | "defaultEffort" | "titleModel">,
-  ): Promise<boolean>;
   setAgentAccountModels(
     agentAccountId: string,
     models: AgentAccountSettings["models"],
@@ -159,19 +175,24 @@ export interface Database {
     agentAccountId: string,
     model: AgentAccountSettings["titleModel"],
   ): Promise<boolean>;
-  createAgentAccount(account: AgentAccount, customAgent?: StoredCustomAcpAgent): Promise<boolean>;
-  customAcpAgents(): Promise<ReadonlyMap<string, StoredCustomAcpAgent>>;
-  // SAFETY: definitions saved before env values were sealed; the daemon seals them at startup with sealCustomAcpAgent.
-  plaintextCustomAcpAgents(): Promise<ReadonlyMap<string, CustomAcpAgent>>;
-  sealCustomAcpAgent(id: string, customAgent: StoredCustomAcpAgent): Promise<boolean>;
-  updateCustomAcpAgent(
-    id: string,
-    name: string,
-    customAgent: StoredCustomAcpAgent,
-  ): Promise<boolean>;
   renameAgentAccount(id: string, name: string): Promise<boolean>;
   setAgentAccountEnabled(id: string, enabled: boolean): Promise<boolean>;
-  removeAgentAccount(id: string): Promise<boolean>;
+  piCredential(agentAccountId: string, providerId: string): Promise<StoredPiCredential | null>;
+  piCredentialTypes(
+    agentAccountId: string,
+  ): Promise<ReadonlyArray<Omit<StoredPiCredential, "sealed">>>;
+  savePiCredential(credential: StoredPiCredential): Promise<boolean>;
+  deletePiCredential(agentAccountId: string, providerId: string): Promise<void>;
+  hasSealedSecrets(): Promise<boolean>;
+  mcpServers(): Promise<ReadonlyArray<StoredMcpServer>>;
+  mcpServer(name: string): Promise<StoredMcpServer | null>;
+  createMcpServer(server: StoredMcpServer): Promise<boolean>;
+  updateMcpServer(server: StoredMcpServer): Promise<boolean>;
+  setMcpServerEnabled(name: string, enabled: boolean): Promise<boolean>;
+  removeMcpServer(name: string): Promise<boolean>;
+  mcpOAuthCredentials(): Promise<ReadonlyArray<StoredMcpOAuthCredential>>;
+  saveMcpOAuthCredential(credential: StoredMcpOAuthCredential): Promise<boolean>;
+  deleteMcpOAuthCredential(serverName: string): Promise<void>;
   createProject(name: string, repositories: ReadonlyArray<RepositoryLocation>): Promise<string>;
   renameProject(projectId: string, name: string): Promise<void>;
   attachRepositories(
@@ -207,7 +228,6 @@ export interface Database {
     scope: "archived" | "any",
   ): Promise<{ threadIds: ReadonlyArray<string>; attachmentIds: ReadonlyArray<string> }>;
   setThreadRead(threadId: string, read: boolean): Promise<boolean>;
-  setThreadPlanMode(threadId: string, planMode: boolean): Promise<boolean>;
   setThreadLayout(threadId: string, layout: ThreadLayout): Promise<void>;
   createDraft(draft: DraftContent & { projectId: string }): Promise<string | null>;
   updateDraft(draftId: string, draft: DraftContent): Promise<boolean>;
@@ -245,12 +265,8 @@ export interface Database {
     threadId: string,
     after: number,
   ): Promise<{ events: ReadonlyArray<ConversationEvent>; cursor: number; watermark: number }>;
-  conversationSession(
-    threadId: string,
-  ): Promise<{ sessionId: string; cwd: string | null; resumeAt: string | null } | null>;
+  conversationSession(threadId: string): Promise<{ sessionId: string; cwd: string | null } | null>;
   setConversationSession(threadId: string, sessionId: string, cwd: string): Promise<void>;
-  setRunCheckpoint(runId: string, sessionId: string, checkpoint: string): Promise<void>;
-  rewindConversation(threadId: string, messageId: string): Promise<ConversationRewound>;
   interruptConversationRuns(): Promise<void>;
   createTerminalSession(session: TerminalSession): Promise<void>;
   openDiffSession(threadId: string, repositoryId: string): Promise<DiffSession>;
@@ -329,6 +345,31 @@ const StoredBot = Schema.Struct({
 });
 
 const decodeBot = Schema.decodeUnknownSync(StoredBot);
+
+type McpServerRow = {
+  name: string;
+  description: string;
+  transport: string;
+  sealed: string | null;
+  enabled: number;
+  exposure: string;
+  createdAt: string;
+};
+
+const mcpServerColumns = `name, description, transport_json AS transport, secrets_sealed AS sealed,
+  enabled, exposure, created_at AS createdAt`;
+
+const decodeMcpServerSettings = Schema.decodeUnknownSync(
+  Schema.Struct({
+    ...McpServerSettings.fields,
+    transport: Schema.fromJsonString(McpServerSettings.fields.transport),
+  }),
+);
+
+const storedMcpServer = ({ sealed, enabled, ...row }: McpServerRow): StoredMcpServer => ({
+  settings: decodeMcpServerSettings({ ...row, enabled: enabled === 1 }),
+  sealed,
+});
 
 const StoredRepository = Schema.Struct({ ...Repository.fields, projectId: ProjectId });
 
@@ -484,9 +525,6 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`DROP INDEX IF EXISTS conversation_active_run`;
             }
 
-            if (!runColumns.some((column) => column.name === "checkpoint"))
-              yield* sql`ALTER TABLE conversation_runs ADD COLUMN checkpoint TEXT`;
-
             yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS conversation_active_run ON conversation_runs(thread_id)
             WHERE parent_run_id IS NULL AND status IN ('preparing', 'running', 'awaiting-approval')`;
 
@@ -523,7 +561,6 @@ export async function openDatabase(filename: string): Promise<Database> {
             name TEXT NOT NULL,
             config_directory TEXT,
             enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
-            engine_config TEXT,
             UNIQUE (harness_id, name)
           )`;
 
@@ -534,7 +571,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                 CHECK (enabled IN (0, 1))`;
 
             yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS agent_accounts_default ON agent_accounts(harness_id)
-            WHERE config_directory IS NULL AND harness_id <> 'custom-acp'`;
+            WHERE config_directory IS NULL`;
 
             if (!threadColumnsNow.some((column) => column.name === "agent_account_id"))
               yield* sql`ALTER TABLE threads ADD COLUMN agent_account_id TEXT REFERENCES agent_accounts(id)`;
@@ -546,17 +583,9 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`ALTER TABLE threads ADD COLUMN effort TEXT
                 CHECK (effort IN ('low', 'medium', 'high', 'xhigh', 'max'))`;
 
-            if (!threadColumnsNow.some((column) => column.name === "fast_mode"))
-              yield* sql`ALTER TABLE threads ADD COLUMN fast_mode INTEGER NOT NULL DEFAULT 0
-                CHECK (fast_mode IN (0, 1))`;
-
             if (!threadColumnsNow.some((column) => column.name === "approval_mode"))
               yield* sql`ALTER TABLE threads ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'ask'
                 CHECK (approval_mode IN ('ask', 'auto'))`;
-
-            if (!threadColumnsNow.some((column) => column.name === "plan_mode"))
-              yield* sql`ALTER TABLE threads ADD COLUMN plan_mode INTEGER NOT NULL DEFAULT 0
-                CHECK (plan_mode IN (0, 1))`;
 
             if (!threadColumnsNow.some((column) => column.name === "last_activity_at")) {
               yield* sql`ALTER TABLE threads ADD COLUMN last_activity_at TEXT NOT NULL DEFAULT ''`;
@@ -872,18 +901,8 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`PRAGMA user_version = 1`;
             }
 
-            if ((version?.user_version ?? 0) < 2) {
-              yield* sql`INSERT INTO agent_accounts (id, harness_id, name, config_directory, enabled)
-              VALUES (${randomUUID()}, 'claude', 'Claude Code default', NULL, 1),
-                (${randomUUID()}, 'codex', 'Codex default', NULL, 1)`;
-
-              yield* sql`UPDATE threads SET agent_account_id = (
-              SELECT id FROM agent_accounts
-              WHERE harness_id = threads.harness_id AND config_directory IS NULL
-            ) WHERE harness_id IN ('claude', 'codex') AND agent_account_id IS NULL`;
-
-              yield* sql`PRAGMA user_version = 2`;
-            }
+            // SAFETY: version 2 seeded the Claude Code default account; version 12 seeds the default Pi account instead and moves every Claude Thread to it.
+            if ((version?.user_version ?? 0) < 2) yield* sql`PRAGMA user_version = 2`;
 
             if ((version?.user_version ?? 0) < 3) yield* sql`PRAGMA user_version = 3`;
 
@@ -967,17 +986,176 @@ export async function openDatabase(filename: string): Promise<Database> {
             // SAFETY: the bots and brigade_settings tables are created above; version 8 only records that they exist.
             if ((version?.user_version ?? 0) < 8) yield* sql`PRAGMA user_version = 8`;
 
+            // SAFETY: Chef ran only Claude and Pi. Foreign keys are off here, so this does by hand what their ON DELETE clauses would: accounts of removed engines leave with their settings and models, their Threads keep their history and continue on the default Claude account in a fresh session, and their bots move to that account.
+            if ((version?.user_version ?? 0) < 9) {
+              yield* sql`UPDATE threads SET harness_id = 'claude',
+                agent_account_id = (SELECT id FROM agent_accounts
+                  WHERE harness_id = 'claude' AND config_directory IS NULL),
+                model = NULL, effort = NULL, resume_token = NULL
+              WHERE harness_id NOT IN ('claude', 'pi')
+                OR (harness_id IS NOT NULL AND agent_account_id IN (
+                  SELECT id FROM agent_accounts WHERE harness_id NOT IN ('claude', 'pi')))`;
+
+              yield* sql`UPDATE threads SET agent_account_id = NULL WHERE agent_account_id IN (
+                SELECT id FROM agent_accounts WHERE harness_id NOT IN ('claude', 'pi'))`;
+
+              yield* sql`UPDATE bots SET harness_id = 'claude',
+                agent_account_id = (SELECT id FROM agent_accounts
+                  WHERE harness_id = 'claude' AND config_directory IS NULL),
+                model = NULL, effort = NULL
+              WHERE harness_id NOT IN ('claude', 'pi')`;
+
+              yield* sql`UPDATE bots SET agent_account_id = NULL WHERE agent_account_id IN (
+                SELECT id FROM agent_accounts WHERE harness_id NOT IN ('claude', 'pi'))`;
+
+              yield* sql`UPDATE rephrase_settings SET settings = json_set(settings,
+                  '$.agentAccountId', NULL, '$.model', NULL, '$.effort', NULL)
+                WHERE json_valid(settings) AND json_extract(settings, '$.agentAccountId') IN (
+                  SELECT id FROM agent_accounts WHERE harness_id NOT IN ('claude', 'pi'))`;
+
+              yield* sql`DELETE FROM agent_account_settings WHERE agent_account_id IN (
+                SELECT id FROM agent_accounts WHERE harness_id NOT IN ('claude', 'pi'))`;
+
+              yield* sql`DELETE FROM agent_account_models WHERE agent_account_id IN (
+                SELECT id FROM agent_accounts WHERE harness_id NOT IN ('claude', 'pi'))`;
+
+              yield* sql`DELETE FROM agent_accounts WHERE harness_id NOT IN ('claude', 'pi')`;
+              yield* sql`DROP INDEX IF EXISTS agent_accounts_default`;
+              yield* sql`CREATE UNIQUE INDEX agent_accounts_default ON agent_accounts(harness_id)
+                WHERE config_directory IS NULL`;
+
+              const engineConfig = (yield* sql<{
+                name: string;
+              }>`PRAGMA table_info(agent_accounts)`).some(
+                (column) => column.name === "engine_config",
+              );
+
+              if (engineConfig) yield* sql`ALTER TABLE agent_accounts DROP COLUMN engine_config`;
+
+              yield* sql`PRAGMA user_version = 9`;
+            }
+
+            // SAFETY: Pi now runs inside the daemon on Chef's own sessions; Threads that resumed a Pi CLI session in ~/.pi keep their history and continue in a fresh session, since Chef never opens ~/.pi.
+            if ((version?.user_version ?? 0) < 10) {
+              yield* sql`UPDATE threads SET resume_token = NULL WHERE harness_id = 'pi'`;
+
+              yield* sql`CREATE TABLE IF NOT EXISTS pi_credentials (
+                agent_account_id TEXT NOT NULL REFERENCES agent_accounts(id) ON DELETE CASCADE,
+                provider_id TEXT NOT NULL,
+                type TEXT NOT NULL CHECK (type IN ('api_key', 'oauth')),
+                sealed TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (agent_account_id, provider_id)
+              )`;
+
+              yield* sql`PRAGMA user_version = 10`;
+            }
+
+            // SAFETY: Pi's MCP tools are named after a server's namespace (its name with - read as _), so two names that share a namespace can't both exist; env and header values, and OAuth state, are only stored sealed.
+            if ((version?.user_version ?? 0) < 11) {
+              yield* sql`CREATE TABLE IF NOT EXISTS mcp_servers (
+                name TEXT PRIMARY KEY,
+                namespace TEXT NOT NULL UNIQUE,
+                description TEXT NOT NULL,
+                transport_json TEXT NOT NULL,
+                secrets_sealed TEXT,
+                enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+                exposure TEXT NOT NULL CHECK (exposure IN ('codemode', 'deferred', 'direct', 'hidden')),
+                created_at TEXT NOT NULL
+              )`;
+
+              yield* sql`CREATE TABLE IF NOT EXISTS mcp_oauth_credentials (
+                server_name TEXT PRIMARY KEY REFERENCES mcp_servers(name) ON DELETE CASCADE,
+                server_url TEXT NOT NULL,
+                sealed TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+              )`;
+
+              yield* sql`PRAGMA user_version = 11`;
+            }
+
+            // SAFETY: Chef runs only Pi. Foreign keys are off here, so this does by hand what their ON DELETE clauses would. Every step is idempotent and checks the columns it drops, since a database can reach this version from any earlier shape. Claude Threads keep their history (rewound runs leave it for good) and continue on the default Pi account in a fresh session without a model or effort; their bots and rephrase settings follow; Claude accounts leave with their settings and models; and the columns of plan mode, fast mode, rewind, Claude profiles and CLI runtime settings go.
+            if ((version?.user_version ?? 0) < 12) {
+              yield* sql`INSERT INTO agent_accounts (id, harness_id, name, enabled)
+                SELECT ${randomUUID()}, 'pi', 'Pi', 1
+                WHERE NOT EXISTS (SELECT 1 FROM agent_accounts WHERE harness_id = 'pi')`;
+
+              yield* sql`UPDATE threads SET harness_id = 'pi',
+                agent_account_id = (SELECT id FROM agent_accounts WHERE harness_id = 'pi'),
+                model = NULL, effort = NULL, resume_token = NULL
+              WHERE harness_id <> 'pi'
+                OR (harness_id IS NOT NULL AND agent_account_id IN (
+                  SELECT id FROM agent_accounts WHERE harness_id <> 'pi'))`;
+
+              yield* sql`UPDATE threads SET agent_account_id = NULL WHERE agent_account_id IN (
+                SELECT id FROM agent_accounts WHERE harness_id <> 'pi')`;
+
+              yield* sql`UPDATE bots SET harness_id = 'pi',
+                agent_account_id = (SELECT id FROM agent_accounts WHERE harness_id = 'pi'),
+                model = NULL, effort = NULL
+              WHERE harness_id <> 'pi' OR agent_account_id IN (
+                SELECT id FROM agent_accounts WHERE harness_id <> 'pi')`;
+
+              yield* sql`UPDATE rephrase_settings SET settings = json_set(settings,
+                  '$.agentAccountId', NULL, '$.model', NULL, '$.effort', NULL)
+                WHERE json_valid(settings) AND json_extract(settings, '$.agentAccountId') IN (
+                  SELECT id FROM agent_accounts WHERE harness_id <> 'pi')`;
+
+              yield* sql`DELETE FROM agent_account_settings WHERE agent_account_id IN (
+                SELECT id FROM agent_accounts WHERE harness_id <> 'pi')`;
+
+              yield* sql`DELETE FROM agent_account_models WHERE agent_account_id IN (
+                SELECT id FROM agent_accounts WHERE harness_id <> 'pi')`;
+
+              yield* sql`DELETE FROM pi_credentials WHERE agent_account_id IN (
+                SELECT id FROM agent_accounts WHERE harness_id <> 'pi')`;
+
+              yield* sql`DELETE FROM agent_accounts WHERE harness_id <> 'pi'`;
+
+              yield* sql`DELETE FROM conversation_events WHERE EXISTS (
+                SELECT 1 FROM conversation_events AS rewind, json_each(rewind.event, '$.runIds') AS rewound
+                WHERE rewind.thread_id = conversation_events.thread_id
+                  AND json_extract(rewind.event, '$.type') = 'conversation-rewound'
+                  AND rewound.value = conversation_events.run_id)`;
+
+              yield* sql`DELETE FROM conversation_events
+                WHERE json_extract(event, '$.type') = 'conversation-rewound'`;
+
+              yield* sql`UPDATE conversation_events SET event = json_remove(event, '$.plan')
+                WHERE json_extract(event, '$.type') = 'approval-requested'
+                  AND json_type(event, '$.plan') IS NOT NULL`;
+
+              yield* sql`DROP INDEX IF EXISTS agent_accounts_default`;
+
+              const dropped = [
+                ["threads", ["fast_mode", "plan_mode"]],
+                ["conversation_runs", ["checkpoint"]],
+                ["agent_accounts", ["config_directory"]],
+                [
+                  "agent_account_settings",
+                  ["binary_path", "launch_arguments", "auto_compact_window"],
+                ],
+              ] as const;
+
+              for (const [table, columns] of dropped) {
+                const present = (yield* sql<{
+                  name: string;
+                }>`SELECT name FROM pragma_table_info(${table})`).map((column) => column.name);
+
+                for (const column of columns)
+                  if (present.includes(column))
+                    yield* sql.unsafe(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+              }
+
+              yield* sql`CREATE UNIQUE INDEX agent_accounts_default ON agent_accounts(harness_id)`;
+
+              yield* sql`PRAGMA user_version = 12`;
+            }
+
             const harnessTables = (yield* sql<{ name: string }>`SELECT name FROM sqlite_master
               WHERE type = 'table' AND name IN ('harness_settings', 'harness_models')`).map(
               (table) => table.name,
             );
-
-            if (harnessTables.includes("harness_settings"))
-              yield* sql`INSERT OR IGNORE INTO agent_account_settings
-                (agent_account_id, binary_path, launch_arguments, auto_compact_window)
-                SELECT agent_accounts.id, harness_settings.binary_path, harness_settings.launch_arguments,
-                  harness_settings.auto_compact_window
-                FROM harness_settings JOIN agent_accounts ON agent_accounts.harness_id = harness_settings.harness_id`;
 
             if (harnessTables.includes("harness_models"))
               yield* sql`INSERT OR IGNORE INTO agent_account_models
@@ -1110,15 +1288,11 @@ export async function openDatabase(filename: string): Promise<Database> {
       const sql = yield* SqlClient.SqlClient;
       const runtimes = yield* sql<{
         agentAccountId: string;
-        binaryPath: string | null;
-        launchArguments: string;
-        autoCompactWindow: number | null;
         defaultModel: string | null;
         defaultEffort: string | null;
         titleModel: string | null;
-      }>`SELECT agent_account_id AS agentAccountId, binary_path AS binaryPath,
-          launch_arguments AS launchArguments, auto_compact_window AS autoCompactWindow,
-          default_model AS defaultModel, default_effort AS defaultEffort, title_model AS titleModel
+      }>`SELECT agent_account_id AS agentAccountId, default_model AS defaultModel,
+          default_effort AS defaultEffort, title_model AS titleModel
         FROM agent_account_settings`;
 
       const models = yield* sql<{
@@ -1137,9 +1311,6 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           return {
             agentAccountId,
-            binaryPath: row?.binaryPath ?? null,
-            launchArguments: row ? JSON.parse(row.launchArguments) : [],
-            autoCompactWindow: row?.autoCompactWindow ?? null,
             defaultModel: row?.defaultModel ?? null,
             defaultEffort: row?.defaultEffort ?? null,
             titleModel: row?.titleModel ?? null,
@@ -1254,12 +1425,8 @@ export async function openDatabase(filename: string): Promise<Database> {
             id: string;
             harnessId: string;
             name: string;
-            configDirectory: string | null;
             enabled: number;
-          }>`SELECT id, harness_id AS harnessId, name, config_directory AS configDirectory, enabled
-            FROM agent_accounts
-            ORDER BY CASE harness_id WHEN 'claude' THEN 0 ELSE 1 END,
-              config_directory IS NOT NULL, name, id`;
+          }>`SELECT id, harness_id AS harnessId, name, enabled FROM agent_accounts ORDER BY name, id`;
 
           const threads = yield* sql<{
             id: string;
@@ -1270,17 +1437,14 @@ export async function openDatabase(filename: string): Promise<Database> {
             agentAccountId: string | null;
             model: string | null;
             effort: string | null;
-            fastMode: number;
             approvalMode: string;
-            planMode: number;
             layout: string;
             lastActivityAt: string;
             lastReadAt: string | null;
             archivedAt: string | null;
           }>`
             SELECT id, project_id AS projectId, name, mode, harness_id AS harnessId,
-              agent_account_id AS agentAccountId, model, effort, fast_mode AS fastMode,
-              approval_mode AS approvalMode, plan_mode AS planMode,
+              agent_account_id AS agentAccountId, model, effort, approval_mode AS approvalMode,
               layout_json AS layout, last_activity_at AS lastActivityAt,
               last_read_at AS lastReadAt, archived_at AS archivedAt
             FROM threads ORDER BY name, id`;
@@ -1342,10 +1506,8 @@ export async function openDatabase(filename: string): Promise<Database> {
               agentAccounts.map((account) => ({ ...account, enabled: account.enabled === 1 })),
             ),
             threads: Schema.decodeUnknownSync(Schema.Array(Thread))(
-              threads.map(({ layout, fastMode, planMode, ...thread }) => ({
+              threads.map(({ layout, ...thread }) => ({
                 ...thread,
-                fastMode: fastMode === 1,
-                planMode: planMode === 1,
                 workspaces: byThread.get(thread.id) ?? [],
                 layout: Schema.decodeUnknownSync(Schema.fromJsonString(ThreadLayout))(layout),
               })),
@@ -1392,30 +1554,6 @@ export async function openDatabase(filename: string): Promise<Database> {
     agentAccountSettings: (agentAccountId) =>
       runtime.runPromise(
         readAgentAccountSettings([agentAccountId]).pipe(Effect.map(([settings]) => settings!)),
-      ),
-    setAgentAccountRuntime: (input) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const settings = Schema.decodeUnknownSync(AgentAccountSettings)({
-            ...input,
-            models: [],
-            defaultModel: null,
-            defaultEffort: null,
-            titleModel: null,
-          });
-
-          const sql = yield* SqlClient.SqlClient;
-          const rows =
-            yield* sql`INSERT INTO agent_account_settings (agent_account_id, binary_path, launch_arguments, auto_compact_window)
-            SELECT id, ${settings.binaryPath}, ${JSON.stringify(settings.launchArguments)}, ${settings.autoCompactWindow}
-            FROM agent_accounts WHERE id = ${settings.agentAccountId}
-            ON CONFLICT(agent_account_id) DO UPDATE SET binary_path = excluded.binary_path,
-              launch_arguments = excluded.launch_arguments,
-              auto_compact_window = excluded.auto_compact_window
-            RETURNING agent_account_id`;
-
-          return rows.length !== 0;
-        }),
       ),
     setRephraseSettings: (input) =>
       runtime.runPromise(
@@ -1472,9 +1610,6 @@ export async function openDatabase(filename: string): Promise<Database> {
         Effect.gen(function* () {
           const { models } = Schema.decodeUnknownSync(AgentAccountSettings)({
             agentAccountId,
-            binaryPath: null,
-            launchArguments: [],
-            autoCompactWindow: null,
             models: input,
             defaultModel: null,
             defaultEffort: null,
@@ -1506,166 +1641,6 @@ export async function openDatabase(filename: string): Promise<Database> {
           );
         }),
       ),
-    createAgentAccount: (input, customAgent) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const account = yield* Effect.try({
-            try: () =>
-              Schema.decodeUnknownSync(AgentAccount)({ ...input, name: input.name.trim() }),
-            catch: () =>
-              new Error(
-                "Agent account requires a valid identity and a nonblank name of at most 64 characters",
-              ),
-          });
-
-          const sql = yield* SqlClient.SqlClient;
-
-          if (account.harnessId === "custom-acp") {
-            const engineConfig = yield* Effect.try({
-              try: () =>
-                Schema.encodeSync(Schema.fromJsonString(StoredCustomAcpAgent))(
-                  Schema.decodeUnknownSync(StoredCustomAcpAgent)(customAgent),
-                ),
-              catch: () => new Error("A custom ACP agent requires a valid launch definition"),
-            });
-
-            if (account.configDirectory !== null)
-              return yield* Effect.fail(
-                new Error("A custom ACP agent has no configuration directory"),
-              );
-
-            const rows =
-              yield* sql`INSERT INTO agent_accounts (id, harness_id, name, config_directory, enabled, engine_config)
-              VALUES (${account.id}, 'custom-acp', ${account.name}, NULL, ${account.enabled ? 1 : 0}, ${engineConfig})
-              ON CONFLICT(harness_id, name) DO NOTHING RETURNING id`;
-
-            return rows.length !== 0;
-          }
-
-          // SAFETY: Claude and Codex defaults are seeded by migrations; other engines get their one native account on request.
-          const seededDefault = account.harnessId === "claude" || account.harnessId === "codex";
-
-          if (
-            customAgent !== undefined ||
-            (account.configDirectory === null ? seededDefault : account.harnessId !== "claude")
-          )
-            return yield* Effect.fail(
-              new Error(
-                "Only additional Claude accounts with a private configuration directory, or one native account per other engine, can be created",
-              ),
-            );
-
-          const rows =
-            yield* sql`INSERT INTO agent_accounts (id, harness_id, name, config_directory, enabled)
-            SELECT ${account.id}, ${account.harnessId}, ${account.name}, ${account.configDirectory}, ${account.enabled ? 1 : 0}
-            WHERE ${account.configDirectory} IS NOT NULL OR NOT EXISTS (
-              SELECT 1 FROM agent_accounts WHERE harness_id = ${account.harnessId} AND config_directory IS NULL
-            )
-            ON CONFLICT(harness_id, name) DO NOTHING RETURNING id`;
-
-          return rows.length !== 0;
-        }),
-      ),
-    customAcpAgents: () =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const rows = yield* sql<{ id: string; engineConfig: string | null }>`SELECT id,
-            engine_config AS engineConfig FROM agent_accounts WHERE harness_id = 'custom-acp'`;
-
-          // SAFETY: an unreadable or still unsealed definition drops out instead of failing every snapshot; its account then reports itself unavailable.
-          return new Map(
-            rows.flatMap(({ id, engineConfig }) =>
-              Option.match(
-                Schema.decodeUnknownOption(Schema.fromJsonString(StoredCustomAcpAgent))(
-                  engineConfig,
-                ),
-                {
-                  onNone: () => [],
-                  onSome: (agent) => [[id, agent] as const],
-                },
-              ),
-            ),
-          );
-        }),
-      ),
-    plaintextCustomAcpAgents: () =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const rows = yield* sql<{ id: string; engineConfig: string | null }>`SELECT id,
-            engine_config AS engineConfig FROM agent_accounts WHERE harness_id = 'custom-acp'`;
-
-          return new Map(
-            rows.flatMap(({ id, engineConfig }) =>
-              Option.isSome(
-                Schema.decodeUnknownOption(Schema.fromJsonString(StoredCustomAcpAgent))(
-                  engineConfig,
-                ),
-              )
-                ? []
-                : Option.match(
-                    Schema.decodeUnknownOption(Schema.fromJsonString(CustomAcpAgent))(engineConfig),
-                    {
-                      onNone: () => [],
-                      onSome: (agent) => [[id, agent] as const],
-                    },
-                  ),
-            ),
-          );
-        }),
-      ),
-    sealCustomAcpAgent: (id, customAgent) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const engineConfig = yield* Effect.try({
-            try: () =>
-              Schema.encodeSync(Schema.fromJsonString(StoredCustomAcpAgent))(
-                Schema.decodeUnknownSync(StoredCustomAcpAgent)(customAgent),
-              ),
-            catch: () => new Error("A custom ACP agent requires a valid launch definition"),
-          });
-
-          const sql = yield* SqlClient.SqlClient;
-
-          // SAFETY: the replaced plaintext must not survive in freed page space or in WAL frames, so this write zeroes what it frees and the WAL is folded back and truncated.
-          yield* sql`PRAGMA secure_delete = ON`;
-
-          const rows = yield* sql`UPDATE agent_accounts SET engine_config = ${engineConfig}
-            WHERE id = ${id} AND harness_id = 'custom-acp' RETURNING id`.pipe(
-            Effect.ensuring(sql`PRAGMA secure_delete = OFF`.pipe(Effect.ignore)),
-          );
-
-          yield* sql`PRAGMA wal_checkpoint(TRUNCATE)`;
-
-          return rows.length !== 0;
-        }),
-      ),
-    updateCustomAcpAgent: (id, input, customAgent) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const { name, engineConfig } = yield* Effect.try({
-            try: () => ({
-              name: Schema.decodeUnknownSync(AgentAccount.fields.name)(input.trim()),
-              engineConfig: Schema.encodeSync(Schema.fromJsonString(StoredCustomAcpAgent))(
-                Schema.decodeUnknownSync(StoredCustomAcpAgent)(customAgent),
-              ),
-            }),
-            catch: () =>
-              new Error("A custom ACP agent requires a valid name and launch definition"),
-          });
-
-          const sql = yield* SqlClient.SqlClient;
-          const rows =
-            yield* sql`UPDATE agent_accounts SET name = ${name}, engine_config = ${engineConfig}
-            WHERE id = ${id} AND harness_id = 'custom-acp' AND NOT EXISTS (
-              SELECT 1 FROM agent_accounts AS other
-              WHERE other.harness_id = 'custom-acp' AND other.name = ${name} AND other.id <> ${id}
-            ) RETURNING id`;
-
-          return rows.length !== 0;
-        }),
-      ),
     renameAgentAccount: (id, input) =>
       runtime.runPromise(
         Effect.gen(function* () {
@@ -1695,16 +1670,181 @@ export async function openDatabase(filename: string): Promise<Database> {
           return rows.length !== 0;
         }),
       ),
-    removeAgentAccount: (id) =>
+    piCredential: (agentAccountId, providerId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const rows = yield* sql`DELETE FROM agent_accounts
-            WHERE id = ${id} AND (config_directory IS NOT NULL OR harness_id = 'custom-acp') AND NOT EXISTS (
-              SELECT 1 FROM threads WHERE agent_account_id = agent_accounts.id
-            ) RETURNING id`;
+          const [row] = yield* sql<{
+            type: string;
+            sealed: string;
+          }>`SELECT type, sealed FROM pi_credentials
+            WHERE agent_account_id = ${agentAccountId} AND provider_id = ${providerId}`;
+
+          return row
+            ? {
+                agentAccountId,
+                providerId,
+                type: Schema.decodeUnknownSync(PiCredentialTypeSchema)(row.type),
+                sealed: row.sealed,
+              }
+            : null;
+        }),
+      ),
+    piCredentialTypes: (agentAccountId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{
+            providerId: string;
+            type: string;
+          }>`SELECT provider_id AS providerId, type FROM pi_credentials
+            WHERE agent_account_id = ${agentAccountId} ORDER BY provider_id`;
+
+          return rows.map((row) => ({
+            agentAccountId,
+            providerId: row.providerId,
+            type: Schema.decodeUnknownSync(PiCredentialTypeSchema)(row.type),
+          }));
+        }),
+      ),
+    savePiCredential: (credential) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql`INSERT INTO pi_credentials
+            (agent_account_id, provider_id, type, sealed, updated_at)
+            SELECT id, ${credential.providerId}, ${credential.type}, ${credential.sealed},
+              ${new Date().toISOString()}
+            FROM agent_accounts WHERE id = ${credential.agentAccountId}
+            ON CONFLICT(agent_account_id, provider_id) DO UPDATE SET type = excluded.type,
+              sealed = excluded.sealed, updated_at = excluded.updated_at
+            RETURNING provider_id`;
 
           return rows.length !== 0;
+        }),
+      ),
+    deletePiCredential: (agentAccountId, providerId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`DELETE FROM pi_credentials
+            WHERE agent_account_id = ${agentAccountId} AND provider_id = ${providerId}`;
+        }),
+      ),
+    hasSealedSecrets: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql`SELECT 1 FROM pi_credentials
+            UNION ALL SELECT 1 FROM mcp_servers WHERE secrets_sealed IS NOT NULL
+            UNION ALL SELECT 1 FROM mcp_oauth_credentials LIMIT 1`;
+
+          return row !== undefined;
+        }),
+      ),
+    mcpServers: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<McpServerRow>`SELECT ${sql.unsafe(mcpServerColumns)}
+            FROM mcp_servers ORDER BY lower(name), name`;
+
+          return rows.map(storedMcpServer);
+        }),
+      ),
+    mcpServer: (name) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<McpServerRow>`SELECT ${sql.unsafe(mcpServerColumns)}
+            FROM mcp_servers WHERE name = ${name}`;
+
+          return row ? storedMcpServer(row) : null;
+        }),
+      ),
+    createMcpServer: ({ settings, sealed }) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql`INSERT INTO mcp_servers
+            (name, namespace, description, transport_json, secrets_sealed, enabled, exposure, created_at)
+            VALUES (${settings.name}, ${settings.name.replaceAll("-", "_")}, ${settings.description},
+              ${JSON.stringify(settings.transport)}, ${sealed}, ${settings.enabled ? 1 : 0},
+              ${settings.exposure}, ${settings.createdAt})
+            ON CONFLICT DO NOTHING RETURNING name`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    updateMcpServer: ({ settings, sealed }) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const rows = yield* sql`UPDATE mcp_servers SET description = ${settings.description},
+                transport_json = ${JSON.stringify(settings.transport)}, secrets_sealed = ${sealed},
+                enabled = ${settings.enabled ? 1 : 0}, exposure = ${settings.exposure}
+                WHERE name = ${settings.name} RETURNING name`;
+
+              // SAFETY: OAuth state belongs to a server name and URL; another URL or a stdio server never reuses it.
+              yield* sql`DELETE FROM mcp_oauth_credentials WHERE server_name = ${settings.name}
+                AND server_url IS NOT ${settings.transport.type === "http" ? settings.transport.url : null}`;
+
+              return rows.length !== 0;
+            }),
+          );
+        }),
+      ),
+    setMcpServerEnabled: (name, enabled) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql`UPDATE mcp_servers SET enabled = ${enabled ? 1 : 0}
+            WHERE name = ${name} RETURNING name`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    removeMcpServer: (name) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql`DELETE FROM mcp_servers WHERE name = ${name} RETURNING name`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    mcpOAuthCredentials: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql<StoredMcpOAuthCredential>`SELECT server_name AS serverName,
+            server_url AS serverUrl, sealed FROM mcp_oauth_credentials`;
+        }),
+      ),
+    saveMcpOAuthCredential: (credential) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql`INSERT INTO mcp_oauth_credentials
+            (server_name, server_url, sealed, updated_at)
+            SELECT name, ${credential.serverUrl}, ${credential.sealed}, ${new Date().toISOString()}
+            FROM mcp_servers WHERE name = ${credential.serverName}
+            ON CONFLICT(server_name) DO UPDATE SET server_url = excluded.server_url,
+              sealed = excluded.sealed, updated_at = excluded.updated_at
+            RETURNING server_name`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    deleteMcpOAuthCredential: (serverName) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`DELETE FROM mcp_oauth_credentials WHERE server_name = ${serverName}`;
         }),
       ),
     createProject: (name, repositories) =>
@@ -1976,16 +2116,6 @@ export async function openDatabase(filename: string): Promise<Database> {
           return rows.length !== 0;
         }),
       ),
-    setThreadPlanMode: (threadId, planMode) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const rows =
-            yield* sql`UPDATE threads SET plan_mode = ${planMode ? 1 : 0} WHERE id = ${threadId} RETURNING id`;
-
-          return rows.length !== 0;
-        }),
-      ),
     createDraft: (input) =>
       runtime.runPromise(
         Effect.gen(function* () {
@@ -2059,11 +2189,11 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                 if (create) {
                   yield* sql`INSERT INTO threads
-                (id, project_id, name, mode, harness_id, agent_account_id, model, effort, fast_mode, approval_mode, plan_mode, layout_json,
+                (id, project_id, name, mode, harness_id, agent_account_id, model, effort, approval_mode, layout_json,
                   last_activity_at, last_read_at, archived_at)
               VALUES (${thread.id}, ${thread.projectId}, ${thread.name}, ${thread.mode}, ${thread.harnessId},
-                ${thread.agentAccountId}, ${thread.model}, ${thread.effort}, ${thread.fastMode ? 1 : 0}, ${thread.approvalMode},
-                ${thread.planMode ? 1 : 0}, ${JSON.stringify(thread.layout)}, ${thread.lastActivityAt}, ${thread.lastReadAt},
+                ${thread.agentAccountId}, ${thread.model}, ${thread.effort}, ${thread.approvalMode},
+                ${JSON.stringify(thread.layout)}, ${thread.lastActivityAt}, ${thread.lastReadAt},
                 ${thread.archivedAt})`;
 
                   yield* saveWorkspaces(thread);
@@ -2088,8 +2218,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                   const now = new Date().toISOString();
 
                   yield* sql`UPDATE threads SET model = ${thread.model}, effort = ${thread.effort},
-                    fast_mode = ${thread.fastMode ? 1 : 0}, approval_mode = ${thread.approvalMode},
-                    plan_mode = ${thread.planMode ? 1 : 0},
+                    approval_mode = ${thread.approvalMode},
                     last_activity_at = ${now}, last_read_at = ${now}
                     WHERE id = ${thread.id}`;
                 }
@@ -2275,16 +2404,12 @@ export async function openDatabase(filename: string): Promise<Database> {
           const [thread] = yield* sql<{
             sessionId: string | null;
             cwd: string | null;
-            resumeAt: string | null;
           }>`SELECT json_extract(resume_token, '$.value') AS sessionId,
-            json_extract(resume_token, '$.cwd') AS cwd,
-            json_extract(resume_token, '$.resumeAt') AS resumeAt
+            json_extract(resume_token, '$.cwd') AS cwd
             FROM threads WHERE id = ${threadId}`;
 
           if (!thread) return yield* Effect.fail(new Error("Thread no longer exists"));
-          return thread.sessionId
-            ? { sessionId: thread.sessionId, cwd: thread.cwd, resumeAt: thread.resumeAt }
-            : null;
+          return thread.sessionId ? { sessionId: thread.sessionId, cwd: thread.cwd } : null;
         }),
       ),
     setConversationSession: (threadId, sessionId, cwd) =>
@@ -2292,156 +2417,10 @@ export async function openDatabase(filename: string): Promise<Database> {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* sql`UPDATE threads SET resume_token = json_object(
-              'engine', COALESCE(harness_id, 'claude'), 'value', ${sessionId}, 'cwd', ${cwd}
+              'engine', harness_id, 'value', ${sessionId}, 'cwd', ${cwd}
             ) WHERE id = ${threadId}`;
         }),
       ),
-    setRunCheckpoint: (runId, sessionId, checkpoint) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE conversation_runs SET checkpoint = json_object(
-              'sessionId', ${sessionId}, 'at', ${checkpoint}
-            ) WHERE id = ${runId}`;
-        }),
-      ),
-    rewindConversation: (threadId, messageId) =>
-      runtime
-        .runPromiseExit(
-          Effect.gen(function* () {
-            const sql = yield* SqlClient.SqlClient;
-
-            return yield* sql.withTransaction(
-              Effect.gen(function* () {
-                const [thread] = yield* sql`SELECT id FROM threads WHERE id = ${threadId}`;
-
-                if (!thread) return yield* Effect.fail(new Error("Thread no longer exists"));
-
-                const [busy] = yield* sql`SELECT 1 FROM conversation_runs
-                  WHERE thread_id = ${threadId} AND parent_run_id IS NULL
-                    AND status IN ('preparing', 'running', 'awaiting-approval')`;
-
-                if (busy)
-                  return yield* Effect.fail(
-                    new ConversationRewindError("Stop the agent before rewinding this Thread."),
-                  );
-
-                const runs = yield* sql<{
-                  id: string;
-                  parentRunId: string | null;
-                  checkpointSession: string | null;
-                  checkpoint: string | null;
-                }>`SELECT id, parent_run_id AS parentRunId,
-                    json_extract(checkpoint, '$.sessionId') AS checkpointSession,
-                    json_extract(checkpoint, '$.at') AS checkpoint
-                  FROM conversation_runs WHERE thread_id = ${threadId}`;
-
-                const rows = yield* sql<{ event: string }>`SELECT event FROM conversation_events
-                  WHERE thread_id = ${threadId} ORDER BY sequence`;
-
-                const events = withoutRewoundRuns(
-                  rows.map((row) =>
-                    Schema.decodeUnknownSync(Schema.fromJsonString(ConversationEvent))(row.event),
-                  ),
-                );
-
-                const byId = new Map(runs.map((run) => [run.id, run]));
-                const roots = [
-                  ...new Set(
-                    events.flatMap((event) =>
-                      byId.get(event.runId)?.parentRunId === null ? [event.runId] : [],
-                    ),
-                  ),
-                ];
-
-                const target = events.find(
-                  (event) =>
-                    event.type === "message-start" &&
-                    event.messageId === messageId &&
-                    roots.includes(event.runId),
-                );
-
-                if (target?.type !== "message-start")
-                  return yield* Effect.fail(
-                    new ConversationRewindError(
-                      "This message is no longer part of the conversation.",
-                    ),
-                  );
-
-                const cut = roots.indexOf(target.runId) + (target.role === "user" ? 0 : 1);
-                const dropped = new Set(roots.slice(cut));
-
-                if (dropped.size === 0)
-                  return yield* Effect.fail(
-                    new ConversationRewindError("Nothing follows this message to rewind."),
-                  );
-
-                const engaged = new Set(
-                  events.flatMap((event) =>
-                    event.type === "run-usage" && event.phase === "response" ? [event.runId] : [],
-                  ),
-                );
-
-                let resume: { sessionId: string; at: string } | null = null;
-
-                for (const runId of roots.slice(0, cut).reverse()) {
-                  const run = byId.get(runId);
-
-                  if (run?.checkpointSession && run.checkpoint) {
-                    resume = { sessionId: run.checkpointSession, at: run.checkpoint };
-
-                    break;
-                  }
-
-                  if (engaged.has(runId))
-                    return yield* Effect.fail(
-                      new ConversationRewindError(
-                        "Chef saved no rewind point for this part of the conversation, so it can't rewind here.",
-                      ),
-                    );
-                }
-
-                if (resume)
-                  yield* sql`UPDATE threads SET resume_token = json_set(resume_token,
-                      '$.value', ${resume.sessionId}, '$.resumeAt', ${resume.at})
-                    WHERE id = ${threadId} AND resume_token IS NOT NULL`;
-                else yield* sql`UPDATE threads SET resume_token = NULL WHERE id = ${threadId}`;
-
-                const [last] = yield* sql<{
-                  sequence: number;
-                }>`SELECT COALESCE(MAX(sequence), 0) AS sequence
-                  FROM conversation_events WHERE thread_id = ${threadId}`;
-
-                const event = Schema.decodeUnknownSync(ConversationEvent)({
-                  threadId,
-                  runId: roots[cut],
-                  type: "conversation-rewound",
-                  runIds: runs.flatMap((run) =>
-                    dropped.has(run.id) || (run.parentRunId && dropped.has(run.parentRunId))
-                      ? [run.id]
-                      : [],
-                  ),
-                  sequence: (last?.sequence ?? 0) + 1,
-                  createdAt: new Date().toISOString(),
-                });
-
-                if (event.type !== "conversation-rewound")
-                  return yield* Effect.die(new Error("Unexpected rewind event"));
-
-                yield* sql`INSERT INTO conversation_events (thread_id, run_id, sequence, event)
-                  VALUES (${threadId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
-
-                return event;
-              }),
-            );
-          }),
-        )
-        .then(
-          Exit.match({
-            onSuccess: (event) => event,
-            onFailure: (cause) => Promise.reject(Cause.squash(cause)),
-          }),
-        ),
     interruptConversationRuns: () =>
       runtime.runPromise(
         Effect.gen(function* () {

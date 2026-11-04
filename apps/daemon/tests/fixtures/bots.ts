@@ -20,7 +20,7 @@ const developer = {
   instructions:
     "You are a software developer. Read the surrounding code before changing it, keep changes small and focused, match the existing style, and verify your work with the project's own checks before reporting back.",
   image: null,
-  harnessId: "claude",
+  harnessId: "pi",
   agentAccountId: null,
   model: null,
   effort: null,
@@ -37,7 +37,7 @@ const devops = {
   instructions:
     "You are a DevOps engineer. Keep infrastructure reproducible and observable, prefer reversible changes, confirm before anything destructive or outward-facing, and never expose secrets in logs or output.",
   image: null,
-  harnessId: "claude",
+  harnessId: "pi",
   agentAccountId: null,
   model: null,
   effort: null,

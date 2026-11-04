@@ -79,7 +79,7 @@ export function ModelSelector({
     return {
       id: account.id,
       name: accounts.some((other) => other.id !== account.id && other.name === account.name)
-        ? `${account.name} · ${harnessName(account)}`
+        ? `${account.name} · ${harnessName(account.harnessId)}`
         : account.name,
       icon: <HarnessIcon harnessId={account.harnessId} />,
       ...states.get(account.id),
@@ -88,7 +88,7 @@ export function ModelSelector({
             name: fallback.model?.name ?? fallback.id,
             description: fallback.configured
               ? "Default set in Provider settings"
-              : `Use ${harnessName(account)}'s default model`,
+              : `Use ${harnessName(account.harnessId)}'s default model`,
           }
         : undefined,
     };
@@ -166,7 +166,7 @@ export function ModelSelector({
       }
       onAddProvider={
         lockedAccountId === undefined
-          ? () => void navigate({ to: "/settings/accounts", search: { add: true } })
+          ? () => void navigate({ to: "/settings/accounts" })
           : undefined
       }
       footer={

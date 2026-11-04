@@ -10,9 +10,8 @@ import { expect, test } from "@playwright/test";
 import { Effect, Schema } from "effect";
 import type { Page } from "playwright";
 
-import { installClaudeFixture } from "./claude-fixture";
-import { withDesktop } from "./desktop-fixture";
 import { runEffect } from "./effect-runner";
+import { withPiDesktop } from "./pi-fixture";
 
 const GraphQLRequest = Schema.fromJsonString(
   Schema.Struct({
@@ -128,7 +127,7 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
   await runEffect(
     Effect.tryPromise({
       try: () =>
-        withDesktop(async (desktop) => {
+        withPiDesktop(async (desktop, pi) => {
           const engine = path.join(desktop.directory, "engine");
           const published = path.join(desktop.directory, "published.git");
           execFileSync("git", ["init", "--initial-branch=main", engine]);
@@ -160,11 +159,7 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
             "github.com:\n  users:\n    ada:\n      oauth_token: gho_fixture\n  oauth_token: gho_fixture\n  user: ada\n";
 
           await writeFile(hosts, signIn);
-          const fixture = await installClaudeFixture(desktop.directory);
-          const window = await desktop.launch({
-            PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
-            CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-          });
+          const { window, account } = await pi.launch();
 
           const created = await request(window, {
             type: "create-project",
@@ -178,11 +173,6 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
           )?.repositories[0]?.id;
 
           if (!repositoryId) throw new Error("Expected the registered Repository");
-          const account = created.snapshot.agentAccounts.find(
-            (item) => item.harnessId === "claude" && item.configDirectory === null,
-          );
-
-          if (!account) throw new Error("Expected native default Claude account");
           const started = await request(window, {
             type: "start-conversation",
             projectId: created.projectId,
@@ -195,7 +185,6 @@ test("a Thread creates its branch's GitHub pull request through the real gh, pus
             },
             model: null,
             effort: null,
-            fastMode: false,
             approvalMode: "ask",
           });
 

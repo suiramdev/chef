@@ -1,5 +1,4 @@
 import { open, readdir } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { type Skill, SkillName, type WorkspaceEntry } from "@chef/domain";
@@ -243,7 +242,7 @@ const readPrefix = (path: string) =>
 
 export type LocatedSkill = Skill & { directory: string };
 
-const readSkill = (directory: string, entry: string, scope: Skill["scope"]) =>
+const readSkill = (directory: string, entry: string) =>
   readPrefix(join(directory, entry, "SKILL.md")).pipe(
     noneOnErrorCode("ENOENT"),
     noneOnErrorCode("ENOTDIR"),
@@ -259,7 +258,6 @@ const readSkill = (directory: string, entry: string, scope: Skill["scope"]) =>
           return Option.some({
             name,
             description: (fields.get("description") ?? "").slice(0, maxDescriptionLength),
-            scope,
             directory: join(directory, entry),
           });
         }),
@@ -267,7 +265,7 @@ const readSkill = (directory: string, entry: string, scope: Skill["scope"]) =>
     ),
   );
 
-const skillsIn = (directory: string, scope: Skill["scope"]) =>
+const skillsIn = (directory: string) =>
   attempt(() => readdir(directory)).pipe(
     noneOnErrorCode("ENOENT"),
     noneOnErrorCode("ENOTDIR"),
@@ -275,48 +273,22 @@ const skillsIn = (directory: string, scope: Skill["scope"]) =>
     Effect.flatMap((entries) =>
       Effect.forEach(
         entries.filter((entry) => !entry.startsWith(".")),
-        (entry) => readSkill(directory, entry, scope),
+        (entry) => readSkill(directory, entry),
         { concurrency: 16 },
       ),
     ),
     Effect.map((skills) => skills.flatMap((skill) => Option.toArray(skill))),
   );
 
-export const userSkillsDirectory = (configDirectory: string | null) =>
-  join(configDirectory ?? process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "skills");
+export const locateSkillsIn = (directory: string) => runPromise(skillsIn(directory));
 
-export const repositorySkillsDirectory = (repositoryPath: string) =>
-  join(repositoryPath, ".claude", "skills");
-
-export const locateSkillsIn = (directory: string, scope: Skill["scope"]) =>
-  runPromise(skillsIn(directory, scope));
-
-function locateSkills(input: {
-  configDirectory: string | null;
-  repositoryPaths: readonly string[];
-}): Promise<LocatedSkill[]> {
+function locateSkills(directory: string): Promise<LocatedSkill[]> {
   return runPromise(
-    Effect.all(
-      [
-        skillsIn(userSkillsDirectory(input.configDirectory), "user"),
-        ...input.repositoryPaths.map((path) =>
-          skillsIn(repositorySkillsDirectory(path), "project"),
-        ),
-      ],
-      { concurrency: "unbounded" },
-    ).pipe(
-      Effect.map(([user = [], ...projects]) => {
+    skillsIn(directory).pipe(
+      Effect.map((located) => {
         const skills = new Map<string, LocatedSkill>();
 
-        for (const skill of user) if (!skills.has(skill.name)) skills.set(skill.name, skill);
-
-        const project = new Set<string>();
-
-        for (const skill of projects.flat()) {
-          if (project.has(skill.name)) continue;
-          project.add(skill.name);
-          skills.set(skill.name, skill);
-        }
+        for (const skill of located) if (!skills.has(skill.name)) skills.set(skill.name, skill);
 
         return [...skills.values()].sort((left, right) =>
           left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
@@ -326,16 +298,10 @@ function locateSkills(input: {
   );
 }
 
-export async function listSkills(input: {
-  configDirectory: string | null;
-  repositoryPaths: readonly string[];
-}): Promise<Skill[]> {
-  return (await locateSkills(input)).map(({ directory: _directory, ...skill }) => skill);
+export async function listSkills(directory: string): Promise<Skill[]> {
+  return (await locateSkills(directory)).map(({ directory: _directory, ...skill }) => skill);
 }
 
-export async function resolveSkill(
-  input: { configDirectory: string | null; repositoryPaths: readonly string[] },
-  name: string,
-): Promise<LocatedSkill | null> {
-  return (await locateSkills(input)).find((skill) => skill.name === name) ?? null;
+export async function resolveSkill(directory: string, name: string): Promise<LocatedSkill | null> {
+  return (await locateSkills(directory)).find((skill) => skill.name === name) ?? null;
 }

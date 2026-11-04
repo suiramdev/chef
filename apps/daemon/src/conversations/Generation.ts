@@ -16,14 +16,12 @@ type Recording =
     };
 
 export type Generation = Recording & {
-  readonly agent: Pick<ResolvedAgentAccount, "executable" | "environment" | "launchArguments"> & {
+  readonly agent: Pick<ResolvedAgentAccount, "pi" | "environment"> & {
     readonly account: Pick<ResolvedAgentAccount["account"], "harnessId">;
   };
   readonly model: string | null;
   readonly effort: EffortLevel | null;
-  readonly autoCompactWindow?: number | null;
   readonly cwd: string;
-  readonly additionalDirectories?: string[];
   readonly prompt: string;
   readonly images?: ReadonlyArray<AgentImage>;
   readonly systemPrompt?: string;
@@ -65,18 +63,10 @@ export const makeGenerate =
         Effect.flatMap((driver) =>
           driver.generate({
             kind: generation.kind,
-            executable: agent.executable,
+            pi: agent.pi,
             environment: agent.environment,
-            launchArguments: agent.launchArguments,
-            workspace: {
-              cwd: generation.cwd,
-              additionalDirectories: generation.additionalDirectories ?? [],
-            },
-            options: {
-              model: generation.model,
-              effort: generation.effort,
-              autoCompactWindow: generation.autoCompactWindow ?? null,
-            },
+            workspace: { cwd: generation.cwd },
+            options: { model: generation.model, effort: generation.effort },
             prompt: generation.prompt,
             images: generation.images,
             systemPrompt: generation.systemPrompt,

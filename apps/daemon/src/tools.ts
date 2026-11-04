@@ -10,126 +10,53 @@ import {
   type ForgeProvider,
   type ForgeSignIn,
   type ForgeStatus,
-  harnessTool,
-  type HarnessId,
   type LocalTool,
 } from "@chef/domain";
 import type { ForgePage, ForgeQuery } from "@chef/protocol";
 import { Effect, Option, Schema } from "effect";
 
-import { installationDirectories } from "./engines/EngineDetect";
 import { attempt, hasErrorCode, isSystemError, runPromise } from "./errors";
 
 export const execute = promisify(execFile);
 
+function installationDirectories(inheritedPath: string | undefined): string[] {
+  const home = homedir();
+  const inherited = (inheritedPath ?? "")
+    .split(delimiter)
+    .filter((entry) => entry && !entry.includes("cmux-cli-shims"));
+
+  // SAFETY: a daemon launched with CHEF_TOOLS_PATH_ONLY=1 sees exactly the tools on its PATH, so a test sandbox can't pick up CLIs installed on the host.
+  if (process.env.CHEF_TOOLS_PATH_ONLY === "1") return [...new Set(inherited)];
+
+  return [
+    ...new Set([
+      ...inherited,
+      join(home, ".local/bin"),
+      join(home, ".bun/bin"),
+      join(home, ".cargo/bin"),
+      join(home, ".npm-global/bin"),
+      "/opt/homebrew/bin",
+      "/usr/local/bin",
+    ]),
+  ];
+}
+
 export class ToolError extends Error {}
 
-// SAFETY: each entry is the CLI's own updater and the npm package that updater installs, so "update available" means the button will really install something. Pi's updater installs `@earendil-works/pi-coding-agent` (pi.dev reports the same package), OMP's updater installs the `latest` dist-tag of `@oh-my-pi/pi-coding-agent`, and `opencode upgrade` stays on the `opencode-ai` 1.x line unless `--major` is passed.
-const harnessReleases: Partial<
-  Record<
-    LocalTool["id"] | HarnessId,
-    { readonly packageName: string; readonly update: readonly string[] }
-  >
-> = {
-  codex: { packageName: "@openai/codex", update: ["update"] },
-  claude: { packageName: "@anthropic-ai/claude-code", update: ["update"] },
-  opencode: { packageName: "opencode-ai", update: ["upgrade"] },
-  amp: { packageName: "@sourcegraph/amp", update: ["update"] },
-  pi: {
-    packageName: "@earendil-works/pi-coding-agent",
-    update: ["update", "--self", "--no-approve"],
-  },
-  omp: { packageName: "@oh-my-pi/pi-coding-agent", update: ["update"] },
-};
-
-export interface ToolProbe {
-  readonly environment?: Readonly<Record<string, string | undefined>>;
-  readonly fetch?: (url: URL, init: RequestInit) => Promise<Response>;
-}
-
-function toolEnvironment(environment: Readonly<Record<string, string | undefined>>) {
-  return {
-    ...environment,
-    PATH: installationDirectories(environment.PATH).join(delimiter),
-    NO_COLOR: "1",
-  };
-}
-
-function npmRegistry(environment: Readonly<Record<string, string | undefined>>): string {
-  const configured = environment.NPM_CONFIG_REGISTRY ?? environment.npm_config_registry;
-
-  return (configured?.trim() || "https://registry.npmjs.org/").replace(/\/?$/, "/");
-}
-
-const NpmRelease = Schema.Struct({ version: Schema.String });
-
-function latestRelease(
-  name: string,
-  environment: Readonly<Record<string, string | undefined>>,
-  request: NonNullable<ToolProbe["fetch"]>,
-): Effect.Effect<string | null> {
-  return attempt(async () => {
-    const response = await request(new URL(`${name}/latest`, npmRegistry(environment)), {
-      signal: AbortSignal.timeout(5000),
-      headers: { accept: "application/json" },
-    });
-
-    if (!response.ok) throw new ToolError(`npm answered ${response.status} for ${name}`);
-    return Schema.decodeUnknownSync(NpmRelease)(await response.json()).version;
-  }).pipe(Effect.orElseSucceed(() => null));
-}
-
-export function updateHarness(
-  harness: HarnessId,
-  probe: ToolProbe = {},
-): Promise<ReadonlyArray<LocalTool>> {
-  const id = harnessTool(harness);
-  const release = harnessReleases[id];
-
-  if (!release) return Promise.reject(new ToolError(`Chef can't update ${id}.`));
-
-  return runPromise(
-    attempt(() =>
-      execute(id, [...release.update], {
-        cwd: tmpdir(),
-        timeout: 170_000,
-        maxBuffer: 1024 * 1024,
-        encoding: "utf8",
-        env: { ...toolEnvironment(probe.environment ?? process.env), CI: "1" },
-      }),
-    ).pipe(
-      Effect.mapError((cause) => {
-        if (hasErrorCode(cause, "ENOENT")) return new ToolError(`${id} isn't installed.`);
-        if (timedOut(cause)) return new ToolError(`${id} took too long to update.`);
-        const reason = Option.match(cliOutput(cause), {
-          onNone: () => "",
-          onSome: ({ stdout, stderr }) =>
-            (stderr.trim() || stdout.trim()).replace(ansiEscape, "").split("\n").at(-1) ?? "",
-        });
-
-        return new ToolError(`Couldn't update ${id}.${reason ? ` ${reason}` : ""}`);
-      }),
-      Effect.flatMap(() => attempt(() => listTools(probe))),
-    ),
-  );
-}
-
-export function listTools(probe: ToolProbe = {}): Promise<ReadonlyArray<LocalTool>> {
-  const environment = probe.environment ?? process.env;
-  const request = probe.fetch ?? fetch;
+export function listTools(): Promise<ReadonlyArray<LocalTool>> {
   const tools = [
     { id: "git", category: "git" },
     { id: "gh", category: "forge" },
     { id: "glab", category: "forge" },
     { id: "tea", category: "forge" },
     { id: "fj", category: "forge" },
-    { id: "codex", category: "harness" },
-    { id: "claude", category: "harness" },
-    { id: "opencode", category: "harness" },
-    { id: "amp", category: "harness" },
-    { id: "pi", category: "harness" },
-    { id: "omp", category: "harness" },
   ] as const;
+
+  const environment = {
+    ...process.env,
+    PATH: installationDirectories(process.env.PATH).join(delimiter),
+    NO_COLOR: "1",
+  };
 
   return runPromise(
     Effect.forEach(
@@ -141,7 +68,7 @@ export function listTools(probe: ToolProbe = {}): Promise<ReadonlyArray<LocalToo
             timeout: 5000,
             maxBuffer: 64 * 1024,
             encoding: "utf8",
-            env: toolEnvironment(environment),
+            env: environment,
           }),
         ).pipe(
           Effect.match({
@@ -152,23 +79,12 @@ export function listTools(probe: ToolProbe = {}): Promise<ReadonlyArray<LocalToo
                 tool.id === "fj"
                   ? (stdout.split("\n").find((line) => line.startsWith("fj ")) ?? null)
                   : (stdout.replace(ansiEscape, "").trim().split("\n")[0] ?? null),
-              latestVersion: null,
             }),
             onFailure: (cause): LocalTool => ({
               ...tool,
               status: hasErrorCode(cause, "ENOENT") ? "missing" : "error",
               version: null,
-              latestVersion: null,
             }),
-          }),
-          Effect.flatMap((probed) => {
-            const release = harnessReleases[probed.id];
-
-            return release && probed.status === "installed"
-              ? latestRelease(release.packageName, environment, request).pipe(
-                  Effect.map((latestVersion) => ({ ...probed, latestVersion })),
-                )
-              : Effect.succeed(probed);
           }),
         ),
       { concurrency: "unbounded" },

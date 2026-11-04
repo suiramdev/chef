@@ -19,7 +19,6 @@ import type { EventBody } from "./EventProjector";
 
 export interface PendingApproval {
   questions?: readonly ApprovalQuestion[];
-  plan: boolean;
   remembered?: RememberableApproval;
   resolve(result: AgentApprovalDecision): void;
 }
@@ -40,10 +39,9 @@ export interface ApprovalPolicy {
 }
 
 export interface ApprovalHost<Run> {
-  readonly database: Pick<Database, "approvalRules" | "addApprovalRule" | "setThreadPlanMode">;
+  readonly database: Pick<Database, "approvalRules" | "addApprovalRule">;
   run(threadId: string): Run | undefined;
   emit(run: Run, events: readonly EventBody[]): Promise<void>;
-  snapshotChanged(): Promise<void>;
 }
 
 export class ApprovalBroker<Run extends ApprovalRun<Run>> {
@@ -53,7 +51,7 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
     run: Run,
     { scope, protectedDirectories }: ApprovalPolicy,
   ): AgentRequest["onApproval"] {
-    return async ({ toolName, input, signal, callId, questions, plan, action }) => {
+    return async ({ toolName, input, signal, callId, questions, action }) => {
       const target = action?.kind === "file-edit" ? resolve(scope.cwd, action.path) : null;
       const guarded =
         target !== null &&
@@ -69,14 +67,9 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
       if (run.controller.signal.aborted || signal.aborted)
         return { decision: "deny", message: "This run has stopped.", interrupt: true };
 
-      // SAFETY: auto mode approves actions, never the user's own decisions: questions and plans always ask.
+      // SAFETY: auto mode approves actions, never the user's own decisions: questions always ask.
       // SAFETY: a path inside a protected checkout always asks, even in auto mode or under a remembered rule.
-      if (
-        !guarded &&
-        !questions &&
-        plan === undefined &&
-        (run.parent ?? run).thread.approvalMode === "auto"
-      )
+      if (!guarded && !questions && (run.parent ?? run).thread.approvalMode === "auto")
         return { decision: "allow" };
 
       if (allowed) return { decision: "allow" };
@@ -86,7 +79,6 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
 
       const approval: PendingApproval = {
         questions,
-        plan: plan !== undefined,
         remembered: remembered ?? undefined,
         resolve: pending.resolve,
       };
@@ -126,16 +118,12 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
               callId: callId && callId.length <= 256 ? callId : undefined,
               input,
               questions,
-              plan,
               alwaysAllow: remembered ? { label: remembered.label } : undefined,
             },
             {
               type: "run-status",
               status: "awaiting-approval",
-              message:
-                plan === undefined
-                  ? `${engine} needs your decision before continuing.`
-                  : `${engine} finished planning. Review the plan before it continues.`,
+              message: `${engine} needs your decision before continuing.`,
             },
           ]);
 
@@ -205,12 +193,6 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
         if (remembered)
           await this.host.database.addApprovalRule(remembered.repositoryId, remembered.rule);
 
-        if (approval.plan && decision === "allow" && root) {
-          await this.host.database.setThreadPlanMode(threadId, false);
-          root.thread = { ...root.thread, planMode: false };
-          await this.host.snapshotChanged();
-        }
-
         await this.host.emit(run, [
           { type: "approval-resolved", approvalId, decision },
           {
@@ -223,12 +205,7 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
         approval.resolve(
           decision === "allow"
             ? { decision: "allow", answers }
-            : {
-                decision: "deny",
-                message: approval.plan
-                  ? "The user wants to keep planning. Stop and wait for their feedback before revising the plan."
-                  : "The user denied this request.",
-              },
+            : { decision: "deny", message: "The user denied this request." },
         );
       }).pipe(
         Effect.tapError((cause) =>
