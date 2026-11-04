@@ -7,7 +7,7 @@ import { expect, test } from "@playwright/test";
 import { installClaudeFixture } from "./claude-fixture";
 import { withDesktop } from "./desktop-fixture";
 
-test("the Task lists its running subagents above the composer, links each to its delegated task, and clears the list once they finish", async () => {
+test("the Mission lists its running subagents above the composer, links each to its delegated mission, and clears the list once they finish", async () => {
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
   await withDesktop(async (desktop) => {
@@ -30,7 +30,7 @@ test("the Task lists its running subagents above the composer, links each to its
     );
 
     if (created.type !== "project-created") throw new Error("Expected a real Project");
-    await window.getByRole("link", { name: "New task", exact: true }).click();
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
     const harness = window.getByRole("button", { name: /^Model: / });
 
     await expect(harness).toHaveAccessibleName(/^Model: Claude/);
@@ -40,15 +40,15 @@ test("the Task lists its running subagents above the composer, links each to its
     await picker.getByRole("button", { name: /^Claude/ }).click();
     await picker.getByRole("option", { name: "Default (Fixture Opus)", exact: true }).click();
 
-    const task = "Inspect the pantry fixture:child-gated";
+    const mission = "Inspect the pantry fixture:child-gated";
     await window
       .getByLabel("Prompt", { exact: true })
-      .fill(`fixture:delegate=${JSON.stringify([{ task, tools: ["Read"] }])}`);
+      .fill(`fixture:delegate=${JSON.stringify([{ mission, tools: ["Read"] }])}`);
 
     await window.getByRole("button", { name: "Start thread", exact: true }).click();
 
     const running = window.getByRole("region", { name: "Running subagents", exact: true });
-    const delegated = window.getByRole("region", { name: "Delegated task", exact: true });
+    const delegated = window.getByRole("region", { name: "Delegated mission", exact: true });
 
     await expect(running).toBeVisible({ timeout: 20_000 });
     await expect(running.getByRole("status")).toHaveText("1 subagent running");
@@ -56,13 +56,16 @@ test("the Task lists its running subagents above the composer, links each to its
     const row = running.getByRole("listitem");
 
     await expect(row).toHaveCount(1);
-    await expect(row).toContainText(task);
+    await expect(row).toContainText(mission);
     await expect(row).toContainText(/Running · No tool calls yet · \d+s/);
     await expect(delegated.getByText("before-close", { exact: true })).toBeVisible();
 
     await desktop.screenshot(test.info().outputPath("running-subagents.png"));
 
-    const show = row.getByRole("button", { name: `Show delegated task: ${task}`, exact: true });
+    const show = row.getByRole("button", {
+      name: `Show delegated mission: ${mission}`,
+      exact: true,
+    });
 
     await show.focus();
     await show.press("Enter");
@@ -86,7 +89,7 @@ test("the Task lists its running subagents above the composer, links each to its
 
     await expect(running).toHaveCount(0);
     await expect(
-      delegated.getByRole("button", { name: "Delegated task · Completed", exact: true }),
+      delegated.getByRole("button", { name: "Delegated mission · Completed", exact: true }),
     ).toBeVisible();
   });
 });

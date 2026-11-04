@@ -330,7 +330,7 @@ describe("tool and approval mapping", () => {
     ["grep", "search", { pattern: "foo", path: "/src" }, { path: "/src", pattern: "foo" }],
     ["glob", "search", { pattern: "**/*.ts" }, { path: undefined, pattern: "**/*.ts" }],
     ["webfetch", "fetch", {}, {}],
-    ["task", "think", {}, {}],
+    ["mission", "think", {}, {}],
     ["mcp_custom", "other", {}, {}],
   ] as const)("%s is %s", (tool, kind, input, operation) => {
     expect(toolKind(tool)).toBe(kind);

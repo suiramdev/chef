@@ -15,29 +15,29 @@ const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3
 
 interface Row {
   attachment: MessageAttachment;
-  taskId: string | null;
+  missionId: string | null;
   createdAt: number;
 }
 
 function fakeDatabase() {
   const rows = new Map<string, Row>();
   const database: AttachmentDatabase = {
-    stageAttachment: async (attachment: MessageAttachment, taskId?: string) => {
-      rows.set(attachment.id, { attachment, taskId: taskId ?? null, createdAt: Date.now() });
+    stageAttachment: async (attachment: MessageAttachment, missionId?: string) => {
+      rows.set(attachment.id, { attachment, missionId: missionId ?? null, createdAt: Date.now() });
     },
     stagedAttachment: async (id: string) => {
       const row = rows.get(id);
 
-      return row && row.taskId === null ? row.attachment : null;
+      return row && row.missionId === null ? row.attachment : null;
     },
-    taskAttachment: async (taskId: string, id: string) => {
+    missionAttachment: async (missionId: string, id: string) => {
       const row = rows.get(id);
 
-      return row && row.taskId === taskId ? row.attachment : null;
+      return row && row.missionId === missionId ? row.attachment : null;
     },
     discardUnsentAttachments: async (stagedBefore: Date, storedIds: readonly string[]) => {
       for (const [id, row] of rows)
-        if (row.taskId === null && row.createdAt < stagedBefore.getTime()) rows.delete(id);
+        if (row.missionId === null && row.createdAt < stagedBefore.getTime()) rows.delete(id);
 
       return storedIds.filter((id) => !rows.has(id));
     },
@@ -104,7 +104,7 @@ test("staging sniffs images, keeps declared media types and rejects unreadable d
   );
 });
 
-test("embedded local images are stored for the Task and readable as its content", async () => {
+test("embedded local images are stored for the Mission and readable as its content", async () => {
   const { database } = fakeDatabase();
   const service = new AttachmentService(database, directory);
   const source = path.join(directory, "diagram.png");
@@ -113,7 +113,7 @@ test("embedded local images are stored for the Task and readable as its content"
   await writeFile(hidden, png);
 
   const images = await service.keepEmbeddedImages(
-    "task-1",
+    "mission-1",
     `Here: ![diagram](${source}) and ![missing](/nowhere.png)\n\`\`\`\n![hidden](${hidden})\n\`\`\``,
   );
 
@@ -125,13 +125,13 @@ test("embedded local images are stored for the Task and readable as its content"
 
   const id = images[0]!.attachment.id;
 
-  expect(await service.attachmentContent("task-1", id)).toEqual({
+  expect(await service.attachmentContent("mission-1", id)).toEqual({
     attachment: images[0]!.attachment,
     data: png.toString("base64"),
   });
 
-  await expect(service.attachmentContent("task-2", id)).rejects.toThrow(
-    "This attachment doesn't belong to this Task.",
+  await expect(service.attachmentContent("mission-2", id)).rejects.toThrow(
+    "This attachment doesn't belong to this Mission.",
   );
 
   await expect(service.stagedAttachments([id])).rejects.toThrow(ThreadError);

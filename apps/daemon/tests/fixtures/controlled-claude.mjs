@@ -160,7 +160,7 @@ async function run(message) {
   }
 
   const scenario = Schema.decodeUnknownSync(Schema.fromJsonString(Scenario))(
-    prompt.split(/\n\n(?:User prompt|Delegated task):\n/).at(-1),
+    prompt.split(/\n\n(?:User prompt|Delegated mission):\n/).at(-1),
   );
 
   const expectDecision = (response) => {

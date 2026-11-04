@@ -33,7 +33,7 @@ test("message actions copy, quote, time and rewind prompts and responses", async
     );
 
     if (project.type !== "project-created") throw new Error("Expected a real Project");
-    await window.getByRole("link", { name: "New task", exact: true }).click();
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
     const harness = window.getByRole("button", { name: /^Model: / });
 
     await expect(harness).toHaveAccessibleName(/^Model: Claude/);

@@ -231,7 +231,7 @@ describe("OpenCode native engine over a fake opencode serve", () => {
             permission: expect.arrayContaining([
               { permission: "bash", pattern: "*", action: "ask" },
               { permission: "edit", pattern: "*", action: "ask" },
-              { permission: "task", pattern: "*", action: "deny" },
+              { permission: "mission", pattern: "*", action: "deny" },
             ]),
           },
         });

@@ -118,7 +118,7 @@ export async function terminateTree(
   if (process.platform === "win32") {
     await runPromise(
       attempt(() =>
-        execute("taskkill.exe", ["/pid", String(pty.pid), "/T", "/F"], { timeout: 10_000 }),
+        execute("missionkill.exe", ["/pid", String(pty.pid), "/T", "/F"], { timeout: 10_000 }),
       ).pipe(
         Effect.catch((cause) => {
           const exists = Result.try(() => process.kill(pty.pid, 0));

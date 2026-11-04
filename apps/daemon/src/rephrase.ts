@@ -41,7 +41,7 @@ function describe(target: MentionTarget): string {
   if (target.type === "file" || target.type === "folder")
     return `the ${target.type} ${target.path}`;
 
-  if (target.type === "task") return "another thread task";
+  if (target.type === "mission") return "another thread mission";
   if (target.type === "message") return "an earlier message being replied to";
   if (target.type === "attachment") return "an attached file";
 

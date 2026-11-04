@@ -396,18 +396,19 @@ export function DraftsPage() {
   }
 
   function actionsFor(draft: Draft): ReadonlyArray<DraftMenuAction> {
-    const taskId = draft.launchedTaskId;
-    const hasTask = taskId !== null && snapshot?.tasks.some((task) => task.id === taskId);
+    const missionId = draft.launchedMissionId;
+    const hasMission =
+      missionId !== null && snapshot?.missions.some((mission) => mission.id === missionId);
 
     return [
       { label: "Open", Icon: IconNoteText, onSelect: () => select(draft) },
       { label: "Launch", Icon: IconArrowUp, onSelect: () => launch(draft) },
-      ...(hasTask
+      ...(hasMission
         ? [
             {
-              label: "Open task",
+              label: "Open mission",
               Icon: IconArrowUpRight,
-              onSelect: () => void navigate({ to: "/tasks/$taskId", params: { taskId } }),
+              onSelect: () => void navigate({ to: "/missions/$missionId", params: { missionId } }),
             },
           ]
         : []),

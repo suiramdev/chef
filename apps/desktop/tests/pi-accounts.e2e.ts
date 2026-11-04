@@ -12,7 +12,7 @@ async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
 
-test("Pi is added once from Add Provider, runs on its own providers and answers a Task in auto", async () => {
+test("Pi is added once from Add Provider, runs on its own providers and answers a Mission in auto", async () => {
   test.skip(process.platform === "win32", "The controlled Pi is a POSIX executable");
   test.setTimeout(120_000);
   await withDesktop(async (desktop) => {
@@ -73,8 +73,8 @@ test("Pi is added once from Add Provider, runs on its own providers and answers 
       location.hash = "/";
     });
 
-    await window.getByRole("link", { name: "New task", exact: true }).click();
-    const form = window.getByRole("form", { name: "New task", exact: true });
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
+    const form = window.getByRole("form", { name: "New mission", exact: true });
 
     await form.getByRole("button", { name: /^Model: / }).click();
     const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
@@ -99,12 +99,12 @@ test("Pi is added once from Add Provider, runs on its own providers and answers 
 
     await form.getByRole("button", { name: "Start thread", exact: true }).click();
 
-    await expect(window).toHaveURL(/#\/tasks\//);
+    await expect(window).toHaveURL(/#\/missions\//);
     await expect(window.getByRole("article", { name: "pi message", exact: true })).toContainText(
       "Hi from Pi.",
       { timeout: 20_000 },
     );
 
-    await desktop.screenshot(test.info().outputPath("pi-task.png"));
+    await desktop.screenshot(test.info().outputPath("pi-mission.png"));
   });
 });

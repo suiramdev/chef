@@ -132,16 +132,18 @@ const backgroundStarts: readonly Wire[] = [
   assistant("msg-start", [backgroundCall]),
   {
     type: "system",
-    subtype: "background_tasks_changed",
-    tasks: [{ task_id: "task-1", task_type: "local_bash", description: "Sleep then echo" }],
+    subtype: "background_missions_changed",
+    missions: [
+      { mission_id: "mission-1", mission_type: "local_bash", description: "Sleep then echo" },
+    ],
   },
   {
     type: "system",
-    subtype: "task_started",
-    task_id: "task-1",
+    subtype: "mission_started",
+    mission_id: "mission-1",
     tool_use_id: "call-background",
     description: "Sleep then echo",
-    task_type: "local_bash",
+    mission_type: "local_bash",
     is_backgrounded: true,
   },
   toolResult("call-background"),
@@ -151,14 +153,14 @@ const backgroundStarts: readonly Wire[] = [
 const backgroundSettles: readonly Wire[] = [
   {
     type: "system",
-    subtype: "task_notification",
-    task_id: "task-1",
+    subtype: "mission_notification",
+    mission_id: "mission-1",
     tool_use_id: "call-background",
     status: "completed",
-    output_file: "/tmp/task-1.output",
+    output_file: "/tmp/mission-1.output",
     summary: "Background command completed (exit code 0)",
   },
-  { type: "system", subtype: "background_tasks_changed", tasks: [] },
+  { type: "system", subtype: "background_missions_changed", missions: [] },
 ];
 
 const backgroundCommand = { command: "sleep 20 && echo BG_DONE" };
@@ -227,7 +229,7 @@ const rows: ReadonlyArray<{
     outcomes: [{ at: 20, outcome: TurnOutcome.Completed({ structuredOutput: undefined }) }],
   },
   {
-    name: "#132: a result with a live background task waits for the follow-up turn's result",
+    name: "#132: a result with a live background mission waits for the follow-up turn's result",
     messages: [
       init,
       ...backgroundStarts,
@@ -250,12 +252,12 @@ const rows: ReadonlyArray<{
     outcomes: [{ at: 12, outcome: TurnOutcome.Completed({ structuredOutput: { done: true } }) }],
   },
   {
-    name: "ambient background tasks never hold the run open",
+    name: "ambient background missions never hold the run open",
     messages: [
       {
         type: "system",
-        subtype: "background_tasks_changed",
-        tasks: [{ task_id: "watch", ambient: true }],
+        subtype: "background_missions_changed",
+        missions: [{ mission_id: "watch", ambient: true }],
       },
       result(),
     ],
@@ -263,7 +265,7 @@ const rows: ReadonlyArray<{
     outcomes: [{ at: 1, outcome: TurnOutcome.Completed({ structuredOutput: undefined }) }],
   },
   {
-    name: "a failed background task fails its call",
+    name: "a failed background mission fails its call",
     messages: [...backgroundStarts, { ...backgroundSettles[0]!, status: "failed" }],
     events: [
       tool("call-background", "Bash", "running", backgroundCommand),

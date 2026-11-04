@@ -42,7 +42,7 @@ const readOnlyTools = ["Read", "Grep", "Glob"] as const;
 
 export const maxActiveChildren = 2;
 
-export const delegationTaskLimit = 8000;
+export const delegationMissionLimit = 8000;
 export const delegationResultLimit = 8000;
 
 export interface DelegationHost {
@@ -65,16 +65,16 @@ export class DelegationService {
 
   delegation(parent: LiveRun, launch: ChildLaunch): NonNullable<AgentRequest["delegate"]> {
     return {
-      description: `Delegate a self-contained task to a child run that Chef supervises; the user approves each delegation. The child works in the same workspaces with the same approvals. tools defaults to read-only (${readOnlyTools.join(", ")}) and may only list ${[...delegableTools].join(", ")}. At most ${maxActiveChildren} children run at once, and children cannot delegate. Returns the child's final answer.`,
-      run: (task, tools, signal) =>
-        this.delegate(parent, launch, task, tools ?? readOnlyTools, signal),
+      description: `Delegate a self-contained mission to a child run that Chef supervises; the user approves each delegation. The child works in the same workspaces with the same approvals. tools defaults to read-only (${readOnlyTools.join(", ")}) and may only list ${[...delegableTools].join(", ")}. At most ${maxActiveChildren} children run at once, and children cannot delegate. Returns the child's final answer.`,
+      run: (mission, tools, signal) =>
+        this.delegate(parent, launch, mission, tools ?? readOnlyTools, signal),
     };
   }
 
   private async delegate(
     parent: LiveRun,
     launch: ChildLaunch,
-    task: string,
+    mission: string,
     tools: readonly string[],
     signal: AbortSignal | undefined,
   ): Promise<{ text: string; isError: boolean }> {
@@ -83,8 +83,8 @@ export class DelegationService {
     if (parent.ended || parent.controller.signal.aborted)
       return refuse("The delegating run has stopped.");
 
-    if (!task.trim() || task.length > delegationTaskLimit)
-      return refuse(`Describe the delegated task in 1 to ${delegationTaskLimit} characters.`);
+    if (!mission.trim() || mission.length > delegationMissionLimit)
+      return refuse(`Describe the delegated mission in 1 to ${delegationMissionLimit} characters.`);
 
     const refusedTools = tools.filter((name) => !delegableTools.has(name));
 
@@ -101,7 +101,7 @@ export class DelegationService {
     const finished = Promise.withResolvers<void>();
     const child: LiveRun = {
       id: randomUUID(),
-      task: parent.task,
+      mission: parent.mission,
       controller: new AbortController(),
       approvals: new Map(),
       finished: finished.promise,
@@ -138,10 +138,10 @@ export class DelegationService {
       attempt(async () => {
         await this.host.serialize(child, async () => {
           const events = await this.host.database.beginChildRun(
-            child.task.id,
+            child.mission.id,
             parent.id,
             child.id,
-            task,
+            mission,
             tools,
           );
 
@@ -152,14 +152,14 @@ export class DelegationService {
 
         await this.host.runTurn(
           {
-            harnessId: parent.task.harnessId!,
+            harnessId: parent.mission.harnessId!,
             executable: launch.executable,
             environment: launch.environment,
             model: launch.model,
             effort: launch.effort,
             fastMode: launch.fastMode,
             // SAFETY: a child delegated while its parent plans stays read-only, like its parent.
-            planMode: parent.task.planMode,
+            planMode: parent.mission.planMode,
             launchArguments: launch.launchArguments,
             autoCompactWindow: launch.autoCompactWindow,
             cwd: launch.cwd,
@@ -168,7 +168,7 @@ export class DelegationService {
             resume: null,
             signal: child.controller.signal,
             tools,
-            prompt: `${launch.context}\nYou are a child run delegated by Chef. Complete only this task and reply with your result.\n\nDelegated task:\n${task}`,
+            prompt: `${launch.context}\nYou are a child run delegated by Chef. Complete only this mission and reply with your result.\n\nDelegated mission:\n${mission}`,
           },
           projector.run,
         );

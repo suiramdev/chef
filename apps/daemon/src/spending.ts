@@ -5,7 +5,7 @@ const kinds = {
   response: "reply",
   metadata: "title",
   delegation: "delegation",
-} as const satisfies Record<GenerationUsage["taskUsage"][number]["phase"], GenerationKind>;
+} as const satisfies Record<GenerationUsage["missionUsage"][number]["phase"], GenerationKind>;
 
 const standaloneKinds = {
   rephrase: "rephrase",
@@ -20,7 +20,7 @@ type Tokens = Record<(typeof tokenFields)[number], number>;
 
 type Session = {
   kind: GenerationKind;
-  taskId: string | null;
+  missionId: string | null;
   costUsd: number;
   models: Map<string, { costUsd: number } & Tokens>;
 };
@@ -44,7 +44,10 @@ function keepCumulativeMaximum(session: Session, report: RunUsage) {
   }
 }
 
-export function spending(usage: GenerationUsage, taskNames: ReadonlyMap<string, string>): Spending {
+export function spending(
+  usage: GenerationUsage,
+  missionNames: ReadonlyMap<string, string>,
+): Spending {
   const sessions = new Map<string, Session>();
   const generations = new Map<GenerationKind, Set<string>>();
   let since: string | null = null;
@@ -55,17 +58,17 @@ export function spending(usage: GenerationUsage, taskNames: ReadonlyMap<string, 
     generations.set(kind, seen);
   }
 
-  for (const event of usage.taskUsage) {
+  for (const event of usage.missionUsage) {
     const kind = kinds[event.phase];
-    const query = `${event.taskId}:${event.runId}:${event.phase}`;
+    const query = `${event.missionId}:${event.runId}:${event.phase}`;
     count(kind, query);
 
     if (!event.report) continue;
     if (since === null || event.createdAt < since) since = event.createdAt;
-    const key = event.sessionId ? `${event.taskId}:${event.sessionId}` : query;
+    const key = event.sessionId ? `${event.missionId}:${event.sessionId}` : query;
     const session = sessions.get(key) ?? {
       kind,
-      taskId: event.taskId,
+      missionId: event.missionId,
       costUsd: 0,
       models: new Map(),
     };
@@ -79,14 +82,14 @@ export function spending(usage: GenerationUsage, taskNames: ReadonlyMap<string, 
     count(kind, String(index));
 
     if (since === null || generation.createdAt < since) since = generation.createdAt;
-    const session: Session = { kind, taskId: null, costUsd: 0, models: new Map() };
+    const session: Session = { kind, missionId: null, costUsd: 0, models: new Map() };
 
     keepCumulativeMaximum(session, generation.report);
     sessions.set(`standalone:${index}`, session);
   });
 
   const kindCosts = new Map<GenerationKind, number>();
-  const taskCosts = new Map<string, number>();
+  const missionCosts = new Map<string, number>();
   const modelCosts = new Map<string, number>();
   const tokens: Tokens = {
     inputTokens: 0,
@@ -101,8 +104,11 @@ export function spending(usage: GenerationUsage, taskNames: ReadonlyMap<string, 
     costUsd += session.costUsd;
     kindCosts.set(session.kind, (kindCosts.get(session.kind) ?? 0) + session.costUsd);
 
-    if (session.taskId)
-      taskCosts.set(session.taskId, (taskCosts.get(session.taskId) ?? 0) + session.costUsd);
+    if (session.missionId)
+      missionCosts.set(
+        session.missionId,
+        (missionCosts.get(session.missionId) ?? 0) + session.costUsd,
+      );
 
     for (const [model, values] of session.models) {
       modelCosts.set(model, (modelCosts.get(model) ?? 0) + values.costUsd);
@@ -111,8 +117,8 @@ export function spending(usage: GenerationUsage, taskNames: ReadonlyMap<string, 
     }
   }
 
-  const [priciest] = [...taskCosts]
-    .filter(([taskId, cost]) => cost > 0 && taskNames.has(taskId))
+  const [priciest] = [...missionCosts]
+    .filter(([missionId, cost]) => cost > 0 && missionNames.has(missionId))
     .sort((left, right) => right[1] - left[1]);
 
   return {
@@ -123,10 +129,14 @@ export function spending(usage: GenerationUsage, taskNames: ReadonlyMap<string, 
       costUsd: kindCosts.get(kind) ?? 0,
       count: generations.get(kind)?.size ?? 0,
     })),
-    tasks: {
-      count: taskCosts.size,
+    missions: {
+      count: missionCosts.size,
       priciest: priciest
-        ? { taskId: priciest[0], name: taskNames.get(priciest[0]) ?? "", costUsd: priciest[1] }
+        ? {
+            missionId: priciest[0],
+            name: missionNames.get(priciest[0]) ?? "",
+            costUsd: priciest[1],
+          }
         : null,
     },
     models: [...modelCosts]

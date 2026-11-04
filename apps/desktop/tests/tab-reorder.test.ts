@@ -2,10 +2,10 @@
 
 import { beforeEach, describe, expect, test } from "bun:test";
 
-import type { TaskLayout } from "@chef/domain";
+import type { MissionLayout } from "@chef/domain";
 
 import { usePageTabsStore, type PageTab } from "../src/renderer/app/page-tabs";
-import { moveTab } from "../src/renderer/pages/task/model/workbench-layout";
+import { moveTab } from "../src/renderer/pages/mission/model/workbench-layout";
 
 // SAFETY: the store only keeps the match; visiting and moving tabs never read it.
 const page = (key: string) => ({ key, href: `#/${key}`, match: {} as PageTab["match"] });
@@ -57,8 +57,8 @@ describe("page tab move", () => {
   });
 });
 
-describe("task layout tab move", () => {
-  const layout: TaskLayout = {
+describe("mission layout tab move", () => {
+  const layout: MissionLayout = {
     rootId: "left",
     splits: [],
     panes: [],

@@ -162,8 +162,8 @@ test("Every self-managed engine lists its own models in Provider settings and th
         location.hash = "/";
       });
 
-      await window.getByRole("link", { name: "New task", exact: true }).first().click();
-      const form = window.getByRole("form", { name: "New task", exact: true });
+      await window.getByRole("link", { name: "New mission", exact: true }).first().click();
+      const form = window.getByRole("form", { name: "New mission", exact: true });
 
       await form.getByRole("button", { name: /^Model: / }).click();
       const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
@@ -180,7 +180,7 @@ test("Every self-managed engine lists its own models in Provider settings and th
       await form.getByLabel("Prompt", { exact: true }).fill(engine.prompt);
       await form.getByRole("button", { name: "Start thread", exact: true }).click();
 
-      await expect(window).toHaveURL(/#\/tasks\//);
+      await expect(window).toHaveURL(/#\/missions\//);
     }
 
     await expect

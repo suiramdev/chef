@@ -315,7 +315,11 @@ await Effect.runPromise(
             reply(yield* phone.request({ type: "snapshot" }), "snapshot");
 
             const denied = [
-              yield* phone.request({ type: "set-task-read", taskId: randomUUID(), read: true }),
+              yield* phone.request({
+                type: "set-mission-read",
+                missionId: randomUUID(),
+                read: true,
+              }),
               yield* phone.request({ type: "start-pairing", scopes: ["read"] }),
               yield* phone.request({ type: "list-devices" }),
               yield* phone.request({ type: "disable-remote-listener" }),

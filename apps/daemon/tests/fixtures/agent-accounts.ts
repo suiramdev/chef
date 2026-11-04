@@ -6,14 +6,19 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase, type ThreadRunContext, type Database } from "@chef/database";
-import { defaultTaskLayout, type AgentAccount, type ThreadEvent, type Task } from "@chef/domain";
+import {
+  defaultMissionLayout,
+  type AgentAccount,
+  type ThreadEvent,
+  type Mission,
+} from "@chef/domain";
 import Sqlite from "better-sqlite3";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../../src/errors";
 
 type EventBody<T = ThreadEvent> = T extends unknown
-  ? Omit<T, "taskId" | "runId" | "sequence" | "createdAt">
+  ? Omit<T, "missionId" | "runId" | "sequence" | "createdAt">
   : never;
 
 const noContext: ThreadRunContext = {
@@ -51,8 +56,8 @@ async function seedLegacy(filename: string, workspace: string) {
   const machineId = randomUUID();
   const projectId = randomUUID();
   const repositoryId = randomUUID();
-  const claudeTaskId = randomUUID();
-  const terminalTaskId = randomUUID();
+  const claudeMissionId = randomUUID();
+  const terminalMissionId = randomUUID();
   const nativeSessionId = randomUUID();
   const terminalSessionId = randomUUID();
   const executionId = randomUUID();
@@ -72,7 +77,7 @@ async function seedLegacy(filename: string, workspace: string) {
 
   const events: ThreadEvent[] = bodies.map((event, index) => ({
     ...event,
-    taskId: claudeTaskId,
+    missionId: claudeMissionId,
     runId,
     sequence: index + 1,
     createdAt: "2026-10-06T12:00:00.000Z",
@@ -153,37 +158,37 @@ async function seedLegacy(filename: string, workspace: string) {
           );
 
           db.prepare("INSERT INTO threads VALUES (?, ?, ?, 'checkout', 'claude', ?, ?, ?)").run(
-            claudeTaskId,
+            claudeMissionId,
             projectId,
-            "Existing Claude Task",
+            "Existing Claude Mission",
             nativeSessionId,
             workspace,
-            JSON.stringify(defaultTaskLayout),
+            JSON.stringify(defaultMissionLayout),
           );
 
           db.prepare("INSERT INTO threads VALUES (?, ?, ?, 'checkout', NULL, NULL, NULL, ?)").run(
-            terminalTaskId,
+            terminalMissionId,
             projectId,
-            "Existing terminal Task",
-            JSON.stringify(defaultTaskLayout),
+            "Existing terminal Mission",
+            JSON.stringify(defaultMissionLayout),
           );
 
           const addWorkspace = db.prepare("INSERT INTO thread_workspaces VALUES (?, ?, ?, ?, ?)");
-          addWorkspace.run(claudeTaskId, projectId, repositoryId, "legacy/account", workspace);
-          addWorkspace.run(terminalTaskId, projectId, repositoryId, "legacy/account", workspace);
+          addWorkspace.run(claudeMissionId, projectId, repositoryId, "legacy/account", workspace);
+          addWorkspace.run(terminalMissionId, projectId, repositoryId, "legacy/account", workspace);
           db.prepare("INSERT INTO conversation_runs VALUES (?, ?, 'completed', NULL)").run(
             runId,
-            claudeTaskId,
+            claudeMissionId,
           );
 
           const addEvent = db.prepare("INSERT INTO conversation_events VALUES (?, ?, ?, ?)");
 
           for (const event of events)
-            addEvent.run(claudeTaskId, runId, event.sequence, JSON.stringify(event));
+            addEvent.run(claudeMissionId, runId, event.sequence, JSON.stringify(event));
 
           db.prepare("INSERT INTO sessions VALUES (?, ?, 'terminal', ?, 'exited', 0, ?)").run(
             terminalSessionId,
-            terminalTaskId,
+            terminalMissionId,
             executionId,
             repositoryId,
           );
@@ -199,7 +204,7 @@ async function seedLegacy(filename: string, workspace: string) {
             }),
           );
 
-          db.prepare("INSERT INTO navigation VALUES (1, ?, ?)").run(projectId, claudeTaskId);
+          db.prepare("INSERT INTO navigation VALUES (1, ?, ?)").run(projectId, claudeMissionId);
           db.prepare(
             "INSERT INTO disabled_forge_hosts VALUES ('github', 'disabled.example.invalid')",
           ).run();
@@ -212,8 +217,8 @@ async function seedLegacy(filename: string, workspace: string) {
     machineId,
     projectId,
     repositoryId,
-    claudeTaskId,
-    terminalTaskId,
+    claudeMissionId,
+    terminalMissionId,
     nativeSessionId,
     terminalSessionId,
     executionId,
@@ -222,7 +227,7 @@ async function seedLegacy(filename: string, workspace: string) {
     historyPrompt,
     historyReply,
     events,
-    layout: defaultTaskLayout,
+    layout: defaultMissionLayout,
   };
 }
 
@@ -254,31 +259,33 @@ async function migrationProof() {
               (database) =>
                 attempt(async () => {
                   const initial = await database.snapshot();
-                  const nativeSession = await database.threadSession(seeded.claudeTaskId);
-                  const history = await database.threadReplay(seeded.claudeTaskId, 0);
+                  const nativeSession = await database.threadSession(seeded.claudeMissionId);
+                  const history = await database.threadReplay(seeded.claudeMissionId, 0);
                   const terminal = await database.terminalReplay(seeded.terminalSessionId, 0);
-                  const original = initial.tasks.find((task) => task.id === seeded.claudeTaskId);
+                  const original = initial.missions.find(
+                    (mission) => mission.id === seeded.claudeMissionId,
+                  );
 
-                  const terminalTask = initial.tasks.find(
-                    (task) => task.id === seeded.terminalTaskId,
+                  const terminalMission = initial.missions.find(
+                    (mission) => mission.id === seeded.terminalMissionId,
                   );
 
                   const codex = initial.agentAccounts.find(
                     (account) => account.harnessId === "codex",
                   );
 
-                  if (!original || !terminalTask || !codex)
+                  if (!original || !terminalMission || !codex)
                     throw new Error("Expected migrated fixture identities");
 
-                  await database.updateTask({
+                  await database.updateMission({
                     ...original,
-                    name: "Renamed native Task",
+                    name: "Renamed native Mission",
                     harnessId: "codex",
                     agentAccountId: codex.id,
                   });
 
-                  await database.updateTask({
-                    ...terminalTask,
+                  await database.updateMission({
+                    ...terminalMission,
                     harnessId: "claude",
                     agentAccountId: original.agentAccountId,
                   });
@@ -309,7 +316,7 @@ async function migrationProof() {
                   ]);
 
                   const afterRejected = await database.snapshot();
-                  const unchangedHistory = await database.threadReplay(seeded.claudeTaskId, 0);
+                  const unchangedHistory = await database.threadReplay(seeded.claudeMissionId, 0);
 
                   return {
                     initial,
@@ -332,8 +339,8 @@ async function migrationProof() {
               (database) =>
                 attempt(async () => {
                   const reopened = await database.snapshot();
-                  const reopenedSession = await database.threadSession(seeded.claudeTaskId);
-                  const reopenedHistory = await database.threadReplay(seeded.claudeTaskId, 0);
+                  const reopenedSession = await database.threadSession(seeded.claudeMissionId);
+                  const reopenedHistory = await database.threadReplay(seeded.claudeMissionId, 0);
 
                   const constraints = Effect.runSync(
                     Effect.acquireUseRelease(
@@ -355,8 +362,8 @@ async function migrationProof() {
                           const foreignKeyRejected = constraintRejected(
                             () =>
                               raw
-                                .prepare("UPDATE tasks SET agent_account_id = ? WHERE id = ?")
-                                .run(randomUUID(), seeded.claudeTaskId),
+                                .prepare("UPDATE missions SET agent_account_id = ? WHERE id = ?")
+                                .run(randomUUID(), seeded.claudeMissionId),
                             "SQLITE_CONSTRAINT_FOREIGNKEY",
                           );
 
@@ -433,8 +440,8 @@ async function accountCrudProof() {
                     enabled: true,
                   };
 
-                  const nativeSession = await database.threadSession(seeded.claudeTaskId);
-                  const history = await database.threadReplay(seeded.claudeTaskId, 0);
+                  const nativeSession = await database.threadSession(seeded.claudeMissionId);
+                  const history = await database.threadReplay(seeded.claudeMissionId, 0);
                   const terminal = await database.terminalReplay(seeded.terminalSessionId, 0);
                   const creations = [
                     await database.createAgentAccount(profile),
@@ -450,7 +457,7 @@ async function accountCrudProof() {
                   ];
 
                   const renamed = await database.snapshot();
-                  const associatedTask: Task = {
+                  const associatedMission: Mission = {
                     id: randomUUID(),
                     projectId: seeded.projectId,
                     name: "Persistent profile thread",
@@ -463,7 +470,7 @@ async function accountCrudProof() {
                     approvalMode: "ask",
                     planMode: false,
                     workspaces: [],
-                    layout: defaultTaskLayout,
+                    layout: defaultMissionLayout,
                     lastActivityAt: new Date().toISOString(),
                     lastReadAt: null,
                     archivedAt: null,
@@ -471,7 +478,7 @@ async function accountCrudProof() {
 
                   const associatedRunId = randomUUID();
                   await database.beginThreadRun(
-                    associatedTask,
+                    associatedMission,
                     associatedRunId,
                     "Persist this profile association",
                     true,
@@ -479,19 +486,19 @@ async function accountCrudProof() {
                   );
 
                   const activeRemoval = await database.removeAgentAccount(profile.id);
-                  await database.setThreadSession(associatedTask.id, randomUUID(), seeded.cwd);
+                  await database.setThreadSession(associatedMission.id, randomUUID(), seeded.cwd);
 
                   await database.appendThreadEvent({
                     type: "run-status",
-                    taskId: associatedTask.id,
+                    missionId: associatedMission.id,
                     runId: associatedRunId,
                     status: "completed",
                     message: null,
                   });
 
                   const beforeGuards = await database.snapshot();
-                  const associatedSession = await database.threadSession(associatedTask.id);
-                  const associatedHistory = await database.threadReplay(associatedTask.id, 0);
+                  const associatedSession = await database.threadSession(associatedMission.id);
+                  const associatedHistory = await database.threadReplay(associatedMission.id, 0);
 
                   const guards = {
                     duplicateCreate: await database.createAgentAccount({
@@ -609,8 +616,8 @@ async function accountCrudProof() {
                     };
 
                     await database.createAgentAccount(account);
-                    const task: Task = {
-                      ...associatedTask,
+                    const mission: Mission = {
+                      ...associatedMission,
                       id: randomUUID(),
                       name: order,
                       agentAccountId: account.id,
@@ -622,36 +629,39 @@ async function accountCrudProof() {
 
                     if (order === "reservation-first")
                       [reservation, removal] = await Promise.allSettled([
-                        database.beginThreadRun(task, runId, order, true, noContext),
+                        database.beginThreadRun(mission, runId, order, true, noContext),
                         database.removeAgentAccount(account.id),
                       ]);
                     else
                       [removal, reservation] = await Promise.allSettled([
                         database.removeAgentAccount(account.id),
-                        database.beginThreadRun(task, runId, order, true, noContext),
+                        database.beginThreadRun(mission, runId, order, true, noContext),
                       ]);
 
                     if (removal.status === "rejected") throw removal.reason;
                     if (reservation.status === "fulfilled")
                       await database.appendThreadEvent({
                         type: "run-status",
-                        taskId: task.id,
+                        missionId: mission.id,
                         runId,
                         status: "completed",
                         message: null,
                       });
 
                     const snapshot = await database.snapshot();
-                    const [replay] = await Promise.allSettled([database.threadReplay(task.id, 0)]);
+                    const [replay] = await Promise.allSettled([
+                      database.threadReplay(mission.id, 0),
+                    ]);
 
                     races.push({
                       order,
                       account,
-                      task,
+                      mission,
                       reservation: reservation.status,
                       removed: removal.value,
                       accountPresent: snapshot.agentAccounts.some((item) => item.id === account.id),
-                      storedTask: snapshot.tasks.find((item) => item.id === task.id) ?? null,
+                      storedMission:
+                        snapshot.missions.find((item) => item.id === mission.id) ?? null,
                       replay: replay!.status,
                       history: replay!.status === "fulfilled" ? replay!.value : null,
                     });
@@ -669,7 +679,7 @@ async function accountCrudProof() {
                     created,
                     renames,
                     renamed,
-                    associatedTask,
+                    associatedMission,
                     associatedSession,
                     associatedHistory,
                     beforeGuards,
@@ -683,11 +693,14 @@ async function accountCrudProof() {
                     afterRemoval,
                     races,
                     final: await database.snapshot(),
-                    unchangedNativeSession: await database.threadSession(seeded.claudeTaskId),
-                    unchangedHistory: await database.threadReplay(seeded.claudeTaskId, 0),
+                    unchangedNativeSession: await database.threadSession(seeded.claudeMissionId),
+                    unchangedHistory: await database.threadReplay(seeded.claudeMissionId, 0),
                     unchangedTerminal: await database.terminalReplay(seeded.terminalSessionId, 0),
-                    unchangedAssociatedSession: await database.threadSession(associatedTask.id),
-                    unchangedAssociatedHistory: await database.threadReplay(associatedTask.id, 0),
+                    unchangedAssociatedSession: await database.threadSession(associatedMission.id),
+                    unchangedAssociatedHistory: await database.threadReplay(
+                      associatedMission.id,
+                      0,
+                    ),
                   };
                 }),
               (database) => attempt(() => database.close()).pipe(Effect.orDie),
@@ -713,14 +726,14 @@ async function accountCrudProof() {
 
                   return {
                     reopened: await database.snapshot(),
-                    reopenedNativeSession: await database.threadSession(seeded.claudeTaskId),
-                    reopenedHistory: await database.threadReplay(seeded.claudeTaskId, 0),
+                    reopenedNativeSession: await database.threadSession(seeded.claudeMissionId),
+                    reopenedHistory: await database.threadReplay(seeded.claudeMissionId, 0),
                     reopenedTerminal: await database.terminalReplay(seeded.terminalSessionId, 0),
                     reopenedAssociatedSession: await database.threadSession(
-                      before.associatedTask.id,
+                      before.associatedMission.id,
                     ),
                     reopenedAssociatedHistory: await database.threadReplay(
-                      before.associatedTask.id,
+                      before.associatedMission.id,
                       0,
                     ),
                     reopenedFileContents: await readFile(profileFile, "utf8"),
@@ -762,8 +775,8 @@ async function activationProof() {
       await writeFile(credentials, secret);
       await database.createAgentAccount(profile);
       const legacy = await database.snapshot();
-      const legacySession = await database.threadSession(seeded.claudeTaskId);
-      const legacyHistory = await database.threadReplay(seeded.claudeTaskId, 0);
+      const legacySession = await database.threadSession(seeded.claudeMissionId);
+      const legacyHistory = await database.threadReplay(seeded.claudeMissionId, 0);
       const legacyTerminal = await database.terminalReplay(seeded.terminalSessionId, 0);
       await database.close();
       database = undefined;
@@ -781,7 +794,7 @@ async function activationProof() {
 
       database = await openDatabase(filename);
       assert.deepEqual(await database.snapshot(), legacy, "v2 migration preserves all identities");
-      const task: Task = {
+      const mission: Mission = {
         id: randomUUID(),
         projectId: seeded.projectId,
         name: "Activation reservation",
@@ -794,30 +807,30 @@ async function activationProof() {
         approvalMode: "ask",
         planMode: false,
         workspaces: [],
-        layout: defaultTaskLayout,
+        layout: defaultMissionLayout,
         lastActivityAt: new Date().toISOString(),
         lastReadAt: null,
         archivedAt: null,
       };
 
       const runId = randomUUID();
-      await database.beginThreadRun(task, runId, "Migrated account can run", true, noContext);
+      await database.beginThreadRun(mission, runId, "Migrated account can run", true, noContext);
 
       await database.appendThreadEvent({
-        taskId: task.id,
+        missionId: mission.id,
         runId,
         type: "run-status",
         status: "running",
         message: null,
       });
 
-      const accepted = await database.threadReplay(task.id, 0);
+      const accepted = await database.threadReplay(mission.id, 0);
       assert.equal(await database.setAgentAccountEnabled(profile.id, false), true);
-      assert.deepEqual(await database.threadReplay(task.id, 0), accepted);
+      assert.deepEqual(await database.threadReplay(mission.id, 0), accepted);
       const childId = randomUUID();
-      await database.beginChildRun(task.id, runId, childId, "Accepted parent's child", []);
+      await database.beginChildRun(mission.id, runId, childId, "Accepted parent's child", []);
       await database.appendThreadEvent({
-        taskId: task.id,
+        missionId: mission.id,
         runId: childId,
         type: "run-status",
         status: "completed",
@@ -825,7 +838,7 @@ async function activationProof() {
       });
 
       await database.appendThreadEvent({
-        taskId: task.id,
+        missionId: mission.id,
         runId,
         type: "run-status",
         status: "completed",
@@ -833,12 +846,12 @@ async function activationProof() {
       });
 
       const disabled = await database.snapshot();
-      const completed = await database.threadReplay(task.id, 0);
+      const completed = await database.threadReplay(mission.id, 0);
 
       for (const create of [true, false]) {
         await assert.rejects(
           database.beginThreadRun(
-            create ? { ...task, id: randomUUID() } : task,
+            create ? { ...mission, id: randomUUID() } : mission,
             randomUUID(),
             "Disabled account must not write a message",
             create,
@@ -848,13 +861,13 @@ async function activationProof() {
         );
 
         assert.deepEqual(await database.snapshot(), disabled);
-        assert.deepEqual(await database.threadReplay(task.id, 0), completed);
+        assert.deepEqual(await database.threadReplay(mission.id, 0), completed);
       }
 
       assert.equal(await database.setAgentAccountEnabled(randomUUID(), false), false);
       assert.deepEqual(await database.snapshot(), disabled);
-      assert.deepEqual(await database.threadSession(seeded.claudeTaskId), legacySession);
-      assert.deepEqual(await database.threadReplay(seeded.claudeTaskId, 0), legacyHistory);
+      assert.deepEqual(await database.threadSession(seeded.claudeMissionId), legacySession);
+      assert.deepEqual(await database.threadReplay(seeded.claudeMissionId, 0), legacyHistory);
       assert.deepEqual(await database.terminalReplay(seeded.terminalSessionId, 0), legacyTerminal);
       assert.equal(await readFile(credentials, "utf8"), secret);
       await database.close();
@@ -866,13 +879,13 @@ async function activationProof() {
       );
 
       await assert.rejects(
-        database.beginThreadRun(task, randomUUID(), "Still disabled", false, noContext),
+        database.beginThreadRun(mission, randomUUID(), "Still disabled", false, noContext),
         /disabled/i,
       );
 
       await database.setAgentAccountEnabled(profile.id, true);
       const followup = await database.beginThreadRun(
-        task,
+        mission,
         randomUUID(),
         "Recovered original account",
         false,
@@ -885,7 +898,7 @@ async function activationProof() {
       );
 
       assert.equal(
-        (await database.snapshot()).tasks.find((item) => item.id === task.id)?.agentAccountId,
+        (await database.snapshot()).missions.find((item) => item.id === mission.id)?.agentAccountId,
         profile.id,
       );
 
@@ -895,7 +908,7 @@ async function activationProof() {
         (value) => value.configDirectory === null,
       )) {
         const restored = {
-          ...task,
+          ...mission,
           id: randomUUID(),
           harnessId: account.harnessId,
           agentAccountId: account.id,

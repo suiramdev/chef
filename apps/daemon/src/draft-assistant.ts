@@ -69,7 +69,7 @@ export class DraftAssistant {
       const selection = command.selection?.trim() ? command.selection : null;
 
       const instructions = [
-        "You help a developer write a feature draft: a markdown spec that will later be sent to an AI coding agent as its task.",
+        "You help a developer write a feature draft: a markdown spec that will later be sent to an AI coding agent as its mission.",
         primary
           ? "You can read the project's code with Read, Grep and Glob. Use them when they make the draft more accurate: real file and module names, existing patterns, what already exists. Never modify anything, never invent files or APIs you haven't seen."
           : "You can't read any code for this project: work from the draft alone and never invent files or APIs.",

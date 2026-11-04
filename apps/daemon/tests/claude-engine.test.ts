@@ -66,7 +66,7 @@ const initialize = mcp(0, "initialize", {
 
 const delegateCall = mcp(1, "tools/call", {
   name: "delegate",
-  arguments: { task: "Probe the stream." },
+  arguments: { mission: "Probe the stream." },
 });
 
 function sessionInput(executable: string, cwd: string, pids?: string): OpenSessionInput {

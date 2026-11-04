@@ -120,19 +120,20 @@ class Threads {
   }
 
   async answer(
-    taskId: string,
+    missionId: string,
     callId: string,
     decision: "allow" | "deny",
     answers?: Readonly<Record<string, string>>,
   ) {
     const approval = await this.approval(callId);
 
-    await this.manager.respond(taskId, approval.approvalId, decision, answers);
+    await this.manager.respond(missionId, approval.approvalId, decision, answers);
   }
 
-  lastRunId(taskId: string) {
+  lastRunId(missionId: string) {
     const start = this.events.findLast(
-      (event) => event.taskId === taskId && event.type === "message-start" && event.role === "user",
+      (event) =>
+        event.missionId === missionId && event.type === "message-start" && event.role === "user",
     );
 
     assert.ok(start, "Expected the user message of the reserved run.");
@@ -154,8 +155,8 @@ class Threads {
     scenario: ControlledScenario,
     planMode = false,
   ) {
-    const task = await this.manager.start({
-      type: "start-task",
+    const mission = await this.manager.start({
+      type: "start-mission",
       projectId,
       agentAccountId,
       model: null,
@@ -169,15 +170,15 @@ class Threads {
       context: { mentions: [], attachmentIds: [] },
     });
 
-    return { taskId: task.id, runId: this.lastRunId(task.id) };
+    return { missionId: mission.id, runId: this.lastRunId(mission.id) };
   }
 
-  async send(taskId: string, approvalMode: ApprovalMode, scenario: ControlledScenario) {
+  async send(missionId: string, approvalMode: ApprovalMode, scenario: ControlledScenario) {
     for (;;) {
       const sent = await this.manager
         .send({
           type: "send-message",
-          taskId,
+          missionId,
           model: null,
           effort: null,
           fastMode: false,
@@ -194,7 +195,7 @@ class Threads {
           },
         );
 
-      if (sent) return this.lastRunId(taskId);
+      if (sent) return this.lastRunId(missionId);
       await new Promise((resolve) => setImmediate(resolve));
     }
   }
@@ -205,7 +206,7 @@ const stillReleasingPreviousRun = (cause: unknown) =>
 
 interface GoldenScenario {
   name: string;
-  task: { id: string; name?: string; approvalMode?: string; planMode?: boolean };
+  mission: { id: string; name?: string; approvalMode?: string; planMode?: boolean };
   session: { sessionId: string; cwd: string | null } | null;
   events: ThreadEvent[];
 }
@@ -229,12 +230,12 @@ function normalize(scenario: GoldenScenario, directory: string): GoldenScenario 
   );
 }
 
-async function persisted(database: Database, taskId: string) {
+async function persisted(database: Database, missionId: string) {
   const events: ThreadEvent[] = [];
   let cursor = 0;
 
   for (;;) {
-    const replay = await database.threadReplay(taskId, cursor);
+    const replay = await database.threadReplay(missionId, cursor);
     events.push(...replay.events);
 
     if (replay.cursor >= replay.watermark || replay.events.length === 0) return events;
@@ -314,7 +315,7 @@ await runPromise(
             );
 
             const threads = new Threads(database, dataDirectory);
-            const tasks: Array<{ name: string; taskId: string }> = [];
+            const missions: Array<{ name: string; missionId: string }> = [];
             const settle = async (runId: string, status: string) =>
               assert.equal((await threads.finished(runId)).status, status);
 
@@ -356,7 +357,7 @@ await runPromise(
               result: usage,
             });
 
-            tasks.push({
+            missions.push({
               name: "streamed text, thinking, tool lifecycle and usage",
               ...streamed,
             });
@@ -364,7 +365,7 @@ await runPromise(
             await settle(streamed.runId, "completed");
 
             await settle(
-              await threads.send(streamed.taskId, "ask", {
+              await threads.send(streamed.missionId, "ask", {
                 steps: [text("Resumed in the same session.")],
               }),
               "completed",
@@ -382,9 +383,9 @@ await runPromise(
               ],
             });
 
-            tasks.push({ name: "ask mode approvals allowed", ...allowed });
-            await threads.answer(allowed.taskId, "ask-bash", "allow");
-            await threads.answer(allowed.taskId, "ask-question", "allow", {
+            missions.push({ name: "ask mode approvals allowed", ...allowed });
+            await threads.answer(allowed.missionId, "ask-bash", "allow");
+            await threads.answer(allowed.missionId, "ask-question", "allow", {
               [question.question]: "Top",
             });
 
@@ -401,8 +402,8 @@ await runPromise(
               ],
             });
 
-            tasks.push({ name: "ask mode approval denied", ...denied });
-            await threads.answer(denied.taskId, "ask-write", "deny");
+            missions.push({ name: "ask mode approval denied", ...denied });
+            await threads.answer(denied.missionId, "ask-write", "deny");
             await settle(denied.runId, "completed");
 
             const auto = await threads.start(projectId, agentAccountId, "auto", {
@@ -417,8 +418,8 @@ await runPromise(
               ],
             });
 
-            tasks.push({ name: "auto mode", ...auto });
-            await threads.answer(auto.taskId, "auto-question", "allow", {
+            missions.push({ name: "auto mode", ...auto });
+            await threads.answer(auto.missionId, "auto-question", "allow", {
               [question.question]: "Bottom",
             });
 
@@ -443,8 +444,8 @@ await runPromise(
               true,
             );
 
-            tasks.push({ name: "plan mode approval", ...plan });
-            await threads.answer(plan.taskId, "plan-exit", "allow");
+            missions.push({ name: "plan mode approval", ...plan });
+            await threads.answer(plan.missionId, "plan-exit", "allow");
             await settle(plan.runId, "completed");
 
             const failed = await threads.start(projectId, agentAccountId, "ask", {
@@ -457,7 +458,7 @@ await runPromise(
               },
             });
 
-            tasks.push({ name: "failed run", ...failed });
+            missions.push({ name: "failed run", ...failed });
             await settle(failed.runId, "failed");
 
             const child: ControlledScenario = {
@@ -477,7 +478,7 @@ await runPromise(
                 canUseTool(
                   "delegate-call",
                   "mcp__chef__delegate",
-                  { task: JSON.stringify(child), tools: ["Read"] },
+                  { mission: JSON.stringify(child), tools: ["Read"] },
                   false,
                 ),
                 mcp(0, {
@@ -496,15 +497,15 @@ await runPromise(
                   method: "tools/call",
                   params: {
                     name: "delegate",
-                    arguments: { task: JSON.stringify(child), tools: ["Read"] },
+                    arguments: { mission: JSON.stringify(child), tools: ["Read"] },
                   },
                 }),
                 text("The child reported back."),
               ],
             });
 
-            tasks.push({ name: "delegated child run", ...delegated });
-            await threads.answer(delegated.taskId, "delegate-call", "allow");
+            missions.push({ name: "delegated child run", ...delegated });
+            await threads.answer(delegated.missionId, "delegate-call", "allow");
             await settle(delegated.runId, "completed");
 
             const cancelled = await threads.start(projectId, agentAccountId, "ask", {
@@ -515,9 +516,9 @@ await runPromise(
               ],
             });
 
-            tasks.push({ name: "run cancelled while awaiting approval", ...cancelled });
+            missions.push({ name: "run cancelled while awaiting approval", ...cancelled });
             await threads.approval("cancel-bash");
-            await threads.manager.cancel(cancelled.taskId);
+            await threads.manager.cancel(cancelled.missionId);
             await settle(cancelled.runId, "cancelled");
 
             assert.deepEqual(threads.failures, []);
@@ -526,29 +527,29 @@ await runPromise(
             const snapshot = await database.snapshot();
 
             return Promise.all(
-              tasks.map(async ({ name, taskId }) => {
-                const events = await persisted(database, taskId);
+              missions.map(async ({ name, missionId }) => {
+                const events = await persisted(database, missionId);
 
                 assert.deepEqual(
                   JSON.parse(
-                    JSON.stringify(threads.events.filter((event) => event.taskId === taskId)),
+                    JSON.stringify(threads.events.filter((event) => event.missionId === missionId)),
                   ),
                   events,
                   "Chef publishes exactly the persisted events, in order, as clients receive them.",
                 );
 
-                const task = snapshot.tasks.find((item) => item.id === taskId);
+                const mission = snapshot.missions.find((item) => item.id === missionId);
 
                 return normalize(
                   {
                     name,
-                    task: {
-                      id: taskId,
-                      name: task?.name,
-                      approvalMode: task?.approvalMode,
-                      planMode: task?.planMode,
+                    mission: {
+                      id: missionId,
+                      name: mission?.name,
+                      approvalMode: mission?.approvalMode,
+                      planMode: mission?.planMode,
                     },
-                    session: await database.threadSession(taskId),
+                    session: await database.threadSession(missionId),
                     events,
                   },
                   directory,

@@ -138,8 +138,9 @@ function ArchiveProjectDialog({
           </AlertDialogMedia>
           <AlertDialogTitle>Archive “{project.name}”?</AlertDialogTitle>
           <AlertDialogDescription>
-            The project and its tasks will be hidden from the sidebar and from new tasks. Nothing is
-            deleted, and running agents keep working. Restore it anytime from Settings → Projects.
+            The project and its missions will be hidden from the sidebar and from new missions.
+            Nothing is deleted, and running agents keep working. Restore it anytime from Settings →
+            Projects.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -170,18 +171,20 @@ function DeleteProjectDialog({
   const [error, setError] = useState<string>();
 
   if (view.status !== "ready") return null;
-  const tasks = view.snapshot.tasks.filter((task) => task.projectId === project.id);
-  const taskIds = new Set(tasks.map((task) => task.id));
-  const worktrees = tasks.reduce(
-    (count, task) => count + (task.mode === "worktree" ? task.workspaces.length : 0),
+  const missions = view.snapshot.missions.filter((mission) => mission.projectId === project.id);
+  const missionIds = new Set(missions.map((mission) => mission.id));
+  const worktrees = missions.reduce(
+    (count, mission) => count + (mission.mode === "worktree" ? mission.workspaces.length : 0),
     0,
   );
 
   const running =
-    view.snapshot.activity.some((entry) => taskIds.has(entry.taskId)) ||
+    view.snapshot.activity.some((entry) => missionIds.has(entry.missionId)) ||
     view.snapshot.sessions.some(
       (session) =>
-        session.kind === "terminal" && session.status === "running" && taskIds.has(session.taskId),
+        session.kind === "terminal" &&
+        session.status === "running" &&
+        missionIds.has(session.missionId),
     );
 
   const confirmed = confirmation.trim() === project.name;
@@ -217,9 +220,9 @@ function DeleteProjectDialog({
             </AlertDialogMedia>
             <AlertDialogTitle>Delete “{project.name}”?</AlertDialogTitle>
             <AlertDialogDescription>
-              {tasks.length === 0
+              {missions.length === 0
                 ? "This removes the project from Chef."
-                : `This removes the project and ${plural(tasks.length, "task")} from Chef, including their threads.`}{" "}
+                : `This removes the project and ${plural(missions.length, "mission")} from Chef, including their threads.`}{" "}
               {worktrees > 0 &&
                 `Chef also deletes the ${plural(worktrees, "worktree")} it created for them, with any uncommitted changes. `}
               Branches and your repository checkouts stay on disk. This can’t be undone.

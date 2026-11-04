@@ -4,8 +4,8 @@ import { describe, expect, test } from "bun:test";
 
 import type { ThreadEvent, EngineCapabilities } from "@chef/domain";
 
-import { rewindBlocker } from "../src/renderer/pages/task/model/rewind";
-import { projectThread } from "../src/renderer/pages/task/model/thread-projection";
+import { rewindBlocker } from "../src/renderer/pages/mission/model/rewind";
+import { projectThread } from "../src/renderer/pages/mission/model/thread-projection";
 
 const capabilities = (rewind: boolean): EngineCapabilities => ({
   session: {
@@ -39,7 +39,7 @@ const messages: ReadonlyArray<readonly [string, string, "user" | "assistant"]> =
 
 const events: ThreadEvent[] = messages.flatMap(([runId, messageId, role], index) => [
   {
-    taskId: "task",
+    missionId: "mission",
     runId,
     sequence: index * 2 + 1,
     createdAt: "2026-10-06",
@@ -48,7 +48,7 @@ const events: ThreadEvent[] = messages.flatMap(([runId, messageId, role], index)
     role,
   },
   {
-    taskId: "task",
+    missionId: "mission",
     runId,
     sequence: index * 2 + 2,
     createdAt: "2026-10-06",

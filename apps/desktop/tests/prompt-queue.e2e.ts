@@ -12,12 +12,12 @@ function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
 
-async function completedRuns(window: Page, taskId: string) {
+async function completedRuns(window: Page, missionId: string) {
   let completed = 0;
   let cursor = 0;
 
   for (;;) {
-    const reply = await request(window, { type: "thread", taskId, after: cursor });
+    const reply = await request(window, { type: "thread", missionId, after: cursor });
 
     if (reply.type !== "thread-state") throw new Error("Expected thread replay");
     completed += reply.events.filter(
@@ -29,7 +29,7 @@ async function completedRuns(window: Page, taskId: string) {
   }
 }
 
-async function openCompletedTask(desktop: DesktopFixture) {
+async function openCompletedMission(desktop: DesktopFixture) {
   const fixture = await installClaudeFixture(desktop.directory);
   await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
   const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
@@ -55,7 +55,7 @@ async function openCompletedTask(desktop: DesktopFixture) {
 
   if (!account) throw new Error("Expected the default Claude account");
   const started = await request(window, {
-    type: "start-task",
+    type: "start-mission",
     projectId: project.projectId,
     agentAccountId: account.id,
     mode: "checkout",
@@ -67,24 +67,24 @@ async function openCompletedTask(desktop: DesktopFixture) {
     approvalMode: "auto",
   });
 
-  if (started.type !== "task-started") throw new Error("Expected a thread");
-  const { taskId } = started;
+  if (started.type !== "mission-started") throw new Error("Expected a thread");
+  const { missionId } = started;
 
-  await expect.poll(() => completedRuns(window, taskId), { timeout: 20_000 }).toBe(1);
+  await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(1);
 
   await window.evaluate((id) => {
-    location.hash = `/tasks/${id}`;
-  }, taskId);
+    location.hash = `/missions/${id}`;
+  }, missionId);
 
-  return { window, taskId, environment };
+  return { window, missionId, environment };
 }
 
 test("Messages sent while the agent works queue above the composer, survive a reload and wait after Stop", async () => {
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
   await withDesktop(async (desktop) => {
-    const opened = await openCompletedTask(desktop);
-    const { taskId, environment } = opened;
+    const opened = await openCompletedMission(desktop);
+    const { missionId, environment } = opened;
     let window = opened.window;
 
     const chat = window.getByRole("form", { name: "Send message", exact: true });
@@ -197,7 +197,7 @@ test("Messages sent while the agent works queue above the composer, survive a re
     await stop.click();
 
     await expect(queue).toHaveAccessibleName("2 messages queued, paused after the run stopped");
-    expect(await completedRuns(window, taskId)).toBe(1);
+    expect(await completedRuns(window, missionId)).toBe(1);
 
     await desktop.screenshot(test.info().outputPath("queued-message-paused.png"));
     await handles.last().dragTo(queue.getByRole("listitem").first(), {
@@ -208,14 +208,14 @@ test("Messages sent while the agent works queue above the composer, survive a re
 
     await queue.getByRole("button", { name: "Send", exact: true }).first().click();
 
-    await expect.poll(() => completedRuns(window, taskId), { timeout: 20_000 }).toBe(2);
+    await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(2);
     await expect(queue).toHaveAccessibleName("1 message queued, paused after the run stopped");
     await expect(queued).toHaveText(["Queued follow-up"]);
     await expect(handles).toBeDisabled();
 
     await queue.getByRole("button", { name: "Resume", exact: true }).click();
 
-    await expect.poll(() => completedRuns(window, taskId), { timeout: 20_000 }).toBe(3);
+    await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(3);
     await expect(queue).toHaveCount(0);
     await expect(
       window.getByRole("region", { name: "Thread transcript", exact: true }),
@@ -250,8 +250,8 @@ test("Messages sent while the agent works queue above the composer, survive a re
     ).toHaveAttribute("aria-pressed", "true");
 
     await window.evaluate((id) => {
-      location.hash = `/tasks/${id}`;
-    }, taskId);
+      location.hash = `/missions/${id}`;
+    }, missionId);
 
     const restartedChat = window.getByRole("form", { name: "Send message", exact: true });
     const restartedMessage = restartedChat.getByLabel("Message", { exact: true });
@@ -294,7 +294,7 @@ test("Queued messages show their reply, skill and attachment badges", async () =
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
   await withDesktop(async (desktop) => {
-    const { window, taskId } = await openCompletedTask(desktop);
+    const { window, missionId } = await openCompletedMission(desktop);
     const chat = window.getByRole("form", { name: "Send message", exact: true });
     const message = chat.getByLabel("Message", { exact: true });
     const stop = chat.getByRole("button", { name: "Stop agent", exact: true });
@@ -335,7 +335,7 @@ test("Queued messages show their reply, skill and attachment badges", async () =
     const prompt = "/plating then read notes.txt";
     const queued = await request(window, {
       type: "send-message",
-      taskId,
+      missionId,
       prompt,
       context: {
         mentions: [

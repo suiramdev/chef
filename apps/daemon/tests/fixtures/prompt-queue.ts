@@ -9,9 +9,9 @@ import { promisify } from "node:util";
 import { openDatabase, type Database } from "@chef/database";
 import {
   defaultThreadSettings,
-  defaultTaskLayout,
+  defaultMissionLayout,
   type ThreadEvent,
-  type Task,
+  type Mission,
 } from "@chef/domain";
 import type { SendMessageCommand } from "@chef/protocol";
 import { Effect } from "effect";
@@ -73,18 +73,18 @@ class Threads {
     return found!;
   }
 
-  outcomes(taskId: string) {
+  outcomes(missionId: string) {
     return this.events.flatMap((event) =>
-      event.type === "run-status" && event.taskId === taskId && terminal.has(event.status)
+      event.type === "run-status" && event.missionId === missionId && terminal.has(event.status)
         ? [event.status]
         : [],
     );
   }
 
-  userPrompts(taskId: string) {
+  userPrompts(missionId: string) {
     const starts = new Set(
       this.events.flatMap((event) =>
-        event.type === "message-start" && event.role === "user" && event.taskId === taskId
+        event.type === "message-start" && event.role === "user" && event.missionId === missionId
           ? [event.messageId]
           : [],
       ),
@@ -95,8 +95,8 @@ class Threads {
     );
   }
 
-  queued(taskId: string) {
-    const queue = this.manager.queues().find((item) => item.taskId === taskId);
+  queued(missionId: string) {
+    const queue = this.manager.queues().find((item) => item.missionId === missionId);
 
     return { paused: queue?.paused ?? false, prompts: queue?.prompts.map((item) => item.prompt) };
   }
@@ -214,11 +214,11 @@ await runPromise(
             const threads = new Threads(database, dataDirectory);
             const { manager } = threads;
 
-            const namedTaskWithFinishedRun = async (
+            const namedMissionWithFinishedRun = async (
               harnessId: EngineHarness,
               agentAccountId: string,
-            ): Promise<Task> => {
-              const task: Task = {
+            ): Promise<Mission> => {
+              const mission: Mission = {
                 id: randomUUID(),
                 projectId,
                 name: `${harnessId} kitchen`,
@@ -231,55 +231,55 @@ await runPromise(
                 approvalMode: "auto",
                 planMode: false,
                 workspaces: [],
-                layout: defaultTaskLayout,
+                layout: defaultMissionLayout,
                 lastActivityAt: new Date().toISOString(),
                 lastReadAt: null,
                 archivedAt: null,
               };
 
               const runId = randomUUID();
-              await database.beginThreadRun(task, runId, "Seed", true, {
+              await database.beginThreadRun(mission, runId, "Seed", true, {
                 mentions: [],
                 attachmentIds: [],
               });
 
               await database.appendThreadEvent({
-                taskId: task.id,
+                missionId: mission.id,
                 runId,
                 type: "run-status",
                 status: "completed",
                 message: null,
               });
 
-              return task;
+              return mission;
             };
 
             const message = (
-              task: Task,
+              mission: Mission,
               prompt: string,
               delivery?: SendMessageCommand["delivery"],
             ): SendMessageCommand => ({
               type: "send-message",
-              taskId: task.id,
+              missionId: mission.id,
               prompt,
               model: null,
               effort: null,
               fastMode: false,
-              approvalMode: task.harnessId === "claude" ? "ask" : "auto",
+              approvalMode: mission.harnessId === "claude" ? "ask" : "auto",
               context: { mentions: [], attachmentIds: [] },
               delivery,
             });
 
-            const assistantStarted = (taskId: string, after: number) =>
+            const assistantStarted = (missionId: string, after: number) =>
               threads.next(
                 (event): event is MessageStart =>
                   event.type === "message-start" &&
                   event.role === "assistant" &&
-                  event.taskId === taskId &&
+                  event.missionId === missionId &&
                   threads.events.indexOf(event) >= after,
               );
 
-            const kitchen = await namedTaskWithFinishedRun("claude", claudeAccountId);
+            const kitchen = await namedMissionWithFinishedRun("claude", claudeAccountId);
             const first = JSON.stringify({
               decision: "allow",
               steps: [bash("install", "npm install")],
@@ -292,7 +292,7 @@ await runPromise(
             assert.equal(await manager.send(message(kitchen, first)), "started");
             const approval = await threads.next(
               (event): event is Extract<ThreadEvent, { type: "approval-requested" }> =>
-                event.type === "approval-requested" && event.taskId === kitchen.id,
+                event.type === "approval-requested" && event.missionId === kitchen.id,
             );
 
             assert.equal(await manager.send(message(kitchen, second, "queue")), "queued");
@@ -305,7 +305,7 @@ await runPromise(
 
             const droppedId = manager
               .queues()
-              .find((item) => item.taskId === kitchen.id)!
+              .find((item) => item.missionId === kitchen.id)!
               .prompts.at(-1)!.id;
 
             await assert.rejects(
@@ -328,7 +328,7 @@ await runPromise(
             assert.deepEqual(threads.userPrompts(kitchen.id), [first, second, third]);
             assert.deepEqual(manager.queues(), []);
 
-            const pantry = await namedTaskWithFinishedRun("claude", claudeAccountId);
+            const pantry = await namedMissionWithFinishedRun("claude", claudeAccountId);
             const held = JSON.stringify({ holdOpen: true, steps: [text("Still working.")] });
             const waiting = JSON.stringify(reply("After the stop."));
             const later = JSON.stringify(reply("After the resumed turn."));
@@ -347,7 +347,7 @@ await runPromise(
               prompts: [waiting, later],
             });
 
-            const waitingId = manager.queues().find((item) => item.taskId === pantry.id)!
+            const waitingId = manager.queues().find((item) => item.missionId === pantry.id)!
               .prompts[0]!.id;
 
             assert.equal(await manager.steerQueued(pantry.id, waitingId), "started");
@@ -370,7 +370,7 @@ await runPromise(
 
             assert.ok(
               ["started", "queued"].includes(await manager.send(message(pantry, held))),
-              "A prompt sent while the previous run is still leaving the Task starts or queues.",
+              "A prompt sent while the previous run is still leaving the Mission starts or queues.",
             );
 
             await assistantStarted(pantry.id, restarted);
@@ -387,7 +387,7 @@ await runPromise(
               "cancelled",
             ]);
 
-            const scullery = await namedTaskWithFinishedRun("claude", claudeAccountId);
+            const scullery = await namedMissionWithFinishedRun("claude", claudeAccountId);
             const failing = JSON.stringify({
               decision: "allow",
               steps: [bash("check", "npm test")],
@@ -403,7 +403,7 @@ await runPromise(
             assert.equal(await manager.send(message(scullery, failing)), "started");
             const failingApproval = await threads.next(
               (event): event is Extract<ThreadEvent, { type: "approval-requested" }> =>
-                event.type === "approval-requested" && event.taskId === scullery.id,
+                event.type === "approval-requested" && event.missionId === scullery.id,
             );
 
             assert.equal(await manager.send(message(scullery, afterFailure)), "queued");
@@ -418,7 +418,7 @@ await runPromise(
 
             await manager.clearQueued(scullery.id);
 
-            const piTask = await namedTaskWithFinishedRun("pi", piAccountId);
+            const piMission = await namedMissionWithFinishedRun("pi", piAccountId);
             const piHeld = JSON.stringify({
               steps: [
                 {
@@ -434,9 +434,9 @@ await runPromise(
               ],
             });
 
-            assert.equal(await manager.send(message(piTask, piHeld)), "started");
-            await assistantStarted(piTask.id, 0);
-            assert.equal(await manager.send(message(piTask, "Use pnpm.", "steer")), "steered");
+            assert.equal(await manager.send(message(piMission, piHeld)), "started");
+            await assistantStarted(piMission.id, 0);
+            assert.equal(await manager.send(message(piMission, "Use pnpm.", "steer")), "steered");
 
             // SAFETY: controlled-pi.mjs logs each RPC command it receives as one JSON object per line.
             const piLogged = (await readFile(piLog, "utf8"))
@@ -451,7 +451,7 @@ await runPromise(
 
             const piRun = threads.events.find(
               (event) =>
-                event.taskId === piTask.id &&
+                event.missionId === piMission.id &&
                 event.type === "run-status" &&
                 event.status === "running",
             )!.runId;
@@ -463,25 +463,28 @@ await runPromise(
               ["user", "assistant", "user"],
             );
 
-            assert.deepEqual(threads.userPrompts(piTask.id), [piHeld, "Use pnpm."]);
-            await manager.cancel(piTask.id);
-            assert.deepEqual(threads.outcomes(piTask.id), ["cancelled"]);
+            assert.deepEqual(threads.userPrompts(piMission.id), [piHeld, "Use pnpm."]);
+            await manager.cancel(piMission.id);
+            assert.deepEqual(threads.outcomes(piMission.id), ["cancelled"]);
 
-            const codexTask = await namedTaskWithFinishedRun("codex", codexAccountId);
+            const codexMission = await namedMissionWithFinishedRun("codex", codexAccountId);
 
             assert.equal(
-              await manager.send(message(codexTask, "Install the dependencies.")),
+              await manager.send(message(codexMission, "Install the dependencies.")),
               "started",
             );
 
-            await assistantStarted(codexTask.id, 0);
-            assert.equal(await manager.send(message(codexTask, "Use pnpm.", "steer")), "steered");
+            await assistantStarted(codexMission.id, 0);
+            assert.equal(
+              await manager.send(message(codexMission, "Use pnpm.", "steer")),
+              "steered",
+            );
 
-            await threads.until(() => threads.outcomes(codexTask.id).length === 1);
-            assert.deepEqual(threads.outcomes(codexTask.id), ["completed"]);
+            await threads.until(() => threads.outcomes(codexMission.id).length === 1);
+            assert.deepEqual(threads.outcomes(codexMission.id), ["completed"]);
 
             const codexRun = threads.events
-              .filter((event) => event.taskId === codexTask.id && event.type === "run-status")
+              .filter((event) => event.missionId === codexMission.id && event.type === "run-status")
               .at(-1)!.runId;
 
             const transcript = threads.events.flatMap((event) => {

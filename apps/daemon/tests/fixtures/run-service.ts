@@ -7,7 +7,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { openDatabase, type Database } from "@chef/database";
-import { defaultTaskLayout, type ThreadEvent, type Task } from "@chef/domain";
+import { defaultMissionLayout, type ThreadEvent, type Mission } from "@chef/domain";
 import { Effect } from "effect";
 
 import { AgentAccountManager } from "../../src/agent-accounts";
@@ -66,19 +66,19 @@ class Runs {
     }
   }
 
-  finished(taskId: string, threadId = taskId) {
+  finished(missionId: string, threadId = missionId) {
     return this.next(
       (event): event is RunStatus =>
         event.type === "run-status" &&
-        event.taskId === taskId &&
+        event.missionId === missionId &&
         this.threads.get(event) === threadId &&
         terminal.has(event.status),
     );
   }
 
-  lifecycle(taskId: string, threadId = taskId) {
+  lifecycle(missionId: string, threadId = missionId) {
     return this.events.flatMap((event) => {
-      if (event.taskId !== taskId || this.threads.get(event) !== threadId) return [];
+      if (event.missionId !== missionId || this.threads.get(event) !== threadId) return [];
 
       if (event.type === "message-start") return [`message-start:${event.role}`];
       if (event.type === "run-status") return [`run-status:${event.status}`];
@@ -147,7 +147,7 @@ await runPromise(
             );
 
             const runs = new Runs(database, dataDirectory);
-            const task = (name: string): Task => ({
+            const mission = (name: string): Mission => ({
               id: randomUUID(),
               projectId,
               name,
@@ -160,14 +160,14 @@ await runPromise(
               approvalMode: "ask",
               planMode: false,
               workspaces: [],
-              layout: defaultTaskLayout,
+              layout: defaultMissionLayout,
               lastActivityAt: new Date().toISOString(),
               lastReadAt: null,
               archivedAt: null,
             });
 
             const reserve = (
-              target: Task,
+              target: Mission,
               scenario: ControlledScenario,
               create = true,
               threadId?: string,
@@ -183,7 +183,7 @@ await runPromise(
                 threadId,
               );
 
-            const completed = task("Completed run");
+            const completed = mission("Completed run");
             await reserve(completed, {
               steps: [startMessage("msg-done"), text("The flour is on the top shelf.")],
             });
@@ -199,13 +199,13 @@ await runPromise(
               "run-status:completed",
             ]);
 
-            const held = task("Held run");
+            const held = mission("Held run");
             await reserve(held, { holdOpen: true, steps: [text("Still working.")] });
             await runs.next(
               (event): event is Extract<ThreadEvent, { type: "message-start" }> =>
                 event.type === "message-start" &&
                 event.role === "assistant" &&
-                event.taskId === held.id,
+                event.missionId === held.id,
             );
 
             await assert.rejects(
@@ -217,11 +217,11 @@ await runPromise(
             );
 
             assert.deepEqual(runs.service.activity(), [
-              { taskId: held.id, threadId: held.id, status: "running" },
+              { missionId: held.id, threadId: held.id, status: "running" },
             ]);
 
             const second = await database.createThread(held.id);
-            assert.deepEqual(await database.taskThreads(held.id), [held.id, second]);
+            assert.deepEqual(await database.missionThreads(held.id), [held.id, second]);
 
             await reserve(
               held,
@@ -263,7 +263,7 @@ await runPromise(
             await runs.service.cancel(second);
             assert.equal((await runs.finished(held.id, second)).status, "cancelled");
             assert.deepEqual(runs.service.activity(), [
-              { taskId: held.id, threadId: held.id, status: "running" },
+              { missionId: held.id, threadId: held.id, status: "running" },
             ]);
 
             await runs.service.cancel(held.id);
@@ -288,7 +288,7 @@ await runPromise(
         );
 
         process.stdout.write(
-          "RunService completed a run in order, rejected a busy Task and cancelled a run.\n",
+          "RunService completed a run in order, rejected a busy Mission and cancelled a run.\n",
         );
       }),
     (directory) =>

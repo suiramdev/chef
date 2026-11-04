@@ -6,7 +6,7 @@ import { expect, userEvent, waitFor } from "storybook/test";
 
 const items: AgentActivityItem[] = [
   {
-    id: "task",
+    id: "mission",
     type: "text",
     content: <p>Review the shared component exports and report any missing dependencies.</p>,
   },

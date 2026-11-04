@@ -2,7 +2,7 @@ import { mkdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { Database } from "@chef/database";
-import type { TaskWorkspace } from "@chef/domain";
+import type { MissionWorkspace } from "@chef/domain";
 import type { GenerateCommitMessageCommand } from "@chef/protocol";
 import { Effect, Option, Schema } from "effect";
 
@@ -47,7 +47,7 @@ function clip(text: string, limit: number): string {
 }
 
 async function readDiff(
-  workspace: TaskWorkspace,
+  workspace: MissionWorkspace,
   staged: boolean,
   signal: AbortSignal,
 ): Promise<{ stat: string; diff: string }> {
@@ -103,11 +103,14 @@ export class CommitMessageWriter {
   write(command: GenerateCommitMessageCommand): Promise<string> {
     return this.requests.run(command.requestId, async (signal) => {
       const snapshot = await this.database.snapshot();
-      const task = snapshot.tasks.find((item) => item.id === command.taskId);
+      const mission = snapshot.missions.find((item) => item.id === command.missionId);
 
-      const workspace = task?.workspaces.find((item) => item.repositoryId === command.repositoryId);
+      const workspace = mission?.workspaces.find(
+        (item) => item.repositoryId === command.repositoryId,
+      );
 
-      if (!task || !workspace) throw new ThreadError("This Task has no such Repository workspace.");
+      if (!mission || !workspace)
+        throw new ThreadError("This Mission has no such Repository workspace.");
 
       const files = await changedFiles(workspace, signal);
       const staged = files.some((file) => file.staged);
@@ -144,7 +147,8 @@ export class CommitMessageWriter {
           EngineRegistry.find(account.harnessId)?.capabilities.tools.structuredOutput === true,
       );
 
-      const account = writers.find((item) => item.id === task.agentAccountId) ?? writers[0] ?? null;
+      const account =
+        writers.find((item) => item.id === mission.agentAccountId) ?? writers[0] ?? null;
 
       if (!account)
         throw new ThreadError(

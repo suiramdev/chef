@@ -56,7 +56,7 @@ class Threads {
           if (event.type === "approval-requested" && !answeredCallIds[event.callId ?? ""]) {
             this.failures.push(new Error(`Unexpected approval request for ${event.callId}`));
             void this.manager
-              .respond(event.taskId, event.approvalId, "deny")
+              .respond(event.missionId, event.approvalId, "deny")
               .catch((cause: unknown) => this.failures.push(cause));
           }
 
@@ -97,9 +97,9 @@ class Threads {
     assert.equal(status.status, "completed", status.message ?? undefined);
   }
 
-  requestedCallIds(taskId: string) {
+  requestedCallIds(missionId: string) {
     return this.events.flatMap((event) =>
-      event.type === "approval-requested" && event.taskId === taskId ? [event.callId] : [],
+      event.type === "approval-requested" && event.missionId === missionId ? [event.callId] : [],
     );
   }
 }
@@ -111,8 +111,8 @@ async function start(
   approvalMode: ApprovalMode,
   scenario: ControlledScenario,
 ) {
-  const task = await threads.manager.start({
-    type: "start-task",
+  const mission = await threads.manager.start({
+    type: "start-mission",
     projectId,
     agentAccountId,
     model: null,
@@ -124,9 +124,9 @@ async function start(
     context: { mentions: [], attachmentIds: [] },
   });
 
-  assert.equal(task.approvalMode, approvalMode);
+  assert.equal(mission.approvalMode, approvalMode);
 
-  return task.id;
+  return mission.id;
 }
 
 await runPromise(
@@ -224,7 +224,8 @@ await runPromise(
             await threads.finished(asked.runId);
             assert.deepEqual(threads.requestedCallIds(auto), ["auto-question"]);
             assert.equal(
-              (await database.snapshot()).tasks.find((task) => task.id === auto)?.approvalMode,
+              (await database.snapshot()).missions.find((mission) => mission.id === auto)
+                ?.approvalMode,
               "auto",
             );
 

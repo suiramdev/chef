@@ -140,7 +140,7 @@ await runPromise(
 
             const projectId = await database.createProject("Pantry", [repository]);
             const command = {
-              type: "start-task" as const,
+              type: "start-mission" as const,
               projectId,
               agentAccountId,
               model: null,
@@ -170,13 +170,13 @@ await runPromise(
                 cause instanceof EngineOptionUnsupported && cause.option === "approvalMode",
             );
 
-            const task = await threads.start(command);
+            const mission = await threads.start(command);
 
             for (;;) {
               const ended = events.find(
                 (event) =>
                   event.type === "run-status" &&
-                  event.taskId === task.id &&
+                  event.missionId === mission.id &&
                   ["completed", "failed", "cancelled", "interrupted"].includes(event.status),
               );
 
@@ -194,7 +194,9 @@ await runPromise(
             assert.equal(
               events
                 .flatMap((event) =>
-                  event.type === "message-delta" && event.taskId === task.id ? [event.text] : [],
+                  event.type === "message-delta" && event.missionId === mission.id
+                    ? [event.text]
+                    : [],
                 )
                 .at(-1),
               "Hi from Pi.",

@@ -3,7 +3,7 @@ import type { GenerationKind, Spending } from "@chef/domain";
 const families = ["opus", "sonnet", "haiku", "fable"] as const;
 const lattePriceUsd = 4.5;
 const tokensPerPage = 650;
-const taskKinds: ReadonlySet<GenerationKind> = new Set(["reply", "title", "delegation"]);
+const missionKinds: ReadonlySet<GenerationKind> = new Set(["reply", "title", "delegation"]);
 
 export function modelName(model: string): string {
   const id = model.toLowerCase().replace(/\[.*\]$/, "");
@@ -28,23 +28,23 @@ export function coffeeComparison(costUsd: number): string {
 }
 
 export type Facts = {
-  averageTaskUsd: number | null;
+  averageMissionUsd: number | null;
   favoriteModel: { name: string; share: number } | null;
   cacheShare: number | null;
   pagesWritten: number;
 };
 
 export function facts(spending: Spending): Facts {
-  const { tokens, tasks, models } = spending;
-  const taskCost = spending.generations
-    .filter((generation) => taskKinds.has(generation.kind))
+  const { tokens, missions, models } = spending;
+  const missionCost = spending.generations
+    .filter((generation) => missionKinds.has(generation.kind))
     .reduce((sum, generation) => sum + generation.costUsd, 0);
 
   const input = tokens.inputTokens + tokens.cacheReadTokens + tokens.cacheWriteTokens;
   const [top] = models;
 
   return {
-    averageTaskUsd: tasks.count > 0 ? taskCost / tasks.count : null,
+    averageMissionUsd: missions.count > 0 ? missionCost / missions.count : null,
     favoriteModel:
       top && top.costUsd > 0 && spending.costUsd > 0
         ? { name: modelName(top.model), share: top.costUsd / spending.costUsd }

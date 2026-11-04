@@ -10,11 +10,12 @@ import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-
 import { AnalyticsPage } from "../pages/analytics";
 import { DraftsPage } from "../pages/drafts";
 import { HomePage, NotFoundPage } from "../pages/home";
+import { MissionPage } from "../pages/mission";
 import { PullRequestsPage } from "../pages/pull-requests";
 import {
   AgentAccountsSettings,
   AppearanceSettings,
-  ArchivedTasksSettings,
+  ArchivedMissionsSettings,
   DevicesSettings,
   ForgesSettings,
   GeneralSettings,
@@ -23,13 +24,12 @@ import {
   RephraseSettings,
   SkillsSettings,
 } from "../pages/settings";
-import { TaskPage } from "../pages/task";
 import type { DesktopView } from "../shared/api";
 import type { PageMatch } from "./router";
 
 export function pageKey(match: PageMatch) {
   if (match.routeId === "/") return `home:${match.search.projectId ?? ""}`;
-  if (match.routeId === "/tasks/$taskId") return `task:${match.params.taskId}`;
+  if (match.routeId === "/missions/$missionId") return `mission:${match.params.missionId}`;
 
   return match.routeId.startsWith("/settings") ? "settings" : `page:${match.pathname}`;
 }
@@ -38,8 +38,8 @@ export function renderPage(match: PageMatch) {
   switch (match.routeId) {
     case "/":
       return <HomePage initialProjectId={match.search.projectId} />;
-    case "/tasks/$taskId":
-      return <TaskPage taskId={match.paramsError ? "" : match.params.taskId} />;
+    case "/missions/$missionId":
+      return <MissionPage missionId={match.paramsError ? "" : match.params.missionId} />;
     case "/pull-requests":
       return <PullRequestsPage />;
     case "/drafts":
@@ -65,19 +65,19 @@ export function renderPage(match: PageMatch) {
     case "/settings/forges":
       return <ForgesSettings />;
     case "/settings/archived":
-      return <ArchivedTasksSettings />;
+      return <ArchivedMissionsSettings />;
     default:
       return <NotFoundPage />;
   }
 }
 
 export function pageTitle(match: PageMatch, view: DesktopView) {
-  if (match.routeId === "/") return "New task";
-  if (match.routeId === "/tasks/$taskId")
+  if (match.routeId === "/") return "New mission";
+  if (match.routeId === "/missions/$missionId")
     return (
       (view.status === "ready" &&
-        view.snapshot.tasks.find((task) => task.id === match.params.taskId)?.name) ||
-      "Task"
+        view.snapshot.missions.find((mission) => mission.id === match.params.missionId)?.name) ||
+      "Mission"
     );
 
   if (match.routeId === "/pull-requests") return "Change requests & issues";
@@ -92,7 +92,7 @@ export function PageIcon({ match }: { match: PageMatch }) {
   const Icon =
     match.routeId === "/"
       ? IconEditSmall1
-      : match.routeId === "/tasks/$taskId"
+      : match.routeId === "/missions/$missionId"
         ? IconChatBubble7
         : match.routeId === "/pull-requests"
           ? IconPullRequest

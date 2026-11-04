@@ -586,7 +586,7 @@ await runPromise(
         const beforeCloud = await database.snapshot();
         await assert.rejects(
           threads.start({
-            type: "start-task",
+            type: "start-mission",
             projectId,
             agentAccountId: a,
             model: null,
@@ -596,7 +596,7 @@ await runPromise(
           }),
         );
 
-        assert.deepEqual((await database.snapshot()).tasks, beforeCloud.tasks);
+        assert.deepEqual((await database.snapshot()).missions, beforeCloud.missions);
         await execute(nativeA.executable, ["--fixture-provider", "firstParty"], {
           env: nativeA.environment,
         });
@@ -608,7 +608,7 @@ await runPromise(
         const before = await database.snapshot();
         await assert.rejects(
           threads.start({
-            type: "start-task",
+            type: "start-mission",
             projectId,
             agentAccountId: a,
             model: null,
@@ -618,7 +618,7 @@ await runPromise(
           }),
         );
 
-        assert.deepEqual((await database.snapshot()).tasks, before.tasks);
+        assert.deepEqual((await database.snapshot()).missions, before.missions);
         assert.equal((await signIn(accounts, a)).status, "completed");
 
         const originalProfile = aAccount.configDirectory!;

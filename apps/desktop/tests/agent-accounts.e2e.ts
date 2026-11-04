@@ -14,7 +14,7 @@ import { createRequire } from "node:module";
 import { createConnection } from "node:net";
 import path from "node:path";
 
-import { ThreadEvent, TaskLayout, type AgentAccount, UUID } from "@chef/domain";
+import { ThreadEvent, MissionLayout, type AgentAccount, UUID } from "@chef/domain";
 import { decodeResponse, isPush, type Command, type Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import { Effect, Schema } from "effect";
@@ -39,19 +39,19 @@ async function chooseAccount(window: Page, name: string) {
 }
 
 const LegacySeed = Schema.Struct({
-  claudeTaskId: UUID,
-  terminalTaskId: UUID,
+  claudeMissionId: UUID,
+  terminalMissionId: UUID,
   nativeSessionId: UUID,
   cwd: Schema.String,
   historyPrompt: Schema.String,
   historyReply: Schema.String,
   marker: Schema.String,
   events: Schema.Array(ThreadEvent),
-  layout: TaskLayout,
+  layout: MissionLayout,
 });
 
 const NativeSessions = Schema.Array(
-  Schema.Struct({ taskId: UUID, sessionId: Schema.String, cwd: Schema.String }),
+  Schema.Struct({ missionId: UUID, sessionId: Schema.String, cwd: Schema.String }),
 );
 
 const MissingFile = Schema.Struct({ code: Schema.Literal("ENOENT") });
@@ -173,11 +173,11 @@ async function signInNatively(window: Page, id: string) {
 
 async function settledHistory(
   window: Page,
-  taskId: string,
+  missionId: string,
   status: "completed" | "failed" = "completed",
 ) {
   async function read() {
-    const reply = await request(window, { type: "thread", taskId, after: 0 });
+    const reply = await request(window, { type: "thread", missionId, after: 0 });
 
     if (reply.type !== "thread-state") throw new Error("Expected durable thread history");
 
@@ -224,9 +224,9 @@ async function controlledEnvironment(directory: string) {
   };
 }
 
-async function openTask(window: Page, id: string) {
-  await window.evaluate((taskId) => {
-    location.hash = `/tasks/${taskId}`;
+async function openMission(window: Page, id: string) {
+  await window.evaluate((missionId) => {
+    location.hash = `/missions/${missionId}`;
   }, id);
 }
 
@@ -240,7 +240,7 @@ async function closeChat(window: Page) {
   await expect(window.getByRole("region", { name: "Thread pane", exact: true })).toHaveCount(0);
 }
 
-test("browser sign-in connects only its default profile, then account selection starts a Task with a durable header link", async () => {
+test("browser sign-in connects only its default profile, then account selection starts a Mission with a durable header link", async () => {
   test.skip(
     process.platform === "win32",
     "Controlled native Claude transport uses POSIX executable",
@@ -287,7 +287,7 @@ test("browser sign-in connects only its default profile, then account selection 
     });
 
     if (created.type !== "project-created") throw new Error("Expected real Project");
-    await window.getByRole("link", { name: "New task", exact: true }).click();
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
     const selector = window.getByRole("button", { name: /^Model: / });
 
     await expect(selector).toBeEnabled();
@@ -311,7 +311,7 @@ test("browser sign-in connects only its default profile, then account selection 
       async (projectId) =>
         globalThis.window.chef
           .request({
-            type: "start-task",
+            type: "start-mission",
             projectId,
             // @ts-expect-error Deliberately invalid historical payload exercises native request rejection.
             harnessId: "claude",
@@ -331,7 +331,7 @@ test("browser sign-in connects only its default profile, then account selection 
     await expect(window.getByRole("alert")).toBeVisible();
     await expect(window.getByLabel("Prompt", { exact: true })).toHaveText("Discuss the product");
 
-    expect((await snapshot(window)).tasks).toEqual([]);
+    expect((await snapshot(window)).missions).toEqual([]);
 
     await window.evaluate(() => {
       location.hash = "/settings/accounts";
@@ -374,15 +374,15 @@ test("browser sign-in connects only its default profile, then account selection 
       window.getByRole("article", { name: "claude message", exact: true }),
     ).toContainText("Fixture streamed reply.");
 
-    const task = (await snapshot(window)).tasks[0]!;
-    await settledHistory(window, task.id);
+    const mission = (await snapshot(window)).missions[0]!;
+    await settledHistory(window, mission.id);
 
-    expect(task.agentAccountId).toBe(claude.id);
-    expect(task.harnessId).toBe("claude");
+    expect(mission.agentAccountId).toBe(claude.id);
+    expect(mission.harnessId).toBe("claude");
 
     await closeChat(window);
 
-    const taskRoute = await window.evaluate(() => location.hash);
+    const missionRoute = await window.evaluate(() => location.hash);
     await window.evaluate(() => {
       location.hash = "/settings/accounts";
     });
@@ -425,7 +425,7 @@ test("browser sign-in connects only its default profile, then account selection 
 
       await window.evaluate((route) => {
         location.hash = route;
-      }, taskRoute);
+      }, missionRoute);
 
       await expectReachableWithoutScrolling(
         window.getByRole("button", { name: "Add pane", exact: true }),
@@ -450,7 +450,7 @@ test("browser sign-in connects only its default profile, then account selection 
   });
 });
 
-test("migrated Claude Task recalls old native memory only in its original profile, session and cwd across reopen", async () => {
+test("migrated Claude Mission recalls old native memory only in its original profile, session and cwd across reopen", async () => {
   test.skip(
     process.platform === "win32",
     "Controlled native Claude transport uses POSIX executable",
@@ -536,7 +536,7 @@ test("migrated Claude Task recalls old native memory only in its original profil
     let window = await desktop.launch({ ...environment, ...profile });
     const migrated = await snapshot(window);
     const claude = migrated.agentAccounts.find((account) => account.harnessId === "claude")!;
-    const legacy = migrated.tasks.find((task) => task.id === seeded.claudeTaskId)!;
+    const legacy = migrated.missions.find((mission) => mission.id === seeded.claudeMissionId)!;
 
     expect(legacy.agentAccountId).toBe(claude.id);
     expect(legacy.layout).toEqual(seeded.layout);
@@ -545,16 +545,16 @@ test("migrated Claude Task recalls old native memory only in its original profil
     );
 
     expect(
-      migrated.tasks.find((task) => task.id === seeded.terminalTaskId)?.agentAccountId,
+      migrated.missions.find((mission) => mission.id === seeded.terminalMissionId)?.agentAccountId,
     ).toBeNull();
 
-    const history = await request(window, { type: "thread", taskId: legacy.id, after: 0 });
+    const history = await request(window, { type: "thread", missionId: legacy.id, after: 0 });
 
     if (history.type !== "thread-state") throw new Error("Expected migrated durable history");
 
     expect(history.events).toEqual(seeded.events);
 
-    await openTask(window, legacy.id);
+    await openMission(window, legacy.id);
 
     await expect(window.getByRole("article", { name: "You message", exact: true })).toContainText(
       seeded.historyPrompt,
@@ -568,7 +568,7 @@ test("migrated Claude Task recalls old native memory only in its original profil
       const messages = currentWindow.getByRole("article", { name: "claude message", exact: true });
       const previous = await request(currentWindow, {
         type: "thread",
-        taskId: legacy.id,
+        missionId: legacy.id,
         after: 0,
       });
 
@@ -587,7 +587,7 @@ test("migrated Claude Task recalls old native memory only in its original profil
 
       const reply = await request(currentWindow, {
         type: "send-message",
-        taskId: legacy.id,
+        missionId: legacy.id,
         prompt: "Repeat marker",
         context: { mentions: [], attachmentIds: [] },
         model: null,
@@ -610,7 +610,7 @@ test("migrated Claude Task recalls old native memory only in its original profil
 
     expect(resumed.events.slice(0, history.events.length)).toEqual(history.events);
 
-    await openTask(window, seeded.terminalTaskId);
+    await openMission(window, seeded.terminalMissionId);
 
     await expect(window.getByRole("link", { name: /^Provider:/ })).toHaveCount(0);
 
@@ -620,21 +620,21 @@ test("migrated Claude Task recalls old native memory only in its original profil
     const reopened = await snapshot(window);
 
     expect(reopened.agentAccounts).toEqual(migrated.agentAccounts);
-    expect(reopened.tasks.find((task) => task.id === legacy.id)).toMatchObject({
+    expect(reopened.missions.find((mission) => mission.id === legacy.id)).toMatchObject({
       id: legacy.id,
       agentAccountId: claude.id,
     });
 
-    const replay = await request(window, { type: "thread", taskId: legacy.id, after: 0 });
+    const replay = await request(window, { type: "thread", missionId: legacy.id, after: 0 });
 
     if (replay.type !== "thread-state") throw new Error("Expected durable thread");
 
-    expect(replay.task).toEqual(resumed.task);
+    expect(replay.mission).toEqual(resumed.mission);
     expect(replay.events).toEqual(resumed.events);
     expect(replay.cursor).toBe(resumed.cursor);
     expect(replay.watermark).toBe(resumed.watermark);
 
-    await openTask(window, legacy.id);
+    await openMission(window, legacy.id);
     await recall(window);
 
     await desktop.close();
@@ -643,13 +643,13 @@ test("migrated Claude Task recalls old native memory only in its original profil
 
     expect(await accountStatus(window, claude.id)).toMatchObject({ authentication: "ready" });
 
-    await openTask(window, legacy.id);
+    await openMission(window, legacy.id);
 
     expect(
       (
         await request(window, {
           type: "send-message",
-          taskId: legacy.id,
+          missionId: legacy.id,
           prompt: "Repeat marker",
           context: { mentions: [], attachmentIds: [] },
           model: null,
@@ -664,13 +664,13 @@ test("migrated Claude Task recalls old native memory only in its original profil
 
     await expect(window.getByRole("alert")).toBeVisible();
     expect(
-      (await snapshot(window)).tasks.find((task) => task.id === legacy.id)?.agentAccountId,
+      (await snapshot(window)).missions.find((mission) => mission.id === legacy.id)?.agentAccountId,
     ).toBe(claude.id);
 
     await desktop.close();
     await desktop.stopDaemon();
     window = await desktop.launch({ ...environment, ...profile });
-    await openTask(window, legacy.id);
+    await openMission(window, legacy.id);
     const recovered = await recall(window);
 
     expect(recovered.events.slice(0, failed.events.length)).toEqual(failed.events);
@@ -750,7 +750,7 @@ test("native probe failure stays unverified and installed sign-in recovery prese
     await window.getByRole("button", { name: "Start thread", exact: true }).click();
 
     await expect(window.getByRole("alert")).toBeVisible();
-    expect((await snapshot(window)).tasks).toEqual([]);
+    expect((await snapshot(window)).missions).toEqual([]);
     await expect(window.getByLabel("Prompt", { exact: true })).toHaveText(
       "Keep this draft while signing in",
     );
@@ -778,7 +778,7 @@ test("native probe failure stays unverified and installed sign-in recovery prese
       "Keep this draft while signing in",
     );
 
-    expect((await snapshot(window)).tasks).toEqual([]);
+    expect((await snapshot(window)).missions).toEqual([]);
   });
 });
 
@@ -832,10 +832,10 @@ test("a ready default Claude account starts while another native account probe i
         await window.getByRole("button", { name: "Start thread", exact: true }).click();
 
         await expect
-          .poll(async () => (await snapshot(window)).tasks[0]?.agentAccountId)
+          .poll(async () => (await snapshot(window)).missions[0]?.agentAccountId)
           .toBe(claude.id);
 
-        const started = (await snapshot(window)).tasks[0]!;
+        const started = (await snapshot(window)).missions[0]!;
 
         await expect(
           window.getByRole("article", { name: "claude message", exact: true }),
@@ -1308,7 +1308,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     await window.keyboard.press("Enter");
 
     await expect(window.getByRole("alert")).toBeVisible();
-    expect((await snapshot(window)).tasks).toEqual([]);
+    expect((await snapshot(window)).missions).toEqual([]);
     await expect(window.getByLabel("Prompt", { exact: true })).toHaveText(
       "Keep this draft until subscription sign-in",
     );
@@ -1331,7 +1331,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
 
     await expect(draft).toBeFocused();
     await expect(draft).toHaveText("Edited draft while this profile uses API billing");
-    expect((await snapshot(window)).tasks).toEqual([]);
+    expect((await snapshot(window)).missions).toEqual([]);
 
     const disabledStart = await startButton.boundingBox();
 
@@ -1341,7 +1341,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
       disabledStart.y + disabledStart.height / 2,
     );
 
-    expect((await snapshot(window)).tasks).toEqual([]);
+    expect((await snapshot(window)).missions).toEqual([]);
     await expect(selector).toHaveAccessibleName(`Model: ${a.name}, Default (Fixture Opus)`);
 
     await signInNatively(window, a.id);
@@ -1359,7 +1359,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     const markerB = `B_${randomUUID()}`;
     const start = async (accountId: string, marker: string) => {
       const reply = await request(window, {
-        type: "start-task",
+        type: "start-mission",
         projectId: createdProject.projectId,
         agentAccountId: accountId,
         mode: "checkout",
@@ -1371,12 +1371,12 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
         approvalMode: "ask",
       });
 
-      if (reply.type !== "task-started") throw new Error("Expected real native account Task");
+      if (reply.type !== "mission-started") throw new Error("Expected real native account Mission");
 
-      return reply.taskId;
+      return reply.missionId;
     };
 
-    const [taskA, taskB] = await withCleanup(
+    const [missionA, missionB] = await withCleanup(
       async () => {
         await draft.fill(`Remember marker: ${markerA}`);
         await startButton.focus();
@@ -1385,15 +1385,16 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
         await expect
           .poll(
             async () =>
-              (await snapshot(window)).tasks.filter((task) => task.agentAccountId === a.id).length,
+              (await snapshot(window)).missions.filter((mission) => mission.agentAccountId === a.id)
+                .length,
           )
           .toBe(1);
 
-        const startedA = (await snapshot(window)).tasks.find(
-          (task) => task.agentAccountId === a.id,
+        const startedA = (await snapshot(window)).missions.find(
+          (mission) => mission.agentAccountId === a.id,
         );
 
-        if (!startedA) throw new Error("Expected the selected account's native UI-started Task");
+        if (!startedA) throw new Error("Expected the selected account's native UI-started Mission");
         const startedB = await start(b.id, markerB);
 
         await expect
@@ -1406,10 +1407,10 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
           .toBe(2);
 
         for (const id of [startedA.id, startedB]) {
-          const history = await request(window, { type: "thread", taskId: id, after: 0 });
+          const history = await request(window, { type: "thread", missionId: id, after: 0 });
 
           if (history.type !== "thread-state")
-            throw new Error("Expected concurrently running durable Task");
+            throw new Error("Expected concurrently running durable Mission");
 
           expect(history.events.filter((event) => event.type === "run-status").at(-1)?.status).toBe(
             "running",
@@ -1421,19 +1422,19 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
       () => writeFile(`${markerGate}.released`, ""),
     );
 
-    await Promise.all([settledHistory(window, taskA), settledHistory(window, taskB)]);
-    const owns = (await snapshot(window)).tasks;
+    await Promise.all([settledHistory(window, missionA), settledHistory(window, missionB)]);
+    const owns = (await snapshot(window)).missions;
 
-    expect(owns.find((task) => task.id === taskA)?.agentAccountId).toBe(a.id);
-    expect(owns.find((task) => task.id === taskB)?.agentAccountId).toBe(b.id);
+    expect(owns.find((mission) => mission.id === missionA)?.agentAccountId).toBe(a.id);
+    expect(owns.find((mission) => mission.id === missionB)?.agentAccountId).toBe(b.id);
 
-    await openTask(window, taskA);
+    await openMission(window, missionA);
 
     await expect(
       window.getByRole("article", { name: "claude message", exact: true }),
     ).toContainText(markerA);
 
-    await openTask(window, taskB);
+    await openMission(window, missionB);
 
     await expect(
       window.getByRole("article", { name: "claude message", exact: true }),
@@ -1462,9 +1463,9 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
       await request(window, { type: "remove-agent-account", agentAccountId: b.id }),
     ).toMatchObject({ type: "error", field: "account" });
 
-    expect((await snapshot(window)).tasks.find((task) => task.id === taskB)?.agentAccountId).toBe(
-      b.id,
-    );
+    expect(
+      (await snapshot(window)).missions.find((mission) => mission.id === missionB)?.agentAccountId,
+    ).toBe(b.id);
 
     const nativeSessions = () =>
       Schema.decodeUnknownSync(Schema.fromJsonString(NativeSessions))(
@@ -1472,10 +1473,10 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
           "node",
           [
             "-e",
-            `const Sqlite = require("better-sqlite3"); const db = new Sqlite(process.argv[1]); try { console.log(JSON.stringify(db.prepare("SELECT id AS taskId, json_extract(resume_token, '$.value') AS sessionId, json_extract(resume_token, '$.cwd') AS cwd FROM threads WHERE id IN (?, ?) ORDER BY id").all(process.argv[2], process.argv[3]))); } finally { db.close(); }`,
+            `const Sqlite = require("better-sqlite3"); const db = new Sqlite(process.argv[1]); try { console.log(JSON.stringify(db.prepare("SELECT id AS missionId, json_extract(resume_token, '$.value') AS sessionId, json_extract(resume_token, '$.cwd') AS cwd FROM threads WHERE id IN (?, ?) ORDER BY id").all(process.argv[2], process.argv[3]))); } finally { db.close(); }`,
             path.join(desktop.dataDirectory, "chef.sqlite"),
-            taskA,
-            taskB,
+            missionA,
+            missionB,
           ],
           { encoding: "utf8", cwd: process.cwd() },
         ),
@@ -1500,14 +1501,14 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     await desktop.stopDaemon();
     window = await desktop.launch(launchEnvironment);
     const recall = async (id: string, marker: string) => {
-      const previous = await request(window, { type: "thread", taskId: id, after: 0 });
+      const previous = await request(window, { type: "thread", missionId: id, after: 0 });
 
       if (previous.type !== "thread-state") throw new Error("Expected durable recall baseline");
 
       expect(
         await request(window, {
           type: "send-message",
-          taskId: id,
+          missionId: id,
           prompt: "Repeat marker",
           context: { mentions: [], attachmentIds: [] },
           model: null,
@@ -1532,15 +1533,15 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
       return history;
     };
 
-    await Promise.all([recall(taskA, markerA), recall(taskB, markerB)]);
+    await Promise.all([recall(missionA, markerA), recall(missionB, markerB)]);
 
     expect(nativeSessions()).toEqual(previousNativeSessions);
 
-    const nativeA = previousNativeSessions.find((session) => session.taskId === taskA)!;
-    const nativeB = previousNativeSessions.find((session) => session.taskId === taskB)!;
+    const nativeA = previousNativeSessions.find((session) => session.missionId === missionA)!;
+    const nativeB = previousNativeSessions.find((session) => session.missionId === missionB)!;
     await desktop.close();
     await desktop.stopDaemon();
-    changeNativeSession(taskB, nativeA.sessionId);
+    changeNativeSession(missionB, nativeA.sessionId);
     window = await desktop.launch(launchEnvironment);
 
     expect(await accountStatus(window, b.id)).toMatchObject({
@@ -1550,7 +1551,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
 
     const beforeMismatch = await request(window, {
       type: "thread",
-      taskId: taskB,
+      missionId: missionB,
       after: 0,
     });
 
@@ -1560,7 +1561,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
     expect(
       await request(window, {
         type: "send-message",
-        taskId: taskB,
+        missionId: missionB,
         prompt: "Repeat marker",
         context: { mentions: [], attachmentIds: [] },
         model: null,
@@ -1570,7 +1571,7 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
       }),
     ).toMatchObject({ type: "thread-ack" });
 
-    const mismatch = await settledHistory(window, taskB, "failed");
+    const mismatch = await settledHistory(window, missionB, "failed");
 
     expect(mismatch.events.filter((event) => event.sequence <= beforeMismatch.cursor)).toEqual(
       beforeMismatch.events,
@@ -1585,37 +1586,37 @@ test("keyboard-managed private Claude accounts retain concurrent native sessions
       ),
     ).toEqual([]);
 
-    expect(mismatch.task.agentAccountId).toBe(b.id);
+    expect(mismatch.mission.agentAccountId).toBe(b.id);
 
     await desktop.close();
     await desktop.stopDaemon();
-    changeNativeSession(taskB, nativeB.sessionId);
+    changeNativeSession(missionB, nativeB.sessionId);
     window = await desktop.launch(launchEnvironment);
-    const recoveredB = await recall(taskB, markerB);
+    const recoveredB = await recall(missionB, markerB);
 
     expect(recoveredB.events.filter((event) => event.sequence <= mismatch.cursor)).toEqual(
       mismatch.events,
     );
 
     expect(nativeSessions()).toEqual(previousNativeSessions);
-    expect((await snapshot(window)).tasks.find((task) => task.id === taskA)?.agentAccountId).toBe(
-      a.id,
-    );
+    expect(
+      (await snapshot(window)).missions.find((mission) => mission.id === missionA)?.agentAccountId,
+    ).toBe(a.id);
 
-    expect((await snapshot(window)).tasks.find((task) => task.id === taskB)?.agentAccountId).toBe(
-      b.id,
-    );
+    expect(
+      (await snapshot(window)).missions.find((mission) => mission.id === missionB)?.agentAccountId,
+    ).toBe(b.id);
 
     expect((await stat(a.configDirectory!)).isDirectory()).toBe(true);
     expect((await stat(path.join(a.configDirectory!, "anthropic"))).isDirectory()).toBe(true);
 
-    await openTask(window, taskA);
+    await openMission(window, missionA);
 
     await expect(
       window.getByRole("article", { name: "claude message", exact: true }).last(),
     ).toContainText(markerA);
 
-    await openTask(window, taskB);
+    await openMission(window, missionB);
 
     await expect(
       window.getByRole("article", { name: "claude message", exact: true }).last(),
@@ -2119,7 +2120,7 @@ test("native subscription quotas stay profile-scoped, refresh honestly and never
       ),
     ).toHaveLength(usageBeforeDisconnect);
 
-    expect((await snapshot(window)).tasks).toEqual([]);
+    expect((await snapshot(window)).missions).toEqual([]);
     expect((await snapshot(window)).sessions).toEqual([]);
     expect(await sessions()).toEqual([]);
     expect((await logs()).filter((entry) => entry.kind === "prompt")).toEqual([]);
@@ -2170,19 +2171,19 @@ test("native subscription quotas stay profile-scoped, refresh honestly and never
           throw new Error("Expected empty quota test Project");
 
         await window.getByRole("link", { name: "Exit settings", exact: true }).click();
-        await window.getByRole("link", { name: "New task", exact: true }).click();
+        await window.getByRole("link", { name: "New mission", exact: true }).click();
         await chooseAccount(window, a.account.name);
 
         await window.getByLabel("Prompt", { exact: true }).fill("Discuss the product");
         await window.getByRole("button", { name: "Start thread", exact: true }).click();
 
-        await expect.poll(async () => (await snapshot(window)).tasks.length).toBe(1);
+        await expect.poll(async () => (await snapshot(window)).missions.length).toBe(1);
 
-        const task = (await snapshot(window)).tasks[0]!;
+        const mission = (await snapshot(window)).missions[0]!;
 
-        expect(task.agentAccountId).toBe(a.account.id);
+        expect(mission.agentAccountId).toBe(a.account.id);
 
-        const history = await settledHistory(window, task.id);
+        const history = await settledHistory(window, mission.id);
 
         expect(
           history.events
@@ -2440,7 +2441,7 @@ test("account activation persists without replacing a chosen identity or cancell
     });
 
     await window.getByRole("link", { name: "Exit settings", exact: true }).click();
-    await window.getByRole("link", { name: "New task", exact: true }).click();
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
     const selector = window.getByRole("button", { name: /^Model: / });
 
     await expect(selector).not.toHaveAccessibleName(new RegExp(a.name));
@@ -2483,7 +2484,7 @@ test("account activation persists without replacing a chosen identity or cancell
     await expect(draft).toHaveText("Edited while disabled");
 
     const rejected = await request(window, {
-      type: "start-task",
+      type: "start-mission",
       projectId: project.projectId,
       agentAccountId: a.id,
       mode: "checkout",
@@ -2501,7 +2502,7 @@ test("account activation persists without replacing a chosen identity or cancell
       message: expect.stringMatching(/disabled/i),
     });
 
-    expect((await snapshot(window)).tasks).toEqual([]);
+    expect((await snapshot(window)).missions).toEqual([]);
 
     const marker = `ACTIVATION_${randomUUID()}`;
 
@@ -2527,13 +2528,13 @@ test("account activation persists without replacing a chosen identity or cancell
           )
           .toBe(1);
 
-        const task = (await snapshot(window)).tasks[0]!;
+        const mission = (await snapshot(window)).missions[0]!;
 
-        expect(task.agentAccountId).toBe(a.id);
+        expect(mission.agentAccountId).toBe(a.id);
 
         const running = await request(window, {
           type: "thread",
-          taskId: task.id,
+          missionId: mission.id,
           after: 0,
         });
 
@@ -2553,7 +2554,7 @@ test("account activation persists without replacing a chosen identity or cancell
 
         const stillRunning = await request(window, {
           type: "thread",
-          taskId: task.id,
+          missionId: mission.id,
           after: 0,
         });
 
@@ -2562,7 +2563,7 @@ test("account activation persists without replacing a chosen identity or cancell
         expect(stillRunning.events).toEqual(running.events);
 
         await writeFile(`${markerGate}.released`, "");
-        const history = await settledHistory(window, task.id);
+        const history = await settledHistory(window, mission.id);
 
         expect(
           history.events
@@ -2585,7 +2586,7 @@ test("account activation persists without replacing a chosen identity or cancell
 
         const deniedFollowup = await request(window, {
           type: "send-message",
-          taskId: task.id,
+          missionId: mission.id,
           prompt: "Must not reserve a follow-up",
           context: { mentions: [], attachmentIds: [] },
           model: null,
@@ -2600,9 +2601,11 @@ test("account activation persists without replacing a chosen identity or cancell
           message: expect.stringMatching(/disabled/i),
         });
 
-        expect(await request(window, { type: "thread", taskId: task.id, after: 0 })).toMatchObject({
+        expect(
+          await request(window, { type: "thread", missionId: mission.id, after: 0 }),
+        ).toMatchObject({
           type: "thread-state",
-          task: history.task,
+          mission: history.mission,
           events: history.events,
           cursor: history.cursor,
           watermark: history.watermark,
@@ -2628,7 +2631,7 @@ test("account activation persists without replacing a chosen identity or cancell
           .poll(async () => {
             const reply = await request(window, {
               type: "thread",
-              taskId: task.id,
+              missionId: mission.id,
               after: 0,
             });
 
@@ -2640,7 +2643,7 @@ test("account activation persists without replacing a chosen identity or cancell
           })
           .toBe(2);
 
-        const recovered = await settledHistory(window, task.id);
+        const recovered = await settledHistory(window, mission.id);
 
         expect(
           recovered.events
@@ -2650,7 +2653,8 @@ test("account activation persists without replacing a chosen identity or cancell
         ).toContain(`Native stored marker: ${marker}`);
 
         expect(
-          (await snapshot(window)).tasks.find((value) => value.id === task.id)?.agentAccountId,
+          (await snapshot(window)).missions.find((value) => value.id === mission.id)
+            ?.agentAccountId,
         ).toBe(a.id);
 
         expect(await accountStatus(window, a.id)).toEqual(nativeIdentity);
@@ -2708,7 +2712,7 @@ test("disabling during native preflight rejects initial and follow-up reservatio
 
     if (project.type !== "project-created") throw new Error("Expected race Project");
     const started = await request(window, {
-      type: "start-task",
+      type: "start-mission",
       projectId: project.projectId,
       agentAccountId: claude.id,
       mode: "checkout",
@@ -2720,8 +2724,8 @@ test("disabling during native preflight rejects initial and follow-up reservatio
       approvalMode: "ask",
     });
 
-    if (started.type !== "task-started") throw new Error("Expected existing native Task");
-    await settledHistory(window, started.taskId);
+    if (started.type !== "mission-started") throw new Error("Expected existing native Mission");
+    await settledHistory(window, started.missionId);
 
     await withCleanup(
       async () => {
@@ -2736,7 +2740,7 @@ test("disabling during native preflight rejects initial and follow-up reservatio
             const before = await snapshot(window);
             const history = await request(window, {
               type: "thread",
-              taskId: started.taskId,
+              missionId: started.missionId,
               after: 0,
             });
 
@@ -2748,11 +2752,11 @@ test("disabling during native preflight rejects initial and follow-up reservatio
               desktop.dataDirectory,
               kind === "initial"
                 ? {
-                    type: "start-task",
+                    type: "start-mission",
                     projectId: project.projectId,
                     agentAccountId: claude.id,
                     mode: "checkout",
-                    prompt: "Must not create a Task after preflight",
+                    prompt: "Must not create a Mission after preflight",
                     context: { mentions: [], attachmentIds: [] },
                     model: null,
                     effort: null,
@@ -2761,7 +2765,7 @@ test("disabling during native preflight rejects initial and follow-up reservatio
                   }
                 : {
                     type: "send-message",
-                    taskId: started.taskId,
+                    missionId: started.missionId,
                     prompt: "Must not append a message after preflight",
                     context: { mentions: [], attachmentIds: [] },
                     model: null,
@@ -2791,13 +2795,13 @@ test("disabling during native preflight rejects initial and follow-up reservatio
               message: expect.stringMatching(/disabled/i),
             });
 
-            expect((await snapshot(window)).tasks).toEqual(before.tasks);
+            expect((await snapshot(window)).missions).toEqual(before.missions);
             expect((await snapshot(window)).sessions).toEqual(before.sessions);
             expect(
-              await request(window, { type: "thread", taskId: started.taskId, after: 0 }),
+              await request(window, { type: "thread", missionId: started.missionId, after: 0 }),
             ).toMatchObject({
               type: "thread-state",
-              task: history.task,
+              mission: history.mission,
               events: history.events,
               cursor: history.cursor,
               watermark: history.watermark,
@@ -2817,7 +2821,7 @@ test("disabling during native preflight rejects initial and follow-up reservatio
 
         const recovered = await request(window, {
           type: "send-message",
-          taskId: started.taskId,
+          missionId: started.missionId,
           prompt: "Discuss the product",
           context: { mentions: [], attachmentIds: [] },
           model: null,
@@ -2831,7 +2835,7 @@ test("disabling during native preflight rejects initial and follow-up reservatio
           .poll(async () => {
             const history = await request(window, {
               type: "thread",
-              taskId: started.taskId,
+              missionId: started.missionId,
               after: 0,
             });
 

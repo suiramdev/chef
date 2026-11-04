@@ -6,7 +6,7 @@ import {
   type ThreadEvent,
   type MessageContext,
   type Project,
-  type Task,
+  type Mission,
   withoutRewoundRuns,
 } from "@chef/domain";
 
@@ -23,8 +23,8 @@ const transcriptCharacterLimit = 200_000;
 
 export interface PromptDatabase {
   threadReplay: Database["threadReplay"];
-  taskThreads: Database["taskThreads"];
-  snapshot(): Promise<{ tasks: ReadonlyArray<Task> }>;
+  missionThreads: Database["missionThreads"];
+  snapshot(): Promise<{ missions: ReadonlyArray<Mission> }>;
 }
 
 export class PromptAssembler {
@@ -33,12 +33,12 @@ export class PromptAssembler {
     private readonly dataDirectory: string,
   ) {}
 
-  async transcript(task: Task): Promise<string> {
+  async transcript(mission: Mission): Promise<string> {
     const children = new Set<string>();
     const messages = new Map<string, { role: string; text: string }>();
     const events: ThreadEvent[] = [];
 
-    for (const threadId of await this.database.taskThreads(task.id)) {
+    for (const threadId of await this.database.missionThreads(mission.id)) {
       const thread: ThreadEvent[] = [];
 
       for (let cursor = 0; ;) {
@@ -78,11 +78,11 @@ export class PromptAssembler {
         ? `(Earlier messages omitted.)\n\n${body.slice(-transcriptCharacterLimit)}`
         : body;
 
-    return `# Chef Task ${JSON.stringify(task.name)}\n\n${kept || "(No messages yet.)"}\n`;
+    return `# Chef Mission ${JSON.stringify(mission.name)}\n\n${kept || "(No messages yet.)"}\n`;
   }
 
   async attachedContext(
-    task: Task,
+    mission: Mission,
     project: Project,
     prompt: string,
     request: MessageContext,
@@ -90,12 +90,15 @@ export class PromptAssembler {
   ): Promise<{ section: string; images: AgentImage[]; directories: string[] }> {
     const workspaceOf = (repositoryId: string) => {
       const repository = project.repositories.find((item) => item.id === repositoryId);
-      const root = task.workspaces.find(
+      const root = mission.workspaces.find(
         (workspace) => workspace.repositoryId === repositoryId,
       )?.workspacePath;
 
       if (!repository || !root)
-        throw new ThreadError("A mentioned Repository has no workspace in this Task.", "context");
+        throw new ThreadError(
+          "A mentioned Repository has no workspace in this Mission.",
+          "context",
+        );
 
       return { repository, root };
     };
@@ -103,8 +106,8 @@ export class PromptAssembler {
     const meanings = new Map<string, string>();
     const skillBodies: string[] = [];
     const directories: string[] = [];
-    const tasks = request.mentions.some(({ target }) => target.type === "task")
-      ? (await this.database.snapshot()).tasks
+    const missions = request.mentions.some(({ target }) => target.type === "mission")
+      ? (await this.database.snapshot()).missions
       : [];
 
     for (const mention of request.mentions) {
@@ -132,12 +135,12 @@ export class PromptAssembler {
           key,
           `- ${text} means the ${target.type} ${path} (Repository ${repository.name})`,
         );
-      } else if (target.type === "task") {
-        const mentioned = tasks.find((item) => item.id === target.taskId);
+      } else if (target.type === "mission") {
+        const mentioned = missions.find((item) => item.id === target.missionId);
 
-        if (!mentioned) throw new ThreadError("A mentioned Task no longer exists.", "context");
+        if (!mentioned) throw new ThreadError("A mentioned Mission no longer exists.", "context");
 
-        const directory = join(this.dataDirectory, "task-mentions", task.id);
+        const directory = join(this.dataDirectory, "mission-mentions", mission.id);
         const path = join(directory, `${mentioned.id}.md`);
         await mkdir(directory, { recursive: true, mode: 0o700 });
         await writeFile(path, await this.transcript(mentioned), { mode: 0o600 });
@@ -158,7 +161,7 @@ export class PromptAssembler {
 
         meanings.set(
           key,
-          `- ${text} means the other Chef Task ${JSON.stringify(mentioned.name)}; its thread so far is in ${path}${workspaces.length ? `, and its workspaces are ${workspaces.join("; ")}` : ""}`,
+          `- ${text} means the other Chef Mission ${JSON.stringify(mentioned.name)}; its thread so far is in ${path}${workspaces.length ? `, and its workspaces are ${workspaces.join("; ")}` : ""}`,
         );
       } else if (target.type === "attachment") {
         const attachment = request.attachments.find((item) => item.id === target.attachmentId);

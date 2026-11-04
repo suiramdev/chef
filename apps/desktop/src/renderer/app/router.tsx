@@ -1,4 +1,4 @@
-import { ProjectId, TaskId } from "@chef/domain";
+import { ProjectId, MissionId } from "@chef/domain";
 import {
   createHashHistory,
   createRootRoute,
@@ -22,10 +22,13 @@ const rootRoute = createRootRoute({
     if (window.location.hash) return;
     const snapshot = await desktop.request({ type: "snapshot" }).catch(() => undefined);
 
-    if (snapshot?.lastTaskId && snapshot.tasks.some((task) => task.id === snapshot.lastTaskId)) {
+    if (
+      snapshot?.lastMissionId &&
+      snapshot.missions.some((mission) => mission.id === snapshot.lastMissionId)
+    ) {
       throw redirect({
-        to: "/tasks/$taskId",
-        params: { taskId: snapshot.lastTaskId },
+        to: "/missions/$missionId",
+        params: { missionId: snapshot.lastMissionId },
         replace: true,
       });
     }
@@ -110,11 +113,11 @@ const projectRoute = createRoute({
   },
 });
 
-const taskRoute = createRoute({
+const missionRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: "tasks/$taskId",
+  path: "missions/$missionId",
   params: {
-    parse: (params) => ({ taskId: Schema.decodeUnknownSync(TaskId)(params.taskId) }),
+    parse: (params) => ({ missionId: Schema.decodeUnknownSync(MissionId)(params.missionId) }),
   },
 });
 
@@ -137,7 +140,7 @@ const archivedRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   homeRoute,
-  taskRoute,
+  missionRoute,
   pullRequestsRoute,
   draftsRoute,
   analyticsRoute,

@@ -27,7 +27,7 @@ export default function RootLayout() {
           contentStyle: { backgroundColor: colors.background },
         }}
       >
-        <Stack.Screen name="index" options={{ title: "Tasks" }} />
+        <Stack.Screen name="index" options={{ title: "Missions" }} />
         <Stack.Screen name="environments" options={{ title: "Environments" }} />
         <Stack.Screen
           name="pair"
@@ -37,7 +37,10 @@ export default function RootLayout() {
             presentation: "fullScreenModal",
           }}
         />
-        <Stack.Screen name="env/[environmentId]/task/[taskId]" options={{ title: "Task" }} />
+        <Stack.Screen
+          name="env/[environmentId]/mission/[missionId]"
+          options={{ title: "Mission" }}
+        />
       </Stack>
     </>
   );

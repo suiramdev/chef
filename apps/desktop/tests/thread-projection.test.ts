@@ -4,17 +4,17 @@ import { describe, expect, test } from "bun:test";
 
 import type { ThreadEvent, ThreadStatus } from "@chef/domain";
 
-import { projectThread } from "../src/renderer/pages/task/model/thread-projection";
+import { projectThread } from "../src/renderer/pages/mission/model/thread-projection";
 
 type EventBody<Event = ThreadEvent> = Event extends ThreadEvent
-  ? Omit<Event, "taskId" | "runId" | "sequence" | "createdAt">
+  ? Omit<Event, "missionId" | "runId" | "sequence" | "createdAt">
   : never;
 
 function history() {
   const events: ThreadEvent[] = [];
   const append = (runId: string, body: EventBody) => {
     events.push({
-      taskId: "task",
+      missionId: "mission",
       runId,
       sequence: events.length + 1,
       createdAt: "2026-10-06",
@@ -90,7 +90,7 @@ describe("thread Run outcome projection", () => {
     append("child", {
       type: "run-started",
       parentRunId: "parent",
-      task: "Inspect the repository",
+      mission: "Inspect the repository",
       tools: ["Read"],
     });
 
@@ -285,7 +285,7 @@ describe("thread Run outcome projection", () => {
     append("child", {
       type: "run-started",
       parentRunId: "parent",
-      task: "Inspect the repository",
+      mission: "Inspect the repository",
       tools: ["Read", "Grep"],
     });
 
@@ -329,7 +329,7 @@ describe("thread message metadata and rewinds", () => {
   test("each message carries the time its message-start was recorded", () => {
     const events: ThreadEvent[] = [
       {
-        taskId: "task",
+        missionId: "mission",
         runId: "run",
         sequence: 1,
         createdAt: "2026-10-06T14:32:00.000Z",
@@ -338,7 +338,7 @@ describe("thread message metadata and rewinds", () => {
         role: "user",
       },
       {
-        taskId: "task",
+        missionId: "mission",
         runId: "run",
         sequence: 2,
         createdAt: "2026-10-06T14:32:01.000Z",
@@ -347,7 +347,7 @@ describe("thread message metadata and rewinds", () => {
         text: "Where is the flour?",
       },
       {
-        taskId: "task",
+        missionId: "mission",
         runId: "run",
         sequence: 3,
         createdAt: "2026-10-06T14:32:05.000Z",
@@ -356,7 +356,7 @@ describe("thread message metadata and rewinds", () => {
         role: "assistant",
       },
       {
-        taskId: "task",
+        missionId: "mission",
         runId: "run",
         sequence: 4,
         createdAt: "2026-10-06T14:32:09.000Z",
@@ -389,7 +389,7 @@ describe("thread message metadata and rewinds", () => {
     append("child", {
       type: "run-started",
       parentRunId: "dropped",
-      task: "Look around",
+      mission: "Look around",
       tools: [],
     });
 

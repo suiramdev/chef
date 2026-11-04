@@ -214,8 +214,8 @@ export class CookAssistant {
         'The sheet: name is a short first name or handle (at most 64 characters); title is the job title; description is one or two sentences on what the cook does; instructions are the cook\'s standing instructions written to it in the second person ("You are…"), concrete and actionable.',
         `harnessId is one of ${harnessIds.join(", ")}; use ${account.harnessId} unless the developer asks for another. approvalMode is "ask" unless the developer wants the cook to act without asking.`,
         projects.length
-          ? 'availability.type is "everywhere", "outside-projects" (personal tasks outside code projects) or "selected-projects" with projectIds from the list below; projectIds is empty otherwise.'
-          : 'availability.type is "everywhere" or "outside-projects" (personal tasks outside code projects); projectIds is empty.',
+          ? 'availability.type is "everywhere", "outside-projects" (personal missions outside code projects) or "selected-projects" with projectIds from the list below; projectIds is empty otherwise.'
+          : 'availability.type is "everywhere" or "outside-projects" (personal missions outside code projects); projectIds is empty.',
         "Write in the developer's language. Return only the structured result. Do not use tools.",
         ...(projects.length
           ? [

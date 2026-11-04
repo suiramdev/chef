@@ -6,13 +6,13 @@ import { AttachmentUnavailableError, ThreadRewindError, type Database } from "@c
 import {
   type ThreadEvent,
   type ThreadStatus,
-  defaultTaskName,
+  defaultMissionName,
   type MessageContext,
   mentionedRepositoryId,
   type Project,
-  type Task,
-  type TaskActivity,
-  type TaskWorkspace,
+  type Mission,
+  type MissionActivity,
+  type MissionWorkspace,
 } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
 import { Effect, Schema } from "effect";
@@ -23,8 +23,8 @@ import type { ApprovalScope } from "../approval-rules";
 import type { EngineSession } from "../engines/Engine";
 import { EngineRegistry } from "../engines/EngineRegistry";
 import { attempt, runPromise } from "../errors";
+import { inspectMissionCheckout, projectBaseBranch, withWorktree } from "../missions";
 import { resolveSkill, type LocatedSkill } from "../prompt-context";
-import { inspectTaskCheckout, projectBaseBranch, withWorktree } from "../tasks";
 import { ThreadError } from "../threads";
 import { ApprovalBroker, type ApprovalRun } from "./ApprovalBroker";
 import type { AttachmentService } from "./AttachmentService";
@@ -92,7 +92,7 @@ export interface RunServiceDependencies {
 export class RunService {
   private readonly runs = new Map<string, LiveRun>();
   private readonly reserving = new Set<string>();
-  // SAFETY: chats of one Task share its workspaces, so they may run in parallel; only workspace preparation is serialized per Task.
+  // SAFETY: chats of one Mission share its workspaces, so they may run in parallel; only workspace preparation is serialized per Mission.
   private readonly preparing = new Map<string, Promise<void>>();
   private stopping = false;
   private readonly database: Database;
@@ -163,11 +163,11 @@ export class RunService {
     );
   }
 
-  activity(): TaskActivity[] {
+  activity(): MissionActivity[] {
     return [...this.runs.values()].flatMap((run) => {
       const status = this.activityOf(run);
 
-      return status ? [{ taskId: run.task.id, threadId: run.threadId, status }] : [];
+      return status ? [{ missionId: run.mission.id, threadId: run.threadId, status }] : [];
     });
   }
 
@@ -224,7 +224,7 @@ export class RunService {
   }
 
   async validate(
-    task: Task,
+    mission: Mission,
     project: Project,
     agent: ResolvedAgentAccount,
     prompt: string,
@@ -264,20 +264,20 @@ export class RunService {
         );
     }
 
-    const taskIds = new Set(
-      mentions.flatMap(({ target }) => (target.type === "task" ? [target.taskId] : [])),
+    const missionIds = new Set(
+      mentions.flatMap(({ target }) => (target.type === "mission" ? [target.missionId] : [])),
     );
 
-    if (taskIds.size > 0) {
-      const { tasks } = await this.database.snapshot();
+    if (missionIds.size > 0) {
+      const { missions } = await this.database.snapshot();
 
-      for (const taskId of taskIds)
+      for (const missionId of missionIds)
         if (
-          taskId === task.id ||
-          !tasks.some((item) => item.id === taskId && item.projectId === project.id)
+          missionId === mission.id ||
+          !missions.some((item) => item.id === missionId && item.projectId === project.id)
         )
           throw new ThreadError(
-            "Mention other Tasks that still belong to this Project.",
+            "Mention other Missions that still belong to this Project.",
             "context",
           );
     }
@@ -301,7 +301,7 @@ export class RunService {
       configDirectory: agent.account.configDirectory,
       repositoryPaths: project.repositories.map(
         (repository) =>
-          task.workspaces.find((workspace) => workspace.repositoryId === repository.id)
+          mission.workspaces.find((workspace) => workspace.repositoryId === repository.id)
             ?.workspacePath ?? repository.repositoryPath,
       ),
     };
@@ -335,7 +335,7 @@ export class RunService {
     const attachments = await this.attachments.stagedMetadata(requested.attachmentIds);
 
     const attached = await this.prompts.attachedContext(
-      run.task,
+      run.mission,
       project,
       prompt,
       { mentions: requested.mentions, attachments },
@@ -368,7 +368,7 @@ export class RunService {
 
     await this.serialize(run, async () => {
       const events = await this.database
-        .appendUserMessage(run.task.id, run.id, prompt, requested)
+        .appendUserMessage(run.mission.id, run.id, prompt, requested)
         .catch((cause: unknown) => {
           throw cause instanceof AttachmentUnavailableError
             ? new ThreadError(cause.message, cause.field)
@@ -380,23 +380,23 @@ export class RunService {
   }
 
   async reserve(
-    task: Task,
+    mission: Mission,
     project: Project,
     agent: ResolvedAgentAccount,
     prompt: string,
     requested: PromptContext,
     create: boolean,
     baseBranches: ReadonlyMap<string, string>,
-    threadId = task.id,
+    threadId = mission.id,
   ): Promise<void> {
     if (this.stopping) throw new ThreadError("The local service is shutting down.");
     if (this.runs.has(threadId)) throw new ThreadError(activeRunMessage);
 
-    const located = await this.validate(task, project, agent, prompt, requested);
+    const located = await this.validate(mission, project, agent, prompt, requested);
     const reservation = Promise.withResolvers<void>();
     const run: LiveRun = {
       id: randomUUID(),
-      task,
+      mission,
       controller: new AbortController(),
       approvals: new Map(),
       finished: reservation.promise,
@@ -408,7 +408,7 @@ export class RunService {
     };
 
     const events = await this.database
-      .beginThreadRun(task, run.id, prompt, create, requested, threadId)
+      .beginThreadRun(mission, run.id, prompt, create, requested, threadId)
       .catch((cause: unknown) => {
         throw cause instanceof AttachmentUnavailableError
           ? new ThreadError(cause.message, cause.field)
@@ -440,14 +440,14 @@ export class RunService {
   }
 
   private async endResponse(run: LiveRun, messageId: string, text: string) {
-    const images = await this.attachments.keepEmbeddedImages(run.task.id, text);
+    const images = await this.attachments.keepEmbeddedImages(run.mission.id, text);
 
     return images.length
       ? { type: "message-end" as const, messageId, images }
       : { type: "message-end" as const, messageId };
   }
 
-  private activityOf(root: LiveRun): TaskActivity["status"] | null {
+  private activityOf(root: LiveRun): MissionActivity["status"] | null {
     if (root.ended || this.runs.get(root.threadId) !== root) return null;
     if (
       root.status !== "preparing" &&
@@ -471,16 +471,16 @@ export class RunService {
     if (this.activityOf(root) !== before) await this.callbacks.snapshotChanged();
   }
 
-  private exclusively<T>(taskId: string, work: () => Promise<T>): Promise<T> {
-    const operation = (this.preparing.get(taskId) ?? Promise.resolve()).then(work);
+  private exclusively<T>(missionId: string, work: () => Promise<T>): Promise<T> {
+    const operation = (this.preparing.get(missionId) ?? Promise.resolve()).then(work);
     const settled = operation.then(
       () => undefined,
       () => undefined,
     );
 
-    this.preparing.set(taskId, settled);
+    this.preparing.set(missionId, settled);
     void settled.then(() => {
-      if (this.preparing.get(taskId) === settled) this.preparing.delete(taskId);
+      if (this.preparing.get(missionId) === settled) this.preparing.delete(missionId);
     });
 
     return operation;
@@ -505,7 +505,7 @@ export class RunService {
         committed.push(
           await this.database.appendThreadEvent({
             ...event,
-            taskId: run.task.id,
+            missionId: run.mission.id,
             runId: run.id,
           }),
         );
@@ -557,8 +557,8 @@ export class RunService {
         const { title, branch } = Schema.decodeUnknownSync(Title)(result.structuredOutput);
         const name = title.trim();
 
-        if (rename && name && (await this.database.nameTask(run.task.id, name))) {
-          run.task = { ...run.task, name };
+        if (rename && name && (await this.database.nameMission(run.mission.id, name))) {
+          run.mission = { ...run.mission, name };
           await this.callbacks.snapshotChanged();
         }
 
@@ -594,57 +594,57 @@ export class RunService {
 
     return runPromise(
       attempt(async () => {
-        const directory = join(this.dataDirectory, "conversations", run.task.id);
+        const directory = join(this.dataDirectory, "conversations", run.mission.id);
         await mkdir(directory, { recursive: true, mode: 0o700 });
         const cwd = await realpath(directory);
 
         const session = await this.database.threadSession(run.threadId);
 
-        await this.exclusively(run.task.id, async () => {
-          const current = (await this.database.snapshot()).tasks.find(
-            (item) => item.id === run.task.id,
+        await this.exclusively(run.mission.id, async () => {
+          const current = (await this.database.snapshot()).missions.find(
+            (item) => item.id === run.mission.id,
           );
 
           if (current)
-            run.task = { ...run.task, name: current.name, workspaces: current.workspaces };
+            run.mission = { ...run.mission, name: current.name, workspaces: current.workspaces };
 
           const planned =
             repositoryIds.length > 0
               ? repositoryIds
-              : run.task.workspaces.length === 0 && !session
+              : run.mission.workspaces.length === 0 && !session
                 ? project.repositories.map((repository) => repository.id)
                 : [];
 
-          const prepared: TaskWorkspace[] = [...run.task.workspaces];
+          const prepared: MissionWorkspace[] = [...run.mission.workspaces];
           const newRepositories = planned.filter(
             (id) => !prepared.some((workspace) => workspace.repositoryId === id),
           );
 
-          const needsBranch = run.task.mode === "worktree" && newRepositories.length > 0;
-          const rename = run.task.name === defaultTaskName;
+          const needsBranch = run.mission.mode === "worktree" && newRepositories.length > 0;
+          const rename = run.mission.name === defaultMissionName;
 
           if (rename || needsBranch) titling = this.titleAndBranch(run, agent, cwd, prompt, rename);
 
-          const branch = needsBranch ? taskBranch((await titling) || prompt) : null;
+          const branch = needsBranch ? missionBranch((await titling) || prompt) : null;
 
           const acquire = async (index: number): Promise<void> => {
             run.controller.signal.throwIfAborted();
             const selected = newRepositories[index];
 
             if (!selected) {
-              run.task = { ...run.task, workspaces: prepared };
+              run.mission = { ...run.mission, workspaces: prepared };
 
-              await this.database.updateTask(run.task);
+              await this.database.updateMission(run.mission);
 
               return;
             }
 
             const repository = project.repositories.find((item) => item.id === selected)!;
 
-            if (run.task.mode === "checkout") {
+            if (run.mission.mode === "checkout") {
               prepared.push({
                 repositoryId: repository.id,
-                ...(await inspectTaskCheckout(repository.repositoryPath, run.controller.signal)),
+                ...(await inspectMissionCheckout(repository.repositoryPath, run.controller.signal)),
               });
 
               await acquire(index + 1);
@@ -654,7 +654,7 @@ export class RunService {
                 branch!,
                 baseBranches.get(repository.id) ??
                   (await projectBaseBranch(repository, run.controller.signal)),
-                join(this.dataDirectory, "worktrees", run.task.id),
+                join(this.dataDirectory, "worktrees", run.mission.id),
                 async (workspace) => {
                   prepared.push(workspace);
                   await acquire(index + 1);
@@ -670,15 +670,15 @@ export class RunService {
         await this.callbacks.snapshotChanged();
         const paths: string[] = [];
 
-        for (const workspace of run.task.workspaces) {
-          const inspected = await inspectTaskCheckout(
+        for (const workspace of run.mission.workspaces) {
+          const inspected = await inspectMissionCheckout(
             workspace.workspacePath,
             run.controller.signal,
           );
 
           if (inspected.workspacePath !== workspace.workspacePath)
             throw new ThreadError(
-              "A Task workspace moved or was redirected. Restore its original path before continuing.",
+              "A Mission workspace moved or was redirected. Restore its original path before continuing.",
             );
 
           paths.push(workspace.workspacePath);
@@ -686,19 +686,19 @@ export class RunService {
 
         const workingDirectory = session
           ? (session.cwd ?? cwd)
-          : (run.task.workspaces[0]?.workspacePath ?? cwd);
+          : (run.mission.workspaces[0]?.workspacePath ?? cwd);
 
         if (workingDirectory !== cwd && !paths.includes(workingDirectory))
           throw new ThreadError(
             "This thread's working directory is no longer one of its workspaces. Restore it before continuing.",
           );
 
-        const current = run.task.workspaces.find(
+        const current = run.mission.workspaces.find(
           (workspace) => workspace.workspacePath === workingDirectory,
         );
 
         const attached = await this.prompts.attachedContext(
-          run.task,
+          run.mission,
           project,
           prompt,
           request,
@@ -711,13 +711,13 @@ export class RunService {
         ];
 
         const protectedDirectories =
-          run.task.mode === "worktree"
+          run.mission.mode === "worktree"
             ? project.repositories.map((repository) => repository.repositoryPath)
             : [];
 
         const approvalScope: ApprovalScope = {
           cwd: workingDirectory,
-          workspaces: run.task.workspaces.flatMap((workspace) => {
+          workspaces: run.mission.workspaces.flatMap((workspace) => {
             const repository = project.repositories.find(
               (item) => item.id === workspace.repositoryId,
             );
@@ -734,10 +734,11 @@ export class RunService {
           }),
         };
 
-        const context = `Project context supplied by Chef (authoritative registry; never invent repository paths):\n${JSON.stringify({ projectId: project.id, projectName: project.name, mode: run.task.mode, workingDirectory: { path: workingDirectory, repositoryId: current?.repositoryId ?? null }, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, checkoutPath: repository.repositoryPath, workspacePath: run.task.workspaces.find((workspace) => workspace.repositoryId === repository.id)?.workspacePath ?? null })), activeRepositoryIds: repositoryIds.length > 0 ? repositoryIds : run.task.workspaces.map((workspace) => workspace.repositoryId) })}\nYour current working directory is ${current ? "the workspace of the Repository with id workingDirectory.repositoryId" : "a Chef thread directory, not a Repository"}; every other Repository is only at its listed workspacePath, so address it by that path. Only operate in the listed non-null workspace paths. In worktree mode never change a Repository's original checkout. Ask for normal tool approvals when required.`;
+        const context = `Project context supplied by Chef (authoritative registry; never invent repository paths):\n${JSON.stringify({ projectId: project.id, projectName: project.name, mode: run.mission.mode, workingDirectory: { path: workingDirectory, repositoryId: current?.repositoryId ?? null }, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, checkoutPath: repository.repositoryPath, workspacePath: run.mission.workspaces.find((workspace) => workspace.repositoryId === repository.id)?.workspacePath ?? null })), activeRepositoryIds: repositoryIds.length > 0 ? repositoryIds : run.mission.workspaces.map((workspace) => workspace.repositoryId) })}\nYour current working directory is ${current ? "the workspace of the Repository with id workingDirectory.repositoryId" : "a Chef thread directory, not a Repository"}; every other Repository is only at its listed workspacePath, so address it by that path. Only operate in the listed non-null workspace paths. In worktree mode never change a Repository's original checkout. Ask for normal tool approvals when required.`;
 
-        const model = run.task.model ?? agent.defaultModel;
-        const effort = run.task.effort ?? (run.task.model === null ? agent.defaultEffort : null);
+        const model = run.mission.model ?? agent.defaultModel;
+        const effort =
+          run.mission.effort ?? (run.mission.model === null ? agent.defaultEffort : null);
 
         const approve = this.approvals.permission(run, {
           scope: approvalScope,
@@ -772,8 +773,8 @@ export class RunService {
             environment: agent.environment,
             model,
             effort,
-            fastMode: run.task.fastMode,
-            planMode: run.task.planMode,
+            fastMode: run.mission.fastMode,
+            planMode: run.mission.planMode,
             launchArguments: agent.launchArguments,
             autoCompactWindow: agent.autoCompactWindow,
             cwd: workingDirectory,
@@ -788,7 +789,7 @@ export class RunService {
                   environment: agent.environment,
                   model,
                   effort,
-                  fastMode: run.task.fastMode,
+                  fastMode: run.mission.fastMode,
                   launchArguments: agent.launchArguments,
                   autoCompactWindow: agent.autoCompactWindow,
                   cwd: workingDirectory,
@@ -798,7 +799,7 @@ export class RunService {
                   context,
                 })
               : undefined,
-            prompt: `${context}\n${delegable ? "To hand a self-contained task to a supervised child run, use only Chef's delegate tool.\n" : ""}To show the user a local image, such as a screenshot you captured, embed it in your reply as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${attached.section}\n\nUser prompt:\n${prompt}`,
+            prompt: `${context}\n${delegable ? "To hand a self-contained mission to a supervised child run, use only Chef's delegate tool.\n" : ""}To show the user a local image, such as a screenshot you captured, embed it in your reply as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${attached.section}\n\nUser prompt:\n${prompt}`,
             images: attached.images,
           },
           (session) => {
@@ -845,7 +846,7 @@ export class RunService {
   }
 }
 
-function taskBranch(summary: string): string {
+function missionBranch(summary: string): string {
   const words =
     summary
       .normalize("NFKD")
@@ -862,5 +863,5 @@ function taskBranch(summary: string): string {
     slug = next;
   }
 
-  return `chef/${slug || "task"}-${randomBytes(2).toString("hex")}`;
+  return `chef/${slug || "mission"}-${randomBytes(2).toString("hex")}`;
 }

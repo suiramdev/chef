@@ -47,7 +47,7 @@ async function openControlledThread(
   );
 
   if (project.type !== "project-created") throw new Error("Expected a real Project");
-  await window.getByRole("link", { name: "New task", exact: true }).click();
+  await window.getByRole("link", { name: "New mission", exact: true }).click();
   const harness = window.getByRole("button", { name: /^Model: / });
 
   await expect(harness).toHaveAccessibleName(/^Model: Claude/);
@@ -133,7 +133,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
       CHEF_FIXTURE_FAILURE: originalError,
     });
 
-    const thread = window.getByRole("region", { name: "Task thread", exact: true });
+    const thread = window.getByRole("region", { name: "Mission thread", exact: true });
     const draft = window.getByLabel("Message", { exact: true });
     const send = window.getByRole("button", { name: "Send message", exact: true });
     const issue = thread.getByRole("alert");
@@ -197,7 +197,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
     await expect(technical).not.toBeVisible();
     await expect(draft).toHaveText("Keep this follow-up draft.");
 
-    const taskRoute = await window.evaluate(() => location.hash);
+    const missionRoute = await window.evaluate(() => location.hash);
 
     for (const theme of ["Light", "Dark"]) {
       await window.getByRole("link", { name: "Settings", exact: true }).click();
@@ -209,7 +209,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
 
       await window.evaluate((route) => {
         location.hash = route;
-      }, taskRoute);
+      }, missionRoute);
 
       await expect(
         issue.getByRole("heading", { name: "Response failed", exact: true }),
@@ -275,7 +275,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
 
     expect(await technical.textContent()).toBe(originalError);
 
-    const taskId = taskRoute.split("/").at(-1)!;
+    const missionId = missionRoute.split("/").at(-1)!;
     const database = path.join(desktop.dataDirectory, "chef.sqlite");
     const missing = execFileSync(
       process.execPath,
@@ -285,12 +285,12 @@ test("controlled long Run failure preserves raw details, drafts, history recover
         `
       import { DatabaseSync } from "node:sqlite";
       const db = new DatabaseSync(process.argv[1]);
-      const row = db.prepare("DELETE FROM thread_events WHERE task_id = ? AND sequence = 2 RETURNING *").get(process.argv[2]);
+      const row = db.prepare("DELETE FROM thread_events WHERE mission_id = ? AND sequence = 2 RETURNING *").get(process.argv[2]);
       db.close();
       process.stdout.write(JSON.stringify(row));
     `,
         database,
-        taskId,
+        missionId,
       ],
       { encoding: "utf8" },
     );
@@ -316,7 +316,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
       import { DatabaseSync } from "node:sqlite";
       const db = new DatabaseSync(process.argv[1]);
       const row = JSON.parse(process.argv[2]);
-      db.prepare("INSERT INTO thread_events (task_id, thread_id, run_id, sequence, event) VALUES (?, ?, ?, ?, ?)").run(row.task_id, row.thread_id, row.run_id, row.sequence, row.event);
+      db.prepare("INSERT INTO thread_events (mission_id, thread_id, run_id, sequence, event) VALUES (?, ?, ?, ?, ?)").run(row.mission_id, row.thread_id, row.run_id, row.sequence, row.event);
       db.close();
     `,
       database,
@@ -393,7 +393,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
 
     await window.evaluate((route) => {
       location.hash = route;
-    }, taskRoute);
+    }, missionRoute);
 
     await expect(
       thread.getByRole("article", { name: "You message", exact: true }).last(),
@@ -409,7 +409,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
   });
 });
 
-test("New Task mentions repositories and files inline, preserves unavailable-account drafts, and supports an empty Project", async () => {
+test("New Mission mentions repositories and files inline, preserves unavailable-account drafts, and supports an empty Project", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX executable PATH");
   await withDesktop(async (desktop) => {
     const bin = path.join(desktop.directory, "bin");
@@ -451,8 +451,8 @@ test("New Task mentions repositories and files inline, preserves unavailable-acc
     );
 
     if (project.type !== "project-created") throw new Error("Expected real Project creation");
-    await window.getByRole("link", { name: "New task", exact: true }).click();
-    const form = window.getByRole("form", { name: "New task", exact: true });
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
+    const form = window.getByRole("form", { name: "New mission", exact: true });
     const prompt = form.getByLabel("Prompt", { exact: true });
     const mention = (name: string) =>
       prompt.locator('[data-slot="composer-mention"]').filter({ hasText: name });
@@ -463,7 +463,7 @@ test("New Task mentions repositories and files inline, preserves unavailable-acc
 
     await expect(prompt).toBeFocused();
     await expect(form.getByRole("combobox", { name: "Repository", exact: true })).toHaveCount(0);
-    await expect(form.getByLabel("Task name", { exact: true })).toHaveCount(0);
+    await expect(form.getByLabel("Mission name", { exact: true })).toHaveCount(0);
     await expect(form.getByLabel("Branch name", { exact: true })).toHaveCount(0);
 
     await prompt.pressSequentially("Review @");
@@ -626,7 +626,7 @@ test("New Task mentions repositories and files inline, preserves unavailable-acc
     await expect(mention("frontend")).toBeVisible();
     await expect(prompt).not.toContainText("@");
 
-    expect(state.snapshot.tasks).toEqual([]);
+    expect(state.snapshot.missions).toEqual([]);
 
     await window.getByRole("link", { name: "Settings", exact: true }).click();
     await window.goBack();
@@ -772,7 +772,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     );
 
     if (project.type !== "project-created") throw new Error("Expected a real empty Project");
-    await window.getByRole("link", { name: "New task", exact: true }).click();
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
     const harness = window.getByRole("button", { name: /^Model: / });
 
     await expect(harness).toHaveAccessibleName(/^Model: Claude/);
@@ -805,7 +805,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
 
     if (failed.type !== "snapshot") throw new Error("Expected authoritative snapshot");
 
-    expect(failed.snapshot.tasks).toEqual([]);
+    expect(failed.snapshot.missions).toEqual([]);
 
     await rename(`${executable}-paused`, executable);
     await window.getByRole("button", { name: "Refresh providers", exact: true }).click();
@@ -838,12 +838,12 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     const state = await window.evaluate(() => globalThis.window.chef.request({ type: "snapshot" }));
 
     if (state.type !== "snapshot") throw new Error("Expected authoritative thread snapshot");
-    const task = state.snapshot.tasks.find((item) => item.projectId === project.projectId);
+    const mission = state.snapshot.missions.find((item) => item.projectId === project.projectId);
 
-    if (!task) throw new Error("Expected durable generated Task");
+    if (!mission) throw new Error("Expected durable generated Mission");
 
-    expect(task.harnessId).toBe("claude");
-    expect(task.workspaces).toEqual([]);
+    expect(mission.harnessId).toBe("claude");
+    expect(mission.workspaces).toEqual([]);
 
     await window.getByRole("button", { name: "Add pane", exact: true }).click();
     await window.getByRole("button", { name: "Add Terminal tab", exact: true }).click();
@@ -858,7 +858,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
 
     await expect(
       window.getByText(
-        "This task has no prepared workspace. A terminal needs a Repository workspace.",
+        "This mission has no prepared workspace. A terminal needs a Repository workspace.",
         { exact: true },
       ),
     ).toBeVisible();
@@ -877,11 +877,11 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     await expect(reply.getByText(expectedChunks, { exact: true })).toBeVisible();
 
     const transcript = await reply.textContent();
-    await window.getByRole("link", { name: "New task", exact: true }).click();
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
 
     await expect(window.getByLabel("Prompt", { exact: true })).toHaveText("");
 
-    await window.getByRole("link", { name: task.name, exact: true }).click();
+    await window.getByRole("link", { name: mission.name, exact: true }).click();
 
     await expect(window.getByRole("article", { name: "You message", exact: true })).toHaveCount(2);
     await expect(window.getByRole("article", { name: "claude message", exact: true })).toHaveCount(
@@ -900,11 +900,11 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     await desktop.close();
     await desktop.stopDaemon();
     window = await desktop.launch(environment);
-    await window.evaluate((taskId) => {
-      location.hash = `/tasks/${taskId}`;
-    }, task.id);
+    await window.evaluate((missionId) => {
+      location.hash = `/missions/${missionId}`;
+    }, mission.id);
 
-    await expect(window.getByRole("heading", { name: task.name, exact: true })).toBeVisible();
+    await expect(window.getByRole("heading", { name: mission.name, exact: true })).toBeVisible();
     await expect(window.getByRole("article", { name: "You message", exact: true })).toHaveCount(2);
     await expect(
       window.getByRole("article", { name: "claude message", exact: true }).last(),
@@ -912,14 +912,14 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
   });
 });
 
-test("Task usage preserves reported model costs across resume and exposes optional metrics by keyboard at narrow widths", async () => {
+test("Mission usage preserves reported model costs across resume and exposes optional metrics by keyboard at narrow widths", async () => {
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
   await withDesktop(async (desktop) => {
     const { window, gate } = await openControlledThread(desktop, "fixture:usage-gated");
 
-    const trigger = window.getByRole("button", { name: /^Task usage:/ });
-    const popup = window.getByRole("dialog", { name: "Task usage", exact: true });
+    const trigger = window.getByRole("button", { name: /^Mission usage:/ });
+    const popup = window.getByRole("dialog", { name: "Mission usage", exact: true });
     const moreInfo = popup.getByRole("button", { name: "More info", exact: true });
     const total = popup.locator("p").filter({ hasText: /^\$[\d,.]+$/ });
     const modelCost = (model: string) =>
@@ -1049,12 +1049,12 @@ test("Task usage preserves reported model costs across resume and exposes option
 
     await expectCollapsed();
     await expectPopupFits();
-    await desktop.screenshot(test.info().outputPath("task-usage-collapsed.png"));
+    await desktop.screenshot(test.info().outputPath("mission-usage-collapsed.png"));
     await moreInfo.focus();
     await moreInfo.press("Enter");
     await expectMetrics([75, 25, 14, 11]);
     await expectPopupFits();
-    await desktop.screenshot(test.info().outputPath("task-usage-expanded.png"));
+    await desktop.screenshot(test.info().outputPath("mission-usage-expanded.png"));
     await moreInfo.press("Space");
     await expectCollapsed();
 
@@ -1121,13 +1121,17 @@ test("Task usage preserves reported model costs across resume and exposes option
       await expect(unknown).toBeVisible();
 
       await expectPopupFits();
-      await desktop.screenshot(test.info().outputPath(`task-usage-${viewport.name}-collapsed.png`));
+      await desktop.screenshot(
+        test.info().outputPath(`mission-usage-${viewport.name}-collapsed.png`),
+      );
 
       await moreInfo.focus();
       await moreInfo.press("Enter");
       await expectMetrics([115, 45, 24, 13]);
       await expectPopupFits();
-      await desktop.screenshot(test.info().outputPath(`task-usage-${viewport.name}-expanded.png`));
+      await desktop.screenshot(
+        test.info().outputPath(`mission-usage-${viewport.name}-expanded.png`),
+      );
 
       const lowerDetails = popup.locator("p").last();
 
@@ -1151,7 +1155,7 @@ test("Task usage preserves reported model costs across resume and exposes option
         .toBe(true);
 
       await desktop.screenshot(
-        test.info().outputPath(`task-usage-${viewport.name}-expanded-scrolled.png`),
+        test.info().outputPath(`mission-usage-${viewport.name}-expanded-scrolled.png`),
       );
 
       await expectReachable(moreInfo);
@@ -1167,7 +1171,7 @@ test("Task usage preserves reported model costs across resume and exposes option
   });
 });
 
-test("Analytics totals task replies, titles and rephrases, and links the priciest task", async () => {
+test("Analytics totals mission replies, titles and rephrases, and links the priciest mission", async () => {
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
   await withDesktop(async (desktop) => {
@@ -1190,10 +1194,10 @@ test("Analytics totals task replies, titles and rephrases, and links the pricies
     const page = window.getByRole("region", { name: "Analytics", exact: true });
     const row = (label: string) => page.getByRole("listitem").filter({ hasText: label });
 
-    await expect(page.getByText("Across 1 task", { exact: false })).toBeVisible();
+    await expect(page.getByText("Across 1 mission", { exact: false })).toBeVisible();
     await expect(page.getByText("$1.02", { exact: true })).toBeAttached();
-    await expect(row("Task replies")).toContainText("$0.75");
-    await expect(row("Titles and branch names")).toContainText("1 task named for you");
+    await expect(row("Mission replies")).toContainText("$0.75");
+    await expect(row("Titles and branch names")).toContainText("1 mission named for you");
     await expect(row("Titles and branch names")).toContainText("$0.25");
     await expect(row("Rephrasing")).toContainText("1 prompt polished");
     await expect(row("Rephrasing")).toContainText("$0.02");
@@ -1201,7 +1205,7 @@ test("Analytics totals task replies, titles and rephrases, and links the pricies
     await expect(page.getByText("Sonnet 4.5", { exact: true })).toBeVisible();
 
     await expect(page.getByRole("region", { name: "Nice to know", exact: true })).toBeVisible();
-    await expect(page.getByText("A typical task", { exact: true })).toBeVisible();
+    await expect(page.getByText("A typical mission", { exact: true })).toBeVisible();
 
     await window.waitForFunction(() =>
       document.getAnimations().every((animation) => animation.playState === "finished"),
@@ -1209,9 +1213,9 @@ test("Analytics totals task replies, titles and rephrases, and links the pricies
 
     await desktop.screenshot(test.info().outputPath("analytics.png"));
 
-    await page.getByRole("link", { name: /Priciest task.*\$1\.00/ }).click();
+    await page.getByRole("link", { name: /Priciest mission.*\$1\.00/ }).click();
 
-    await expect(window.getByRole("button", { name: /^Task usage: \$1\.00/ })).toBeVisible();
+    await expect(window.getByRole("button", { name: /^Mission usage: \$1\.00/ })).toBeVisible();
   });
 });
 
@@ -1360,7 +1364,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
     await expect(reply).not.toContainText("chefMarkdownInjected");
     expect(externalRequests).toEqual([]);
 
-    const taskRoute = await window.evaluate(() => location.hash);
+    const missionRoute = await window.evaluate(() => location.hash);
     const opened = await desktop.captureExternalLinks(async (readOpened) => {
       const expected: string[] = [];
 
@@ -1380,7 +1384,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
       }
 
       expect(await readOpened()).toEqual(expected);
-      expect(await window.evaluate(() => location.hash)).toBe(taskRoute);
+      expect(await window.evaluate(() => location.hash)).toBe(missionRoute);
     });
 
     expect(opened).toEqual([
@@ -1398,7 +1402,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
 
     await window.evaluate((route) => {
       location.hash = route;
-    }, taskRoute);
+    }, missionRoute);
 
     await expect(
       reply.getByRole("heading", { name: "Release checklist", exact: true }),
@@ -1421,7 +1425,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
 
     await window.evaluate((route) => {
       location.hash = route;
-    }, taskRoute);
+    }, missionRoute);
 
     await expect(
       reply.getByRole("heading", { name: "Release checklist", exact: true }),
@@ -1667,7 +1671,7 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
       window.getByRole("status").filter({ hasText: /^Response complete$/ }),
     ).toBeVisible();
 
-    const taskRoute = await window.evaluate(() => location.hash);
+    const missionRoute = await window.evaluate(() => location.hash);
     const rail = window.getByRole("navigation", { name: "Message navigation", exact: true });
     const firstMessage = rail.getByRole("button", {
       name: "Go to user message 1 of 2",
@@ -1692,7 +1696,7 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
 
       await window.evaluate((route) => {
         location.hash = route;
-      }, taskRoute);
+      }, missionRoute);
 
       await expect(reply).toContainText("Live edge complete.");
 
@@ -1755,23 +1759,23 @@ test("real Chef delegated activity exposes working, completed and stopped output
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(180_000);
   await withDesktop(async (desktop) => {
-    const task = "Inspect the release fixture:child-gated";
+    const mission = "Inspect the release fixture:child-gated";
     const { window, gate } = await openControlledThread(
       desktop,
-      `fixture:delegate=${JSON.stringify([{ task, tools: ["Read"] }])}`,
+      `fixture:delegate=${JSON.stringify([{ mission, tools: ["Read"] }])}`,
     );
 
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
 
     await expect(approval).toBeVisible();
-    await expect(approval.getByText(task, { exact: true })).toBeVisible();
+    await expect(approval.getByText(mission, { exact: true })).toBeVisible();
     await expect(approval.getByText("Tools: Read", { exact: true })).toBeVisible();
 
     await desktop.resize(720, 600);
     await expectReachable(approval.getByRole("button", { name: "Deny", exact: true }));
     await approval.getByText("Request details", { exact: true }).click();
 
-    await expect(approval.locator("pre")).toContainText(task);
+    await expect(approval.locator("pre")).toContainText(mission);
 
     await expectReachable(approval.getByRole("button", { name: "Allow once", exact: true }));
 
@@ -1785,21 +1789,21 @@ test("real Chef delegated activity exposes working, completed and stopped output
 
     await approval.getByRole("button", { name: "Allow once", exact: true }).click();
 
-    const activity = window.getByRole("region", { name: "Delegated task", exact: true });
+    const activity = window.getByRole("region", { name: "Delegated mission", exact: true });
     const disclosure = activity.getByRole("button", {
-      name: "Delegated task · Completed",
+      name: "Delegated mission · Completed",
       exact: true,
     });
 
     await expect(
-      activity.getByRole("status").filter({ hasText: /^Delegated task · Running$/ }),
+      activity.getByRole("status").filter({ hasText: /^Delegated mission · Running$/ }),
     ).toBeVisible();
 
     await expect(activity.getByText("before-close", { exact: true })).toBeVisible();
-    await expect(activity.getByText(task, { exact: true })).toBeVisible();
+    await expect(activity.getByText(mission, { exact: true })).toBeVisible();
     await expect(activity.getByText("Tools: Read", { exact: true })).toBeVisible();
 
-    const taskRoute = await window.evaluate(() => location.hash);
+    const missionRoute = await window.evaluate(() => location.hash);
 
     for (const theme of ["Light", "Dark"]) {
       await desktop.resize(1280, 900);
@@ -1812,7 +1816,7 @@ test("real Chef delegated activity exposes working, completed and stopped output
 
       await window.evaluate((route) => {
         location.hash = route;
-      }, taskRoute);
+      }, missionRoute);
 
       await expect(activity.getByText("before-close", { exact: true })).toBeVisible();
 
@@ -1863,14 +1867,14 @@ test("real Chef delegated activity exposes working, completed and stopped output
 
     await expect(disclosure).toHaveAttribute("aria-expanded", "false");
     await expect(
-      activity.getByRole("region", { name: "Delegated task · Completed", exact: true }),
+      activity.getByRole("region", { name: "Delegated mission · Completed", exact: true }),
     ).toHaveCount(0);
 
     await expect
       .poll(() =>
         activity
           .getByRole("region", {
-            name: "Delegated task · Completed",
+            name: "Delegated mission · Completed",
             exact: true,
             includeHidden: true,
           })
@@ -1896,30 +1900,30 @@ test("real Chef delegated activity exposes working, completed and stopped output
       activity.getByText("before-close while-closed after-reopen gated-done", { exact: true }),
     ).toBeVisible();
 
-    const stoppedTask = "Cancel this delegated review fixture:child-error-gated";
+    const stoppedMission = "Cancel this delegated review fixture:child-error-gated";
     await window
       .getByLabel("Message", { exact: true })
-      .fill(`fixture:delegate=${JSON.stringify([{ task: stoppedTask, tools: ["Read"] }])}`);
+      .fill(`fixture:delegate=${JSON.stringify([{ mission: stoppedMission, tools: ["Read"] }])}`);
 
     await window.getByRole("button", { name: "Send message", exact: true }).click();
 
-    await expect(approval.getByText(stoppedTask, { exact: true })).toBeVisible();
+    await expect(approval.getByText(stoppedMission, { exact: true })).toBeVisible();
 
     await expectReachable(approval.getByRole("button", { name: "Allow once", exact: true }));
 
     await approval.getByRole("button", { name: "Allow once", exact: true }).click();
 
     const stoppedActivity = window
-      .getByRole("region", { name: "Delegated task", exact: true })
+      .getByRole("region", { name: "Delegated mission", exact: true })
       .last();
 
     const stoppedDisclosure = stoppedActivity.getByRole("button", {
-      name: "Delegated task · Stopped",
+      name: "Delegated mission · Stopped",
       exact: true,
     });
 
     await expect(
-      stoppedActivity.getByRole("status").filter({ hasText: /^Delegated task · Running$/ }),
+      stoppedActivity.getByRole("status").filter({ hasText: /^Delegated mission · Running$/ }),
     ).toBeVisible();
 
     await expect(
@@ -1936,11 +1940,11 @@ test("real Chef delegated activity exposes working, completed and stopped output
     await expect(window.getByRole("status").filter({ hasText: /^Agent stopped$/ })).toBeVisible();
     await expect(stoppedDisclosure).toBeVisible();
     await expect(
-      stoppedActivity.getByRole("button", { name: "Delegated task · Completed", exact: true }),
+      stoppedActivity.getByRole("button", { name: "Delegated mission · Completed", exact: true }),
     ).toHaveCount(0);
 
     await expect(
-      stoppedActivity.getByRole("button", { name: "Delegated task · Failed", exact: true }),
+      stoppedActivity.getByRole("button", { name: "Delegated mission · Failed", exact: true }),
     ).toHaveCount(0);
 
     await expectReachable(stoppedDisclosure);
@@ -1985,18 +1989,18 @@ test("a failed delegated response keeps its partial output and exact error after
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
   await withDesktop(async (desktop) => {
-    const task = "Inspect failure fixture:child-error-gated";
+    const mission = "Inspect failure fixture:child-error-gated";
     const { window, gate } = await openControlledThread(
       desktop,
-      `fixture:delegate=${JSON.stringify([{ task, tools: ["Read"] }])}`,
+      `fixture:delegate=${JSON.stringify([{ mission, tools: ["Read"] }])}`,
     );
 
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
     await approval.getByRole("button", { name: "Allow once", exact: true }).click();
-    const activity = window.getByRole("region", { name: "Delegated task", exact: true });
+    const activity = window.getByRole("region", { name: "Delegated mission", exact: true });
 
     await expect(
-      activity.getByRole("status").filter({ hasText: /^Delegated task · Running$/ }),
+      activity.getByRole("status").filter({ hasText: /^Delegated mission · Running$/ }),
     ).toBeVisible();
 
     await expect(
@@ -2005,12 +2009,15 @@ test("a failed delegated response keeps its partial output and exact error after
 
     await writeFile(`${gate}.child-error`, "");
 
-    const failed = activity.getByRole("button", { name: "Delegated task · Failed", exact: true });
+    const failed = activity.getByRole("button", {
+      name: "Delegated mission · Failed",
+      exact: true,
+    });
 
     await expect(failed).toBeVisible();
-    await expect(activity.getByRole("alert")).toHaveText("The delegated task failed.");
+    await expect(activity.getByRole("alert")).toHaveText("The delegated mission failed.");
     await expect(
-      activity.getByRole("button", { name: "Delegated task · Completed", exact: true }),
+      activity.getByRole("button", { name: "Delegated mission · Completed", exact: true }),
     ).toHaveCount(0);
 
     await expect(
@@ -2018,7 +2025,7 @@ test("a failed delegated response keeps its partial output and exact error after
     ).toBeVisible();
 
     const technical = activity.getByRole("region", {
-      name: "Delegated task error details",
+      name: "Delegated mission error details",
       exact: true,
     });
 
@@ -2041,7 +2048,7 @@ test("a failed delegated response keeps its partial output and exact error after
 
     await expect(failed).toBeVisible();
     await expect(
-      activity.getByRole("button", { name: "Delegated task · Completed", exact: true }),
+      activity.getByRole("button", { name: "Delegated mission · Completed", exact: true }),
     ).toHaveCount(0);
 
     await failed.click();
@@ -2114,13 +2121,13 @@ test("Chef questions reject blank answers with focus, deliver selected and custo
       globalThis.window.chef.request({ type: "snapshot" }),
     );
 
-    if (snapshot.type !== "snapshot") throw new Error("Expected durable question Task");
-    const task = snapshot.snapshot.tasks[0];
+    if (snapshot.type !== "snapshot") throw new Error("Expected durable question Mission");
+    const mission = snapshot.snapshot.missions[0];
 
-    if (!task) throw new Error("Expected question Task");
+    if (!mission) throw new Error("Expected question Mission");
     const history = await window.evaluate(
-      (taskId) => globalThis.window.chef.request({ type: "thread", taskId, after: 0 }),
-      task.id,
+      (missionId) => globalThis.window.chef.request({ type: "thread", missionId, after: 0 }),
+      mission.id,
     );
 
     if (history.type !== "thread-state") throw new Error("Expected durable decisions");
@@ -2327,7 +2334,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     await desktop.screenshot(proof("primary-tools-live.png"));
 
-    const taskRoute = await window.evaluate(() => location.hash);
+    const missionRoute = await window.evaluate(() => location.hash);
     await window.getByRole("link", { name: "Settings", exact: true }).click();
     await window.getByRole("link", { name: "Appearance", exact: true }).click();
     await window
@@ -2337,7 +2344,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     await window.evaluate((route) => {
       location.hash = route;
-    }, taskRoute);
+    }, missionRoute);
 
     await openLiveActivity(activity);
 
@@ -2651,20 +2658,20 @@ test("primary tool approval shows its correlated wait and denial remains a faile
 
     expect(waiting.activity).toEqual([
       {
-        taskId: waiting.lastTaskId,
-        threadId: waiting.lastTaskId,
+        missionId: waiting.lastMissionId,
+        threadId: waiting.lastMissionId,
         status: "awaiting-approval",
       },
     ]);
 
-    const sidebarTask = window
+    const sidebarMission = window
       .getByRole("navigation", { name: "Main", exact: true })
       .getByRole("link", {
-        name: waiting.tasks.find((task) => task.id === waiting.lastTaskId)?.name ?? "",
+        name: waiting.missions.find((mission) => mission.id === waiting.lastMissionId)?.name ?? "",
         exact: true,
       });
 
-    await expect(sidebarTask).toHaveAccessibleDescription(/^Waiting for your approval/);
+    await expect(sidebarMission).toHaveAccessibleDescription(/^Waiting for your approval/);
 
     await desktop.resize(1280, 1050);
     await expectReachable(activity.getByRole("status"));
@@ -2708,8 +2715,8 @@ test("primary tool approval shows its correlated wait and denial remains a faile
         waiting.activity,
         [
           {
-            taskId: waiting.lastTaskId,
-            threadId: waiting.lastTaskId,
+            missionId: waiting.lastMissionId,
+            threadId: waiting.lastMissionId,
             status: "running",
           },
         ],
@@ -2718,7 +2725,7 @@ test("primary tool approval shows its correlated wait and denial remains a faile
 
     expect((await activitySnapshot()).activity).toEqual([]);
 
-    await expect(sidebarTask).not.toHaveAccessibleDescription(
+    await expect(sidebarMission).not.toHaveAccessibleDescription(
       /Waiting for your approval|Agent working|Agent starting/,
     );
 
@@ -2896,7 +2903,7 @@ test("a sent message shows inline repository and file mentions, attachment chips
     });
 
     const started = await window.evaluate((command) => globalThis.window.chef.request(command), {
-      type: "start-task",
+      type: "start-mission",
       projectId: project.id,
       agentAccountId: account.id,
       mode: "checkout",
@@ -2918,10 +2925,10 @@ test("a sent message shows inline repository and file mentions, attachment chips
       },
     } as const);
 
-    if (started.type !== "task-started") throw new Error("Expected a thread");
+    if (started.type !== "mission-started") throw new Error("Expected a thread");
     await window.evaluate((id) => {
-      location.hash = `/tasks/${id}`;
-    }, started.taskId);
+      location.hash = `/missions/${id}`;
+    }, started.missionId);
 
     const message = window.getByRole("article", { name: "You message", exact: true });
     const mentions = message.locator('[data-slot="composer-mention"]');
@@ -3038,7 +3045,7 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
 
     if (!kitchen || !account) throw new Error("Expected a repository and account");
     const started = await window.evaluate((command) => globalThis.window.chef.request(command), {
-      type: "start-task",
+      type: "start-mission",
       projectId: created.projectId,
       agentAccountId: account.id,
       mode: "checkout",
@@ -3055,10 +3062,10 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
       },
     } as const);
 
-    if (started.type !== "task-started") throw new Error("Expected a thread");
+    if (started.type !== "mission-started") throw new Error("Expected a thread");
     await window.evaluate((id) => {
-      location.hash = `/tasks/${id}`;
-    }, started.taskId);
+      location.hash = `/missions/${id}`;
+    }, started.missionId);
 
     const form = window.getByRole("form", { name: "Send message", exact: true });
     const draft = form.getByLabel("Message", { exact: true });
@@ -3140,7 +3147,7 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
   });
 });
 
-test("the composer mentions a folder with @ and another Task with #, and the agent receives both", async () => {
+test("the composer mentions a folder with @ and another Mission with #, and the agent receives both", async () => {
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(90_000);
   await withDesktop(async (desktop) => {
@@ -3202,7 +3209,7 @@ test("the composer mentions a folder with @ and another Task with #, and the age
     if (!account) throw new Error("Expected an account");
     const start = (prompt: string) =>
       window.evaluate((command) => globalThis.window.chef.request(command), {
-        type: "start-task",
+        type: "start-mission",
         projectId: created.projectId,
         agentAccountId: account.id,
         mode: "checkout",
@@ -3216,20 +3223,20 @@ test("the composer mentions a folder with @ and another Task with #, and the age
 
     const earlier = await start("Taste the soup base");
 
-    if (earlier.type !== "task-started") throw new Error("Expected a thread");
+    if (earlier.type !== "mission-started") throw new Error("Expected a thread");
     const current = await start("Plan the menu");
 
-    if (current.type !== "task-started") throw new Error("Expected a thread");
+    if (current.type !== "mission-started") throw new Error("Expected a thread");
     await window.evaluate(
-      (taskId) =>
-        globalThis.window.chef.request({ type: "rename-task", taskId, name: "Soup tasting" }),
-      earlier.taskId,
+      (missionId) =>
+        globalThis.window.chef.request({ type: "rename-mission", missionId, name: "Soup tasting" }),
+      earlier.missionId,
     );
 
-    for (const taskId of [earlier.taskId, current.taskId]) {
+    for (const missionId of [earlier.missionId, current.missionId]) {
       await window.evaluate((id) => {
-        location.hash = `/tasks/${id}`;
-      }, taskId);
+        location.hash = `/missions/${id}`;
+      }, missionId);
 
       await expect(
         window.getByRole("article", { name: "claude message", exact: true }).first(),
@@ -3258,23 +3265,23 @@ test("the composer mentions a folder with @ and another Task with #, and the age
     await expect(draft).not.toContainText("@packages");
 
     await draft.pressSequentially("like #soup");
-    const tasks = window.getByRole("listbox", { name: "Tasks", exact: true });
+    const missions = window.getByRole("listbox", { name: "Missions", exact: true });
 
-    await expect(tasks.getByRole("option")).toHaveCount(1);
-    await expect(tasks.getByRole("option", { name: /^Soup tasting/ })).toBeVisible();
+    await expect(missions.getByRole("option")).toHaveCount(1);
+    await expect(missions.getByRole("option", { name: /^Soup tasting/ })).toBeVisible();
 
     await draft.press("Enter");
 
-    await expect(mention("task")).toContainText("Soup tasting");
+    await expect(mention("mission")).toContainText("Soup tasting");
     await expect(draft).not.toContainText("#soup");
 
     await draft.pressSequentially("#plan");
 
-    await expect(tasks).toHaveCount(0);
+    await expect(missions).toHaveCount(0);
 
     for (let index = 0; index < "#plan".length; index += 1) await draft.press("Backspace");
 
-    await desktop.screenshot(test.info().outputPath("folder-and-task-mentions.png"));
+    await desktop.screenshot(test.info().outputPath("folder-and-mission-mentions.png"));
     await draft.press("Enter");
 
     const sent = window.getByRole("article", { name: "You message", exact: true }).nth(1);
@@ -3282,7 +3289,7 @@ test("the composer mentions a folder with @ and another Task with #, and the age
 
     await expect(sentMentions).toHaveCount(2);
     await expect(sentMentions.nth(0)).toHaveAttribute("data-kind", "folder");
-    await expect(sentMentions.nth(1)).toHaveAttribute("data-kind", "task");
+    await expect(sentMentions.nth(1)).toHaveAttribute("data-kind", "mission");
     await expect(sentMentions.nth(1)).toContainText("Soup tasting");
 
     // SAFETY: the controlled CLI writes one JSON record per line with these fields.
@@ -3304,7 +3311,7 @@ test("the composer mentions a folder with @ and another Task with #, and the age
     );
 
     const transcript =
-      /- "#Soup tasting" means the other Chef Task "Soup tasting"; its thread so far is in (\S+\.md)/.exec(
+      /- "#Soup tasting" means the other Chef Mission "Soup tasting"; its thread so far is in (\S+\.md)/.exec(
         prompt,
       )?.[1];
 

@@ -1,4 +1,4 @@
-// SAFETY: test-only inline script; it gives a migrated database the table names it had before Tasks and Threads so legacy migrations run again.
+// SAFETY: test-only inline script; it gives a migrated database the table names it had before Missions and Threads so legacy migrations run again.
 export const legacyNamesScript = `
 {
   db.exec("PRAGMA foreign_keys=OFF; ALTER TABLE threads DROP COLUMN last_activity_at; ALTER TABLE threads DROP COLUMN last_read_at;");
@@ -14,6 +14,6 @@ export const legacyNamesScript = `
     }
   };
   rename("thread", "conversation");
-  rename("task", "thread");
+  rename("mission", "thread");
 }
 `;

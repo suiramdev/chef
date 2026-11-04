@@ -1,4 +1,4 @@
-import { taskActivityStatuses, type Task } from "@chef/domain";
+import { missionActivityStatuses, type Mission } from "@chef/domain";
 import { Link, router, Stack } from "expo-router";
 import { useMemo } from "react";
 import { Pressable, RefreshControl, SectionList, StyleSheet, Text, View } from "react-native";
@@ -10,7 +10,7 @@ import { Button, Empty, StatusDot, TransportBadge } from "../ui/primitives";
 
 type Row = {
   readonly environment: EnvironmentView;
-  readonly task: Task;
+  readonly mission: Mission;
   readonly projectName: string;
   readonly activity: "preparing" | "running" | "awaiting-approval" | null;
 };
@@ -45,22 +45,22 @@ function sections(all: ReadonlyArray<EnvironmentView>): Array<Section> {
   return all.map((environment) => {
     const snapshot = environment.snapshot;
     const projects = new Map(snapshot?.projects.map((project) => [project.id, project.name]));
-    const activity = taskActivityStatuses(snapshot?.activity ?? []);
-    const data = (snapshot?.tasks ?? [])
-      .filter((task) => task.archivedAt === null)
+    const activity = missionActivityStatuses(snapshot?.activity ?? []);
+    const data = (snapshot?.missions ?? [])
+      .filter((mission) => mission.archivedAt === null)
       .sort((left, right) => right.lastActivityAt.localeCompare(left.lastActivityAt))
-      .map((task) => ({
+      .map((mission) => ({
         environment,
-        task,
-        projectName: projects.get(task.projectId) ?? "Project",
-        activity: activity.get(task.id) ?? null,
+        mission,
+        projectName: projects.get(mission.projectId) ?? "Project",
+        activity: activity.get(mission.id) ?? null,
       }));
 
     return { environment, data };
   });
 }
 
-export default function TasksScreen() {
+export default function MissionsScreen() {
   const all = useEnvironments();
   const data = useMemo(() => sections(all), [all]);
 
@@ -86,7 +86,7 @@ export default function TasksScreen() {
       ) : (
         <SectionList
           sections={data}
-          keyExtractor={(row) => `${row.environment.key}:${row.task.id}`}
+          keyExtractor={(row) => `${row.environment.key}:${row.mission.id}`}
           refreshControl={
             <RefreshControl
               refreshing={false}
@@ -104,7 +104,7 @@ export default function TasksScreen() {
             section.data.length === 0 ? (
               <Text style={[text.muted, styles.sectionEmpty]}>
                 {section.environment.snapshot
-                  ? "No tasks on this environment."
+                  ? "No missions on this environment."
                   : "Waiting for the daemon…"}
               </Text>
             ) : null
@@ -114,10 +114,10 @@ export default function TasksScreen() {
               accessibilityRole="button"
               onPress={() =>
                 router.push({
-                  pathname: "/env/[environmentId]/task/[taskId]",
+                  pathname: "/env/[environmentId]/mission/[missionId]",
                   params: {
                     environmentId: item.environment.environmentId ?? item.environment.key,
-                    taskId: item.task.id,
+                    missionId: item.mission.id,
                   },
                 })
               }
@@ -125,19 +125,19 @@ export default function TasksScreen() {
             >
               <View style={styles.rowMain}>
                 <View style={styles.rowTitle}>
-                  {item.task.lastReadAt === null ||
-                  item.task.lastReadAt < item.task.lastActivityAt ? (
+                  {item.mission.lastReadAt === null ||
+                  item.mission.lastReadAt < item.mission.lastActivityAt ? (
                     <StatusDot color={colors.primary} />
                   ) : null}
                   <Text style={[text.body, styles.flex]} numberOfLines={1}>
-                    {item.task.name}
+                    {item.mission.name}
                   </Text>
-                  <Text style={text.muted}>{relativeTime(item.task.lastActivityAt)}</Text>
+                  <Text style={text.muted}>{relativeTime(item.mission.lastActivityAt)}</Text>
                 </View>
                 <View style={styles.rowMeta}>
                   <Text style={text.muted} numberOfLines={1}>
                     {item.projectName}
-                    {item.task.model ? ` · ${item.task.model}` : ""}
+                    {item.mission.model ? ` · ${item.mission.model}` : ""}
                   </Text>
                   {item.activity ? (
                     <View style={styles.activity}>

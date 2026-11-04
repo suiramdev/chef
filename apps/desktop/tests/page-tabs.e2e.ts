@@ -7,7 +7,7 @@ import { expect, test } from "@playwright/test";
 import { installClaudeFixture } from "./claude-fixture";
 import { withDesktop } from "./desktop-fixture";
 
-test("page tabs keep the New task and follow-up drafts while switching to Settings and back", async () => {
+test("page tabs keep the New mission and follow-up drafts while switching to Settings and back", async () => {
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(90_000);
   await withDesktop(async (desktop) => {
@@ -30,10 +30,10 @@ test("page tabs keep the New task and follow-up drafts while switching to Settin
     if (created.type !== "project-created") throw new Error("Expected a real Project");
     const tabs = window.getByRole("tablist", { name: "Open pages", exact: true });
     const tab = (name: string) => tabs.getByRole("tab", { name, exact: true });
-    const newTask = window.getByRole("form", { name: "New task", exact: true });
-    const prompt = newTask.getByLabel("Prompt", { exact: true });
+    const newMission = window.getByRole("form", { name: "New mission", exact: true });
+    const prompt = newMission.getByLabel("Prompt", { exact: true });
 
-    await window.getByRole("link", { name: "New task", exact: true }).click();
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
 
     await expect(window.getByRole("combobox", { name: "Project", exact: true })).toContainText(
       "Tabs",
@@ -47,18 +47,18 @@ test("page tabs keep the New task and follow-up drafts while switching to Settin
     await window.getByRole("link", { name: "Settings", exact: true }).click();
 
     await expect(tab("Settings")).toHaveAttribute("aria-selected", "true");
-    await expect(newTask).toBeHidden();
+    await expect(newMission).toBeHidden();
 
     await window.getByRole("link", { name: "Appearance", exact: true }).click();
 
     await expect(tabs.getByRole("tab")).toHaveCount(2);
 
-    await tab("New task").click();
+    await tab("New mission").click();
 
     await expect(prompt).toHaveText("Keep this draft");
     await expect(window).toHaveURL(/#\/(\?.*)?$/);
 
-    await tab("New task").press("ArrowRight");
+    await tab("New mission").press("ArrowRight");
 
     await expect(tab("Settings")).toBeFocused();
     await expect(tab("Settings")).toHaveAttribute("aria-selected", "true");
@@ -66,12 +66,12 @@ test("page tabs keep the New task and follow-up drafts while switching to Settin
 
     await tab("Settings").press("ArrowLeft");
 
-    await expect(tab("New task")).toHaveAttribute("aria-selected", "true");
+    await expect(tab("New mission")).toHaveAttribute("aria-selected", "true");
     await expect(prompt).toHaveText("Keep this draft");
 
-    await newTask.getByRole("button", { name: "Start thread", exact: true }).click();
+    await newMission.getByRole("button", { name: "Start thread", exact: true }).click();
 
-    await expect(window).toHaveURL(/#\/tasks\//);
+    await expect(window).toHaveURL(/#\/missions\//);
     await expect(tabs.getByRole("tab")).toHaveCount(2);
     await expect(tabs.getByRole("tab").first()).toHaveAttribute("aria-selected", "true");
     await expect(tabs.getByRole("tab").last()).toHaveAccessibleName("Settings");
@@ -99,12 +99,12 @@ test("page tabs keep the New task and follow-up drafts while switching to Settin
     await expect(tabs.getByRole("tab")).toHaveCount(1);
     await expect(message).toHaveText("Season it twice");
 
-    await window.getByRole("link", { name: "New task", exact: true }).click();
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
 
     await expect(tabs.getByRole("tab")).toHaveCount(2);
     await expect(prompt).toHaveText("");
 
-    await tab("New task").click({ button: "middle" });
+    await tab("New mission").click({ button: "middle" });
 
     await expect(tabs.getByRole("tab")).toHaveCount(1);
     await expect(message).toHaveText("Season it twice");
@@ -116,12 +116,12 @@ test("page tabs keep the New task and follow-up drafts while switching to Settin
 
     const menuItem = (name: string) => window.getByRole("menuitem", { name, exact: true });
 
-    await window.getByRole("link", { name: "New task", exact: true }).click();
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
     await window.getByRole("link", { name: "Settings", exact: true }).click();
 
     await expect(tabs.getByRole("tab")).toHaveCount(3);
 
-    await tab("New task").click({ button: "right" });
+    await tab("New mission").click({ button: "right" });
 
     await expect(menuItem("Close tabs to the left")).toBeEnabled();
     await expect(menuItem("Close tabs to the right")).toBeEnabled();
@@ -129,18 +129,18 @@ test("page tabs keep the New task and follow-up drafts while switching to Settin
     await menuItem("Close tabs to the right").click();
 
     await expect(tabs.getByRole("tab")).toHaveCount(2);
-    await expect(tab("New task")).toHaveAttribute("aria-selected", "true");
+    await expect(tab("New mission")).toHaveAttribute("aria-selected", "true");
 
-    await tab("New task").click({ button: "right" });
+    await tab("New mission").click({ button: "right" });
 
     await expect(menuItem("Close tabs to the right")).toBeDisabled();
 
     await menuItem("Close other tabs").click();
 
     await expect(tabs.getByRole("tab")).toHaveCount(1);
-    await expect(tab("New task")).toHaveAttribute("aria-selected", "true");
+    await expect(tab("New mission")).toHaveAttribute("aria-selected", "true");
 
-    await tab("New task").click({ button: "right" });
+    await tab("New mission").click({ button: "right" });
 
     await expect(menuItem("Close")).toBeDisabled();
     await expect(menuItem("Close other tabs")).toBeDisabled();
