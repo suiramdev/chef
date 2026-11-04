@@ -1917,11 +1917,15 @@ export async function openDatabase(filename: string): Promise<Database> {
         Effect.gen(function* () {
           const draft = decodeDraftContent(input);
           const sql = yield* SqlClient.SqlClient;
-          const rows = yield* sql`UPDATE drafts SET title = ${draft.title}, body = ${draft.body},
+          const changed = yield* sql`UPDATE drafts SET title = ${draft.title}, body = ${draft.body},
               updated_at = ${new Date().toISOString()}
-            WHERE id = ${draftId} RETURNING id`;
+            WHERE id = ${draftId} AND (title IS NOT ${draft.title} OR body IS NOT ${draft.body})
+            RETURNING id`;
 
-          return rows.length !== 0;
+          if (changed.length !== 0) return true;
+          const unchanged = yield* sql`SELECT id FROM drafts WHERE id = ${draftId}`;
+
+          return unchanged.length !== 0;
         }),
       ),
     deleteDraft: (draftId) =>
