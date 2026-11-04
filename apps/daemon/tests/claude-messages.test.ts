@@ -132,18 +132,16 @@ const backgroundStarts: readonly Wire[] = [
   assistant("msg-start", [backgroundCall]),
   {
     type: "system",
-    subtype: "background_missions_changed",
-    missions: [
-      { mission_id: "mission-1", mission_type: "local_bash", description: "Sleep then echo" },
-    ],
+    subtype: "background_tasks_changed",
+    tasks: [{ task_id: "task-1", task_type: "local_bash", description: "Sleep then echo" }],
   },
   {
     type: "system",
-    subtype: "mission_started",
-    mission_id: "mission-1",
+    subtype: "task_started",
+    task_id: "task-1",
     tool_use_id: "call-background",
     description: "Sleep then echo",
-    mission_type: "local_bash",
+    task_type: "local_bash",
     is_backgrounded: true,
   },
   toolResult("call-background"),
@@ -153,14 +151,14 @@ const backgroundStarts: readonly Wire[] = [
 const backgroundSettles: readonly Wire[] = [
   {
     type: "system",
-    subtype: "mission_notification",
-    mission_id: "mission-1",
+    subtype: "task_notification",
+    task_id: "task-1",
     tool_use_id: "call-background",
     status: "completed",
-    output_file: "/tmp/mission-1.output",
+    output_file: "/tmp/task-1.output",
     summary: "Background command completed (exit code 0)",
   },
-  { type: "system", subtype: "background_missions_changed", missions: [] },
+  { type: "system", subtype: "background_tasks_changed", tasks: [] },
 ];
 
 const backgroundCommand = { command: "sleep 20 && echo BG_DONE" };
@@ -256,8 +254,8 @@ const rows: ReadonlyArray<{
     messages: [
       {
         type: "system",
-        subtype: "background_missions_changed",
-        missions: [{ mission_id: "watch", ambient: true }],
+        subtype: "background_tasks_changed",
+        tasks: [{ task_id: "watch", ambient: true }],
       },
       result(),
     ],

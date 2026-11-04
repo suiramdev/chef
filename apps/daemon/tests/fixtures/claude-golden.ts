@@ -478,7 +478,7 @@ await runPromise(
                 canUseTool(
                   "delegate-call",
                   "mcp__chef__delegate",
-                  { mission: JSON.stringify(child), tools: ["Read"] },
+                  { task: JSON.stringify(child), tools: ["Read"] },
                   false,
                 ),
                 mcp(0, {
@@ -497,7 +497,7 @@ await runPromise(
                   method: "tools/call",
                   params: {
                     name: "delegate",
-                    arguments: { mission: JSON.stringify(child), tools: ["Read"] },
+                    arguments: { task: JSON.stringify(child), tools: ["Read"] },
                   },
                 }),
                 text("The child reported back."),
