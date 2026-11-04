@@ -29,7 +29,7 @@ import {
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { formatCompactRelativeTime } from "../../../shared/lib/relative-time";
 import { isLaunchable, unwrittenDraftMessage, useLaunchDraft } from "../model/launch";
-import { AskAiBar } from "./AskAiBar";
+import { AskAiBar, type AskAiResult } from "./AskAiBar";
 import { DeleteDraftDialog } from "./DeleteDraftDialog";
 
 type Content = { title: string; body: string };
@@ -82,6 +82,7 @@ export function DraftEditor({
   const { view } = useDesktopState();
   const editor = useRef<MarkdownDocumentHandle>(null);
   const [title, setTitle] = useState(draft.title === defaultDraftTitle ? "" : draft.title);
+  const latestTitle = useRef(title);
   const [body, setBody] = useState(draft.body);
   const [ask, setAsk] = useState<{ selection: string | null } | null>(null);
   const [assist, setAssist] = useState<Assist>("idle");
@@ -94,7 +95,7 @@ export function DraftEditor({
   const persisted = useRef<Content | null>(contentOf(draft.title, draft.body));
   const saving = useRef(false);
   const saveNow = useRef(false);
-  const beforeAi = useRef<string | null>(null);
+  const beforeAi = useRef<Content | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const snapshot = view.status === "ready" ? view.snapshot : undefined;
   const agentAccountId =
@@ -186,9 +187,21 @@ export function DraftEditor({
     requestAnimationFrame(() => editor.current?.focus());
   }
 
-  function applyAi(markdown: string) {
-    beforeAi.current = body;
+  function changeTitle(next: string) {
+    latestTitle.current = next;
+    setTitle(next);
+  }
+
+  function applyAi(result: AskAiResult) {
+    beforeAi.current = { title, body };
     saveNow.current = true;
+
+    if (result.title !== null) {
+      changeTitle(result.title);
+      schedule(result.title, body);
+    }
+
+    const { markdown } = result;
 
     if (ask?.selection) editor.current?.replaceMarkedSelection(markdown);
     else editor.current?.setMarkdown(markdown);
@@ -197,9 +210,17 @@ export function DraftEditor({
   }
 
   function undoAi() {
-    if (beforeAi.current !== null) {
+    const before = beforeAi.current;
+
+    if (before !== null) {
       saveNow.current = true;
-      editor.current?.setMarkdown(beforeAi.current);
+
+      if (before.title !== title) {
+        changeTitle(before.title);
+        schedule(before.title, body);
+      }
+
+      editor.current?.setMarkdown(before.body);
     }
 
     closeAsk();
@@ -327,7 +348,7 @@ export function DraftEditor({
               placeholder={defaultDraftTitle}
               autoFocus={fresh}
               onChange={(event) => {
-                setTitle(event.target.value);
+                changeTitle(event.target.value);
                 schedule(event.target.value, body);
               }}
               onBlur={() => void flush()}
@@ -373,7 +394,7 @@ export function DraftEditor({
               onChange={(next) => {
                 setBody(next);
                 setLaunchError(undefined);
-                schedule(title, next);
+                schedule(latestTitle.current, next);
 
                 if (!saveNow.current) return;
                 saveNow.current = false;
@@ -397,6 +418,7 @@ export function DraftEditor({
               <div className="pointer-events-auto mx-auto w-full max-w-2xl">
                 <AskAiBar
                   selection={ask.selection}
+                  title={shownTitle}
                   body={body}
                   projectId={project.id}
                   agentAccountId={agentAccountId}

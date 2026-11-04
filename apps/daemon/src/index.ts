@@ -1197,8 +1197,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           }
 
           if (command.type === "improve-draft") {
-            const markdown = yield* attempt(() => draftAssistant.improve(command));
-            send({ id, type: "draft-improved", markdown });
+            const improved = yield* attempt(() => draftAssistant.improve(command));
+            send({ id, type: "draft-improved", ...improved });
 
             return;
           }

@@ -779,10 +779,15 @@ async function user(message) {
 
     if (process.env.CHEF_FIXTURE_DRAFT_GATE === "1") await released("draft");
 
+    const rename = /^Rename to (.+)$/.exec(instruction ?? "")?.[1];
+
     result("", {
-      markdown: selection
-        ? `${selection.toUpperCase()} (${instruction})`
-        : `${between("draft")}\n\n## Acceptance criteria\n\n- [ ] ${instruction}`,
+      markdown: rename
+        ? (selection ?? between("draft"))
+        : selection
+          ? `${selection.toUpperCase()} (${instruction})`
+          : `${between("draft")}\n\n## Acceptance criteria\n\n- [ ] ${instruction}`,
+      title: rename === "blank" ? "   " : rename === "long" ? "T".repeat(121) : (rename ?? null),
     });
 
     return;

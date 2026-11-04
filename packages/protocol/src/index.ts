@@ -445,6 +445,7 @@ export const ImproveDraftCommand = Schema.Struct({
   requestId: UUID,
   projectId: ProjectId,
   agentAccountId: UUID,
+  title: Draft.fields.title,
   body: Draft.fields.body,
   selection: Schema.NullOr(Draft.fields.body),
   instruction: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(2000)),
@@ -1254,6 +1255,7 @@ export const Response = Schema.Union([
     id: Schema.String,
     type: Schema.Literal("draft-improved"),
     markdown: Draft.fields.body,
+    title: Schema.NullOr(Draft.fields.title),
   }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("draft-improvement-cancelled") }),
   Schema.Struct({
