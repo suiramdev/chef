@@ -46,6 +46,10 @@ function contentOf(title: string, body: string): Content {
   return { title: title.trim() || defaultDraftTitle, body };
 }
 
+function sameContent(a: Content | null, b: Content) {
+  return a !== null && a.title === b.title && a.body === b.body;
+}
+
 function ago(timestamp: string, now: number) {
   const relative = formatCompactRelativeTime(timestamp, Math.max(now, Date.parse(timestamp)));
 
@@ -81,6 +85,8 @@ export function DraftEditor({
   const [deleting, setDeleting] = useState(false);
   const [fresh] = useState(draft.title === defaultDraftTitle && draft.body === "");
   const pending = useRef<Content | null>(null);
+  const persisted = useRef<Content | null>(contentOf(draft.title, draft.body));
+  const saving = useRef(false);
   const saveNow = useRef(false);
   const beforeAi = useRef<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -99,6 +105,8 @@ export function DraftEditor({
 
     if (!next) return true;
     pending.current = null;
+    persisted.current = next;
+    saving.current = true;
     setSave({ status: "saving" });
 
     try {
@@ -108,15 +116,29 @@ export function DraftEditor({
 
       return true;
     } catch (failure) {
+      persisted.current = null;
       pending.current ??= next;
       setSave({ status: "error", message: userMessage(failure) });
 
       return false;
+    } finally {
+      saving.current = false;
     }
   }
 
   function schedule(nextTitle: string, nextBody: string) {
-    pending.current = contentOf(nextTitle, nextBody);
+    const next = contentOf(nextTitle, nextBody);
+
+    if (sameContent(persisted.current, next)) {
+      clearTimeout(timer.current);
+      pending.current = null;
+
+      if (!saving.current) setSave({ status: "saved" });
+
+      return;
+    }
+
+    pending.current = next;
     setSave({ status: "saving" });
     clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), saveDelay);

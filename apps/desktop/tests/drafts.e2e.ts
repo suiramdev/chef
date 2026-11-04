@@ -31,6 +31,116 @@ async function snapshotOf(window: Page) {
   return reply.snapshot;
 }
 
+test("opening a draft leaves its edit time and list position alone until its content changes", async () => {
+  test.setTimeout(90_000);
+  await withDesktop(async (desktop) => {
+    const repository = path.join(desktop.directory, "projects", "kitchen");
+
+    await mkdir(repository, { recursive: true });
+    execFileSync("git", ["-C", repository, "init", "--initial-branch=main"]);
+    const window = await desktop.launch();
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    const created = await request(window, {
+      type: "create-project",
+      name: "Kitchen",
+      sources: [{ type: "local", path: repository }],
+    });
+
+    if (created.type !== "project-created") throw new Error("Expected a Project");
+    const createDraft = async (title: string, body: string) => {
+      const reply = await request(window, {
+        type: "create-draft",
+        projectId: created.projectId,
+        title,
+        body,
+      });
+
+      if (reply.type !== "draft-created") throw new Error("Expected a draft");
+      return reply.draftId;
+    };
+
+    const pantryId = await createDraft(
+      "Pantry",
+      "# Pantry\n\n- [ ] Restock salt\n- [x] Buy pepper\n\n1. Sort shelves\n2. Label jars",
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const platingId = await createDraft("Plating", "## Plating\n\nPlate the dish nicely.");
+    const updatedAtOf = async (draftId: string) =>
+      (await snapshotOf(window)).drafts.find((item) => item.id === draftId)?.updatedAt ?? "";
+
+    const pantryEdited = await updatedAtOf(pantryId);
+    const platingEdited = await updatedAtOf(platingId);
+
+    expect(pantryEdited < platingEdited).toBe(true);
+
+    await window.getByRole("link", { name: "Drafts", exact: true }).click();
+    const list = () => window.getByRole("region", { name: /^Kitchen/ });
+    const rows = () => list().locator("[data-draft-row]");
+    const row = (name: string) => list().getByRole("button", { name: new RegExp(`^${name}`) });
+    const editor = () => window.getByRole("region", { name: "Draft editor", exact: true });
+    const body = () => editor().getByRole("textbox", { name: "Draft", exact: true });
+    const title = () => editor().getByRole("textbox", { name: "Title", exact: true });
+    const status = () => editor().getByRole("status");
+
+    await expect(rows()).toHaveCount(2);
+    await expect(rows().nth(0)).toHaveAttribute("data-draft-row", platingId);
+    await expect(rows().nth(1)).toHaveAttribute("data-draft-row", pantryId);
+
+    await window.evaluate(() => {
+      const seen = new Set<string>();
+
+      new MutationObserver(() => {
+        document
+          .querySelectorAll('[aria-label="Draft editor"] [role="status"]')
+          .forEach((node) => seen.add(node.textContent ?? ""));
+
+        document.body.dataset.draftStatuses = [...seen].join("|");
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
+
+    await row("Pantry").click();
+
+    await expect(title()).toHaveValue("Pantry");
+    await expect(body().getByRole("checkbox", { name: "Restock salt" })).toBeVisible();
+
+    await body().getByText("Sort shelves").click();
+    await title().focus();
+    await body().focus();
+    await window.waitForTimeout(1_500);
+
+    await row("Plating").click();
+
+    await expect(title()).toHaveValue("Plating");
+
+    await row("Pantry").click();
+
+    await expect(title()).toHaveValue("Pantry");
+
+    await window.waitForTimeout(1_500);
+
+    await expect(status()).toHaveText("Saved");
+    await expect(window.locator("body")).not.toHaveAttribute("data-draft-statuses", /Saving/);
+    expect(await updatedAtOf(pantryId)).toBe(pantryEdited);
+    expect(await updatedAtOf(platingId)).toBe(platingEdited);
+    await expect(rows().nth(0)).toHaveAttribute("data-draft-row", platingId);
+    await expect(rows().nth(1)).toHaveAttribute("data-draft-row", pantryId);
+    await expect(rows().nth(1).locator("time")).toHaveAttribute("datetime", pantryEdited);
+
+    await body().getByText("Label jars").click();
+    await window.keyboard.type(" by spice");
+
+    await expect.poll(async () => (await updatedAtOf(pantryId)) > platingEdited).toBe(true);
+    await expect(rows().nth(0)).toHaveAttribute("data-draft-row", pantryId);
+    await expect(status()).toHaveText("Saved");
+    expect((await snapshotOf(window)).drafts.find((item) => item.id === pantryId)?.body).toContain(
+      " by spice",
+    );
+  });
+});
+
 test("drafts are markdown documents that stay separate, improve with AI on a selection or the whole draft, survive a restart, and launch a thread", async () => {
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
