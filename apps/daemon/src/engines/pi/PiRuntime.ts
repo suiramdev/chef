@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
-import { delimiter, join, relative, resolve, isAbsolute } from "node:path";
+import { createRequire } from "node:module";
+import { basename, delimiter, join, relative, resolve, isAbsolute } from "node:path";
 
 import type { Database } from "@chef/database";
 import type {
@@ -9,9 +10,7 @@ import type {
   CredentialStore,
   ImageContent,
   Model,
-  ModelsSimpleStreamOptions,
   Provider,
-  ProviderHeaders,
 } from "@earendil-works/pi-ai";
 import type * as PiSdkModule from "@earendil-works/pi-coding-agent";
 import type {
@@ -28,6 +27,7 @@ import { satisfies } from "semver";
 import { runPromise } from "../../errors";
 import type { SecretStore } from "../../secrets";
 import { skillLocation } from "../../skills";
+import { piExtensionUiContext, type PiDialogHandler } from "./PiExtensionUi";
 import {
   chefMcpNotice,
   mcpToolPatterns,
@@ -35,18 +35,13 @@ import {
   type McpScope,
   type PiMcpHost,
 } from "./PiMcp";
-import {
-  anthropicMessagesApi,
-  anthropicProviderId,
-  assertCredentialAllowed,
-  assertProviderLoginAllowed,
-  carriesClaudeSubscription,
-  claudeSubscriptionMessage,
-  PiProviderPolicyError,
-  withoutClaudeSubscription,
-} from "./PiProviderPolicy";
 
 type PiSdk = typeof PiSdkModule;
+
+// SAFETY: pi-anthropic-auth ships only TypeScript source (pi.extensions -> "src/index.ts", no compiled main), so importing its factory would drag third-party TS into Chef's typecheck and bundle; Chef instead hands the SDK the package's on-disk entry and the SDK's own loader transpiles it, so its import("@earendil-works/pi-ai/compat") reaches the same node_modules copy the SDK uses. As an additionalExtensionPath it bypasses noExtensions, so its OAuth shaping also reaches restricted sessions; it is Chef-vendored, not user code.
+const anthropicAuthExtensionPath = createRequire(import.meta.url).resolve(
+  "@gotgenes/pi-anthropic-auth/src/index.ts",
+);
 
 export type PiModel = Model<Api>;
 
@@ -123,65 +118,6 @@ function toolEnvironment(
   };
 }
 
-type RequestAuth = Pick<ModelsSimpleStreamOptions, "apiKey" | "env" | "signal" | "headers">;
-
-async function assertNoClaudeSubscription(
-  models: ModelRuntime,
-  model: PiModel,
-  options: RequestAuth | undefined,
-  headers: ProviderHeaders | undefined,
-): Promise<void> {
-  const resolved = await models.getAuth(model, {
-    apiKey: options?.apiKey,
-    env: options?.env,
-    signal: options?.signal,
-  });
-
-  if (
-    carriesClaudeSubscription([
-      options?.apiKey,
-      resolved?.auth.apiKey,
-      ...Object.values(resolved?.auth.headers ?? {}),
-      ...Object.values(options?.headers ?? {}),
-      ...Object.values(headers ?? {}),
-      ...Object.values(model.headers ?? {}),
-    ])
-  )
-    throw new PiProviderPolicyError(claudeSubscriptionMessage);
-}
-
-type GuardedOptions = RequestAuth & Pick<ModelsSimpleStreamOptions, "transformHeaders">;
-
-function guardedOptions<O extends GuardedOptions>(
-  models: ModelRuntime,
-  model: PiModel,
-  options: O | undefined,
-): O | undefined {
-  if (model.api !== anthropicMessagesApi) return options;
-
-  return Object.assign({}, options, {
-    transformHeaders: async (headers: ProviderHeaders): Promise<ProviderHeaders> => {
-      const transformed = (await options?.transformHeaders?.(headers)) ?? headers;
-
-      await assertNoClaudeSubscription(models, model, options, transformed);
-
-      return transformed;
-    },
-  });
-}
-
-// SAFETY: every request Pi sends (turns, compaction, cache warming, extension calls) goes through the runtime's stream methods, whose transformHeaders runs after Pi resolves the request's key and headers and before anything is sent; a refusal there fails the request inside Pi's own stream, so an anthropic-messages provider from models.json never presents a Claude subscription as Claude Code.
-function guardClaudeSubscription(models: ModelRuntime): void {
-  const stream = models.stream.bind(models);
-  const streamSimple = models.streamSimple.bind(models);
-
-  models.stream = (model, context, options) =>
-    stream(model, context, guardedOptions(models, model, options));
-
-  models.streamSimple = (model, context, options) =>
-    streamSimple(model, context, guardedOptions(models, model, options));
-}
-
 const StoredCredential = Schema.fromJsonString(
   Schema.Union([
     Schema.Struct({
@@ -237,9 +173,6 @@ class ChefCredentialStore implements CredentialStore {
       const next = await update(current);
 
       if (next === undefined) return current;
-
-      if (next.type === "api_key") assertCredentialAllowed(next);
-      else assertProviderLoginAllowed(providerId, "oauth");
 
       const sealed = await this.secrets.seal(encodeCredential(next), this.context(providerId));
 
@@ -303,6 +236,18 @@ export interface PiRuntimeOptions {
   readonly secrets: SecretStore;
   readonly nativeProviders?: ReadonlyArray<Provider>;
   readonly mcp?: PiMcpHost;
+  readonly extensions?: PiExtensionsHost;
+}
+
+// SAFETY: structural host (satisfied by the daemon's PiExtensions service) so the runtime never imports the service that imports it.
+export interface PiExtensionsHost {
+  readonly disabledPatterns: () => Promise<readonly string[]>;
+}
+
+export interface PiSessionOpen {
+  readonly session: AgentSession;
+  // SAFETY: bindExtensions is what emits session_start, and an extension dialog or a slow MCP connection during it must not block opening the session, or the event stream that carries the dialog to the user would never start; callers await `bound` before the first prompt instead. It never rejects: failures arrive through notify.
+  readonly bound: Promise<void>;
 }
 
 export interface PiSessionRequest {
@@ -317,6 +262,8 @@ export interface PiSessionRequest {
   readonly customTools: readonly PiTool[];
   readonly appendSystemPrompt?: string;
   readonly mcp?: McpScope;
+  readonly extensions?: boolean;
+  readonly dialog?: PiDialogHandler;
   readonly notify?: (level: "info" | "warning" | "error", text: string) => void;
 }
 
@@ -357,13 +304,10 @@ export class PiAccountRuntime {
     );
   }
 
-  async createSession(request: PiSessionRequest): Promise<AgentSession> {
+  async createSession(request: PiSessionRequest): Promise<PiSessionOpen> {
     const sdk = await loadPiSdk();
     const modelRuntime = await this.models();
     const { agentDir, sessionDir, skillsDir } = this.runtime.paths;
-
-    if (request.model?.api === anthropicMessagesApi)
-      await assertNoClaudeSubscription(modelRuntime, request.model, undefined, undefined);
 
     await mkdir(agentDir, { recursive: true, mode: 0o700 });
     await mkdir(sessionDir, { recursive: true, mode: 0o700 });
@@ -376,14 +320,23 @@ export class PiAccountRuntime {
         ? await piMcpExtensions(sdk, mcp, request.environment)
         : [];
 
-    // SAFETY: project trust stays off and every discovered resource kind is disabled, so no workspace or ~/.pi extension, setting, skill, prompt, theme or SYSTEM.md loads; inline extension factories still load (noExtensions only drops discovered paths), and the only skills are the ones Chef installed in its own skills directory, passed as an explicit path (noSkills only drops discovered paths).
-    const settingsManager = sdk.SettingsManager.inMemory(chefSettings, { projectTrusted: false });
+    // SAFETY: project trust stays off, so no workspace .pi extension, setting, skill, prompt, theme or SYSTEM.md ever loads; when the caller opts into extensions, Pi's own discovery loads what the user dropped into Chef's agent directory (files, folder indexes, package.json manifests), minus Chef's disabled entries injected as Pi's native "-path" overrides, which filter them before any code runs. The only skills are the ones Chef installed in its own skills directory, passed as an explicit path (noSkills only drops discovered paths).
+    const disabled = request.extensions
+      ? await (this.runtime.extensions?.disabledPatterns() ?? [])
+      : [];
+
+    const settingsManager = sdk.SettingsManager.inMemory(
+      disabled.length > 0 ? { ...chefSettings, extensions: [...disabled] } : chefSettings,
+      { projectTrusted: false },
+    );
+
     const resourceLoader = new sdk.DefaultResourceLoader({
       cwd: request.cwd,
       agentDir,
       settingsManager,
       extensionFactories: [{ name: "chef", factory: request.extension }, ...mcpExtensions],
-      noExtensions: true,
+      additionalExtensionPaths: [anthropicAuthExtensionPath],
+      noExtensions: !request.extensions,
       noSkills: true,
       additionalSkillPaths: [skillsDir],
       noPromptTemplates: true,
@@ -395,6 +348,12 @@ export class PiAccountRuntime {
     });
 
     await resourceLoader.reload();
+
+    for (const failed of resourceLoader.getExtensions().errors)
+      request.notify?.(
+        "error",
+        `Pi extension ${basename(failed.path)} failed to load: ${failed.error}`,
+      );
 
     const sessionManager =
       request.resume === null
@@ -437,16 +396,38 @@ export class PiAccountRuntime {
             ],
     });
 
-    // SAFETY: Pi's MCP extension connects its servers on session_start, which only bindExtensions emits; its startup report (config errors, failed connections, needed sign-ins) arrives through notify.
-    if (mcpExtensions.length > 0)
-      await session.bindExtensions({
-        uiContext: {
-          ...session.extensionRunner.getUIContext(),
+    // SAFETY: bindExtensions is what emits session_start — Pi's MCP extension connects its servers there, and a user extension's startup (state loading, dialogs, notifications) happens there too. The binding runs detached: its dialog prompts and MCP startup reports travel through the session's event stream, which only starts flowing once opening returns, so awaiting it here would deadlock the very UI that answers it. A failed binding is reported through notify and never rejects `bound`.
+    const bound = session
+      .bindExtensions({
+        uiContext: piExtensionUiContext({
+          session,
           notify: (message, type) => request.notify?.(type ?? "info", chefMcpNotice(message)),
+          dialog: request.dialog,
+        }),
+        mode: "rpc",
+        commandContextActions: {
+          waitForIdle: () => session.waitForIdle(),
+          reload: () => session.reload(),
+          // SAFETY: Chef owns the session lifecycle (threads, resume, branching), so the session-replacing commands report a cancellation instead of swapping Pi's session under the run; reload only rediscovers resources and re-emits session_start on this same session.
+          newSession: async () => ({ cancelled: true }),
+          fork: async () => ({ cancelled: true }),
+          navigateTree: async () => ({ cancelled: true }),
+          switchSession: async () => ({ cancelled: true }),
         },
+        onError: (error) =>
+          request.notify?.(
+            "error",
+            `Pi extension ${basename(error.extensionPath)} failed in ${error.event}: ${error.error}`,
+          ),
+      })
+      .catch((cause: unknown) => {
+        request.notify?.(
+          "error",
+          `Pi extensions failed to start: ${cause instanceof Error ? cause.message : String(cause)}`,
+        );
       });
 
-    return session;
+    return { session, bound };
   }
 
   private async createModelRuntime(): Promise<ModelRuntime> {
@@ -460,12 +441,6 @@ export class PiAccountRuntime {
       modelsPath,
       allowModelNetwork: false,
     });
-
-    guardClaudeSubscription(modelRuntime);
-
-    const anthropic = modelRuntime.getProvider(anthropicProviderId);
-
-    if (anthropic) modelRuntime.registerNativeProvider(withoutClaudeSubscription(anthropic));
 
     for (const provider of this.runtime.nativeProviders)
       modelRuntime.registerNativeProvider(provider);
@@ -498,6 +473,7 @@ export class PiRuntime {
 
   readonly nativeProviders: ReadonlyArray<Provider>;
   readonly mcp: PiMcpHost | undefined;
+  readonly extensions: PiExtensionsHost | undefined;
   private readonly accounts = new Map<string, PiAccountRuntime>();
 
   constructor(private readonly options: PiRuntimeOptions) {
@@ -513,6 +489,7 @@ export class PiRuntime {
 
     this.nativeProviders = options.nativeProviders ?? [];
     this.mcp = options.mcp;
+    this.extensions = options.extensions;
   }
 
   // SAFETY: Pi keeps one account, so the daemon holds one model runtime; it is created on first use and kept for the daemon's life.

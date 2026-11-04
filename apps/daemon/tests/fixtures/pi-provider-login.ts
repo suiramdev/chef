@@ -10,7 +10,6 @@ import { initLogger } from "evlog";
 
 import { AgentAccountLogins } from "../../src/agent-account-login";
 import { AgentAccountError, AgentAccountManager } from "../../src/agent-accounts";
-import { PiProviderPolicyError } from "../../src/engines/pi/PiProviderPolicy";
 import { PiRuntime } from "../../src/engines/pi/PiRuntime";
 import { attempt, runPromise } from "../../src/errors";
 import { SecretStore } from "../../src/secrets";
@@ -95,9 +94,7 @@ const larder = fake("larder", "Larder", {
 });
 
 const refusal = (cause: unknown) => ({
-  policy: cause instanceof PiProviderPolicyError,
   account: cause instanceof AgentAccountError,
-  code: cause instanceof PiProviderPolicyError ? cause.code : null,
   message: cause instanceof Error ? cause.message : String(cause),
 });
 
@@ -257,39 +254,7 @@ const scenarios = async (database: Database, filename: string, dataDirectory: st
     statusSignedOut: await accounts.status(agentAccountId),
   };
 
-  const refusalMark = published.length;
-  const subscription = await logins
-    .start(agentAccountId, { providerId: "anthropic", method: "oauth" })
-    .then(() => null, refusal);
-
-  const publishedOnRefusal = published.length - refusalMark;
-  const keyMark = published.length;
-
-  await logins.start(agentAccountId, { providerId: "anthropic", method: "api_key" });
-  const anthropicPrompt = await promptAfter(keyMark, "secret");
-
-  logins.answer(agentAccountId, anthropicPrompt.id, "sk-ant-oat01-chef-subscription-token");
-  const anthropic = {
-    subscription,
-    publishedOnRefusal,
-    prompt: anthropicPrompt,
-    keyResult: await settledAfter(keyMark),
-    stored: (await database.piCredential(agentAccountId, "anthropic")) !== null,
-    listed: (await accounts.providers(agentAccountId)).providers.find(
-      (provider) => provider.id === "anthropic",
-    ),
-  };
-
   const ambient = {
-    oauthToken: await ambientAnthropic(managerFor, agentAccountId, {
-      ANTHROPIC_OAUTH_TOKEN: "sk-ant-oat01-ambient-oauth-token",
-    }),
-    unprefixedOauthToken: await ambientAnthropic(managerFor, agentAccountId, {
-      ANTHROPIC_OAUTH_TOKEN: "chef-ambient-oauth-token",
-    }),
-    subscriptionInApiKey: await ambientAnthropic(managerFor, agentAccountId, {
-      ANTHROPIC_API_KEY: "sk-ant-oat01-ambient-in-api-key",
-    }),
     apiKey: await ambientAnthropic(managerFor, agentAccountId, {
       ANTHROPIC_API_KEY: "sk-ant-api03-test",
     }),
@@ -353,7 +318,6 @@ const scenarios = async (database: Database, filename: string, dataDirectory: st
     providersBefore,
     cancel,
     oauth,
-    anthropic,
     ambient,
     concurrent,
     leak,

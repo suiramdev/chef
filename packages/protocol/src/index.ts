@@ -13,6 +13,7 @@ import {
   SkillDocument,
   SkillName,
   SkillsSource,
+  PiExtensionCatalog,
   ConversationEvent,
   AgentAccount,
   AgentAccountLogin,
@@ -584,6 +585,17 @@ export const SkillCommand = Schema.Union([
 
 export type SkillCommand = typeof SkillCommand.Type;
 
+export const PiExtensionCommand = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("pi-extension-catalog") }),
+  Schema.Struct({
+    type: Schema.Literal("set-pi-extension-enabled"),
+    path: Schema.NonEmptyString.check(Schema.isMaxLength(4096)),
+    enabled: Schema.Boolean,
+  }),
+]);
+
+export type PiExtensionCommand = typeof PiExtensionCommand.Type;
+
 export const protocolVersion = 1;
 
 export const CommandScope = Schema.Literals(["read", "operate", "git", "terminal", "admin"]);
@@ -780,7 +792,6 @@ export const ErrorCode = Schema.Literals([
   "env-override",
   "invalid-url",
   "name-taken",
-  "provider-not-allowed",
 ]);
 
 export type ErrorCode = typeof ErrorCode.Type;
@@ -802,6 +813,7 @@ export const Command = Schema.Union([
   SnapshotCommand,
   RemoteAccessCommand,
   SkillCommand,
+  PiExtensionCommand,
   CreateProjectCommand,
   BotCommand,
   McpServerCommand,
@@ -924,6 +936,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "list-skills": "read",
   "skill-catalog": "read",
   "read-skill": "read",
+  "pi-extension-catalog": "read",
   tools: "read",
   "forge-status": "read",
   "forge-repositories": "read",
@@ -1012,6 +1025,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "install-skill": "admin",
   "update-skills": "admin",
   "remove-skill": "admin",
+  "set-pi-extension-enabled": "admin",
   "remote-access": "admin",
   "remote-listener": "admin",
   "enable-remote-listener": "admin",
@@ -1030,6 +1044,7 @@ export type Request = typeof Request.Type;
 export const RequestField = Schema.Literals([
   "name",
   "source",
+  "path",
   "branch",
   "repository",
   "prompt",
@@ -1207,6 +1222,11 @@ export const Response = Schema.Union([
     id: Schema.String,
     type: Schema.Literal("skill-document"),
     document: SkillDocument,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("pi-extension-catalog"),
+    catalog: PiExtensionCatalog,
   }),
   Schema.Struct({
     id: Schema.String,

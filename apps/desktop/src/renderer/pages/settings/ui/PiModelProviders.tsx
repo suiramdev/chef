@@ -234,7 +234,6 @@ function ProviderRow({
           )}
         </div>
       </div>
-      {provider.note && <p className="text-xs text-muted-foreground">{provider.note}</p>}
       {waiting && login && flow && (
         <LoginPanel
           agentAccountId={agentAccountId}

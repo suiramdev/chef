@@ -2,7 +2,6 @@
 
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { once } from "node:events";
 import {
   access,
   copyFile,
@@ -14,7 +13,6 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { createServer, type IncomingHttpHeaders } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -59,7 +57,6 @@ import {
 } from "../src/engines/Engine";
 import { EngineOptionUnsupported } from "../src/engines/EngineOptions";
 import { piDriver } from "../src/engines/pi/PiDriver";
-import { claudeSubscriptionMessage } from "../src/engines/pi/PiProviderPolicy";
 import {
   PiRuntime,
   type PiAccountRuntime,
@@ -941,7 +938,7 @@ describe("Pi engine session", () => {
       { providers: false },
     ));
 
-  test("loads no workspace, ~/.pi or Chef agent-dir resources, but includes the workspace AGENTS.md", () =>
+  test("loads no workspace or ~/.pi resources and, from Chef's agent dir, only its extensions, but includes the workspace AGENTS.md", () =>
     withPi(async (pi) => {
       const home = path.join(pi.directory, "home");
       const userAgent = path.join(home, ".pi", "agent");
@@ -1033,7 +1030,7 @@ describe("Pi engine session", () => {
             ),
           ),
         ),
-      ).toEqual([null, null, null]);
+      ).toEqual([null, null, "chef-extension"]);
     }));
 
   test("bash runs in the account's environment, without the daemon's inherited GIT_* variables", () =>
@@ -1072,144 +1069,6 @@ describe("Pi engine session", () => {
 
       expect(toolResults(pi.calls[1])).toEqual(["unset|unset|unset|stocked|session"]);
     }));
-});
-
-describe("Claude subscription through a models.json provider", () => {
-  const ambient = `sk-ant-oat01-ambient-${randomUUID()}`;
-  const literal = `sk-ant-oat01-literal-${randomUUID()}`;
-  const header = `sk-ant-oat01-header-${randomUUID()}`;
-  const plain = `sk-pantry-${randomUUID()}`;
-  const model = "claude-pantry";
-
-  // SAFETY: a local Anthropic-compatible endpoint records every request's headers and refuses it, so nothing leaves the machine.
-  const withEndpoint = (use: (baseUrl: string, requests: IncomingHttpHeaders[]) => Promise<void>) =>
-    runPromise(
-      Effect.acquireUseRelease(
-        attempt(async () => {
-          const requests: IncomingHttpHeaders[] = [];
-          const server = createServer((request, response) => {
-            requests.push(request.headers);
-            response.writeHead(400, { "content-type": "application/json" });
-            response.end(
-              JSON.stringify({
-                type: "error",
-                error: { type: "invalid_request_error", message: "Recorded." },
-              }),
-            );
-          });
-
-          server.listen(0, "127.0.0.1");
-          await once(server, "listening");
-
-          return { server, requests };
-        }),
-        ({ server, requests }) =>
-          attempt(() =>
-            use(
-              `http://127.0.0.1:${Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Number }))(server.address()).port}`,
-              requests,
-            ),
-          ),
-        ({ server }) =>
-          Effect.promise(() => {
-            const { promise, resolve } = Promise.withResolvers<void>();
-
-            server.closeAllConnections();
-            server.close(() => resolve());
-
-            return promise;
-          }),
-      ),
-    );
-
-  const modelsJson = (
-    baseUrl: string,
-    providers: Readonly<Record<string, { apiKey: string; headers?: Record<string, string> }>>,
-  ) =>
-    JSON.stringify({
-      providers: Object.fromEntries(
-        Object.entries(providers).map(([id, auth]) => [
-          id,
-          { baseUrl, api: "anthropic-messages", ...auth, models: [{ id: model }] },
-        ]),
-      ),
-    });
-
-  const options = (provider: string) => ({ model: `${provider}/${model}`, effort: null });
-
-  // SAFETY: Claude Code identity is the user-agent, x-app and beta flags pi-ai sends for a subscription token; any of them, or a token anywhere in the headers, means the subscription left Chef.
-  const presentsSubscription = (headers: IncomingHttpHeaders) =>
-    Object.values(headers).some((value) =>
-      [value ?? ""].flat().some((text) => text.includes("sk-ant-oat") || text.includes(ambient)),
-    ) ||
-    headers["x-app"] !== undefined ||
-    String(headers["user-agent"]).startsWith("claude-cli") ||
-    /claude-code|oauth/.test(String(headers["anthropic-beta"] ?? ""));
-
-  test("a models.json anthropic-messages provider never sends ANTHROPIC_OAUTH_TOKEN or a subscription token, from its key or its headers, at open or mid-session", () =>
-    withPi(async (pi) =>
-      withEndpoint(async (baseUrl, requests) => {
-        const modelsPath = path.join(pi.dataDirectory, "pi", "models.json");
-
-        await mkdir(path.dirname(modelsPath), { recursive: true });
-        await writeFile(
-          modelsPath,
-          modelsJson(baseUrl, {
-            "pantry-ambient": { apiKey: "$ANTHROPIC_OAUTH_TOKEN" },
-            "pantry-literal": { apiKey: literal },
-            "pantry-header": { apiKey: plain, headers: { authorization: `Bearer ${header}` } },
-            "pantry-plain": { apiKey: plain },
-          }),
-        );
-
-        await withEnvironment({ ANTHROPIC_OAUTH_TOKEN: ambient }, async () => {
-          for (const provider of ["pantry-ambient", "pantry-literal", "pantry-header"]) {
-            const refusal = await opening(pi.input({ options: options(provider) }));
-
-            expect(refusal).toBeInstanceOf(EngineUnavailable);
-            expect(refusal.message).toContain(claudeSubscriptionMessage);
-          }
-
-          expect(requests).toEqual([]);
-
-          const { first, second } = await runPromise(
-            Effect.scoped(
-              Effect.gen(function* () {
-                const session = yield* openPiSession(
-                  pi.input({ options: options("pantry-plain") }),
-                );
-
-                const first = yield* consume(session, "Stock the pantry.");
-
-                yield* attempt(async () => {
-                  await writeFile(
-                    modelsPath,
-                    modelsJson(baseUrl, { "pantry-plain": { apiKey: literal } }),
-                  );
-
-                  await (await pi.pi.models()).refresh({ allowNetwork: false });
-                });
-
-                const second = yield* consume(session, "Again.");
-
-                return { first, second };
-              }),
-            ),
-          );
-
-          expect(first.events.at(-1)).toMatchObject({ type: "turn.completed", status: "failed" });
-          expect(second.events.at(-1)).toMatchObject({
-            type: "turn.completed",
-            status: "failed",
-            error: expect.stringContaining(claudeSubscriptionMessage),
-          });
-        });
-
-        expect(requests.length).toBeGreaterThan(0);
-        expect(requests.map((headers) => headers["x-api-key"])).toEqual(requests.map(() => plain));
-        expect(requests.filter(presentsSubscription)).toEqual([]);
-      }),
-    ));
 });
 
 describe("Pi driver", () => {

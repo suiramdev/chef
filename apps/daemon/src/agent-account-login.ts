@@ -9,7 +9,6 @@ import type { AuthEvent, AuthPrompt } from "@earendil-works/pi-ai";
 import { log } from "evlog";
 
 import { AgentAccountError, type AgentAccountManager } from "./agent-accounts";
-import { assertProviderLoginAllowed, PiProviderPolicyError } from "./engines/pi/PiProviderPolicy";
 
 const loginTimeout = 10 * 60 * 1000;
 const timedOutMessage = "Sign-in timed out. Start it again when you're ready.";
@@ -42,8 +41,7 @@ interface LoginSession {
 type ProviderOutcome = { readonly ok: true } | { readonly ok: false; readonly cause: unknown };
 
 function providerFailure(cause: unknown, flow: ProviderFlow, providerName: string): string {
-  if (cause instanceof AgentAccountError || cause instanceof PiProviderPolicyError)
-    return cause.message;
+  if (cause instanceof AgentAccountError) return cause.message;
 
   const reported = cause instanceof Error ? cause.message.trim() : "";
 
@@ -145,7 +143,6 @@ export class AgentAccountLogins {
     id: string,
     request: ProviderLoginRequest,
   ): Promise<AgentAccountLogin> {
-    assertProviderLoginAllowed(request.providerId, request.method);
     const runtime = await (await this.accounts.piAccount(id)).models();
     const provider = runtime.getProvider(request.providerId);
 

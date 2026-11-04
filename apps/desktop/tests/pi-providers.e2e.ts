@@ -48,29 +48,13 @@ test("Pi model providers are set up, used and signed out entirely from Chef Sett
 
     await card.getByLabel("Search providers", { exact: true }).fill("Anthropic");
 
-    await expect(anthropic).toContainText("Chef doesn't use Claude subscriptions.");
-
     await expect(
       anthropic.getByRole("button", { name: "Add API key for Anthropic", exact: true }),
     ).toBeVisible();
 
     await expect(
       anthropic.getByRole("button", { name: "Sign in to Anthropic", exact: true }),
-    ).toHaveCount(0);
-
-    const snapshot = await request(window, { type: "snapshot" });
-
-    if (snapshot.type !== "snapshot") throw new Error("Expected a snapshot");
-    const pi = snapshot.snapshot.agentAccounts.find((account) => account.harnessId === "pi");
-
-    if (!pi) throw new Error("Expected the Pi account");
-    const refused = await request(window, {
-      type: "start-agent-account-login",
-      agentAccountId: pi.id,
-      provider: { providerId: "anthropic", method: "oauth" },
-    });
-
-    expect(refused).toMatchObject({ type: "error", code: "provider-not-allowed" });
+    ).toBeVisible();
 
     await desktop.screenshot(test.info().outputPath("anthropic-provider.png"));
 

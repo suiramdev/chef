@@ -1,7 +1,6 @@
 import type { AgentAccountProvider } from "@chef/domain";
 import type { CredentialInfo } from "@earendil-works/pi-ai";
 
-import { anthropicProviderId, claudeSubscriptionMessage } from "./PiProviderPolicy";
 import type { PiAccountRuntime } from "./PiRuntime";
 
 interface ProviderAuthStatus {
@@ -62,7 +61,6 @@ export async function piProviders(pi: PiAccountRuntime): Promise<AgentAccountPro
           (status.configured ? (runtime.isUsingOAuth(provider.id) ? "oauth" : "api_key") : null),
         source: sourceLabel(status, storedType),
         signedIn: storedType !== undefined,
-        note: provider.id === anthropicProviderId ? claudeSubscriptionMessage : null,
       };
     })
     .toSorted(

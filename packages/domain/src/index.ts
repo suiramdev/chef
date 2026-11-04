@@ -292,7 +292,6 @@ export const AgentAccountProvider = Schema.Struct({
   authType: Schema.NullOr(ModelProviderLoginMethod),
   source: Schema.NullOr(Schema.String),
   signedIn: Schema.Boolean,
-  note: Schema.NullOr(Schema.String),
 });
 
 export type AgentAccountProvider = typeof AgentAccountProvider.Type;
@@ -860,6 +859,21 @@ export const SkillsSource = Schema.String.check(
   Schema.isMaxLength(2048),
 );
 
+export const PiExtensionEntry = Schema.Struct({
+  name: Schema.String,
+  path: Schema.String,
+  enabled: Schema.Boolean,
+});
+
+export type PiExtensionEntry = typeof PiExtensionEntry.Type;
+
+export const PiExtensionCatalog = Schema.Struct({
+  directory: Schema.String,
+  extensions: Schema.Array(PiExtensionEntry),
+});
+
+export type PiExtensionCatalog = typeof PiExtensionCatalog.Type;
+
 export const replyExcerptLimit = 600;
 
 export const MentionTarget = Schema.Union([
@@ -1109,6 +1123,12 @@ export const ConversationEvent = Schema.Union([
     type: Schema.Literal("run-status"),
     status: ConversationStatus,
     message: Schema.NullOr(Schema.String),
+  }),
+  Schema.Struct({
+    ...ConversationIdentity,
+    type: Schema.Literal("notice"),
+    level: Schema.Literals(["info", "warning", "error"]),
+    text: Schema.String,
   }),
   Schema.Struct({
     ...ConversationIdentity,

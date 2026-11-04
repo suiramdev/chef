@@ -36,7 +36,6 @@ import { CookAssistant } from "./cook-assistant";
 import { DeviceRegistry, RemoteAccessError } from "./devices";
 import { DraftAssistant } from "./draft-assistant";
 import { EngineOptionUnsupported } from "./engines/EngineOptions";
-import { PiProviderPolicyError } from "./engines/pi/PiProviderPolicy";
 import { PiRuntime } from "./engines/pi/PiRuntime";
 import { helloReply } from "./environment";
 import { attempt, hasErrorCode, isSystemError, noneOnErrorCode, runPromise } from "./errors";
@@ -49,6 +48,7 @@ import {
   TcpListener,
 } from "./listener";
 import { McpServerError, McpServers } from "./mcp-servers";
+import { PiExtensionError, PiExtensions } from "./pi-extensions";
 import { inspectRepository, RepositoryError, withRepositories } from "./projects";
 import { listSkills, listWorkspaceFiles } from "./prompt-context";
 import {
@@ -548,6 +548,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
       hasSealedSecrets: () => store.hasSealedSecrets(),
     });
 
+    const piExtensions = new PiExtensions({ dataDirectory: dataDir, database: store });
+
     const mcpServers = new McpServers({
       database: store,
       secrets,
@@ -562,7 +564,13 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
     const accounts = new AgentAccountManager(
       store,
       dataDir,
-      new PiRuntime({ dataDirectory: dataDir, database: store, secrets, mcp: mcpServers }),
+      new PiRuntime({
+        dataDirectory: dataDir,
+        database: store,
+        secrets,
+        mcp: mcpServers,
+        extensions: piExtensions,
+      }),
     );
 
     const bots = new Bots(store);
@@ -1059,6 +1067,21 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             const catalog = yield* attempt(() => skillCatalog(location));
 
             send({ id, type: "skill-catalog", catalog });
+
+            return;
+          }
+
+          if (
+            command.type === "pi-extension-catalog" ||
+            command.type === "set-pi-extension-enabled"
+          ) {
+            const catalog = yield* attempt(() =>
+              command.type === "pi-extension-catalog"
+                ? piExtensions.catalog()
+                : piExtensions.setEnabled(command.path, command.enabled),
+            );
+
+            send({ id, type: "pi-extension-catalog", catalog });
 
             return;
           }
@@ -1703,8 +1726,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                     cause instanceof AgentAccountDisabledError ||
                     cause instanceof BotError ||
                     cause instanceof McpServerError ||
-                    cause instanceof RemoteAccessError ||
-                    cause instanceof PiProviderPolicyError
+                    cause instanceof PiExtensionError ||
+                    cause instanceof RemoteAccessError
                   )
                 )
                   reportError("request_failed", cause);
@@ -1723,8 +1746,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                     cause instanceof AgentAccountDisabledError ||
                     cause instanceof BotError ||
                     cause instanceof McpServerError ||
-                    cause instanceof RemoteAccessError ||
-                    cause instanceof PiProviderPolicyError
+                    cause instanceof PiExtensionError ||
+                    cause instanceof RemoteAccessError
                       ? cause.message
                       : "Couldn't process the request. Check the fields and try again.",
                   field:
@@ -1735,15 +1758,14 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                     cause instanceof AgentAccountDisabledError ||
                     cause instanceof BotError ||
                     cause instanceof McpServerError ||
-                    cause instanceof PiProviderPolicyError
+                    cause instanceof PiExtensionError
                       ? cause.field
                       : undefined,
                   sourceIndex: cause instanceof RepositoryError ? cause.sourceIndex : undefined,
                   code:
                     cause instanceof RemoteAccessError ||
                     cause instanceof BotError ||
-                    cause instanceof McpServerError ||
-                    cause instanceof PiProviderPolicyError
+                    cause instanceof McpServerError
                       ? cause.code
                       : undefined,
                   details: cause instanceof RemoteAccessError ? cause.details : undefined,

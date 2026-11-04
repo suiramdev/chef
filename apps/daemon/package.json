@@ -14,6 +14,7 @@
     "@earendil-works/pi-ai": "1.5.0",
     "@earendil-works/pi-coding-agent": "1.5.0",
     "@earendil-works/pi-mcp": "1.5.0",
+    "@gotgenes/pi-anthropic-auth": "^3.4.4",
     "@napi-rs/keyring": "^2.1.2",
     "better-sqlite3": "^12.6.2",
     "effect": "4.0.5",

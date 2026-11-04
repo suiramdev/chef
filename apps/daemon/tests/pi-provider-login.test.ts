@@ -22,9 +22,7 @@ import { attempt, runPromise } from "../src/errors";
 
 const Refusal = Schema.NullOr(
   Schema.Struct({
-    policy: Schema.Boolean,
     account: Schema.Boolean,
-    code: Schema.NullOr(Schema.String),
     message: Schema.String,
   }),
 );
@@ -67,18 +65,7 @@ const Proof = Schema.Struct({
     storedAfterSignOut: Schema.Boolean,
     statusSignedOut: AgentAccountStatus,
   }),
-  anthropic: Schema.Struct({
-    subscription: Refusal,
-    publishedOnRefusal: Schema.Number,
-    prompt: AgentAccountLoginPrompt,
-    keyResult: AgentAccountLogin,
-    stored: Schema.Boolean,
-    listed: AgentAccountProvider,
-  }),
   ambient: Schema.Struct({
-    oauthToken: Ambient,
-    unprefixedOauthToken: Ambient,
-    subscriptionInApiKey: Ambient,
     apiKey: Ambient,
   }),
   concurrent: Schema.Struct({
@@ -100,9 +87,6 @@ const Proof = Schema.Struct({
   }),
   published: Schema.Array(AgentAccountLogin),
 });
-
-const claudeSubscriptionMessage =
-  "Chef doesn't use Claude subscriptions. Pi can use Anthropic only with an API key.";
 
 const secret = `sk-pantry-${randomUUID()}`;
 const echoedSecret = `sk-larder-${randomUUID()}`;
@@ -244,9 +228,7 @@ describe("Pi provider sign-in in Chef", () => {
 
     expect(oauth.selectReply.provider?.prompt).toBeNull();
     expect(oauth.staleSelect).toEqual({
-      policy: false,
       account: true,
-      code: null,
       message: "This sign-in step has already moved on. Check the current step and try again.",
     });
 
@@ -298,49 +280,13 @@ describe("Pi provider sign-in in Chef", () => {
     });
 
     expect(cancel.stored).toEqual([]);
-    expect(cancel.staleAnswer).toMatchObject({ account: true, policy: false });
+    expect(cancel.staleAnswer).toMatchObject({ account: true });
   });
 
-  test("Anthropic is API-key only: OAuth start is refused and a Claude subscription token entered as a key fails unstored", () => {
-    const { anthropic } = proof;
-
-    expect(anthropic.subscription).toEqual({
-      policy: true,
-      account: false,
-      code: "provider-not-allowed",
-      message: claudeSubscriptionMessage,
-    });
-
-    expect(anthropic.publishedOnRefusal).toBe(0);
-    expect(anthropic.listed).toMatchObject({
-      oauth: false,
-      oauthLabel: null,
+  test("Anthropic offers OAuth sign-in alongside its API key", () => {
+    expect(provider(proof.providersBefore, "anthropic")).toMatchObject({
+      oauth: true,
       apiKey: true,
-      configured: false,
-      note: claudeSubscriptionMessage,
-    });
-
-    expect(anthropic.prompt.kind).toBe("secret");
-    expect(anthropic.keyResult).toMatchObject({
-      status: "failed",
-      message: claudeSubscriptionMessage,
-      provider: { providerId: "anthropic", method: "api_key" },
-    });
-
-    expect(anthropic.stored).toBe(false);
-  });
-
-  test.each([
-    ["ANTHROPIC_OAUTH_TOKEN", "oauthToken"],
-    ["ANTHROPIC_OAUTH_TOKEN without the sk-ant-oat prefix", "unprefixedOauthToken"],
-    ["ANTHROPIC_API_KEY holding a subscription token", "subscriptionInApiKey"],
-  ] as const)("an ambient Claude subscription in %s never configures Anthropic", (_, scenario) => {
-    expect(proof.ambient[scenario]).toEqual({
-      listed: true,
-      configured: false,
-      source: null,
-      apiKey: null,
-      available: 0,
     });
   });
 
@@ -407,7 +353,7 @@ describe("Pi provider sign-in in Chef", () => {
     expect(logs).toContain("pi_credential_saved");
     expect(logs).toContain("pantry-gateway");
 
-    for (const value of [secret, echoedSecret, "sk-ant-oat01-chef-subscription-token"]) {
+    for (const value of [secret, echoedSecret]) {
       expect(published).not.toContain(value);
       expect(logs).not.toContain(value);
     }
