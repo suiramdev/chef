@@ -116,6 +116,12 @@ export type StoredMcpOAuthCredential = {
   readonly sealed: string;
 };
 
+// SAFETY: only explicit user toggles are stored; a discovered extension without a row is enabled.
+export type StoredPiExtension = {
+  readonly path: string;
+  readonly enabled: boolean;
+};
+
 export class AgentAccountDisabledError extends Error {
   readonly field = "account";
 
@@ -193,6 +199,8 @@ export interface Database {
   mcpOAuthCredentials(): Promise<ReadonlyArray<StoredMcpOAuthCredential>>;
   saveMcpOAuthCredential(credential: StoredMcpOAuthCredential): Promise<boolean>;
   deleteMcpOAuthCredential(serverName: string): Promise<void>;
+  piExtensions(): Promise<ReadonlyArray<StoredPiExtension>>;
+  setPiExtensionEnabled(path: string, enabled: boolean): Promise<void>;
   createProject(name: string, repositories: ReadonlyArray<RepositoryLocation>): Promise<string>;
   renameProject(projectId: string, name: string): Promise<void>;
   attachRepositories(
@@ -883,6 +891,13 @@ export async function openDatabase(filename: string): Promise<Database> {
           host TEXT NOT NULL,
           port INTEGER NOT NULL,
           public_url TEXT
+        )`;
+
+            // SAFETY: idempotent and outside user_version, like devices, so extension toggles never compete for a version number with another branch. A missing row means enabled; only explicit toggles are stored.
+            yield* sql`CREATE TABLE IF NOT EXISTS pi_extensions (
+          path TEXT PRIMARY KEY,
+          enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+          updated_at TEXT NOT NULL
         )`;
 
             const draftColumns = yield* sql<{ name: string }>`PRAGMA table_info(drafts)`;
@@ -1845,6 +1860,26 @@ export async function openDatabase(filename: string): Promise<Database> {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* sql`DELETE FROM mcp_oauth_credentials WHERE server_name = ${serverName}`;
+        }),
+      ),
+    piExtensions: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ path: string; enabled: number }>`SELECT path, enabled
+            FROM pi_extensions ORDER BY path`;
+
+          return rows.map(({ path, enabled }) => ({ path, enabled: enabled !== 0 }));
+        }),
+      ),
+    setPiExtensionEnabled: (path, enabled) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`INSERT INTO pi_extensions (path, enabled, updated_at)
+            VALUES (${path}, ${enabled ? 1 : 0}, ${new Date().toISOString()})
+            ON CONFLICT(path) DO UPDATE SET enabled = excluded.enabled,
+              updated_at = excluded.updated_at`;
         }),
       ),
     createProject: (name, repositories) =>

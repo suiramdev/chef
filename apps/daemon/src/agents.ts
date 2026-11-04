@@ -72,6 +72,8 @@ export interface AgentRequest {
   effort: EffortLevel | null;
   approvalMode?: ApprovalMode;
   prompt: string;
+  // SAFETY: the user's own text, before Chef wraps it with context; an engine reads it only to recognize its own commands (a Pi extension's /name), never as the turn's prompt.
+  userPrompt?: string;
   images?: ReadonlyArray<AgentImage>;
   cwd: string;
   protectedDirectories?: readonly string[];
@@ -204,7 +206,11 @@ export function runEngineTurn<A, E>(
           (abort) => Effect.sync(() => request.signal.removeEventListener("abort", abort)),
         );
 
-        yield* session.startTurn({ prompt: request.prompt, images: request.images });
+        yield* session.startTurn({
+          prompt: request.prompt,
+          userPrompt: request.userPrompt,
+          images: request.images,
+        });
 
         return yield* consume(session);
       }),

@@ -5,6 +5,7 @@ import { IconDevices } from "@central-icons-react/round-outlined-radius-3-stroke
 import { IconFolders } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolders";
 import { IconMagicWand } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagicWand";
 import { IconPlugin1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlugin1";
+import { IconPuzzle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPuzzle";
 import { IconServer } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconServer";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
@@ -18,6 +19,7 @@ export const settingsSections = [
   { to: "/settings/rephrase", label: "Rephrase", icon: IconMagicWand },
   { to: "/settings/skills", label: "Skills", icon: IconSparklesTwo },
   { to: "/settings/mcp", label: "MCP", icon: IconPlugin1 },
+  { to: "/settings/extensions", label: "Extensions", icon: IconPuzzle },
   { to: "/settings/forges", label: "Source Control", icon: IconBranch },
   { to: "/settings/archived", label: "Archived threads", icon: IconArchive },
 ] as const;

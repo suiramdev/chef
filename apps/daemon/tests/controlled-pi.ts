@@ -21,7 +21,7 @@ import {
 import { AgentAccountManager } from "../src/agent-accounts";
 import { ConversationManager } from "../src/conversations";
 import type { Coalescing } from "../src/conversations/EventProjector";
-import { PiRuntime } from "../src/engines/pi/PiRuntime";
+import { PiRuntime, type PiExtensionsHost } from "../src/engines/pi/PiRuntime";
 import { inspectRepository } from "../src/projects";
 import { SecretStore } from "../src/secrets";
 
@@ -149,7 +149,12 @@ export function held(): { readonly step: FauxResponseStep; readonly reached: Pro
   };
 }
 
-export async function piAccounts(database: Database, dataDirectory: string, pi: ScriptedPi) {
+export async function piAccounts(
+  database: Database,
+  dataDirectory: string,
+  pi: ScriptedPi,
+  extensions?: PiExtensionsHost,
+) {
   const accounts = new AgentAccountManager(
     database,
     dataDirectory,
@@ -162,6 +167,7 @@ export async function piAccounts(database: Database, dataDirectory: string, pi: 
         hasSealedSecrets: () => database.hasSealedSecrets(),
       }),
       nativeProviders: [pi.provider],
+      extensions,
     }),
   );
 

@@ -3,6 +3,7 @@ export { AgentAccountsSettings } from "./ui/AgentAccountsSettings";
 export { AppearanceSettings } from "./ui/AppearanceSettings";
 export { ArchivedThreadsSettings } from "./ui/ArchivedThreadsSettings";
 export { DevicesSettings } from "./ui/DevicesSettings";
+export { ExtensionsSettings } from "./ui/ExtensionsSettings";
 export { ForgesSettings } from "./ui/ForgesSettings";
 export { GeneralSettings } from "./ui/GeneralSettings";
 export { McpSettings } from "./ui/McpSettings";

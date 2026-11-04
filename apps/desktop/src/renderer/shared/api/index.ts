@@ -11,6 +11,7 @@ import {
   type ForgeStatus,
   type LocalTool,
   type MessageAttachment,
+  type PiExtensionCatalog,
   type PullRequest,
   type Skill,
   type SkillCatalog,
@@ -446,6 +447,22 @@ export const desktop = {
     const response = await send(command);
 
     if (response.type !== "skill-catalog")
+      throw new Error("Unexpected response from the local service");
+
+    return response.catalog;
+  },
+  piExtensionCatalog: async (): Promise<PiExtensionCatalog> => {
+    const response = await send({ type: "pi-extension-catalog" });
+
+    if (response.type !== "pi-extension-catalog")
+      throw new Error("Unexpected response from the local service");
+
+    return response.catalog;
+  },
+  setPiExtensionEnabled: async (path: string, enabled: boolean): Promise<PiExtensionCatalog> => {
+    const response = await send({ type: "set-pi-extension-enabled", path, enabled });
+
+    if (response.type !== "pi-extension-catalog")
       throw new Error("Unexpected response from the local service");
 
     return response.catalog;

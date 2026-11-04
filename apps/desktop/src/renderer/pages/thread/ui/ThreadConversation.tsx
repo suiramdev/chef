@@ -1,3 +1,4 @@
+import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo";
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import { replyExcerptLimit, type MessageImage, type Project, type Thread } from "@chef/domain";
 import { AgentActivity, type AgentActivityItem } from "@chef/ui/agentui/agent-activity";
@@ -377,6 +378,18 @@ const ConversationTranscript = memo(function ConversationTranscript({
               ) : null,
             delegation: (delegation) => (
               <DelegatedRun key={delegation.id} delegation={delegation} />
+            ),
+            notice: (notice) => (
+              <Alert key={notice.id} variant={notice.level === "error" ? "destructive" : "default"}>
+                {notice.level === "info" ? (
+                  <IconCircleInfo aria-hidden="true" />
+                ) : (
+                  <IconExclamationTriangle aria-hidden="true" />
+                )}
+                <AlertDescription>
+                  <p className="whitespace-pre-wrap break-words">{notice.text}</p>
+                </AlertDescription>
+              </Alert>
             ),
             message: (message) =>
               message.role === "assistant" &&

@@ -16,6 +16,7 @@ import {
   AppearanceSettings,
   ArchivedThreadsSettings,
   DevicesSettings,
+  ExtensionsSettings,
   ForgesSettings,
   GeneralSettings,
   McpSettings,
@@ -59,6 +60,8 @@ export function renderPage(match: PageMatch) {
       return <SkillsSettings />;
     case "/settings/mcp":
       return <McpSettings />;
+    case "/settings/extensions":
+      return <ExtensionsSettings />;
     case "/settings/projects":
       return <ProjectsSettings />;
     case "/settings/projects/$projectId":

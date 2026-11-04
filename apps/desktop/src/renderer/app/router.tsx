@@ -105,6 +105,11 @@ const mcpRoute = createRoute({
   path: "mcp",
 });
 
+const extensionsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "extensions",
+});
+
 const projectsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "projects",
@@ -155,6 +160,7 @@ const routeTree = rootRoute.addChildren([
     rephraseRoute,
     skillsRoute,
     mcpRoute,
+    extensionsRoute,
     projectsRoute,
     projectRoute,
     accountsRoute,

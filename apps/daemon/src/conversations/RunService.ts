@@ -335,7 +335,11 @@ export class RunService {
 
     return runPromise(
       steering.projector.interject((previous) =>
-        steer({ prompt: `${prompt}${attached.section}`, images: attached.images }).pipe(
+        steer({
+          prompt: `${prompt}${attached.section}`,
+          userPrompt: prompt,
+          images: attached.images,
+        }).pipe(
           Effect.as(true),
           Effect.catch(() => Effect.succeed(false)),
           Effect.tap((accepted) =>
@@ -751,6 +755,7 @@ export class RunService {
                 })
               : undefined,
             prompt: `${context}\n${delegable ? "To hand a self-contained task to a supervised child run, use only Chef's delegate tool.\n" : ""}To show the user a local image, such as a screenshot you captured, embed it in your reply as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${attached.section}\n\nUser prompt:\n${prompt}`,
+            userPrompt: prompt,
             images: attached.images,
           },
           (session) => {

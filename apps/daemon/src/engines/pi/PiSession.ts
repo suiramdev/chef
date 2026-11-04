@@ -4,6 +4,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  Match,
   Option,
   Queue,
   Schema,
@@ -35,6 +36,7 @@ import {
   resultToolName,
   type ChefBridge,
 } from "./PiChef";
+import { confirmNo, confirmYes, type PiDialogHandler } from "./PiExtensionUi";
 import {
   beginPiTurn,
   endPiTurn,
@@ -241,6 +243,42 @@ export const openPiSession = (
       },
     };
 
+    // SAFETY: extensions run in full conversation sessions only; a child restricted to named tools or a structured generation never executes user extension code.
+    const extensions = input.tools === undefined && input.schema === undefined;
+
+    // SAFETY: an extension's dialogs become Chef questions, which always wait for the user even in auto approval mode; a confirm is a Yes/No question for that reason, and a free-text prompt is a question without options. A denial or a closed session answers the way Pi's headless modes do: cancelled.
+    const dialog: PiDialogHandler = async (request) => {
+      const { detail, options } = Match.value(request).pipe(
+        Match.discriminatorsExhaustive("kind")({
+          select: (select) => ({
+            detail: undefined,
+            options: select.options.map((label) => ({ label, description: "" })),
+          }),
+          confirm: (confirm) => ({
+            detail: confirm.message,
+            options: [
+              { label: confirmYes, description: "" },
+              { label: confirmNo, description: "" },
+            ],
+          }),
+          input: (field) => ({ detail: field.placeholder, options: [] }),
+          editor: (field) => ({ detail: field.prefill, options: [] }),
+        }),
+      );
+
+      const question =
+        request.kind === "confirm" && detail ? `${request.title}\n\n${detail}` : request.title;
+
+      const decision = await bridge.ask({
+        toolName: "Extension",
+        input: JSON.stringify({ kind: request.kind, title: request.title, detail }),
+        questions: [{ question, options, multiSelect: false }],
+        signal: request.signal ?? new AbortController().signal,
+      });
+
+      return decision.decision === "deny" ? undefined : (decision.answers?.[question] ?? "");
+    };
+
     // SAFETY: questions belong to full sessions; a run restricted to named tools, such as a child or a generation, gets none.
     const customTools = [
       ...(input.tools === undefined ? [questionTool(bridge)] : []),
@@ -254,7 +292,7 @@ export const openPiSession = (
         : []),
     ];
 
-    const session = yield* Effect.acquireRelease(
+    const { session, bound } = yield* Effect.acquireRelease(
       attempt(() =>
         pi.createSession({
           cwd: input.workspace.cwd,
@@ -268,6 +306,8 @@ export const openPiSession = (
           customTools,
           appendSystemPrompt: input.schema ? resultInstruction : undefined,
           mcp: input.mcp,
+          extensions,
+          dialog,
           notify: (level, text) =>
             Queue.offerUnsafe(
               queue,
@@ -282,7 +322,7 @@ export const openPiSession = (
             }),
         ),
       ),
-      (opened) =>
+      ({ session: opened }) =>
         Effect.gen(function* () {
           if (opened.isStreaming)
             yield* attempt(() => opened.abort()).pipe(
@@ -416,18 +456,32 @@ export const openPiSession = (
 
     yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
 
+    // SAFETY: the engine prompt is Chef's wrapped text; only the user's own text, when it starts with a /name one of the session's extensions registered, runs that command instead, as in Pi itself. Nothing else dispatches or expands: no skill or template expands from the user's text.
+    const extensionCommand = (input: TurnInput): string | undefined => {
+      const text = input.userPrompt?.trim();
+      const name = extensions && text ? /^\/(\S+)/.exec(text)?.[1] : undefined;
+
+      return name !== undefined && session.extensionRunner.getCommand(name) !== undefined
+        ? text
+        : undefined;
+    };
+
     const prompt = (turnInput: TurnInput, owner: Turn) =>
-      attempt(() =>
-        session.prompt(turnInput.prompt, {
+      attempt(async () => {
+        // SAFETY: session_start (extension startup, MCP connections) finishes before the first prompt, so extensions see the session they set up before any input or tool call.
+        await bound;
+
+        const command = extensionCommand(turnInput);
+
+        return session.prompt(command ?? turnInput.prompt, {
           images: piImages(turnInput),
-          // SAFETY: Chef sends the user's text as written; no extension command, skill or template expands from it.
-          expandPromptTemplates: false,
+          expandPromptTemplates: command !== undefined,
           source: "rpc",
           preflightResult: (disposition) => {
             if (disposition === "handled") finish(PiTurnOutcome.Completed(), owner);
           },
-        }),
-      ).pipe(
+        });
+      }).pipe(
         // SAFETY: Pi emits agent_settled before prompt() resolves, so a run ends the turn from the event stream; a prompt queued during settling resolves early and its run settles later.
         Effect.catch((cause) =>
           Effect.sync(() => finish(PiTurnOutcome.Failed({ error: failure(cause) }), owner)),
@@ -439,7 +493,18 @@ export const openPiSession = (
         if (!turn || turn.finishing)
           return Effect.fail(new EngineProtocolError({ message: "Pi has no running turn." }));
 
-        return attempt(() => session[deliver](message.prompt, piImages(message))).pipe(
+        const command = extensionCommand(message);
+
+        // SAFETY: Pi runs an extension command at once, even mid-turn; it never queues as a message.
+        return attempt(async () => {
+          if (command === undefined) await session[deliver](message.prompt, piImages(message));
+          else
+            await session.prompt(command, {
+              expandPromptTemplates: true,
+              streamingBehavior: deliver,
+              source: "rpc",
+            });
+        }).pipe(
           Effect.mapError((cause) => new EngineProtocolError({ message: failure(cause).message })),
           Effect.asVoid,
         );

@@ -57,10 +57,18 @@ export type PrimaryActivity = {
   steps: ActivityStep[];
 };
 
+export type ConversationNotice = {
+  kind: "notice";
+  id: string;
+  runId: string;
+  level: "info" | "warning" | "error";
+  text: string;
+};
+
 type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
 
 export type ConversationProjection = {
-  entries: Array<ConversationMessage | Delegation | PrimaryActivity>;
+  entries: Array<ConversationMessage | Delegation | PrimaryActivity | ConversationNotice>;
   approvals: Approval[];
   status: ConversationStatus | "idle";
   statusMessage: string | null;
@@ -379,6 +387,15 @@ export function projectConversation(
         break;
       case "approval-resolved":
         approvals.delete(event.approvalId);
+        break;
+      case "notice":
+        entries.push({
+          kind: "notice",
+          id: `${event.runId}:notice:${event.sequence}`,
+          runId: event.runId,
+          level: event.level,
+          text: event.text,
+        });
         break;
     }
   }
