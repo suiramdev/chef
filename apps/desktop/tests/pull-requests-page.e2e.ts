@@ -71,7 +71,7 @@ const searches = (nodes: Record<string, unknown[]>) => ({
   },
 });
 
-test("the Pull requests & issues page lists open GitHub work involving you in Project repositories, filters it, shows details and starts a task from an issue", async () => {
+test("the Pull requests & issues page lists open GitHub work involving you in Project repositories, filters it, shows details and starts a mission from an issue", async () => {
   await runEffect(
     Effect.try({
       try: () => execFileSync("gh", ["--version"]),
@@ -187,7 +187,7 @@ test("the Pull requests & issues page lists open GitHub work involving you in Pr
             "https://github.com/ada/engine/12",
           );
 
-          await expect(details.getByRole("link", { name: "Start a task" })).toHaveCount(0);
+          await expect(details.getByRole("link", { name: "Start a mission" })).toHaveCount(0);
 
           await desktop.screenshot(test.info().outputPath("pull-requests-details.png"));
           await window.keyboard.press("Escape");
@@ -206,7 +206,7 @@ test("the Pull requests & issues page lists open GitHub work involving you in Pr
 
           await issueRow.click();
           await desktop.screenshot(test.info().outputPath("pull-requests-issue.png"));
-          await details.getByRole("link", { name: "Start a task" }).click();
+          await details.getByRole("link", { name: "Start a mission" }).click();
           const composer = window.getByRole("combobox", { name: "Prompt" });
 
           await expect(composer).toContainText(

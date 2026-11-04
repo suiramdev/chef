@@ -57,7 +57,7 @@ export const Timeline: Story = {
           <IconCheckCircle2 />
         </MarkerIcon>
         <MarkerContent>
-          Task completed · <a href="#details">View details</a>
+          Mission completed · <a href="#details">View details</a>
         </MarkerContent>
       </Marker>
     </div>

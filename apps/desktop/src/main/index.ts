@@ -216,7 +216,7 @@ function connectOnce(): Promise<WebSocket> {
         response.type === "snapshot" ||
         response.type === "project-created" ||
         response.type === "agent-account-created" ||
-        response.type === "task-started"
+        response.type === "mission-started"
       ) {
         for (const window of BrowserWindow.getAllWindows()) {
           if (!window.webContents.isDestroyed())
@@ -344,9 +344,9 @@ async function requestDaemon(command: Command): Promise<Reply> {
   if (clones > 0) timeout = 60000 + 120000 * Math.ceil(clones / 3);
   else if (
     command.type === "delete-project" ||
-    command.type === "prune-archived-tasks" ||
-    command.type === "delete-task" ||
-    command.type === "delete-archived-tasks"
+    command.type === "prune-archived-missions" ||
+    command.type === "delete-mission" ||
+    command.type === "delete-archived-missions"
   )
     timeout = 120000;
   else if (command.type === "forge-repositories" || command.type === "relocate-repository")
@@ -362,7 +362,7 @@ async function requestDaemon(command: Command): Promise<Reply> {
     command.type === "start-agent-account-login" ||
     command.type === "start-new-agent-account-login" ||
     command.type === "cancel-agent-account-login" ||
-    command.type === "start-task" ||
+    command.type === "start-mission" ||
     command.type === "send-message" ||
     command.type === "cancel-run" ||
     command.type === "rewind-thread"
@@ -374,7 +374,7 @@ async function requestDaemon(command: Command): Promise<Reply> {
     client.terminate();
     reject(
       new Error(
-        command.type === "start-task" || command.type === "send-message"
+        command.type === "start-mission" || command.type === "send-message"
           ? "The local service isn't responding. The thread may still be running; reconnect and check its transcript before trying again."
           : "The local service isn't responding",
       ),

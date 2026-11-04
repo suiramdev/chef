@@ -8,7 +8,12 @@ import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-str
 import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import { IconSettingsSliderHor } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsSliderHor";
-import { taskActivityStatuses, type Project, type Task, type TaskActivity } from "@chef/domain";
+import {
+  missionActivityStatuses,
+  type Project,
+  type Mission,
+  type MissionActivity,
+} from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
   Collapsible,
@@ -45,18 +50,18 @@ import { ProjectDrawer } from "../features/manage-project";
 import { settingsSections } from "../pages/settings";
 import type { DesktopView } from "../shared/api";
 import { usePullRequestStore } from "../shared/model";
-import { TaskNavigationItem } from "./TaskNavigationItem";
+import { MissionNavigationItem } from "./MissionNavigationItem";
 
 function ProjectEntry({
   project,
-  tasks,
+  missions,
   activity,
   open,
   onOpenChange,
 }: {
   project: Project;
-  tasks: ReadonlyArray<Task>;
-  activity: ReadonlyMap<string, TaskActivity["status"]>;
+  missions: ReadonlyArray<Mission>;
+  activity: ReadonlyMap<string, MissionActivity["status"]>;
   open: boolean;
   onOpenChange(open: boolean): void;
 }) {
@@ -131,12 +136,12 @@ function ProjectEntry({
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  aria-label={`New task in ${project.name}`}
+                  aria-label={`New mission in ${project.name}`}
                   render={
                     <Link
                       to="/"
                       search={{ projectId: project.id }}
-                      state={() => ({ newTaskDraft: crypto.randomUUID() })}
+                      state={() => ({ newMissionDraft: crypto.randomUUID() })}
                       onClick={() => setOpenMobile(false)}
                     />
                   }
@@ -145,21 +150,21 @@ function ProjectEntry({
             >
               <IconPlusMedium aria-hidden="true" />
             </TooltipTrigger>
-            <TooltipContent>New task</TooltipContent>
+            <TooltipContent>New mission</TooltipContent>
           </Tooltip>
         </div>
       </div>
       <CollapsibleContent className="group-data-[collapsible=icon]:hidden">
-        {tasks.length === 0 ? (
-          <p className="py-1 pr-2 pl-7 text-xs text-sidebar-foreground/60">No tasks yet</p>
+        {missions.length === 0 ? (
+          <p className="py-1 pr-2 pl-7 text-xs text-sidebar-foreground/60">No missions yet</p>
         ) : (
           <SidebarMenuSub>
-            {tasks.map((task) => (
-              <TaskNavigationItem
-                key={task.id}
-                task={task}
-                activity={activity.get(task.id)}
-                current={pathname === `/tasks/${task.id}`}
+            {missions.map((mission) => (
+              <MissionNavigationItem
+                key={mission.id}
+                mission={mission}
+                activity={activity.get(mission.id)}
+                current={pathname === `/missions/${mission.id}`}
               />
             ))}
           </SidebarMenuSub>
@@ -169,27 +174,27 @@ function ProjectEntry({
   );
 }
 
-function NewTask({ disabled }: { disabled: boolean }) {
+function NewMission({ disabled }: { disabled: boolean }) {
   const { setOpenMobile } = useSidebar();
   const pathname = useLocation({ select: (location) => location.pathname });
 
   return (
     <SidebarMenuButton
       size="sm"
-      tooltip="New task"
+      tooltip="New mission"
       isActive={pathname === "/"}
       disabled={disabled}
       render={
         <Link
           to="/"
           search={{}}
-          state={() => ({ newTaskDraft: crypto.randomUUID() })}
+          state={() => ({ newMissionDraft: crypto.randomUUID() })}
           onClick={() => setOpenMobile(false)}
         />
       }
     >
       <IconEditSmall1 aria-hidden="true" />
-      <span>New task</span>
+      <span>New mission</span>
     </SidebarMenuButton>
   );
 }
@@ -223,7 +228,7 @@ function MainNavigation({
 }) {
   const { setOpenMobile } = useSidebar();
   const pathname = useLocation({ select: (location) => location.pathname });
-  const activity = taskActivityStatuses(view.status === "ready" ? view.snapshot.activity : []);
+  const activity = missionActivityStatuses(view.status === "ready" ? view.snapshot.activity : []);
 
   return (
     <SidebarContent>
@@ -231,7 +236,7 @@ function MainNavigation({
         <SidebarGroup>
           <SidebarMenu>
             <SidebarMenuItem>
-              <NewTask disabled={view.status !== "ready"} />
+              <NewMission disabled={view.status !== "ready"} />
             </SidebarMenuItem>
             <SidebarMenuItem>
               <SidebarMenuButton
@@ -304,8 +309,9 @@ function MainNavigation({
                     <ProjectEntry
                       key={project.id}
                       project={project}
-                      tasks={view.snapshot.tasks.filter(
-                        (task) => task.projectId === project.id && task.archivedAt === null,
+                      missions={view.snapshot.missions.filter(
+                        (mission) =>
+                          mission.projectId === project.id && mission.archivedAt === null,
                       )}
                       activity={activity}
                       open={openProjects.has(project.id)}
@@ -377,7 +383,7 @@ export function Navigation({ view }: { view: DesktopView }) {
   const [openProjects, setOpenProjects] = useState<ReadonlySet<string>>(() => new Set());
   const activeProjectId =
     view.status === "ready"
-      ? view.snapshot.tasks.find((task) => pathname === `/tasks/${task.id}`)?.projectId
+      ? view.snapshot.missions.find((mission) => pathname === `/missions/${mission.id}`)?.projectId
       : undefined;
 
   useEffect(() => {
@@ -391,9 +397,9 @@ export function Navigation({ view }: { view: DesktopView }) {
 
   useEffect(() => {
     if (!snapshot) return;
-    usePullRequestStore.getState().observeTasks(
-      snapshot.tasks.map((task) => task.id),
-      new Set(snapshot.activity.map((entry) => entry.taskId)),
+    usePullRequestStore.getState().observeMissions(
+      snapshot.missions.map((mission) => mission.id),
+      new Set(snapshot.activity.map((entry) => entry.missionId)),
     );
   }, [snapshot]);
 

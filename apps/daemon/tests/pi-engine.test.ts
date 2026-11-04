@@ -620,7 +620,7 @@ describe("Pi engine session", () => {
 
   test("resumes through switch_session with the session file path as the token", () =>
     withControlledPi(async (pi) => {
-      const file = path.join(pi.directory, "task-7.jsonl");
+      const file = path.join(pi.directory, "mission-7.jsonl");
       const { events, resumeToken } = await turn(piSessionInput(pi, { resume: file }), {
         steps: [assistantStart(), textDelta("Back."), assistantEnd()],
       });
@@ -628,7 +628,7 @@ describe("Pi engine session", () => {
       expect(resumeToken).toEqual(Option.some({ engine: "pi", value: file }));
       expect(events.slice(0, 3)).toEqual([
         { type: "turn.started" },
-        { type: "generation.started", sessionId: "resumed-task-7.jsonl" },
+        { type: "generation.started", sessionId: "resumed-mission-7.jsonl" },
         { type: "session.ready", resumeToken: { engine: "pi", value: file } },
       ]);
 

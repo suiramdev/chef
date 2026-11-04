@@ -15,7 +15,7 @@ import {
   type MessageAttachment,
   type Repository,
   type Skill,
-  type Task,
+  type Mission,
   type WorkspaceEntry,
 } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
@@ -129,16 +129,16 @@ export function folderMention(folder: FileReference, repository: Repository): Co
   };
 }
 
-export function taskMention(task: Pick<Task, "id" | "name">): ComposerMentionData {
+export function missionMention(mission: Pick<Mission, "id" | "name">): ComposerMentionData {
   return {
-    key: `task:${task.id}`,
-    kind: "task",
-    text: `#${task.name}`,
-    label: task.name,
-    title: task.name,
-    description: "Task",
+    key: `mission:${mission.id}`,
+    kind: "mission",
+    text: `#${mission.name}`,
+    label: mission.name,
+    title: mission.name,
+    description: "Mission",
     payload: {
-      target: { type: "task", taskId: task.id },
+      target: { type: "mission", missionId: mission.id },
       projectScoped: true,
     } satisfies MentionPayload,
   };
@@ -256,8 +256,8 @@ export function sentMention(
       payload: { target, projectScoped: false } satisfies MentionPayload,
     };
 
-  if (target.type === "task")
-    return taskMention({ id: target.taskId, name: text.replace(/^#/, "") || "Task" });
+  if (target.type === "mission")
+    return missionMention({ id: target.missionId, name: text.replace(/^#/, "") || "Mission" });
 
   if (target.type === "message")
     return messageMention(target, target.role === "user" ? "you" : "the agent");
@@ -381,7 +381,7 @@ function carriesFiles(transfer: DataTransfer) {
 
 type MenuItem = {
   key: string;
-  group: "Actions" | "Repositories" | "Folders" | "Files" | "Skills" | "Tasks";
+  group: "Actions" | "Repositories" | "Folders" | "Files" | "Skills" | "Missions";
   icon: ReactNode;
   label: string;
   description: string;
@@ -400,7 +400,7 @@ function mentionItem(
 }
 
 const fileResultLimit = 8;
-const taskResultLimit = 8;
+const missionResultLimit = 8;
 
 export function PromptSubmit(props: ComposerSubmitProps) {
   return (
@@ -418,7 +418,7 @@ export function PromptComposer({
   attachments,
   onAttachmentsChange,
   projectId,
-  taskId,
+  missionId,
   agentAccountId,
   repositories,
   onSubmit,
@@ -438,7 +438,7 @@ export function PromptComposer({
   attachments: ReadonlyArray<ComposerAttachment>;
   onAttachmentsChange: Dispatch<SetStateAction<ReadonlyArray<ComposerAttachment>>>;
   projectId: string | null;
-  taskId: string | null;
+  missionId: string | null;
   agentAccountId: string | null;
   repositories: ReadonlyArray<Repository>;
   onSubmit(): void;
@@ -479,8 +479,8 @@ export function PromptComposer({
   }>();
 
   const fileQuery = trigger?.character === "@" ? trigger.query : "";
-  const fileScope = `${projectId}:${taskId}`;
-  const skillScope = `${projectId}:${taskId}:${agentAccountId}`;
+  const fileScope = `${projectId}:${missionId}`;
+  const skillScope = `${projectId}:${missionId}:${agentAccountId}`;
 
   useImperativeHandle(
     ref,
@@ -539,7 +539,7 @@ export function PromptComposer({
     if (projectId === null || fileQuery === "") return;
     let current = true;
     const timer = setTimeout(() => {
-      desktop.searchFiles({ projectId, taskId, query: fileQuery }).then(
+      desktop.searchFiles({ projectId, missionId, query: fileQuery }).then(
         (files) => {
           if (current) setFileResults({ scope: fileScope, files });
         },
@@ -553,13 +553,13 @@ export function PromptComposer({
       current = false;
       clearTimeout(timer);
     };
-  }, [projectId, taskId, fileQuery, fileScope]);
+  }, [projectId, missionId, fileQuery, fileScope]);
 
   useEffect(() => {
     if (projectId === null || agentAccountId === null) return;
     let current = true;
 
-    desktop.listSkills({ projectId, taskId, agentAccountId }).then(
+    desktop.listSkills({ projectId, missionId, agentAccountId }).then(
       (skills) => {
         if (current) setSkillResults({ scope: skillScope, skills });
       },
@@ -571,7 +571,7 @@ export function PromptComposer({
     return () => {
       current = false;
     };
-  }, [projectId, taskId, agentAccountId, skillScope]);
+  }, [projectId, missionId, agentAccountId, skillScope]);
 
   useEffect(
     () => () => {
@@ -596,12 +596,14 @@ export function PromptComposer({
 
   const rephraseBlocked = disabled || rephrasing || !value.text.trim();
 
-  const mentionableTasks =
+  const mentionableMissions =
     view.status === "ready" && projectId !== null
-      ? view.snapshot.tasks
+      ? view.snapshot.missions
           .filter(
-            (task) =>
-              task.projectId === projectId && task.id !== taskId && task.archivedAt === null,
+            (mission) =>
+              mission.projectId === projectId &&
+              mission.id !== missionId &&
+              mission.archivedAt === null,
           )
           .toSorted((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt))
       : [];
@@ -659,16 +661,16 @@ export function PromptComposer({
     }
 
     if (current.character === "#")
-      for (const task of mentionableTasks) {
-        if (items.length === taskResultLimit) break;
-        const mention = taskMention(task);
+      for (const mission of mentionableMissions) {
+        if (items.length === missionResultLimit) break;
+        const mention = missionMention(mission);
 
-        if (!mentioned.has(mention.key) && task.name.toLocaleLowerCase().includes(query))
+        if (!mentioned.has(mention.key) && mission.name.toLocaleLowerCase().includes(query))
           items.push(
             mentionItem(
-              "Tasks",
+              "Missions",
               <IconBubbleText />,
-              task.workspaces.flatMap((workspace) => workspace.branch ?? []).join(", "),
+              mission.workspaces.flatMap((workspace) => workspace.branch ?? []).join(", "),
               "end",
               mention,
             ),
@@ -707,7 +709,7 @@ export function PromptComposer({
 
   const active = Math.min(cursor, Math.max(0, items.length - 1));
   const groups = (
-    ["Actions", "Repositories", "Folders", "Files", "Skills", "Tasks"] as const
+    ["Actions", "Repositories", "Folders", "Files", "Skills", "Missions"] as const
   ).flatMap((group) => {
     const entries = items.flatMap((item, index) => (item.group === group ? [{ item, index }] : []));
 
@@ -934,7 +936,7 @@ export function PromptComposer({
               trigger?.character === "/"
                 ? "Skills and actions"
                 : trigger?.character === "#"
-                  ? "Tasks"
+                  ? "Missions"
                   : "Context suggestions"
             }
           >
@@ -1065,8 +1067,8 @@ export function PromptComposer({
       />
       <p id={`${id}-help`} className="sr-only">
         {repositories.length > 0
-          ? "Type @ to mention a repository, folder or file, # to mention another task, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line."
-          : "Type # to mention another task, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line. You can add repositories to this Project in Settings."}
+          ? "Type @ to mention a repository, folder or file, # to mention another mission, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line."
+          : "Type # to mention another mission, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line. You can add repositories to this Project in Settings."}
         {rephraseAvailable &&
           " Type /rephrase or use the Rephrase button to rewrite your prompt with AI."}
       </p>

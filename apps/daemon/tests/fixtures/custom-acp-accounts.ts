@@ -96,11 +96,13 @@ class Threads {
     });
   }
 
-  async finished(taskId: string, runs: number): Promise<RunStatus> {
+  async finished(missionId: string, runs: number): Promise<RunStatus> {
     for (;;) {
       const ended = this.events.filter(
         (event): event is RunStatus =>
-          event.type === "run-status" && event.taskId === taskId && terminal.includes(event.status),
+          event.type === "run-status" &&
+          event.missionId === missionId &&
+          terminal.includes(event.status),
       );
 
       if (ended.length >= runs) return ended[runs - 1]!;
@@ -108,10 +110,12 @@ class Threads {
     }
   }
 
-  replies(taskId: string): string[] {
+  replies(missionId: string): string[] {
     const assistant = new Set(
       this.events.flatMap((event) =>
-        event.type === "message-start" && event.taskId === taskId && event.role === "assistant"
+        event.type === "message-start" &&
+        event.missionId === missionId &&
+        event.role === "assistant"
           ? [event.messageId]
           : [],
       ),
@@ -269,7 +273,7 @@ await runPromise(
 
             const threads = new Threads(database, dataDirectory, accounts);
             const request = {
-              type: "start-task",
+              type: "start-mission",
               projectId,
               agentAccountId: id,
               model: null,
@@ -280,18 +284,19 @@ await runPromise(
               context: { mentions: [], attachmentIds: [] },
             } as const;
 
-            const task = await threads.manager.start({
+            const mission = await threads.manager.start({
               ...request,
               prompt: "Who are you?",
             });
 
-            const first = await threads.finished(task.id, 1);
+            const first = await threads.finished(mission.id, 1);
 
             assert.equal(first.status, "completed", first.message ?? undefined);
             // SAFETY: the agent deliberately prints its env var here, which proves Chef passed it.
-            assert.deepEqual(threads.replies(task.id), [`FAKE_ACP_SECRET=${secret}`]);
+            assert.deepEqual(threads.replies(mission.id), [`FAKE_ACP_SECRET=${secret}`]);
             assert.equal(
-              (await database.snapshot()).tasks.find((item) => item.id === task.id)?.harnessId,
+              (await database.snapshot()).missions.find((item) => item.id === mission.id)
+                ?.harnessId,
               "custom-acp",
             );
 
@@ -341,7 +346,7 @@ await runPromise(
             assert.match(failed.message ?? "", /dumping \[redacted\]/);
 
             const published = JSON.stringify(
-              threads.events.filter((event) => event.taskId === leaking.id),
+              threads.events.filter((event) => event.missionId === leaking.id),
             );
 
             assert.doesNotMatch(published, new RegExp(secret));

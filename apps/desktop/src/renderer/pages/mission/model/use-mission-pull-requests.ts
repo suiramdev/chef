@@ -1,0 +1,45 @@
+import type { Repository, Mission, WorkspacePullRequest } from "@chef/domain";
+import { useEffect } from "react";
+
+import { forgeKindOf, type ForgeCopyKind } from "../../../shared/lib/forge-copy";
+import { usePullRequestStore, workspacesKey } from "../../../shared/model";
+
+export type MissionPullRequests = {
+  loading: boolean;
+  error: string | undefined;
+  pullRequests: ReadonlyArray<WorkspacePullRequest> | undefined;
+  created: ReadonlyArray<string>;
+  refresh(): void;
+};
+
+export function useMissionPullRequests(mission: Mission, maxAge = 0): MissionPullRequests {
+  const workspaces = workspacesKey(mission);
+  const load = usePullRequestStore((store) => store.missions[mission.id]);
+  const current = load?.workspaces === workspaces ? load : undefined;
+
+  useEffect(() => {
+    if (workspaces) usePullRequestStore.getState().load(mission.id, workspaces, maxAge);
+  }, [mission.id, workspaces, maxAge]);
+
+  return {
+    loading: current?.loading ?? true,
+    error: current?.error,
+    pullRequests: current?.pullRequests,
+    created: current?.created ?? [],
+    refresh: () => usePullRequestStore.getState().load(mission.id, workspaces, 0),
+  };
+}
+
+export function missionForge(
+  mission: Pick<Mission, "workspaces">,
+  repositories: ReadonlyArray<Pick<Repository, "id" | "provider">>,
+  pullRequests: ReadonlyArray<WorkspacePullRequest> | undefined,
+): ForgeCopyKind {
+  return forgeKindOf(
+    mission.workspaces.map(
+      ({ repositoryId }) =>
+        pullRequests?.find((entry) => entry.repositoryId === repositoryId)?.provider ??
+        repositories.find((repository) => repository.id === repositoryId)?.provider,
+    ),
+  );
+}

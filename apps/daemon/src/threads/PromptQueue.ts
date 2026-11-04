@@ -10,7 +10,7 @@ export interface QueuedMessage {
 }
 
 interface ThreadQueue {
-  taskId: string;
+  missionId: string;
   paused: boolean;
   messages: QueuedMessage[];
 }
@@ -20,24 +20,24 @@ export class PromptQueue {
 
   add(command: SendMessageCommand, attachments: ReadonlyArray<MessageAttachment>): void {
     const message = { id: randomUUID(), command, attachments };
-    const threadId = command.threadId ?? command.taskId;
+    const threadId = command.threadId ?? command.missionId;
     const queue = this.threads.get(threadId);
 
     if (queue) queue.messages.push(message);
     else
       this.threads.set(threadId, {
-        taskId: command.taskId,
+        missionId: command.missionId,
         paused: false,
         messages: [message],
       });
   }
 
   restore(message: QueuedMessage, index = 0, paused = false): void {
-    const { taskId, threadId = taskId } = message.command;
+    const { missionId, threadId = missionId } = message.command;
     const queue = this.threads.get(threadId);
 
     if (queue) queue.messages.splice(index, 0, message);
-    else this.threads.set(threadId, { taskId, paused, messages: [message] });
+    else this.threads.set(threadId, { missionId, paused, messages: [message] });
   }
 
   take(
@@ -103,7 +103,7 @@ export class PromptQueue {
 
   view(): PromptQueueView[] {
     return [...this.threads].map(([threadId, queue]) => ({
-      taskId: queue.taskId,
+      missionId: queue.missionId,
       threadId,
       paused: queue.paused,
       prompts: queue.messages.map(({ id, command, attachments }) => ({

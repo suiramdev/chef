@@ -42,5 +42,5 @@ export function rewindToLegacyNames(db: Sqlite.Database): void {
     ALTER TABLE threads DROP COLUMN last_read_at;`);
 
   rename(db, "thread", "conversation");
-  rename(db, "task", "thread");
+  rename(db, "mission", "thread");
 }

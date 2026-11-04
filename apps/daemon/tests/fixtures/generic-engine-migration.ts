@@ -12,7 +12,7 @@ import { attempt, runPromise } from "../../src/errors";
 import { rewindToLegacyNames } from "./legacy-names";
 
 const projectId = randomUUID();
-const taskId = randomUUID();
+const missionId = randomUUID();
 const sessionId = randomUUID();
 const sessionCwd = "/tmp/chef-native-session";
 
@@ -63,8 +63,8 @@ function rewindToVersion5(filename: string) {
   db.prepare(
     `INSERT INTO threads (id, project_id, name, mode, harness_id, harness_session_id,
       harness_session_cwd, agent_account_id)
-      VALUES (?, ?, 'Existing task', 'checkout', 'claude', ?, ?, ?)`,
-  ).run(taskId, projectId, sessionId, sessionCwd, claude);
+      VALUES (?, ?, 'Existing mission', 'checkout', 'claude', ?, ?, ?)`,
+  ).run(missionId, projectId, sessionId, sessionCwd, claude);
 
   db.prepare(
     `INSERT INTO agent_account_settings (agent_account_id, binary_path, launch_arguments)
@@ -95,7 +95,7 @@ function inspect(filename: string) {
     version: db.pragma("user_version", { simple: true }),
     accountColumns: db.pragma("table_info(agent_accounts)"),
     accountIndexes: db.pragma("index_list(agent_accounts)"),
-    taskColumns: names(db.pragma("table_info(tasks)")),
+    missionColumns: names(db.pragma("table_info(missions)")),
     eventIndexes: names(db.pragma("index_list(thread_events)")),
     foreignKeyViolations: db.pragma("foreign_key_check"),
   };
@@ -112,7 +112,7 @@ function inspect(filename: string) {
   assert.doesNotMatch(accountsSql, /CHECK \(harness_id/);
   assert.equal(shape.version, 9);
   assert.ok(names(shape.accountColumns).includes("engine_config"));
-  assert.ok(shape.taskColumns.includes("resume_token"));
+  assert.ok(shape.missionColumns.includes("resume_token"));
   assert.ok(shape.eventIndexes.includes("thread_events_type"));
   assert.deepEqual(shape.foreignKeyViolations, []);
 
@@ -137,16 +137,16 @@ const fresh = (filename: string) =>
     const db = new Sqlite(filename);
     db.prepare("INSERT INTO projects (id, name) VALUES (?, ?)").run(projectId, "Fresh project");
     db.prepare(
-      "INSERT INTO tasks (id, project_id, name, mode, harness_id) VALUES (?, ?, 'Fresh task', 'checkout', 'claude')",
-    ).run(taskId, projectId);
+      "INSERT INTO missions (id, project_id, name, mode, harness_id) VALUES (?, ?, 'Fresh mission', 'checkout', 'claude')",
+    ).run(missionId, projectId);
 
     db.close();
 
     const reopened = await openDatabase(filename);
 
-    assert.equal(await reopened.threadSession(taskId), null);
-    await reopened.setThreadSession(taskId, sessionId, sessionCwd);
-    assert.deepEqual(await reopened.threadSession(taskId), {
+    assert.equal(await reopened.threadSession(missionId), null);
+    await reopened.setThreadSession(missionId, sessionId, sessionCwd);
+    assert.deepEqual(await reopened.threadSession(missionId), {
       sessionId,
       cwd: sessionCwd,
       resumeAt: null,
@@ -154,7 +154,7 @@ const fresh = (filename: string) =>
 
     await reopened.close();
 
-    assert.deepEqual(storedToken(filename, taskId), {
+    assert.deepEqual(storedToken(filename, missionId), {
       engine: "claude",
       value: sessionId,
       cwd: sessionCwd,
@@ -169,7 +169,7 @@ const migrated = (filename: string, freshShape: ReturnType<typeof inspect>) =>
     const claude = rewindToVersion5(filename);
 
     const database = await openDatabase(filename);
-    assert.deepEqual(await database.threadSession(taskId), {
+    assert.deepEqual(await database.threadSession(missionId), {
       sessionId,
       cwd: sessionCwd,
       resumeAt: null,
@@ -180,7 +180,7 @@ const migrated = (filename: string, freshShape: ReturnType<typeof inspect>) =>
     const shape = inspect(filename);
     assert.deepEqual(shape.accountColumns, freshShape.accountColumns);
     assert.deepEqual(shape.accountIndexes, freshShape.accountIndexes);
-    assert.deepEqual(storedToken(filename, taskId), {
+    assert.deepEqual(storedToken(filename, missionId), {
       engine: "claude",
       value: sessionId,
       cwd: sessionCwd,
@@ -190,11 +190,11 @@ const migrated = (filename: string, freshShape: ReturnType<typeof inspect>) =>
     const attached = db
       .prepare(
         `SELECT agent_accounts.harness_id AS harnessId, settings.binary_path AS binaryPath,
-          models.model_id AS modelId, tasks.agent_account_id AS taskAccount
+          models.model_id AS modelId, missions.agent_account_id AS missionAccount
         FROM agent_accounts
         JOIN agent_account_settings AS settings ON settings.agent_account_id = agent_accounts.id
         JOIN agent_account_models AS models ON models.agent_account_id = agent_accounts.id
-        JOIN tasks ON tasks.agent_account_id = agent_accounts.id
+        JOIN missions ON missions.agent_account_id = agent_accounts.id
         WHERE agent_accounts.id = ?`,
       )
       .all(claude);
@@ -206,7 +206,7 @@ const migrated = (filename: string, freshShape: ReturnType<typeof inspect>) =>
         harnessId: "claude",
         binaryPath: "/opt/claude",
         modelId: "claude-custom",
-        taskAccount: claude,
+        missionAccount: claude,
       },
     ]);
   });

@@ -288,7 +288,7 @@ export const LockedProvider: Story = {
   },
   play: async ({ canvasElement }) => {
     const { dialog, search } = await openPicker(canvasElement, "Model: Codex, GPT-5");
-    const claude = dialog.getByRole("button", { name: "Claude Code (Locked to this task)" });
+    const claude = dialog.getByRole("button", { name: "Claude Code (Locked to this mission)" });
     await expect(claude).toHaveAttribute("aria-disabled", "true");
     await userEvent.click(claude);
     await expect(dialog.getByRole("listbox", { name: "Codex models" })).toBeInTheDocument();
@@ -302,7 +302,7 @@ export const LockedProvider: Story = {
     await userEvent.keyboard("opus");
     const opus = dialog.getByRole("option", { name: "Claude Opus 4.1" });
     await expect(opus).toHaveAttribute("aria-disabled", "true");
-    await expect(opus).toHaveAccessibleDescription("Locked to this task");
+    await expect(opus).toHaveAccessibleDescription("Locked to this mission");
     await userEvent.click(opus);
     await expect(dialog.getByRole("combobox", { name: "Search models" })).toBeVisible();
     await expect(within(canvasElement).getByRole("status")).toHaveTextContent(

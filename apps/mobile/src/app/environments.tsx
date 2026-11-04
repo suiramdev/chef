@@ -50,7 +50,7 @@ function LostAccess({
           <Pill tone="bad" label={access.kind === "revoked" ? "Access revoked" : "Token refused"} />
         </View>
         <Text style={styles.lostBody}>
-          {lead} Its tasks stay as last seen and no longer update.
+          {lead} Its missions stay as last seen and no longer update.
         </Text>
         <Pressable
           accessibilityRole="button"

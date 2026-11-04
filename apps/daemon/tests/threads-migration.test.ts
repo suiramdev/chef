@@ -15,7 +15,7 @@ import { attempt, runPromise } from "../src/errors";
 const execute = promisify(execFile);
 
 test(
-  "a database from before Tasks gives each agent Task a primary Thread and keeps its history, layout and session",
+  "a database from before Missions gives each agent Mission a primary Thread and keeps its history, layout and session",
   () =>
     runPromise(
       Effect.acquireUseRelease(

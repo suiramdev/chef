@@ -2,11 +2,11 @@
 
 import { describe, expect, test } from "bun:test";
 
-import type { TaskLayout } from "@chef/domain";
+import type { MissionLayout } from "@chef/domain";
 
-import { closeTabAndEmptyPane } from "../src/renderer/pages/task/model/workbench-layout";
+import { closeTabAndEmptyPane } from "../src/renderer/pages/mission/model/workbench-layout";
 
-const split: TaskLayout = {
+const split: MissionLayout = {
   rootId: "split",
   panes: [
     { id: "thread", kind: "thread", repositoryId: null, sessionId: null },
@@ -31,7 +31,7 @@ describe("closeTabAndEmptyPane", () => {
   });
 
   test("selects the previous tab when the pane keeps other tabs", () => {
-    const layout: TaskLayout = {
+    const layout: MissionLayout = {
       ...split,
       groups: [
         { id: "left", tabIds: ["thread"], activeTabId: "thread" },
@@ -46,7 +46,7 @@ describe("closeTabAndEmptyPane", () => {
   });
 
   test("keeps the only visible pane open with no tab selected", () => {
-    const layout: TaskLayout = {
+    const layout: MissionLayout = {
       rootId: "right",
       panes: split.panes,
       groups: [{ id: "right", tabIds: ["shell-1"], activeTabId: "shell-1" }],

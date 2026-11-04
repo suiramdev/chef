@@ -7,7 +7,7 @@ import type { AgentApprovalDecision, AgentApprovalRequest } from "../agents";
 import type { EngineEvent, EngineSession, ResumeToken } from "../engines/Engine";
 
 export type EventBody<T = ThreadEventInput> = T extends unknown
-  ? Omit<T, "taskId" | "runId">
+  ? Omit<T, "missionId" | "runId">
   : never;
 
 export const deltaTextLimit = 16384;

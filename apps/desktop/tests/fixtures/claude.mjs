@@ -1064,7 +1064,7 @@ async function user(message) {
     return;
   }
 
-  if (prompt.includes("Delegated task:\n")) {
+  if (prompt.includes("Delegated mission:\n")) {
     if (prompt.includes("fixture:child-error-gated")) {
       delta("Child partial answer before failure.");
       await released("child-error");
@@ -1151,7 +1151,7 @@ async function user(message) {
     }
 
     if (prompt.includes("fixture:child-wait")) await pause(2500);
-    await complete("Child result for " + prompt.split("Delegated task:\n")[1]);
+    await complete("Child result for " + prompt.split("Delegated mission:\n")[1]);
 
     return;
   }

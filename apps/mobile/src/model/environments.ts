@@ -130,8 +130,8 @@ class EnvironmentStore {
     return null;
   }
 
-  onThreadEvent(key: string, taskId: string, listener: ThreadListener): () => void {
-    const id = `${key}:${taskId}`;
+  onThreadEvent(key: string, missionId: string, listener: ThreadListener): () => void {
+    const id = `${key}:${missionId}`;
     const listeners = this.threadListeners.get(id) ?? new Set();
     listeners.add(listener);
     this.threadListeners.set(id, listeners);
@@ -158,9 +158,9 @@ class EnvironmentStore {
         if (push.type === "snapshot-changed") {
           entry.snapshot = push.snapshot;
           this.publish();
-        } else if (push.type === "thread-event" && push.threadId === push.event.taskId) {
-          // SAFETY: mobile shows each Task's primary chat, whose thread id is the Task id.
-          const id = `${saved.key}:${push.event.taskId}`;
+        } else if (push.type === "thread-event" && push.threadId === push.event.missionId) {
+          // SAFETY: mobile shows each Mission's primary chat, whose thread id is the Mission id.
+          const id = `${saved.key}:${push.event.missionId}`;
 
           for (const listener of this.threadListeners.get(id) ?? []) listener(push.event);
         }

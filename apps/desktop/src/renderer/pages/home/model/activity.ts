@@ -2,7 +2,7 @@ import type { ActivityDay } from "@chef/domain";
 
 export type Period = "week" | "month";
 
-export type Totals = { tasks: number; prompts: number; durationMs: number; costUsd: number };
+export type Totals = { missions: number; prompts: number; durationMs: number; costUsd: number };
 
 export type HeatmapCell = { date: string; prompts: number; level: 0 | 1 | 2 | 3 | 4 };
 
@@ -55,11 +55,11 @@ function startOfDay(date: Date): Date {
 function sum(days: ReadonlyArray<ActivityDay>, from: Date, through: Date): Totals {
   const first = dayKey(from);
   const last = dayKey(through);
-  const totals: Totals = { tasks: 0, prompts: 0, durationMs: 0, costUsd: 0 };
+  const totals: Totals = { missions: 0, prompts: 0, durationMs: 0, costUsd: 0 };
 
   for (const day of days) {
     if (day.date < first || day.date > last) continue;
-    totals.tasks += day.tasks;
+    totals.missions += day.missions;
     totals.prompts += day.prompts;
     totals.durationMs += day.durationMs;
     totals.costUsd += day.costUsd ?? 0;

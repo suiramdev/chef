@@ -89,7 +89,7 @@ export function DevicesSettings() {
               ))}
             </ul>
             <p className="mt-3 text-xs text-muted-foreground">
-              Revoking a device closes its connections at once. Its tasks keep running on {here}.
+              Revoking a device closes its connections at once. Its missions keep running on {here}.
             </p>
           </>
         )}

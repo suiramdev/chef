@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase, type ThreadRunContext } from "@chef/database";
-import { defaultTaskLayout, type ThreadEvent, type Task } from "@chef/domain";
+import { defaultMissionLayout, type ThreadEvent, type Mission } from "@chef/domain";
 import { decodeResponse } from "@chef/protocol";
 import { Effect, Schema } from "effect";
 
@@ -30,7 +30,7 @@ function replay() {
       (directory) =>
         Effect.gen(function* () {
           const filename = path.join(directory, "thread.sqlite");
-          const { task, oldRunId, parentRunId, childRunId } = yield* Effect.acquireUseRelease(
+          const { mission, oldRunId, parentRunId, childRunId } = yield* Effect.acquireUseRelease(
             attempt(() => openDatabase(filename)),
             (initial) =>
               attempt(async () => {
@@ -42,7 +42,7 @@ function replay() {
                 if (!account)
                   throw new Error("Expected the persisted Claude Code default account.");
 
-                const task = {
+                const mission = {
                   id: randomUUID(),
                   projectId,
                   harnessId: "claude",
@@ -55,17 +55,17 @@ function replay() {
                   name: "Replay actual tools",
                   mode: "checkout",
                   workspaces: [],
-                  layout: defaultTaskLayout,
+                  layout: defaultMissionLayout,
                   lastActivityAt: new Date().toISOString(),
                   lastReadAt: null,
                   archivedAt: null,
-                } satisfies Task;
+                } satisfies Mission;
 
                 const oldRunId = randomUUID();
                 const parentRunId = randomUUID();
                 const childRunId = randomUUID();
                 await initial.beginThreadRun(
-                  task,
+                  mission,
                   oldRunId,
                   "Historical prompt before tool activity existed.",
                   true,
@@ -73,7 +73,7 @@ function replay() {
                 );
 
                 await initial.appendThreadEvent({
-                  taskId: task.id,
+                  missionId: mission.id,
                   runId: oldRunId,
                   type: "run-status",
                   status: "completed",
@@ -81,7 +81,7 @@ function replay() {
                 });
 
                 await initial.beginThreadRun(
-                  task,
+                  mission,
                   parentRunId,
                   "Inspect the workspace.",
                   false,
@@ -89,7 +89,7 @@ function replay() {
                 );
 
                 await initial.appendThreadEvent({
-                  taskId: task.id,
+                  missionId: mission.id,
                   runId: parentRunId,
                   type: "run-status",
                   status: "running",
@@ -124,7 +124,7 @@ function replay() {
                     {
                       onToolActivity: async (activity) => {
                         await initial.appendThreadEvent({
-                          taskId: task.id,
+                          missionId: mission.id,
                           runId: parentRunId,
                           type: "tool-activity",
                           ...activity,
@@ -135,7 +135,7 @@ function replay() {
                 });
 
                 await initial.beginChildRun(
-                  task.id,
+                  mission.id,
                   parentRunId,
                   childRunId,
                   "Read independently",
@@ -162,7 +162,7 @@ function replay() {
                     {
                       onToolActivity: async (activity) => {
                         await initial.appendThreadEvent({
-                          taskId: task.id,
+                          missionId: mission.id,
                           runId: childRunId,
                           type: "tool-activity",
                           ...activity,
@@ -173,7 +173,7 @@ function replay() {
                 });
 
                 await initial.appendThreadEvent({
-                  taskId: task.id,
+                  missionId: mission.id,
                   runId: childRunId,
                   type: "run-status",
                   status: "failed",
@@ -181,14 +181,14 @@ function replay() {
                 });
 
                 await initial.appendThreadEvent({
-                  taskId: task.id,
+                  missionId: mission.id,
                   runId: parentRunId,
                   type: "run-status",
                   status: "completed",
                   message: null,
                 });
 
-                return { task, oldRunId, parentRunId, childRunId };
+                return { mission, oldRunId, parentRunId, childRunId };
               }),
             (initial) => attempt(() => initial.close()).pipe(Effect.orDie),
           );
@@ -202,14 +202,14 @@ function replay() {
                 let watermark = 0;
 
                 do {
-                  const replayPage = await database.threadReplay(task.id, cursor);
+                  const replayPage = await database.threadReplay(mission.id, cursor);
                   const decoded = decodeResponse(
                     Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))(
                       JSON.stringify({
                         id: "replay-request",
                         type: "thread-state",
-                        task,
-                        threadId: task.id,
+                        mission,
+                        threadId: mission.id,
                         ...replayPage,
                       }),
                     ),
@@ -223,10 +223,10 @@ function replay() {
                   watermark = decoded.watermark;
                 } while (cursor < watermark);
 
-                const empty = await database.threadReplay(task.id, watermark);
+                const empty = await database.threadReplay(mission.id, watermark);
 
                 return {
-                  task,
+                  mission,
                   oldRunId,
                   parentRunId,
                   childRunId,

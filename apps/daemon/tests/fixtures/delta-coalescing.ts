@@ -59,8 +59,8 @@ async function streamReply(
     coalescing,
   );
 
-  const task = await manager.start({
-    type: "start-task",
+  const mission = await manager.start({
+    type: "start-mission",
     projectId,
     agentAccountId,
     model: null,
@@ -79,7 +79,7 @@ async function streamReply(
   const events: ThreadEvent[] = [];
 
   for (let cursor = 0; ;) {
-    const replay = await database.threadReplay(task.id, cursor);
+    const replay = await database.threadReplay(mission.id, cursor);
 
     events.push(...replay.events);
 

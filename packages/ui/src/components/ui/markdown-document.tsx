@@ -180,7 +180,7 @@ const blockOptions = [
   ),
   new BlockOption(
     "To-do list",
-    ["todo", "task", "checkbox", "checklist"],
+    ["todo", "mission", "checkbox", "checklist"],
     <IconChecklist />,
     (editor) => editor.dispatchCommand(INSERT_CHECK_LIST_COMMAND, undefined)
   ),

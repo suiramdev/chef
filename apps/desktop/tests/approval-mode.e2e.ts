@@ -21,12 +21,12 @@ async function snapshot(window: Page) {
   return reply.snapshot;
 }
 
-async function events(window: Page, taskId: string): Promise<ThreadEvent[]> {
+async function events(window: Page, missionId: string): Promise<ThreadEvent[]> {
   const collected: ThreadEvent[] = [];
   let cursor = 0;
 
   for (;;) {
-    const reply = await request(window, { type: "thread", taskId, after: cursor });
+    const reply = await request(window, { type: "thread", missionId, after: cursor });
 
     if (reply.type !== "thread-state") throw new Error("Expected thread replay");
     collected.push(...reply.events);
@@ -36,7 +36,7 @@ async function events(window: Page, taskId: string): Promise<ThreadEvent[]> {
   }
 }
 
-test("auto-approve runs a Task's commands without approval cards, survives restart, and switching back to ask restores approvals", async () => {
+test("auto-approve runs a Mission's commands without approval cards, survives restart, and switching back to ask restores approvals", async () => {
   test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
   await withDesktop(async (desktop) => {
@@ -62,8 +62,8 @@ test("auto-approve runs a Task's commands without approval cards, survives resta
     });
 
     if (created.type !== "project-created") throw new Error("Expected a real Project");
-    await window.getByRole("link", { name: "New task", exact: true }).click();
-    const form = window.getByRole("form", { name: "New task", exact: true });
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
+    const form = window.getByRole("form", { name: "New mission", exact: true });
     const harness = form.getByRole("button", { name: /^Model: / });
 
     await expect(harness).toHaveAccessibleName(/^Model: Claude/);
@@ -96,7 +96,7 @@ test("auto-approve runs a Task's commands without approval cards, survives resta
     await form.getByLabel("Prompt", { exact: true }).fill(prompt);
     await form.getByRole("button", { name: "Start thread", exact: true }).click();
 
-    await expect(window).toHaveURL(/#\/tasks\//);
+    await expect(window).toHaveURL(/#\/missions\//);
 
     const locate = (page: typeof window) => ({
       approval: page.getByRole("region", { name: "Agent approval", exact: true }),
@@ -124,13 +124,13 @@ test("auto-approve runs a Task's commands without approval cards, survives resta
     await expect(activity).not.toContainText("Waiting for your approval");
 
     const started = await snapshot(window);
-    const task = started.tasks.find((item) => item.projectId === created.projectId);
+    const mission = started.missions.find((item) => item.projectId === created.projectId);
 
-    if (!task) throw new Error("Expected the durable Task");
+    if (!mission) throw new Error("Expected the durable Mission");
 
-    expect(task.approvalMode).toBe("auto");
+    expect(mission.approvalMode).toBe("auto");
     expect(
-      (await events(window, task.id)).filter((event) => event.type === "approval-requested"),
+      (await events(window, mission.id)).filter((event) => event.type === "approval-requested"),
     ).toHaveLength(0);
 
     expect(await window.evaluate(() => document.body.dataset.sawAwaitingApproval)).toBe("false");
@@ -139,11 +139,11 @@ test("auto-approve runs a Task's commands without approval cards, survives resta
     await desktop.stopDaemon();
     window = await desktop.launch(environment);
     await window.emulateMedia({ reducedMotion: "reduce" });
-    await window.evaluate((taskId) => {
-      location.hash = `/tasks/${taskId}`;
-    }, task.id);
+    await window.evaluate((missionId) => {
+      location.hash = `/missions/${missionId}`;
+    }, mission.id);
 
-    await expect(window.getByRole("heading", { name: task.name, exact: true })).toBeVisible();
+    await expect(window.getByRole("heading", { name: mission.name, exact: true })).toBeVisible();
 
     ({ approval, activity, messages } = locate(window));
 
@@ -177,13 +177,13 @@ test("auto-approve runs a Task's commands without approval cards, survives resta
     await expect(activity.last().getByRole("listitem")).toContainText("Waiting for your approval");
 
     expect(
-      (await events(window, task.id)).filter((event) => event.type === "approval-requested"),
+      (await events(window, mission.id)).filter((event) => event.type === "approval-requested"),
     ).toHaveLength(1);
 
     await expect
       .poll(
         async () =>
-          (await snapshot(window)).tasks.find((item) => item.id === task.id)?.approvalMode,
+          (await snapshot(window)).missions.find((item) => item.id === mission.id)?.approvalMode,
       )
       .toBe("ask");
 

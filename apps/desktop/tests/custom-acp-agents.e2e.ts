@@ -14,7 +14,7 @@ async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
 
-test("a custom ACP agent is added from Add Provider, keeps its env values hidden, is edited and answers a Task", async () => {
+test("a custom ACP agent is added from Add Provider, keeps its env values hidden, is edited and answers a Mission", async () => {
   test.skip(process.platform === "win32", "The fake ACP agent is a POSIX executable");
   test.setTimeout(120_000);
   await withDesktop(async (desktop) => {
@@ -118,8 +118,8 @@ test("a custom ACP agent is added from Add Provider, keeps its env values hidden
       location.hash = "/";
     });
 
-    await window.getByRole("link", { name: "New task", exact: true }).click();
-    const form = window.getByRole("form", { name: "New task", exact: true });
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
+    const form = window.getByRole("form", { name: "New mission", exact: true });
 
     await form.getByRole("button", { name: /^Model: / }).click();
     const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
@@ -131,11 +131,11 @@ test("a custom ACP agent is added from Add Provider, keeps its env values hidden
     await form.getByLabel("Prompt", { exact: true }).fill("Say hello");
     await form.getByRole("button", { name: "Start thread", exact: true }).click();
 
-    await expect(window).toHaveURL(/#\/tasks\//);
+    await expect(window).toHaveURL(/#\/missions\//);
     await expect(
       window.getByRole("article", { name: "custom-acp message", exact: true }),
     ).toContainText("FAKE_ACP_GREETING=bonjour", { timeout: 20_000 });
 
-    await desktop.screenshot(test.info().outputPath("custom-agent-task.png"));
+    await desktop.screenshot(test.info().outputPath("custom-agent-mission.png"));
   });
 });

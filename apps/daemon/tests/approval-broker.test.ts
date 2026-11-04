@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { type ApprovalRule, defaultTaskLayout, type Task } from "@chef/domain";
+import { type ApprovalRule, defaultMissionLayout, type Mission } from "@chef/domain";
 
 import type { AgentApprovalRequest } from "../src/agents";
 import {
@@ -33,7 +33,10 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-function task(approvalMode: Task["approvalMode"], harnessId: Task["harnessId"] = "claude"): Task {
+function mission(
+  approvalMode: Mission["approvalMode"],
+  harnessId: Mission["harnessId"] = "claude",
+): Mission {
   return {
     id: randomUUID(),
     projectId: randomUUID(),
@@ -47,19 +50,19 @@ function task(approvalMode: Task["approvalMode"], harnessId: Task["harnessId"] =
     name: "Approvals",
     mode: "checkout",
     workspaces: [],
-    layout: defaultTaskLayout,
+    layout: defaultMissionLayout,
     lastActivityAt: new Date(0).toISOString(),
     lastReadAt: null,
     archivedAt: null,
   };
 }
 
-function harness(approvalMode: Task["approvalMode"], harnessId?: Task["harnessId"]) {
+function harness(approvalMode: Mission["approvalMode"], harnessId?: Mission["harnessId"]) {
   const rules = new Map<string, ApprovalRule[]>();
   const emitted: EventBody[] = [];
   const root: TestRun = {
     id: randomUUID(),
-    task: task(approvalMode, harnessId),
+    mission: mission(approvalMode, harnessId),
     controller: new AbortController(),
     approvals: new Map(),
     children: new Map(),
@@ -72,9 +75,9 @@ function harness(approvalMode: Task["approvalMode"], harnessId?: Task["harnessId
       addApprovalRule: async (repositoryId, rule) => {
         rules.set(repositoryId, [...(rules.get(repositoryId) ?? []), rule]);
       },
-      setTaskPlanMode: async () => true,
+      setMissionPlanMode: async () => true,
     },
-    run: (taskId) => (taskId === root.task.id ? root : undefined),
+    run: (missionId) => (missionId === root.mission.id ? root : undefined),
     emit: async (_run, events) => {
       emitted.push(...events);
     },
@@ -149,8 +152,8 @@ test("auto mode still asks for questions and plans", async () => {
   const planned = approve(request({ toolName: "ExitPlanMode", plan: "Do it" }));
   const [, planId] = await requested(2);
 
-  await broker.respond(root.task.id, questionId!, "allow", { "Which?": "This" });
-  await broker.respond(root.task.id, planId!, "deny");
+  await broker.respond(root.mission.id, questionId!, "allow", { "Which?": "This" });
+  await broker.respond(root.mission.id, planId!, "deny");
 
   expect(await asked).toEqual({ decision: "allow", answers: { "Which?": "This" } });
   expect((await planned).decision).toBe("deny");
@@ -166,14 +169,14 @@ test("respond resolves the pending approval and remembers an always allow", asyn
 
   expect(emitted[0]).toMatchObject({ type: "approval-requested", alwaysAllow: {} });
 
-  await broker.respond(root.task.id, approvalId!, "allow", undefined, "always");
+  await broker.respond(root.mission.id, approvalId!, "allow", undefined, "always");
 
   expect(await first).toEqual({ decision: "allow", answers: undefined });
   expect(rules.get("repo")).toHaveLength(1);
   expect(emitted).toContainEqual({ type: "approval-resolved", approvalId, decision: "allow" });
   expect(await approve(request())).toEqual({ decision: "allow" });
 
-  await expect(broker.respond(root.task.id, approvalId!, "allow")).rejects.toThrow(
+  await expect(broker.respond(root.mission.id, approvalId!, "allow")).rejects.toThrow(
     "can no longer be answered",
   );
 });
@@ -218,7 +221,7 @@ test("auto mode asks before touching a protected checkout", async () => {
     expect.objectContaining({ type: "approval-requested", alwaysAllow: undefined }),
   );
 
-  for (const id of ids) await broker.respond(root.task.id, id, "deny");
+  for (const id of ids) await broker.respond(root.mission.id, id, "deny");
 
   expect((await direct).decision).toBe("deny");
   expect((await relative).decision).toBe("deny");
@@ -245,10 +248,10 @@ test("a remembered rule allows edits outside protected directories but not insid
   expect(emitted[0]).toMatchObject({ type: "approval-requested", alwaysAllow: undefined });
 
   await expect(
-    broker.respond(root.task.id, approvalId!, "allow", undefined, "always"),
+    broker.respond(root.mission.id, approvalId!, "allow", undefined, "always"),
   ).rejects.toThrow("Chef can't remember this request");
 
-  await broker.respond(root.task.id, approvalId!, "allow");
+  await broker.respond(root.mission.id, approvalId!, "allow");
 
   expect((await pending).decision).toBe("allow");
 });
@@ -277,7 +280,7 @@ test("approval status names the run's engine", async () => {
       message: `${name} finished planning. Review the plan before it continues.`,
     });
 
-    for (const id of ids) await broker.respond(root.task.id, id, "deny");
+    for (const id of ids) await broker.respond(root.mission.id, id, "deny");
     await Promise.all([asked, planned]);
   }
 });
@@ -299,7 +302,7 @@ test("a withdrawn approval clears its card and resumes the run", async () => {
     { type: "run-status", status: "awaiting-approval", message: null },
   ]);
 
-  await expect(broker.respond(root.task.id, firstId!, "allow")).rejects.toThrow(
+  await expect(broker.respond(root.mission.id, firstId!, "allow")).rejects.toThrow(
     "can no longer be answered",
   );
 
@@ -307,8 +310,8 @@ test("a withdrawn approval clears its card and resumes the run", async () => {
   const third = approve(request({ signal: other.signal }));
   const [, , thirdId] = await requested(3);
 
-  await broker.respond(root.task.id, secondId!, "allow");
-  await broker.respond(root.task.id, thirdId!, "deny");
+  await broker.respond(root.mission.id, secondId!, "allow");
+  await broker.respond(root.mission.id, thirdId!, "deny");
   other.abort();
 
   expect((await second).decision).toBe("allow");

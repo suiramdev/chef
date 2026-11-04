@@ -77,7 +77,7 @@ class Threads {
           if (event.type === "approval-requested" && !answeredCallIds.has(event.callId ?? "")) {
             this.failures.push(new Error(`Unexpected approval request for ${event.callId}`));
             void this.manager
-              .respond(event.taskId, event.approvalId, "deny")
+              .respond(event.missionId, event.approvalId, "deny")
               .catch((cause: unknown) => this.failures.push(cause));
           }
 
@@ -131,8 +131,8 @@ async function start(
   agentAccountId: string,
   scenario: ControlledScenario,
 ) {
-  const task = await threads.manager.start({
-    type: "start-task",
+  const mission = await threads.manager.start({
+    type: "start-mission",
     projectId,
     agentAccountId,
     model: null,
@@ -144,7 +144,7 @@ async function start(
     context: { mentions: [], attachmentIds: [] },
   });
 
-  return task.id;
+  return mission.id;
 }
 
 await runPromise(
@@ -304,7 +304,13 @@ await runPromise(
               threads.approval("npm-second"),
             ]);
 
-            await threads.manager.respond(npm.taskId, npm.approvalId, "allow", undefined, "always");
+            await threads.manager.respond(
+              npm.missionId,
+              npm.approvalId,
+              "allow",
+              undefined,
+              "always",
+            );
 
             await threads.finished(npm.runId);
             assert.ok(
@@ -335,14 +341,14 @@ await runPromise(
 
             const again = await threads.approval("status-again");
             assert.deepEqual(again.alwaysAllow, { label: "`git status` commands in pantry" });
-            await threads.manager.respond(again.taskId, again.approvalId, "allow");
+            await threads.manager.respond(again.missionId, again.approvalId, "allow");
 
             await threads.finished(again.runId);
             assert.deepEqual(threads.requestedCallIds(again.runId), ["status-again"]);
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 
-        process.stdout.write("Remembered approvals persisted across runs, tasks and restart.\n");
+        process.stdout.write("Remembered approvals persisted across runs, missions and restart.\n");
       }),
     (directory) =>
       attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),

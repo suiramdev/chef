@@ -262,7 +262,7 @@ function SkillsCatalog({ accounts }: { accounts: ReadonlyArray<AgentAccount> }) 
 }
 
 const pageDescription =
-  "Instructions Claude Code loads when a task needs them. Mention one with / in the composer.";
+  "Instructions Claude Code loads when a mission needs them. Mention one with / in the composer.";
 
 type RowProps = {
   account: AgentAccount;

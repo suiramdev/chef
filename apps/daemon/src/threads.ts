@@ -1,22 +1,28 @@
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readdir, readFile, rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
 import type { Database } from "@chef/database";
 import {
-  defaultTaskLayout,
-  defaultTaskName,
+  defaultMissionLayout,
+  defaultMissionName,
   type ThreadStatus,
   type MessageAttachment,
   type Project,
   type PromptQueue as PromptQueueView,
-  type Task,
-  type TaskActivity,
+  type Mission,
+  type MissionActivity,
 } from "@chef/domain";
-import type { MessageDelivery, SendMessageCommand, StartTaskCommand } from "@chef/protocol";
+import type { MessageDelivery, SendMessageCommand, StartMissionCommand } from "@chef/protocol";
+import { Effect, Option } from "effect";
 
 import { AgentAccountManager, type ResolvedAgentAccount } from "./agent-accounts";
 import { runEngineTurn, type AgentImage } from "./agents";
 import { unsupportedEngineOption, type RequestedEngineOptions } from "./engines/EngineOptions";
 import { EngineRegistry } from "./engines/EngineRegistry";
+import { attempt, runPromise } from "./errors";
+import { withoutGitEnvironment } from "./processes";
 import { AttachmentService } from "./threads/AttachmentService";
 import type { Coalescing } from "./threads/EventProjector";
 import { makeGenerate } from "./threads/Generation";
@@ -25,6 +31,90 @@ import { PromptQueue } from "./threads/PromptQueue";
 import { RunService, type ThreadCallbacks } from "./threads/RunService";
 
 export type { LiveRun } from "./threads/RunService";
+
+function git(directory: string, args: string[], signal?: AbortSignal): Promise<string> {
+  signal?.throwIfAborted();
+  const { promise, resolve, reject } = Promise.withResolvers<string>();
+  const child = spawn("git", ["-C", directory, ...args], {
+    env: {
+      ...withoutGitEnvironment(process.env),
+      GIT_TERMINAL_PROMPT: "0",
+    },
+    stdio: ["ignore", "pipe", "ignore"],
+    detached: process.platform !== "win32",
+  });
+
+  let stdout = "";
+  let failure: Error | undefined;
+  const stop = () => {
+    const pid = child.pid;
+
+    if (pid === undefined) return;
+    Effect.runSync(
+      Effect.ignore(
+        Effect.try(() => process.kill(process.platform === "win32" ? pid : -pid, "SIGKILL")),
+      ),
+    );
+  };
+
+  const timer = setTimeout(
+    () => {
+      failure = new Error("Git command timed out");
+      stop();
+    },
+    signal ? 120000 : 5000,
+  );
+
+  signal?.addEventListener("abort", stop, { once: true });
+  child.stdout.on("data", (data: Buffer) => {
+    stdout += data.toString();
+  });
+
+  child.once("error", (error) => {
+    failure = error;
+  });
+
+  child.once("close", (code) => {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+
+    if (signal?.aborted) reject(signal.reason);
+    else if (failure || code !== 0) reject(failure ?? new Error("Git command failed"));
+    else resolve(stdout.replace(/\r?\n$/, ""));
+  });
+
+  return promise;
+}
+
+// SAFETY: callers pass only folders Chef moved into its trash; Git prunes only worktrees whose folder is gone.
+export function discardTrashedFolder(folder: string, signal: AbortSignal): Promise<void> {
+  return runPromise(
+    Effect.gen(function* () {
+      const children = yield* attempt(() => readdir(folder, { withFileTypes: true })).pipe(
+        Effect.orElseSucceed(() => []),
+      );
+
+      const repositories = new Set<string>();
+
+      for (const child of children) {
+        if (!child.isDirectory()) continue;
+        const pointer = yield* attempt(() =>
+          readFile(join(folder, child.name, ".git"), "utf8"),
+        ).pipe(Effect.option);
+
+        const gitDirectory = Option.getOrUndefined(pointer)?.match(/^gitdir: (.+)$/m)?.[1];
+
+        if (gitDirectory && gitDirectory.startsWith("/"))
+          repositories.add(dirname(dirname(gitDirectory)));
+      }
+
+      for (const repository of repositories)
+        yield* attempt(() => git(repository, ["worktree", "prune"], signal)).pipe(Effect.ignore);
+
+      yield* attempt(() => rm(folder, { recursive: true, force: true }));
+    }),
+  );
+}
 
 function assertEngineOptions(
   account: ResolvedAgentAccount["account"],
@@ -71,7 +161,7 @@ export class ThreadManager {
     });
   }
 
-  async start(command: StartTaskCommand): Promise<Task> {
+  async start(command: StartMissionCommand): Promise<Mission> {
     const snapshot = await this.database.snapshot();
     const project = snapshot.projects.find((item) => item.id === command.projectId);
 
@@ -86,10 +176,10 @@ export class ThreadManager {
     });
 
     const createdAt = new Date().toISOString();
-    const task: Task = {
+    const mission: Mission = {
       id: randomUUID(),
       projectId: project.id,
-      name: defaultTaskName,
+      name: defaultMissionName,
       mode: command.mode,
       harnessId: agent.account.harnessId,
       agentAccountId: agent.account.id,
@@ -99,7 +189,7 @@ export class ThreadManager {
       approvalMode: command.approvalMode,
       planMode: command.planMode ?? false,
       workspaces: [],
-      layout: defaultTaskLayout,
+      layout: defaultMissionLayout,
       lastActivityAt: createdAt,
       lastReadAt: createdAt,
       archivedAt: null,
@@ -118,7 +208,7 @@ export class ThreadManager {
       throw new ThreadError("Choose one base branch per Repository of this Project.", "repository");
 
     await this.runs.reserve(
-      task,
+      mission,
       project,
       agent,
       command.prompt,
@@ -127,11 +217,11 @@ export class ThreadManager {
       baseBranches,
     );
 
-    return task;
+    return mission;
   }
 
   async send(command: SendMessageCommand): Promise<MessageDelivery> {
-    const threadId = command.threadId ?? command.taskId;
+    const threadId = command.threadId ?? command.missionId;
 
     if (!this.runs.busy(threadId)) {
       await this.begin(command, true);
@@ -186,31 +276,33 @@ export class ThreadManager {
     if (!taken) throw new ThreadError("This queued message was already sent or removed.");
     const { message, index, paused } = taken;
 
-    try {
+    const result = await (async () => {
       if (!this.runs.busy(threadId)) {
         await this.begin(message.command, false);
 
-        return "started";
+        return "started" as const;
       }
 
       if (!(await this.steer(message.command, "required")))
         throw new ThreadError("The agent can't take this message right now, so it stays queued.");
 
-      return "steered";
-    } catch (cause) {
-      this.queue.restore(message, index, paused);
+      return "steered" as const;
+    })()
+      .catch((cause: unknown) => {
+        this.queue.restore(message, index, paused);
 
-      throw cause;
-    } finally {
-      await this.callbacks.snapshotChanged();
-    }
+        throw cause;
+      })
+      .finally(() => this.callbacks.snapshotChanged());
+
+    return result;
   }
 
   private async steer(
     command: SendMessageCommand,
     intent: "never" | "requested" | "required",
   ): Promise<boolean> {
-    const { task, project, agent } = await this.resolve(command);
+    const { mission, project, agent } = await this.resolve(command);
 
     if (
       intent === "required" &&
@@ -218,37 +310,49 @@ export class ThreadManager {
     )
       throw new ThreadError("This agent can't take messages mid-response.");
 
-    const skills = await this.runs.validate(task, project, agent, command.prompt, command.context);
+    const skills = await this.runs.validate(
+      mission,
+      project,
+      agent,
+      command.prompt,
+      command.context,
+    );
 
     return (
       intent !== "never" &&
-      this.runs.steer(command.threadId ?? task.id, project, command.prompt, command.context, skills)
+      this.runs.steer(
+        command.threadId ?? mission.id,
+        project,
+        command.prompt,
+        command.context,
+        skills,
+      )
     );
   }
 
   private async resolve(
     command: SendMessageCommand,
-  ): Promise<{ task: Task; project: Project; agent: ResolvedAgentAccount }> {
+  ): Promise<{ mission: Mission; project: Project; agent: ResolvedAgentAccount }> {
     const snapshot = await this.database.snapshot();
-    const task = snapshot.tasks.find((item) => item.id === command.taskId);
-    const project = snapshot.projects.find((item) => item.id === task?.projectId);
+    const mission = snapshot.missions.find((item) => item.id === command.missionId);
+    const project = snapshot.projects.find((item) => item.id === mission?.projectId);
 
-    if (!task || !project) throw new ThreadError("This Task no longer exists.");
-    await this.target(task.id, command.threadId);
+    if (!mission || !project) throw new ThreadError("This Mission no longer exists.");
+    await this.target(mission.id, command.threadId);
 
-    if (!task.harnessId)
+    if (!mission.harnessId)
       throw new ThreadError(
-        "This historical Task contains terminal Sessions, not an agent thread. Start a new thread in its Project.",
+        "This historical Mission contains terminal Sessions, not an agent thread. Start a new thread in its Project.",
         "account",
       );
 
-    if (!task.agentAccountId)
-      throw new ThreadError("This Task's agent account is unavailable.", "account");
+    if (!mission.agentAccountId)
+      throw new ThreadError("This Mission's agent account is unavailable.", "account");
 
-    const agent = await this.accounts.resolve(task.agentAccountId);
+    const agent = await this.accounts.resolve(mission.agentAccountId);
 
-    if (agent.account.harnessId !== task.harnessId)
-      throw new ThreadError("This Task's agent account association is invalid.", "account");
+    if (agent.account.harnessId !== mission.harnessId)
+      throw new ThreadError("This Mission's agent account association is invalid.", "account");
 
     assertEngineOptions(agent.account, {
       effort: command.effort,
@@ -258,8 +362,8 @@ export class ThreadManager {
     });
 
     return {
-      task: {
-        ...task,
+      mission: {
+        ...mission,
         model: command.model,
         effort: command.effort,
         fastMode: command.fastMode,
@@ -272,13 +376,13 @@ export class ThreadManager {
   }
 
   private begin(command: SendMessageCommand, resume: boolean): Promise<void> {
-    const threadId = command.threadId ?? command.taskId;
+    const threadId = command.threadId ?? command.missionId;
 
     return this.runs.claim(threadId, async () => {
-      const { task, project, agent } = await this.resolve(command);
+      const { mission, project, agent } = await this.resolve(command);
 
       await this.runs.reserve(
-        task,
+        mission,
         project,
         agent,
         command.prompt,
@@ -317,9 +421,7 @@ export class ThreadManager {
 
     if (!message) return;
 
-    try {
-      await this.begin(message.command, true);
-    } catch (cause) {
+    await this.begin(message.command, true).catch(async (cause: unknown) => {
       this.queue.restore(message);
 
       if (!this.runs.busy(threadId)) {
@@ -328,55 +430,55 @@ export class ThreadManager {
       }
 
       await this.callbacks.snapshotChanged();
-    }
+    });
   }
 
-  async create(taskId: string): Promise<string> {
+  async create(missionId: string): Promise<string> {
     if (this.runs.closing) throw new ThreadError("The local service is shutting down.");
-    const task = (await this.database.snapshot()).tasks.find((item) => item.id === taskId);
+    const mission = (await this.database.snapshot()).missions.find((item) => item.id === missionId);
 
-    if (!task) throw new ThreadError("This Task no longer exists.");
-    if (!task.harnessId)
+    if (!mission) throw new ThreadError("This Mission no longer exists.");
+    if (!mission.harnessId)
       throw new ThreadError(
-        "This historical Task contains terminal Sessions, not an agent thread. Start a new thread in its Project.",
+        "This historical Mission contains terminal Sessions, not an agent thread. Start a new thread in its Project.",
         "account",
       );
 
-    return this.database.createThread(taskId);
+    return this.database.createThread(missionId);
   }
 
-  async target(taskId: string, threadId = taskId): Promise<string> {
-    if ((await this.database.threadTask(threadId)) !== taskId)
-      throw new ThreadError("This thread no longer belongs to the Task.");
+  async target(missionId: string, threadId = missionId): Promise<string> {
+    if ((await this.database.threadMission(threadId)) !== missionId)
+      throw new ThreadError("This thread no longer belongs to the Mission.");
 
     return threadId;
   }
 
-  async replay(taskId: string, threadId = taskId, after = 0) {
-    const task = (await this.database.snapshot()).tasks.find((item) => item.id === taskId);
+  async replay(missionId: string, threadId = missionId, after = 0) {
+    const mission = (await this.database.snapshot()).missions.find((item) => item.id === missionId);
 
-    if (!task) throw new ThreadError("This Task no longer exists.");
-    await this.target(taskId, threadId);
+    if (!mission) throw new ThreadError("This Mission no longer exists.");
+    await this.target(missionId, threadId);
     const replay = await this.database.threadReplay(threadId, after);
 
-    return { task, threadId, ...replay };
+    return { mission, threadId, ...replay };
   }
 
-  activity(): TaskActivity[] {
+  activity(): MissionActivity[] {
     return this.runs.activity();
   }
 
-  // SAFETY: thread ids are unique across Tasks, so a run is found by its thread alone.
+  // SAFETY: thread ids are unique across Missions, so a run is found by its thread alone.
   cancel(threadId: string): Promise<void> {
     return this.runs.cancel(threadId);
   }
 
-  async rewind(taskId: string, threadId: string, messageId: string): Promise<void> {
-    const task = (await this.database.snapshot()).tasks.find((item) => item.id === taskId);
+  async rewind(missionId: string, threadId: string, messageId: string): Promise<void> {
+    const mission = (await this.database.snapshot()).missions.find((item) => item.id === missionId);
 
-    if (!task) throw new ThreadError("This Task no longer exists.");
-    if (!task.harnessId || !EngineRegistry.find(task.harnessId)?.capabilities.session.rewind)
-      throw new ThreadError("This Task's harness doesn't support rewinding.");
+    if (!mission) throw new ThreadError("This Mission no longer exists.");
+    if (!mission.harnessId || !EngineRegistry.find(mission.harnessId)?.capabilities.session.rewind)
+      throw new ThreadError("This Mission's harness doesn't support rewinding.");
 
     await this.runs.rewind(threadId, messageId);
   }
@@ -402,10 +504,10 @@ export class ThreadManager {
   }
 
   attachmentContent(
-    taskId: string,
+    missionId: string,
     attachmentId: string,
   ): Promise<{ attachment: MessageAttachment; data: string }> {
-    return this.attachments.attachmentContent(taskId, attachmentId);
+    return this.attachments.attachmentContent(missionId, attachmentId);
   }
 
   stagedAttachments(

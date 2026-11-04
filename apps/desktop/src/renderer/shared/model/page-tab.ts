@@ -3,9 +3,9 @@ import { createContext, useContext } from "react";
 declare module "@tanstack/history" {
   interface HistoryState {
     replacesTab?: string;
-    newTaskDraft?: string;
-    newTaskPrompt?: string;
-    newTaskDraftId?: string;
+    newMissionDraft?: string;
+    newMissionPrompt?: string;
+    newMissionDraftId?: string;
   }
 }
 

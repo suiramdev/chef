@@ -8,8 +8,8 @@ import {
   Bot,
   CustomAcpAgent,
   ThreadEvent,
-  defaultTaskLayout,
-  defaultTaskName,
+  defaultMissionLayout,
+  defaultMissionName,
   DiffSession,
   Draft,
   ForgeHost,
@@ -29,11 +29,11 @@ import {
   Session,
   TerminalEvent,
   TerminalSession,
-  Task,
+  Mission,
   Thread,
-  TaskId,
-  TaskLayout,
-  TaskWorkspace,
+  MissionId,
+  MissionLayout,
+  MissionWorkspace,
   withoutRewoundRuns,
 } from "@chef/domain";
 import { Cause, Effect, Exit, ManagedRuntime, Option, Schema, Struct } from "effect";
@@ -44,7 +44,7 @@ import * as SqliteClient from "./sqlite-client";
 type RunUsageEvent = Extract<ThreadEvent, { type: "run-usage" }>;
 
 export type ActivityEvents = {
-  taskStarts: ReadonlyArray<string>;
+  missionStarts: ReadonlyArray<string>;
   prompts: ReadonlyArray<string>;
   cumulativeUsage: ReadonlyArray<RunUsageEvent>;
 };
@@ -59,13 +59,13 @@ export const GenerationUsageKind = Schema.Literals([
 export type GenerationUsageKind = typeof GenerationUsageKind.Type;
 
 export type GenerationUsage = {
-  taskUsage: ReadonlyArray<RunUsageEvent>;
+  missionUsage: ReadonlyArray<RunUsageEvent>;
   standalone: ReadonlyArray<{ kind: GenerationUsageKind; createdAt: string; report: RunUsage }>;
 };
 
 type WithoutSequence<T> = T extends unknown ? Omit<T, "sequence" | "createdAt"> : never;
 
-// SAFETY: frozen shapes of the layouts stored before Tasks and Threads; only the legacy migration chain reads them.
+// SAFETY: frozen shapes of the layouts stored before Missions and Threads; only the legacy migration chain reads them.
 const LegacyPane = Schema.Struct({
   id: Schema.String,
   kind: Schema.Literals(["chat", "terminal", "changes", "pull-request"]),
@@ -96,8 +96,8 @@ const LegacyLayout = Schema.Struct({
 
 type LegacyLayout = typeof LegacyLayout.Type;
 
-// SAFETY: renames happen in two passes, "thread" to "task" first, so the old conversations table can take the name threads.
-const renameToTasksAndThreads = Effect.gen(function* () {
+// SAFETY: renames happen in two passes, "thread" to "mission" first, so the old conversations table can take the name threads.
+const renameToMissionsAndThreads = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const tables = () =>
     sql<{ name: string }>`SELECT name FROM sqlite_master
@@ -106,7 +106,7 @@ const renameToTasksAndThreads = Effect.gen(function* () {
     );
 
   for (const [from, to] of [
-    ["thread", "task"],
+    ["thread", "mission"],
     ["conversation", "thread"],
   ] as const) {
     for (const table of yield* tables())
@@ -128,14 +128,14 @@ const renameToTasksAndThreads = Effect.gen(function* () {
       AND (name LIKE '%thread%' OR name LIKE '%conversation%')`;
 
   for (const index of indexes) {
-    const name = index.name.replaceAll("thread", "task").replaceAll("conversation", "thread");
+    const name = index.name.replaceAll("thread", "mission").replaceAll("conversation", "thread");
 
     yield* sql.unsafe(`DROP INDEX "${index.name}"`);
     yield* sql.unsafe(index.sql.replace(index.name, name));
   }
 
   yield* sql`UPDATE thread_events SET event = json_remove(
-      json_set(event, '$.taskId', json_extract(event, '$.threadId')), '$.threadId')
+      json_set(event, '$.missionId', json_extract(event, '$.threadId')), '$.threadId')
     WHERE json_extract(event, '$.threadId') IS NOT NULL`;
 
   yield* sql`UPDATE thread_events SET event = json_set(event, '$.type', 'thread-rewound')
@@ -144,13 +144,13 @@ const renameToTasksAndThreads = Effect.gen(function* () {
   yield* sql`UPDATE thread_events SET event = json_set(event, '$.context.mentions', (
       SELECT json_group_array(CASE WHEN json_extract(mention.value, '$.target.type') = 'thread'
         THEN json_set(json_remove(mention.value, '$.target.threadId'),
-          '$.target.type', 'task', '$.target.taskId', json_extract(mention.value, '$.target.threadId'))
+          '$.target.type', 'mission', '$.target.missionId', json_extract(mention.value, '$.target.threadId'))
         ELSE json(mention.value) END)
       FROM json_each(event, '$.context.mentions') AS mention))
     WHERE json_extract(event, '$.type') = 'message-start'
       AND json_type(event, '$.context.mentions') = 'array'`;
 
-  yield* sql`UPDATE tasks SET layout_json = json_set(layout_json, '$.panes', (
+  yield* sql`UPDATE missions SET layout_json = json_set(layout_json, '$.panes', (
       SELECT json_group_array(CASE
         WHEN json_extract(pane.value, '$.kind') <> 'chat' THEN json(pane.value)
         WHEN json_type(pane.value, '$.conversationId') IS NULL
@@ -163,10 +163,10 @@ const renameToTasksAndThreads = Effect.gen(function* () {
   yield* sql`ALTER TABLE threads ADD COLUMN last_activity_at TEXT NOT NULL DEFAULT ''`;
   yield* sql`ALTER TABLE threads ADD COLUMN last_read_at TEXT`;
   yield* sql`UPDATE threads SET
-      last_activity_at = (SELECT last_activity_at FROM tasks WHERE tasks.id = threads.task_id),
-      last_read_at = (SELECT last_read_at FROM tasks WHERE tasks.id = threads.task_id)`;
+      last_activity_at = (SELECT last_activity_at FROM missions WHERE missions.id = threads.mission_id),
+      last_read_at = (SELECT last_read_at FROM missions WHERE missions.id = threads.mission_id)`;
 
-  yield* sql`UPDATE tasks SET name = ${defaultTaskName} WHERE name = 'New thread'`;
+  yield* sql`UPDATE missions SET name = ${defaultMissionName} WHERE name = 'New thread'`;
 });
 
 export type ThreadEventInput = WithoutSequence<ThreadEvent>;
@@ -231,12 +231,12 @@ export interface Database {
     machine: Machine;
     projects: ReadonlyArray<Project>;
     agentAccounts: ReadonlyArray<AgentAccount>;
-    tasks: ReadonlyArray<Task>;
+    missions: ReadonlyArray<Mission>;
     threads: ReadonlyArray<Thread>;
     sessions: ReadonlyArray<Session>;
     drafts: ReadonlyArray<Draft>;
     lastProjectId: string | null;
-    lastTaskId: string | null;
+    lastMissionId: string | null;
     disabledForgeHosts: ReadonlyArray<ForgeHost>;
     agentAccountSettings: ReadonlyArray<AgentAccountSettings>;
     rephraseSettings: RephraseSettings;
@@ -297,31 +297,31 @@ export interface Database {
   deleteProject(
     projectId: string,
   ): Promise<
-    | { status: "deleted"; taskIds: ReadonlyArray<string>; attachmentIds: ReadonlyArray<string> }
+    | { status: "deleted"; missionIds: ReadonlyArray<string>; attachmentIds: ReadonlyArray<string> }
     | { status: "missing" | "busy" }
   >;
   selectProject(projectId: string | null): Promise<void>;
-  selectTask(taskId: string): Promise<void>;
-  updateTask(task: Task): Promise<void>;
-  renameTask(taskId: string, name: string): Promise<boolean>;
-  nameTask(taskId: string, name: string): Promise<boolean>;
-  setTaskArchived(taskId: string, archived: boolean): Promise<boolean>;
-  restoreArchivedTasks(taskIds: ReadonlyArray<string>): Promise<ReadonlyArray<string>>;
-  deleteTasks(
-    taskIds: ReadonlyArray<string>,
+  selectMission(missionId: string): Promise<void>;
+  updateMission(mission: Mission): Promise<void>;
+  renameMission(missionId: string, name: string): Promise<boolean>;
+  nameMission(missionId: string, name: string): Promise<boolean>;
+  setMissionArchived(missionId: string, archived: boolean): Promise<boolean>;
+  restoreArchivedMissions(missionIds: ReadonlyArray<string>): Promise<ReadonlyArray<string>>;
+  deleteMissions(
+    missionIds: ReadonlyArray<string>,
     scope: "archived" | "any",
-  ): Promise<{ taskIds: ReadonlyArray<string>; attachmentIds: ReadonlyArray<string> }>;
-  setTaskRead(taskId: string, read: boolean): Promise<boolean>;
+  ): Promise<{ missionIds: ReadonlyArray<string>; attachmentIds: ReadonlyArray<string> }>;
+  setMissionRead(missionId: string, read: boolean): Promise<boolean>;
   setThreadRead(threadId: string, read: boolean): Promise<boolean>;
-  setTaskPlanMode(taskId: string, planMode: boolean): Promise<boolean>;
-  setTaskLayout(taskId: string, layout: TaskLayout): Promise<void>;
+  setMissionPlanMode(missionId: string, planMode: boolean): Promise<boolean>;
+  setMissionLayout(missionId: string, layout: MissionLayout): Promise<void>;
   createDraft(draft: DraftContent & { projectId: string }): Promise<string | null>;
   updateDraft(draftId: string, draft: DraftContent): Promise<boolean>;
   deleteDraft(draftId: string): Promise<boolean>;
-  markDraftLaunched(draftId: string, taskId: string): Promise<boolean>;
-  // SAFETY: omitting threadId runs in the Task's primary thread, whose id is the Task id.
+  markDraftLaunched(draftId: string, missionId: string): Promise<boolean>;
+  // SAFETY: omitting threadId runs in the Mission's primary thread, whose id is the Mission id.
   beginThreadRun(
-    task: Task,
+    mission: Mission,
     runId: string,
     prompt: string,
     create: boolean,
@@ -329,16 +329,16 @@ export interface Database {
     threadId?: string,
   ): Promise<ReadonlyArray<ThreadEvent>>;
   appendUserMessage(
-    taskId: string,
+    missionId: string,
     runId: string,
     prompt: string,
     context: ThreadRunContext,
   ): Promise<ReadonlyArray<ThreadEvent>>;
-  createThread(taskId: string): Promise<string>;
-  threadTask(threadId: string): Promise<string | null>;
-  taskThreads(taskId: string): Promise<ReadonlyArray<string>>;
-  stageAttachment(attachment: MessageAttachment, taskId?: string): Promise<void>;
-  taskAttachment(taskId: string, attachmentId: string): Promise<MessageAttachment | null>;
+  createThread(missionId: string): Promise<string>;
+  threadMission(threadId: string): Promise<string | null>;
+  missionThreads(missionId: string): Promise<ReadonlyArray<string>>;
+  stageAttachment(attachment: MessageAttachment, missionId?: string): Promise<void>;
+  missionAttachment(missionId: string, attachmentId: string): Promise<MessageAttachment | null>;
   stagedAttachment(attachmentId: string): Promise<MessageAttachment | null>;
   discardUnsentAttachments(
     stagedBefore: Date,
@@ -346,10 +346,10 @@ export interface Database {
   ): Promise<ReadonlyArray<string>>;
   appendThreadEvent(event: ThreadEventInput): Promise<ThreadEvent>;
   beginChildRun(
-    taskId: string,
+    missionId: string,
     parentRunId: string,
     runId: string,
-    task: string,
+    mission: string,
     tools: ReadonlyArray<string>,
   ): Promise<ReadonlyArray<ThreadEvent>>;
   threadReplay(
@@ -364,7 +364,7 @@ export interface Database {
   rewindThread(threadId: string, messageId: string): Promise<ThreadRewound>;
   interruptThreadRuns(): Promise<void>;
   createTerminalSession(session: TerminalSession): Promise<void>;
-  openDiffSession(taskId: string, repositoryId: string): Promise<DiffSession>;
+  openDiffSession(missionId: string, repositoryId: string): Promise<DiffSession>;
   selectDiffFile(sessionId: string, file: DiffSession["file"]): Promise<void>;
   appendTerminalEvent(event: TerminalEvent): Promise<void>;
   terminalReplay(
@@ -480,9 +480,9 @@ export async function openDatabase(filename: string): Promise<Database> {
       yield* sql
         .withTransaction(
           Effect.gen(function* () {
-            // SAFETY: legacy statements on the old thread and conversation tables run only before the rename to Tasks and Threads.
+            // SAFETY: legacy statements on the old thread and conversation tables run only before the rename to Missions and Threads.
             const [renamed] =
-              yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tasks'`;
+              yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'missions'`;
 
             yield* Effect.gen(function* () {
               yield* sql`CREATE TABLE IF NOT EXISTS machine (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), id TEXT NOT NULL)`;
@@ -806,7 +806,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                 if (!renamed && !threadColumnsNow.some((column) => column.name === "layout_json")) {
                   yield* sql.unsafe(
-                    `ALTER TABLE threads ADD COLUMN layout_json TEXT NOT NULL DEFAULT '${JSON.stringify(defaultTaskLayout)}'`,
+                    `ALTER TABLE threads ADD COLUMN layout_json TEXT NOT NULL DEFAULT '${JSON.stringify(defaultMissionLayout)}'`,
                   );
 
                   const legacyLayouts = threadColumnsNow.some(
@@ -1196,7 +1196,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               }
             });
 
-            if (!renamed) yield* renameToTasksAndThreads;
+            if (!renamed) yield* renameToMissionsAndThreads;
             const [named] = yield* sql<{ user_version: number }>`PRAGMA user_version`;
 
             if ((named?.user_version ?? 0) < 9) yield* sql`PRAGMA user_version = 9`;
@@ -1229,33 +1229,33 @@ export async function openDatabase(filename: string): Promise<Database> {
       ON CONFLICT(project_id, git_directory) DO NOTHING`;
     });
 
-  const saveWorkspaces = (task: Task) =>
+  const saveWorkspaces = (mission: Mission) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
-      for (const workspace of task.workspaces)
-        yield* sql`INSERT INTO task_workspaces (task_id, project_id, repository_id, branch, workspace_path)
-        VALUES (${task.id}, ${task.projectId}, ${workspace.repositoryId}, ${workspace.branch}, ${workspace.workspacePath})`;
+      for (const workspace of mission.workspaces)
+        yield* sql`INSERT INTO mission_workspaces (mission_id, project_id, repository_id, branch, workspace_path)
+        VALUES (${mission.id}, ${mission.projectId}, ${workspace.repositoryId}, ${workspace.branch}, ${workspace.workspacePath})`;
     });
 
-  const ensurePrimaryThread = (taskId: string) =>
+  const ensurePrimaryThread = (missionId: string) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`INSERT OR IGNORE INTO threads
-        (id, task_id, created_at, last_activity_at, last_read_at)
-      SELECT id, id, ${new Date().toISOString()}, last_activity_at, last_read_at FROM tasks
-      WHERE id = ${taskId} AND harness_id IS NOT NULL`;
+        (id, mission_id, created_at, last_activity_at, last_read_at)
+      SELECT id, id, ${new Date().toISOString()}, last_activity_at, last_read_at FROM missions
+      WHERE id = ${missionId} AND harness_id IS NOT NULL`;
     });
 
   const threadOwner = (threadId: string) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const [row] = yield* sql<{ taskId: string }>`SELECT task_id AS taskId FROM threads
+      const [row] = yield* sql<{ missionId: string }>`SELECT mission_id AS missionId FROM threads
       WHERE id = ${threadId}
-      UNION ALL SELECT id AS taskId FROM tasks WHERE id = ${threadId} AND harness_id IS NOT NULL
+      UNION ALL SELECT id AS missionId FROM missions WHERE id = ${threadId} AND harness_id IS NOT NULL
       LIMIT 1`;
 
-      return row?.taskId ?? null;
+      return row?.missionId ?? null;
     });
 
   const insertThreadEvent = (input: ThreadEventInput) =>
@@ -1266,7 +1266,7 @@ export async function openDatabase(filename: string): Promise<Database> {
         parentRunId: string | null;
         threadId: string;
       }>`SELECT status, parent_run_id AS parentRunId, thread_id AS threadId
-      FROM thread_runs WHERE id = ${input.runId} AND task_id = ${input.taskId}`;
+      FROM thread_runs WHERE id = ${input.runId} AND mission_id = ${input.missionId}`;
 
       if (!run || !["preparing", "running", "awaiting-approval"].includes(run.status))
         return yield* Effect.fail(new Error("Invalid thread event transition"));
@@ -1280,8 +1280,8 @@ export async function openDatabase(filename: string): Promise<Database> {
         createdAt: new Date().toISOString(),
       });
 
-      yield* sql`INSERT INTO thread_events (task_id, thread_id, run_id, sequence, event)
-      VALUES (${event.taskId}, ${run.threadId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
+      yield* sql`INSERT INTO thread_events (mission_id, thread_id, run_id, sequence, event)
+      VALUES (${event.missionId}, ${run.threadId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
 
       if (event.type === "run-status") {
         yield* sql`UPDATE thread_runs SET status = ${event.status} WHERE id = ${event.runId}`;
@@ -1290,7 +1290,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           run.parentRunId === null &&
           !["preparing", "running", "awaiting-approval"].includes(event.status)
         )
-          yield* sql`UPDATE tasks SET last_activity_at = ${event.createdAt} WHERE id = ${event.taskId}`;
+          yield* sql`UPDATE missions SET last_activity_at = ${event.createdAt} WHERE id = ${event.missionId}`;
 
         yield* sql`UPDATE threads SET last_activity_at = ${event.createdAt} WHERE id = ${run.threadId}`;
       }
@@ -1299,7 +1299,7 @@ export async function openDatabase(filename: string): Promise<Database> {
     });
 
   const insertUserMessage = (
-    taskId: string,
+    missionId: string,
     runId: string,
     prompt: string,
     requested: ThreadRunContext,
@@ -1315,10 +1315,10 @@ export async function openDatabase(filename: string): Promise<Database> {
           mediaType: string;
           size: number;
         }>`SELECT id, name, media_type AS mediaType, size FROM attachments
-        WHERE id = ${attachmentId} AND task_id IS NULL`;
+        WHERE id = ${attachmentId} AND mission_id IS NULL`;
 
         if (!row) return yield* Effect.fail(new AttachmentUnavailableError());
-        yield* sql`UPDATE attachments SET task_id = ${taskId} WHERE id = ${attachmentId}`;
+        yield* sql`UPDATE attachments SET mission_id = ${missionId} WHERE id = ${attachmentId}`;
         attachments.push(Schema.decodeUnknownSync(MessageAttachment)(row));
       }
 
@@ -1333,7 +1333,7 @@ export async function openDatabase(filename: string): Promise<Database> {
         { type: "message-delta" as const, messageId, text: prompt },
         { type: "message-end" as const, messageId },
       ])
-        events.push(yield* insertThreadEvent({ ...event, taskId, runId }));
+        events.push(yield* insertThreadEvent({ ...event, missionId, runId }));
 
       return events;
     });
@@ -1470,7 +1470,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           }
 
           const [navigation] =
-            yield* sql`SELECT project_id AS lastProjectId, task_id AS lastTaskId FROM navigation WHERE singleton = 1`;
+            yield* sql`SELECT project_id AS lastProjectId, mission_id AS lastMissionId FROM navigation WHERE singleton = 1`;
 
           const disabledForgeHosts =
             yield* sql`SELECT provider, hostname FROM disabled_forge_hosts ORDER BY provider, hostname`;
@@ -1494,7 +1494,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             ORDER BY CASE harness_id WHEN 'claude' THEN 0 ELSE 1 END,
               config_directory IS NOT NULL, name, id`;
 
-          const tasks = yield* sql<{
+          const missions = yield* sql<{
             id: string;
             projectId: string;
             name: string;
@@ -1516,40 +1516,40 @@ export async function openDatabase(filename: string): Promise<Database> {
               approval_mode AS approvalMode, plan_mode AS planMode,
               layout_json AS layout, last_activity_at AS lastActivityAt,
               last_read_at AS lastReadAt, archived_at AS archivedAt
-            FROM tasks ORDER BY name, id`;
+            FROM missions ORDER BY name, id`;
 
-          const threads = yield* sql`SELECT id, task_id AS taskId, created_at AS createdAt,
+          const threads = yield* sql`SELECT id, mission_id AS missionId, created_at AS createdAt,
               last_activity_at AS lastActivityAt, last_read_at AS lastReadAt
-            FROM threads ORDER BY task_id, created_at, id`;
+            FROM threads ORDER BY mission_id, created_at, id`;
 
           const workspaces = yield* sql<{
-            taskId: string;
+            missionId: string;
             repositoryId: string;
             branch: string | null;
             workspacePath: string;
           }>`
-            SELECT task_id AS taskId, repository_id AS repositoryId, branch, workspace_path AS workspacePath
-            FROM task_workspaces ORDER BY task_id, repository_id`;
+            SELECT mission_id AS missionId, repository_id AS repositoryId, branch, workspace_path AS workspacePath
+            FROM mission_workspaces ORDER BY mission_id, repository_id`;
 
-          const byTask = new Map<string, TaskWorkspace[]>();
+          const byMission = new Map<string, MissionWorkspace[]>();
 
-          for (const { taskId, ...workspace } of workspaces) {
-            const items = byTask.get(taskId) ?? [];
+          for (const { missionId, ...workspace } of workspaces) {
+            const items = byMission.get(missionId) ?? [];
             items.push(workspace);
-            byTask.set(taskId, items);
+            byMission.set(missionId, items);
           }
 
           const sessions =
-            yield* sql`SELECT id, task_id AS taskId, repository_id AS repositoryId, kind,
+            yield* sql`SELECT id, mission_id AS missionId, repository_id AS repositoryId, kind,
             execution_id AS executionId, status, exit_code AS exitCode FROM sessions ORDER BY rowid`;
 
           const diffSessions = yield* sql<{
             id: string;
-            taskId: string;
+            missionId: string;
             repositoryId: string;
             path: string | null;
             staged: number;
-          }>`SELECT id, task_id AS taskId, repository_id AS repositoryId, path, staged
+          }>`SELECT id, mission_id AS missionId, repository_id AS repositoryId, path, staged
             FROM diff_sessions ORDER BY rowid`;
 
           const drafts = yield* sql<{
@@ -1559,11 +1559,11 @@ export async function openDatabase(filename: string): Promise<Database> {
             body: string;
             createdAt: string;
             updatedAt: string;
-            launchedTaskId: string | null;
+            launchedMissionId: string | null;
             launchedAt: string | null;
           }>`SELECT id, project_id AS projectId, title, body,
               created_at AS createdAt, updated_at AS updatedAt,
-              launched_task_id AS launchedTaskId, launched_at AS launchedAt
+              launched_mission_id AS launchedMissionId, launched_at AS launchedAt
             FROM drafts ORDER BY created_at DESC, id`;
 
           const [brigade] = yield* sql<{
@@ -1578,13 +1578,13 @@ export async function openDatabase(filename: string): Promise<Database> {
             agentAccounts: Schema.decodeUnknownSync(Schema.Array(AgentAccount))(
               agentAccounts.map((account) => ({ ...account, enabled: account.enabled === 1 })),
             ),
-            tasks: Schema.decodeUnknownSync(Schema.Array(Task))(
-              tasks.map(({ layout, fastMode, planMode, ...task }) => ({
-                ...task,
+            missions: Schema.decodeUnknownSync(Schema.Array(Mission))(
+              missions.map(({ layout, fastMode, planMode, ...mission }) => ({
+                ...mission,
                 fastMode: fastMode === 1,
                 planMode: planMode === 1,
-                workspaces: byTask.get(task.id) ?? [],
-                layout: Schema.decodeUnknownSync(Schema.fromJsonString(TaskLayout))(layout),
+                workspaces: byMission.get(mission.id) ?? [],
+                layout: Schema.decodeUnknownSync(Schema.fromJsonString(MissionLayout))(layout),
               })),
             ),
             threads: Schema.decodeUnknownSync(Schema.Array(Thread))(threads),
@@ -1605,7 +1605,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             ...Schema.decodeUnknownSync(
               Schema.Struct({
                 lastProjectId: Schema.NullOr(ProjectId),
-                lastTaskId: Schema.NullOr(TaskId),
+                lastMissionId: Schema.NullOr(MissionId),
               }),
             )(navigation),
             disabledForgeHosts: Schema.decodeUnknownSync(Schema.Array(ForgeHost))(
@@ -1939,7 +1939,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           const sql = yield* SqlClient.SqlClient;
           const rows = yield* sql`DELETE FROM agent_accounts
             WHERE id = ${id} AND (config_directory IS NOT NULL OR harness_id = 'custom-acp') AND NOT EXISTS (
-              SELECT 1 FROM tasks WHERE agent_account_id = agent_accounts.id
+              SELECT 1 FROM missions WHERE agent_account_id = agent_accounts.id
             ) RETURNING id`;
 
           return rows.length !== 0;
@@ -2051,97 +2051,97 @@ export async function openDatabase(filename: string): Promise<Database> {
               const projects = yield* sql`SELECT id FROM projects WHERE id = ${projectId}`;
 
               if (projects.length === 0) return { status: "missing" as const };
-              const tasks = sql<{
+              const missions = sql<{
                 id: string;
-              }>`SELECT id FROM tasks WHERE project_id = ${projectId}`;
+              }>`SELECT id FROM missions WHERE project_id = ${projectId}`;
 
               const busy = yield* sql`SELECT 1 FROM thread_runs
-                WHERE task_id IN (${tasks})
+                WHERE mission_id IN (${missions})
                   AND status IN ('preparing', 'running', 'awaiting-approval')
                 UNION ALL SELECT 1 FROM sessions
-                WHERE task_id IN (${tasks}) AND status = 'running' LIMIT 1`;
+                WHERE mission_id IN (${missions}) AND status = 'running' LIMIT 1`;
 
               if (busy.length > 0) return { status: "busy" as const };
-              const taskIds = (yield* tasks).map((row) => row.id);
+              const missionIds = (yield* missions).map((row) => row.id);
               const attachmentIds = (yield* sql<{ id: string }>`SELECT id FROM attachments
-                WHERE task_id IN (${tasks})`).map((row) => row.id);
+                WHERE mission_id IN (${missions})`).map((row) => row.id);
 
-              yield* sql`UPDATE navigation SET project_id = NULL, task_id = NULL
-                WHERE project_id = ${projectId} OR task_id IN (${tasks})`;
+              yield* sql`UPDATE navigation SET project_id = NULL, mission_id = NULL
+                WHERE project_id = ${projectId} OR mission_id IN (${missions})`;
 
               yield* sql`DELETE FROM terminal_events WHERE session_id IN (
-                SELECT id FROM sessions WHERE task_id IN (${tasks}))`;
+                SELECT id FROM sessions WHERE mission_id IN (${missions}))`;
 
-              yield* sql`DELETE FROM sessions WHERE task_id IN (${tasks})`;
+              yield* sql`DELETE FROM sessions WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM diff_sessions WHERE project_id = ${projectId}`;
-              yield* sql`DELETE FROM thread_events WHERE task_id IN (${tasks})`;
-              yield* sql`DELETE FROM thread_runs WHERE task_id IN (${tasks})`;
-              yield* sql`DELETE FROM threads WHERE task_id IN (${tasks})`;
-              yield* sql`DELETE FROM attachments WHERE task_id IN (${tasks})`;
-              yield* sql`DELETE FROM task_workspaces WHERE project_id = ${projectId}`;
+              yield* sql`DELETE FROM thread_events WHERE mission_id IN (${missions})`;
+              yield* sql`DELETE FROM thread_runs WHERE mission_id IN (${missions})`;
+              yield* sql`DELETE FROM threads WHERE mission_id IN (${missions})`;
+              yield* sql`DELETE FROM attachments WHERE mission_id IN (${missions})`;
+              yield* sql`DELETE FROM mission_workspaces WHERE project_id = ${projectId}`;
               yield* sql`DELETE FROM drafts WHERE project_id = ${projectId}`;
-              yield* sql`DELETE FROM tasks WHERE project_id = ${projectId}`;
+              yield* sql`DELETE FROM missions WHERE project_id = ${projectId}`;
               yield* sql`DELETE FROM repositories WHERE project_id = ${projectId}`;
               yield* sql`DELETE FROM projects WHERE id = ${projectId}`;
 
-              return { status: "deleted" as const, taskIds, attachmentIds };
+              return { status: "deleted" as const, missionIds, attachmentIds };
             }),
           );
         }),
       ),
-    updateTask: (input) =>
+    updateMission: (input) =>
       runtime.runPromise(
         Effect.gen(function* () {
-          const task = Schema.decodeUnknownSync(Task)(input);
+          const mission = Schema.decodeUnknownSync(Mission)(input);
           const sql = yield* SqlClient.SqlClient;
           yield* sql.withTransaction(
             Effect.gen(function* () {
               const [existing] =
-                yield* sql`SELECT id FROM tasks WHERE id = ${task.id} AND project_id = ${task.projectId}`;
+                yield* sql`SELECT id FROM missions WHERE id = ${mission.id} AND project_id = ${mission.projectId}`;
 
               if (!existing)
-                return yield* Effect.fail(new Error("Task no longer belongs to this Project"));
+                return yield* Effect.fail(new Error("Mission no longer belongs to this Project"));
 
-              yield* sql`UPDATE tasks SET name = ${task.name}
-                WHERE id = ${task.id} AND name = ${defaultTaskName}`;
+              yield* sql`UPDATE missions SET name = ${mission.name}
+                WHERE id = ${mission.id} AND name = ${defaultMissionName}`;
 
-              yield* sql`DELETE FROM task_workspaces WHERE task_id = ${task.id}`;
-              yield* saveWorkspaces(task);
+              yield* sql`DELETE FROM mission_workspaces WHERE mission_id = ${mission.id}`;
+              yield* saveWorkspaces(mission);
             }),
           );
         }),
       ),
-    renameTask: (taskId, input) =>
+    renameMission: (missionId, input) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const name = yield* Effect.try({
-            try: () => Schema.decodeUnknownSync(Task.fields.name)(input.trim()),
-            catch: () => new Error("Task name must be nonblank"),
+            try: () => Schema.decodeUnknownSync(Mission.fields.name)(input.trim()),
+            catch: () => new Error("Mission name must be nonblank"),
           });
 
           const sql = yield* SqlClient.SqlClient;
           const rows =
-            yield* sql`UPDATE tasks SET name = ${name} WHERE id = ${taskId} RETURNING id`;
+            yield* sql`UPDATE missions SET name = ${name} WHERE id = ${missionId} RETURNING id`;
 
           return rows.length !== 0;
         }),
       ),
-    nameTask: (taskId, input) =>
+    nameMission: (missionId, input) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const name = yield* Effect.try({
-            try: () => Schema.decodeUnknownSync(Task.fields.name)(input.trim()),
-            catch: () => new Error("Task name must be nonblank"),
+            try: () => Schema.decodeUnknownSync(Mission.fields.name)(input.trim()),
+            catch: () => new Error("Mission name must be nonblank"),
           });
 
           const sql = yield* SqlClient.SqlClient;
-          const rows = yield* sql`UPDATE tasks SET name = ${name}
-            WHERE id = ${taskId} AND name = ${defaultTaskName} RETURNING id`;
+          const rows = yield* sql`UPDATE missions SET name = ${name}
+            WHERE id = ${missionId} AND name = ${defaultMissionName} RETURNING id`;
 
           return rows.length !== 0;
         }),
       ),
-    setTaskArchived: (taskId, archived) =>
+    setMissionArchived: (missionId, archived) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -2149,79 +2149,79 @@ export async function openDatabase(filename: string): Promise<Database> {
           return yield* sql.withTransaction(
             Effect.gen(function* () {
               const rows = archived
-                ? yield* sql`UPDATE tasks SET archived_at = COALESCE(archived_at, ${new Date().toISOString()})
-                    WHERE id = ${taskId} RETURNING id`
-                : yield* sql`UPDATE tasks SET archived_at = NULL WHERE id = ${taskId} RETURNING id`;
+                ? yield* sql`UPDATE missions SET archived_at = COALESCE(archived_at, ${new Date().toISOString()})
+                    WHERE id = ${missionId} RETURNING id`
+                : yield* sql`UPDATE missions SET archived_at = NULL WHERE id = ${missionId} RETURNING id`;
 
               if (archived)
-                yield* sql`UPDATE navigation SET task_id = NULL
-                  WHERE singleton = 1 AND task_id = ${taskId}`;
+                yield* sql`UPDATE navigation SET mission_id = NULL
+                  WHERE singleton = 1 AND mission_id = ${missionId}`;
 
               return rows.length !== 0;
             }),
           );
         }),
       ),
-    restoreArchivedTasks: (taskIds) =>
+    restoreArchivedMissions: (missionIds) =>
       runtime.runPromise(
         Effect.gen(function* () {
-          if (taskIds.length === 0) return [];
+          if (missionIds.length === 0) return [];
           const sql = yield* SqlClient.SqlClient;
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
-              const rows = yield* sql<{ id: string }>`UPDATE tasks SET archived_at = NULL
-                WHERE id IN ${sql.in(taskIds)} AND archived_at IS NOT NULL RETURNING id`;
+              const rows = yield* sql<{ id: string }>`UPDATE missions SET archived_at = NULL
+                WHERE id IN ${sql.in(missionIds)} AND archived_at IS NOT NULL RETURNING id`;
 
               return rows.map((row) => row.id);
             }),
           );
         }),
       ),
-    deleteTasks: (candidates, scope) =>
+    deleteMissions: (candidates, scope) =>
       runtime.runPromise(
         Effect.gen(function* () {
-          if (candidates.length === 0) return { taskIds: [], attachmentIds: [] };
+          if (candidates.length === 0) return { missionIds: [], attachmentIds: [] };
           const sql = yield* SqlClient.SqlClient;
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
-              const taskIds = (yield* sql<{ id: string }>`SELECT id FROM tasks
+              const missionIds = (yield* sql<{ id: string }>`SELECT id FROM missions
                 WHERE id IN ${sql.in(candidates)}
                   AND (${scope} = 'any' OR archived_at IS NOT NULL)
-                  AND id NOT IN (SELECT task_id FROM thread_runs
+                  AND id NOT IN (SELECT mission_id FROM thread_runs
                     WHERE status IN ('preparing', 'running', 'awaiting-approval'))
-                  AND id NOT IN (SELECT task_id FROM sessions WHERE status = 'running')`).map(
+                  AND id NOT IN (SELECT mission_id FROM sessions WHERE status = 'running')`).map(
                 (row) => row.id,
               );
 
-              if (taskIds.length === 0) return { taskIds, attachmentIds: [] };
-              const tasks = sql.in(taskIds);
+              if (missionIds.length === 0) return { missionIds, attachmentIds: [] };
+              const missions = sql.in(missionIds);
               const attachmentIds = (yield* sql<{ id: string }>`SELECT id FROM attachments
-                WHERE task_id IN ${tasks}`).map((row) => row.id);
+                WHERE mission_id IN ${missions}`).map((row) => row.id);
 
-              yield* sql`UPDATE navigation SET task_id = NULL WHERE task_id IN ${tasks}`;
+              yield* sql`UPDATE navigation SET mission_id = NULL WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM terminal_events WHERE session_id IN (
-                SELECT id FROM sessions WHERE task_id IN ${tasks})`;
+                SELECT id FROM sessions WHERE mission_id IN ${missions})`;
 
-              yield* sql`DELETE FROM sessions WHERE task_id IN ${tasks}`;
-              yield* sql`DELETE FROM diff_sessions WHERE task_id IN ${tasks}`;
-              yield* sql`DELETE FROM thread_events WHERE task_id IN ${tasks}`;
-              yield* sql`DELETE FROM thread_runs WHERE task_id IN ${tasks}`;
-              yield* sql`DELETE FROM threads WHERE task_id IN ${tasks}`;
-              yield* sql`DELETE FROM attachments WHERE task_id IN ${tasks}`;
-              yield* sql`DELETE FROM task_workspaces WHERE task_id IN ${tasks}`;
-              yield* sql`UPDATE drafts SET launched_task_id = NULL
-                WHERE launched_task_id IN ${tasks}`;
+              yield* sql`DELETE FROM sessions WHERE mission_id IN ${missions}`;
+              yield* sql`DELETE FROM diff_sessions WHERE mission_id IN ${missions}`;
+              yield* sql`DELETE FROM thread_events WHERE mission_id IN ${missions}`;
+              yield* sql`DELETE FROM thread_runs WHERE mission_id IN ${missions}`;
+              yield* sql`DELETE FROM threads WHERE mission_id IN ${missions}`;
+              yield* sql`DELETE FROM attachments WHERE mission_id IN ${missions}`;
+              yield* sql`DELETE FROM mission_workspaces WHERE mission_id IN ${missions}`;
+              yield* sql`UPDATE drafts SET launched_mission_id = NULL
+                WHERE launched_mission_id IN ${missions}`;
 
-              yield* sql`DELETE FROM tasks WHERE id IN ${tasks}`;
+              yield* sql`DELETE FROM missions WHERE id IN ${missions}`;
 
-              return { taskIds, attachmentIds };
+              return { missionIds, attachmentIds };
             }),
           );
         }),
       ),
-    setTaskRead: (taskId, read) =>
+    setMissionRead: (missionId, read) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -2229,14 +2229,14 @@ export async function openDatabase(filename: string): Promise<Database> {
           return yield* sql.withTransaction(
             Effect.gen(function* () {
               const rows = read
-                ? yield* sql`UPDATE tasks SET last_read_at = last_activity_at WHERE id = ${taskId} RETURNING id`
-                : yield* sql`UPDATE tasks SET last_read_at = NULL WHERE id = ${taskId} RETURNING id`;
+                ? yield* sql`UPDATE missions SET last_read_at = last_activity_at WHERE id = ${missionId} RETURNING id`
+                : yield* sql`UPDATE missions SET last_read_at = NULL WHERE id = ${missionId} RETURNING id`;
 
               if (read)
-                yield* sql`UPDATE threads SET last_read_at = last_activity_at WHERE task_id = ${taskId}`;
+                yield* sql`UPDATE threads SET last_read_at = last_activity_at WHERE mission_id = ${missionId}`;
               else
                 yield* sql`UPDATE threads SET last_read_at = NULL WHERE id = (
-                  SELECT id FROM threads WHERE task_id = ${taskId}
+                  SELECT id FROM threads WHERE mission_id = ${missionId}
                   ORDER BY last_activity_at DESC, id LIMIT 1)`;
 
               return rows.length !== 0;
@@ -2255,12 +2255,12 @@ export async function openDatabase(filename: string): Promise<Database> {
           return rows.length !== 0;
         }),
       ),
-    setTaskPlanMode: (taskId, planMode) =>
+    setMissionPlanMode: (missionId, planMode) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const rows =
-            yield* sql`UPDATE tasks SET plan_mode = ${planMode ? 1 : 0} WHERE id = ${taskId} RETURNING id`;
+            yield* sql`UPDATE missions SET plan_mode = ${planMode ? 1 : 0} WHERE id = ${missionId} RETURNING id`;
 
           return rows.length !== 0;
         }),
@@ -2306,15 +2306,15 @@ export async function openDatabase(filename: string): Promise<Database> {
           return rows.length !== 0;
         }),
       ),
-    markDraftLaunched: (draftId, taskId) =>
+    markDraftLaunched: (draftId, missionId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const rows = yield* sql`UPDATE drafts SET launched_task_id = tasks.id,
+          const rows = yield* sql`UPDATE drafts SET launched_mission_id = missions.id,
               launched_at = ${new Date().toISOString()}
-            FROM tasks
-            WHERE drafts.id = ${draftId} AND tasks.id = ${taskId}
-              AND tasks.project_id = drafts.project_id
+            FROM missions
+            WHERE drafts.id = ${draftId} AND missions.id = ${missionId}
+              AND missions.project_id = drafts.project_id
             RETURNING drafts.id`;
 
           return rows.length !== 0;
@@ -2324,69 +2324,71 @@ export async function openDatabase(filename: string): Promise<Database> {
       runtime
         .runPromiseExit(
           Effect.gen(function* () {
-            const task = Schema.decodeUnknownSync(Task)(input);
+            const mission = Schema.decodeUnknownSync(Mission)(input);
             const sql = yield* SqlClient.SqlClient;
 
             return yield* sql.withTransaction(
               Effect.gen(function* () {
                 const [account] = yield* sql<{ enabled: number }>`SELECT enabled FROM agent_accounts
-              WHERE id = ${task.agentAccountId} AND harness_id = ${task.harnessId}`;
+              WHERE id = ${mission.agentAccountId} AND harness_id = ${mission.harnessId}`;
 
                 if (!account)
                   return yield* Effect.fail(
-                    new Error("The Task's account is missing or belongs to another harness"),
+                    new Error("The Mission's account is missing or belongs to another harness"),
                   );
 
                 if (account.enabled !== 1)
                   return yield* Effect.fail(new AgentAccountDisabledError());
 
                 if (create) {
-                  yield* sql`INSERT INTO tasks
+                  yield* sql`INSERT INTO missions
                 (id, project_id, name, mode, harness_id, agent_account_id, model, effort, fast_mode, approval_mode, plan_mode, layout_json,
                   last_activity_at, last_read_at, archived_at)
-              VALUES (${task.id}, ${task.projectId}, ${task.name}, ${task.mode}, ${task.harnessId},
-                ${task.agentAccountId}, ${task.model}, ${task.effort}, ${task.fastMode ? 1 : 0}, ${task.approvalMode},
-                ${task.planMode ? 1 : 0}, ${JSON.stringify(task.layout)}, ${task.lastActivityAt}, ${task.lastReadAt},
-                ${task.archivedAt})`;
+              VALUES (${mission.id}, ${mission.projectId}, ${mission.name}, ${mission.mode}, ${mission.harnessId},
+                ${mission.agentAccountId}, ${mission.model}, ${mission.effort}, ${mission.fastMode ? 1 : 0}, ${mission.approvalMode},
+                ${mission.planMode ? 1 : 0}, ${JSON.stringify(mission.layout)}, ${mission.lastActivityAt}, ${mission.lastReadAt},
+                ${mission.archivedAt})`;
 
-                  yield* saveWorkspaces(task);
+                  yield* saveWorkspaces(mission);
                 } else {
                   const [existing] = yield* sql<{
                     projectId: string;
                     harnessId: string | null;
                     agentAccountId: string | null;
                   }>`SELECT project_id AS projectId, harness_id AS harnessId, agent_account_id AS agentAccountId
-                FROM tasks WHERE id = ${task.id}`;
+                FROM missions WHERE id = ${mission.id}`;
 
                   if (
                     !existing ||
-                    existing.projectId !== task.projectId ||
-                    existing.harnessId !== task.harnessId ||
-                    existing.agentAccountId !== task.agentAccountId
+                    existing.projectId !== mission.projectId ||
+                    existing.harnessId !== mission.harnessId ||
+                    existing.agentAccountId !== mission.agentAccountId
                   )
                     return yield* Effect.fail(
-                      new Error("Task no longer belongs to this Project, harness or account"),
+                      new Error("Mission no longer belongs to this Project, harness or account"),
                     );
 
                   const now = new Date().toISOString();
 
-                  yield* sql`UPDATE tasks SET model = ${task.model}, effort = ${task.effort},
-                    fast_mode = ${task.fastMode ? 1 : 0}, approval_mode = ${task.approvalMode},
-                    plan_mode = ${task.planMode ? 1 : 0},
+                  yield* sql`UPDATE missions SET model = ${mission.model}, effort = ${mission.effort},
+                    fast_mode = ${mission.fastMode ? 1 : 0}, approval_mode = ${mission.approvalMode},
+                    plan_mode = ${mission.planMode ? 1 : 0},
                     last_activity_at = ${now}, last_read_at = ${now}
-                    WHERE id = ${task.id}`;
+                    WHERE id = ${mission.id}`;
                 }
 
-                yield* ensurePrimaryThread(task.id);
+                yield* ensurePrimaryThread(mission.id);
                 const [thread] = yield* sql<{
-                  taskId: string;
-                }>`SELECT task_id AS taskId FROM threads WHERE id = ${threadId}`;
+                  missionId: string;
+                }>`SELECT mission_id AS missionId FROM threads WHERE id = ${threadId}`;
 
-                if (thread?.taskId !== task.id)
-                  return yield* Effect.fail(new Error("This thread no longer belongs to the Task"));
+                if (thread?.missionId !== mission.id)
+                  return yield* Effect.fail(
+                    new Error("This thread no longer belongs to the Mission"),
+                  );
 
-                yield* sql`INSERT INTO thread_runs (id, task_id, thread_id, status)
-                VALUES (${runId}, ${task.id}, ${threadId}, 'preparing')`;
+                yield* sql`INSERT INTO thread_runs (id, mission_id, thread_id, status)
+                VALUES (${runId}, ${mission.id}, ${threadId}, 'preparing')`;
 
                 const started = new Date().toISOString();
 
@@ -2394,12 +2396,12 @@ export async function openDatabase(filename: string): Promise<Database> {
                   WHERE id = ${threadId}`;
 
                 return [
-                  ...(yield* insertUserMessage(task.id, runId, prompt, requested)),
+                  ...(yield* insertUserMessage(mission.id, runId, prompt, requested)),
                   yield* insertThreadEvent({
                     type: "run-status",
                     status: "preparing",
                     message: "Preparing Project context…",
-                    taskId: task.id,
+                    missionId: mission.id,
                     runId,
                   }),
                 ];
@@ -2413,13 +2415,15 @@ export async function openDatabase(filename: string): Promise<Database> {
             onFailure: (cause) => Promise.reject(Cause.squash(cause)),
           }),
         ),
-    appendUserMessage: (taskId, runId, prompt, requested) =>
+    appendUserMessage: (missionId, runId, prompt, requested) =>
       runtime
         .runPromiseExit(
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
 
-            return yield* sql.withTransaction(insertUserMessage(taskId, runId, prompt, requested));
+            return yield* sql.withTransaction(
+              insertUserMessage(missionId, runId, prompt, requested),
+            );
           }),
         )
         .then(
@@ -2428,14 +2432,14 @@ export async function openDatabase(filename: string): Promise<Database> {
             onFailure: (cause) => Promise.reject(Cause.squash(cause)),
           }),
         ),
-    stageAttachment: (attachment, taskId) =>
+    stageAttachment: (attachment, missionId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const staged = Schema.decodeUnknownSync(MessageAttachment)(attachment);
 
-          yield* sql`INSERT INTO attachments (id, task_id, name, media_type, size, created_at)
-          VALUES (${staged.id}, ${taskId ?? null}, ${staged.name}, ${staged.mediaType}, ${staged.size}, ${new Date().toISOString()})`;
+          yield* sql`INSERT INTO attachments (id, mission_id, name, media_type, size, created_at)
+          VALUES (${staged.id}, ${missionId ?? null}, ${staged.name}, ${staged.mediaType}, ${staged.size}, ${new Date().toISOString()})`;
         }),
       ),
     stagedAttachment: (attachmentId) =>
@@ -2448,12 +2452,12 @@ export async function openDatabase(filename: string): Promise<Database> {
             mediaType: string;
             size: number;
           }>`SELECT id, name, media_type AS mediaType, size FROM attachments
-          WHERE id = ${attachmentId} AND task_id IS NULL`;
+          WHERE id = ${attachmentId} AND mission_id IS NULL`;
 
           return row ? Schema.decodeUnknownSync(MessageAttachment)(row) : null;
         }),
       ),
-    taskAttachment: (taskId, attachmentId) =>
+    missionAttachment: (missionId, attachmentId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -2463,7 +2467,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             mediaType: string;
             size: number;
           }>`SELECT id, name, media_type AS mediaType, size FROM attachments
-          WHERE id = ${attachmentId} AND task_id = ${taskId}`;
+          WHERE id = ${attachmentId} AND mission_id = ${missionId}`;
 
           return row ? Schema.decodeUnknownSync(MessageAttachment)(row) : null;
         }),
@@ -2476,7 +2480,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           return yield* sql.withTransaction(
             Effect.gen(function* () {
               yield* sql`DELETE FROM attachments
-              WHERE task_id IS NULL AND created_at < ${stagedBefore.toISOString()}`;
+              WHERE mission_id IS NULL AND created_at < ${stagedBefore.toISOString()}`;
 
               const known = new Set(
                 (yield* sql<{ id: string }>`SELECT id FROM attachments`).map((row) => row.id),
@@ -2495,7 +2499,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           return yield* sql.withTransaction(insertThreadEvent(input));
         }),
       ),
-    beginChildRun: (taskId, parentRunId, runId, task, tools) =>
+    beginChildRun: (missionId, parentRunId, runId, mission, tools) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -2506,25 +2510,25 @@ export async function openDatabase(filename: string): Promise<Database> {
                 status: string;
                 threadId: string;
               }>`SELECT status, thread_id AS threadId FROM thread_runs
-              WHERE id = ${parentRunId} AND task_id = ${taskId} AND parent_run_id IS NULL`;
+              WHERE id = ${parentRunId} AND mission_id = ${missionId} AND parent_run_id IS NULL`;
 
               if (!parent || !["running", "awaiting-approval"].includes(parent.status))
                 return yield* Effect.fail(new Error("The delegating run is no longer active"));
 
-              yield* sql`INSERT INTO thread_runs (id, task_id, thread_id, status, parent_run_id)
-              VALUES (${runId}, ${taskId}, ${parent.threadId}, 'running', ${parentRunId})`;
+              yield* sql`INSERT INTO thread_runs (id, mission_id, thread_id, status, parent_run_id)
+              VALUES (${runId}, ${missionId}, ${parent.threadId}, 'running', ${parentRunId})`;
 
               return [
                 yield* insertThreadEvent({
-                  taskId,
+                  missionId,
                   runId,
                   type: "run-started",
                   parentRunId,
-                  task,
+                  mission,
                   tools: [...tools],
                 }),
                 yield* insertThreadEvent({
-                  taskId,
+                  missionId,
                   runId,
                   type: "run-status",
                   status: "running",
@@ -2535,7 +2539,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           );
         }),
       ),
-    createThread: (taskId) =>
+    createThread: (missionId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -2543,34 +2547,34 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
-              const [task] = yield* sql`SELECT id FROM tasks WHERE id = ${taskId}`;
+              const [mission] = yield* sql`SELECT id FROM missions WHERE id = ${missionId}`;
 
-              if (!task) return yield* Effect.fail(new Error("Task no longer exists"));
-              yield* ensurePrimaryThread(taskId);
+              if (!mission) return yield* Effect.fail(new Error("Mission no longer exists"));
+              yield* ensurePrimaryThread(missionId);
               const now = new Date().toISOString();
 
-              yield* sql`INSERT INTO threads (id, task_id, created_at, last_activity_at, last_read_at)
-              VALUES (${threadId}, ${taskId}, ${now}, ${now}, ${now})`;
+              yield* sql`INSERT INTO threads (id, mission_id, created_at, last_activity_at, last_read_at)
+              VALUES (${threadId}, ${missionId}, ${now}, ${now}, ${now})`;
 
               return threadId;
             }),
           );
         }),
       ),
-    threadTask: (threadId) => runtime.runPromise(threadOwner(threadId)),
-    taskThreads: (taskId) =>
+    threadMission: (threadId) => runtime.runPromise(threadOwner(threadId)),
+    missionThreads: (missionId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const rows = yield* sql<{ id: string }>`SELECT id FROM threads
-          WHERE task_id = ${taskId} ORDER BY id <> task_id, created_at, id`;
+          WHERE mission_id = ${missionId} ORDER BY id <> mission_id, created_at, id`;
 
           const [agent] =
-            yield* sql`SELECT 1 FROM tasks WHERE id = ${taskId} AND harness_id IS NOT NULL`;
+            yield* sql`SELECT 1 FROM missions WHERE id = ${missionId} AND harness_id IS NOT NULL`;
 
-          return !agent || rows.some((row) => row.id === taskId)
+          return !agent || rows.some((row) => row.id === missionId)
             ? rows.map((row) => row.id)
-            : [taskId, ...rows.map((row) => row.id)];
+            : [missionId, ...rows.map((row) => row.id)];
         }),
       ),
     threadReplay: (threadId, after) =>
@@ -2637,7 +2641,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           const sql = yield* SqlClient.SqlClient;
           yield* ensurePrimaryThread(threadId);
           yield* sql`UPDATE threads SET resume_token = json_object(
-              'engine', COALESCE((SELECT harness_id FROM tasks WHERE tasks.id = threads.task_id), 'claude'),
+              'engine', COALESCE((SELECT harness_id FROM missions WHERE missions.id = threads.mission_id), 'claude'),
               'value', ${sessionId}, 'cwd', ${cwd}
             ) WHERE id = ${threadId}`;
         }),
@@ -2659,12 +2663,12 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             return yield* sql.withTransaction(
               Effect.gen(function* () {
-                const taskId = yield* threadOwner(threadId);
+                const missionId = yield* threadOwner(threadId);
 
-                if (taskId === null)
+                if (missionId === null)
                   return yield* Effect.fail(new Error("Thread no longer exists"));
 
-                yield* ensurePrimaryThread(taskId);
+                yield* ensurePrimaryThread(missionId);
 
                 const [busy] = yield* sql`SELECT 1 FROM thread_runs
                   WHERE thread_id = ${threadId} AND parent_run_id IS NULL
@@ -2760,7 +2764,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                   FROM thread_events WHERE thread_id = ${threadId}`;
 
                 const event = Schema.decodeUnknownSync(ThreadEvent)({
-                  taskId,
+                  missionId,
                   runId: roots[cut],
                   type: "thread-rewound",
                   runIds: runs.flatMap((run) =>
@@ -2775,8 +2779,8 @@ export async function openDatabase(filename: string): Promise<Database> {
                 if (event.type !== "thread-rewound")
                   return yield* Effect.die(new Error("Unexpected rewind event"));
 
-                yield* sql`INSERT INTO thread_events (task_id, thread_id, run_id, sequence, event)
-                  VALUES (${taskId}, ${threadId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
+                yield* sql`INSERT INTO thread_events (mission_id, thread_id, run_id, sequence, event)
+                  VALUES (${missionId}, ${threadId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
 
                 return event;
               }),
@@ -2797,13 +2801,13 @@ export async function openDatabase(filename: string): Promise<Database> {
             Effect.gen(function* () {
               const runs = yield* sql<{
                 id: string;
-                taskId: string;
-              }>`SELECT id, task_id AS taskId FROM thread_runs
+                missionId: string;
+              }>`SELECT id, mission_id AS missionId FROM thread_runs
           WHERE status IN ('preparing', 'running', 'awaiting-approval')`;
 
               for (const run of runs)
                 yield* insertThreadEvent({
-                  taskId: run.taskId,
+                  missionId: run.missionId,
                   runId: run.id,
                   type: "run-status",
                   status: "interrupted",
@@ -2821,18 +2825,19 @@ export async function openDatabase(filename: string): Promise<Database> {
           const sql = yield* SqlClient.SqlClient;
           yield* sql.withTransaction(
             Effect.gen(function* () {
-              const tasks = yield* sql`SELECT id FROM tasks WHERE id = ${session.taskId}`;
+              const missions = yield* sql`SELECT id FROM missions WHERE id = ${session.missionId}`;
 
-              if (tasks.length === 0) return yield* Effect.fail(new Error("Task no longer exists"));
+              if (missions.length === 0)
+                return yield* Effect.fail(new Error("Mission no longer exists"));
 
-              yield* sql`INSERT INTO sessions (id, task_id, repository_id, kind, execution_id, status, exit_code)
-                VALUES (${session.id}, ${session.taskId}, ${session.repositoryId ?? null}, ${session.kind}, ${session.executionId},
+              yield* sql`INSERT INTO sessions (id, mission_id, repository_id, kind, execution_id, status, exit_code)
+                VALUES (${session.id}, ${session.missionId}, ${session.repositoryId ?? null}, ${session.kind}, ${session.executionId},
                   ${session.status}, ${session.exitCode})`;
             }),
           );
         }),
       ),
-    openDiffSession: (taskId, repositoryId) =>
+    openDiffSession: (missionId, repositoryId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -2840,23 +2845,23 @@ export async function openDatabase(filename: string): Promise<Database> {
           return yield* sql.withTransaction(
             Effect.gen(function* () {
               const [workspace] = yield* sql<{ projectId: string }>`
-                SELECT project_id AS projectId FROM task_workspaces
-                WHERE task_id = ${taskId} AND repository_id = ${repositoryId}`;
+                SELECT project_id AS projectId FROM mission_workspaces
+                WHERE mission_id = ${missionId} AND repository_id = ${repositoryId}`;
 
               if (!workspace)
-                return yield* Effect.fail(new Error("This Task has no such workspace"));
+                return yield* Effect.fail(new Error("This Mission has no such workspace"));
 
-              yield* sql`INSERT INTO diff_sessions (id, task_id, project_id, repository_id)
-                VALUES (${randomUUID()}, ${taskId}, ${workspace.projectId}, ${repositoryId})
-                ON CONFLICT (task_id, repository_id) DO NOTHING`;
+              yield* sql`INSERT INTO diff_sessions (id, mission_id, project_id, repository_id)
+                VALUES (${randomUUID()}, ${missionId}, ${workspace.projectId}, ${repositoryId})
+                ON CONFLICT (mission_id, repository_id) DO NOTHING`;
 
               const [row] = yield* sql<{ id: string; path: string | null; staged: number }>`
                 SELECT id, path, staged FROM diff_sessions
-                WHERE task_id = ${taskId} AND repository_id = ${repositoryId}`;
+                WHERE mission_id = ${missionId} AND repository_id = ${repositoryId}`;
 
               return Schema.decodeUnknownSync(DiffSession)({
                 id: row?.id,
-                taskId,
+                missionId,
                 repositoryId,
                 kind: "diff",
                 file: row?.path == null ? null : { path: row.path, staged: row.staged === 1 },
@@ -2917,7 +2922,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           return yield* sql.withTransaction(
             Effect.gen(function* () {
               const [row] =
-                yield* sql`SELECT id, task_id AS taskId, repository_id AS repositoryId, kind,
+                yield* sql`SELECT id, mission_id AS missionId, repository_id AS repositoryId, kind,
                 execution_id AS executionId, status, exit_code AS exitCode FROM sessions WHERE id = ${sessionId}`;
 
               const session = Schema.decodeUnknownSync(TerminalSession)(row);
@@ -2995,63 +3000,68 @@ export async function openDatabase(filename: string): Promise<Database> {
                   return yield* Effect.fail(new Error("Projet introuvable"));
               }
 
-              yield* sql`UPDATE navigation SET project_id = ${projectId}, task_id = NULL WHERE singleton = 1`;
+              yield* sql`UPDATE navigation SET project_id = ${projectId}, mission_id = NULL WHERE singleton = 1`;
             }),
           );
         }),
       ),
-    selectTask: (taskId) =>
+    selectMission: (missionId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* sql.withTransaction(
             Effect.gen(function* () {
-              const [task] = yield* sql<{
+              const [mission] = yield* sql<{
                 projectId: string;
-              }>`SELECT project_id AS projectId FROM tasks WHERE id = ${taskId}`;
+              }>`SELECT project_id AS projectId FROM missions WHERE id = ${missionId}`;
 
-              if (!task) return yield* Effect.fail(new Error("Task no longer exists"));
-              yield* sql`UPDATE navigation SET project_id = ${task.projectId}, task_id = ${taskId} WHERE singleton = 1`;
+              if (!mission) return yield* Effect.fail(new Error("Mission no longer exists"));
+              yield* sql`UPDATE navigation SET project_id = ${mission.projectId}, mission_id = ${missionId} WHERE singleton = 1`;
             }),
           );
         }),
       ),
-    setTaskLayout: (taskId, input) =>
+    setMissionLayout: (missionId, input) =>
       runtime.runPromise(
         Effect.gen(function* () {
-          const layout = Schema.decodeUnknownSync(TaskLayout)(input);
+          const layout = Schema.decodeUnknownSync(MissionLayout)(input);
           const sql = yield* SqlClient.SqlClient;
 
           yield* sql.withTransaction(
             Effect.gen(function* () {
               for (const pane of layout.panes) {
                 if (pane.repositoryId !== null) {
-                  const workspaces = yield* sql`SELECT repository_id FROM task_workspaces
-                    WHERE task_id = ${taskId} AND repository_id = ${pane.repositoryId}`;
+                  const workspaces = yield* sql`SELECT repository_id FROM mission_workspaces
+                    WHERE mission_id = ${missionId} AND repository_id = ${pane.repositoryId}`;
 
                   if (workspaces.length === 0)
-                    return yield* Effect.fail(new Error("This Task has no such workspace"));
+                    return yield* Effect.fail(new Error("This Mission has no such workspace"));
                 }
 
                 if (pane.sessionId !== null) {
                   const sessions = yield* sql`SELECT id FROM sessions WHERE id = ${pane.sessionId}
-                    AND task_id = ${taskId} AND repository_id = ${pane.repositoryId}`;
+                    AND mission_id = ${missionId} AND repository_id = ${pane.repositoryId}`;
 
                   if (sessions.length === 0)
                     return yield* Effect.fail(
-                      new Error("This terminal Session does not belong to this Task workspace"),
+                      new Error("This terminal Session does not belong to this Mission workspace"),
                     );
                 }
 
-                if (pane.threadId !== undefined && (yield* threadOwner(pane.threadId)) !== taskId)
-                  return yield* Effect.fail(new Error("This thread does not belong to this Task"));
+                if (
+                  pane.threadId !== undefined &&
+                  (yield* threadOwner(pane.threadId)) !== missionId
+                )
+                  return yield* Effect.fail(
+                    new Error("This thread does not belong to this Mission"),
+                  );
               }
 
-              const updated = yield* sql`UPDATE tasks SET layout_json = ${JSON.stringify(layout)}
-                WHERE id = ${taskId} RETURNING id`;
+              const updated = yield* sql`UPDATE missions SET layout_json = ${JSON.stringify(layout)}
+                WHERE id = ${missionId} RETURNING id`;
 
               if (updated.length === 0)
-                return yield* Effect.fail(new Error("Task no longer exists"));
+                return yield* Effect.fail(new Error("Mission no longer exists"));
             }),
           );
         }),
@@ -3091,15 +3101,15 @@ export async function openDatabase(filename: string): Promise<Database> {
             Effect.gen(function* () {
               const starts = yield* sql<{ createdAt: string }>`SELECT
                 json_extract(c.event, '$.createdAt') AS createdAt
-              FROM thread_events c JOIN tasks t ON t.id = c.task_id
-              WHERE c.sequence = 1 AND c.thread_id = c.task_id
+              FROM thread_events c JOIN missions t ON t.id = c.mission_id
+              WHERE c.sequence = 1 AND c.thread_id = c.mission_id
                 AND (${projectId} IS NULL OR t.project_id = ${projectId})
                 AND json_extract(c.event, '$.createdAt') >= ${since}`;
 
               const prompts = yield* sql<{ createdAt: string }>`SELECT
                 json_extract(c.event, '$.createdAt') AS createdAt
               FROM thread_events c
-                JOIN tasks t ON t.id = c.task_id
+                JOIN missions t ON t.id = c.mission_id
                 JOIN thread_runs r ON r.id = c.run_id
               WHERE r.parent_run_id IS NULL
                 AND (${projectId} IS NULL OR t.project_id = ${projectId})
@@ -3108,13 +3118,13 @@ export async function openDatabase(filename: string): Promise<Database> {
                 AND json_extract(c.event, '$.createdAt') >= ${since}`;
 
               const usage = yield* sql<{ event: string }>`SELECT c.event
-              FROM thread_events c JOIN tasks t ON t.id = c.task_id
+              FROM thread_events c JOIN missions t ON t.id = c.mission_id
               WHERE (${projectId} IS NULL OR t.project_id = ${projectId})
                 AND json_extract(c.event, '$.type') = 'run-usage'
-              ORDER BY c.task_id, c.thread_id, c.sequence`;
+              ORDER BY c.mission_id, c.thread_id, c.sequence`;
 
               return {
-                taskStarts: starts.map((row) => row.createdAt),
+                missionStarts: starts.map((row) => row.createdAt),
                 prompts: prompts.map((row) => row.createdAt),
                 cumulativeUsage: usage.flatMap((row) => {
                   const event = Schema.decodeUnknownSync(Schema.fromJsonString(ThreadEvent))(
@@ -3147,7 +3157,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             Effect.gen(function* () {
               const usage = yield* sql<{ event: string }>`SELECT event FROM thread_events
               WHERE json_extract(event, '$.type') = 'run-usage'
-              ORDER BY task_id, thread_id, sequence`;
+              ORDER BY mission_id, thread_id, sequence`;
 
               const standalone = yield* sql<{
                 kind: string;
@@ -3157,7 +3167,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                 kind, created_at AS createdAt, report FROM generation_usage ORDER BY created_at`;
 
               return {
-                taskUsage: usage.flatMap((row) => {
+                missionUsage: usage.flatMap((row) => {
                   const event = Schema.decodeUnknownSync(Schema.fromJsonString(ThreadEvent))(
                     row.event,
                   );

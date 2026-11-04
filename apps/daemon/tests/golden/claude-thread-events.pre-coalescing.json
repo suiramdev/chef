@@ -1,7 +1,7 @@
 [
   {
     "name": "streamed text, thinking, tool lifecycle and usage",
-    "task": {
+    "mission": {
       "id": "<id-1>",
       "name": "Controlled thread",
       "approvalMode": "ask",
@@ -14,7 +14,7 @@
     },
     "events": [
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 1,
         "createdAt": "<timestamp>",
@@ -23,7 +23,7 @@
         "role": "user"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 2,
         "createdAt": "<timestamp>",
@@ -32,7 +32,7 @@
         "text": "{\"steps\":[{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"message_start\",\"message\":{\"id\":\"msg-streamed\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"controlled-cli\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":8,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Weighing the pantry layout.\"}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":9,\"delta\":{\"type\":\"text_delta\",\"text\":\"Checking \"}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":9,\"delta\":{\"type\":\"text_delta\",\"text\":\"the pantry.\"}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tool-bash\",\"name\":\"Bash\",\"input\":{}}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"command\\\":\\\"ls\"}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\" -la\\\"}\"}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_stop\",\"index\":0}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tool-read\",\"name\":\"Read\",\"input\":{}}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"file_path\\\":\\\"/workspace/pantry.md\\\"}\"}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_stop\",\"index\":1}},{\"type\":\"assistant\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg-streamed\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"controlled-cli\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"Weighing the pantry layout.\",\"signature\":\"sig\"},{\"type\":\"text\",\"text\":\"Checking the pantry.\"},{\"type\":\"tool_use\",\"id\":\"tool-bash\",\"name\":\"Bash\",\"input\":{\"command\":\"ls -la\"}},{\"type\":\"tool_use\",\"id\":\"tool-read\",\"name\":\"Read\",\"input\":{\"file_path\":\"/workspace/pantry.md\"}}],\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}},{\"type\":\"user\",\"parent_tool_use_id\":null,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tool-bash\",\"is_error\":false,\"content\":\"PRIVATE_TOOL_OUTPUT\"}]}},{\"type\":\"user\",\"parent_tool_use_id\":null,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tool-read\",\"is_error\":true,\"content\":\"PRIVATE_TOOL_OUTPUT\"}]}},{\"type\":\"tool_progress\",\"tool_use_id\":\"tool-grep\",\"tool_name\":\"Grep\",\"parent_tool_use_id\":null,\"elapsed_time_seconds\":1},{\"type\":\"stream_event\",\"parent_tool_use_id\":\"tool-bash\",\"event\":{\"type\":\"content_block_delta\",\"index\":8,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"A subagent thought Chef ignores.\"}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":\"tool-bash\",\"event\":{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"subagent-tool\",\"name\":\"Bash\",\"input\":{}}}},{\"type\":\"user\",\"parent_tool_use_id\":null,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tool-grep\",\"is_error\":false,\"content\":\"PRIVATE_TOOL_OUTPUT\"}]}},{\"type\":\"assistant\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg-final\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"controlled-cli\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"Unstreamed reasoning.\",\"signature\":\"sig\"},{\"type\":\"text\",\"text\":\"The flour is on the top shelf.\"}],\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}}],\"result\":{\"total_cost_usd\":0.0125,\"duration_ms\":1500,\"duration_api_ms\":1200,\"num_turns\":2,\"modelUsage\":{\"controlled-model\":{\"inputTokens\":120,\"outputTokens\":45,\"cacheReadInputTokens\":30,\"cacheCreationInputTokens\":5,\"webSearchRequests\":0,\"costUSD\":0.0125,\"contextWindow\":200000,\"maxOutputTokens\":32000}}}}"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 3,
         "createdAt": "<timestamp>",
@@ -40,7 +40,7 @@
         "messageId": "<id-4>"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 4,
         "createdAt": "<timestamp>",
@@ -49,7 +49,7 @@
         "message": "Preparing Project context…"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 5,
         "createdAt": "<timestamp>",
@@ -59,7 +59,7 @@
         "report": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 6,
         "createdAt": "<timestamp>",
@@ -75,7 +75,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 7,
         "createdAt": "<timestamp>",
@@ -84,7 +84,7 @@
         "message": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 8,
         "createdAt": "<timestamp>",
@@ -94,7 +94,7 @@
         "report": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 9,
         "createdAt": "<timestamp>",
@@ -102,7 +102,7 @@
         "text": "Weighing the pantry layout."
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 10,
         "createdAt": "<timestamp>",
@@ -111,7 +111,7 @@
         "role": "assistant"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 11,
         "createdAt": "<timestamp>",
@@ -120,7 +120,7 @@
         "text": "Checking "
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 12,
         "createdAt": "<timestamp>",
@@ -129,7 +129,7 @@
         "text": "the pantry."
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 13,
         "createdAt": "<timestamp>",
@@ -140,7 +140,7 @@
         "operation": {}
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 14,
         "createdAt": "<timestamp>",
@@ -153,7 +153,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 15,
         "createdAt": "<timestamp>",
@@ -164,7 +164,7 @@
         "operation": {}
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 16,
         "createdAt": "<timestamp>",
@@ -177,7 +177,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 17,
         "createdAt": "<timestamp>",
@@ -190,7 +190,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 18,
         "createdAt": "<timestamp>",
@@ -203,7 +203,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 19,
         "createdAt": "<timestamp>",
@@ -214,7 +214,7 @@
         "operation": {}
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 20,
         "createdAt": "<timestamp>",
@@ -225,7 +225,7 @@
         "operation": {}
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 21,
         "createdAt": "<timestamp>",
@@ -233,7 +233,7 @@
         "text": "Unstreamed reasoning."
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 22,
         "createdAt": "<timestamp>",
@@ -242,7 +242,7 @@
         "text": "The flour is on the top shelf."
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 23,
         "createdAt": "<timestamp>",
@@ -267,7 +267,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 24,
         "createdAt": "<timestamp>",
@@ -275,7 +275,7 @@
         "messageId": "<id-6>"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 25,
         "createdAt": "<timestamp>",
@@ -284,7 +284,7 @@
         "message": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-7>",
         "sequence": 26,
         "createdAt": "<timestamp>",
@@ -293,7 +293,7 @@
         "role": "user"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-7>",
         "sequence": 27,
         "createdAt": "<timestamp>",
@@ -302,7 +302,7 @@
         "text": "{\"steps\":[{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":9,\"delta\":{\"type\":\"text_delta\",\"text\":\"Resumed in the same session.\"}}}]}"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-7>",
         "sequence": 28,
         "createdAt": "<timestamp>",
@@ -310,7 +310,7 @@
         "messageId": "<id-8>"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-7>",
         "sequence": 29,
         "createdAt": "<timestamp>",
@@ -319,7 +319,7 @@
         "message": "Preparing Project context…"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-7>",
         "sequence": 30,
         "createdAt": "<timestamp>",
@@ -328,7 +328,7 @@
         "message": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-7>",
         "sequence": 31,
         "createdAt": "<timestamp>",
@@ -338,7 +338,7 @@
         "report": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-7>",
         "sequence": 32,
         "createdAt": "<timestamp>",
@@ -347,7 +347,7 @@
         "role": "assistant"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-7>",
         "sequence": 33,
         "createdAt": "<timestamp>",
@@ -356,7 +356,7 @@
         "text": "Resumed in the same session."
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-7>",
         "sequence": 34,
         "createdAt": "<timestamp>",
@@ -372,7 +372,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-7>",
         "sequence": 35,
         "createdAt": "<timestamp>",
@@ -380,7 +380,7 @@
         "messageId": "<id-9>"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-7>",
         "sequence": 36,
         "createdAt": "<timestamp>",
@@ -392,7 +392,7 @@
   },
   {
     "name": "ask mode approvals allowed",
-    "task": {
+    "mission": {
       "id": "<id-1>",
       "name": "Controlled thread",
       "approvalMode": "ask",
@@ -405,7 +405,7 @@
     },
     "events": [
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 1,
         "createdAt": "<timestamp>",
@@ -414,7 +414,7 @@
         "role": "user"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 2,
         "createdAt": "<timestamp>",
@@ -423,7 +423,7 @@
         "text": "{\"decision\":\"allow\",\"steps\":[{\"type\":\"control_request\",\"request_id\":\"permission-ask-bash\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\",\"tool_use_id\":\"ask-bash\",\"input\":{\"command\":\"npm test\",\"description\":\"Run the tests\"},\"permission_suggestions\":[],\"matched_ask_rule\":{\"source\":\"flagSettings\",\"tool_name\":\"Bash\"}}},{\"type\":\"control_request\",\"request_id\":\"permission-ask-question\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"AskUserQuestion\",\"tool_use_id\":\"ask-question\",\"input\":{\"questions\":[{\"question\":\"Which shelf should hold the flour?\",\"header\":\"Shelf\",\"options\":[{\"label\":\"Top\",\"description\":\"The top shelf\"},{\"label\":\"Bottom\",\"description\":\"The bottom shelf\"}],\"multiSelect\":false}]},\"permission_suggestions\":[]}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":9,\"delta\":{\"type\":\"text_delta\",\"text\":\"Tests pass and the flour goes on top.\"}}}]}"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 3,
         "createdAt": "<timestamp>",
@@ -431,7 +431,7 @@
         "messageId": "<id-4>"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 4,
         "createdAt": "<timestamp>",
@@ -440,7 +440,7 @@
         "message": "Preparing Project context…"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 5,
         "createdAt": "<timestamp>",
@@ -450,7 +450,7 @@
         "report": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 6,
         "createdAt": "<timestamp>",
@@ -466,7 +466,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 7,
         "createdAt": "<timestamp>",
@@ -475,7 +475,7 @@
         "message": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 8,
         "createdAt": "<timestamp>",
@@ -485,7 +485,7 @@
         "report": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 9,
         "createdAt": "<timestamp>",
@@ -498,7 +498,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 10,
         "createdAt": "<timestamp>",
@@ -512,7 +512,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 11,
         "createdAt": "<timestamp>",
@@ -521,7 +521,7 @@
         "message": "Claude Code needs your decision before continuing."
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 12,
         "createdAt": "<timestamp>",
@@ -530,7 +530,7 @@
         "decision": "allow"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 13,
         "createdAt": "<timestamp>",
@@ -539,7 +539,7 @@
         "message": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 14,
         "createdAt": "<timestamp>",
@@ -550,7 +550,7 @@
         "operation": {}
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 15,
         "createdAt": "<timestamp>",
@@ -577,7 +577,7 @@
         ]
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 16,
         "createdAt": "<timestamp>",
@@ -586,7 +586,7 @@
         "message": "Claude Code needs your decision before continuing."
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 17,
         "createdAt": "<timestamp>",
@@ -595,7 +595,7 @@
         "decision": "allow"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 18,
         "createdAt": "<timestamp>",
@@ -604,7 +604,7 @@
         "message": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 19,
         "createdAt": "<timestamp>",
@@ -613,7 +613,7 @@
         "role": "assistant"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 20,
         "createdAt": "<timestamp>",
@@ -622,7 +622,7 @@
         "text": "Tests pass and the flour goes on top."
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 21,
         "createdAt": "<timestamp>",
@@ -638,7 +638,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 22,
         "createdAt": "<timestamp>",
@@ -646,7 +646,7 @@
         "messageId": "<id-8>"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 23,
         "createdAt": "<timestamp>",
@@ -658,7 +658,7 @@
   },
   {
     "name": "ask mode approval denied",
-    "task": {
+    "mission": {
       "id": "<id-1>",
       "name": "Controlled thread",
       "approvalMode": "ask",
@@ -671,7 +671,7 @@
     },
     "events": [
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 1,
         "createdAt": "<timestamp>",
@@ -680,7 +680,7 @@
         "role": "user"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 2,
         "createdAt": "<timestamp>",
@@ -689,7 +689,7 @@
         "text": "{\"decision\":\"deny\",\"steps\":[{\"type\":\"control_request\",\"request_id\":\"permission-ask-write\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"Write\",\"tool_use_id\":\"ask-write\",\"input\":{\"file_path\":\"<tmp>/pantry/notes.md\",\"content\":\"Pantry notes\"},\"permission_suggestions\":[],\"matched_ask_rule\":{\"source\":\"flagSettings\",\"tool_name\":\"Write\"}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":9,\"delta\":{\"type\":\"text_delta\",\"text\":\"Understood, I left the notes alone.\"}}}]}"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 3,
         "createdAt": "<timestamp>",
@@ -697,7 +697,7 @@
         "messageId": "<id-4>"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 4,
         "createdAt": "<timestamp>",
@@ -706,7 +706,7 @@
         "message": "Preparing Project context…"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 5,
         "createdAt": "<timestamp>",
@@ -716,7 +716,7 @@
         "report": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 6,
         "createdAt": "<timestamp>",
@@ -732,7 +732,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 7,
         "createdAt": "<timestamp>",
@@ -741,7 +741,7 @@
         "message": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 8,
         "createdAt": "<timestamp>",
@@ -751,7 +751,7 @@
         "report": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 9,
         "createdAt": "<timestamp>",
@@ -764,7 +764,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 10,
         "createdAt": "<timestamp>",
@@ -775,7 +775,7 @@
         "input": "{\"file_path\":\"<tmp>/pantry/notes.md\",\"content\":\"Pantry notes\"}"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 11,
         "createdAt": "<timestamp>",
@@ -784,7 +784,7 @@
         "message": "Claude Code needs your decision before continuing."
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 12,
         "createdAt": "<timestamp>",
@@ -793,7 +793,7 @@
         "decision": "deny"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 13,
         "createdAt": "<timestamp>",
@@ -802,7 +802,7 @@
         "message": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 14,
         "createdAt": "<timestamp>",
@@ -811,7 +811,7 @@
         "role": "assistant"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 15,
         "createdAt": "<timestamp>",
@@ -820,7 +820,7 @@
         "text": "Understood, I left the notes alone."
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 16,
         "createdAt": "<timestamp>",
@@ -836,7 +836,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 17,
         "createdAt": "<timestamp>",
@@ -844,7 +844,7 @@
         "messageId": "<id-7>"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 18,
         "createdAt": "<timestamp>",
@@ -856,7 +856,7 @@
   },
   {
     "name": "auto mode",
-    "task": {
+    "mission": {
       "id": "<id-1>",
       "name": "Controlled thread",
       "approvalMode": "auto",
@@ -869,7 +869,7 @@
     },
     "events": [
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 1,
         "createdAt": "<timestamp>",
@@ -878,7 +878,7 @@
         "role": "user"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 2,
         "createdAt": "<timestamp>",
@@ -887,7 +887,7 @@
         "text": "{\"decision\":\"allow\",\"steps\":[{\"type\":\"control_request\",\"request_id\":\"permission-auto-bash\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\",\"tool_use_id\":\"auto-bash\",\"input\":{\"command\":\"rm -rf build && npm test\",\"description\":\"Rebuild\"},\"permission_suggestions\":[],\"matched_ask_rule\":{\"source\":\"flagSettings\",\"tool_name\":\"Bash\"}}},{\"type\":\"control_request\",\"request_id\":\"permission-auto-question\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"AskUserQuestion\",\"tool_use_id\":\"auto-question\",\"input\":{\"questions\":[{\"question\":\"Which shelf should hold the flour?\",\"header\":\"Shelf\",\"options\":[{\"label\":\"Top\",\"description\":\"The top shelf\"},{\"label\":\"Bottom\",\"description\":\"The bottom shelf\"}],\"multiSelect\":false}]},\"permission_suggestions\":[]}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":9,\"delta\":{\"type\":\"text_delta\",\"text\":\"Rebuilt without asking; the question still asked.\"}}}]}"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 3,
         "createdAt": "<timestamp>",
@@ -895,7 +895,7 @@
         "messageId": "<id-4>"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 4,
         "createdAt": "<timestamp>",
@@ -904,7 +904,7 @@
         "message": "Preparing Project context…"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 5,
         "createdAt": "<timestamp>",
@@ -914,7 +914,7 @@
         "report": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 6,
         "createdAt": "<timestamp>",
@@ -930,7 +930,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 7,
         "createdAt": "<timestamp>",
@@ -939,7 +939,7 @@
         "message": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 8,
         "createdAt": "<timestamp>",
@@ -949,7 +949,7 @@
         "report": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 9,
         "createdAt": "<timestamp>",
@@ -962,7 +962,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 10,
         "createdAt": "<timestamp>",
@@ -973,7 +973,7 @@
         "operation": {}
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 11,
         "createdAt": "<timestamp>",
@@ -1000,7 +1000,7 @@
         ]
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 12,
         "createdAt": "<timestamp>",
@@ -1009,7 +1009,7 @@
         "message": "Claude Code needs your decision before continuing."
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 13,
         "createdAt": "<timestamp>",
@@ -1018,7 +1018,7 @@
         "decision": "allow"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 14,
         "createdAt": "<timestamp>",
@@ -1027,7 +1027,7 @@
         "message": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 15,
         "createdAt": "<timestamp>",
@@ -1036,7 +1036,7 @@
         "role": "assistant"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 16,
         "createdAt": "<timestamp>",
@@ -1045,7 +1045,7 @@
         "text": "Rebuilt without asking; the question still asked."
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 17,
         "createdAt": "<timestamp>",
@@ -1061,7 +1061,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 18,
         "createdAt": "<timestamp>",
@@ -1069,7 +1069,7 @@
         "messageId": "<id-7>"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 19,
         "createdAt": "<timestamp>",
@@ -1081,7 +1081,7 @@
   },
   {
     "name": "plan mode approval",
-    "task": {
+    "mission": {
       "id": "<id-1>",
       "name": "Controlled thread",
       "approvalMode": "ask",
@@ -1094,7 +1094,7 @@
     },
     "events": [
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 1,
         "createdAt": "<timestamp>",
@@ -1103,7 +1103,7 @@
         "role": "user"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 2,
         "createdAt": "<timestamp>",
@@ -1112,7 +1112,7 @@
         "text": "{\"decision\":\"allow\",\"steps\":[{\"type\":\"control_request\",\"request_id\":\"permission-plan-exit\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"ExitPlanMode\",\"tool_use_id\":\"plan-exit\",\"input\":{\"plan\":\"1. Sort the shelves.\\n2. Label the jars.\"},\"permission_suggestions\":[]}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":9,\"delta\":{\"type\":\"text_delta\",\"text\":\"Plan approved; sorting now.\"}}}]}"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 3,
         "createdAt": "<timestamp>",
@@ -1120,7 +1120,7 @@
         "messageId": "<id-4>"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 4,
         "createdAt": "<timestamp>",
@@ -1129,7 +1129,7 @@
         "message": "Preparing Project context…"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 5,
         "createdAt": "<timestamp>",
@@ -1139,7 +1139,7 @@
         "report": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 6,
         "createdAt": "<timestamp>",
@@ -1155,7 +1155,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 7,
         "createdAt": "<timestamp>",
@@ -1164,7 +1164,7 @@
         "message": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 8,
         "createdAt": "<timestamp>",
@@ -1174,7 +1174,7 @@
         "report": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 9,
         "createdAt": "<timestamp>",
@@ -1185,7 +1185,7 @@
         "operation": {}
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 10,
         "createdAt": "<timestamp>",
@@ -1197,7 +1197,7 @@
         "plan": "1. Sort the shelves.\n2. Label the jars."
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 11,
         "createdAt": "<timestamp>",
@@ -1206,7 +1206,7 @@
         "message": "Claude Code finished planning. Review the plan before it continues."
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 12,
         "createdAt": "<timestamp>",
@@ -1215,7 +1215,7 @@
         "decision": "allow"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 13,
         "createdAt": "<timestamp>",
@@ -1224,7 +1224,7 @@
         "message": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 14,
         "createdAt": "<timestamp>",
@@ -1233,7 +1233,7 @@
         "role": "assistant"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 15,
         "createdAt": "<timestamp>",
@@ -1242,7 +1242,7 @@
         "text": "Plan approved; sorting now."
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 16,
         "createdAt": "<timestamp>",
@@ -1258,7 +1258,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 17,
         "createdAt": "<timestamp>",
@@ -1266,7 +1266,7 @@
         "messageId": "<id-7>"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 18,
         "createdAt": "<timestamp>",
@@ -1278,7 +1278,7 @@
   },
   {
     "name": "failed run",
-    "task": {
+    "mission": {
       "id": "<id-1>",
       "name": "Controlled thread",
       "approvalMode": "ask",
@@ -1291,7 +1291,7 @@
     },
     "events": [
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 1,
         "createdAt": "<timestamp>",
@@ -1300,7 +1300,7 @@
         "role": "user"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 2,
         "createdAt": "<timestamp>",
@@ -1309,7 +1309,7 @@
         "text": "{\"steps\":[{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":9,\"delta\":{\"type\":\"text_delta\",\"text\":\"Starting the inventory.\"}}}],\"result\":{\"total_cost_usd\":0.0125,\"duration_ms\":1500,\"duration_api_ms\":1200,\"num_turns\":2,\"modelUsage\":{\"controlled-model\":{\"inputTokens\":120,\"outputTokens\":45,\"cacheReadInputTokens\":30,\"cacheCreationInputTokens\":5,\"webSearchRequests\":0,\"costUSD\":0.0125,\"contextWindow\":200000,\"maxOutputTokens\":32000}},\"subtype\":\"error_during_execution\",\"is_error\":true,\"errors\":[\"Controlled CLI lost the inventory.\"]}}"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 3,
         "createdAt": "<timestamp>",
@@ -1317,7 +1317,7 @@
         "messageId": "<id-4>"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 4,
         "createdAt": "<timestamp>",
@@ -1326,7 +1326,7 @@
         "message": "Preparing Project context…"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 5,
         "createdAt": "<timestamp>",
@@ -1336,7 +1336,7 @@
         "report": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 6,
         "createdAt": "<timestamp>",
@@ -1352,7 +1352,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 7,
         "createdAt": "<timestamp>",
@@ -1361,7 +1361,7 @@
         "message": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 8,
         "createdAt": "<timestamp>",
@@ -1371,7 +1371,7 @@
         "report": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 9,
         "createdAt": "<timestamp>",
@@ -1380,7 +1380,7 @@
         "role": "assistant"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 10,
         "createdAt": "<timestamp>",
@@ -1389,7 +1389,7 @@
         "text": "Starting the inventory."
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 11,
         "createdAt": "<timestamp>",
@@ -1414,7 +1414,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 12,
         "createdAt": "<timestamp>",
@@ -1422,7 +1422,7 @@
         "messageId": "<id-6>"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 13,
         "createdAt": "<timestamp>",
@@ -1434,7 +1434,7 @@
   },
   {
     "name": "delegated child run",
-    "task": {
+    "mission": {
       "id": "<id-1>",
       "name": "Controlled thread",
       "approvalMode": "ask",
@@ -1447,7 +1447,7 @@
     },
     "events": [
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 1,
         "createdAt": "<timestamp>",
@@ -1456,16 +1456,16 @@
         "role": "user"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 2,
         "createdAt": "<timestamp>",
         "type": "message-delta",
         "messageId": "<id-4>",
-        "text": "{\"decision\":\"allow\",\"steps\":[{\"type\":\"control_request\",\"request_id\":\"permission-delegate-call\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"mcp__chef__delegate\",\"tool_use_id\":\"delegate-call\",\"input\":{\"task\":\"{\\\"steps\\\":[{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"message_start\\\",\\\"message\\\":{\\\"id\\\":\\\"msg-child\\\",\\\"type\\\":\\\"message\\\",\\\"role\\\":\\\"assistant\\\",\\\"model\\\":\\\"controlled-cli\\\",\\\"content\\\":[],\\\"stop_reason\\\":null,\\\"stop_sequence\\\":null,\\\"usage\\\":{\\\"input_tokens\\\":0,\\\"output_tokens\\\":0}}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_start\\\",\\\"index\\\":0,\\\"content_block\\\":{\\\"type\\\":\\\"tool_use\\\",\\\"id\\\":\\\"child-read\\\",\\\"name\\\":\\\"Read\\\",\\\"input\\\":{}}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_delta\\\",\\\"index\\\":0,\\\"delta\\\":{\\\"type\\\":\\\"input_json_delta\\\",\\\"partial_json\\\":\\\"{\\\\\\\"file_path\\\\\\\":\\\\\\\"/workspace/child.md\\\\\\\"}\\\"}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_stop\\\",\\\"index\\\":0}},{\\\"type\\\":\\\"user\\\",\\\"parent_tool_use_id\\\":null,\\\"message\\\":{\\\"role\\\":\\\"user\\\",\\\"content\\\":[{\\\"type\\\":\\\"tool_result\\\",\\\"tool_use_id\\\":\\\"child-read\\\",\\\"is_error\\\":false,\\\"content\\\":\\\"PRIVATE_TOOL_OUTPUT\\\"}]}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_delta\\\",\\\"index\\\":9,\\\"delta\\\":{\\\"type\\\":\\\"text_delta\\\",\\\"text\\\":\\\"The child read the label.\\\"}}}]}\",\"tools\":[\"Read\"]},\"permission_suggestions\":[]}},{\"type\":\"control_request\",\"request_id\":\"mcp-0\",\"request\":{\"subtype\":\"mcp_message\",\"server_name\":\"chef\",\"message\":{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"controlled-cli\",\"version\":\"1.0.0\"}}}}},{\"type\":\"control_request\",\"request_id\":\"mcp-1\",\"request\":{\"subtype\":\"mcp_message\",\"server_name\":\"chef\",\"message\":{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"delegate\",\"arguments\":{\"task\":\"{\\\"steps\\\":[{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"message_start\\\",\\\"message\\\":{\\\"id\\\":\\\"msg-child\\\",\\\"type\\\":\\\"message\\\",\\\"role\\\":\\\"assistant\\\",\\\"model\\\":\\\"controlled-cli\\\",\\\"content\\\":[],\\\"stop_reason\\\":null,\\\"stop_sequence\\\":null,\\\"usage\\\":{\\\"input_tokens\\\":0,\\\"output_tokens\\\":0}}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_start\\\",\\\"index\\\":0,\\\"content_block\\\":{\\\"type\\\":\\\"tool_use\\\",\\\"id\\\":\\\"child-read\\\",\\\"name\\\":\\\"Read\\\",\\\"input\\\":{}}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_delta\\\",\\\"index\\\":0,\\\"delta\\\":{\\\"type\\\":\\\"input_json_delta\\\",\\\"partial_json\\\":\\\"{\\\\\\\"file_path\\\\\\\":\\\\\\\"/workspace/child.md\\\\\\\"}\\\"}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_stop\\\",\\\"index\\\":0}},{\\\"type\\\":\\\"user\\\",\\\"parent_tool_use_id\\\":null,\\\"message\\\":{\\\"role\\\":\\\"user\\\",\\\"content\\\":[{\\\"type\\\":\\\"tool_result\\\",\\\"tool_use_id\\\":\\\"child-read\\\",\\\"is_error\\\":false,\\\"content\\\":\\\"PRIVATE_TOOL_OUTPUT\\\"}]}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_delta\\\",\\\"index\\\":9,\\\"delta\\\":{\\\"type\\\":\\\"text_delta\\\",\\\"text\\\":\\\"The child read the label.\\\"}}}]}\",\"tools\":[\"Read\"]}}}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":9,\"delta\":{\"type\":\"text_delta\",\"text\":\"The child reported back.\"}}}]}"
+        "text": "{\"decision\":\"allow\",\"steps\":[{\"type\":\"control_request\",\"request_id\":\"permission-delegate-call\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"mcp__chef__delegate\",\"tool_use_id\":\"delegate-call\",\"input\":{\"mission\":\"{\\\"steps\\\":[{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"message_start\\\",\\\"message\\\":{\\\"id\\\":\\\"msg-child\\\",\\\"type\\\":\\\"message\\\",\\\"role\\\":\\\"assistant\\\",\\\"model\\\":\\\"controlled-cli\\\",\\\"content\\\":[],\\\"stop_reason\\\":null,\\\"stop_sequence\\\":null,\\\"usage\\\":{\\\"input_tokens\\\":0,\\\"output_tokens\\\":0}}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_start\\\",\\\"index\\\":0,\\\"content_block\\\":{\\\"type\\\":\\\"tool_use\\\",\\\"id\\\":\\\"child-read\\\",\\\"name\\\":\\\"Read\\\",\\\"input\\\":{}}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_delta\\\",\\\"index\\\":0,\\\"delta\\\":{\\\"type\\\":\\\"input_json_delta\\\",\\\"partial_json\\\":\\\"{\\\\\\\"file_path\\\\\\\":\\\\\\\"/workspace/child.md\\\\\\\"}\\\"}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_stop\\\",\\\"index\\\":0}},{\\\"type\\\":\\\"user\\\",\\\"parent_tool_use_id\\\":null,\\\"message\\\":{\\\"role\\\":\\\"user\\\",\\\"content\\\":[{\\\"type\\\":\\\"tool_result\\\",\\\"tool_use_id\\\":\\\"child-read\\\",\\\"is_error\\\":false,\\\"content\\\":\\\"PRIVATE_TOOL_OUTPUT\\\"}]}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_delta\\\",\\\"index\\\":9,\\\"delta\\\":{\\\"type\\\":\\\"text_delta\\\",\\\"text\\\":\\\"The child read the label.\\\"}}}]}\",\"tools\":[\"Read\"]},\"permission_suggestions\":[]}},{\"type\":\"control_request\",\"request_id\":\"mcp-0\",\"request\":{\"subtype\":\"mcp_message\",\"server_name\":\"chef\",\"message\":{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"controlled-cli\",\"version\":\"1.0.0\"}}}}},{\"type\":\"control_request\",\"request_id\":\"mcp-1\",\"request\":{\"subtype\":\"mcp_message\",\"server_name\":\"chef\",\"message\":{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"delegate\",\"arguments\":{\"mission\":\"{\\\"steps\\\":[{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"message_start\\\",\\\"message\\\":{\\\"id\\\":\\\"msg-child\\\",\\\"type\\\":\\\"message\\\",\\\"role\\\":\\\"assistant\\\",\\\"model\\\":\\\"controlled-cli\\\",\\\"content\\\":[],\\\"stop_reason\\\":null,\\\"stop_sequence\\\":null,\\\"usage\\\":{\\\"input_tokens\\\":0,\\\"output_tokens\\\":0}}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_start\\\",\\\"index\\\":0,\\\"content_block\\\":{\\\"type\\\":\\\"tool_use\\\",\\\"id\\\":\\\"child-read\\\",\\\"name\\\":\\\"Read\\\",\\\"input\\\":{}}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_delta\\\",\\\"index\\\":0,\\\"delta\\\":{\\\"type\\\":\\\"input_json_delta\\\",\\\"partial_json\\\":\\\"{\\\\\\\"file_path\\\\\\\":\\\\\\\"/workspace/child.md\\\\\\\"}\\\"}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_stop\\\",\\\"index\\\":0}},{\\\"type\\\":\\\"user\\\",\\\"parent_tool_use_id\\\":null,\\\"message\\\":{\\\"role\\\":\\\"user\\\",\\\"content\\\":[{\\\"type\\\":\\\"tool_result\\\",\\\"tool_use_id\\\":\\\"child-read\\\",\\\"is_error\\\":false,\\\"content\\\":\\\"PRIVATE_TOOL_OUTPUT\\\"}]}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_delta\\\",\\\"index\\\":9,\\\"delta\\\":{\\\"type\\\":\\\"text_delta\\\",\\\"text\\\":\\\"The child read the label.\\\"}}}]}\",\"tools\":[\"Read\"]}}}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":9,\"delta\":{\"type\":\"text_delta\",\"text\":\"The child reported back.\"}}}]}"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 3,
         "createdAt": "<timestamp>",
@@ -1473,7 +1473,7 @@
         "messageId": "<id-4>"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 4,
         "createdAt": "<timestamp>",
@@ -1482,7 +1482,7 @@
         "message": "Preparing Project context…"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 5,
         "createdAt": "<timestamp>",
@@ -1492,7 +1492,7 @@
         "report": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 6,
         "createdAt": "<timestamp>",
@@ -1508,7 +1508,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 7,
         "createdAt": "<timestamp>",
@@ -1517,7 +1517,7 @@
         "message": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 8,
         "createdAt": "<timestamp>",
@@ -1527,7 +1527,7 @@
         "report": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 9,
         "createdAt": "<timestamp>",
@@ -1538,7 +1538,7 @@
         "operation": {}
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 10,
         "createdAt": "<timestamp>",
@@ -1546,10 +1546,10 @@
         "approvalId": "<id-3>:<id-6>",
         "toolName": "mcp__chef__delegate",
         "callId": "delegate-call",
-        "input": "{\"task\":\"{\\\"steps\\\":[{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"message_start\\\",\\\"message\\\":{\\\"id\\\":\\\"msg-child\\\",\\\"type\\\":\\\"message\\\",\\\"role\\\":\\\"assistant\\\",\\\"model\\\":\\\"controlled-cli\\\",\\\"content\\\":[],\\\"stop_reason\\\":null,\\\"stop_sequence\\\":null,\\\"usage\\\":{\\\"input_tokens\\\":0,\\\"output_tokens\\\":0}}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_start\\\",\\\"index\\\":0,\\\"content_block\\\":{\\\"type\\\":\\\"tool_use\\\",\\\"id\\\":\\\"child-read\\\",\\\"name\\\":\\\"Read\\\",\\\"input\\\":{}}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_delta\\\",\\\"index\\\":0,\\\"delta\\\":{\\\"type\\\":\\\"input_json_delta\\\",\\\"partial_json\\\":\\\"{\\\\\\\"file_path\\\\\\\":\\\\\\\"/workspace/child.md\\\\\\\"}\\\"}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_stop\\\",\\\"index\\\":0}},{\\\"type\\\":\\\"user\\\",\\\"parent_tool_use_id\\\":null,\\\"message\\\":{\\\"role\\\":\\\"user\\\",\\\"content\\\":[{\\\"type\\\":\\\"tool_result\\\",\\\"tool_use_id\\\":\\\"child-read\\\",\\\"is_error\\\":false,\\\"content\\\":\\\"PRIVATE_TOOL_OUTPUT\\\"}]}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_delta\\\",\\\"index\\\":9,\\\"delta\\\":{\\\"type\\\":\\\"text_delta\\\",\\\"text\\\":\\\"The child read the label.\\\"}}}]}\",\"tools\":[\"Read\"]}"
+        "input": "{\"mission\":\"{\\\"steps\\\":[{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"message_start\\\",\\\"message\\\":{\\\"id\\\":\\\"msg-child\\\",\\\"type\\\":\\\"message\\\",\\\"role\\\":\\\"assistant\\\",\\\"model\\\":\\\"controlled-cli\\\",\\\"content\\\":[],\\\"stop_reason\\\":null,\\\"stop_sequence\\\":null,\\\"usage\\\":{\\\"input_tokens\\\":0,\\\"output_tokens\\\":0}}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_start\\\",\\\"index\\\":0,\\\"content_block\\\":{\\\"type\\\":\\\"tool_use\\\",\\\"id\\\":\\\"child-read\\\",\\\"name\\\":\\\"Read\\\",\\\"input\\\":{}}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_delta\\\",\\\"index\\\":0,\\\"delta\\\":{\\\"type\\\":\\\"input_json_delta\\\",\\\"partial_json\\\":\\\"{\\\\\\\"file_path\\\\\\\":\\\\\\\"/workspace/child.md\\\\\\\"}\\\"}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_stop\\\",\\\"index\\\":0}},{\\\"type\\\":\\\"user\\\",\\\"parent_tool_use_id\\\":null,\\\"message\\\":{\\\"role\\\":\\\"user\\\",\\\"content\\\":[{\\\"type\\\":\\\"tool_result\\\",\\\"tool_use_id\\\":\\\"child-read\\\",\\\"is_error\\\":false,\\\"content\\\":\\\"PRIVATE_TOOL_OUTPUT\\\"}]}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_delta\\\",\\\"index\\\":9,\\\"delta\\\":{\\\"type\\\":\\\"text_delta\\\",\\\"text\\\":\\\"The child read the label.\\\"}}}]}\",\"tools\":[\"Read\"]}"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 11,
         "createdAt": "<timestamp>",
@@ -1558,7 +1558,7 @@
         "message": "Claude Code needs your decision before continuing."
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 12,
         "createdAt": "<timestamp>",
@@ -1567,7 +1567,7 @@
         "decision": "allow"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 13,
         "createdAt": "<timestamp>",
@@ -1576,17 +1576,17 @@
         "message": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-7>",
         "sequence": 14,
         "createdAt": "<timestamp>",
         "type": "run-started",
         "parentRunId": "<id-3>",
-        "task": "{\"steps\":[{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"message_start\",\"message\":{\"id\":\"msg-child\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"controlled-cli\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"child-read\",\"name\":\"Read\",\"input\":{}}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"file_path\\\":\\\"/workspace/child.md\\\"}\"}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_stop\",\"index\":0}},{\"type\":\"user\",\"parent_tool_use_id\":null,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"child-read\",\"is_error\":false,\"content\":\"PRIVATE_TOOL_OUTPUT\"}]}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":9,\"delta\":{\"type\":\"text_delta\",\"text\":\"The child read the label.\"}}}]}",
+        "mission": "{\"steps\":[{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"message_start\",\"message\":{\"id\":\"msg-child\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"controlled-cli\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"child-read\",\"name\":\"Read\",\"input\":{}}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"file_path\\\":\\\"/workspace/child.md\\\"}\"}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_stop\",\"index\":0}},{\"type\":\"user\",\"parent_tool_use_id\":null,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"child-read\",\"is_error\":false,\"content\":\"PRIVATE_TOOL_OUTPUT\"}]}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":9,\"delta\":{\"type\":\"text_delta\",\"text\":\"The child read the label.\"}}}]}",
         "tools": ["Read"]
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-7>",
         "sequence": 15,
         "createdAt": "<timestamp>",
@@ -1595,7 +1595,7 @@
         "message": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-7>",
         "sequence": 16,
         "createdAt": "<timestamp>",
@@ -1605,7 +1605,7 @@
         "report": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-7>",
         "sequence": 17,
         "createdAt": "<timestamp>",
@@ -1616,7 +1616,7 @@
         "operation": {}
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-7>",
         "sequence": 18,
         "createdAt": "<timestamp>",
@@ -1629,7 +1629,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-7>",
         "sequence": 19,
         "createdAt": "<timestamp>",
@@ -1642,7 +1642,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-7>",
         "sequence": 20,
         "createdAt": "<timestamp>",
@@ -1651,7 +1651,7 @@
         "role": "assistant"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-7>",
         "sequence": 21,
         "createdAt": "<timestamp>",
@@ -1660,7 +1660,7 @@
         "text": "The child read the label."
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-7>",
         "sequence": 22,
         "createdAt": "<timestamp>",
@@ -1676,7 +1676,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-7>",
         "sequence": 23,
         "createdAt": "<timestamp>",
@@ -1684,7 +1684,7 @@
         "messageId": "<id-8>"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-7>",
         "sequence": 24,
         "createdAt": "<timestamp>",
@@ -1693,7 +1693,7 @@
         "message": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 25,
         "createdAt": "<timestamp>",
@@ -1702,7 +1702,7 @@
         "role": "assistant"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 26,
         "createdAt": "<timestamp>",
@@ -1711,7 +1711,7 @@
         "text": "The child reported back."
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 27,
         "createdAt": "<timestamp>",
@@ -1727,7 +1727,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 28,
         "createdAt": "<timestamp>",
@@ -1735,7 +1735,7 @@
         "messageId": "<id-10>"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 29,
         "createdAt": "<timestamp>",
@@ -1747,7 +1747,7 @@
   },
   {
     "name": "run cancelled while awaiting approval",
-    "task": {
+    "mission": {
       "id": "<id-1>",
       "name": "Controlled thread",
       "approvalMode": "ask",
@@ -1760,7 +1760,7 @@
     },
     "events": [
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 1,
         "createdAt": "<timestamp>",
@@ -1769,7 +1769,7 @@
         "role": "user"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 2,
         "createdAt": "<timestamp>",
@@ -1778,7 +1778,7 @@
         "text": "{\"decision\":\"deny\",\"holdOpen\":true,\"steps\":[{\"type\":\"control_request\",\"request_id\":\"permission-cancel-bash\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\",\"tool_use_id\":\"cancel-bash\",\"input\":{\"command\":\"npm run bake\",\"description\":\"Bake\"},\"permission_suggestions\":[],\"matched_ask_rule\":{\"source\":\"flagSettings\",\"tool_name\":\"Bash\"}}}]}"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 3,
         "createdAt": "<timestamp>",
@@ -1786,7 +1786,7 @@
         "messageId": "<id-4>"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 4,
         "createdAt": "<timestamp>",
@@ -1795,7 +1795,7 @@
         "message": "Preparing Project context…"
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 5,
         "createdAt": "<timestamp>",
@@ -1805,7 +1805,7 @@
         "report": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 6,
         "createdAt": "<timestamp>",
@@ -1821,7 +1821,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 7,
         "createdAt": "<timestamp>",
@@ -1830,7 +1830,7 @@
         "message": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 8,
         "createdAt": "<timestamp>",
@@ -1840,7 +1840,7 @@
         "report": null
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 9,
         "createdAt": "<timestamp>",
@@ -1853,7 +1853,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 10,
         "createdAt": "<timestamp>",
@@ -1867,7 +1867,7 @@
         }
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 11,
         "createdAt": "<timestamp>",
@@ -1876,7 +1876,7 @@
         "message": "Claude Code needs your decision before continuing."
       },
       {
-        "taskId": "<id-1>",
+        "missionId": "<id-1>",
         "runId": "<id-3>",
         "sequence": 12,
         "createdAt": "<timestamp>",

@@ -46,11 +46,13 @@ class Threads {
     });
   }
 
-  async finished(taskId: string, runs: number): Promise<RunStatus> {
+  async finished(missionId: string, runs: number): Promise<RunStatus> {
     for (;;) {
       const ended = this.events.filter(
         (event): event is RunStatus =>
-          event.type === "run-status" && event.taskId === taskId && terminal.includes(event.status),
+          event.type === "run-status" &&
+          event.missionId === missionId &&
+          terminal.includes(event.status),
       );
 
       if (ended.length >= runs) return ended[runs - 1]!;
@@ -58,10 +60,12 @@ class Threads {
     }
   }
 
-  replies(taskId: string): string[] {
+  replies(missionId: string): string[] {
     const assistant = new Set(
       this.events.flatMap((event) =>
-        event.type === "message-start" && event.taskId === taskId && event.role === "assistant"
+        event.type === "message-start" &&
+        event.missionId === missionId &&
+        event.role === "assistant"
           ? [event.messageId]
           : [],
       ),
@@ -195,7 +199,7 @@ await runPromise(
             await assert.rejects(
               threads.manager.start({
                 ...request,
-                type: "start-task",
+                type: "start-mission",
                 planMode: true,
                 prompt: "Plan the pantry",
               }),
@@ -205,36 +209,36 @@ await runPromise(
             await assert.rejects(
               threads.manager.start({
                 ...request,
-                type: "start-task",
+                type: "start-mission",
                 effort: "high",
                 prompt: "Stock the pantry",
               }),
               EngineOptionUnsupported,
             );
 
-            const task = await threads.manager.start({
+            const mission = await threads.manager.start({
               ...request,
-              type: "start-task",
+              type: "start-mission",
               model: "fake/beta",
               prompt: "Stock the pantry",
             });
 
-            const first = await threads.finished(task.id, 1);
+            const first = await threads.finished(mission.id, 1);
 
             assert.equal(first.status, "completed", first.message ?? undefined);
-            assert.deepEqual(threads.replies(task.id), ["fake-acp reply"]);
-            assert.deepEqual(await database.threadSession(task.id), {
+            assert.deepEqual(threads.replies(mission.id), ["fake-acp reply"]);
+            assert.deepEqual(await database.threadSession(mission.id), {
               sessionId: "fake-session-1",
               cwd: repository.repositoryPath,
               resumeAt: null,
             });
 
-            // SAFETY: the run reports completed just before it releases the Task.
+            // SAFETY: the run reports completed just before it releases the Mission.
             for (;;) {
               const sent = await threads.manager
                 .send({
                   type: "send-message",
-                  taskId: task.id,
+                  missionId: mission.id,
                   prompt: "And the spices",
                   model: "fake/beta",
                   effort: null,
@@ -255,10 +259,10 @@ await runPromise(
               await new Promise((resolve) => setImmediate(resolve));
             }
 
-            const second = await threads.finished(task.id, 2);
+            const second = await threads.finished(mission.id, 2);
 
             assert.equal(second.status, "completed", second.message ?? undefined);
-            assert.deepEqual(threads.replies(task.id), ["fake-acp reply", "fake-acp reply"]);
+            assert.deepEqual(threads.replies(mission.id), ["fake-acp reply", "fake-acp reply"]);
 
             const methods = (await readFile(log, "utf8"))
               .trim()

@@ -74,7 +74,7 @@ export function storedAttachmentName(name: string): string {
 
 export type AttachmentDatabase = Pick<
   Database,
-  "stageAttachment" | "stagedAttachment" | "taskAttachment" | "discardUnsentAttachments"
+  "stageAttachment" | "stagedAttachment" | "missionAttachment" | "discardUnsentAttachments"
 >;
 
 export class AttachmentService {
@@ -119,7 +119,7 @@ export class AttachmentService {
   private storeAttachment(
     attachment: MessageAttachment,
     bytes: Buffer,
-    taskId?: string,
+    missionId?: string,
   ): Promise<MessageAttachment> {
     const directory = join(this.dataDirectory, "attachments", attachment.id);
 
@@ -131,7 +131,7 @@ export class AttachmentService {
           mode: 0o600,
         });
 
-        await this.database.stageAttachment(attachment, taskId);
+        await this.database.stageAttachment(attachment, missionId);
 
         return attachment;
       }).pipe(
@@ -142,7 +142,7 @@ export class AttachmentService {
     );
   }
 
-  async keepEmbeddedImages(taskId: string, text: string): Promise<MessageImage[]> {
+  async keepEmbeddedImages(missionId: string, text: string): Promise<MessageImage[]> {
     const kept = await Promise.all(
       localImagePaths(text).map((source) =>
         runPromise(
@@ -163,7 +163,7 @@ export class AttachmentService {
                 size: bytes.length,
               },
               bytes,
-              taskId,
+              missionId,
             );
 
             return { source, attachment };
@@ -176,13 +176,13 @@ export class AttachmentService {
   }
 
   async attachmentContent(
-    taskId: string,
+    missionId: string,
     attachmentId: string,
   ): Promise<{ attachment: MessageAttachment; data: string }> {
-    const attachment = await this.database.taskAttachment(taskId, attachmentId);
+    const attachment = await this.database.missionAttachment(missionId, attachmentId);
 
     if (!attachment)
-      throw new ThreadError("This attachment doesn't belong to this Task.", "attachment");
+      throw new ThreadError("This attachment doesn't belong to this Mission.", "attachment");
 
     const data = await readFile(
       join(this.dataDirectory, "attachments", attachment.id, storedAttachmentName(attachment.name)),

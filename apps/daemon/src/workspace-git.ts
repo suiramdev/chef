@@ -1,4 +1,4 @@
-import type { TaskWorkspace, WorkspaceChanges, WorkspaceGitAction } from "@chef/domain";
+import type { MissionWorkspace, WorkspaceChanges, WorkspaceGitAction } from "@chef/domain";
 import { Effect, Option, Schema } from "effect";
 
 import {
@@ -114,7 +114,7 @@ async function push(path: string, signal: AbortSignal): Promise<void> {
 }
 
 async function perform(
-  workspace: TaskWorkspace,
+  workspace: MissionWorkspace,
   action: WorkspaceGitAction,
   signal: AbortSignal,
 ): Promise<void> {
@@ -220,7 +220,7 @@ async function perform(
 }
 
 export async function runWorkspaceGit(
-  workspace: TaskWorkspace,
+  workspace: MissionWorkspace,
   action: WorkspaceGitAction,
   signal: AbortSignal,
 ): Promise<WorkspaceChanges> {

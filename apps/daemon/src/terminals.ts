@@ -74,12 +74,12 @@ export class TerminalManager {
   ) {}
 
   open(
-    taskId: string,
+    missionId: string,
     cols: number,
     rows: number,
     repositoryId?: string,
   ): Promise<TerminalSession> {
-    const operation = this.openTerminal(taskId, cols, rows, repositoryId);
+    const operation = this.openTerminal(missionId, cols, rows, repositoryId);
     this.opening.add(operation);
     void operation.then(
       () => this.opening.delete(operation),
@@ -90,26 +90,26 @@ export class TerminalManager {
   }
 
   private async openTerminal(
-    taskId: string,
+    missionId: string,
     cols: number,
     rows: number,
     repositoryId?: string,
   ): Promise<TerminalSession> {
     this.ensureOpen();
-    const task = (await this.database.snapshot()).tasks.find((item) => item.id === taskId);
+    const mission = (await this.database.snapshot()).missions.find((item) => item.id === missionId);
 
-    if (!task) throw new TerminalError("This Task no longer exists.");
+    if (!mission) throw new TerminalError("This Mission no longer exists.");
     const workspace = repositoryId
-      ? task.workspaces.find((item) => item.repositoryId === repositoryId)
-      : task.workspaces.length === 1
-        ? task.workspaces[0]
+      ? mission.workspaces.find((item) => item.repositoryId === repositoryId)
+      : mission.workspaces.length === 1
+        ? mission.workspaces[0]
         : undefined;
 
     if (!workspace)
       throw new TerminalError(
-        task.workspaces.length > 1
+        mission.workspaces.length > 1
           ? "Choose a Repository workspace before opening a terminal."
-          : "This Task has no available Repository workspace.",
+          : "This Mission has no available Repository workspace.",
       );
 
     await runPromise(
@@ -125,7 +125,7 @@ export class TerminalManager {
         Effect.mapError(
           () =>
             new TerminalError(
-              "This Task's workspace is unavailable. Restore it before opening a terminal.",
+              "This Mission's workspace is unavailable. Restore it before opening a terminal.",
             ),
         ),
       ),
@@ -211,7 +211,7 @@ export class TerminalManager {
     const terminal: LiveTerminal = {
       session: {
         id: randomUUID(),
-        taskId,
+        missionId,
         repositoryId: workspace.repositoryId,
         kind: "terminal",
         executionId: randomUUID(),

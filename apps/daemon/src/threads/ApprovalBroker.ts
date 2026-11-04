@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 
 import type { Database } from "@chef/database";
-import type { ApprovalQuestion, Task } from "@chef/domain";
+import type { ApprovalQuestion, Mission } from "@chef/domain";
 import { Effect } from "effect";
 
 import type { AgentApprovalDecision, AgentRequest } from "../agents";
@@ -26,7 +26,7 @@ export interface PendingApproval {
 
 export interface ApprovalRun<Run> {
   readonly id: string;
-  task: Task;
+  mission: Mission;
   readonly controller: AbortController;
   readonly approvals: Map<string, PendingApproval>;
   readonly parent?: Run;
@@ -40,7 +40,7 @@ export interface ApprovalPolicy {
 }
 
 export interface ApprovalHost<Run> {
-  readonly database: Pick<Database, "approvalRules" | "addApprovalRule" | "setTaskPlanMode">;
+  readonly database: Pick<Database, "approvalRules" | "addApprovalRule" | "setMissionPlanMode">;
   run(threadId: string): Run | undefined;
   emit(run: Run, events: readonly EventBody[]): Promise<void>;
   snapshotChanged(): Promise<void>;
@@ -75,7 +75,7 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
         !guarded &&
         !questions &&
         plan === undefined &&
-        (run.parent ?? run).task.approvalMode === "auto"
+        (run.parent ?? run).mission.approvalMode === "auto"
       )
         return { decision: "allow" };
 
@@ -92,8 +92,8 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
       };
 
       run.approvals.set(approvalId, approval);
-      const engine = run.task.harnessId
-        ? EngineRegistry.displayName(run.task.harnessId)
+      const engine = run.mission.harnessId
+        ? EngineRegistry.displayName(run.mission.harnessId)
         : "The agent";
 
       const abort = () =>
@@ -206,8 +206,8 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
           await this.host.database.addApprovalRule(remembered.repositoryId, remembered.rule);
 
         if (approval.plan && decision === "allow" && root) {
-          await this.host.database.setTaskPlanMode(root.task.id, false);
-          root.task = { ...root.task, planMode: false };
+          await this.host.database.setMissionPlanMode(root.mission.id, false);
+          root.mission = { ...root.mission, planMode: false };
           await this.host.snapshotChanged();
         }
 

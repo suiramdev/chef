@@ -8,10 +8,10 @@ import path from "node:path";
 
 import {
   type ThreadEvent,
-  defaultTaskLayout,
+  defaultMissionLayout,
   type MessageContext,
   type Project,
-  type Task,
+  type Mission,
 } from "@chef/domain";
 
 import type { LocatedSkill } from "../src/prompt-context";
@@ -29,7 +29,7 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-function task(name: string, workspaces: Task["workspaces"] = []): Task {
+function mission(name: string, workspaces: Mission["workspaces"] = []): Mission {
   return {
     id: randomUUID(),
     projectId: randomUUID(),
@@ -43,17 +43,17 @@ function task(name: string, workspaces: Task["workspaces"] = []): Task {
     name,
     mode: "checkout",
     workspaces,
-    layout: defaultTaskLayout,
+    layout: defaultMissionLayout,
     lastActivityAt: new Date(0).toISOString(),
     lastReadAt: null,
     archivedAt: null,
   };
 }
 
-function thread(taskId: string, runId: string) {
+function thread(missionId: string, runId: string) {
   const events: ThreadEvent[] = [];
   const identity = () => ({
-    taskId,
+    missionId,
     runId,
     sequence: events.length + 1,
     createdAt: new Date(0).toISOString(),
@@ -75,7 +75,7 @@ function thread(taskId: string, runId: string) {
         runId: childRunId,
         type: "run-started",
         parentRunId: runId,
-        task: "look around",
+        mission: "look around",
         tools: [],
       });
     },
@@ -84,22 +84,22 @@ function thread(taskId: string, runId: string) {
 
 function fakeDatabase(
   replays: ReadonlyMap<string, readonly ThreadEvent[]>,
-  tasks: readonly Task[] = [],
+  missions: readonly Mission[] = [],
 ): PromptDatabase {
   return {
-    threadReplay: async (taskId, after) => {
-      const events = replays.get(taskId) ?? [];
+    threadReplay: async (missionId, after) => {
+      const events = replays.get(missionId) ?? [];
       const page = events.slice(after, after + 2);
 
       return { events: page, cursor: after + page.length, watermark: events.length };
     },
-    taskThreads: async (taskId) => [taskId],
-    snapshot: async () => ({ tasks }),
+    missionThreads: async (missionId) => [missionId],
+    snapshot: async () => ({ missions }),
   };
 }
 
 test("the transcript pages through the replay, skips delegated runs and keeps the latest text", async () => {
-  const subject = task("Bake bread");
+  const subject = mission("Bake bread");
   const runId = randomUUID();
   const childRunId = randomUUID();
   const replay = thread(subject.id, runId);
@@ -120,14 +120,14 @@ test("the transcript pages through the replay, skips delegated runs and keeps th
   );
 
   expect(await assembler.transcript(subject)).toBe(
-    '# Chef Task "Bake bread"\n\n## User\n\nHow long should it rise?\n\n## Assistant\n\nAbout an hour.\n',
+    '# Chef Mission "Bake bread"\n\n## User\n\nHow long should it rise?\n\n## Assistant\n\nAbout an hour.\n',
   );
 
-  const empty = task("Empty");
+  const empty = mission("Empty");
 
-  expect(await assembler.transcript(empty)).toBe('# Chef Task "Empty"\n\n(No messages yet.)\n');
+  expect(await assembler.transcript(empty)).toBe('# Chef Mission "Empty"\n\n(No messages yet.)\n');
 
-  const long = task("Long");
+  const long = mission("Long");
   const longReplay = thread(long.id, randomUUID());
 
   longReplay.message("user", "a".repeat(200_000), "tail");
@@ -137,7 +137,9 @@ test("the transcript pages through the replay, skips delegated runs and keeps th
     directory,
   ).transcript(long);
 
-  expect(truncated.startsWith('# Chef Task "Long"\n\n(Earlier messages omitted.)\n\n')).toBe(true);
+  expect(truncated.startsWith('# Chef Mission "Long"\n\n(Earlier messages omitted.)\n\n')).toBe(
+    true,
+  );
 
   expect(truncated.endsWith("atail\n")).toBe(true);
   expect(truncated).not.toContain("## User");
@@ -165,8 +167,8 @@ test("attached context explains mentions, includes skills and splits attachments
     ],
   };
 
-  const current = task("Current", [{ repositoryId, branch: null, workspacePath: workspace }]);
-  const other = task("Other", [{ repositoryId, branch: "chef/rise", workspacePath: workspace }]);
+  const current = mission("Current", [{ repositoryId, branch: null, workspacePath: workspace }]);
+  const other = mission("Other", [{ repositoryId, branch: "chef/rise", workspacePath: workspace }]);
   const otherReplay = thread(other.id, randomUUID());
 
   otherReplay.message("user", "Proof the dough.");
@@ -205,7 +207,7 @@ test("attached context explains mentions, includes skills and splits attachments
       {
         start: at("@Other"),
         end: at("@Other") + 6,
-        target: { type: "task", taskId: other.id },
+        target: { type: "mission", missionId: other.id },
       },
       { start: at("@knead"), end: at("@knead") + 6, target: { type: "skill", name: "knead" } },
       { start: at("@shape"), end: at("@shape") + 6, target: { type: "skill", name: "shape" } },
@@ -224,14 +226,14 @@ test("attached context explains mentions, includes skills and splits attachments
   );
 
   const attached = await assembler.attachedContext(current, project, prompt, request, skills);
-  const mentionDirectory = path.join(directory, "task-mentions", current.id);
+  const mentionDirectory = path.join(directory, "mission-mentions", current.id);
   const mentionPath = path.join(mentionDirectory, `${other.id}.md`);
   const notesDirectory = path.join(directory, "attachments", notes.id);
 
   expect(attached.images).toEqual([{ mediaType: "image/png", base64: png.toString("base64") }]);
   expect(attached.directories).toEqual([mentionDirectory, notesDirectory]);
   expect(await readFile(mentionPath, "utf8")).toBe(
-    '# Chef Task "Other"\n\n## User\n\nProof the dough.\n',
+    '# Chef Mission "Other"\n\n## User\n\nProof the dough.\n',
   );
 
   expect(attached.section).toBe(
@@ -240,7 +242,7 @@ test("attached context explains mentions, includes skills and splits attachments
       "Mentions in the user prompt, by their exact text:",
       `- "@oven" means the Repository oven, whose workspace is ${workspace}`,
       `- "@src/main.ts" means the file ${path.join(workspace, "src/main.ts")} (Repository oven)`,
-      `- "@Other" means the other Chef Task "Other"; its thread so far is in ${mentionPath}, and its workspaces are oven at ${workspace} on branch chef/rise`,
+      `- "@Other" means the other Chef Mission "Other"; its thread so far is in ${mentionPath}, and its workspaces are oven at ${workspace} on branch chef/rise`,
       `- "@knead" means the Repository skill "knead": before answering, follow it (included below); its files are in ${skillDirectory}.`,
       '- "@shape" means the skill "shape": before answering, invoke the Skill tool with the skill "shape" and follow it.',
       "Attached files:",
@@ -279,7 +281,7 @@ test("attached context rejects mentions it cannot resolve", async () => {
     ],
   };
 
-  const current = task("Current", [{ repositoryId, branch: null, workspacePath: workspace }]);
+  const current = mission("Current", [{ repositoryId, branch: null, workspacePath: workspace }]);
   const assembler = new PromptAssembler(fakeDatabase(new Map(), [current]), directory);
   const context = (target: MessageContext["mentions"][number]["target"]) =>
     assembler.attachedContext(
@@ -295,11 +297,11 @@ test("attached context rejects mentions it cannot resolve", async () => {
   );
 
   await expect(context({ type: "repository", repositoryId: randomUUID() })).rejects.toThrow(
-    "A mentioned Repository has no workspace in this Task.",
+    "A mentioned Repository has no workspace in this Mission.",
   );
 
-  await expect(context({ type: "task", taskId: randomUUID() })).rejects.toThrow(
-    "A mentioned Task no longer exists.",
+  await expect(context({ type: "mission", missionId: randomUUID() })).rejects.toThrow(
+    "A mentioned Mission no longer exists.",
   );
 
   await expect(context({ type: "skill", name: "gone" })).rejects.toThrow(
@@ -308,7 +310,7 @@ test("attached context rejects mentions it cannot resolve", async () => {
 });
 
 test("attached context quotes each replied message under its chip text", async () => {
-  const current = task("Current");
+  const current = mission("Current");
   const project: Project = {
     id: current.projectId,
     name: "Bakery",

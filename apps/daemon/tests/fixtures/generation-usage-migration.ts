@@ -70,7 +70,7 @@ const exercise = (filename: string) =>
 
     const before = spending(
       {
-        taskUsage: [],
+        missionUsage: [],
         standalone: legacyRows.map(({ createdAt, report: usage }) => ({
           kind: "rephrase" as const,
           createdAt,

@@ -28,13 +28,18 @@ export function usePageTabsSync(view: DesktopView) {
 
   useEffect(() => {
     if (view.status !== "ready") return;
-    const tasks = new Set(
-      view.snapshot.tasks.flatMap((task) => (task.archivedAt === null ? [task.id] : [])),
+    const missions = new Set(
+      view.snapshot.missions.flatMap((mission) =>
+        mission.archivedAt === null ? [mission.id] : [],
+      ),
     );
 
     usePageTabsStore
       .getState()
-      .prune((tab) => tab.match.routeId !== "/tasks/$taskId" || tasks.has(tab.match.params.taskId));
+      .prune(
+        (tab) =>
+          tab.match.routeId !== "/missions/$missionId" || missions.has(tab.match.params.missionId),
+      );
   }, [view, activeId]);
 }
 

@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 
-import { defaultTaskLayout, type Task } from "@chef/domain";
+import { defaultMissionLayout, type Mission } from "@chef/domain";
 import { Effect, Option, Stream } from "effect";
 
 import type { runEngineTurn, TurnRequest } from "../src/agents";
@@ -13,13 +13,13 @@ import type { ApprovalPolicy } from "../src/threads/ApprovalBroker";
 import {
   type ChildLaunch,
   delegationResultLimit,
-  delegationTaskLimit,
+  delegationMissionLimit,
   DelegationService,
   maxActiveChildren,
 } from "../src/threads/DelegationService";
 import type { EventBody } from "../src/threads/EventProjector";
 
-const task: Task = {
+const mission: Mission = {
   id: randomUUID(),
   projectId: randomUUID(),
   harnessId: "claude-code",
@@ -32,7 +32,7 @@ const task: Task = {
   name: "Delegation",
   mode: "worktree",
   workspaces: [],
-  layout: defaultTaskLayout,
+  layout: defaultMissionLayout,
   lastActivityAt: new Date(0).toISOString(),
   lastReadAt: null,
   archivedAt: null,
@@ -56,7 +56,7 @@ const launch: ChildLaunch = {
 function run(parent?: LiveRun): LiveRun {
   return {
     id: randomUUID(),
-    task,
+    mission,
     controller: new AbortController(),
     approvals: new Map(),
     finished: Promise.resolve(),
@@ -116,25 +116,25 @@ function harness(reply: readonly EngineEvent[] = []) {
     requests,
     policies,
     emitted,
-    delegate: (task: string, tools?: readonly string[]) =>
-      service.delegation(parent, launch).run(task, tools, undefined),
+    delegate: (mission: string, tools?: readonly string[]) =>
+      service.delegation(parent, launch).run(mission, tools, undefined),
   };
 }
 
-test("refuses tasks outside the length limit and tools outside the delegable set", async () => {
+test("refuses missions outside the length limit and tools outside the delegable set", async () => {
   const { delegate, requests } = harness();
 
-  for (const task of ["  ", "x".repeat(delegationTaskLimit + 1)])
-    expect(await delegate(task)).toEqual({
-      text: `Describe the delegated task in 1 to ${delegationTaskLimit} characters.`,
+  for (const mission of ["  ", "x".repeat(delegationMissionLimit + 1)])
+    expect(await delegate(mission)).toEqual({
+      text: `Describe the delegated mission in 1 to ${delegationMissionLimit} characters.`,
       isError: true,
     });
 
-  expect((await delegate("Task", ["Read", "WebFetch"])).text).toContain("Refused: WebFetch.");
-  expect((await delegate("Task", ["Read", "Read"])).text).toContain("Refused: duplicate tools.");
+  expect((await delegate("Mission", ["Read", "WebFetch"])).text).toContain("Refused: WebFetch.");
+  expect((await delegate("Mission", ["Read", "Read"])).text).toContain("Refused: duplicate tools.");
   expect(requests).toEqual([]);
 
-  expect((await delegate("x".repeat(delegationTaskLimit))).isError).toBe(false);
+  expect((await delegate("x".repeat(delegationMissionLimit))).isError).toBe(false);
   expect(requests[0]?.tools).toEqual(["Read", "Grep", "Glob"]);
 });
 
@@ -146,7 +146,7 @@ test("refuses a delegation while the maximum of children is active", async () =>
     parent.children.set(child.id, child);
   }
 
-  expect(await delegate("Task")).toEqual({
+  expect(await delegate("Mission")).toEqual({
     text: `At most ${maxActiveChildren} delegated runs can be active at once. Wait for one to finish, then delegate again.`,
     isError: true,
   });
@@ -155,7 +155,7 @@ test("refuses a delegation while the maximum of children is active", async () =>
 
   parent.children.values().next().value!.ended = true;
 
-  expect((await delegate("Task")).isError).toBe(false);
+  expect((await delegate("Mission")).isError).toBe(false);
   expect(parent.children.size).toBe(maxActiveChildren);
 });
 
@@ -166,7 +166,7 @@ test("truncates the child's reply and forwards the protected directories", async
     { type: "turn.completed" },
   ]);
 
-  expect(await delegate("Task", ["Edit"])).toEqual({
+  expect(await delegate("Mission", ["Edit"])).toEqual({
     text: "a".repeat(delegationResultLimit),
     isError: false,
   });

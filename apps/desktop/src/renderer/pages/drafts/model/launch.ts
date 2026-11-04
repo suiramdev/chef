@@ -18,7 +18,7 @@ export function useLaunchDraft() {
     await navigate({
       to: "/",
       search: { projectId: draft.projectId },
-      state: { newTaskDraftId: draft.id },
+      state: { newMissionDraftId: draft.id },
     });
   };
 }

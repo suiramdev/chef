@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase, type Database } from "@chef/database";
-import { defaultTaskLayout, type ThreadEvent, type Task } from "@chef/domain";
+import { defaultMissionLayout, type ThreadEvent, type Mission } from "@chef/domain";
 import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
 
@@ -13,15 +13,15 @@ import { attempt, runPromise } from "../../src/errors";
 import { rewindToLegacyNames } from "./legacy-names";
 
 const projectId = randomUUID();
-const taskId = randomUUID();
-const terminalTaskId = randomUUID();
-const mentionedTaskId = randomUUID();
+const missionId = randomUUID();
+const terminalMissionId = randomUUID();
+const mentionedMissionId = randomUUID();
 const runId = randomUUID();
 const childRunId = randomUUID();
 const userMessageId = randomUUID();
 const replyId = randomUUID();
 const sessionId = "legacy-claude-session";
-const sessionCwd = "/tmp/legacy-task";
+const sessionCwd = "/tmp/legacy-mission";
 
 const Names = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema.String })));
 const Text = Schema.decodeUnknownSync(Schema.String);
@@ -33,34 +33,36 @@ const legacyHistory = [
     messageId: userMessageId,
     role: "user",
     context: {
-      mentions: [{ start: 0, end: 4, target: { type: "task", taskId: mentionedTaskId } }],
+      mentions: [{ start: 0, end: 4, target: { type: "mission", missionId: mentionedMissionId } }],
       attachments: [],
     },
   },
   { runId, type: "message-delta", messageId: userMessageId, text: "Inventory the pantry." },
   { runId, type: "message-end", messageId: userMessageId },
   { runId, type: "run-status", status: "running", message: null },
-  { runId: childRunId, type: "run-started", parentRunId: runId, task: "Count jars", tools: [] },
+  { runId: childRunId, type: "run-started", parentRunId: runId, mission: "Count jars", tools: [] },
   { runId: childRunId, type: "run-status", status: "completed", message: null },
   { runId, type: "message-start", messageId: replyId, role: "assistant" },
   { runId, type: "message-delta", messageId: replyId, text: "Twelve jars of flour." },
   { runId, type: "message-end", messageId: replyId },
   { runId, type: "run-status", status: "completed", message: null },
 ].map((event, index) => ({
-  taskId,
+  missionId,
   sequence: index + 1,
   createdAt: new Date(Date.UTC(2026, 9, 1, 9, 0, index)).toISOString(),
   ...event,
 }));
 
-const storedHistory = legacyHistory.map(({ taskId: threadId, ...event }) =>
+const storedHistory = legacyHistory.map(({ missionId: threadId, ...event }) =>
   event.messageId === userMessageId && event.type === "message-start"
     ? {
         threadId,
         ...event,
         context: {
           attachments: [],
-          mentions: [{ start: 0, end: 4, target: { type: "thread", threadId: mentionedTaskId } }],
+          mentions: [
+            { start: 0, end: 4, target: { type: "thread", threadId: mentionedMissionId } },
+          ],
         },
       }
     : { threadId, ...event },
@@ -110,7 +112,7 @@ function rewindToSingleThread(filename: string) {
       VALUES (?, ?, 'Pantry inventory', 'checkout', 'claude', ?, ?, ?, json_object(
         'engine', 'claude', 'value', ?, 'cwd', ?))`,
   ).run(
-    taskId,
+    missionId,
     projectId,
     claude,
     JSON.stringify(legacyLayout),
@@ -122,18 +124,27 @@ function rewindToSingleThread(filename: string) {
   db.prepare(
     `INSERT INTO threads (id, project_id, name, mode, harness_id, layout_json, last_activity_at)
       VALUES (?, ?, 'Terminal only', 'checkout', NULL, ?, ?)`,
-  ).run(terminalTaskId, projectId, JSON.stringify(legacyLayout), legacyHistory.at(-1)!.createdAt);
+  ).run(
+    terminalMissionId,
+    projectId,
+    JSON.stringify(legacyLayout),
+    legacyHistory.at(-1)!.createdAt,
+  );
 
-  db.prepare("INSERT INTO conversation_runs VALUES (?, ?, 'completed', NULL)").run(runId, taskId);
+  db.prepare("INSERT INTO conversation_runs VALUES (?, ?, 'completed', NULL)").run(
+    runId,
+    missionId,
+  );
+
   db.prepare("INSERT INTO conversation_runs VALUES (?, ?, 'completed', ?)").run(
     childRunId,
-    taskId,
+    missionId,
     runId,
   );
 
   for (const event of storedHistory)
     db.prepare("INSERT INTO conversation_events VALUES (?, ?, ?, ?)").run(
-      taskId,
+      missionId,
       event.runId,
       event.sequence,
       JSON.stringify(event),
@@ -199,38 +210,40 @@ await runPromise(
         assert.deepEqual(shape.foreignKeyViolations, []);
 
         assert.deepEqual(
-          await history(database, taskId),
+          await history(database, missionId),
           legacyHistory,
           "the existing thread replays exactly as before",
         );
 
-        assert.deepEqual(await database.taskThreads(taskId), [taskId]);
-        assert.equal(await database.threadTask(taskId), taskId);
-        assert.deepEqual(await database.threadSession(taskId), {
+        assert.deepEqual(await database.missionThreads(missionId), [missionId]);
+        assert.equal(await database.threadMission(missionId), missionId);
+        assert.deepEqual(await database.threadSession(missionId), {
           sessionId,
           cwd: sessionCwd,
           resumeAt: null,
         });
 
-        assert.deepEqual(await database.taskThreads(terminalTaskId), []);
-        assert.equal(await database.threadTask(terminalTaskId), null);
+        assert.deepEqual(await database.missionThreads(terminalMissionId), []);
+        assert.equal(await database.threadMission(terminalMissionId), null);
 
         const migrated = await database.snapshot();
 
         assert.deepEqual(
-          migrated.threads.map((thread) => [thread.id, thread.taskId, thread.lastActivityAt]),
-          [[taskId, taskId, legacyHistory.at(-1)!.createdAt]],
-          "only the agent Task gets a Thread, with its read state",
+          migrated.threads.map((thread) => [thread.id, thread.missionId, thread.lastActivityAt]),
+          [[missionId, missionId, legacyHistory.at(-1)!.createdAt]],
+          "only the agent Mission gets a Thread, with its read state",
         );
 
-        const task: Task = (await database.snapshot()).tasks.find((item) => item.id === taskId)!;
+        const mission: Mission = (await database.snapshot()).missions.find(
+          (item) => item.id === missionId,
+        )!;
 
-        assert.deepEqual(task.layout, {
+        assert.deepEqual(mission.layout, {
           ...legacyLayout,
           panes: [{ id: "chat", kind: "thread", repositoryId: null, sessionId: null }],
         });
 
-        const second = await database.createThread(taskId);
+        const second = await database.createThread(missionId);
         assert.equal(await database.threadSession(second), null);
         assert.deepEqual(await history(database, second), []);
 
@@ -238,10 +251,10 @@ await runPromise(
         const primaryRun = randomUUID();
         const secondRun = randomUUID();
 
-        await database.beginThreadRun(task, primaryRun, "Primary follow-up", false, context);
+        await database.beginThreadRun(mission, primaryRun, "Primary follow-up", false, context);
 
         const secondEvents = await database.beginThreadRun(
-          task,
+          mission,
           secondRun,
           "Second thread",
           false,
@@ -256,26 +269,26 @@ await runPromise(
         );
 
         await assert.rejects(
-          database.beginThreadRun(task, randomUUID(), "Busy", false, context, second),
+          database.beginThreadRun(mission, randomUUID(), "Busy", false, context, second),
           "one active root run per thread",
         );
 
         await assert.rejects(
-          database.beginThreadRun(task, randomUUID(), "Foreign", false, context, randomUUID()),
-          /no longer belongs to the Task/,
+          database.beginThreadRun(mission, randomUUID(), "Foreign", false, context, randomUUID()),
+          /no longer belongs to the Mission/,
         );
 
         await database.setThreadSession(second, "second-session", sessionCwd);
-        assert.deepEqual(await database.threadSession(taskId), {
+        assert.deepEqual(await database.threadSession(missionId), {
           sessionId,
           cwd: sessionCwd,
           resumeAt: null,
         });
 
-        await database.setTaskLayout(taskId, {
-          ...defaultTaskLayout,
+        await database.setMissionLayout(missionId, {
+          ...defaultMissionLayout,
           panes: [
-            ...defaultTaskLayout.panes,
+            ...defaultMissionLayout.panes,
             {
               id: "thread-2",
               kind: "thread",
@@ -287,10 +300,10 @@ await runPromise(
         });
 
         await assert.rejects(
-          database.setTaskLayout(taskId, {
-            ...defaultTaskLayout,
+          database.setMissionLayout(missionId, {
+            ...defaultMissionLayout,
             panes: [
-              ...defaultTaskLayout.panes,
+              ...defaultMissionLayout.panes,
               {
                 id: "thread-3",
                 kind: "thread",
@@ -300,14 +313,14 @@ await runPromise(
               },
             ],
           }),
-          /does not belong to this Task/,
+          /does not belong to this Mission/,
         );
 
         await database.interruptThreadRuns();
         await database.close();
 
         const reopened = await openDatabase(filename);
-        const primary = await history(reopened, taskId);
+        const primary = await history(reopened, missionId);
 
         assert.deepEqual(primary.slice(0, legacyHistory.length), legacyHistory);
         assert.ok(
@@ -321,7 +334,7 @@ await runPromise(
           ["message-start", "message-delta", "message-end", "run-status", "run-status"],
         );
 
-        assert.deepEqual(await reopened.taskThreads(taskId), [taskId, second]);
+        assert.deepEqual(await reopened.missionThreads(missionId), [missionId, second]);
         assert.deepEqual(await reopened.threadSession(second), {
           sessionId: "second-session",
           cwd: sessionCwd,
@@ -329,7 +342,8 @@ await runPromise(
         });
 
         assert.equal(
-          (await reopened.snapshot()).tasks.find((item) => item.id === taskId)?.layout.panes.length,
+          (await reopened.snapshot()).missions.find((item) => item.id === missionId)?.layout.panes
+            .length,
           2,
         );
 
@@ -341,4 +355,4 @@ await runPromise(
   ),
 );
 
-process.stdout.write("Pre-Task database migrated to Tasks holding per-Thread history.\n");
+process.stdout.write("Pre-Mission database migrated to Missions holding per-Thread history.\n");

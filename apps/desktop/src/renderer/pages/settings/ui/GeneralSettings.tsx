@@ -68,7 +68,7 @@ export function GeneralSettings() {
     >
       <SettingsSection
         title="Machine"
-        description="Chef runs on this computer. Your projects and tasks stay here."
+        description="Chef runs on this computer. Your projects and missions stay here."
       >
         <div className={settingsCard}>
           {editing ? (

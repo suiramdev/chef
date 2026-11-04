@@ -37,7 +37,7 @@ const meta = {
       <CardContent>
         <dl className="grid grid-cols-3 gap-4">
           <div>
-            <dt className="text-muted-foreground">Tasks</dt>
+            <dt className="text-muted-foreground">Missions</dt>
             <dd className="text-lg font-medium">24</dd>
           </div>
           <div>

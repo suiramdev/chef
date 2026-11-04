@@ -43,8 +43,8 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
     );
 
     if (project.type !== "project-created") throw new Error("Expected a real Project");
-    await window.getByRole("link", { name: "New task", exact: true }).click();
-    const form = window.getByRole("form", { name: "New task", exact: true });
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
+    const form = window.getByRole("form", { name: "New mission", exact: true });
     const prompt = form.getByLabel("Prompt", { exact: true });
     const rephrase = form.getByRole("button", { name: "Rephrase prompt", exact: true });
     const mention = prompt

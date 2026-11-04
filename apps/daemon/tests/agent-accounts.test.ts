@@ -8,7 +8,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { AgentAccount, ThreadEvent, TerminalSession, Task, TaskLayout, UUID } from "@chef/domain";
+import {
+  AgentAccount,
+  ThreadEvent,
+  TerminalSession,
+  Mission,
+  MissionLayout,
+  UUID,
+} from "@chef/domain";
 import { Snapshot } from "@chef/protocol";
 import { Effect, Schema, Struct } from "effect";
 
@@ -59,7 +66,7 @@ const CrudProof = Schema.Struct({
   created: StoredSnapshot,
   renames: Schema.Array(Schema.Boolean),
   renamed: StoredSnapshot,
-  associatedTask: Task,
+  associatedMission: Mission,
   associatedSession: NativeSession,
   associatedHistory: Replay,
   beforeGuards: StoredSnapshot,
@@ -91,11 +98,11 @@ const CrudProof = Schema.Struct({
     Schema.Struct({
       order: Schema.Literals(["reservation-first", "removal-first"]),
       account: AgentAccount,
-      task: Task,
+      mission: Mission,
       reservation: Schema.Literals(["fulfilled", "rejected"]),
       removed: Schema.Boolean,
       accountPresent: Schema.Boolean,
-      storedTask: Schema.NullOr(Task),
+      storedMission: Schema.NullOr(Mission),
       replay: Schema.Literals(["fulfilled", "rejected"]),
       history: Schema.NullOr(Replay),
     }),
@@ -122,8 +129,8 @@ const Proof = Schema.Struct({
     machineId: UUID,
     projectId: UUID,
     repositoryId: UUID,
-    claudeTaskId: UUID,
-    terminalTaskId: UUID,
+    claudeMissionId: UUID,
+    terminalMissionId: UUID,
     nativeSessionId: UUID,
     terminalSessionId: UUID,
     executionId: UUID,
@@ -132,7 +139,7 @@ const Proof = Schema.Struct({
     historyPrompt: Schema.String,
     historyReply: Schema.String,
     events: Schema.Array(ThreadEvent),
-    layout: TaskLayout,
+    layout: MissionLayout,
   }),
   initial: StoredSnapshot,
   nativeSession: NativeSession,
@@ -204,25 +211,33 @@ describe("persisted native default agent accounts", () => {
 
     expect(initial.machine.id).toBe(seeded.machineId);
     expect(initial.lastProjectId).toBe(seeded.projectId);
-    expect(initial.lastTaskId).toBe(seeded.claudeTaskId);
+    expect(initial.lastMissionId).toBe(seeded.claudeMissionId);
     expect(initial.disabledForgeHosts).toEqual([
       { provider: "github", hostname: "disabled.example.invalid" },
     ]);
 
-    expect(initial.tasks.find((task) => task.id === seeded.claudeTaskId)).toMatchObject({
-      id: seeded.claudeTaskId,
-      projectId: seeded.projectId,
-      name: "Existing Claude Task",
-      harnessId: "claude",
-      agentAccountId: claude.id,
-      mode: "checkout",
-      layout: seeded.layout,
-      workspaces: [
-        { repositoryId: seeded.repositoryId, branch: "legacy/account", workspacePath: seeded.cwd },
-      ],
-    });
+    expect(initial.missions.find((mission) => mission.id === seeded.claudeMissionId)).toMatchObject(
+      {
+        id: seeded.claudeMissionId,
+        projectId: seeded.projectId,
+        name: "Existing Claude Mission",
+        harnessId: "claude",
+        agentAccountId: claude.id,
+        mode: "checkout",
+        layout: seeded.layout,
+        workspaces: [
+          {
+            repositoryId: seeded.repositoryId,
+            branch: "legacy/account",
+            workspacePath: seeded.cwd,
+          },
+        ],
+      },
+    );
 
-    expect(initial.tasks.find((task) => task.id === seeded.terminalTaskId)).toMatchObject({
+    expect(
+      initial.missions.find((mission) => mission.id === seeded.terminalMissionId),
+    ).toMatchObject({
       harnessId: null,
       agentAccountId: null,
       layout: seeded.layout,
@@ -232,7 +247,7 @@ describe("persisted native default agent accounts", () => {
     expect(proof.history.events).toEqual(seeded.events);
     expect(proof.terminal.session).toMatchObject({
       id: seeded.terminalSessionId,
-      taskId: seeded.terminalTaskId,
+      missionId: seeded.terminalMissionId,
       executionId: seeded.executionId,
       repositoryId: seeded.repositoryId,
       status: "exited",
@@ -249,13 +264,19 @@ describe("persisted native default agent accounts", () => {
     ]);
   });
 
-  test("ordinary Task updates cannot reassign native ownership or turn a terminal Task into a thread", () => {
-    const original = proof.initial.tasks.find((task) => task.id === proof.seeded.claudeTaskId)!;
+  test("ordinary Mission updates cannot reassign native ownership or turn a terminal Mission into a thread", () => {
+    const original = proof.initial.missions.find(
+      (mission) => mission.id === proof.seeded.claudeMissionId,
+    )!;
 
-    expect(proof.afterUpdate.tasks.find((task) => task.id === original.id)).toEqual(original);
+    expect(proof.afterUpdate.missions.find((mission) => mission.id === original.id)).toEqual(
+      original,
+    );
 
-    expect(proof.afterUpdate.tasks.find((task) => task.id === proof.seeded.terminalTaskId)).toEqual(
-      proof.initial.tasks.find((task) => task.id === proof.seeded.terminalTaskId),
+    expect(
+      proof.afterUpdate.missions.find((mission) => mission.id === proof.seeded.terminalMissionId),
+    ).toEqual(
+      proof.initial.missions.find((mission) => mission.id === proof.seeded.terminalMissionId),
     );
   });
 
@@ -343,7 +364,7 @@ describe("additional isolated Claude account persistence", () => {
     expect(afterGuards).toEqual(beforeGuards);
   });
 
-  test("removal refuses every native default and both active and completed Task associations but preserves an unused profile's files", () => {
+  test("removal refuses every native default and both active and completed Mission associations but preserves an unused profile's files", () => {
     const { unused, beforeGuards, afterRemoval, unusedRemoval } = proof.crud;
 
     expect(unusedRemoval).toBe(true);
@@ -359,11 +380,11 @@ describe("additional isolated Claude account persistence", () => {
     expect(proof.crud.reopenedFileContents).toBe(proof.crud.profileContents);
   });
 
-  test("account mutations do not alter existing Tasks, native sessions, thread history or terminal Sessions", () => {
+  test("account mutations do not alter existing Missions, native sessions, thread history or terminal Sessions", () => {
     const crud = proof.crud;
 
-    for (const task of crud.initial.tasks)
-      expect(crud.final.tasks.find((item) => item.id === task.id)).toEqual(task);
+    for (const mission of crud.initial.missions)
+      expect(crud.final.missions.find((item) => item.id === mission.id)).toEqual(mission);
 
     expect(crud.final.sessions).toEqual(crud.initial.sessions);
     expect(crud.unchangedNativeSession).toEqual(crud.nativeSession);
@@ -371,10 +392,12 @@ describe("additional isolated Claude account persistence", () => {
     expect(crud.unchangedTerminal).toEqual(crud.terminal);
     expect(crud.unchangedAssociatedSession).toEqual(crud.associatedSession);
     expect(crud.unchangedAssociatedHistory).toEqual(crud.associatedHistory);
-    expect(crud.final.tasks.find((task) => task.id === crud.associatedTask.id)).toEqual({
-      ...crud.associatedTask,
-      lastActivityAt: crud.associatedHistory.events.at(-1)?.createdAt,
-    });
+    expect(crud.final.missions.find((mission) => mission.id === crud.associatedMission.id)).toEqual(
+      {
+        ...crud.associatedMission,
+        lastActivityAt: crud.associatedHistory.events.at(-1)?.createdAt,
+      },
+    );
   });
 
   test("concurrent run reservation and guarded removal cannot leave an orphan account association or partial history", () => {
@@ -382,8 +405,8 @@ describe("additional isolated Claude account persistence", () => {
       if (race.reservation === "fulfilled") {
         expect(race.removed).toBe(false);
         expect(race.accountPresent).toBe(true);
-        expect(race.storedTask).toEqual({
-          ...race.task,
+        expect(race.storedMission).toEqual({
+          ...race.mission,
           lastActivityAt: race.history?.events.at(-1)?.createdAt,
         });
 
@@ -400,7 +423,7 @@ describe("additional isolated Claude account persistence", () => {
       } else {
         expect(race.removed).toBe(true);
         expect(race.accountPresent).toBe(false);
-        expect(race.storedTask).toBeNull();
+        expect(race.storedMission).toBeNull();
         expect(race.replay).toBe("rejected");
         expect(race.history).toBeNull();
       }
