@@ -21,6 +21,12 @@ import {
   CollapsibleTrigger,
 } from "@chef/ui/components/collapsible";
 import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "@chef/ui/components/context-menu";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -41,7 +47,7 @@ import {
 } from "@chef/ui/components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { Link, useLocation } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { type ComponentType, type ReactElement, type ReactNode, useEffect, useState } from "react";
 
 import chefLogo from "../../../assets/chef.svg";
 import { ProjectIcon } from "../entities/project";
@@ -51,6 +57,27 @@ import { settingsSections } from "../pages/settings";
 import type { DesktopView } from "../shared/api";
 import { usePullRequestStore } from "../shared/model";
 import { MissionNavigationItem } from "./MissionNavigationItem";
+
+type ProjectMenuAction = {
+  label: string;
+  Icon: typeof IconSettingsSliderHor;
+  link: ReactElement;
+};
+
+function ProjectMenuItems({
+  actions,
+  Item,
+}: {
+  actions: ReadonlyArray<ProjectMenuAction>;
+  Item: ComponentType<{ render?: ReactElement; children?: ReactNode }>;
+}) {
+  return actions.map(({ label, Icon, link }) => (
+    <Item key={label} render={link}>
+      <Icon aria-hidden="true" />
+      {label}
+    </Item>
+  ));
+}
 
 function ProjectEntry({
   project,
@@ -67,7 +94,35 @@ function ProjectEntry({
 }) {
   const { state, isMobile, setOpen: setSidebarOpen, setOpenMobile } = useSidebar();
   const pathname = useLocation({ select: (location) => location.pathname });
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [contextMenuOpen, setContextMenuOpen] = useState(false);
+
+  const newMission: ProjectMenuAction = {
+    label: "New mission",
+    Icon: IconPlusMedium,
+    link: (
+      <Link
+        to="/"
+        search={{ projectId: project.id }}
+        state={() => ({ newMissionDraft: crypto.randomUUID() })}
+        onClick={() => setOpenMobile(false)}
+      />
+    ),
+  };
+
+  const moreActions: ReadonlyArray<ProjectMenuAction> = [
+    {
+      label: "Project settings",
+      Icon: IconSettingsSliderHor,
+      link: (
+        <Link
+          to="/settings/projects/$projectId"
+          params={{ projectId: project.id }}
+          onClick={() => setOpenMobile(false)}
+        />
+      ),
+    },
+  ];
 
   return (
     <Collapsible
@@ -80,21 +135,33 @@ function ProjectEntry({
       }}
       render={<SidebarMenuItem />}
     >
-      <div className="group/project-row relative" data-menu-open={menuOpen ? "" : undefined}>
-        <SidebarMenuButton size="sm" tooltip={project.name} render={<CollapsibleTrigger />}>
-          <ProjectIcon project={project}>
-            <RepositoryIcon
-              repository={project.repositories.length === 1 ? project.repositories[0] : undefined}
+      <div
+        className="group/project-row relative"
+        data-menu-open={dropdownOpen || contextMenuOpen ? "" : undefined}
+      >
+        <ContextMenu onOpenChange={setContextMenuOpen}>
+          <SidebarMenuButton
+            size="sm"
+            tooltip={project.name}
+            render={<ContextMenuTrigger render={<CollapsibleTrigger />} />}
+          >
+            <ProjectIcon project={project}>
+              <RepositoryIcon
+                repository={project.repositories.length === 1 ? project.repositories[0] : undefined}
+              />
+            </ProjectIcon>
+            <span className="min-w-0 truncate">{project.name}</span>
+            <IconChevronRight
+              aria-hidden="true"
+              className="size-1.5! text-sidebar-foreground group-focus-within/project-row:me-12 group-hover/project-row:me-12 group-data-menu-open/project-row:me-12 group-data-panel-open/menu-button:rotate-90 group-data-[collapsible=icon]:hidden"
             />
-          </ProjectIcon>
-          <span className="min-w-0 truncate">{project.name}</span>
-          <IconChevronRight
-            aria-hidden="true"
-            className="size-1.5! text-sidebar-foreground group-focus-within/project-row:me-12 group-hover/project-row:me-12 group-data-menu-open/project-row:me-12 group-data-panel-open/menu-button:rotate-90 group-data-[collapsible=icon]:hidden"
-          />
-        </SidebarMenuButton>
+          </SidebarMenuButton>
+          <ContextMenuContent>
+            <ProjectMenuItems actions={[newMission, ...moreActions]} Item={ContextMenuItem} />
+          </ContextMenuContent>
+        </ContextMenu>
         <div className="absolute top-0.5 right-1 hidden items-center gap-0.5 group-focus-within/project-row:flex group-hover/project-row:flex group-data-menu-open/project-row:flex group-data-[collapsible=icon]:hidden!">
-          <DropdownMenu onOpenChange={setMenuOpen}>
+          <DropdownMenu onOpenChange={setDropdownOpen}>
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -115,18 +182,7 @@ function ProjectEntry({
               <TooltipContent>More actions</TooltipContent>
             </Tooltip>
             <DropdownMenuContent className="w-44">
-              <DropdownMenuItem
-                render={
-                  <Link
-                    to="/settings/projects/$projectId"
-                    params={{ projectId: project.id }}
-                    onClick={() => setOpenMobile(false)}
-                  />
-                }
-              >
-                <IconSettingsSliderHor aria-hidden="true" />
-                Project settings
-              </DropdownMenuItem>
+              <ProjectMenuItems actions={moreActions} Item={DropdownMenuItem} />
             </DropdownMenuContent>
           </DropdownMenu>
           <Tooltip>
@@ -137,14 +193,7 @@ function ProjectEntry({
                   variant="ghost"
                   size="icon-xs"
                   aria-label={`New mission in ${project.name}`}
-                  render={
-                    <Link
-                      to="/"
-                      search={{ projectId: project.id }}
-                      state={() => ({ newMissionDraft: crypto.randomUUID() })}
-                      onClick={() => setOpenMobile(false)}
-                    />
-                  }
+                  render={newMission.link}
                 />
               }
             >
