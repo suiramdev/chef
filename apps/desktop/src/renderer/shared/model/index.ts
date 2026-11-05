@@ -8,6 +8,28 @@ export {
 export { usePullRequestStore, workspacesKey } from "./pull-requests";
 export { PageTabContext, usePageTab } from "./page-tab";
 export {
+  builtInUpdateSounds,
+  defaultSoundSettings,
+  parseSoundSettings,
+  readSoundSettings,
+  soundPackLabels,
+  soundPacks,
+  updateSoundLabels,
+  updateTones,
+  useSoundSettings,
+  type SoundPack,
+  type SoundSettings,
+  type UpdateSound,
+  type UpdateTone,
+} from "./sound";
+export {
+  readUpdateSoundFile,
+  UpdateSoundError,
+  updateSoundTypes,
+  useUpdateSoundFile,
+  type UpdateSoundFile,
+} from "./update-sound-file";
+export {
   useWallpaper,
   WallpaperError,
   wallpaperTypes,

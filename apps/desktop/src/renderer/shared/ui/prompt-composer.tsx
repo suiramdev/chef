@@ -59,6 +59,7 @@ import {
 import { desktop, useDesktopState, userMessage } from "../api";
 import { ellipsize } from "../lib/ellipsize";
 import { formatByteSize } from "../lib/format-bytes";
+import { playSound } from "../lib/sound";
 
 export type ComposerAttachment = {
   key: string;
@@ -902,6 +903,7 @@ export function PromptComposer({
           return;
         }
 
+        playSound("submit");
         onSubmit();
       }}
     >

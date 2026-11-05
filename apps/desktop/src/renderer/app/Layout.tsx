@@ -16,6 +16,7 @@ import { useEnvironmentStore } from "../shared/model";
 import { SubscriptionQuotaWidget } from "../widgets/subscription-quota";
 import { Navigation } from "./Navigation";
 import { PageTabBar, PageTabPanels, usePageTabsSync } from "./PageTabs";
+import { UpdateSounds } from "./UpdateSounds";
 
 export function Layout() {
   const [view, setView] = useState<DesktopView>({ status: "loading" });
@@ -92,6 +93,7 @@ export function Layout() {
 
   return (
     <DesktopStateContext.Provider value={{ view, refresh, connectionLost }}>
+      <UpdateSounds />
       <SidebarProvider className="h-svh">
         <button
           type="button"
