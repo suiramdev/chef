@@ -569,7 +569,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
     yield* attempt(() => threads.sweepAttachments());
     const rephraser = new PromptRephraser(store, dataDir, accounts, threads);
-    const draftAssistant = new DraftAssistant(store, dataDir, accounts);
+    const draftAssistant = new DraftAssistant(store, dataDir, accounts, threads);
     const commitMessages = new CommitMessageWriter(store, dataDir, accounts);
     const cookAssistant = new CookAssistant(store, dataDir, accounts);
 

@@ -775,7 +775,13 @@ async function user(message) {
     const instruction = between("instruction");
     const selection = between("selection");
 
-    await record({ kind: "draft", cwd: process.cwd(), arguments: process.argv.slice(2) });
+    await record({
+      kind: "draft",
+      cwd: process.cwd(),
+      arguments: process.argv.slice(2),
+      configDirectory: selectors.CLAUDE_CONFIG_DIR,
+      images: images.length,
+    });
 
     if (process.env.CHEF_FIXTURE_DRAFT_GATE === "1") await released("draft");
 

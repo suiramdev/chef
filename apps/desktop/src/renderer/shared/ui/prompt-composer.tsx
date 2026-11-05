@@ -430,6 +430,7 @@ export function PromptComposer({
   blocked = false,
   error,
   autoFocus = false,
+  header,
   controls,
   submit,
 }: {
@@ -450,6 +451,7 @@ export function PromptComposer({
   blocked?: boolean;
   error?: string;
   autoFocus?: boolean;
+  header?: ReactNode;
   controls?: ReactNode;
   submit: ReactNode;
 }) {
@@ -931,6 +933,7 @@ export function PromptComposer({
           editor.current?.focus();
         }}
       >
+        {header}
         <ComposerMenuPopover open={listed} getAnchorRect={() => trigger?.getAnchorRect() ?? null}>
           <ComposerMenu
             id={`${id}-menu`}

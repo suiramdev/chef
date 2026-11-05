@@ -29,6 +29,7 @@ import {
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { formatCompactRelativeTime } from "../../../shared/lib/relative-time";
+import { assistsDrafts, type AssistantChoice } from "../model/drafts";
 import { isLaunchable, unwrittenDraftMessage, useLaunchDraft } from "../model/launch";
 import { AskAiBar, type AskAiResult } from "./AskAiBar";
 import { DeleteDraftDialog } from "./DeleteDraftDialog";
@@ -100,9 +101,17 @@ export function DraftEditor({
   const beforeAi = useRef<Content | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const snapshot = view.status === "ready" ? view.snapshot : undefined;
-  const agentAccountId =
-    snapshot?.agentAccounts.find((account) => account.enabled && account.harnessId === "claude")
-      ?.id ?? null;
+  const [assistant, setAssistant] = useState<AssistantChoice | null>(null);
+  const assistants = snapshot?.agentAccounts.filter(assistsDrafts) ?? [];
+  const fallback = (assistants.find((account) => account.harnessId === "claude") ?? assistants[0])
+    ?.id;
+
+  const assistantChoice =
+    assistant && assistants.some((account) => account.id === assistant.agentAccountId)
+      ? assistant
+      : fallback
+        ? { agentAccountId: fallback, model: null, effort: null }
+        : null;
 
   const launchedMission = draft.launchedMissionId
     ? snapshot?.missions.find((mission) => mission.id === draft.launchedMissionId)
@@ -444,8 +453,9 @@ export function DraftEditor({
                   selection={ask.selection}
                   title={shownTitle}
                   body={body}
-                  projectId={project.id}
-                  agentAccountId={agentAccountId}
+                  project={project}
+                  assistant={assistantChoice}
+                  onAssistantChange={setAssistant}
                   onWorkingChange={changeWorking}
                   onApply={applyAi}
                   onUndo={undoAi}

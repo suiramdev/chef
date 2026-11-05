@@ -7,7 +7,8 @@ import type { ImproveDraftCommand } from "@chef/protocol";
 import { Option, Schema } from "effect";
 
 import type { AgentAccountManager } from "./agent-accounts";
-import { ThreadError } from "./threads";
+import { describe } from "./rephrase";
+import { ThreadError, type ThreadManager } from "./threads";
 import { makeGenerate, type Generate } from "./threads/Generation";
 import { GenerationRequests, type GenerationRequestsConfig } from "./threads/GenerationRequests";
 
@@ -45,6 +46,7 @@ export class DraftAssistant {
     private readonly database: Database,
     private readonly dataDirectory: string,
     private readonly accounts: AgentAccountManager,
+    private readonly threads: ThreadManager,
   ) {
     this.generate = makeGenerate(database);
   }
@@ -65,6 +67,12 @@ export class DraftAssistant {
       if (!project) throw new ThreadError("This project no longer exists.", "project");
 
       const agent = await this.accounts.resolve(command.agentAccountId);
+      const model = command.model ?? agent.defaultModel;
+      const effort = command.effort ?? (model === agent.defaultModel ? agent.defaultEffort : null);
+
+      const mentions = command.context?.mentions ?? [];
+      const attached = await this.threads.stagedAttachments(command.context?.attachmentIds ?? []);
+
       const [primary, ...others] = project.repositories.map(
         (repository) => repository.repositoryPath,
       );
@@ -86,6 +94,26 @@ export class DraftAssistant {
         selection
           ? `Return a new plain-text title (at most ${draftTitleLimit} characters, no markdown) in \`title\` only when the instruction explicitly asks to rename or retitle the draft; otherwise return null.`
           : `Return a new plain-text title (at most ${draftTitleLimit} characters, no markdown) in \`title\` only when the instruction asks for one or your rewrite makes the current title inaccurate; otherwise return null.`,
+        ...(mentions.length
+          ? [
+              "The instruction mentions:",
+              ...mentions.map(
+                (mention) =>
+                  `- ${JSON.stringify(command.instruction.slice(mention.start, mention.end))} is ${describe(mention.target)}`,
+              ),
+            ]
+          : []),
+        ...(attached.images.length
+          ? [
+              "The images included with this message come with the instruction. Use what they show when they make the draft more precise.",
+            ]
+          : []),
+        ...(attached.others.length
+          ? [
+              "The instruction also comes with these attached files, which you can't see: refer to them by name when relevant.",
+              ...attached.others.map((attachment) => `- ${attachment.name}`),
+            ]
+          : []),
         "<instruction>",
         command.instruction.trim(),
         "</instruction>",
@@ -101,14 +129,15 @@ export class DraftAssistant {
       const result = await this.generate({
         kind: "draft",
         agent,
-        model: agent.defaultModel,
-        effort: agent.defaultEffort,
+        model,
+        effort,
         cwd: primary ? await realpath(primary) : await realpath(scratch),
         additionalDirectories: others,
         signal,
         tools: primary ? readOnlyTools : [],
         schema: improvedSchema,
         prompt: instructions.join("\n"),
+        images: attached.images,
         toolDenial: { message: "The draft assistant can only read code." },
       });
 

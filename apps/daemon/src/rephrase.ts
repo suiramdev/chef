@@ -36,7 +36,7 @@ const rephrasedSchema = {
 const token = (index: number) => `⟦${index + 1}⟧`;
 const tokenPattern = /⟦(\d+)⟧/g;
 
-function describe(target: MentionTarget): string {
+export function describe(target: MentionTarget): string {
   if (target.type === "skill") return `the skill "${target.name}"`;
   if (target.type === "file" || target.type === "folder")
     return `the ${target.type} ${target.path}`;

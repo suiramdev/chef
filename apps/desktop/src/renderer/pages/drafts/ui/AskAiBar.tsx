@@ -1,26 +1,31 @@
 import { IconArrowRotateCounterClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateCounterClockwise";
 import { IconCheckmark1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1";
-import { IconCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCode";
 import { IconCrossMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossMedium";
-import { IconListBullets } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconListBullets";
-import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
-import { IconText1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconText1";
+import type { Project } from "@chef/domain";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
-import {
-  Composer,
-  ComposerControl,
-  ComposerFooter,
-  ComposerFooterEnd,
-  ComposerFooterStart,
-  ComposerSubmit,
-} from "@chef/ui/components/composer";
-import { ComposerEditor, type ComposerEditorHandle } from "@chef/ui/components/composer-editor";
+import { Composer, ComposerControl, ComposerControlSeparator } from "@chef/ui/components/composer";
 import { Kbd } from "@chef/ui/components/kbd";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import {
+  hasTraits,
+  ModelSelector,
+  supportedTraits,
+  TraitsControl,
+  useAccountModels,
+} from "../../../features/select-model";
 import { desktop, userMessage } from "../../../shared/api";
+import {
+  emptyComposerValue,
+  promptContext,
+  PromptComposer,
+  PromptSubmit,
+  type ComposerAttachment,
+  type PromptComposerHandle,
+} from "../../../shared/ui/prompt-composer";
+import { assistsDrafts, type AssistantChoice } from "../model/drafts";
 
 type Phase =
   | { kind: "compose"; error: string | null }
@@ -29,19 +34,13 @@ type Phase =
 
 export type AskAiResult = { markdown: string; title: string | null };
 
-const suggestions: ReadonlyArray<{ label: string; icon: ReactNode }> = [
-  { label: "Improve writing", icon: <IconPencil /> },
-  { label: "Acceptance criteria", icon: <IconListBullets /> },
-  { label: "Ground in the code", icon: <IconCode /> },
-  { label: "Retitle", icon: <IconText1 /> },
-];
-
 export function AskAiBar({
   selection,
   title,
   body,
-  projectId,
-  agentAccountId,
+  project,
+  assistant,
+  onAssistantChange,
   onWorkingChange,
   onApply,
   onUndo,
@@ -50,19 +49,28 @@ export function AskAiBar({
   selection: string | null;
   title: string;
   body: string;
-  projectId: string;
-  agentAccountId: string | null;
+  project: Project;
+  assistant: AssistantChoice | null;
+  onAssistantChange(next: AssistantChoice): void;
   onWorkingChange(working: boolean): void;
   onApply(result: AskAiResult): void;
   onUndo(): void;
   onClose(): void;
 }) {
-  const editor = useRef<ComposerEditorHandle>(null);
+  const composer = useRef<PromptComposerHandle>(null);
   const done = useRef<HTMLButtonElement>(null);
   const active = useRef<string | null>(null);
-  const [instruction, setInstruction] = useState("");
+  const [instruction, setInstruction] = useState(emptyComposerValue);
+  const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
   const [phase, setPhase] = useState<Phase>({ kind: "compose", error: null });
   const target = selection === null ? "the whole draft" : "the selection";
+  const catalog = useAccountModels(assistant?.agentAccountId ?? null);
+  const selected =
+    assistant?.model == null
+      ? catalog.default.model
+      : catalog.all.find((item) => item.id === assistant.model);
+
+  const withoutFastMode = selected && { ...selected, fastMode: false };
 
   useEffect(() => {
     onWorkingChange(phase.kind === "working");
@@ -80,8 +88,10 @@ export function AskAiBar({
     [],
   );
 
-  async function run(request: string) {
-    if (!request.trim() || agentAccountId === null || active.current) return;
+  async function run() {
+    const request = instruction.text;
+
+    if (!request.trim() || assistant === null || active.current) return;
     const requestId = crypto.randomUUID();
     active.current = requestId;
     setPhase({ kind: "working", instruction: request });
@@ -89,12 +99,15 @@ export function AskAiBar({
     try {
       const result = await desktop.improveDraft({
         requestId,
-        projectId,
-        agentAccountId,
+        projectId: project.id,
+        agentAccountId: assistant.agentAccountId,
+        model: assistant.model,
+        effort: assistant.effort,
         title,
         body,
         selection,
         instruction: request,
+        context: promptContext(instruction, attachments),
       });
 
       if (active.current !== requestId) return;
@@ -106,7 +119,7 @@ export function AskAiBar({
       if (active.current !== requestId) return;
       active.current = null;
       setPhase({ kind: "compose", error: userMessage(failure) });
-      requestAnimationFrame(() => editor.current?.focus());
+      requestAnimationFrame(() => composer.current?.focus());
     }
   }
 
@@ -116,7 +129,7 @@ export function AskAiBar({
     setPhase({ kind: "compose", error: null });
 
     if (requestId) void desktop.cancelDraftImprovement(requestId).catch(() => undefined);
-    requestAnimationFrame(() => editor.current?.focus());
+    requestAnimationFrame(() => composer.current?.focus());
   }
 
   const working = phase.kind === "working";
@@ -168,68 +181,85 @@ export function AskAiBar({
           </div>
         </Composer>
       ) : (
-        <Composer
-          render={
-            <form
-              aria-label="Ask AI about the draft"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void run(instruction);
-              }}
-            />
+        <PromptComposer
+          ref={composer}
+          value={instruction}
+          onValueChange={(next) => {
+            setInstruction(next);
+
+            if (phase.kind === "compose" && phase.error) setPhase({ kind: "compose", error: null });
+          }}
+          attachments={attachments}
+          onAttachmentsChange={setAttachments}
+          projectId={project.id}
+          missionId={null}
+          agentAccountId={assistant?.agentAccountId ?? null}
+          repositories={project.repositories}
+          onSubmit={() => void run()}
+          formLabel="Ask AI about the draft"
+          label="Instruction"
+          placeholder="What should change? @ for files, for example: cover the edge cases"
+          disabled={working}
+          blocked={assistant === null}
+          error={
+            assistant === null
+              ? "Enable a provider in Provider settings to use AI on drafts."
+              : phase.kind === "compose" && phase.error
+                ? phase.error
+                : undefined
           }
-        >
-          <p className="flex items-center gap-1.5 px-4 pt-3 text-xs text-muted-foreground">
-            <IconSparklesTwo aria-hidden="true" className="size-3.5 text-chart-2" />
-            {working ? (
-              <ThinkingShimmer>{`Working on ${target}…`}</ThinkingShimmer>
-            ) : (
-              `Ask AI about ${target}. It can read this project’s code.`
-            )}
-          </p>
-          <ComposerEditor
-            ref={editor}
-            autoFocus
-            disabled={working || agentAccountId === null}
-            aria-label="Instruction"
-            placeholder="What should change? For example: cover the edge cases"
-            onChange={(value) => setInstruction(value.text)}
-            onSubmit={() => void run(instruction)}
-          />
-          {(phase.kind === "compose" && phase.error) || agentAccountId === null ? (
-            <p role="alert" className="px-4 pb-1 text-sm text-destructive">
-              {agentAccountId === null
-                ? "Enable a Claude Code account in Provider settings to use AI on drafts."
-                : phase.kind === "compose" && phase.error}
+          autoFocus
+          header={
+            <p className="flex items-center gap-1.5 px-4 pt-3 text-xs text-muted-foreground">
+              <IconSparklesTwo aria-hidden="true" className="size-3.5 text-chart-2" />
+              {working ? (
+                <ThinkingShimmer>{`Working on ${target}…`}</ThinkingShimmer>
+              ) : (
+                `Ask AI about ${target}. It can read this project’s code.`
+              )}
             </p>
-          ) : null}
-          <ComposerFooter>
-            <ComposerFooterStart>
-              {suggestions.map(({ label, icon }) => (
-                <ComposerControl
-                  key={label}
-                  icon={icon}
-                  disabled={working || agentAccountId === null}
-                  onClick={() => {
-                    editor.current?.setValue({ text: label, mentions: [] });
-                    void run(label);
-                  }}
-                >
-                  {label}
-                </ComposerControl>
-              ))}
-            </ComposerFooterStart>
-            <ComposerFooterEnd>
+          }
+          controls={
+            <>
+              <ModelSelector
+                value={assistant}
+                onValueChange={(choice, entry) =>
+                  onAssistantChange({
+                    ...choice,
+                    effort: supportedTraits(entry, {
+                      effort: assistant?.effort ?? null,
+                      fastMode: false,
+                    }).effort,
+                  })
+                }
+                accountFilter={assistsDrafts}
+                placeholder="No available provider"
+                disabled={working}
+              />
+              {hasTraits(withoutFastMode) && <ComposerControlSeparator />}
+              <TraitsControl
+                model={withoutFastMode}
+                value={{ effort: assistant?.effort ?? null, fastMode: false }}
+                defaultEffort={assistant?.model == null ? catalog.default.effort : null}
+                onValueChange={(traits) =>
+                  assistant && onAssistantChange({ ...assistant, effort: traits.effort })
+                }
+                disabled={working}
+              />
+            </>
+          }
+          submit={
+            <>
               <ComposerControl icon={<IconCrossMedium />} aria-label="Close" onClick={onClose} />
-              <ComposerSubmit
+              <PromptSubmit
                 mode={working ? "stop" : "send"}
                 label={working ? "Stop" : "Ask AI"}
                 onStop={stop}
-                disabled={!working && (!instruction.trim() || agentAccountId === null)}
+                disabled={!working && (!instruction.text.trim() || assistant === null)}
               />
-            </ComposerFooterEnd>
-          </ComposerFooter>
-        </Composer>
+            </>
+          }
+        />
       )}
     </section>
   );

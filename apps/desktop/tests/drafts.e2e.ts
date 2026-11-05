@@ -16,6 +16,8 @@ const decodeDraftRecord = Schema.decodeUnknownOption(
       kind: Schema.Literal("draft"),
       cwd: Schema.String,
       arguments: Schema.Array(Schema.String),
+      configDirectory: Schema.NullOr(Schema.String),
+      images: Schema.Number,
     }),
   ),
 );
@@ -311,7 +313,8 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
 
     await expect(ask()).toContainText("the selection");
 
-    await ask().getByRole("button", { name: "Improve writing", exact: true }).click();
+    await instruction().fill("Improve writing");
+    await instruction().press("Enter");
 
     await expect(body()).toContainText("USE LESS SALT EVERYWHERE (Improve writing)");
     await expect(body()).not.toContainText("Use less salt everywhere");
@@ -469,5 +472,149 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     await request(window, { type: "delete-project", projectId: created.projectId });
 
     expect((await snapshotOf(window)).drafts).toEqual([]);
+  });
+});
+
+test("Ask AI runs with the provider, model, effort and attachments chosen in its composer", async () => {
+  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.setTimeout(90_000);
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
+    const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
+    const repository = path.join(desktop.directory, "projects", "pantry");
+    await mkdir(repository, { recursive: true });
+    execFileSync("git", ["-C", repository, "init", "--initial-branch=main"], {
+      env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+    });
+
+    const window = await desktop.launch({
+      PATH: fixture.binDirectory,
+      CHEF_NODE_EXECUTABLE: process.execPath,
+      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+      CHEF_FIXTURE_NATIVE_STATE_DIR: path.join(desktop.directory, "controlled-native-state"),
+    });
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    const created = await request(window, {
+      type: "create-project",
+      name: "Pantry",
+      sources: [{ type: "local", path: repository }],
+    });
+
+    if (created.type !== "project-created") throw new Error("Expected a Project");
+    const added = await request(window, {
+      type: "create-agent-account",
+      harnessId: "claude",
+      name: "Second chef",
+    });
+
+    if (added.type === "error") throw new Error(added.message);
+    const second = (await snapshotOf(window)).agentAccounts.find(
+      (account) => account.name === "Second chef",
+    );
+
+    if (!second?.configDirectory) throw new Error("Expected a private native profile");
+    const started = await request(window, {
+      type: "start-agent-account-login",
+      agentAccountId: second.id,
+    });
+
+    if (started.type !== "agent-account-login") throw new Error("Expected a native sign-in");
+    await request(window, {
+      type: "submit-agent-account-login-code",
+      agentAccountId: second.id,
+      code: "fixture-code",
+    });
+
+    const draft = await request(window, {
+      type: "create-draft",
+      projectId: created.projectId,
+      title: "Spices",
+      body: "Sort the spices.",
+    });
+
+    if (draft.type !== "draft-created") throw new Error("Expected a draft");
+
+    await window.getByRole("link", { name: "Drafts", exact: true }).click();
+    await window
+      .getByRole("region", { name: /^Pantry/ })
+      .getByRole("button", { name: /^Spices/ })
+      .click();
+
+    const editor = window.getByRole("region", { name: "Draft editor", exact: true });
+    const body = editor.getByRole("textbox", { name: "Draft", exact: true });
+    const ask = editor.getByRole("region", { name: "Ask AI", exact: true });
+
+    await editor.getByRole("button", { name: "Ask AI", exact: true }).click();
+
+    const selector = ask.getByRole("button", { name: /^Model: / });
+
+    await expect(selector).not.toHaveAccessibleName(/Second chef/);
+
+    await selector.click();
+    const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
+
+    await expect(picker).toBeVisible();
+
+    await window.keyboard.press("Escape");
+
+    await expect(picker).toHaveCount(0);
+    await expect(ask).toBeVisible();
+
+    await selector.click();
+    await picker.getByRole("button", { name: /^Second chef( \(|$)/ }).click();
+    await picker.getByRole("option", { name: "Fixture Opus", exact: true }).click();
+
+    await expect(picker).toHaveCount(0);
+    await expect(ask).toBeVisible();
+    await expect(selector).toHaveAccessibleName("Model: Second chef, Fixture Opus");
+
+    const traits = ask.getByRole("button", { name: /^Model options: / });
+
+    await expect(traits).toHaveAccessibleName("Model options: Default effort");
+
+    await traits.click();
+    await window.getByRole("menuitemradio", { name: "High", exact: true }).click();
+
+    await expect(traits).toHaveAccessibleName("Model options: High effort");
+
+    const instruction = ask.getByRole("combobox", { name: "Instruction", exact: true });
+    await instruction.fill("List the jars ");
+    await ask.locator('input[type="file"]').setInputFiles({
+      name: "shelf.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        "base64",
+      ),
+    });
+
+    const shelf = instruction
+      .locator('[data-slot="composer-mention"]')
+      .filter({ hasText: "shelf.png" });
+
+    await expect(shelf).toBeVisible();
+    await expect(shelf).not.toContainText("Attaching");
+
+    await instruction.press("Enter");
+
+    await expect(ask.getByRole("status")).toHaveText(
+      /^Applied “List the jars .*” to the whole draft$/,
+    );
+
+    await expect(body.getByRole("checkbox", { name: "List the jars" })).toBeVisible();
+
+    const assisted = (await readFile(fixture.logFile, "utf8"))
+      .split("\n")
+      .flatMap((line) => Option.toArray(decodeDraftRecord(line)));
+
+    expect(assisted).toHaveLength(1);
+    expect(assisted[0]?.configDirectory).toBe(second.configDirectory);
+    expect(assisted[0]?.arguments.join(" ")).toMatch(/--model[= ]fixture-opus/);
+    expect(assisted[0]?.arguments.join(" ")).toMatch(/--effort[= ]high/);
+    expect(assisted[0]?.images).toBe(1);
   });
 });

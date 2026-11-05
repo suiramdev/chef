@@ -446,9 +446,12 @@ export const ImproveDraftCommand = Schema.Struct({
   projectId: ProjectId,
   agentAccountId: UUID,
   title: Draft.fields.title,
+  model: Schema.optional(Schema.NullOr(ModelId)),
+  effort: Schema.optional(Schema.NullOr(EffortLevel)),
   body: Draft.fields.body,
   selection: Schema.NullOr(Draft.fields.body),
-  instruction: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(2000)),
+  instruction: ThreadPrompt,
+  context: Schema.optional(PromptContext),
 });
 
 export type ImproveDraftCommand = typeof ImproveDraftCommand.Type;
