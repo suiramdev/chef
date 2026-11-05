@@ -258,6 +258,7 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     const ask = () => editor().getByRole("region", { name: "Ask AI", exact: true });
     const instruction = () => ask().getByRole("combobox", { name: "Instruction", exact: true });
     const glow = () => editor().locator('[data-slot="markdown-document"]');
+    const titleGlow = () => editor().locator('[data-slot="assist-field"]');
 
     await editor().getByRole("button", { name: "Ask AI", exact: true }).click();
 
@@ -268,6 +269,8 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     await instruction().press("Enter");
 
     await expect(glow()).toHaveAttribute("data-assist", "working");
+    await expect(titleGlow()).toHaveAttribute("data-assist", "working");
+    await expect(title()).toHaveAttribute("readonly", "");
     await expect(body()).toHaveAttribute("aria-busy", "true");
     await expect(launch()).toBeDisabled();
 
@@ -285,6 +288,7 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     await expect(launch()).toBeEnabled();
     await expect(body()).toHaveAttribute("contenteditable", "true");
     await expect(glow()).not.toHaveAttribute("data-assist", /./);
+    await expect(titleGlow()).not.toHaveAttribute("data-assist", /./);
 
     const withCriteria =
       "# Goal\n\nUse less salt everywhere\n\n## Acceptance criteria\n\n- [ ] Cover edge cases";
