@@ -11,7 +11,7 @@
     "package:desktop": "bun run --cwd apps/desktop package",
     "typecheck": "turbo run typecheck",
     "check:imports": "node tooling/check-imports.mjs",
-    "check:slices": "steiger apps/desktop/src/renderer --config apps/desktop/steiger.config.ts",
+    "check:slices": "cd apps/desktop && steiger src/renderer",
     "lint": "bun run check:imports && bun run check:slices && bun run lint:oxlint",
     "lint:oxlint": "oxlint -c oxlint.config.mjs",
     "format": "oxfmt -c oxfmt.config.mjs",

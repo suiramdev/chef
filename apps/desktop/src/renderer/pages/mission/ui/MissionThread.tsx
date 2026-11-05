@@ -24,6 +24,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 
+import { TeaserFruit } from "../../../features/fruit-easter-egg";
 import { ApprovalModeControl } from "../../../features/select-approval-mode";
 import {
   hasTraits,
@@ -962,106 +963,109 @@ export function MissionThread({
             canSteer={canSteer}
             disabled={connectionLost || accountDisabled}
           />
-          <PromptComposer
-            ref={input}
-            value={prompt}
-            onValueChange={setPrompt}
-            attachments={attachments}
-            onAttachmentsChange={setAttachments}
-            projectId={project.id}
-            missionId={mission.id}
-            agentAccountId={mission.agentAccountId}
-            repositories={project.repositories}
-            onSubmit={() => void send()}
-            formLabel="Send message"
-            label="Message"
-            placeholder="Ask a follow-up…"
-            disabled={sending || !!thread.error}
-            blocked={thread.loading || accountDisabled}
-            error={error}
-            controls={
-              <>
-                <ModelSelector
-                  value={
-                    mission.agentAccountId
-                      ? { agentAccountId: mission.agentAccountId, model: selection.model }
-                      : null
-                  }
-                  onValueChange={(choice, entry) =>
-                    setSelection((current) => ({
-                      model: choice.model,
-                      traits: supportedTraits(entry, current.traits),
-                    }))
-                  }
-                  lockedAccountId={mission.agentAccountId}
-                  placeholder="Account unavailable"
-                  disabled={sending || !mission.agentAccountId}
-                />
-                {hasTraits(selectedModel) && (
-                  <>
-                    <ComposerControlSeparator />
-                    <TraitsControl
-                      model={selectedModel}
-                      value={selection.traits}
-                      defaultEffort={selection.model === null ? catalog.default.effort : null}
-                      onValueChange={(traits) =>
-                        setSelection((current) => ({ ...current, traits }))
-                      }
+          <div className="relative">
+            <PromptComposer
+              ref={input}
+              value={prompt}
+              onValueChange={setPrompt}
+              attachments={attachments}
+              onAttachmentsChange={setAttachments}
+              projectId={project.id}
+              missionId={mission.id}
+              agentAccountId={mission.agentAccountId}
+              repositories={project.repositories}
+              onSubmit={() => void send()}
+              formLabel="Send message"
+              label="Message"
+              placeholder="Ask a follow-up…"
+              disabled={sending || !!thread.error}
+              blocked={thread.loading || accountDisabled}
+              error={error}
+              controls={
+                <>
+                  <ModelSelector
+                    value={
+                      mission.agentAccountId
+                        ? { agentAccountId: mission.agentAccountId, model: selection.model }
+                        : null
+                    }
+                    onValueChange={(choice, entry) =>
+                      setSelection((current) => ({
+                        model: choice.model,
+                        traits: supportedTraits(entry, current.traits),
+                      }))
+                    }
+                    lockedAccountId={mission.agentAccountId}
+                    placeholder="Account unavailable"
+                    disabled={sending || !mission.agentAccountId}
+                  />
+                  {hasTraits(selectedModel) && (
+                    <>
+                      <ComposerControlSeparator />
+                      <TraitsControl
+                        model={selectedModel}
+                        value={selection.traits}
+                        defaultEffort={selection.model === null ? catalog.default.effort : null}
+                        onValueChange={(traits) =>
+                          setSelection((current) => ({ ...current, traits }))
+                        }
+                        disabled={sending}
+                      />
+                    </>
+                  )}
+                  {engineEnforcesApprovals(account) && (
+                    <ApprovalModeControl
+                      value={approvalMode}
+                      onValueChange={setApprovalMode}
                       disabled={sending}
                     />
-                  </>
-                )}
-                {engineEnforcesApprovals(account) && (
-                  <ApprovalModeControl
-                    value={approvalMode}
-                    onValueChange={setApprovalMode}
-                    disabled={sending}
-                  />
-                )}
-                {engineSupports(account, "approvals.planMode") && (
-                  <PlanModeControl
-                    value={planMode}
-                    onValueChange={setPlanMode}
-                    disabled={sending}
-                  />
-                )}
-              </>
-            }
-            submit={
-              active || stopping ? (
-                <>
-                  {prompt.text.trim() && (
-                    <PromptSubmit
-                      label={
-                        busyDelivery === "steer" && canSteer ? "Steer message" : "Queue message"
-                      }
-                      busy={sending}
-                      disabled={sending || !!thread.error || accountDisabled}
+                  )}
+                  {engineSupports(account, "approvals.planMode") && (
+                    <PlanModeControl
+                      value={planMode}
+                      onValueChange={setPlanMode}
+                      disabled={sending}
                     />
                   )}
-                  <PromptSubmit
-                    mode="stop"
-                    label="Stop agent"
-                    busy={stopping}
-                    disabled={Boolean(stopReason)}
-                    aria-describedby={stopReason ? `stop-reason-${threadId}` : undefined}
-                    onStop={() => void stop()}
-                  />
-                  {stopReason && (
-                    <span id={`stop-reason-${threadId}`} className="sr-only">
-                      {stopReason}
-                    </span>
-                  )}
                 </>
-              ) : (
-                <PromptSubmit
-                  label="Send message"
-                  busy={sending || thread.loading}
-                  disabled={sending || thread.loading || !!thread.error || accountDisabled}
-                />
-              )
-            }
-          />
+              }
+              submit={
+                active || stopping ? (
+                  <>
+                    {prompt.text.trim() && (
+                      <PromptSubmit
+                        label={
+                          busyDelivery === "steer" && canSteer ? "Steer message" : "Queue message"
+                        }
+                        busy={sending}
+                        disabled={sending || !!thread.error || accountDisabled}
+                      />
+                    )}
+                    <PromptSubmit
+                      mode="stop"
+                      label="Stop agent"
+                      busy={stopping}
+                      disabled={Boolean(stopReason)}
+                      aria-describedby={stopReason ? `stop-reason-${threadId}` : undefined}
+                      onStop={() => void stop()}
+                    />
+                    {stopReason && (
+                      <span id={`stop-reason-${threadId}`} className="sr-only">
+                        {stopReason}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <PromptSubmit
+                    label="Send message"
+                    busy={sending || thread.loading}
+                    disabled={sending || thread.loading || !!thread.error || accountDisabled}
+                  />
+                )
+              }
+            />
+            <TeaserFruit active={active} threadId={threadId} />
+          </div>
         </div>
       </div>
     </section>
