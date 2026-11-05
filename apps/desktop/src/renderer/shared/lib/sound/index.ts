@@ -1,4 +1,5 @@
-export { playSound, playUpdateSound, prepareSounds } from "./player";
+export { playSound, playTick, playUpdateSound, prepareSounds } from "./player";
+export { sliderTickPosition } from "./ticks";
 export {
   activityLog,
   receivedUpdates,

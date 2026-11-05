@@ -1,7 +1,13 @@
 import { useEffect, useRef } from "react";
 import { useSonner } from "sonner";
 
-import { playSound, prepareSounds, resolveSoundSlot } from "../shared/lib/sound";
+import {
+  playSound,
+  playTick,
+  prepareSounds,
+  resolveSoundSlot,
+  sliderTickPosition,
+} from "../shared/lib/sound";
 import { useSoundSettings } from "../shared/model";
 
 function ToastSounds() {
@@ -52,10 +58,24 @@ export function SoundEffects() {
       if (slot) playSound(slot);
     };
 
+    const ticks = new MutationObserver((records) => {
+      for (const { target } of records) {
+        const position = sliderTickPosition(target);
+
+        if (position !== null) playTick(position);
+      }
+    });
+
     document.addEventListener("pointerdown", pointer, true);
     document.addEventListener("keydown", key, true);
+    ticks.observe(document.body, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["aria-valuenow"],
+    });
 
     return () => {
+      ticks.disconnect();
       document.removeEventListener("pointerdown", pointer, true);
       document.removeEventListener("keydown", key, true);
     };

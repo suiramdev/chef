@@ -31,10 +31,14 @@ const sounds: Record<SoundSlot, string> = {
 const repeatGap = 150;
 const simultaneousUpdatesWindow = 1500;
 const anyGap = 40;
+const tickGap = 30;
+const tickVolume = 0.6;
+const tickPitchRange = 600;
 const patches = new Map<SoundPack, Promise<AudioPatch>>();
 const played = new Map<SoundSlot, number>();
 let last = 0;
 let lastUpdate = -Infinity;
+let lastTick = -Infinity;
 let custom: HTMLAudioElement | undefined;
 let engine: typeof import("@web-kits/audio") | undefined;
 
@@ -94,6 +98,28 @@ export function playSound(slot: SoundSlot, { preview = false } = {}) {
   load(pack).then(
     (patch) => {
       if (readSoundSettings().pack === pack) patch.play(sounds[slot], { volume });
+    },
+    () => undefined,
+  );
+}
+
+export function playTick(position: number) {
+  const { pack, volume } = readSoundSettings();
+
+  if (pack === "silent" || volume === 0 || !audible()) return;
+
+  const now = performance.now();
+
+  if (now - lastTick < tickGap) return;
+  lastTick = now;
+
+  load(pack).then(
+    (patch) => {
+      if (readSoundSettings().pack !== pack) return;
+      patch.play("tap", {
+        volume: volume * tickVolume,
+        detune: (position - 0.5) * tickPitchRange,
+      });
     },
     () => undefined,
   );

@@ -170,11 +170,9 @@ export function SoundSettings() {
             disabled={silent}
             value={[Math.round(settings.volume * 100)]}
             onValueChange={(value) => changeVolume(fraction(value))}
-            onValueCommitted={() =>
-              settings.pack === "silent"
-                ? playUpdateSound({ preview: true })
-                : playSound("tap", { preview: true })
-            }
+            onValueCommitted={() => {
+              if (settings.pack === "silent") playUpdateSound({ preview: true });
+            }}
           />
         </div>
       </SettingsRow>
