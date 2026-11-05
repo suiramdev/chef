@@ -127,7 +127,7 @@ export class DraftAssistant {
       const title = decoded.value.title?.trim() || null;
 
       if (title !== null && title.length > draftTitleLimit)
-        throw new ConversationError(
+        throw new ThreadError(
           `The AI's title is longer than ${draftTitleLimit} characters. Ask for something shorter.`,
         );
 
