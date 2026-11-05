@@ -236,6 +236,45 @@ const reserveWorktree = (missionDirectory: string, folder: string) =>
     ),
   );
 
+function latestBase(repositoryPath: string, base: string, signal: AbortSignal) {
+  const resolve = (ref: string) =>
+    attempt(() =>
+      git(repositoryPath, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], signal),
+    );
+
+  return Effect.gen(function* () {
+    const configured = yield* attempt(() =>
+      git(repositoryPath, ["config", "--get", `branch.${base}.remote`], signal),
+    ).pipe(Effect.orElseSucceed(() => ""));
+
+    const remote = configured && configured !== "." ? configured : "origin";
+    const tracking = `refs/remotes/${remote}/${base}`;
+
+    yield* attempt(() =>
+      git(
+        repositoryPath,
+        ["fetch", "--quiet", "--no-tags", remote, `+refs/heads/${base}:${tracking}`],
+        signal,
+      ),
+    ).pipe(Effect.ignore);
+
+    const local = yield* resolve(`refs/heads/${base}`).pipe(Effect.result);
+    const upstream = yield* resolve(tracking).pipe(Effect.result);
+
+    if (Result.isFailure(upstream)) return yield* resolve(`refs/heads/${base}`);
+    if (Result.isFailure(local)) return upstream.success;
+
+    const localContainsUpstream = yield* attempt(() =>
+      git(repositoryPath, ["merge-base", "--is-ancestor", upstream.success, local.success], signal),
+    ).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+
+    return localContainsUpstream ? local.success : upstream.success;
+  });
+}
+
 export function withWorktree(
   repository: Repository,
   branch: string,
@@ -281,11 +320,7 @@ export function withWorktree(
         );
 
       const head = yield* (
-        base === null
-          ? resolve("HEAD")
-          : resolve(`refs/heads/${base}`).pipe(
-              Effect.catch(() => resolve(`refs/remotes/origin/${base}`)),
-            )
+        base === null ? resolve("HEAD") : latestBase(repository.repositoryPath, base, signal)
       ).pipe(
         Effect.mapError(
           () =>
