@@ -326,8 +326,14 @@ export const openPiSession = (
             }),
         ),
       ),
-      ({ session: opened }) =>
+      ({ session: opened, bound: starting }) =>
         Effect.gen(function* () {
+          // SAFETY: session_start (extensions, MCP connections) may still be running; shutting down before it ends would let it start MCP servers nothing closes.
+          yield* attempt(() => starting).pipe(
+            Effect.timeoutOrElse({ duration: shutdownGrace, orElse: () => Effect.void }),
+            Effect.ignore,
+          );
+
           if (opened.isStreaming)
             yield* attempt(() => opened.abort()).pipe(
               Effect.timeoutOrElse({ duration: abortGrace, orElse: () => Effect.void }),
@@ -491,6 +497,9 @@ export const openPiSession = (
       attempt(async () => {
         // SAFETY: session_start (extension startup, MCP connections) finishes before the first prompt, so extensions see the session they set up before any input or tool call.
         await bound;
+
+        // SAFETY: a turn stopped while session_start ran must not prompt the closing session, which would start a provider request after Stop.
+        if (closed || turn !== owner || owner.interrupted) return;
 
         const command = extensionCommand(turnInput);
 

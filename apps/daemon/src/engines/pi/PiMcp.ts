@@ -197,6 +197,14 @@ export const signInWithPi = async ({
     },
   });
 
+  // SAFETY: a cancel during setup aborted the signal before this listener existed; nothing must start then.
+  if (signal.aborted) {
+    await shutdown();
+    session.dispose();
+
+    return undefined;
+  }
+
   signal.addEventListener("abort", cancel, { once: true });
 
   await session.prompt(`/mcp login ${server.name}`, { source: "rpc" }).finally(async () => {

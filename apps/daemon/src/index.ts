@@ -250,7 +250,13 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
     yield* attempt(() => chmod(join(dataDir, "chef.sqlite"), 0o600));
     yield* attempt(() => database.interruptTerminalSessions());
     yield* attempt(() => database.interruptThreadRuns());
-    yield* attempt(() => removeClaudeProfileDirectories(dataDir));
+    // SAFETY: leftover Claude profiles are best-effort cleanup; a folder that can't be removed must not keep the daemon from starting.
+    yield* attempt(() => removeClaudeProfileDirectories(dataDir)).pipe(
+      Effect.catch((cause) =>
+        Effect.sync(() => reportError("claude_profile_cleanup_failed", cause)),
+      ),
+    );
+
     const server = createServer();
     const sockets = new WebSocketServer({ noServer: true, maxPayload: requestPayloadLimit });
     const access = new WeakMap<WebSocket, ConnectionAccess>();
@@ -1863,8 +1869,10 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
     const shutdown = () => (stopping ??= Effect.runPromise(Scope.close(scope, Exit.void)));
 
     for (const signal of ["SIGINT", "SIGTERM"] as const) {
-      // SAFETY: signal-exit (loaded by Pi's proper-lockfile) re-sends a signal once only its own listeners remain, which would kill the daemon before its finalizers stop Pi's tool processes; a lasting listener keeps the graceful shutdown in charge, and shutdown() is already idempotent.
+      // SAFETY: signal-exit (loaded by Pi's proper-lockfile) re-sends a signal once only its own listeners remain, which would kill the daemon before its finalizers stop Pi's tool processes; a lasting listener keeps the graceful shutdown in charge. A repeated signal while shutting down forces the exit, as a stuck shutdown otherwise needs SIGKILL.
       process.on(signal, () => {
+        if (stopping) process.exit(process.exitCode ?? 1);
+
         void shutdown().catch((cause: unknown) => {
           reportError("daemon_shutdown_failed", cause);
           process.exitCode = 1;
