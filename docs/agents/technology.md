@@ -4,19 +4,19 @@ Read before touching the toolchain, daemon, protocol, persistence, processes, ag
 
 ## Stack
 
-| Concern           | Choice                                                                                                                                                                 |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tooling           | TypeScript strict, Bun, Turborepo, Oxlint (oxslop, `@shadcn/lint`), Oxfmt                                                                                              |
-| Desktop           | Electron, electron-vite, `@electron/packager`                                                                                                                          |
-| Renderer          | React, Vite, TanStack Router, Tailwind CSS v4, shadcn/ui on Base UI, vendored AgentUI, Zustand                                                                         |
-| Panels and review | `react-resizable-panels`, xterm.js, `@pierre/diffs`                                                                                                                    |
-| Core              | Effect, Effect Schema                                                                                                                                                  |
-| Daemon            | Node.js, `node-pty`                                                                                                                                                    |
-| Storage           | SQLite via `@effect/sql`                                                                                                                                               |
-| Logging           | evlog                                                                                                                                                                  |
-| Local tools       | `git`, `gh`, `glab`, `tea`, `fj` CLIs with their own auth                                                                                                              |
-| Agents            | Pi embedded in the daemon via `@earendil-works/pi-coding-agent` (exact pin), behind the neutral engine contract; MCP through Pi's built-in extension                  |
-| Tests             | Playwright on Electron, e2e agentic suite, Bun test, Storybook + Vitest                                                                                                |
+| Concern           | Choice                                                                                                                                               |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tooling           | TypeScript strict, Bun, Turborepo, Oxlint (oxslop, `@shadcn/lint`), Oxfmt                                                                            |
+| Desktop           | Electron, electron-vite, `@electron/packager`                                                                                                        |
+| Renderer          | React, Vite, TanStack Router, Tailwind CSS v4, shadcn/ui on Base UI, vendored AgentUI, Zustand                                                       |
+| Panels and review | `react-resizable-panels`, xterm.js, `@pierre/diffs`                                                                                                  |
+| Core              | Effect, Effect Schema                                                                                                                                |
+| Daemon            | Node.js, `node-pty`                                                                                                                                  |
+| Storage           | SQLite via `@effect/sql`                                                                                                                             |
+| Logging           | evlog                                                                                                                                                |
+| Local tools       | `git`, `gh`, `glab`, `tea`, `fj` CLIs with their own auth                                                                                            |
+| Agents            | Pi embedded in the daemon via `@earendil-works/pi-coding-agent` (exact pin), behind the neutral engine contract; MCP through Pi's built-in extension |
+| Tests             | Playwright on Electron, e2e agentic suite, Bun test, Storybook + Vitest                                                                              |
 
 Add a library only for a real need.
 
