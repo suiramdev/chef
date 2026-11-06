@@ -18,6 +18,7 @@ export function useTabReorder(
 
   return {
     announcement,
+    announce: setAnnouncement,
     instructionsId,
     bind(scope: string, ids: ReadonlyArray<string>, title: (id: string) => string) {
       const place = (id: string, toIndex: number) => {

@@ -153,3 +153,73 @@ export function moveTab(
     groups: layout.groups.map((item) => (item.id === groupId ? { ...item, tabIds } : item)),
   };
 }
+
+export const maxVisiblePanes = 32;
+
+function withoutTab(layout: MissionLayout, tabId: string): MissionLayout {
+  const owner = layout.groups.find((group) => group.tabIds.includes(tabId));
+
+  return owner ? closeTabs(layout, owner.id, [tabId]) : layout;
+}
+
+function removeIfEmpty(layout: MissionLayout, groupId: string): MissionLayout {
+  const group = layout.groups.find((item) => item.id === groupId);
+
+  if (!group || group.tabIds.length > 0) return layout;
+  const next = closePane(layout, groupId);
+
+  return { ...next, groups: next.groups.filter((item) => item.id !== groupId) };
+}
+
+export function moveTabToPane(
+  layout: MissionLayout,
+  tabId: string,
+  targetGroupId: string,
+  index: number,
+): MissionLayout {
+  const source = layout.groups.find((group) => group.tabIds.includes(tabId));
+  const target = layout.groups.find((group) => group.id === targetGroupId);
+
+  if (!source || !target || source.id === target.id) return layout;
+  const slot = Math.min(Math.max(0, index), target.tabIds.length);
+  const removed = withoutTab(layout, tabId);
+  const moved: MissionLayout = {
+    ...removed,
+    groups: removed.groups.map((group) =>
+      group.id === targetGroupId
+        ? { ...group, tabIds: group.tabIds.toSpliced(slot, 0, tabId), activeTabId: tabId }
+        : group,
+    ),
+  };
+
+  return removeIfEmpty(moved, source.id);
+}
+
+export function splitTab(
+  layout: MissionLayout,
+  tabId: string,
+  targetGroupId: string,
+  placement: PanePlacement,
+  groupId: string = crypto.randomUUID(),
+): MissionLayout {
+  const source = layout.groups.find((group) => group.tabIds.includes(tabId));
+  const visible = visiblePaneIds(layout);
+
+  if (!source || !visible.has(targetGroupId) || visible.size >= maxVisiblePanes) return layout;
+  if (source.id === targetGroupId && source.tabIds.length === 1) return layout;
+  const removed = withoutTab(layout, tabId);
+  const placed = placePane(
+    {
+      ...removed,
+      groups: [
+        ...removed.groups.filter((group) => visible.has(group.id)),
+        { id: groupId, tabIds: [tabId], activeTabId: tabId },
+      ],
+    },
+    groupId,
+    targetGroupId,
+    placement,
+  );
+
+  return removeIfEmpty(placed, source.id);
+}

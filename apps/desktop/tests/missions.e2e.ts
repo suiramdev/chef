@@ -6671,3 +6671,206 @@ test("Mission pane tabs reorder by drag and by keyboard and keep their order aft
     await expect(tab("Thread")).toHaveAttribute("aria-selected", "true");
   });
 });
+
+test("Mission workspace moves tabs between panes and into new panes without restarting their sessions", async () => {
+  test.skip(process.platform === "win32", "Uses a real POSIX shell and controlled Claude CLI");
+  test.setTimeout(120_000);
+  await withDesktop(async (desktop) => {
+    const fixture = await installClaudeFixture(desktop.directory);
+    const repository = path.join(desktop.directory, "engine");
+    await commitFixture(repository);
+    const environment = {
+      PATH: fixture.binDirectory + path.delimiter + process.env.PATH,
+      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+      SHELL: "/bin/sh",
+      ENV: "/dev/null",
+    };
+
+    let window = await desktop.launch(environment);
+    const selected = await project(window, [repository]);
+    const mission = await finished(
+      window,
+      await start(window, selected, "Work in @engine", [selected.repositories[0]!.id]),
+    );
+
+    const layoutOf = async () =>
+      (await snapshot(window)).missions.find((item) => item.id === mission.id)!.layout;
+
+    const pane = (title: string) =>
+      window.getByRole("region", { name: `${title} pane`, exact: true });
+
+    const tab = (title: string) => window.getByRole("tab", { name: title, exact: true });
+    const output = () => window.locator(".xterm-accessibility-tree");
+    const movement = window.getByRole("status", { name: "Pane tab movement", exact: true });
+    const paneMovement = window.getByRole("status", { name: "Pane movement", exact: true });
+    const terminalSessions = async () =>
+      (await snapshot(window)).sessions.filter(
+        (item) => item.kind === "terminal" && item.missionId === mission.id,
+      );
+
+    const dragTabTo = async (title: string, point: () => Promise<{ x: number; y: number }>) => {
+      const bounds = (await tab(title).boundingBox())!;
+      const x = bounds.x + bounds.width / 2;
+      const y = bounds.y + bounds.height / 2;
+      await window.mouse.move(x, y);
+      await window.mouse.down();
+      await window.mouse.move(x + 12, y, { steps: 3 });
+      const target = await point();
+      await window.mouse.move(target.x, target.y, { steps: 8 });
+      await window.mouse.move(target.x + 1, target.y);
+    };
+
+    await window.evaluate((id) => {
+      location.hash = `/missions/${id}`;
+    }, mission.id);
+
+    await expect(pane("Thread")).toBeVisible();
+
+    await paneAction(window, "Thread", "Split below");
+    await window.getByRole("button", { name: "Add Terminal tab", exact: true }).click();
+    await terminalInput(
+      pane("Terminal 1"),
+      'CHEF_PANEL=moved; printf \'identity:%s:%s\\n\' "$$" "$CHEF_PANEL"',
+    );
+
+    await expect(output()).toContainText(/identity:\d+:moved/);
+
+    const pid = /identity:(\d+):moved/.exec(await output().innerText())![1]!;
+    const sessions = await terminalSessions();
+
+    expect(sessions).toHaveLength(1);
+
+    await dragTabTo("Terminal 1", async () => {
+      const chat = (await tab("Thread").boundingBox())!;
+
+      return { x: chat.x + chat.width - 4, y: chat.y + chat.height / 2 };
+    });
+
+    await expect(pane("Thread").locator("[data-tab][data-drop]")).toHaveCount(1);
+
+    await window.mouse.up();
+
+    await expect(movement).toHaveText("Terminal 1 moved to Thread pane.");
+    await expect(pane("Terminal 1")).toBeVisible();
+    await expect(pane("Thread")).toHaveCount(0);
+    await expect(tab("Terminal 1")).toBeFocused();
+    await expect
+      .poll(async () => (await layoutOf()).groups.map((group) => group.tabIds.length))
+      .toEqual([2]);
+
+    const merged = await layoutOf();
+
+    expect(merged.splits).toEqual([]);
+    expect(merged.groups[0]!.tabIds[0]).toBe(
+      merged.panes.find((item) => item.kind === "thread")!.id,
+    );
+
+    expect(merged.groups[0]!.activeTabId).toBe(merged.groups[0]!.tabIds[1]);
+
+    await terminalInput(pane("Terminal 1"), 'printf \'attached:%s:%s\\n\' "$$" "$CHEF_PANEL"');
+
+    await expect(output()).toContainText(`attached:${pid}:moved`);
+
+    await dragTabTo("Terminal 1", async () => {
+      const bounds = (await pane("Terminal 1").boundingBox())!;
+
+      return { x: bounds.x + bounds.width - 24, y: bounds.y + bounds.height / 2 };
+    });
+
+    const preview = pane("Terminal 1").getByText("Drop right", { exact: true });
+
+    await expect(preview).toBeInViewport();
+
+    await window.mouse.up();
+
+    await expect(movement).toHaveText("Terminal 1 moved to a new pane right of Thread.");
+    await expect
+      .poll(async () => (await pane("Terminal 1").boundingBox())?.x ?? 0)
+      .toBeGreaterThan((await pane("Thread").boundingBox())!.x);
+
+    const split = await layoutOf();
+
+    expect(split.groups.map((group) => group.tabIds.length)).toEqual([1, 1]);
+    expect(split.splits).toHaveLength(1);
+    expect(split.splits[0]!.orientation).toBe("horizontal");
+
+    await dragTabTo("Terminal 1", async () => {
+      const bounds = (await pane("Terminal 1").boundingBox())!;
+
+      return { x: bounds.x + bounds.width - 24, y: bounds.y + bounds.height / 2 };
+    });
+
+    await expect(pane("Terminal 1").locator("[data-pane-drop-preview]")).toHaveCount(0);
+
+    await window.mouse.up();
+
+    expect(await layoutOf()).toEqual(split);
+
+    await window.getByRole("button", { name: "Pane actions for Terminal 1", exact: true }).click();
+    await window.getByRole("menuitem", { name: "Move tab", exact: true }).click();
+    await window.getByRole("menuitem", { name: "To Thread pane", exact: true }).click();
+
+    await expect(movement).toHaveText("Terminal 1 moved to Thread pane.");
+    await expect(pane("Thread")).toHaveCount(0);
+    await expect
+      .poll(async () => (await layoutOf()).groups.map((group) => group.tabIds.length))
+      .toEqual([2]);
+
+    await window.getByRole("button", { name: "Pane actions for Terminal 1", exact: true }).click();
+    await window.getByRole("menuitem", { name: "Move tab", exact: true }).click();
+    await window.getByRole("menuitem", { name: "To new pane below", exact: true }).click();
+
+    await expect(movement).toHaveText("Terminal 1 moved to a new pane below Thread.");
+    await expect
+      .poll(async () => (await pane("Terminal 1").boundingBox())?.y ?? 0)
+      .toBeGreaterThan((await pane("Thread").boundingBox())!.y);
+
+    await pane("Terminal 1").scrollIntoViewIfNeeded();
+    await beginPaneDrag(window, "Thread");
+    const terminalBounds = (await pane("Terminal 1").boundingBox())!;
+    await window.mouse.move(terminalBounds.x + terminalBounds.width - 24, terminalBounds.y + 60, {
+      steps: 6,
+    });
+
+    await window.mouse.move(terminalBounds.x + terminalBounds.width - 25, terminalBounds.y + 60);
+
+    await expect(paneMovement).toHaveText(
+      "Thread: right of Terminal 1. Enter to drop, Escape to cancel.",
+    );
+
+    await window.mouse.up();
+
+    await expect
+      .poll(async () => (await pane("Thread").boundingBox())!.x)
+      .toBeGreaterThan((await pane("Terminal 1").boundingBox())!.x);
+
+    await expect
+      .poll(async () => (await layoutOf()).splits.map((item) => item.orientation))
+      .toEqual(["horizontal"]);
+
+    const saved = await layoutOf();
+
+    await window.reload();
+
+    await expect(pane("Terminal 1")).toBeVisible();
+    await expect(pane("Thread")).toBeVisible();
+    expect(await layoutOf()).toEqual(saved);
+    expect((await pane("Thread").boundingBox())!.x).toBeGreaterThan(
+      (await pane("Terminal 1").boundingBox())!.x,
+    );
+
+    await terminalInput(pane("Terminal 1"), 'printf \'reloaded:%s:%s\\n\' "$$" "$CHEF_PANEL"');
+
+    await expect(output()).toContainText(`reloaded:${pid}:moved`);
+    expect(await terminalSessions()).toEqual(sessions);
+
+    await desktop.close();
+    window = await desktop.launch(environment);
+
+    await expect(window).toHaveURL(new RegExp(`#/missions/${mission.id}$`));
+    await expect(pane("Terminal 1")).toBeVisible();
+    expect(await layoutOf()).toEqual(saved);
+
+    await stopTerminal(window, pane("Terminal 1"));
+  });
+});

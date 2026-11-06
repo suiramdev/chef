@@ -1,3 +1,4 @@
+import { IconArrowBoxRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowBoxRight";
 import { IconArrowRotateCounterClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateCounterClockwise";
 import { IconChatBubble7 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChatBubble7";
 import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
@@ -66,14 +67,18 @@ import { TabStrip } from "../../../shared/ui/tab-strip";
 import { useMissionPrompt } from "../model/use-mission-prompt";
 import { missionForge } from "../model/use-mission-pull-requests";
 import { usePaneDrag } from "../model/use-pane-drag";
+import { useTabDrag, type TabDrop } from "../model/use-tab-drag";
 import {
   closePane,
   closeTabAndEmptyPane,
   closeTabs as closeTabsInLayout,
   groupTitle,
+  maxVisiblePanes,
   moveTab as moveTabInLayout,
+  moveTabToPane,
   paneTitle,
   placePane,
+  splitTab,
   visiblePaneIds,
   type PanePlacement,
 } from "../model/workbench-layout";
@@ -87,6 +92,15 @@ const previewClasses: Record<PanePlacement, string> = {
   above: "inset-x-0 top-0 h-1/2",
   below: "inset-x-0 bottom-0 h-1/2",
 };
+
+const placementLabels: Record<PanePlacement, string> = {
+  left: "left of",
+  right: "right of",
+  above: "above",
+  below: "below",
+};
+
+const newPaneEdges: ReadonlyArray<PanePlacement> = ["left", "right", "above", "below"];
 
 export type WorkbenchChat = {
   threadId: string;
@@ -171,6 +185,12 @@ export function MissionWorkbench({
   );
 
   const tabReorder = useTabReorder("application/x-chef-mission-tab", moveTab);
+  const tabDrag = useTabDrag(
+    mission.id,
+    layout,
+    (tabId, drop) => relocateTab(tabId, drop),
+    () => tabReorder.announce("Tab move cancelled."),
+  );
 
   useEffect(() => {
     mounted.current = true;
@@ -475,6 +495,48 @@ export function MissionWorkbench({
     if (next !== latest.current) update(next);
   }
 
+  function relocateTab(tabId: string, drop: TabDrop) {
+    const current = latest.current;
+    const tab = current.panes.find((item) => item.id === tabId);
+    const source = current.groups.find((group) => group.tabIds.includes(tabId));
+
+    if (!tab || !source) return;
+    const title = paneTitle(tab, current.panes, forge.Request);
+
+    if (drop.kind === "strip" && drop.group === source.id) {
+      const from = source.tabIds.indexOf(tabId);
+      const toIndex = drop.index > from ? drop.index - 1 : drop.index;
+
+      moveTab(source.id, tabId, toIndex);
+      tabReorder.announce(`${title} moved to position ${toIndex + 1} of ${source.tabIds.length}.`);
+
+      return;
+    }
+
+    const next =
+      drop.kind === "edge"
+        ? splitTab(current, tabId, drop.group, drop.placement)
+        : moveTabToPane(
+            current,
+            tabId,
+            drop.group,
+            drop.kind === "strip" ? drop.index : Number.POSITIVE_INFINITY,
+          );
+
+    if (next === current) return;
+    noteChat(tab);
+    update(next);
+    tabReorder.announce(
+      drop.kind === "edge"
+        ? `${title} moved to a new pane ${placementLabels[drop.placement]} ${groupTitle(next, drop.group, forge.Request)}.`
+        : `${title} moved to ${groupTitle(current, drop.group, forge.Request)} pane.`,
+    );
+
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => document.getElementById(`tab-${tabId}`)?.focus()),
+    );
+  }
+
   function closeExitedTerminal(tabId: string) {
     const owner = latest.current.groups.find((group) => group.tabIds.includes(tabId));
     const focused = contentHosts.current.get(tabId)?.contains(document.activeElement) ?? false;
@@ -665,6 +727,10 @@ export function MissionWorkbench({
         {drag.announcement}
       </p>
       <TabReorderStatus reorder={tabReorder} label="Pane tab movement" />
+      <p id={tabDrag.instructionsId} className="sr-only">
+        Drag a tab to another pane's tabs or body to move it there, or to a pane's edge to open it
+        in a new pane. Or open Pane actions and choose Move.
+      </p>
       <div className="min-h-0 min-w-0 flex-1 overflow-auto">
         {layout.rootId ? (
           renderNode(layout.rootId)
@@ -688,7 +754,7 @@ export function MissionWorkbench({
             tabs.map((tab) => [tab.id, paneTitle(tab, layout.panes, forge.Request)]),
           );
 
-          const tabDrag = tabReorder.bind(
+          const tabKeys = tabReorder.bind(
             group.id,
             group.tabIds,
             (id) => tabTitles.get(id) ?? "Tab",
@@ -701,25 +767,67 @@ export function MissionWorkbench({
               ),
           );
 
+          const paneTarget = drag.target(group.id);
+          const tabTarget = tabDrag.target(group.id);
+          const tabDrop = tabDrag.drop?.group === group.id ? tabDrag.drop : null;
+          const stripIndex = tabDrop?.kind === "strip" ? tabDrop.index : null;
+          const moveTargets = layout.groups.filter(
+            (item) => item.id !== group.id && visible.has(item.id),
+          );
+
+          const canSplitTab =
+            selected !== undefined && group.tabIds.length > 1 && visible.size < maxVisiblePanes;
+
+          const preview =
+            drag.dock?.target === group.id
+              ? {
+                  key: drag.dock.placement,
+                  classes: previewClasses[drag.dock.placement],
+                  label: `Drop ${drag.dock.placement}`,
+                }
+              : tabDrop?.kind === "edge"
+                ? {
+                    key: tabDrop.placement,
+                    classes: previewClasses[tabDrop.placement],
+                    label: `Drop ${tabDrop.placement}`,
+                  }
+                : tabDrop?.kind === "center"
+                  ? { key: "center", classes: "inset-0", label: `Move to ${title} pane` }
+                  : null;
+
           return createPortal(
             <section
               aria-label={`${title} pane`}
               data-pane-id={group.id}
-              {...drag.target(group.id)}
+              onDragOverCapture={(event) => {
+                paneTarget.onDragOverCapture(event);
+                tabTarget.onDragOverCapture(event);
+              }}
+              onDragLeave={(event) => {
+                paneTarget.onDragLeave(event);
+                tabTarget.onDragLeave(event);
+              }}
+              onDropCapture={(event) => {
+                paneTarget.onDropCapture(event);
+                tabTarget.onDropCapture(event);
+              }}
               className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
             >
-              {drag.dock?.target === group.id && (
+              {preview && (
                 <div
                   aria-hidden="true"
-                  data-pane-drop-preview={drag.dock.placement}
-                  className={`pointer-events-none absolute z-20 flex items-center justify-center border-2 border-primary bg-primary/10 ${previewClasses[drag.dock.placement]}`}
+                  data-pane-drop-preview={preview.key}
+                  className={`pointer-events-none absolute z-20 flex items-center justify-center border-2 border-primary bg-primary/10 ${preview.classes}`}
                 >
                   <span className="rounded bg-background p-2 text-sm font-medium">
-                    Drop {drag.dock.placement}
+                    {preview.label}
                   </span>
                 </div>
               )}
-              <header className="flex min-w-0 shrink-0 items-center gap-1 border-b px-1 py-1">
+              <header
+                data-pane-header
+                className="flex min-w-0 shrink-0 items-center gap-1 border-b px-1 py-1"
+              >
                 <Button
                   variant="ghost"
                   size="icon-sm"
@@ -731,7 +839,7 @@ export function MissionWorkbench({
                   <IconDotGrid2x3 aria-hidden="true" />
                 </Button>
                 <TabStrip label={`Tabs for ${title}`} drop={tabDrag.strip}>
-                  {tabs.map((tab) => {
+                  {tabs.map((tab, index) => {
                     const tabTitle = tabTitles.get(tab.id)!;
                     const active = group.activeTabId === tab.id;
                     const readState =
@@ -751,13 +859,20 @@ export function MissionWorkbench({
                             ? IconPullRequest
                             : IconConsole;
 
-                    const handle = tabDrag.handle(tab.id);
+                    const handle = tabKeys.handle(tab.id);
 
                     return (
                       <div
                         key={tab.id}
                         data-tab
-                        {...tabDrag.item(tab.id)}
+                        data-dragging={tabDrag.dragging === tab.id ? true : undefined}
+                        data-drop={
+                          stripIndex === index
+                            ? "before"
+                            : stripIndex === tabs.length && index === tabs.length - 1
+                              ? "after"
+                              : undefined
+                        }
                         className={`relative flex shrink-0 items-center rounded-md ${active ? "bg-muted text-foreground" : "text-muted-foreground"}`}
                       >
                         <TabContextMenu
@@ -783,7 +898,8 @@ export function MissionWorkbench({
                             }
                             type="button"
                             className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-ring"
-                            {...handle}
+                            aria-describedby={`${handle["aria-describedby"]} ${tabDrag.instructionsId}`}
+                            {...tabDrag.tab(tab.id, group.id)}
                             onClick={() => selectTab(group.id, tab.id)}
                             onAuxClick={(event) => {
                               if (event.button === 1) closeTabs(group.id, [tab.id]);
@@ -885,6 +1001,42 @@ export function MissionWorkbench({
                       <IconLayoutColumn aria-hidden="true" className="rotate-90" />
                       Split below
                     </DropdownMenuItem>
+                    {selected && (moveTargets.length > 0 || canSplitTab) && (
+                      <DropdownMenuSub>
+                        <DropdownMenuSubTrigger>
+                          <IconArrowBoxRight aria-hidden="true" />
+                          Move tab
+                        </DropdownMenuSubTrigger>
+                        <DropdownMenuSubContent>
+                          {moveTargets.map((target) => (
+                            <DropdownMenuItem
+                              key={target.id}
+                              onClick={() =>
+                                relocateTab(selected.id, { kind: "center", group: target.id })
+                              }
+                            >
+                              To {groupTitle(layout, target.id, forge.Request)} pane
+                            </DropdownMenuItem>
+                          ))}
+                          {moveTargets.length > 0 && canSplitTab && <DropdownMenuSeparator />}
+                          {canSplitTab &&
+                            newPaneEdges.map((placement) => (
+                              <DropdownMenuItem
+                                key={placement}
+                                onClick={() =>
+                                  relocateTab(selected.id, {
+                                    kind: "edge",
+                                    group: group.id,
+                                    placement,
+                                  })
+                                }
+                              >
+                                To new pane {placement}
+                              </DropdownMenuItem>
+                            ))}
+                        </DropdownMenuSubContent>
+                      </DropdownMenuSub>
+                    )}
                     {closed.length > 0 && (
                       <DropdownMenuSub>
                         <DropdownMenuSubTrigger>
