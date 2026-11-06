@@ -46,7 +46,11 @@ export function TeaserFruit({ active, threadId }: { active: boolean; threadId: s
   const [stage, setStage] = useState<Stage>("hidden");
   const [fruit, setFruit] = useState(FRUITS[0]!);
   const [playing, setPlaying] = useState(false);
-  const close = useCallback(() => setPlaying(false), []);
+  const close = useCallback(() => {
+    setPlaying(false);
+    setFruit(FRUITS[Math.floor(Math.random() * FRUITS.length)]!);
+    setStage("peek");
+  }, []);
 
   useEffect(() => {
     if (!active) {
@@ -88,7 +92,6 @@ export function TeaserFruit({ active, threadId }: { active: boolean; threadId: s
               <span
                 data-fruit-part="half-b"
                 onAnimationEnd={() => {
-                  setStage("hidden");
                   setPlaying(true);
                 }}
               >

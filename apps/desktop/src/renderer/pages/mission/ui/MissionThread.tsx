@@ -810,15 +810,18 @@ export function MissionThread({
               {notice}
             </p>
           )}
-          <QueuedPrompts
-            missionId={mission.id}
-            threadId={threadId}
-            queue={queue}
-            repositories={project.repositories}
-            active={active}
-            canSteer={canSteer}
-            disabled={connectionLost}
-          />
+          <div className="relative">
+            <QueuedPrompts
+              missionId={mission.id}
+              threadId={threadId}
+              queue={queue}
+              repositories={project.repositories}
+              active={active}
+              canSteer={canSteer}
+              disabled={connectionLost}
+            />
+            <TeaserFruit active={active} threadId={threadId} />
+          </div>
           <div className="relative">
             <PromptComposer
               ref={input}
@@ -911,7 +914,6 @@ export function MissionThread({
                 )
               }
             />
-            <TeaserFruit active={active} threadId={threadId} />
           </div>
         </div>
       </div>
