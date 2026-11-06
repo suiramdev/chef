@@ -1,12 +1,40 @@
+import { IconBell } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBell";
 import { IconImac } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImac";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
+import { Switch } from "@chef/ui/components/switch";
 import { useEffect, useRef, useState } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { useNotificationSettings } from "../../../shared/model";
 import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
 import { ThreadSettings } from "./ThreadSettings";
+
+function NotificationSettings() {
+  const { enabled, setEnabled } = useNotificationSettings();
+
+  return (
+    <SettingsSection
+      title="Notifications"
+      description="Get a desktop notification when a mission needs you and you're not watching it."
+    >
+      <div className={settingsCard}>
+        <SettingsRow
+          icon={<IconBell />}
+          title="Desktop notifications"
+          description="Notifies on approvals and finished runs, only when the mission isn't in front of you. Off when you're watching its thread."
+        >
+          <Switch
+            checked={enabled}
+            aria-label="Desktop notifications"
+            onCheckedChange={setEnabled}
+          />
+        </SettingsRow>
+      </div>
+    </SettingsSection>
+  );
+}
 
 export function GeneralSettings() {
   const { view } = useDesktopState();
@@ -151,6 +179,7 @@ export function GeneralSettings() {
           {announcement}
         </p>
       </SettingsSection>
+      <NotificationSettings />
       <ThreadSettings settings={view.snapshot.threadSettings} />
     </SettingsPage>
   );

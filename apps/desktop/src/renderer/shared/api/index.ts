@@ -100,6 +100,8 @@ declare global {
       platform: NodeJS.Platform;
       request(command: Command): Promise<Reply>;
       chooseDirectory(): Promise<string | null>;
+      notify(notification: { missionId: string; title: string; body: string }): void;
+      onNotificationClick(listener: (missionId: string) => void): () => void;
       connectionState(): Promise<ConnectionState>;
       onSnapshotChange(listener: (snapshot: Snapshot) => void): () => void;
       onTerminalEvent(listener: (event: TerminalEvent) => void): () => void;

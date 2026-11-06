@@ -15,7 +15,7 @@ import {
   type Reply,
   type Request,
 } from "@chef/protocol";
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, shell } from "electron";
 import WebSocket from "ws";
 
 import appIcon from "../../assets/chef.png?asset";
@@ -453,6 +453,41 @@ ipcMain.handle("chef:command", (_event, command: typeof Command.Encoded) =>
 let lastChosenParent: string | undefined;
 
 ipcMain.handle("chef:connection-state", () => connectionState());
+
+const missionNotifications = new Map<string, Notification>();
+
+ipcMain.on(
+  "chef:notify",
+  (_event, notification: { missionId: string; title: string; body: string }) => {
+    if (!Notification.isSupported()) return;
+    const { missionId, title, body } = notification;
+
+    missionNotifications.get(missionId)?.close();
+
+    const native = new Notification({ title, body });
+
+    native.on("click", () => {
+      const [window] = BrowserWindow.getAllWindows();
+
+      if (window) {
+        if (window.isMinimized()) window.restore();
+        app.dock?.show();
+        window.show();
+        window.focus();
+
+        if (!window.webContents.isDestroyed())
+          window.webContents.send("chef:notification-clicked", missionId);
+      }
+    });
+
+    native.on("close", () => {
+      if (missionNotifications.get(missionId) === native) missionNotifications.delete(missionId);
+    });
+
+    missionNotifications.set(missionId, native);
+    native.show();
+  },
+);
 
 ipcMain.handle("chef:choose-directory", async (event) => {
   const window = BrowserWindow.fromWebContents(event.sender);

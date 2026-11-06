@@ -16,6 +16,12 @@ type RemoteAccessPush = Extract<
 
 type ThreadPush = Pick<Extract<Push, { type: "thread-event" }>, "threadId" | "event">;
 
+type AttentionNotification = {
+  missionId: string;
+  title: string;
+  body: string;
+};
+
 function watchZoom(): void {
   matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
     "change",
@@ -33,6 +39,14 @@ contextBridge.exposeInMainWorld("chef", {
   platform: process.platform,
   request: (command: Command): Promise<Reply> => ipcRenderer.invoke("chef:command", command),
   chooseDirectory: (): Promise<string | null> => ipcRenderer.invoke("chef:choose-directory"),
+  notify: (notification: AttentionNotification): void =>
+    ipcRenderer.send("chef:notify", notification),
+  onNotificationClick: (listener: (missionId: string) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, missionId: string) => listener(missionId);
+    ipcRenderer.on("chef:notification-clicked", handler);
+
+    return () => ipcRenderer.removeListener("chef:notification-clicked", handler);
+  },
   connectionState: (): Promise<ConnectionState> => ipcRenderer.invoke("chef:connection-state"),
   onSnapshotChange: (listener: (snapshot: Snapshot) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, snapshot: Snapshot) => listener(snapshot);

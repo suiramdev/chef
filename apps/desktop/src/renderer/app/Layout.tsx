@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { desktop, DesktopStateContext, type DesktopView } from "../shared/api";
 import { useEnvironmentStore } from "../shared/model";
 import { Navigation } from "./Navigation";
+import { Notifications } from "./Notifications";
 import { PageTabBar, PageTabPanels, usePageTabsSync } from "./PageTabs";
 import { UpdateSounds } from "./UpdateSounds";
 
@@ -93,6 +94,7 @@ export function Layout() {
   return (
     <DesktopStateContext.Provider value={{ view, refresh, connectionLost }}>
       <UpdateSounds />
+      <Notifications />
       <SidebarProvider className="h-svh">
         <button
           type="button"
