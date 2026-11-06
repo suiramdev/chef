@@ -3747,6 +3747,7 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
         .filter((queue) => queue.missionId === id)
         .flatMap((queue) => queue.prompts.map((prompt) => prompt.prompt)),
     ).toEqual(["Overlapping turn"]);
+
     expect(
       (await events(window, id)).filter((event) => event.type === "run-status").at(-1)?.status,
     ).toBe("awaiting-approval");
@@ -3771,9 +3772,11 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
         { timeout: 20000 },
       )
       .toBe(2);
+
     expect((await snapshot(window)).promptQueues.some((queue) => queue.missionId === id)).toBe(
       false,
     );
+
     await finished(window, id);
     await request(window, {
       type: "send-message",
@@ -6007,7 +6010,6 @@ test("sidebar Missions show last activity and unread state, rename from the cont
       location.hash = `/missions/${id}`;
     }, openedId);
 
-    // An agent Mission is read Thread by Thread, so opening it marks its primary Thread read.
     await expect
       .poll(
         async () =>

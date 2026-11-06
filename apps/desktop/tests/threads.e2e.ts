@@ -1519,7 +1519,6 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
       await expect(reply.getByRole("link", { name, exact: true })).toHaveCount(0);
     }
 
-    // Chef's own message actions are the only controls a reply may contain.
     await expect(reply.locator("img, script, button:not([role=toolbar] button)")).toHaveCount(0);
     await expect(reply).not.toContainText("Injected HTML control");
     await expect(reply).not.toContainText("chefMarkdownInjected");
@@ -2564,6 +2563,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
       .locator("header")
       .filter({ has: window.getByRole("button", { name: "Add pane", exact: true }) })
       .getByRole("status");
+
     const stop = window.getByRole("button", { name: "Stop agent", exact: true });
 
     await expect(stop).toHaveCount(1);
