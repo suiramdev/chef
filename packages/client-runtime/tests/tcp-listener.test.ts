@@ -7,6 +7,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { protocolVersion } from "@chef/protocol";
 import { Schema } from "effect";
 import WebSocket from "ws";
 
@@ -136,7 +137,7 @@ test("the token connects, says hello, lists missions and is scoped to read and o
   connection.start();
   await waitFor("connected", connection);
 
-  expect(connection.hello?.protocolVersion).toBe(1);
+  expect(connection.hello?.protocolVersion).toBe(protocolVersion);
   expect(connection.hello?.environmentId).toMatch(/^[0-9a-f-]{36}$/);
   expect(connection.hello?.scopes).toEqual(["read", "operate"]);
   expect(connection.hello?.capabilities["tcp-listener"]).toBe(true);
@@ -179,7 +180,7 @@ test("an incompatible hello gets the daemon's version but no access", async () =
     }),
   );
 
-  expect(byId.get("1")).toMatchObject({ type: "hello", protocolVersion: 1 });
+  expect(byId.get("1")).toMatchObject({ type: "hello", protocolVersion });
   expect(byId.get("2")).toMatchObject({ type: "error" });
   expect(byId.get("2")?.message).toContain("hello");
 });

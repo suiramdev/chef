@@ -345,6 +345,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
     });
 
     const upgradeTcp = async (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+      // SAFETY: Node hands an upgrade socket over without an error listener; a client resetting it (e.g. after a refusal) would otherwise crash the daemon.
+      socket.on("error", () => socket.destroy());
       const outcome = await gate.authorizeUpgrade(request).catch((cause: unknown) => {
         reportError("daemon_tcp_failed", cause);
 
