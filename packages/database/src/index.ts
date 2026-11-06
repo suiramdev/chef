@@ -737,7 +737,15 @@ export async function openDatabase(filename: string): Promise<Database> {
                 name: string;
               }>`PRAGMA table_info(agent_accounts)`;
 
-              if (!accountColumns.some((column) => column.name === "enabled"))
+              const [accountsVersion] = yield* sql<{
+                user_version: number;
+              }>`PRAGMA user_version`;
+
+              // SAFETY: version 14 drops `enabled`; only databases that haven't reached it still need the column for the earlier steps.
+              if (
+                (accountsVersion?.user_version ?? 0) < 14 &&
+                !accountColumns.some((column) => column.name === "enabled")
+              )
                 yield* sql`ALTER TABLE agent_accounts ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1
                 CHECK (enabled IN (0, 1))`;
 
