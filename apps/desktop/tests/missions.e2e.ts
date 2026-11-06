@@ -2058,10 +2058,16 @@ for (const repositoryCount of [1, 2]) {
 
       await expect(terminal()).toBeEnabled();
 
+      // SAFETY: the terminal input stays enabled while the new shell starts, so the replacement Session is awaited rather than read once.
+      await expect.poll(async () => (await terminalSessions()).at(-1)?.id).not.toBe(session!.id);
+
       const replacement = (await terminalSessions()).at(-1)!;
 
-      expect(replacement.id).not.toBe(session!.id);
       expect(replacement.repositoryId).toBe(repository.id);
+      await expect(terminalPane().locator("[data-session-id]")).toHaveAttribute(
+        "data-session-id",
+        replacement.id,
+      );
 
       await stopTerminal(window, terminalPane());
     });

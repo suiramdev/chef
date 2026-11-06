@@ -43,7 +43,16 @@ export function accountProviderEntries(
 export function choiceEntryId(choice: ModelChoice, entries: ReadonlyArray<ProviderEntry>): string {
   const { agentAccountId, model } = choice;
 
-  if (model !== null) return providerEntryId(agentAccountId, modelProviderId(model));
+  if (model !== null) {
+    const own = providerEntryId(agentAccountId, modelProviderId(model));
+
+    // SAFETY: an account whose models haven't loaded has only its placeholder entry; the model's provider shows once they load.
+    return entries.some((entry) => entry.id === own)
+      ? own
+      : (entries.find(
+          (entry) => entry.agentAccountId === agentAccountId && entry.modelProviderId === null,
+        )?.id ?? own);
+  }
 
   return (
     entries.find((entry) => entry.agentAccountId === agentAccountId && entry.carriesDefault)?.id ??

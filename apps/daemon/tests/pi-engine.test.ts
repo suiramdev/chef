@@ -1,13 +1,13 @@
 /// <reference types="bun-types" />
 
 import { describe, expect, test } from "bun:test";
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   access,
   copyFile,
   mkdir,
   mkdtemp,
-  readdir,
   readFile,
   realpath,
   rm,
@@ -15,6 +15,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 
 import {
   defaultMissionLayout,
@@ -391,18 +392,20 @@ async function until(ready: () => Promise<boolean>, what: string, timeoutMs = 5_
   }
 }
 
-// SAFETY: a zombie has an empty cmdline, so only live processes match.
+// SAFETY: `ps` lists processes on both Linux and macOS (Linux-only /proc isn't on macOS); a zombie (state Z) has exited, so only live processes match.
 async function processesRunning(marker: string): Promise<number[]> {
-  const pids = (await readdir("/proc")).filter((entry) => /^\d+$/.test(entry));
-  const matches = await Promise.all(
-    pids.map(async (pid) => {
-      const command = await readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => "");
+  const { stdout } = await promisify(execFile)("ps", ["-A", "-o", "pid=,stat=,command="]);
 
-      return command.replaceAll("\0", " ").includes(marker) ? [Number(pid)] : [];
-    }),
-  );
+  return stdout.split("\n").flatMap((line) => {
+    const [, pid, state, command] = /^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(line) ?? [];
 
-  return matches.flat().filter((pid) => pid !== process.pid);
+    return pid &&
+      !state!.startsWith("Z") &&
+      command!.includes(marker) &&
+      Number(pid) !== process.pid
+      ? [Number(pid)]
+      : [];
+  });
 }
 
 let sleepers = 0;

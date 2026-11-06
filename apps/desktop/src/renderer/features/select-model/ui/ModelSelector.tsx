@@ -72,6 +72,13 @@ export function ModelSelector({
     ]),
   );
 
+  // SAFETY: a chosen model that was later disabled stays listed, so its provider keeps an entry and the trigger keeps its name and logo.
+  const shown = (agentAccountId: string) =>
+    (catalogs.get(agentAccountId) ?? []).filter(
+      (item) =>
+        item.enabled || (value?.agentAccountId === agentAccountId && item.id === value.model),
+    );
+
   const defaults = new Map(
     accounts.map((account) => [
       account.id,
@@ -84,11 +91,7 @@ export function ModelSelector({
   );
 
   const entries = accounts.flatMap((account) =>
-    accountProviderEntries(
-      account.id,
-      (catalogs.get(account.id) ?? []).filter((item) => item.enabled),
-      defaults.get(account.id)?.id ?? null,
-    ),
+    accountProviderEntries(account.id, shown(account.id), defaults.get(account.id)?.id ?? null),
   );
 
   const entryById = new Map(entries.map((entry) => [entry.id, entry]));
@@ -138,7 +141,7 @@ export function ModelSelector({
   });
 
   const models: ModelPickerModel[] = accounts.flatMap((account) => {
-    const enabled = (catalogs.get(account.id) ?? []).filter((item) => item.enabled);
+    const enabled = shown(account.id);
 
     return [
       ...enabled.filter((item) => item.favorite),

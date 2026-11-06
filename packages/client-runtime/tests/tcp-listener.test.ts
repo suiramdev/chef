@@ -66,7 +66,8 @@ function rawSocket(
 }
 
 beforeAll(async () => {
-  if (!existsSync(daemonEntry)) throw new Error("Run `bun run build:daemon` first");
+  if (!existsSync(daemonEntry))
+    throw new Error("The daemon isn't built: run `bun run test` here, which builds it first");
 
   daemon = spawn(process.env.CHEF_NODE_EXECUTABLE ?? "node", [daemonEntry], {
     env: {

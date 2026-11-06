@@ -141,6 +141,14 @@ async function openLiveActivity(activity: Locator) {
   await expect(activity.getByRole("button", { expanded: true })).toBeVisible();
 }
 
+// SAFETY: fill("") rewrites the DOM under Lexical, which can restore its own state afterwards; deleting through the keyboard goes through the editor and is confirmed before typing again.
+async function clearPrompt(prompt: Locator) {
+  await prompt.press("ControlOrMeta+a");
+  await prompt.press("Delete");
+
+  await expect(prompt).toHaveText("");
+}
+
 async function expectReachable(control: Locator) {
   await control.scrollIntoViewIfNeeded();
 
@@ -547,7 +555,7 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
     await expect(prompt).toHaveAttribute("aria-expanded", "false");
     await expect(prompt).toHaveText("Review @");
 
-    await prompt.fill("");
+    await clearPrompt(prompt);
     await prompt.pressSequentially("Review @");
     await prompt.press("Shift+Tab");
 
@@ -686,7 +694,7 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
 
     await expect(form.getByRole("button", { name: /^Model: / })).toBeFocused();
 
-    await prompt.fill("");
+    await clearPrompt(prompt);
     await prompt.pressSequentially("Review @");
     await prompt.press("Enter");
 

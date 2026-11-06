@@ -11,7 +11,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "bun test"
+    "test": "bun run --cwd ../../apps/daemon build && bun test"
   },
   "dependencies": {
     "@chef/domain": "workspace:*",

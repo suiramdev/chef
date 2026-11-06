@@ -509,6 +509,19 @@ function storedDevice(row: DeviceRow): StoredDevice {
   return { ...row, scopes: Schema.decodeUnknownSync(StoredDeviceScopes)(row.scopes) };
 }
 
+// SAFETY: the highest user_version this build's migrations write; bump it with every new versioned step.
+export const schemaVersion = 14;
+
+export class NewerDatabaseError extends Error {
+  override readonly name = "NewerDatabaseError";
+
+  constructor(readonly version: number) {
+    super(
+      `Chef's data was saved by a newer version of Chef (database version ${version}, this one supports up to ${schemaVersion}). Update Chef to open it.`,
+    );
+  }
+}
+
 export async function openDatabase(filename: string): Promise<Database> {
   const runtime = ManagedRuntime.make(SqliteClient.layer(filename));
 
@@ -519,6 +532,12 @@ export async function openDatabase(filename: string): Promise<Database> {
       yield* sql
         .withTransaction(
           Effect.gen(function* () {
+            // SAFETY: an older Chef must not migrate or read a database a newer Chef already reshaped; its queries would fail with unrelated errors.
+            const [stored] = yield* sql<{ user_version: number }>`PRAGMA user_version`;
+
+            if ((stored?.user_version ?? 0) > schemaVersion)
+              return yield* Effect.fail(new NewerDatabaseError(stored!.user_version));
+
             // SAFETY: legacy statements on the old thread and conversation tables run only before the rename to Missions and Threads.
             const [renamed] =
               yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'missions'`;
