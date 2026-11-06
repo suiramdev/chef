@@ -3545,7 +3545,7 @@ test("controlled CLI: the Mission title arrives in the background while the resp
 
     pi.server.release("reply");
 
-    expect((await finished(window, missionId)).name).toBe("Fixture thread");
+    expect((await finished(window, missionId)).name).toBe("Fixture conversation");
 
     const failedTitle = await start(window, selected, failing, []);
 
@@ -3731,18 +3731,25 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
     if (!approval || approval.type !== "approval-requested") throw new Error("Expected approval");
 
     expect(
-      (
-        await request(window, {
-          type: "send-message",
-          missionId: id,
-          prompt: "Overlapping turn",
-          context: { mentions: [], attachmentIds: [] },
-          model: null,
-          effort: null,
-          approvalMode: "ask",
-        })
-      ).type,
-    ).toBe("error");
+      await request(window, {
+        type: "send-message",
+        missionId: id,
+        prompt: "Overlapping turn",
+        context: { mentions: [], attachmentIds: [] },
+        model: null,
+        effort: null,
+        approvalMode: "ask",
+      }),
+    ).toMatchObject({ type: "thread-ack", delivery: "queued" });
+
+    expect(
+      (await snapshot(window)).promptQueues
+        .filter((queue) => queue.missionId === id)
+        .flatMap((queue) => queue.prompts.map((prompt) => prompt.prompt)),
+    ).toEqual(["Overlapping turn"]);
+    expect(
+      (await events(window, id)).filter((event) => event.type === "run-status").at(-1)?.status,
+    ).toBe("awaiting-approval");
 
     expect(
       (
@@ -3755,6 +3762,18 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
       ).type,
     ).toBe("thread-ack");
 
+    await expect
+      .poll(
+        async () =>
+          (await events(window, id)).filter(
+            (event) => event.type === "run-status" && event.status === "completed",
+          ).length,
+        { timeout: 20000 },
+      )
+      .toBe(2);
+    expect((await snapshot(window)).promptQueues.some((queue) => queue.missionId === id)).toBe(
+      false,
+    );
     await finished(window, id);
     await request(window, {
       type: "send-message",
@@ -4962,7 +4981,10 @@ test("Mission header controls preparation, hidden approvals, real Git refresh an
 
           await expect(stop).toBeEnabled();
 
-          const liveStatus = window.locator("header").getByRole("status");
+          const liveStatus = window
+            .locator("header")
+            .filter({ has: window.getByRole("button", { name: "Add pane", exact: true }) })
+            .getByRole("status");
 
           await expect(liveStatus).toHaveCount(1);
 
@@ -5862,7 +5884,10 @@ ${task}`,
             .poll(() => durableRuns().map((run) => run.status))
             .toEqual(["running", "running"]);
 
-          const liveStatus = window.locator("header").getByRole("status");
+          const liveStatus = window
+            .locator("header")
+            .filter({ has: window.getByRole("button", { name: "Add pane", exact: true }) })
+            .getByRole("status");
 
           await expect(liveStatus).toHaveCount(1);
           await expect(liveStatus).toHaveText("Agent responding…");
@@ -5982,9 +6007,20 @@ test("sidebar Missions show last activity and unread state, rename from the cont
       location.hash = `/missions/${id}`;
     }, openedId);
 
-    await expect.poll(async () => (await mission(openedId)).lastReadAt).toBe(opened.lastActivityAt);
+    // An agent Mission is read Thread by Thread, so opening it marks its primary Thread read.
+    await expect
+      .poll(
+        async () =>
+          (await snapshot(window)).threads.find((item) => item.id === openedId)?.lastReadAt,
+      )
+      .toBe(opened.lastActivityAt);
 
     const sidebar = window.getByRole("navigation").first();
+
+    await expect(
+      sidebar.getByRole("link", { name: opened.name, exact: true }),
+    ).toHaveAccessibleDescription(/^Last activity /);
+
     const row = sidebar.getByRole("link", { name: other.name, exact: true });
 
     await expect(row).toHaveAccessibleDescription(/^Unread\. Last activity /);

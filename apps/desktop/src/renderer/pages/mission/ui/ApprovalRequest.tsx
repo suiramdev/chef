@@ -24,7 +24,7 @@ import { desktop, userMessage } from "../../../shared/api";
 type Approval = Extract<ThreadEvent, { type: "approval-requested" }>;
 
 const DelegationInput = Schema.fromJsonString(
-  Schema.Struct({ mission: Schema.String, tools: Schema.optional(Schema.Array(Schema.String)) }),
+  Schema.Struct({ task: Schema.String, tools: Schema.optional(Schema.Array(Schema.String)) }),
 );
 
 const ToolInput = Schema.fromJsonString(
@@ -202,7 +202,7 @@ export function ApprovalRequest({
       </header>
       {delegation ? (
         <p className="rounded-sm bg-muted px-2.5 py-2 text-sm leading-6 whitespace-pre-wrap break-words">
-          {delegation.mission}
+          {delegation.task}
         </p>
       ) : (
         target && (

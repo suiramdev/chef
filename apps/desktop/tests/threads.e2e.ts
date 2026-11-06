@@ -854,12 +854,12 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
 
     await expect(picker).toBeHidden();
     await expect(window.getByText("Provider needs attention", { exact: true })).toBeVisible();
-    await expect(harness).toHaveAccessibleName(/^Model: Pi/);
+    await expect(harness).toHaveAccessibleName(`Model: Fixture Lab, ${pi.modelName}`);
 
     await window.getByRole("button", { name: "Start thread", exact: true }).click();
 
     await expect(window.getByRole("alert").first()).toContainText("Pi");
-    await expect(harness).toHaveAccessibleName(/^Model: Pi/);
+    await expect(harness).toHaveAccessibleName(`Model: Fixture Lab, ${pi.modelName}`);
     await expect(window.getByLabel("Prompt", { exact: true })).toHaveText(initial);
 
     const failed = await window.evaluate(() =>
@@ -1519,7 +1519,8 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
       await expect(reply.getByRole("link", { name, exact: true })).toHaveCount(0);
     }
 
-    await expect(reply.locator("img, script, button")).toHaveCount(0);
+    // Chef's own message actions are the only controls a reply may contain.
+    await expect(reply.locator("img, script, button:not([role=toolbar] button)")).toHaveCount(0);
     await expect(reply).not.toContainText("Injected HTML control");
     await expect(reply).not.toContainText("chefMarkdownInjected");
     expect(externalRequests).toEqual([]);
@@ -2559,7 +2560,10 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
       path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, name);
 
     const composer = window.getByRole("form", { name: "Send message", exact: true });
-    const runStatus = window.locator("header").getByRole("status");
+    const runStatus = window
+      .locator("header")
+      .filter({ has: window.getByRole("button", { name: "Add pane", exact: true }) })
+      .getByRole("status");
     const stop = window.getByRole("button", { name: "Stop agent", exact: true });
 
     await expect(stop).toHaveCount(1);
