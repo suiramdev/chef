@@ -16,7 +16,7 @@ export interface VisibleModel {
   effortLevels: ReadonlyArray<EffortLevel>;
 }
 
-// SAFETY: Auto is a selection state beside the real effort levels; a system one-model picks the level at run time, so it carries its own label rather than an EffortLevel entry.
+// SAFETY: Auto is a selection state beside the real effort levels; a classifier model picks the level at run time, so it carries its own label rather than an EffortLevel entry.
 export const autoEffortLabel = "Auto";
 
 export const effortLabels: Record<EffortLevel, string> = {

@@ -7,7 +7,7 @@ import { useEnvironmentStore } from "../../../shared/model";
 
 export interface ModelTraits {
   effort: EffortLevel | null;
-  // SAFETY: Auto defers the effort to a system one-model at run time. It is a selection state beside the real level, so an Auto thread stores no concrete EffortLevel; effort stays null while auto is true.
+  // SAFETY: Auto defers the effort to a classifier model at run time. It is a selection state beside the real level, so an Auto thread stores no concrete EffortLevel; effort stays null while auto is true.
   auto: boolean;
 }
 
@@ -65,7 +65,7 @@ export function useAccountModels(agentAccountId: string | null) {
     all,
     loaded: load?.models !== undefined && !load.loading,
     default: providerDefault(load?.models, settings, all),
-    // SAFETY: Auto effort is only offered when this account can reach a configured system one-model classifier, reported by the daemon alongside the model catalog.
-    systemOne: load?.models?.systemOne ?? false,
+    // SAFETY: Auto effort is only offered when this account can reach a configured classifier model, reported by the daemon alongside the model catalog.
+    hasClassifier: load?.models?.hasClassifier ?? false,
   };
 }

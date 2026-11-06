@@ -4,12 +4,12 @@ import type { Page } from "playwright";
 
 import { choosePi, withPiDesktop } from "./pi-fixture";
 
-// SAFETY: no system one-model is configured here (no classifier credential), so Auto must be hidden everywhere. Runs offline on the fixture model; no key needed.
+// SAFETY: no classifier model is configured here (no classifier credential), so Auto must be hidden everywhere. Runs offline on the fixture model; no key needed.
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
 
-test("Without a system one-model, Auto is hidden in the composer and provider settings", async () => {
+test("Without a classifier model, Auto is hidden in the composer and provider settings", async () => {
   test.setTimeout(180_000);
 
   await withPiDesktop(async (desktop, pi) => {
@@ -23,7 +23,7 @@ test("Without a system one-model, Auto is hidden in the composer and provider se
 
     const created = await request(window, {
       type: "create-project",
-      name: "No system one-model",
+      name: "No classifier model",
       sources: [],
     });
 

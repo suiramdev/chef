@@ -32,7 +32,7 @@ export function TraitsControl({
   value: ModelTraits;
   onValueChange(traits: ModelTraits): void;
   defaultEffort?: EffortLevel | null;
-  // SAFETY: Auto is only offered when a system one-model is configured; without one the entry is hidden and any stored Auto selection reads as Default.
+  // SAFETY: Auto is only offered when a classifier model is configured; without one the entry is hidden and any stored Auto selection reads as Default.
   autoAvailable?: boolean;
   disabled?: boolean;
 }) {

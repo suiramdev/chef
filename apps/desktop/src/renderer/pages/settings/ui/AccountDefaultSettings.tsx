@@ -66,8 +66,8 @@ export function AccountDefaultSettings({
     ? (fallback.model?.effortLevels ?? [])
     : [];
 
-  // SAFETY: Auto defers the default effort to a system one-model at run time; it is only offered when this account can reach one, mirroring the composer.
-  const autoAvailable = catalog?.systemOne ?? false;
+  // SAFETY: Auto defers the default effort to a classifier model at run time; it is only offered when this account can reach one, mirroring the composer.
+  const autoAvailable = catalog?.hasClassifier ?? false;
   const titles = engineSupports(account, "tools.structuredOutput");
   const effortItems = [
     ...(autoAvailable ? [{ value: AUTO, label: autoEffortLabel }] : []),
@@ -75,7 +75,7 @@ export function AccountDefaultSettings({
     ...levels.map((level) => ({ value: level, label: effortLabels[level] })),
   ];
 
-  // SAFETY: a ceiling caps Auto; only levels Auto could resolve to (low and up) are candidates, and the control shows only when a system one-model makes Auto usable.
+  // SAFETY: a ceiling caps Auto; only levels Auto could resolve to (low and up) are candidates, and the control shows only when a classifier model makes Auto usable.
   const ceilingLevels: EffortLevel[] = levels.filter(
     (level) => level !== "off" && level !== "minimal",
   );

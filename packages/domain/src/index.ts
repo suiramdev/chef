@@ -147,16 +147,16 @@ export const EffortLevel = Schema.Literals([
 
 export type EffortLevel = typeof EffortLevel.Type;
 
-// SAFETY: system one-models are small, fast classifiers Chef calls for its own built-in operations such as Auto effort resolution; they are configured like any other provider but never offered as conversation models. They are recognized by their classifier/decision API family rather than a provider id, so Jev (TypeSafe), Clef (Cloudflare), GPT-6 Luna (OpenAI decisions), on-device classifiers, and the same models reached through gateways (OpenRouter, Vercel) all qualify, whatever provider routes them.
-export const systemOneModelApis: ReadonlySet<string> = new Set([
+// SAFETY: these are the classifier/decision model API families Chef recognizes for its own built-in operations such as Auto effort resolution; Pi calls such models ClassifierModel. They are configured like any other provider but never offered as conversation models, and matched by API family rather than a provider id, so Jev (TypeSafe), Clef (Cloudflare), GPT-6 Luna (OpenAI decisions), on-device classifiers, and the same models reached through gateways (OpenRouter, Vercel) all qualify, whatever provider routes them.
+export const classifierModelApis: ReadonlySet<string> = new Set([
   "typesafe-system-one",
   "cloudflare-workers-ai-system-one",
   "openai-decisions",
   "llama-cpp-classify",
 ]);
 
-export function isSystemOneModelApi(api: string): boolean {
-  return systemOneModelApis.has(api);
+export function isClassifierModelApi(api: string): boolean {
+  return classifierModelApis.has(api);
 }
 
 // SAFETY: EffortLevel is an ordered ladder from no reasoning to the most; the rank is its position, used to filter and clamp Auto resolution so it never offers or returns a level outside the allowed band.
@@ -199,7 +199,7 @@ export const AgentAccountSettings = Schema.Struct({
   models: Schema.Array(ModelPreference).check(Schema.isMaxLength(256)),
   defaultModel: Schema.NullOr(ModelId),
   defaultEffort: Schema.NullOr(EffortLevel),
-  // SAFETY: Auto defers the default effort to a system one-model at run time; it sits beside defaultEffort so the stored level stays a real EffortLevel (or null) and the CHECK constraints never change. Absent decodes as false.
+  // SAFETY: Auto defers the default effort to a classifier model at run time; it sits beside defaultEffort so the stored level stays a real EffortLevel (or null) and the CHECK constraints never change. Absent decodes as false.
   defaultEffortAuto: Schema.optional(Schema.Boolean),
   // SAFETY: the highest level Auto may resolve to for this provider; absent means defaultAutoEffortCeiling (xhigh), keeping Auto one tier below max unless a provider opts in.
   autoEffortCeiling: Schema.optional(EffortLevel),
@@ -257,8 +257,8 @@ export const AgentAccountModels = Schema.Struct({
   status: Schema.Literals(["available", "unavailable"]),
   models: Schema.Array(AgentModel),
   defaultModel: Schema.NullOr(ModelId),
-  // SAFETY: true when this account can reach a system one-model classifier, so the composer may offer Auto effort. Absent decodes as false.
-  systemOne: Schema.optional(Schema.Boolean),
+  // SAFETY: true when this account can reach a classifier model, so the composer may offer Auto effort. Absent decodes as false.
+  hasClassifier: Schema.optional(Schema.Boolean),
   message: Schema.NullOr(Schema.String),
 });
 
@@ -478,7 +478,7 @@ export const Mission = Schema.Struct({
   agentAccountId: Schema.NullOr(UUID),
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
-  // SAFETY: Auto resolves to a concrete EffortLevel (or engine default) at run time via a system one-model; it sits beside effort so the stored level stays a real EffortLevel and the CHECK constraints never change. Absent decodes as false.
+  // SAFETY: Auto resolves to a concrete EffortLevel (or engine default) at run time via a classifier model; it sits beside effort so the stored level stays a real EffortLevel and the CHECK constraints never change. Absent decodes as false.
   effortAuto: Schema.optional(Schema.Boolean),
   approvalMode: ApprovalMode,
   name: Schema.NonEmptyString,

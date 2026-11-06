@@ -189,7 +189,7 @@ export interface EngineAccounts {
   readonly models: (input: EngineProbeInput) => Promise<{
     models: AgentModel[];
     defaultModel: string | null;
-    systemOne?: boolean;
+    hasClassifier?: boolean;
   } | null>;
 }
 

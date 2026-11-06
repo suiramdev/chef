@@ -257,7 +257,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
         draftId: draftId ?? undefined,
         model,
         effort: traits.effort,
-        effortAuto: traits.auto && catalog.systemOne,
+        effortAuto: traits.auto && catalog.hasClassifier,
         approvalMode,
         baseBranches:
           mode === "worktree"
@@ -366,7 +366,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
                 onValueChange={(choice, entry) => {
                   setAgentAccountId(choice.agentAccountId);
                   setModel(choice.model);
-                  setTraits((current) => supportedTraits(entry, current, catalog.systemOne));
+                  setTraits((current) => supportedTraits(entry, current, catalog.hasClassifier));
                   setError(undefined);
                 }}
                 placeholder={accountsLoading ? "Checking providers…" : "No available provider"}
@@ -382,7 +382,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
                 model={selectedModel}
                 value={traits}
                 defaultEffort={model === null ? catalog.default.effort : null}
-                autoAvailable={catalog.systemOne}
+                autoAvailable={catalog.hasClassifier}
                 onValueChange={setTraits}
                 disabled={busy}
               />

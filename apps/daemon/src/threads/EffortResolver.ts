@@ -28,15 +28,15 @@ const instructions =
   "The state is a user's request to a coding assistant. Judge how open-ended the problem is — whether the fix or design is already given, or which causes or designs are still open — not how large or hard it sounds. The volume of work never raises the level (converting many files by a known rule is still low). Judge the task on its own words. If you are torn between two levels, choose the lower one. Answer with one of the offered levels.";
 
 export interface ResolvedEffort {
-  // SAFETY: undefined means the system one-model could not decide (unavailable, errored, low-signal, or no eligible levels); the caller then falls back to the provider default, and only then to the engine default.
+  // SAFETY: undefined means the classifier model could not decide (unavailable, errored, low-signal, or no eligible levels); the caller then falls back to the provider default, and only then to the engine default.
   readonly level: EffortLevel | undefined;
   readonly usage: RunUsage | null;
 }
 
 // SAFETY: the pieces of a Pi account runtime the resolver needs, named structurally so a real PiAccountRuntime satisfies it and a test can stand one in without the SDK.
-export interface SystemOneRuntime {
+export interface ClassifierRuntime {
   modelEffortLevels(provider: string, id: string): Promise<readonly EffortLevel[]>;
-  systemOneClassifier(): Promise<ClassifierModel<ClassifierApi> | undefined>;
+  availableClassifier(): Promise<ClassifierModel<ClassifierApi> | undefined>;
   models(): Promise<{
     classify(
       model: ClassifierModel<ClassifierApi>,
@@ -113,9 +113,9 @@ function toRunUsage(model: string, usage: Usage | undefined): RunUsage | null {
   };
 }
 
-// SAFETY: resolves an Auto effort selection to a concrete level by asking the account's system one-model to score the task, within the provider's ceiling and Auto's floor. It never throws: a missing model, no eligible levels, a low-signal prompt, no system one-model, or a failed classification all resolve to `level: undefined` so the caller can fall back. It skips the call when one or zero tiers are eligible, and reports classifier usage whenever a call runs so the internal cost stays auditable.
+// SAFETY: resolves an Auto effort selection to a concrete level by asking the account's classifier model to score the task, within the provider's ceiling and Auto's floor. It never throws: a missing model, no eligible levels, a low-signal prompt, no classifier model, or a failed classification all resolve to `level: undefined` so the caller can fall back. It skips the call when one or zero tiers are eligible, and reports classifier usage whenever a call runs so the internal cost stays auditable.
 export async function resolveAutoEffort(options: {
-  pi: SystemOneRuntime;
+  pi: ClassifierRuntime;
   model: string | null;
   prompt: string;
   ceiling: EffortLevel;
@@ -137,7 +137,7 @@ export async function resolveAutoEffort(options: {
   if (offered.length === 0) return unresolved;
   if (offered.length === 1) return { level: offered[0], usage: null };
 
-  const classifier = await pi.systemOneClassifier();
+  const classifier = await pi.availableClassifier();
 
   if (!classifier) return unresolved;
   const classifierId = `${classifier.provider}/${classifier.id}`;

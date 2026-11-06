@@ -723,7 +723,7 @@ export function MissionThread({
             context: promptContext(prompt, attachments),
             model: selection.model,
             effort: selection.traits.effort,
-            effortAuto: selection.traits.auto && catalog.systemOne,
+            effortAuto: selection.traits.auto && catalog.hasClassifier,
             approvalMode,
             delivery: promptDelivery(active, busyDelivery, canSteer),
           }),
@@ -852,7 +852,7 @@ export function MissionThread({
                     onValueChange={(choice, entry) =>
                       setSelection((current) => ({
                         model: choice.model,
-                        traits: supportedTraits(entry, current.traits, catalog.systemOne),
+                        traits: supportedTraits(entry, current.traits, catalog.hasClassifier),
                       }))
                     }
                     lockedAccountId={mission.agentAccountId}
@@ -866,7 +866,7 @@ export function MissionThread({
                         model={selectedModel}
                         value={selection.traits}
                         defaultEffort={selection.model === null ? catalog.default.effort : null}
-                        autoAvailable={catalog.systemOne}
+                        autoAvailable={catalog.hasClassifier}
                         onValueChange={(traits) =>
                           setSelection((current) => ({ ...current, traits }))
                         }

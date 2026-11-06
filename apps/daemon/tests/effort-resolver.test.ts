@@ -10,7 +10,7 @@ import type {
   ClassifierResult,
 } from "@earendil-works/pi-ai";
 
-import { resolveAutoEffort, type SystemOneRuntime } from "../src/threads/EffortResolver";
+import { resolveAutoEffort, type ClassifierRuntime } from "../src/threads/EffortResolver";
 
 // SAFETY: the resolver reads only `provider` and `id` off the classifier model, so a two-field stand-in is enough for the tests.
 const classifier = { provider: "typesafe", id: "jev-latest" } as ClassifierModel<ClassifierApi>;
@@ -23,7 +23,7 @@ interface StubOptions {
 }
 
 interface Stub {
-  pi: SystemOneRuntime;
+  pi: ClassifierRuntime;
   contexts: ClassifierContext[];
   calls: () => number;
 }
@@ -33,9 +33,9 @@ function stub(options: StubOptions): Stub {
   const contexts: ClassifierContext[] = [];
   let calls = 0;
 
-  const pi: SystemOneRuntime = {
+  const pi: ClassifierRuntime = {
     modelEffortLevels: async () => levels,
-    systemOneClassifier: async () => (options.withoutClassifier ? undefined : classifier),
+    availableClassifier: async () => (options.withoutClassifier ? undefined : classifier),
     models: async () => ({
       classify: async (_model, context): Promise<ClassifierResult> => {
         calls++;
@@ -135,7 +135,7 @@ describe("resolveAutoEffort", () => {
     expect(calls()).toBe(0);
   });
 
-  test("falls back when no system one-model is configured", async () => {
+  test("falls back when no classifier model is configured", async () => {
     const { pi, calls } = stub({ withoutClassifier: true });
 
     const resolved = await resolveAutoEffort({ ...base, pi });

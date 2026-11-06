@@ -730,7 +730,7 @@ export class RunService {
 
         let effort = planned.level;
 
-        // SAFETY: Auto is resolved per message against this prompt (Pi applies effort per run and allows changing it mid-thread). When the system one-model cannot decide, fall back to the provider's default effort, and only then to the engine default (null). The classifier's usage is recorded as run metadata so the applied level stays auditable, mirroring title generation.
+        // SAFETY: Auto is resolved per message against this prompt (Pi applies effort per run and allows changing it mid-thread). When the classifier model cannot decide, fall back to the provider's default effort, and only then to the engine default (null). The classifier's usage is recorded as run metadata so the applied level stays auditable, mirroring title generation.
         if (planned.auto) {
           const resolved = await resolveAutoEffort({
             pi: agent.pi,

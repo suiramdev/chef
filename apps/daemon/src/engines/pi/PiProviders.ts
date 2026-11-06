@@ -44,7 +44,7 @@ export async function piProviders(pi: PiAccountRuntime): Promise<AgentAccountPro
   return (
     runtime
       .getProviders()
-      // SAFETY: a provider is configurable here when it exposes chat models or classifier models; the classifier case lets Chef surface a classifier-only system one-model provider (e.g. TypeSafe's Jev) in Provider settings and configure it through the same credential flow.
+      // SAFETY: a provider is configurable here when it exposes chat models or classifier models; the classifier case lets Chef surface a classifier-only provider (e.g. TypeSafe's Jev) in Provider settings and configure it through the same credential flow.
       .filter(
         (provider) =>
           runtime.getModels(provider.id).length > 0 ||

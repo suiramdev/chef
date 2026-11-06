@@ -4,14 +4,14 @@ import type { Page } from "playwright";
 
 import { choosePi, withPiDesktop } from "./pi-fixture";
 
-// SAFETY: this showcase drives the real packaged app against a live system one-model (TypeSafe's Jev), so it needs a real key and network. It is skipped unless JEV_API_KEY is set, keeping the default suite deterministic and offline. Run it with the key exported, after `bun run --cwd apps/desktop package`, as `playwright test auto-effort.e2e.ts`.
+// SAFETY: this showcase drives the real packaged app against a live classifier model (TypeSafe's Jev), so it needs a real key and network. It is skipped unless JEV_API_KEY is set, keeping the default suite deterministic and offline. Run it with the key exported, after `bun run --cwd apps/desktop package`, as `playwright test auto-effort.e2e.ts`.
 const JEV_API_KEY = process.env.JEV_API_KEY;
 
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
 
-test("Auto effort: the system one-model picks a level per message in a real thread", async () => {
+test("Auto effort: the classifier model picks a level per message in a real thread", async () => {
   test.skip(!JEV_API_KEY, "Set JEV_API_KEY to run the live Auto-effort showcase.");
   test.setTimeout(240_000);
 

@@ -1470,7 +1470,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`PRAGMA user_version = 15`;
             }
 
-            // SAFETY: Auto effort defers the level to a system one-model at run time. It is stored beside the real effort/default_effort level as a boolean, so the EffortLevel CHECK constraints stay as they are. Both columns are additive and guarded by a column-existence check, so a database reaches this shape from any earlier version; missing values default to 0 (off).
+            // SAFETY: Auto effort defers the level to a classifier model at run time. It is stored beside the real effort/default_effort level as a boolean, so the EffortLevel CHECK constraints stay as they are. Both columns are additive and guarded by a column-existence check, so a database reaches this shape from any earlier version; missing values default to 0 (off).
             if ((named?.user_version ?? 0) < 16) {
               const missionColumns = (yield* sql<{
                 name: string;
@@ -1491,7 +1491,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`PRAGMA user_version = 16`;
             }
 
-            // SAFETY: the Auto effort ceiling caps how high a system one-model may resolve Auto for a provider. It is additive, guarded by a column-existence check, and absent means the default ceiling (xhigh); the CHECK matches the EffortLevel ladder so no stored value is rejected.
+            // SAFETY: the Auto effort ceiling caps how high a classifier model may resolve Auto for a provider. It is additive, guarded by a column-existence check, and absent means the default ceiling (xhigh); the CHECK matches the EffortLevel ladder so no stored value is rejected.
             if ((named?.user_version ?? 0) < 17) {
               const settingsColumnsNow = (yield* sql<{
                 name: string;

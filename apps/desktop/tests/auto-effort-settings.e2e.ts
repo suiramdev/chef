@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { withPiDesktop } from "./pi-fixture";
 
-// SAFETY: showcases the provider-settings UI with a configured system one-model (TypeSafe's Jev), so it needs a real key and network. Skipped unless JEV_API_KEY is set, keeping the default suite offline.
+// SAFETY: showcases the provider-settings UI with a configured classifier model (TypeSafe's Jev), so it needs a real key and network. Skipped unless JEV_API_KEY is set, keeping the default suite offline.
 const JEV_API_KEY = process.env.JEV_API_KEY;
 
 test("Provider settings expose the Auto effort option and the Auto thinking ceiling", async () => {
