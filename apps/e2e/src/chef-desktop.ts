@@ -247,6 +247,7 @@ export function chefDesktop(): BrowserProvider {
           [
             "--remote-debugging-port=0",
             `--user-data-dir=${path.join(dataDirectory, "electron-profile")}`,
+            "--mute-audio",
           ],
           { cwd: relocatedPackage, env, stdio: ["ignore", "ignore", "pipe"] },
         );

@@ -212,7 +212,7 @@ export async function withDesktop(
         delete env.NODE_OPTIONS;
         app = await electron.launch({
           executablePath: path.join(packageDirectory, executable),
-          args: [`--user-data-dir=${path.join(dataDirectory, "profile")}`],
+          args: [`--user-data-dir=${path.join(dataDirectory, "profile")}`, "--mute-audio"],
           cwd: packageDirectory,
           env,
         });

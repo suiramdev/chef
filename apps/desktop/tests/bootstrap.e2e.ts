@@ -143,7 +143,7 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
   const launchDesktop = () =>
     electron.launch({
       executablePath: path.join(packageDir, executableName),
-      args: [`--user-data-dir=${path.join(dataDir, "electron-profile")}`],
+      args: [`--user-data-dir=${path.join(dataDir, "electron-profile")}`, "--mute-audio"],
       cwd: packageDir,
       env,
     });
