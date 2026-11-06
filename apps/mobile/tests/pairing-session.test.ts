@@ -3,7 +3,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 
 import type { EnvironmentRoute } from "@chef/client-runtime/links";
-import { decodeRequest, type DevicePlatform, type Reply, type Request } from "@chef/protocol";
+import {
+  decodeRequest,
+  type DevicePlatform,
+  protocolVersion,
+  type Reply,
+  type Request,
+} from "@chef/protocol";
 
 import { PairingError, type PairingFailure } from "../src/model/pairing-failure";
 import type { PairingTarget } from "../src/model/pairing-input";
@@ -109,7 +115,7 @@ function daemon(behaviour: Behaviour = {}): Required<Behaviour> {
           case "hello":
             return {
               type: "hello",
-              protocolVersion: 1,
+              protocolVersion,
               daemonVersion: "test",
               environmentId: "env-1",
               machine,
