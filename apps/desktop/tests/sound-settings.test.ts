@@ -4,8 +4,8 @@ import { expect, test } from "bun:test";
 
 import { defaultSoundSettings, parseSoundSettings } from "../src/renderer/shared/model/sound";
 
-test("new installs use the Minimal pack at half volume with the Chime update sound", () => {
-  expect(parseSoundSettings(null)).toEqual({ pack: "minimal", volume: 0.5, update: "chime" });
+test("new installs are silent at half volume with the Chime update sound", () => {
+  expect(parseSoundSettings(null)).toEqual({ pack: "silent", volume: 0.5, update: "chime" });
 });
 
 test("a stored choice is restored", () => {
