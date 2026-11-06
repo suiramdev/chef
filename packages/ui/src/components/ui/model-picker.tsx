@@ -23,6 +23,8 @@ export interface ModelPickerProvider {
   disabled?: boolean
   /** Model the default choice resolves to, shown as "Default (name)". */
   defaultModel?: { name: string; description?: string }
+  /** Set false to omit the "Default" row, e.g. when another entry already offers the same default. */
+  defaultOption?: boolean
 }
 
 export interface ModelPickerModel {
@@ -51,7 +53,8 @@ export interface ModelPickerProps {
   value: ModelPickerValue | null
   onValueChange(value: ModelPickerValue): void
   onFavoriteChange?(model: ModelPickerModel, favorite: boolean): void
-  lockedProviderId?: string | null
+  /** Providers still selectable; every other provider is locked. */
+  lockedProviderIds?: ReadonlyArray<string> | null
   loadingProviderIds?: ReadonlyArray<string>
   defaultModelLabel?: string
   placeholder?: string
@@ -100,7 +103,7 @@ function ModelPicker({
   value,
   onValueChange,
   onFavoriteChange,
-  lockedProviderId = null,
+  lockedProviderIds = null,
   loadingProviderIds = [],
   defaultModelLabel = "Default",
   placeholder = "Select model",
@@ -169,7 +172,7 @@ function ModelPicker({
           providers={providers}
           models={models}
           value={value}
-          lockedProviderId={lockedProviderId}
+          lockedProviderIds={lockedProviderIds}
           loadingProviderIds={loadingProviderIds}
           defaultModelLabel={defaultModelLabel}
           footer={footer}
@@ -198,7 +201,7 @@ interface PanelProps {
   providers: ReadonlyArray<ModelPickerProvider>
   models: ReadonlyArray<ModelPickerModel>
   value: ModelPickerValue | null
-  lockedProviderId: string | null
+  lockedProviderIds: ReadonlyArray<string> | null
   loadingProviderIds: ReadonlyArray<string>
   defaultModelLabel: string
   footer?: React.ReactNode
@@ -213,7 +216,7 @@ function ModelPickerPanel({
   providers,
   models,
   value,
-  lockedProviderId,
+  lockedProviderIds,
   loadingProviderIds,
   defaultModelLabel,
   footer,
@@ -235,16 +238,17 @@ function ModelPickerPanel({
 
   const lockReason = React.useCallback(
     (providerId: string) =>
-      lockedProviderId !== null && providerId !== lockedProviderId
+      lockedProviderIds !== null && !lockedProviderIds.includes(providerId)
         ? LOCKED_REASON
         : undefined,
-    [lockedProviderId]
+    [lockedProviderIds]
   )
 
   const [view, setView] = React.useState<string>(() => {
-    const preferred = lockedProviderId ?? value?.providerId
-    if (preferred && providerById.has(preferred)) return preferred
-    return providers[0]?.id ?? FAVORITES
+    const preferred = [value?.providerId, ...(lockedProviderIds ?? [])].find(
+      (id) => id !== undefined && providerById.has(id) && !lockReason(id)
+    )
+    return preferred ?? providers[0]?.id ?? FAVORITES
   })
 
   const providerDisabledReason = React.useCallback(
@@ -325,20 +329,24 @@ function ModelPickerPanel({
         id: entry.id,
         loading: loadingProviderIds.includes(entry.id),
         rows: [
-          {
-            key: rowKey(entry.id, null),
-            providerId: entry.id,
-            modelId: null,
-            label: entry.defaultModel
-              ? `${defaultModelLabel} (${entry.defaultModel.name})`
-              : defaultModelLabel,
-            description:
-              entry.status ??
-              entry.defaultModel?.description ??
-              `Use ${entry.name}'s default model`,
-            badges: [],
-            disabledReason,
-          },
+          ...(entry.defaultOption === false
+            ? []
+            : [
+                {
+                  key: rowKey(entry.id, null),
+                  providerId: entry.id,
+                  modelId: null,
+                  label: entry.defaultModel
+                    ? `${defaultModelLabel} (${entry.defaultModel.name})`
+                    : defaultModelLabel,
+                  description:
+                    entry.status ??
+                    entry.defaultModel?.description ??
+                    `Use ${entry.name}'s default model`,
+                  badges: [],
+                  disabledReason,
+                },
+              ]),
           ...models
             .filter((item) => item.providerId === entry.id)
             .map((item) => toRow(item, false)),

@@ -22,7 +22,12 @@ test("Pi runs on its own providers and answers a Thread in auto", async () => {
     });
 
     server.enqueue(
-      { toolCall: { name: "bash", arguments: { command: "echo pi-auto-marker" } } },
+      {
+        toolCall: {
+          name: "bash",
+          arguments: { command: "echo pi-auto-marker" },
+        },
+      },
       { reasoning: "Greeting the user.", text: "Hi from Pi." },
     );
 
@@ -33,21 +38,25 @@ test("Pi runs on its own providers and answers a Thread in auto", async () => {
       location.hash = "/settings/accounts";
     });
 
-    const details = window.getByRole("button", { name: "Account details for Pi", exact: true });
+    await expect(window.getByRole("heading", { level: 1, name: "Provider" })).toBeVisible();
+    await expect(window.getByText(/Pi v/)).toBeVisible({ timeout: 20_000 });
 
-    await details.click();
-
-    const section = window.getByRole("region", { name: "Pi", exact: true });
-
-    await expect(section.getByRole("heading", { name: "Pi", exact: true })).toBeVisible();
-    await expect(details).toHaveAttribute("aria-expanded", "true");
-    await expect(details).toContainText("Connected · Billed by each provider", {
-      timeout: 20_000,
+    const section = window.getByRole("region", {
+      name: "Model providers",
+      exact: true,
     });
+
+    await expect(
+      section.getByRole("heading", { name: "Model providers", exact: true }),
+    ).toBeVisible();
 
     await expect(section).not.toContainText(/terminal|\/login/i);
 
-    const created = await request(window, { type: "create-project", name: "Pantry", sources: [] });
+    const created = await request(window, {
+      type: "create-project",
+      name: "Pantry",
+      sources: [],
+    });
 
     if (created.type !== "project-created") throw new Error("Expected a real Project");
     await window.evaluate(() => {
@@ -58,11 +67,15 @@ test("Pi runs on its own providers and answers a Thread in auto", async () => {
     const form = window.getByRole("form", { name: "New thread", exact: true });
 
     await form.getByRole("button", { name: /^Model: / }).click();
-    const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
-    await picker.getByRole("button", { name: /^Pi/ }).click();
+    const picker = window.getByRole("dialog", {
+      name: "Choose model",
+      exact: true,
+    });
+
+    await picker.getByRole("button", { name: /^Local Lab/ }).click();
     await picker.getByRole("option", { name: /^Tiny Local/ }).click();
 
-    await expect(form.getByRole("button", { name: /^Model: Pi/ })).toBeVisible();
+    await expect(form.getByRole("button", { name: /^Model: Local Lab/ })).toBeVisible();
 
     await form.getByRole("button", { name: /^Approval mode: / }).click();
     await window.getByRole("menuitemradio", { name: "Auto-approve actions", exact: true }).click();

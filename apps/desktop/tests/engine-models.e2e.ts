@@ -12,8 +12,8 @@ async function request(window: Page, command: Command): Promise<Reply> {
 const engines = [
   {
     name: "Pi",
-    provider: /^Pi/,
-    status: "Connected · Billed by each provider",
+    provider: /^Local Lab/,
+    version: /Pi v/,
     models: ["Local One", "Local Two"],
     chosen: "Local Two",
     chosenId: "local-two",
@@ -44,36 +44,51 @@ test("Every self-managed engine lists its own models in Provider settings and th
     });
 
     for (const engine of engines) {
-      const details = window.getByRole("button", {
-        name: `Account details for ${engine.name}`,
+      await expect(window.getByRole("heading", { level: 1, name: "Provider" })).toBeVisible();
+      await expect(window.getByText(engine.version)).toBeVisible({
+        timeout: 20_000,
+      });
+
+      const providers = window.getByRole("region", {
+        name: "Model providers",
         exact: true,
       });
 
-      await details.click();
+      await expect(
+        providers.getByRole("list", { name: "Model providers", exact: true }).getByRole("listitem"),
+      ).not.toHaveCount(0, { timeout: 20_000 });
 
-      await expect(details).toHaveAttribute("aria-expanded", "true");
-      await expect(details).toContainText(engine.status, { timeout: 20_000 });
-      await expect(details.locator("svg").first()).toBeVisible();
+      const defaults = window.getByRole("region", {
+        name: "Default model",
+        exact: true,
+      });
 
-      const card = window.getByRole("region", { name: `Account details for ${engine.name}` });
+      const catalog = window.getByRole("region", {
+        name: "Models",
+        exact: true,
+      });
 
-      await expect(card.getByRole("heading", { name: "Default model", exact: true })).toBeVisible();
-      await expect(card.getByRole("heading", { name: "Models", exact: true })).toBeVisible();
+      await expect(defaults).toBeVisible();
+      await expect(catalog).toBeVisible();
 
       for (const model of engine.models)
-        await expect(card.getByRole("switch", { name: `Show ${model}`, exact: true })).toBeVisible({
-          timeout: 20_000,
-        });
+        await expect(
+          catalog.getByRole("switch", { name: `Show ${model}`, exact: true }),
+        ).toBeVisible({ timeout: 20_000 });
 
-      await expect(card.getByLabel("Title model", { exact: true })).toBeVisible();
+      await expect(defaults.getByLabel("Title model", { exact: true })).toBeVisible();
 
-      await details.scrollIntoViewIfNeeded();
+      await catalog.scrollIntoViewIfNeeded();
       await desktop.screenshot(
         test.info().outputPath(`settings-${engine.name.replace(/\W+/g, "-").toLowerCase()}.png`),
       );
     }
 
-    const created = await request(window, { type: "create-project", name: "Pantry", sources: [] });
+    const created = await request(window, {
+      type: "create-project",
+      name: "Pantry",
+      sources: [],
+    });
 
     if (created.type !== "project-created") throw new Error("Expected a real Project");
 
@@ -83,10 +98,17 @@ test("Every self-managed engine lists its own models in Provider settings and th
       });
 
       await window.getByRole("link", { name: "New thread", exact: true }).first().click();
-      const form = window.getByRole("form", { name: "New thread", exact: true });
+      const form = window.getByRole("form", {
+        name: "New thread",
+        exact: true,
+      });
 
       await form.getByRole("button", { name: /^Model: / }).click();
-      const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
+      const picker = window.getByRole("dialog", {
+        name: "Choose model",
+        exact: true,
+      });
+
       await picker.getByRole("button", { name: engine.provider }).click();
 
       for (const model of engine.models)

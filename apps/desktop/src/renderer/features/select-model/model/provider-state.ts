@@ -1,4 +1,4 @@
-import type { AgentAccount, AgentHarnessId } from "@chef/domain";
+import type { AgentHarnessId } from "@chef/domain";
 
 import type { AgentAccountStatusLoad } from "../../../shared/model";
 
@@ -11,11 +11,9 @@ export function harnessName(harnessId: AgentHarnessId) {
 }
 
 export function providerState(
-  account: AgentAccount,
   load: AgentAccountStatusLoad | undefined,
   checked: boolean,
 ): { status?: string; disabled: boolean } {
-  if (!account.enabled) return { status: "Disabled in Chef", disabled: true };
   if (!checked) return { disabled: false };
   if (!load || load.loading) return { status: "Checking", disabled: true };
   if (load.error) return { status: "Status unavailable", disabled: true };

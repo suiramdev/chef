@@ -16,9 +16,16 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { useEnvironmentStore, type AgentAccountLoginLoad } from "../../../shared/model";
+import { ProviderLogo } from "../../../shared/ui/provider-logo";
+import { SettingsSection, settingsCard } from "./SettingsLayout";
 
-export function PiModelProviders({ agentAccountId }: { agentAccountId: string }) {
-  const id = useId();
+export function PiModelProviders({
+  agentAccountId,
+  description,
+}: {
+  agentAccountId: string;
+  description?: string;
+}) {
   const load = useEnvironmentStore((state) => state.accountProviders[agentAccountId]);
   const loginLoad = useEnvironmentStore((state) => state.accountLogins[agentAccountId]);
   const loadAccountProviders = useEnvironmentStore((state) => state.loadAccountProviders);
@@ -44,83 +51,85 @@ export function PiModelProviders({ agentAccountId }: { agentAccountId: string })
   const configured = providers.filter((provider) => provider.configured).length;
 
   return (
-    <section aria-labelledby={`${id}-title`} className="space-y-2">
-      <h3 id={`${id}-title`} className="text-xs font-medium text-muted-foreground">
-        Model providers
-      </h3>
-      <div className="flex items-center gap-2">
+    <SettingsSection
+      title="Model providers"
+      description={description}
+      action={
+        providers.length > 0 ? (
+          <span className="shrink-0 text-xs text-muted-foreground">
+            {configured} of {providers.length} configured
+          </span>
+        ) : undefined
+      }
+    >
+      <div className="space-y-2">
         <Input
           type="search"
           aria-label="Search providers"
           placeholder="Search providers"
-          className="max-w-64 flex-1"
+          className="max-w-64"
           autoComplete="off"
           spellCheck={false}
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        {providers.length > 0 && (
-          <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-            {configured} of {providers.length} configured
-          </span>
-        )}
-      </div>
-      <div className="overflow-hidden rounded-md border">
-        {!load?.providers && (!load || load.loading) ? (
-          <div role="status" className="flex items-center px-3 py-2.5 text-sm">
-            <ThinkingShimmer>Loading providers…</ThinkingShimmer>
-          </div>
-        ) : (
-          load?.error && (
-            <div role="alert" className="flex flex-wrap items-center gap-2 px-3 py-2.5 text-sm">
-              <span className="min-w-0 flex-1">Unable to load providers. {load.error}</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={load.loading}
-                onClick={() => refreshAccountProviders(agentAccountId)}
-              >
-                {load.loading && <Spinner />}Try again
+        <div className={settingsCard}>
+          {!load?.providers && (!load || load.loading) ? (
+            <div role="status" className="flex items-center px-3 py-2.5 text-sm">
+              <ThinkingShimmer>Loading providers…</ThinkingShimmer>
+            </div>
+          ) : (
+            load?.error && (
+              <div role="alert" className="flex flex-wrap items-center gap-2 px-3 py-2.5 text-sm">
+                <span className="min-w-0 flex-1">Unable to load providers. {load.error}</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={load.loading}
+                  onClick={() => refreshAccountProviders(agentAccountId)}
+                >
+                  {load.loading && <Spinner />}Try again
+                </Button>
+              </div>
+            )
+          )}
+          {providers.length > 0 && shown.length === 0 && (
+            <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 text-sm text-muted-foreground">
+              <span className="min-w-0 flex-1">No providers match “{search.trim()}”.</span>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setSearch("")}>
+                Clear search
               </Button>
             </div>
-          )
-        )}
-        {providers.length > 0 && shown.length === 0 && (
-          <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 text-sm text-muted-foreground">
-            <span className="min-w-0 flex-1">No providers match “{search.trim()}”.</span>
-            <Button type="button" variant="ghost" size="sm" onClick={() => setSearch("")}>
-              Clear search
-            </Button>
-          </div>
-        )}
-        {load?.providers && providers.length === 0 && !load.error && (
-          <div className="px-3 py-2.5 text-sm text-muted-foreground">
-            Pi has no model providers available.
-          </div>
-        )}
-        {shown.length > 0 && (
-          <ScrollArea className="flex max-h-96 flex-col">
-            <ul aria-labelledby={`${id}-title`} className="divide-y">
-              {shown.map((provider) => (
-                <ProviderRow
-                  key={provider.id}
-                  agentAccountId={agentAccountId}
-                  provider={provider}
-                  loginLoad={loginLoad}
-                  signingOut={load?.signingOut ?? null}
-                  signOutError={
-                    load?.signOutError?.providerId === provider.id
-                      ? load.signOutError.message
-                      : undefined
-                  }
-                />
-              ))}
-            </ul>
-          </ScrollArea>
-        )}
+          )}
+          {load?.providers && providers.length === 0 && !load.error && (
+            <div className="px-3 py-2.5 text-sm text-muted-foreground">
+              Pi has no model providers available.
+            </div>
+          )}
+          {shown.length > 0 && (
+            <ScrollArea className="flex max-h-160 flex-col">
+              <ul aria-label="Model providers" className="divide-y">
+                {shown.map((provider) => (
+                  <ProviderRow
+                    key={provider.id}
+                    agentAccountId={agentAccountId}
+                    provider={provider}
+                    loginLoad={loginLoad}
+                    signingOut={load?.signingOut ?? null}
+                    signOutError={
+                      load?.signOutError?.providerId === provider.id
+                        ? load.signOutError.message
+                        : undefined
+                    }
+                  />
+                ))}
+              </ul>
+            </ScrollArea>
+          )}
+        </div>
       </div>
-    </section>
+    </SettingsSection>
   );
 }
 
@@ -185,11 +194,12 @@ function ProviderRow({
   const locked = pending !== null || waiting || signingOut === provider.id;
 
   return (
-    <li aria-label={provider.name} className="space-y-3 px-3 py-2.5">
-      <div className="flex flex-wrap items-center gap-2">
+    <li aria-label={provider.name} className="space-y-3 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <ProviderLogo providerId={provider.id} name={provider.name} />
         <div className="min-w-0 flex-1">
-          <p className="text-sm wrap-anywhere">{provider.name}</p>
-          <p className="text-xs text-muted-foreground wrap-anywhere">{status}</p>
+          <p className="text-sm font-medium wrap-anywhere">{provider.name}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground wrap-anywhere">{status}</p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
           {provider.apiKey && (

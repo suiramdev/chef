@@ -26,7 +26,11 @@ async function completedRuns(window: Page, threadId: string) {
   let cursor = 0;
 
   for (;;) {
-    const reply = await request(window, { type: "conversation", threadId, after: cursor });
+    const reply = await request(window, {
+      type: "conversation",
+      threadId,
+      after: cursor,
+    });
 
     if (reply.type !== "conversation-state") throw new Error("Expected conversation replay");
     completed += reply.events.filter(
@@ -46,20 +50,10 @@ function sent(server: PiModelServer, ...prompts: string[]) {
 }
 
 async function openPiAccount(window: Page) {
-  const reply = await window.evaluate(() => globalThis.window.chef.request({ type: "snapshot" }));
-
-  if (reply.type !== "snapshot") throw new Error("Expected authoritative snapshot");
-  const account = reply.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
-
-  if (!account) throw new Error("Expected the Pi account");
-  const accountDetails = window.getByRole("button", {
-    name: `Account details for ${account.name}`,
-    exact: true,
+  await expect(window.getByRole("heading", { level: 1, name: "Provider" })).toBeVisible();
+  await expect(window.getByRole("region", { name: "Default model", exact: true })).toBeVisible({
+    timeout: 20_000,
   });
-
-  if ((await accountDetails.getAttribute("aria-expanded")) !== "true") await accountDetails.click();
-
-  await expect(accountDetails).toHaveAttribute("aria-expanded", "true");
 }
 
 test("Provider model settings reach the next Run and survive restart", async () => {
@@ -75,7 +69,10 @@ test("Provider model settings reach the next Run and survive restart", async () 
 
       await openPiAccount(window);
 
-      const settings = window.getByRole("region", { name: "Models", exact: true });
+      const settings = window.getByRole("region", {
+        name: "Models",
+        exact: true,
+      });
 
       await expect(settings.getByText("fixture/fixture-opus", { exact: true })).toBeVisible({
         timeout: 20_000,
@@ -102,7 +99,10 @@ test("Provider model settings reach the next Run and survive restart", async () 
       await settings.getByRole("switch", { name: "Show Fixture Opus", exact: true }).click();
 
       await expect(
-        settings.getByRole("switch", { name: "Show Fixture Opus", exact: true }),
+        settings.getByRole("switch", {
+          name: "Show Fixture Opus",
+          exact: true,
+        }),
       ).not.toBeChecked();
 
       await settings.getByRole("button", { name: "Favorite Fixture Haiku", exact: true }).click();
@@ -140,7 +140,11 @@ test("Provider model settings reach the next Run and survive restart", async () 
       ).toBeVisible();
 
       const project = await window.evaluate(() =>
-        globalThis.window.chef.request({ type: "create-project", name: "Runtime", sources: [] }),
+        globalThis.window.chef.request({
+          type: "create-project",
+          name: "Runtime",
+          sources: [],
+        }),
       );
 
       if (project.type !== "project-created") throw new Error("Expected a real empty Project");
@@ -148,10 +152,14 @@ test("Provider model settings reach the next Run and survive restart", async () 
       await window.getByRole("link", { name: "New thread", exact: true }).click();
       const picker = window.getByRole("button", { name: /^Model: / });
 
-      await expect(picker).toHaveAccessibleName(/^Model: Pi/);
+      await expect(picker).toHaveAccessibleName(/^Model: Fixture Lab/);
 
       await picker.click();
-      const dialog = window.getByRole("dialog", { name: "Choose model", exact: true });
+      const dialog = window.getByRole("dialog", {
+        name: "Choose model",
+        exact: true,
+      });
+
       const options = dialog.getByRole("option");
 
       await expect(options).toHaveCount(3);
@@ -194,7 +202,10 @@ test("The provider default model and effort drive runs that keep Default", async
             ? reply.snapshot.agentAccountSettings.find((item) => item.agentAccountId === account.id)
             : undefined;
 
-        return { model: settings?.defaultModel, effort: settings?.defaultEffort };
+        return {
+          model: settings?.defaultModel,
+          effort: settings?.defaultEffort,
+        };
       };
 
       await window.evaluate(() => {
@@ -202,9 +213,20 @@ test("The provider default model and effort drive runs that keep Default", async
       });
 
       await openPiAccount(window);
-      const defaults = window.getByRole("region", { name: "Default model", exact: true });
-      const model = defaults.getByRole("combobox", { name: "Model", exact: true });
-      const effort = defaults.getByRole("combobox", { name: "Effort", exact: true });
+      const defaults = window.getByRole("region", {
+        name: "Default model",
+        exact: true,
+      });
+
+      const model = defaults.getByRole("combobox", {
+        name: "Model",
+        exact: true,
+      });
+
+      const effort = defaults.getByRole("combobox", {
+        name: "Effort",
+        exact: true,
+      });
 
       await expect(model).toHaveText("Pi default");
       await expect(effort).toHaveCount(0);
@@ -223,10 +245,13 @@ test("The provider default model and effort drive runs that keep Default", async
 
       await window.getByRole("link", { name: "Exit settings", exact: true }).click();
       await window.getByRole("link", { name: "New thread", exact: true }).click();
-      const form = window.getByRole("form", { name: "New thread", exact: true });
+      const form = window.getByRole("form", {
+        name: "New thread",
+        exact: true,
+      });
 
       await expect(form.getByRole("button", { name: /^Model: / })).toHaveAccessibleName(
-        `Model: ${account.name}, Default (Fixture Opus)`,
+        "Model: Fixture Lab, Default (Fixture Opus)",
       );
 
       const traits = form.getByRole("button", { name: /^Model options: / });
@@ -236,7 +261,10 @@ test("The provider default model and effort drive runs that keep Default", async
       await traits.click();
 
       await expect(
-        window.getByRole("menuitemradio", { name: "Default (High)", exact: true }),
+        window.getByRole("menuitemradio", {
+          name: "Default (High)",
+          exact: true,
+        }),
       ).toBeChecked();
 
       await window.keyboard.press("Escape");
@@ -269,10 +297,13 @@ test("The provider default model and effort drive runs that keep Default", async
         location.hash = `/threads/${id}`;
       }, threadId);
 
-      const chat = window.getByRole("form", { name: "Send message", exact: true });
+      const chat = window.getByRole("form", {
+        name: "Send message",
+        exact: true,
+      });
 
       await expect(chat.getByRole("button", { name: /^Model: / })).toHaveAccessibleName(
-        `Model: ${account.name}, Default (Fixture Haiku)`,
+        "Model: Fixture Lab, Default (Fixture Haiku)",
       );
 
       await expect(chat.getByRole("button", { name: /^Model options: / })).toHaveCount(0);
@@ -310,8 +341,15 @@ test("The title model setting names new Threads with its own model", async () =>
       });
 
       await openPiAccount(window);
-      const defaults = window.getByRole("region", { name: "Default model", exact: true });
-      const titleModel = defaults.getByRole("combobox", { name: "Title model", exact: true });
+      const defaults = window.getByRole("region", {
+        name: "Default model",
+        exact: true,
+      });
+
+      const titleModel = defaults.getByRole("combobox", {
+        name: "Title model",
+        exact: true,
+      });
 
       await expect(titleModel).toHaveText("Same as default model (Fixture Opus)");
 
@@ -343,7 +381,11 @@ test("The title model setting names new Threads with its own model", async () =>
 
       if (started.type !== "conversation-started") throw new Error("Expected a started Thread");
 
-      await expect.poll(() => completedRuns(window, started.threadId), { timeout: 20_000 }).toBe(1);
+      await expect
+        .poll(() => completedRuns(window, started.threadId), {
+          timeout: 20_000,
+        })
+        .toBe(1);
 
       expect(
         pi.server.requests.filter((item) => item.kind === "title").map((item) => item.model),
@@ -486,7 +528,10 @@ test("The composer picks model and effort, then locks the provider for follow-up
       const chooseOpus = async (form: Locator) => {
         const picker = form.getByRole("button", { name: /^Model: / });
         await picker.click();
-        const dialog = window.getByRole("dialog", { name: "Choose model", exact: true });
+        const dialog = window.getByRole("dialog", {
+          name: "Choose model",
+          exact: true,
+        });
 
         await expect(dialog.getByRole("combobox", { name: "Search models" })).toBeFocused();
 
@@ -494,23 +539,30 @@ test("The composer picks model and effort, then locks the provider for follow-up
 
         await expect(dialog).toHaveCount(0);
         await expect(picker).toBeFocused();
-        await expect(picker).toHaveAccessibleName(`Model: ${account.name}, Fixture Opus`);
+        await expect(picker).toHaveAccessibleName("Model: Fixture Lab, Fixture Opus");
       };
 
       await desktop.resize(1280, 860);
       await theme("Light");
       await window.getByRole("link", { name: "New thread", exact: true }).click();
-      const form = window.getByRole("form", { name: "New thread", exact: true });
+      const form = window.getByRole("form", {
+        name: "New thread",
+        exact: true,
+      });
+
       const picker = form.getByRole("button", { name: /^Model: / });
       const traits = form.getByRole("button", { name: /^Model options: / });
 
-      await expect(picker).toHaveAccessibleName(`Model: ${account.name}, Default (Fixture Opus)`);
+      await expect(picker).toHaveAccessibleName("Model: Fixture Lab, Default (Fixture Opus)");
       await expect(traits).toHaveAccessibleName("Model options: Default effort");
 
       await shot("composer-new-thread-light");
 
       await picker.click();
-      const dialog = window.getByRole("dialog", { name: "Choose model", exact: true });
+      const dialog = window.getByRole("dialog", {
+        name: "Choose model",
+        exact: true,
+      });
 
       await expect(dialog.getByRole("option", { name: "Fixture Opus", exact: true })).toBeVisible();
 
@@ -563,15 +615,23 @@ test("The composer picks model and effort, then locks the provider for follow-up
       if (started.type !== "snapshot") throw new Error("Expected authoritative snapshot");
       const threadId = started.snapshot.threads[0]!.id;
 
-      expect(started.snapshot.threads[0]).toMatchObject({ agentAccountId: account.id });
+      expect(started.snapshot.threads[0]).toMatchObject({
+        agentAccountId: account.id,
+      });
 
       await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(1);
 
-      const chat = window.getByRole("form", { name: "Send message", exact: true });
-      const followUp = chat.getByRole("button", { name: /^Model: / });
-      const followUpTraits = chat.getByRole("button", { name: /^Model options: / });
+      const chat = window.getByRole("form", {
+        name: "Send message",
+        exact: true,
+      });
 
-      await expect(followUp).toHaveAccessibleName(`Model: ${account.name}, Fixture Opus`);
+      const followUp = chat.getByRole("button", { name: /^Model: / });
+      const followUpTraits = chat.getByRole("button", {
+        name: /^Model options: /,
+      });
+
+      await expect(followUp).toHaveAccessibleName("Model: Fixture Lab, Fixture Opus");
       await expect(followUpTraits).toHaveAccessibleName("Model options: High effort");
 
       await followUp.click();
@@ -579,12 +639,15 @@ test("The composer picks model and effort, then locks the provider for follow-up
       await dialog.getByRole("combobox", { name: "Search models" }).fill("haiku");
       await window.keyboard.press("Enter");
 
-      await expect(followUp).toHaveAccessibleName(`Model: ${account.name}, Fixture Haiku`);
+      await expect(followUp).toHaveAccessibleName("Model: Fixture Lab, Fixture Haiku");
       await expect(followUpTraits).toHaveCount(0);
 
       await chat.getByLabel("Message", { exact: true }).fill("Keep going");
       await chat.getByLabel("Message", { exact: true }).press("Enter");
-      const stop = chat.getByRole("button", { name: "Stop agent", exact: true });
+      const stop = chat.getByRole("button", {
+        name: "Stop agent",
+        exact: true,
+      });
 
       await expect(stop).toBeEnabled();
       await expect(chat.getByRole("button", { name: "Send message", exact: true })).toHaveCount(0);
@@ -611,7 +674,7 @@ test("The composer picks model and effort, then locks the provider for follow-up
         location.hash = "/";
       });
 
-      await expect(picker).toHaveAccessibleName(`Model: ${account.name}, Default (Fixture Opus)`);
+      await expect(picker).toHaveAccessibleName("Model: Fixture Lab, Default (Fixture Opus)");
 
       await shot("composer-new-thread-narrow-dark");
       await desktop.resize(1280, 860);
@@ -735,7 +798,11 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
       {
         start: fileStart,
         end: fileStart + "@stock.ts".length,
-        target: { type: "file" as const, repositoryId: pantry.id, path: "src/stock.ts" },
+        target: {
+          type: "file" as const,
+          repositoryId: pantry.id,
+          path: "src/stock.ts",
+        },
       },
       {
         start: skillStart,
@@ -750,7 +817,10 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
       agentAccountId: account.id,
       mode: "checkout",
       prompt,
-      context: { mentions, attachmentIds: [image.attachment.id, text.attachment.id] },
+      context: {
+        mentions,
+        attachmentIds: [image.attachment.id, text.attachment.id],
+      },
       model: null,
       effort: null,
       approvalMode: "ask",
@@ -803,7 +873,11 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
         threadId,
         attachmentId: image.attachment.id,
       }),
-    ).toMatchObject({ type: "attachment-content", attachment: image.attachment, data: pixel });
+    ).toMatchObject({
+      type: "attachment-content",
+      attachment: image.attachment,
+      data: pixel,
+    });
 
     const other = await request(window, {
       type: "start-conversation",

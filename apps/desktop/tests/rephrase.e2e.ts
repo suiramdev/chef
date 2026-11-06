@@ -42,7 +42,7 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
       .locator('[data-slot="composer-mention"]')
       .filter({ hasText: "frontend" });
 
-    await expect(form.getByRole("button", { name: /^Model: Pi/ })).toBeVisible();
+    await expect(form.getByRole("button", { name: /^Model: Fixture Lab/ })).toBeVisible();
     await expect(rephrase).toBeDisabled();
 
     await prompt.pressSequentially("tidy the readme in @front");

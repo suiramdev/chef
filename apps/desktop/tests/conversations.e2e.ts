@@ -51,7 +51,7 @@ async function openControlledConversation(
   await window.getByRole("link", { name: "New thread", exact: true }).click();
   const harness = window.getByRole("button", { name: /^Model: / });
 
-  await expect(harness).toHaveAccessibleName(/^Model: Pi/);
+  await expect(harness).toHaveAccessibleName(/^Model: Fixture Lab/);
 
   await choosePi(window, window, pi.modelName);
 
@@ -807,6 +807,7 @@ test("New Thread mentions repositories and files inline, preserves unavailable-a
 
     await expect(form.getByRole("button", { name: /^Model: / })).toBeEnabled();
     await expect(form.getByRole("button", { name: /^Model: / })).toHaveAccessibleName(/^Model: Pi/);
+
     await expect(
       window.getByText("Provider needs attention", { exact: true }).filter({ visible: true }),
     ).toHaveCount(0);
@@ -843,7 +844,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     await window.getByRole("link", { name: "New thread", exact: true }).click();
     const harness = window.getByRole("button", { name: /^Model: / });
 
-    await expect(harness).toHaveAccessibleName(/^Model: Pi/);
+    await expect(harness).toHaveAccessibleName(/^Model: Fixture Lab/);
 
     await choosePi(window);
     await askBeforeActions(window);

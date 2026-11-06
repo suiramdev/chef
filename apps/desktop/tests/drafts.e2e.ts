@@ -219,7 +219,7 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
 
     const harness = form.getByRole("button", { name: /^Model: / });
 
-    await expect(harness).toHaveAccessibleName(/^Model: Pi/);
+    await expect(harness).toHaveAccessibleName(/^Model: Fixture Lab/);
 
     await choosePi(window, form);
     await form.getByRole("button", { name: "Start conversation", exact: true }).click();

@@ -22,6 +22,8 @@ type Desktop = Parameters<Parameters<typeof withDesktop>[0]>[0];
 
 export const piFixtureProvider = "fixture";
 
+export const piFixtureProviderName = "Fixture Lab";
+
 export const piFixtureModel: PiModelDefinition = {
   id: "fixture-opus",
   name: "Fixture Opus",
@@ -94,7 +96,7 @@ export async function writeFixtureModels(
 ): Promise<void> {
   await server.writeModelsJson(dataDirectory, {
     provider: piFixtureProvider,
-    name: "Fixture Lab",
+    name: piFixtureProviderName,
     apiKey: "sk-fixture",
     models,
   });
@@ -138,20 +140,21 @@ export async function choosePi(
   window: Page,
   scope: Page | Locator = window,
   modelName: string = piFixtureModel.name,
+  providerName: string = piFixtureProviderName,
 ): Promise<void> {
   const harness = scope.getByRole("button", { name: /^Model: / });
 
   await harness.click();
   const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
   const option = picker.getByRole("option", { name: new RegExp(`^${modelName}`) });
-  const provider = picker.getByRole("button", { name: /^Pi/ });
+  const provider = picker.getByRole("button", { name: new RegExp(`^${providerName}`) });
 
   await expect(option.or(provider).first()).toBeVisible();
 
   if (!(await option.isVisible())) await provider.click();
   await option.click();
 
-  await expect(harness).toHaveAccessibleName(/^Model: Pi/);
+  await expect(harness).toHaveAccessibleName(`Model: ${providerName}, ${modelName}`);
 }
 
 export interface PiFixture {

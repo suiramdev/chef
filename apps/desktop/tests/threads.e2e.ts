@@ -4706,7 +4706,7 @@ test("Thread header controls preparation, hidden approvals, real Git refresh and
       exact: true,
     });
 
-    await expect(accountChoice).toHaveAccessibleName(/^Model: Pi/);
+    await expect(accountChoice).toHaveAccessibleName(/^Model: Fixture Lab/);
 
     await projectChoice.focus();
     await window.keyboard.press("Tab");

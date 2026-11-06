@@ -21,7 +21,7 @@ test("message actions copy, quote and time prompts and responses", async () => {
     await window.getByRole("link", { name: "New thread", exact: true }).click();
     const harness = window.getByRole("button", { name: /^Model: / });
 
-    await expect(harness).toHaveAccessibleName(/^Model: Pi/);
+    await expect(harness).toHaveAccessibleName(/^Model: Fixture Lab/);
 
     await choosePi(window);
     await window.getByLabel("Prompt", { exact: true }).fill("Where is the flour?");

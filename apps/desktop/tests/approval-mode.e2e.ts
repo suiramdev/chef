@@ -61,7 +61,7 @@ test("auto-approve runs a Thread's commands without approval cards, survives res
     const form = window.getByRole("form", { name: "New thread", exact: true });
     const harness = form.getByRole("button", { name: /^Model: / });
 
-    await expect(harness).toHaveAccessibleName(/^Model: Pi/);
+    await expect(harness).toHaveAccessibleName(/^Model: Fixture Lab/);
 
     await choosePi(window, form);
 

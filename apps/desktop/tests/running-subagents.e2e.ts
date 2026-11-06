@@ -38,7 +38,7 @@ test("the Thread lists its running subagents above the composer, links each to i
     await window.getByRole("link", { name: "New thread", exact: true }).click();
     const harness = window.getByRole("button", { name: /^Model: / });
 
-    await expect(harness).toHaveAccessibleName(/^Model: Pi/);
+    await expect(harness).toHaveAccessibleName(/^Model: Fixture Lab/);
 
     await choosePi(window);
 

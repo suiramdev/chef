@@ -22,6 +22,7 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 const providers: ReadonlyArray<ModelPickerProvider> = [
   { id: "anthropic", name: "Anthropic", icon: <IconAsterisk />, status: "API key" },
   { id: "codex", name: "Codex", icon: <IconOpenai />, defaultModel: { name: "GPT-5" } },
+  { id: "openrouter", name: "OpenRouter", defaultOption: false },
 ];
 
 const initialModels: ReadonlyArray<ModelPickerModel> = [
@@ -70,15 +71,22 @@ const initialModels: ReadonlyArray<ModelPickerModel> = [
     favorite: false,
     disabledReason: "Requires a Pro plan",
   },
+  {
+    id: "moonshotai/kimi-k2",
+    providerId: "openrouter",
+    name: "Kimi K2",
+    description: "Open-weight agentic model",
+    favorite: false,
+  },
 ];
 
 interface DemoProps {
   initialValue: ModelPickerValue | null;
-  lockedProviderId?: string | null;
+  lockedProviderIds?: ReadonlyArray<string> | null;
   loadingProviderIds?: ReadonlyArray<string>;
 }
 
-function ModelPickerDemo({ initialValue, lockedProviderId, loadingProviderIds }: DemoProps) {
+function ModelPickerDemo({ initialValue, lockedProviderIds, loadingProviderIds }: DemoProps) {
   const [value, setValue] = useState(initialValue);
   const [models, setModels] = useState(initialModels);
   const [submits, setSubmits] = useState(0);
@@ -119,7 +127,7 @@ function ModelPickerDemo({ initialValue, lockedProviderId, loadingProviderIds }:
                   ),
                 )
               }
-              lockedProviderId={lockedProviderId}
+              lockedProviderIds={lockedProviderIds}
               loadingProviderIds={loadingProviderIds}
               onAddProvider={() => setAddRequests((count) => count + 1)}
               footer={
@@ -284,7 +292,7 @@ export const AddProvider: Story = {
 export const LockedProvider: Story = {
   args: {
     initialValue: { providerId: "codex", modelId: "gpt-5" },
-    lockedProviderId: "codex",
+    lockedProviderIds: ["codex", "openrouter"],
     loadingProviderIds: ["codex"],
   },
   play: async ({ canvasElement }) => {
@@ -298,6 +306,14 @@ export const LockedProvider: Story = {
       "aria-disabled",
       "true",
     );
+
+    await userEvent.click(dialog.getByRole("button", { name: "OpenRouter" }));
+    const openrouter = within(dialog.getByRole("listbox", { name: "OpenRouter models" }));
+    await expect(openrouter.getByRole("option", { name: "Kimi K2" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
+
+    await expect(openrouter.queryByRole("option", { name: /^Default/ })).not.toBeInTheDocument();
 
     await userEvent.click(search);
     await userEvent.keyboard("opus");

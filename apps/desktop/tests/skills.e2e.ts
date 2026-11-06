@@ -94,7 +94,7 @@ test("Settings > Skills creates, edits and deletes a skill the composer can ment
     const form = window.getByRole("form", { name: "New thread", exact: true });
     const prompt = form.getByLabel("Prompt", { exact: true });
 
-    await expect(form.getByRole("button", { name: /^Model: Pi/ })).toBeVisible();
+    await expect(form.getByRole("button", { name: /^Model: Fixture Lab/ })).toBeVisible();
 
     await prompt.pressSequentially("/plate");
 
