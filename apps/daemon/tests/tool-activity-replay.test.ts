@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { execFile } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,9 +48,13 @@ function readNodeReplay(): Promise<typeof ReplayProof.Type> {
             "--external",
             "better-sqlite3",
             "--external",
-            "@anthropic-ai/claude-agent-sdk",
-            "--external",
             "@napi-rs/keyring",
+            "--external",
+            "@earendil-works/pi-coding-agent",
+            "--external",
+            "@earendil-works/pi-ai",
+            "--external",
+            "@earendil-works/pi-mcp",
           ]);
 
           await symlink(
@@ -59,16 +63,10 @@ function readNodeReplay(): Promise<typeof ReplayProof.Type> {
             "dir",
           );
 
-          await mkdir(path.join(directory, "fixtures"));
-          await copyFile(
-            fileURLToPath(new URL("./fixtures/controlled-claude.mjs", import.meta.url)),
-            path.join(directory, "fixtures", "controlled-claude.mjs"),
-          );
-
           const { stdout } = await promisify(execFile)(
             "node",
             [path.join(directory, "durable-replay.mjs")],
-            { maxBuffer: 2 * 1024 * 1024 },
+            { timeout: 60_000, maxBuffer: 2 * 1024 * 1024 },
           );
 
           return Schema.decodeUnknownSync(Schema.fromJsonString(ReplayProof))(stdout);
@@ -151,7 +149,7 @@ describe("durable tool activity at the database and protocol boundary", () => {
           runId: parentRunId,
           type: "tool-activity",
           callId: `durable-${index}`,
-          toolName: "Bash",
+          toolName: "bash",
           status: "pending",
           operation: {},
         },
@@ -160,7 +158,7 @@ describe("durable tool activity at the database and protocol boundary", () => {
           runId: parentRunId,
           type: "tool-activity",
           callId: `durable-${index}`,
-          toolName: "Bash",
+          toolName: "bash",
           status: "running",
           operation: { command: `printf tool-${index}` },
         },
@@ -169,7 +167,7 @@ describe("durable tool activity at the database and protocol boundary", () => {
           runId: parentRunId,
           type: "tool-activity",
           callId: `durable-${index}`,
-          toolName: "Bash",
+          toolName: "bash",
           status: "completed",
           operation: { command: `printf tool-${index}` },
         },
@@ -194,7 +192,7 @@ describe("durable tool activity at the database and protocol boundary", () => {
         runId: childRunId,
         type: "tool-activity",
         callId: "child-read",
-        toolName: "Read",
+        toolName: "read",
         status: "pending",
         operation: {},
       },
@@ -203,7 +201,7 @@ describe("durable tool activity at the database and protocol boundary", () => {
         runId: childRunId,
         type: "tool-activity",
         callId: "child-read",
-        toolName: "Read",
+        toolName: "read",
         status: "running",
         operation: { path: "/workspace/child.ts" },
       },
@@ -212,14 +210,14 @@ describe("durable tool activity at the database and protocol boundary", () => {
         runId: childRunId,
         type: "tool-activity",
         callId: "child-read",
-        toolName: "Read",
+        toolName: "read",
         status: "failed",
         operation: { path: "/workspace/child.ts" },
       },
     ]);
 
     expect(empty).toEqual({ events: [], cursor: 146, watermark: 146 });
-  });
+  }, 70_000);
 
   for (const row of [
     { name: "call id", field: "callId", limit: 256 },

@@ -1,72 +1,62 @@
-import { execFileSync } from "node:child_process";
-import { chmod, copyFile, mkdir, symlink } from "node:fs/promises";
-import path from "node:path";
-
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
 import { withDesktop } from "./desktop-fixture";
+import { lastUserText, messageText, startPiModelServer } from "./pi-model-server";
 
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
 
-test("Pi is added once from Add Provider, runs on its own providers and answers a Mission in auto", async () => {
-  test.skip(process.platform === "win32", "The controlled Pi is a POSIX executable");
+test("Pi runs on its own providers and answers a Mission in auto", async () => {
   test.setTimeout(120_000);
+  const server = await startPiModelServer();
+
   await withDesktop(async (desktop) => {
-    const bin = path.join(desktop.directory, "pi-bin");
-    await mkdir(bin);
-    const pi = path.join(bin, "pi");
-    await copyFile(
-      path.join(process.cwd(), "..", "daemon", "tests", "fixtures", "controlled-pi.mjs"),
-      pi,
+    await server.writeModelsJson(desktop.dataDirectory, {
+      provider: "local",
+      name: "Local Lab",
+      apiKey: "sk-local-models-json",
+      models: [{ id: "tiny", name: "Tiny Local" }],
+    });
+
+    server.enqueue(
+      {
+        toolCall: {
+          name: "bash",
+          arguments: { command: "echo pi-auto-marker" },
+        },
+      },
+      { reasoning: "Greeting the user.", text: "Hi from Pi." },
     );
 
-    await chmod(pi, 0o700);
-    await symlink(process.execPath, path.join(bin, "node"));
-    const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-    await symlink(gitExecutable, path.join(bin, "git"));
-    const window = await desktop.launch({
-      PATH: bin,
-      CHEF_NODE_EXECUTABLE: process.execPath,
-    });
+    const window = await desktop.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await window.evaluate(() => {
       location.hash = "/settings/accounts";
     });
 
-    const details = window.getByRole("button", { name: "Account details for Pi", exact: true });
+    await expect(window.getByRole("heading", { level: 1, name: "Provider" })).toBeVisible();
+    await expect(window.getByText(/Pi v/)).toBeVisible({ timeout: 20_000 });
 
-    await expect(window.getByRole("heading", { name: "Claude Code", exact: true })).toBeVisible();
-    await expect(details).toHaveCount(0);
+    const section = window.getByRole("region", {
+      name: "Model providers",
+      exact: true,
+    });
 
-    await window.getByRole("button", { name: "Add Provider", exact: true }).click();
-    const dialog = window.getByRole("dialog", { name: "Add Provider", exact: true });
-    await dialog.getByRole("radio", { name: /^Pi/ }).press("Space");
-    await dialog.getByRole("button", { name: "Add", exact: true }).press("Enter");
-
-    await expect(dialog).toBeHidden();
-    await expect(window.getByRole("heading", { name: "Pi", exact: true })).toBeVisible();
-    await expect(window.getByText(/running pi in a terminal, then \/login/)).toBeVisible();
-    await expect(details).toHaveAttribute("aria-expanded", "true");
     await expect(
-      window.getByText(/Pi uses its own provider sign-ins \(controlled, other\)/),
-    ).toBeVisible({ timeout: 20_000 });
+      section.getByRole("heading", { name: "Model providers", exact: true }),
+    ).toBeVisible();
 
-    await expect(window.getByRole("button", { name: "Sign in with Claude" })).toHaveCount(0);
+    await expect(section).not.toContainText(/terminal|\/login/i);
 
-    await window.getByRole("button", { name: "Add Provider", exact: true }).click();
-
-    await expect(dialog.getByRole("radio", { name: /^Pi/ })).toBeDisabled();
-    await expect(dialog.getByText("Already added.", { exact: true })).toBeVisible();
-
-    await desktop.screenshot(test.info().outputPath("add-provider.png"));
-    await window.keyboard.press("Escape");
-
-    const created = await request(window, { type: "create-project", name: "Pantry", sources: [] });
+    const created = await request(window, {
+      type: "create-project",
+      name: "Pantry",
+      sources: [],
+    });
 
     if (created.type !== "project-created") throw new Error("Expected a real Project");
     await window.evaluate(() => {
@@ -77,34 +67,44 @@ test("Pi is added once from Add Provider, runs on its own providers and answers 
     const form = window.getByRole("form", { name: "New mission", exact: true });
 
     await form.getByRole("button", { name: /^Model: / }).click();
-    const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
-    await picker.getByRole("button", { name: /^Pi/ }).click();
-    await picker.getByRole("option", { name: /^Controlled Model/ }).click();
+    const picker = window.getByRole("dialog", {
+      name: "Choose model",
+      exact: true,
+    });
 
-    await expect(form.getByRole("button", { name: /^Model: Pi/ })).toBeVisible();
-    await expect(form.getByRole("button", { name: "Plan mode", exact: true })).toHaveCount(0);
-    await expect(form.getByRole("button", { name: /^Approval mode: / })).toHaveCount(0);
+    await picker.getByRole("button", { name: /^Local Lab/ }).click();
+    await picker.getByRole("option", { name: /^Tiny Local/ }).click();
 
-    await form.getByLabel("Prompt", { exact: true }).fill(
-      JSON.stringify({
-        steps: [
-          {
-            type: "message_update",
-            usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-            assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "Hi from Pi." },
-          },
-        ],
-      }),
-    );
+    await expect(form.getByRole("button", { name: /^Model: Local Lab/ })).toBeVisible();
 
+    await form.getByRole("button", { name: /^Approval mode: / }).click();
+    await window.getByRole("menuitemradio", { name: "Auto-approve actions", exact: true }).click();
+
+    await expect(
+      form.getByRole("button", { name: "Approval mode: Auto", exact: true }),
+    ).toBeVisible();
+
+    await form.getByLabel("Prompt", { exact: true }).fill("Say hello from Pi");
     await form.getByRole("button", { name: "Start thread", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\//);
-    await expect(window.getByRole("article", { name: "pi message", exact: true })).toContainText(
-      "Hi from Pi.",
-      { timeout: 20_000 },
-    );
+    await expect(
+      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+    ).toContainText("Hi from Pi.", { timeout: 30_000 });
+
+    const turns = server
+      .conversationRequests()
+      .filter((sent) => lastUserText(sent).includes("Say hello from Pi"));
+
+    expect(turns.map((sent) => [sent.model, sent.authorization])).toEqual([
+      ["tiny", "Bearer sk-local-models-json"],
+      ["tiny", "Bearer sk-local-models-json"],
+    ]);
+
+    expect(turns[0]?.tools).toContain("bash");
+    expect(messageText(turns[1]?.messages.at(-1))).toContain("pi-auto-marker");
+    expect(turns[1]?.messages.at(-1)?.role).toBe("tool");
 
     await desktop.screenshot(test.info().outputPath("pi-mission.png"));
-  });
+  }).finally(() => server.close());
 });

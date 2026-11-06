@@ -7,7 +7,6 @@ import { useEnvironmentStore } from "../../../shared/model";
 
 export interface ModelTraits {
   effort: EffortLevel | null;
-  fastMode: boolean;
 }
 
 export interface ModelChoice {
@@ -19,7 +18,6 @@ export function supportedTraits(model: VisibleModel | undefined, traits: ModelTr
   return {
     effort:
       traits.effort !== null && model?.effortLevels.includes(traits.effort) ? traits.effort : null,
-    fastMode: traits.fastMode && model?.fastMode === true,
   };
 }
 
@@ -27,7 +25,6 @@ function withEngineOptions(account: EngineAccount | undefined, model: VisibleMod
   return {
     ...model,
     effortLevels: engineSupports(account, "options.effort") ? model.effortLevels : [],
-    fastMode: model.fastMode && engineSupports(account, "options.fastMode"),
   };
 }
 

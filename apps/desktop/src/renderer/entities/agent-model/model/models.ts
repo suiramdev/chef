@@ -12,7 +12,6 @@ export interface VisibleModel {
   custom: boolean;
   favorite: boolean;
   enabled: boolean;
-  fastMode: boolean;
   reasoning: boolean;
   effortLevels: ReadonlyArray<EffortLevel>;
 }
@@ -45,7 +44,6 @@ export function visibleModels(
       custom: preference.custom,
       favorite: preference.favorite,
       enabled: preference.enabled,
-      fastMode: model?.fastMode ?? false,
       reasoning: model?.reasoning ?? false,
       effortLevels: model?.effortLevels ?? [],
     });

@@ -1,0 +1,108 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+
+import type { Command, Reply } from "@chef/protocol";
+import { expect, test } from "@playwright/test";
+import type { Page } from "playwright";
+
+import { choosePi, withPiDesktop } from "./pi-fixture";
+
+async function request(window: Page, command: Command): Promise<Reply> {
+  return window.evaluate((value) => globalThis.window.chef.request(value), command);
+}
+
+// SAFETY: a real TypeScript extension: a free-text dialog at startup, a notification, and a slash command.
+const kitchen = `
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+export default function (pi: ExtensionAPI) {
+  pi.on("session_start", async (_event, ctx) => {
+    const name = await ctx.ui.input("Kitchen name?", "Brigade");
+    ctx.ui.notify("Kitchen: " + (name ?? "unnamed"), "info");
+  });
+
+  pi.registerCommand("tally", {
+    description: "Tally the orders.",
+    handler: async (_args, ctx) => {
+      ctx.ui.notify("Tallied 12 orders", "warning");
+    },
+  });
+}
+`;
+
+test("Settings > Extensions lists and toggles Pi extensions, and a conversation runs their dialogs, notifications and commands", async () => {
+  test.setTimeout(120_000);
+  await withPiDesktop(async (desktop, pi) => {
+    const folder = path.join(desktop.dataDirectory, "pi", "agent", "extensions");
+
+    await mkdir(folder, { recursive: true });
+    await writeFile(path.join(folder, "kitchen.ts"), kitchen);
+    await writeFile(path.join(folder, "quiet.js"), "module.exports = function () {};\n");
+
+    const { window } = await pi.launch();
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+
+    await window.getByRole("link", { name: "Settings", exact: true }).click();
+    await window.getByRole("link", { name: "Extensions", exact: true }).click();
+
+    await expect(window.getByRole("heading", { name: "Extensions", level: 1 })).toBeVisible();
+
+    const installed = window.getByRole("list", { name: "Installed extensions", exact: true });
+    const quiet = installed.getByRole("switch", { name: "Enable quiet", exact: true });
+
+    await expect(installed.getByRole("listitem")).toHaveCount(2);
+    await expect(
+      installed.getByRole("switch", { name: "Enable kitchen", exact: true }),
+    ).toBeChecked();
+
+    await expect(quiet).toBeChecked();
+
+    await quiet.click();
+
+    await expect(quiet).not.toBeChecked();
+
+    await window.getByRole("button", { name: "Refresh", exact: true }).click();
+
+    await expect(quiet).not.toBeChecked();
+
+    await desktop.screenshot(test.info().outputPath("extensions-settings.png"));
+
+    const created = await request(window, {
+      type: "create-project",
+      name: "Extensions",
+      sources: [],
+    });
+
+    if (created.type !== "project-created") throw new Error("Expected a real Project");
+
+    await window.evaluate(() => {
+      location.hash = "/";
+    });
+
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
+    const form = window.getByRole("form", { name: "New mission", exact: true });
+
+    await choosePi(window, form);
+    await form.getByLabel("Prompt", { exact: true }).fill("/tally");
+    await form.getByRole("button", { name: "Start thread", exact: true }).click();
+
+    await expect(window).toHaveURL(/#\/missions\//);
+
+    const approval = window.getByRole("region", { name: "Agent approval", exact: true });
+    const question = approval.getByRole("group", { name: "Kitchen name?", exact: true });
+
+    await expect(question).toBeVisible({ timeout: 20_000 });
+
+    await question.getByLabel("Other answer", { exact: true }).fill("Brigade");
+    await approval.getByRole("button", { name: "Send answers", exact: true }).click();
+
+    const transcript = window.getByRole("log", { name: "Messages", exact: true });
+
+    await expect(transcript.getByText("Kitchen: Brigade", { exact: true })).toBeVisible();
+    await expect(transcript.getByText("Tallied 12 orders", { exact: true })).toBeVisible();
+    await expect(approval).toHaveCount(0);
+
+    await desktop.screenshot(test.info().outputPath("extensions-conversation.png"));
+  });
+});

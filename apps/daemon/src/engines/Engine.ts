@@ -1,7 +1,6 @@
 import type {
   AgentAccount,
   AgentAccountStatus,
-  AgentAccountUsage,
   AgentModel,
   ApprovalMode,
   EngineCapabilities,
@@ -17,25 +16,23 @@ import type {
   AgentImage,
   AgentRequest,
 } from "../agents";
-import type { DetectedEngine } from "./EngineDetect";
 import type { EngineOptionUnsupported } from "./EngineOptions";
+import type { McpScope } from "./pi/PiMcp";
+import type { PiAccountRuntime } from "./pi/PiRuntime";
+
+export interface DetectedEngine {
+  readonly available: boolean;
+  readonly version: string | null;
+  readonly message: string | null;
+}
 
 export type { EngineCapabilities };
 
-export type EngineKind =
-  | "claude-code"
-  | "codex"
-  | "opencode"
-  | "pi"
-  | "omp"
-  | "opencode-acp"
-  | "custom-acp";
+export type EngineKind = "pi";
 
 export interface ResumeToken {
   readonly engine: EngineKind;
   readonly value: string;
-  readonly cwd?: string;
-  readonly resumeAt?: string;
 }
 
 export type EngineRequestId = string;
@@ -55,11 +52,6 @@ export type ToolKind =
 
 export type EngineEvent =
   | { readonly type: "session.ready"; readonly resumeToken: ResumeToken }
-  | {
-      readonly type: "session.checkpoint";
-      readonly sessionId: string;
-      readonly checkpoint: string;
-    }
   | { readonly type: "turn.started" }
   | { readonly type: "message.delta"; readonly text: string }
   | { readonly type: "reasoning.delta"; readonly text: string }
@@ -110,24 +102,17 @@ export type EngineError =
   | EngineOptionUnsupported;
 
 export interface OpenSessionInput {
-  readonly executable: string;
+  readonly pi: PiAccountRuntime;
   readonly environment: Readonly<Record<string, string | undefined>>;
-  readonly launchArguments: readonly string[];
-  readonly workspace: {
-    readonly cwd: string;
-    readonly additionalDirectories: string[];
-    readonly protectedDirectories?: readonly string[];
-  };
+  readonly workspace: { readonly cwd: string; readonly protectedDirectories?: readonly string[] };
   readonly options: {
     readonly model: AgentRequest["model"];
     readonly effort: AgentRequest["effort"];
-    readonly fastMode: boolean;
-    readonly planMode?: boolean;
     readonly approvalMode?: ApprovalMode;
-    readonly autoCompactWindow: number | null;
   };
   readonly resume: Option.Option<ResumeToken>;
   readonly delegate?: AgentDelegate;
+  readonly mcp?: McpScope;
   readonly systemPrompt?: string;
   readonly tools?: readonly string[];
   readonly schema?: AgentRequest["schema"];
@@ -135,6 +120,8 @@ export interface OpenSessionInput {
 
 export interface TurnInput {
   readonly prompt: string;
+  // SAFETY: the user's own text, before Chef wraps it with context; an engine reads it only to recognize its own commands, never as the turn's prompt.
+  readonly userPrompt?: string;
   readonly images?: ReadonlyArray<AgentImage>;
 }
 
@@ -165,14 +152,12 @@ export type GenerationProgress = Extract<
 
 export interface GenerateInput {
   readonly kind: GenerateKind;
-  readonly executable: string;
+  readonly pi: PiAccountRuntime;
   readonly environment: Readonly<Record<string, string | undefined>>;
-  readonly launchArguments: readonly string[];
-  readonly workspace: { readonly cwd: string; readonly additionalDirectories: string[] };
+  readonly workspace: { readonly cwd: string };
   readonly options: {
     readonly model: AgentRequest["model"];
     readonly effort: AgentRequest["effort"];
-    readonly autoCompactWindow: number | null;
   };
   readonly prompt: string;
   readonly images?: ReadonlyArray<AgentImage>;
@@ -190,42 +175,20 @@ export interface GenerateResult {
 }
 
 export interface EngineProbeInput {
-  readonly executable: string;
-  readonly environment: NodeJS.ProcessEnv;
-  readonly cwd: string;
+  readonly pi: PiAccountRuntime;
   readonly signal: AbortSignal;
 }
 
-export interface EngineLoginTarget {
-  readonly executable: string;
-  readonly arguments: readonly string[];
-  readonly environment: NodeJS.ProcessEnv;
-}
-
 export interface EngineAccounts {
-  readonly supportsProfiles: boolean;
-  readonly profileSubscription: string | null;
-  readonly profileDirectories: readonly string[];
-  readonly profileEnvironment: (
-    directory: string,
-    inherited: NodeJS.ProcessEnv,
-  ) => Promise<NodeJS.ProcessEnv | null>;
-  readonly detect: (
-    environment: NodeJS.ProcessEnv,
-    binaryPath: string | null,
-  ) => Promise<DetectedEngine>;
+  readonly detect: () => Promise<DetectedEngine>;
   readonly authStatus: (
     account: AgentAccount,
-    environment: NodeJS.ProcessEnv,
     detected: DetectedEngine,
+    pi: PiAccountRuntime,
   ) => Promise<AgentAccountStatus>;
   readonly models: (
     input: EngineProbeInput,
   ) => Promise<{ models: AgentModel[]; defaultModel: string | null } | null>;
-  readonly usage: (input: EngineProbeInput) => Promise<Omit<AgentAccountUsage, "agentAccountId">>;
-  readonly loginTarget:
-    | ((executable: string, environment: NodeJS.ProcessEnv) => EngineLoginTarget)
-    | null;
 }
 
 export interface EngineDriver {
@@ -237,6 +200,4 @@ export interface EngineDriver {
   ) => Effect.Effect<EngineSession, EngineError, Scope.Scope>;
   readonly generate: (input: GenerateInput) => Effect.Effect<GenerateResult, EngineError>;
   readonly accounts: EngineAccounts;
-  // SAFETY: optional because only engines that keep processes beyond a Run (shared servers) need it; the daemon runs it on shutdown so those processes don't keep it alive.
-  readonly stop?: Effect.Effect<void>;
 }

@@ -168,12 +168,7 @@ export class ThreadManager {
     if (!project) throw new ThreadError("This Project no longer exists.", "project");
     const agent = await this.accounts.resolve(command.agentAccountId);
 
-    assertEngineOptions(agent.account, {
-      effort: command.effort,
-      fastMode: command.fastMode,
-      planMode: command.planMode ?? false,
-      approvalMode: command.approvalMode,
-    });
+    assertEngineOptions(agent.account, { effort: command.effort });
 
     const createdAt = new Date().toISOString();
     const mission: Mission = {
@@ -185,9 +180,7 @@ export class ThreadManager {
       agentAccountId: agent.account.id,
       model: command.model,
       effort: command.effort,
-      fastMode: command.fastMode,
       approvalMode: command.approvalMode,
-      planMode: command.planMode ?? false,
       workspaces: [],
       layout: defaultMissionLayout,
       lastActivityAt: createdAt,
@@ -310,13 +303,7 @@ export class ThreadManager {
     )
       throw new ThreadError("This agent can't take messages mid-response.");
 
-    const skills = await this.runs.validate(
-      mission,
-      project,
-      agent,
-      command.prompt,
-      command.context,
-    );
+    const skills = await this.runs.validate(mission, project, command.prompt, command.context);
 
     return (
       intent !== "never" &&
@@ -354,21 +341,14 @@ export class ThreadManager {
     if (agent.account.harnessId !== mission.harnessId)
       throw new ThreadError("This Mission's agent account association is invalid.", "account");
 
-    assertEngineOptions(agent.account, {
-      effort: command.effort,
-      fastMode: command.fastMode,
-      planMode: command.planMode ?? false,
-      approvalMode: command.approvalMode,
-    });
+    assertEngineOptions(agent.account, { effort: command.effort });
 
     return {
       mission: {
         ...mission,
         model: command.model,
         effort: command.effort,
-        fastMode: command.fastMode,
         approvalMode: command.approvalMode,
-        planMode: command.planMode ?? false,
       },
       project,
       agent,
@@ -471,16 +451,6 @@ export class ThreadManager {
   // SAFETY: thread ids are unique across Missions, so a run is found by its thread alone.
   cancel(threadId: string): Promise<void> {
     return this.runs.cancel(threadId);
-  }
-
-  async rewind(missionId: string, threadId: string, messageId: string): Promise<void> {
-    const mission = (await this.database.snapshot()).missions.find((item) => item.id === missionId);
-
-    if (!mission) throw new ThreadError("This Mission no longer exists.");
-    if (!mission.harnessId || !EngineRegistry.find(mission.harnessId)?.capabilities.session.rewind)
-      throw new ThreadError("This Mission's harness doesn't support rewinding.");
-
-    await this.runs.rewind(threadId, messageId);
   }
 
   async respond(

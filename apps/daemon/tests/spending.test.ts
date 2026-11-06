@@ -13,7 +13,7 @@ const firstRun = "0d6f1c6a-31f1-4c1e-8b55-6f2a4c8e9b10";
 const secondRun = "5b1e7d2c-9a44-4f0b-a6c3-2e8d7f1a0c99";
 const thirdRun = "c3e9a1b7-0f2d-4d6c-8e5a-7b4f1d0c2e93";
 
-function report(costUsd: number | null, model = "claude-opus-4-5", outputTokens = 10): RunUsage {
+function report(costUsd: number | null, model = "openai/gpt-5", outputTokens = 10): RunUsage {
   return {
     complete: true,
     costUsd,
@@ -56,10 +56,10 @@ test("splits cost by generation kind, counting resumed sessions once", () => {
   const result = spending(
     {
       missionUsage: [
-        usage(firstMission, firstRun, "metadata", "title-1", report(0.01, "claude-haiku-4-5")),
+        usage(firstMission, firstRun, "metadata", "title-1", report(0.01, "openai/gpt-5-mini")),
         usage(firstMission, firstRun, "response", "main", null),
         usage(firstMission, firstRun, "response", "main", report(1)),
-        usage(firstMission, secondRun, "response", "main", report(1.5, "claude-opus-4-5", 25)),
+        usage(firstMission, secondRun, "response", "main", report(1.5, "openai/gpt-5", 25)),
         usage(firstMission, thirdRun, "delegation", "child", report(0.25)),
         usage(
           secondMission,
@@ -74,7 +74,7 @@ test("splits cost by generation kind, counting resumed sessions once", () => {
         {
           kind: "rephrase",
           createdAt: "2026-10-02T09:00:00.000Z",
-          report: report(0.02, "claude-haiku-4-5"),
+          report: report(0.02, "openai/gpt-5-mini"),
         },
         { kind: "draft", createdAt: "2026-10-02T10:00:00.000Z", report: report(0.04) },
         { kind: "draft", createdAt: "2026-10-02T11:00:00.000Z", report: report(0.06) },
@@ -108,10 +108,7 @@ test("splits cost by generation kind, counting resumed sessions once", () => {
     priciest: { missionId: firstMission, name: "Fix the login form", costUsd: 1.76 },
   });
 
-  expect(result.models.map((model) => model.model)).toEqual([
-    "claude-opus-4-5",
-    "claude-haiku-4-5",
-  ]);
+  expect(result.models.map((model) => model.model)).toEqual(["openai/gpt-5", "openai/gpt-5-mini"]);
 
   expect(result.tokens.outputTokens).toBe(25 + 10 + 10 + 10 + 10 + 10 + 10 + 10);
 });

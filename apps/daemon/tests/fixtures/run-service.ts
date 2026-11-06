@@ -1,28 +1,21 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 
 import { openDatabase, type Database } from "@chef/database";
 import { defaultMissionLayout, type ThreadEvent, type Mission } from "@chef/domain";
 import { Effect } from "effect";
 
-import { AgentAccountManager } from "../../src/agent-accounts";
 import { runEngineTurn } from "../../src/agents";
 import { attempt, runPromise } from "../../src/errors";
-import { inspectRepository } from "../../src/projects";
 import { ThreadError } from "../../src/threads";
 import { AttachmentService } from "../../src/threads/AttachmentService";
 import { makeGenerate } from "../../src/threads/Generation";
 import { PromptAssembler } from "../../src/threads/PromptAssembler";
 import { RunService } from "../../src/threads/RunService";
-import { startMessage, text, type ControlledScenario } from "../controlled-claude";
-
-const execute = promisify(execFile);
-const executable = process.argv[2]!;
+import { createPantry, held, isolate, piAccounts, reply, scriptedPi } from "../controlled-pi";
 
 type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
 
@@ -93,32 +86,9 @@ await runPromise(
     attempt(async () => realpath(await mkdtemp(path.join(tmpdir(), "chef-run-service-")))),
     (directory) =>
       attempt(async () => {
-        for (const key of Object.keys(process.env))
-          if (/^(ANTHROPIC_|CLAUDE_|GIT_)/i.test(key)) delete process.env[key];
+        await isolate(directory);
 
-        Object.assign(process.env, {
-          HOME: directory,
-          GIT_CONFIG_GLOBAL: path.join(directory, "gitconfig"),
-          GIT_CONFIG_NOSYSTEM: "1",
-        });
-
-        const checkout = path.join(directory, "pantry");
-        await mkdir(checkout);
-        const git = (...args: string[]) => execute("git", ["-C", checkout, ...args]);
-
-        await git("init", "--initial-branch=main");
-        await git(
-          "-c",
-          "user.name=Chef",
-          "-c",
-          "user.email=chef@example.invalid",
-          "commit",
-          "--allow-empty",
-          "-m",
-          "Initial",
-        );
-
-        const repository = await inspectRepository(checkout);
+        const repository = await createPantry(directory);
         const dataDirectory = path.join(directory, "data");
         await mkdir(dataDirectory, { mode: 0o700 });
 
@@ -127,25 +97,13 @@ await runPromise(
         await runPromise(
           attempt(async () => {
             const projectId = await database.createProject("Pantry", [repository]);
-            const snapshot = await database.snapshot();
-            const project = snapshot.projects.find((item) => item.id === projectId)!;
-            const agentAccountId = snapshot.agentAccounts.find(
-              (account) => account.harnessId === "claude" && account.configDirectory === null,
-            )!.id;
+            const project = (await database.snapshot()).projects.find(
+              (item) => item.id === projectId,
+            )!;
 
-            assert.ok(
-              await database.setAgentAccountRuntime({
-                agentAccountId,
-                binaryPath: executable,
-                launchArguments: [],
-                autoCompactWindow: null,
-              }),
-            );
-
-            const agent = await new AgentAccountManager(database, dataDirectory).resolve(
-              agentAccountId,
-            );
-
+            const pi = scriptedPi();
+            const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+            const agent = await accounts.resolve(agentAccountId);
             const runs = new Runs(database, dataDirectory);
             const mission = (name: string): Mission => ({
               id: randomUUID(),
@@ -156,9 +114,7 @@ await runPromise(
               agentAccountId,
               model: null,
               effort: null,
-              fastMode: false,
               approvalMode: "ask",
-              planMode: false,
               workspaces: [],
               layout: defaultMissionLayout,
               lastActivityAt: new Date().toISOString(),
@@ -166,17 +122,12 @@ await runPromise(
               archivedAt: null,
             });
 
-            const reserve = (
-              target: Mission,
-              scenario: ControlledScenario,
-              create = true,
-              threadId?: string,
-            ) =>
+            const reserve = (target: Mission, prompt: string, create = true, threadId?: string) =>
               runs.service.reserve(
                 target,
                 project,
                 agent,
-                JSON.stringify(scenario),
+                prompt,
                 { mentions: [], attachmentIds: [] },
                 create,
                 new Map(),
@@ -184,11 +135,12 @@ await runPromise(
               );
 
             const completed = mission("Completed run");
-            await reserve(completed, {
-              steps: [startMessage("msg-done"), text("The flour is on the top shelf.")],
-            });
+            pi.script(reply("The flour is on the top shelf."));
+            await reserve(completed, "Where is the flour?");
 
-            assert.equal((await runs.finished(completed.id)).status, "completed");
+            const done = await runs.finished(completed.id);
+
+            assert.equal(done.status, "completed", done.message ?? undefined);
             assert.deepEqual(runs.lifecycle(completed.id), [
               "message-start:user",
               "message-end",
@@ -199,17 +151,14 @@ await runPromise(
               "run-status:completed",
             ]);
 
-            const held = mission("Held run");
-            await reserve(held, { holdOpen: true, steps: [text("Still working.")] });
-            await runs.next(
-              (event): event is Extract<ThreadEvent, { type: "message-start" }> =>
-                event.type === "message-start" &&
-                event.role === "assistant" &&
-                event.missionId === held.id,
-            );
+            const busy = mission("Held run");
+            const hold = held();
+            pi.script(hold.step);
+            await reserve(busy, "Keep cooking.");
+            await hold.reached;
 
             await assert.rejects(
-              reserve(held, { steps: [text("A second run.")] }, false),
+              reserve(busy, "A second run.", false),
               (cause: unknown) =>
                 cause instanceof ThreadError &&
                 cause.message ===
@@ -217,35 +166,26 @@ await runPromise(
             );
 
             assert.deepEqual(runs.service.activity(), [
-              { missionId: held.id, threadId: held.id, status: "running" },
+              { missionId: busy.id, threadId: busy.id, status: "running" },
             ]);
 
-            const second = await database.createThread(held.id);
-            assert.deepEqual(await database.missionThreads(held.id), [held.id, second]);
+            const second = await database.createThread(busy.id);
+            assert.deepEqual(await database.missionThreads(busy.id), [busy.id, second]);
 
-            await reserve(
-              held,
-              { holdOpen: true, steps: [startMessage("msg-second"), text("Second thread.")] },
-              false,
-              second,
-            );
-
-            await runs.next(
-              (event): event is Extract<ThreadEvent, { type: "message-delta" }> =>
-                event.type === "message-delta" &&
-                event.text === "Second thread." &&
-                runs.threads.get(event) === second,
-            );
+            const secondHold = held();
+            pi.script(secondHold.step);
+            await reserve(busy, "Second thread.", false, second);
+            await secondHold.reached;
 
             assert.deepEqual(
               runs.service
                 .activity()
                 .map((entry) => entry.threadId)
                 .sort(),
-              [held.id, second].sort(),
+              [busy.id, second].sort(),
             );
 
-            const primaryReplay = await database.threadReplay(held.id, 0);
+            const primaryReplay = await database.threadReplay(busy.id, 0);
             const secondReplay = await database.threadReplay(second, 0);
             assert.equal(secondReplay.events[0]?.sequence, 1);
             assert.ok(
@@ -261,34 +201,31 @@ await runPromise(
             );
 
             await runs.service.cancel(second);
-            assert.equal((await runs.finished(held.id, second)).status, "cancelled");
+            assert.equal((await runs.finished(busy.id, second)).status, "cancelled");
             assert.deepEqual(runs.service.activity(), [
-              { missionId: held.id, threadId: held.id, status: "running" },
+              { missionId: busy.id, threadId: busy.id, status: "running" },
             ]);
 
-            await runs.service.cancel(held.id);
-            const cancelled = await runs.finished(held.id);
+            await runs.service.cancel(busy.id);
 
-            assert.equal(cancelled.status, "cancelled");
+            assert.equal((await runs.finished(busy.id)).status, "cancelled");
             assert.deepEqual(runs.service.activity(), []);
-            assert.deepEqual(runs.lifecycle(held.id, second), [
+            assert.deepEqual(runs.lifecycle(busy.id, second).slice(0, 4), [
               "message-start:user",
               "message-end",
               "run-status:preparing",
               "run-status:running",
-              "message-start:assistant",
-              "message-end",
-              "run-status:cancelled",
             ]);
 
+            assert.equal(runs.lifecycle(busy.id, second).at(-1), "run-status:cancelled");
             await assert.rejects(database.threadReplay(randomUUID(), 0), /Thread no longer exists/);
-
+            assert.equal(pi.unanswered(), 0);
             assert.deepEqual(runs.failures, []);
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 
         process.stdout.write(
-          "RunService completed a run in order, rejected a busy Mission and cancelled a run.\n",
+          "RunService completed a Pi run in order, rejected a busy Mission and cancelled a run.\n",
         );
       }),
     (directory) =>

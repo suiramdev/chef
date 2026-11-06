@@ -30,11 +30,9 @@ export function useMissionPrompt(
       ? "Restoring the thread…"
       : thread.error
         ? "Restore the thread to message the agent."
-        : account?.enabled === false
-          ? "Enable this Mission's account to message the agent."
-          : sending
-            ? "Sending to the agent…"
-            : undefined;
+        : sending
+          ? "Sending to the agent…"
+          : undefined;
 
   const delivery = promptDelivery(
     ["preparing", "running", "awaiting-approval"].includes(thread.status),
@@ -58,7 +56,6 @@ export function useMissionPrompt(
           context: { mentions, attachmentIds: [] },
           model: mission.model,
           effort: mission.effort,
-          fastMode: mission.fastMode,
           approvalMode: mission.approvalMode,
           delivery,
         });

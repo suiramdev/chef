@@ -215,7 +215,7 @@ describe("EventProjector", () => {
   test("persists buffered text before a failing turn ends the run", () =>
     projecting(({ events, writes, run, reply }) =>
       Effect.gen(function* () {
-        const failure = new Error("Claude Code process terminated by signal SIGKILL");
+        const failure = new Error("Pi session ended unexpectedly");
 
         yield* Queue.offerAll(events, [
           reasoning("Thinking."),

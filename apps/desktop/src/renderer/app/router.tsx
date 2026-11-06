@@ -100,6 +100,16 @@ const skillsRoute = createRoute({
   path: "skills",
 });
 
+const mcpRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "mcp",
+});
+
+const extensionsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "extensions",
+});
+
 const projectsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "projects",
@@ -129,8 +139,6 @@ const forgesRoute = createRoute({
 const accountsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "accounts",
-  validateSearch: (search: { add?: unknown }): { add?: true } =>
-    search.add === true ? { add: true } : {},
 });
 
 const archivedRoute = createRoute({
@@ -151,6 +159,8 @@ const routeTree = rootRoute.addChildren([
     appearanceRoute,
     rephraseRoute,
     skillsRoute,
+    mcpRoute,
+    extensionsRoute,
     projectsRoute,
     projectRoute,
     accountsRoute,

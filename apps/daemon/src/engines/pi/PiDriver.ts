@@ -1,7 +1,5 @@
-import { Effect } from "effect";
-
 import type { EngineDriver } from "../Engine";
-import { EngineOptionUnsupported } from "../EngineOptions";
+import { generateInSession } from "../EngineGenerate";
 import { piAccounts } from "./PiAccounts";
 import { openPiSession } from "./PiSession";
 
@@ -9,35 +7,15 @@ export const piDriver: EngineDriver = {
   kind: "pi",
   displayName: "Pi",
   capabilities: {
-    session: {
-      resume: true,
-      resumeRequiresCwd: false,
-      fork: false,
-      rewind: false,
-      list: false,
-      process: "per-session",
-    },
+    session: { resume: true },
     turns: { interrupt: true, steer: true, queue: true },
-    streaming: { text: true, reasoning: true, toolInput: false },
-    approvals: {
-      enforcement: "none",
-      command: false,
-      fileEdit: false,
-      questions: false,
-      planMode: false,
-    },
-    options: { modelSelection: true, effort: true, fastMode: false, autoCompactWindow: false },
-    usage: { tokens: true, cost: "engine", quotaWindows: false },
-    tools: { mcpInjection: false, structuredOutput: false, images: true, restrictTools: true },
+    streaming: { text: true, reasoning: true },
+    approvals: { command: true, fileEdit: true, questions: true },
+    options: { modelSelection: true, effort: true },
+    usage: { tokens: true },
+    tools: { delegation: true, structuredOutput: true, images: true, restrictTools: true },
   },
   openSession: openPiSession,
-  generate: () =>
-    Effect.fail(
-      new EngineOptionUnsupported({
-        option: "structuredOutput",
-        message:
-          "Pi can't constrain a reply to a JSON schema, so it can't write titles, rephrasings, drafts or commit messages.",
-      }),
-    ),
+  generate: (input) => generateInSession(input, openPiSession),
   accounts: piAccounts,
 };

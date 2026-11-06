@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
-import { AttachmentUnavailableError, ThreadRewindError, type Database } from "@chef/database";
+import { AttachmentUnavailableError, type Database } from "@chef/database";
 import {
   type ThreadEvent,
   type ThreadStatus,
@@ -22,9 +22,11 @@ import type { runEngineTurn } from "../agents";
 import type { ApprovalScope } from "../approval-rules";
 import type { EngineSession } from "../engines/Engine";
 import { EngineRegistry } from "../engines/EngineRegistry";
+import type { McpScope } from "../engines/pi/PiMcp";
 import { attempt, runPromise } from "../errors";
 import { inspectMissionCheckout, projectBaseBranch, withWorktree } from "../missions";
 import { resolveSkill, type LocatedSkill } from "../prompt-context";
+import { skillLocation } from "../skills";
 import { ThreadError } from "../threads";
 import { ApprovalBroker, type ApprovalRun } from "./ApprovalBroker";
 import type { AttachmentService } from "./AttachmentService";
@@ -122,7 +124,6 @@ export class RunService {
       database: this.database,
       run: (threadId) => this.runs.get(threadId),
       emit: (run, events) => this.emit(run, events),
-      snapshotChanged: () => this.callbacks.snapshotChanged(),
     });
 
     this.delegations = new DelegationService({
@@ -183,18 +184,6 @@ export class RunService {
     await run.finished;
   }
 
-  async rewind(threadId: string, messageId: string): Promise<void> {
-    if (this.stopping) throw new ThreadError("The local service is shutting down.");
-
-    const rewound = await this.claim(threadId, () =>
-      this.database.rewindThread(threadId, messageId).catch((cause: unknown) => {
-        throw cause instanceof ThreadRewindError ? new ThreadError(cause.message) : cause;
-      }),
-    );
-
-    this.callbacks.publish(rewound, threadId);
-  }
-
   respond(
     threadId: string,
     approvalId: string,
@@ -226,7 +215,6 @@ export class RunService {
   async validate(
     mission: Mission,
     project: Project,
-    agent: ResolvedAgentAccount,
     prompt: string,
     requested: PromptContext,
   ): Promise<LocatedSkill[]> {
@@ -297,19 +285,11 @@ export class RunService {
       ...new Set(mentions.flatMap(({ target }) => (target.type === "skill" ? [target.name] : []))),
     ];
 
-    const skillSources = {
-      configDirectory: agent.account.configDirectory,
-      repositoryPaths: project.repositories.map(
-        (repository) =>
-          mission.workspaces.find((workspace) => workspace.repositoryId === repository.id)
-            ?.workspacePath ?? repository.repositoryPath,
-      ),
-    };
-
+    const skillsDirectory = skillLocation(this.dataDirectory).directory;
     const located: LocatedSkill[] = [];
 
     for (const name of skillNames) {
-      const skill = await resolveSkill(skillSources, name);
+      const skill = await resolveSkill(skillsDirectory, name);
 
       if (!skill) throw new ThreadError(`The skill "${name}" is no longer available.`, "context");
 
@@ -344,7 +324,11 @@ export class RunService {
 
     return runPromise(
       steering.projector.interject((previous) =>
-        steer({ prompt: `${prompt}${attached.section}`, images: attached.images }).pipe(
+        steer({
+          prompt: `${prompt}${attached.section}`,
+          userPrompt: prompt,
+          images: attached.images,
+        }).pipe(
           Effect.as(true),
           Effect.catch(() => Effect.succeed(false)),
           Effect.tap((accepted) =>
@@ -392,7 +376,7 @@ export class RunService {
     if (this.stopping) throw new ThreadError("The local service is shutting down.");
     if (this.runs.has(threadId)) throw new ThreadError(activeRunMessage);
 
-    const located = await this.validate(mission, project, agent, prompt, requested);
+    const located = await this.validate(mission, project, prompt, requested);
     const reservation = Promise.withResolvers<void>();
     const run: LiveRun = {
       id: randomUUID(),
@@ -544,7 +528,6 @@ export class RunService {
           agent,
           model: agent.titleModel ?? agent.defaultModel,
           effort: null,
-          autoCompactWindow: agent.autoCompactWindow,
           cwd,
           signal: run.controller.signal,
           schema: titleSchema,
@@ -705,11 +688,6 @@ export class RunService {
           skills,
         );
 
-        const directories = [
-          ...paths.filter((path) => path !== workingDirectory),
-          ...attached.directories,
-        ];
-
         const protectedDirectories =
           run.mission.mode === "worktree"
             ? project.repositories.map((repository) => repository.repositoryPath)
@@ -755,51 +733,45 @@ export class RunService {
             attempt(() =>
               this.database.setThreadSession(run.threadId, token.value, workingDirectory),
             ),
-          checkpoint: (sessionId, checkpoint) =>
-            attempt(() => this.database.setRunCheckpoint(run.id, sessionId, checkpoint)),
           coalescing: this.coalescing,
         });
 
         projector = projection;
 
         const delegable =
-          EngineRegistry.find(agent.account.harnessId)?.capabilities.tools.mcpInjection ?? false;
+          EngineRegistry.find(agent.account.harnessId)?.capabilities.tools.delegation ?? false;
+
+        // SAFETY: a Thread has no bot yet, so its runs reach every enabled MCP server; a bot's runs will pass { type: "bot", servers: bot.mcpServers }, and children inherit whichever scope their parent had.
+        const mcp: McpScope = { type: "enabled" };
 
         await this.emit(run, [{ type: "run-status", status: "running", message: null }]);
         await this.runTurn(
           {
             harnessId: agent.account.harnessId,
-            executable: agent.executable,
+            pi: agent.pi,
             environment: agent.environment,
             model,
             effort,
-            fastMode: run.mission.fastMode,
-            planMode: run.mission.planMode,
-            launchArguments: agent.launchArguments,
-            autoCompactWindow: agent.autoCompactWindow,
             cwd: workingDirectory,
-            directories,
             resume: session?.sessionId ?? null,
-            resumeAt: session?.resumeAt ?? null,
             signal: run.controller.signal,
             protectedDirectories,
+            mcp,
             delegate: delegable
               ? this.delegations.delegation(run, {
-                  executable: agent.executable,
+                  pi: agent.pi,
                   environment: agent.environment,
                   model,
                   effort,
-                  fastMode: run.mission.fastMode,
-                  launchArguments: agent.launchArguments,
-                  autoCompactWindow: agent.autoCompactWindow,
                   cwd: workingDirectory,
                   approvalScope,
-                  directories,
                   protectedDirectories,
+                  mcp,
                   context,
                 })
               : undefined,
             prompt: `${context}\n${delegable ? "To hand a self-contained mission to a supervised child run, use only Chef's delegate tool.\n" : ""}To show the user a local image, such as a screenshot you captured, embed it in your reply as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${attached.section}\n\nUser prompt:\n${prompt}`,
+            userPrompt: prompt,
             images: attached.images,
           },
           (session) => {

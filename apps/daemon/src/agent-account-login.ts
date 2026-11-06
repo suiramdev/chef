@@ -1,34 +1,59 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { once } from "node:events";
+import { randomUUID } from "node:crypto";
 
-import type { AgentAccount, AgentAccountLogin } from "@chef/domain";
+import type {
+  AgentAccountLogin,
+  AgentAccountProviderLogin,
+  ModelProviderLoginMethod,
+} from "@chef/domain";
+import type { AuthEvent, AuthPrompt } from "@earendil-works/pi-ai";
+import { log } from "evlog";
 
 import { AgentAccountError, type AgentAccountManager } from "./agent-accounts";
-import { EngineRegistry } from "./engines/EngineRegistry";
 
 const loginTimeout = 10 * 60 * 1000;
-const outputLimit = 64 * 1024;
+const timedOutMessage = "Sign-in timed out. Start it again when you're ready.";
+
+export interface ProviderLoginRequest {
+  readonly providerId: string;
+  readonly method: ModelProviderLoginMethod;
+}
+
+interface PendingPrompt {
+  readonly id: string;
+  readonly secret: boolean;
+  readonly answer: (value: string) => void;
+}
+
+interface ProviderFlow {
+  readonly controller: AbortController;
+  prompt: PendingPrompt | null;
+  // SAFETY: answers to secret prompts stay in memory only for this sign-in, so a provider error that echoes one is never shown or published.
+  readonly secrets: string[];
+}
 
 interface LoginSession {
-  child: ChildProcessWithoutNullStreams;
-  draft: AgentAccount | null;
+  readonly flow: ProviderFlow;
   state: AgentAccountLogin;
-  output: string;
   ending: "cancelled" | "timed-out" | null;
   settled: Promise<void>;
 }
 
-function failure(output: string, ending: LoginSession["ending"]): string {
-  if (ending === "timed-out") return "Sign-in timed out. Start it again when you're ready.";
-  const lines = output
-    .split(/\r?\n/)
-    .map((line) => line.replace(/^.*Paste code here if prompted >\s*/, "").trim())
-    .filter(Boolean);
+type ProviderOutcome = { readonly ok: true } | { readonly ok: false; readonly cause: unknown };
 
-  const reported = lines.findLast((line) => /fail|error|invalid|denied/i.test(line));
+function providerFailure(cause: unknown, flow: ProviderFlow, providerName: string): string {
+  if (cause instanceof AgentAccountError) return cause.message;
 
-  return reported && reported.length <= 300 ? reported : "Sign-in didn't complete. Try again.";
+  const reported = cause instanceof Error ? cause.message.trim() : "";
+
+  return reported &&
+    reported.length <= 300 &&
+    !flow.secrets.some((secret) => reported.includes(secret))
+    ? `${providerName} sign-in failed: ${reported}`
+    : `Sign-in to ${providerName} didn't complete. Try again.`;
 }
+
+const linkable = (url: string): boolean =>
+  URL.canParse(url) && ["https:", "http:"].includes(new URL(url).protocol);
 
 export class AgentAccountLogins {
   private readonly sessions = new Map<string, LoginSession>();
@@ -37,40 +62,55 @@ export class AgentAccountLogins {
   constructor(
     private readonly accounts: AgentAccountManager,
     private readonly publish: (login: AgentAccountLogin) => void,
-    private readonly registered: () => Promise<void> = async () => undefined,
   ) {}
 
-  start(id: string): Promise<AgentAccountLogin> {
+  start(id: string, provider: ProviderLoginRequest): Promise<AgentAccountLogin> {
     const session = this.sessions.get(id);
 
-    if (session) return Promise.resolve(session.state);
+    if (
+      session?.state.provider?.providerId === provider.providerId &&
+      session.state.provider.method === provider.method
+    )
+      return Promise.resolve(session.state);
+
     const pending = this.starting.get(id);
 
-    if (pending) return pending;
-    const started = this.spawn(id, null).finally(() => this.starting.delete(id));
+    // SAFETY: one start per account at a time; a concurrent start waits for it, then re-enters, so it gets the first sign-in only when it asked for the same provider and method.
+    if (pending)
+      return pending.then(
+        () => this.start(id, provider),
+        () => this.start(id, provider),
+      );
+
+    const started = this.startProvider(id, provider).finally(() => this.starting.delete(id));
 
     this.starting.set(id, started);
 
     return started;
   }
 
-  async startNew(harnessId: AgentAccount["harnessId"], name: string): Promise<AgentAccountLogin> {
-    const draft = await this.accounts.prepare(harnessId, name);
-
-    return this.spawn(draft.id, draft).catch(async (cause: unknown) => {
-      await this.accounts.discard(draft);
-
-      throw cause;
-    });
-  }
-
-  submitCode(id: string, code: string): AgentAccountLogin {
+  answer(id: string, promptId: string, value: string): AgentAccountLogin {
     const session = this.sessions.get(id);
+    const flow = session?.flow;
 
-    if (!session || session.child.stdin.writableEnded)
-      throw new AgentAccountError("No sign-in is waiting for this account. Start sign-in again.");
+    if (!session?.state.provider || !flow || flow.prompt?.id !== promptId)
+      throw new AgentAccountError(
+        "This sign-in step has already moved on. Check the current step and try again.",
+      );
 
-    session.child.stdin.end(`${code.trim()}\n`);
+    const pending = flow.prompt;
+    const answer = value.trim();
+
+    flow.prompt = null;
+
+    if (pending.secret && answer) flow.secrets.push(answer);
+    session.state = {
+      ...session.state,
+      provider: { ...session.state.provider, prompt: null },
+    };
+
+    this.publish(session.state);
+    pending.answer(answer);
 
     return session.state;
   }
@@ -79,12 +119,13 @@ export class AgentAccountLogins {
     await this.starting.get(id)?.catch(() => undefined);
     const session = this.sessions.get(id);
 
-    if (session) {
-      session.ending ??= "cancelled";
-      await this.stop(session);
-    }
+    if (!session)
+      return { agentAccountId: id, status: "cancelled", url: null, message: null, provider: null };
 
-    return { agentAccountId: id, status: "cancelled", url: null, message: null };
+    session.ending ??= "cancelled";
+    await this.stop(session);
+
+    return session.state;
   }
 
   async close(): Promise<void> {
@@ -98,126 +139,225 @@ export class AgentAccountLogins {
     );
   }
 
-  private async spawn(id: string, draft: AgentAccount | null): Promise<AgentAccountLogin> {
-    const target = await this.accounts.loginTarget(draft ?? (await this.accounts.account(id)));
+  private async startProvider(
+    id: string,
+    request: ProviderLoginRequest,
+  ): Promise<AgentAccountLogin> {
+    const runtime = await (await this.accounts.piAccount(id)).models();
+    const provider = runtime.getProvider(request.providerId);
 
-    const child = spawn(target.executable, target.arguments, {
-      env: target.environment,
-      stdio: ["pipe", "pipe", "pipe"],
-      windowsHide: true,
-    });
-
-    await once(child, "spawn").catch((cause: unknown) => {
+    if (!provider)
       throw new AgentAccountError(
-        `Couldn't start the native sign-in: ${cause instanceof Error ? cause.message : String(cause)}`,
+        "Pi doesn't offer this model provider. Refresh providers and try again.",
       );
-    });
 
-    const closed = Promise.withResolvers<number | null>();
+    if (!(request.method === "oauth" ? provider.auth.oauth : provider.auth.apiKey)?.login)
+      throw new AgentAccountError(
+        request.method === "oauth"
+          ? `${provider.name} has no sign-in. Add an API key instead.`
+          : `${provider.name} doesn't take an API key in Chef.`,
+      );
 
-    child.once("close", (code: number | null) => closed.resolve(code));
+    const previous = this.sessions.get(id);
+
+    if (previous) {
+      previous.ending ??= "cancelled";
+      await this.stop(previous);
+    }
+
+    const flow: ProviderFlow = {
+      controller: new AbortController(),
+      prompt: null,
+      secrets: [],
+    };
+
     const session: LoginSession = {
-      child,
-      draft,
-      state: { agentAccountId: id, status: "waiting", url: null, message: null },
-      output: "",
+      flow,
+      state: {
+        agentAccountId: id,
+        status: "waiting",
+        url: null,
+        message: null,
+        provider: {
+          providerId: provider.id,
+          providerName: provider.name,
+          method: request.method,
+          prompt: null,
+          instructions: null,
+          deviceCode: null,
+          progress: null,
+          links: [],
+        },
+      },
       ending: null,
-      settled: closed.promise.then((code) => this.finish(session, code)),
+      settled: Promise.resolve(),
     };
 
-    const read = (chunk: Buffer) => {
-      if (session.output.length < outputLimit)
-        session.output = (session.output + chunk.toString("utf8")).slice(0, outputLimit);
-
-      if (session.state.url !== null) return;
-      const url = /https:\/\/\S+/.exec(session.output)?.[0];
-
-      if (!url || !URL.canParse(url)) return;
-      session.state = { ...session.state, url };
-      this.publish(session.state);
-    };
-
-    child.stdout.on("data", read);
-    child.stderr.on("data", read);
-    child.stdin.on("error", () => undefined);
-    child.on("error", () => undefined);
-
+    this.sessions.set(id, session);
     const timer = setTimeout(() => {
       session.ending ??= "timed-out";
       void this.stop(session);
     }, loginTimeout);
 
-    void session.settled.finally(() => clearTimeout(timer));
-    this.sessions.set(id, session);
+    session.settled = runtime
+      .login(provider.id, request.method, {
+        signal: flow.controller.signal,
+        prompt: (prompt) => this.ask(session, flow, prompt),
+        notify: (event) => this.notice(session, event),
+      })
+      .then(
+        (): ProviderOutcome => ({ ok: true }),
+        (cause: unknown): ProviderOutcome => ({ ok: false, cause }),
+      )
+      .then((outcome) => this.finishProvider(session, flow, outcome))
+      .finally(() => clearTimeout(timer));
 
     return session.state;
   }
 
-  private async finish(session: LoginSession, code: number | null): Promise<void> {
-    const id = session.state.agentAccountId;
-    let state: AgentAccountLogin =
-      session.ending === "cancelled"
-        ? { agentAccountId: id, status: "cancelled", url: null, message: null }
-        : code === 0 && session.ending === null
-          ? { agentAccountId: id, status: "completed", url: null, message: null }
-          : {
-              agentAccountId: id,
-              status: "failed",
-              url: null,
-              message: failure(session.output, session.ending),
-            };
+  private ask(session: LoginSession, flow: ProviderFlow, prompt: AuthPrompt): Promise<string> {
+    const signal = prompt.signal
+      ? AbortSignal.any([flow.controller.signal, prompt.signal])
+      : flow.controller.signal;
 
-    if (session.draft && state.status === "completed") {
-      const draft = session.draft;
-      const subscription = EngineRegistry.find(draft.harnessId)?.accounts.profileSubscription;
+    if (signal.aborted) return Promise.reject(signal.reason);
+    const { promise, resolve, reject } = Promise.withResolvers<string>();
+    const id = randomUUID();
 
-      state = await this.accounts
-        .statusOf(draft)
-        .then(async (status) => {
-          if (
-            status.authentication !== "ready" ||
-            (subscription && status.authKind !== "subscription")
-          )
-            throw new AgentAccountError(
-              subscription
-                ? `This sign-in isn't a ${subscription} subscription. Sign in with a ${subscription} subscription to add this profile.`
-                : `This sign-in didn't complete. Sign in to ${EngineRegistry.displayName(draft.harnessId)} again to add this profile.`,
-            );
+    const withdraw = () => {
+      if (flow.prompt?.id !== id) return;
+      flow.prompt = null;
+      reject(signal.reason);
 
-          await this.accounts.register(draft);
-          await this.registered();
+      if (!flow.controller.signal.aborted) this.revise(session, { prompt: null });
+    };
 
-          return state;
-        })
-        .catch((cause: unknown): AgentAccountLogin => ({
-          agentAccountId: id,
-          status: "failed",
-          url: null,
-          message:
-            cause instanceof AgentAccountError
-              ? cause.message
-              : "The profile couldn't be added. Try again.",
-        }));
+    signal.addEventListener("abort", withdraw, { once: true });
+    flow.prompt = {
+      id,
+      secret: prompt.type === "secret",
+      answer: (value) => {
+        signal.removeEventListener("abort", withdraw);
+        resolve(value);
+      },
+    };
+
+    this.revise(session, {
+      prompt: {
+        id,
+        kind: prompt.type,
+        message: prompt.message,
+        placeholder: prompt.type === "select" ? null : (prompt.placeholder ?? null),
+        options:
+          prompt.type === "select"
+            ? prompt.options.map((option) => ({
+                id: option.id,
+                label: option.label,
+                description: option.description ?? null,
+              }))
+            : [],
+      },
+    });
+
+    return promise;
+  }
+
+  private notice(session: LoginSession, event: AuthEvent): void {
+    switch (event.type) {
+      case "auth_url":
+        if (!linkable(event.url)) return;
+        session.state = { ...session.state, url: event.url };
+        this.revise(session, { instructions: event.instructions ?? null });
+
+        return;
+      case "device_code":
+        if (!linkable(event.verificationUri)) return;
+        this.revise(session, {
+          deviceCode: { userCode: event.userCode, verificationUri: event.verificationUri },
+        });
+
+        return;
+      case "info":
+        this.revise(session, {
+          progress: event.message,
+          links: (event.links ?? []).flatMap((link) =>
+            linkable(link.url) ? [{ url: link.url, label: link.label ?? null }] : [],
+          ),
+        });
+
+        return;
+      case "progress":
+        this.revise(session, { progress: event.message });
     }
+  }
 
-    if (session.draft && state.status !== "completed")
-      await this.accounts.discard(session.draft).catch(() => undefined);
+  private revise(session: LoginSession, change: Partial<AgentAccountProviderLogin>): void {
+    const provider = session.state.provider;
+
+    if (
+      session.state.status !== "waiting" ||
+      !provider ||
+      this.sessions.get(session.state.agentAccountId) !== session
+    )
+      return;
+
+    session.state = { ...session.state, provider: { ...provider, ...change } };
+    this.publish(session.state);
+  }
+
+  private finishProvider(
+    session: LoginSession,
+    flow: ProviderFlow,
+    outcome: ProviderOutcome,
+  ): void {
+    const id = session.state.agentAccountId;
+    const provider = session.state.provider;
+
+    if (!provider) return;
+    const status: AgentAccountLogin["status"] = outcome.ok
+      ? "completed"
+      : session.ending === "cancelled"
+        ? "cancelled"
+        : "failed";
+
+    session.state = {
+      agentAccountId: id,
+      status,
+      url: null,
+      message: outcome.ok
+        ? null
+        : status === "cancelled"
+          ? null
+          : session.ending === "timed-out"
+            ? timedOutMessage
+            : providerFailure(outcome.cause, flow, provider.providerName),
+      provider: {
+        ...provider,
+        prompt: null,
+        instructions: null,
+        deviceCode: null,
+        progress: null,
+        links: [],
+      },
+    };
+
+    flow.prompt = null;
+    flow.secrets.length = 0;
 
     if (this.sessions.get(id) === session) this.sessions.delete(id);
-    session.state = state;
-    this.publish(state);
+    log.info({
+      action: "pi_provider_login",
+      agentAccountId: id,
+      providerId: provider.providerId,
+      method: provider.method,
+      status,
+    });
+
+    this.publish(session.state);
   }
 
   private async stop(session: LoginSession): Promise<void> {
-    if (session.child.exitCode === null && session.child.signalCode === null) {
-      session.child.kill("SIGTERM");
-      const forced = setTimeout(() => session.child.kill("SIGKILL"), 3000);
-
-      await session.settled.finally(() => clearTimeout(forced));
-
-      return;
-    }
-
+    session.flow.controller.abort(new Error("Sign-in was cancelled."));
     await session.settled;
   }
 }

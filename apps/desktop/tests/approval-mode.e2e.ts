@@ -1,14 +1,10 @@
-import { execFileSync } from "node:child_process";
-import { symlink } from "node:fs/promises";
-import path from "node:path";
-
 import type { ThreadEvent } from "@chef/domain";
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
-import { installClaudeFixture } from "./claude-fixture";
-import { withDesktop } from "./desktop-fixture";
+import { choosePi, withPiDesktop } from "./pi-fixture";
+import { lastToolResult } from "./pi-model-server";
 
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -37,22 +33,21 @@ async function events(window: Page, missionId: string): Promise<ThreadEvent[]> {
 }
 
 test("auto-approve runs a Mission's commands without approval cards, survives restart, and switching back to ask restores approvals", async () => {
-  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
-    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
-    const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-    await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
-    const environment = {
-      PATH: fixture.binDirectory,
-      CHEF_NODE_EXECUTABLE: process.execPath,
-      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-    };
-
+  await withPiDesktop(async (desktop, pi) => {
     const prompt = "fixture:primary-approval";
-    let window = await desktop.launch(environment);
+
+    pi.server.script(prompt, (sent, step) =>
+      step === 0
+        ? { toolCall: { name: "bash", arguments: { command: "printf approval-check" } } }
+        : {
+            text: lastToolResult(sent)?.includes("denied")
+              ? "The requested tool was denied."
+              : "The requested tool was allowed.",
+          },
+    );
+
+    let { window } = await pi.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     const created = await request(window, {
@@ -66,12 +61,9 @@ test("auto-approve runs a Mission's commands without approval cards, survives re
     const form = window.getByRole("form", { name: "New mission", exact: true });
     const harness = form.getByRole("button", { name: /^Model: / });
 
-    await expect(harness).toHaveAccessibleName(/^Model: Claude/);
+    await expect(harness).toHaveAccessibleName(/^Model: Fixture Lab/);
 
-    await harness.click();
-    const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
-    await picker.getByRole("button", { name: /^Claude/ }).click();
-    await picker.getByRole("option", { name: "Default (Fixture Opus)", exact: true }).click();
+    await choosePi(window, form);
 
     const autoMode = form.getByRole("button", { name: "Approval mode: Auto", exact: true });
 
@@ -101,7 +93,7 @@ test("auto-approve runs a Mission's commands without approval cards, survives re
     const locate = (page: typeof window) => ({
       approval: page.getByRole("region", { name: "Agent approval", exact: true }),
       activity: page.getByRole("region", { name: "Agent activity", exact: true }),
-      messages: page.getByRole("article", { name: "claude message", exact: true }),
+      messages: page.getByRole("article", { name: "Pi message", exact: true }),
     });
 
     let { approval, activity, messages } = locate(window);
@@ -137,7 +129,7 @@ test("auto-approve runs a Mission's commands without approval cards, survives re
 
     await desktop.close();
     await desktop.stopDaemon();
-    window = await desktop.launch(environment);
+    ({ window } = await pi.launch());
     await window.emulateMedia({ reducedMotion: "reduce" });
     await window.evaluate((missionId) => {
       location.hash = `/missions/${missionId}`;

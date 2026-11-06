@@ -1,87 +1,127 @@
 import { EffortLevel, type AgentAccountStatus, type AgentModel } from "@chef/domain";
-import { Effect, Match, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 
-import type { EngineAccounts } from "../Engine";
-import { unverifiedAccountStatus, type DetectedEngine } from "../EngineDetect";
-import { detectPi, piAuthStatus, piModelList, type PiInstallation, type PiModel } from "./PiProbe";
+import type { DetectedEngine, EngineAccounts } from "../Engine";
+import { piProviders } from "./PiProviders";
+import { loadPiSdk, type PiModel } from "./PiRuntime";
 
 const isEffortLevel = Schema.is(EffortLevel);
 
-const installationOf = (detected: DetectedEngine): PiInstallation | null =>
-  detected.available && detected.executable && detected.version
-    ? { executable: detected.executable, version: detected.version }
-    : null;
+const PiModelShape = Schema.Struct({
+  id: Schema.String,
+  name: Schema.optional(Schema.String),
+  provider: Schema.String,
+  reasoning: Schema.optional(Schema.Boolean),
+  thinkingLevelMap: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+});
 
-export function piAgentModel(model: PiModel): AgentModel {
-  const effortLevels = model.effortLevels.filter(isEffortLevel);
+const decodeModel = Schema.decodeUnknownOption(PiModelShape);
+
+const thinkingLevels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+
+export function piAgentModel(native: PiModel): AgentModel | null {
+  const model = Option.getOrUndefined(decodeModel(native));
+
+  if (!model) return null;
+
+  // SAFETY: xhigh and max exist only where the model maps them; null marks any level as unsupported.
+  const effortLevels = model.reasoning
+    ? thinkingLevels
+        .filter((level) => {
+          const mapped = model.thinkingLevelMap?.[level];
+
+          return (
+            mapped !== null && (level === "xhigh" || level === "max" ? mapped !== undefined : true)
+          );
+        })
+        .filter(isEffortLevel)
+    : [];
 
   return {
-    id: model.id,
-    name: model.name,
+    id: `${model.provider}/${model.id}`,
+    name: model.name ?? model.id,
     description: model.provider,
-    fastMode: false,
     reasoning: effortLevels.length > 0,
     effortLevels,
   };
 }
 
+const detectPi = (): Promise<DetectedEngine> =>
+  Effect.runPromise(
+    Effect.tryPromise(loadPiSdk).pipe(
+      Effect.match({
+        onSuccess: (sdk) => ({ available: true, version: sdk.VERSION, message: null }),
+        onFailure: (cause) => ({
+          available: false,
+          version: null,
+          message:
+            cause.cause instanceof Error
+              ? cause.cause.message
+              : "Chef couldn't load its Pi runtime.",
+        }),
+      }),
+    ),
+  );
+
 export const piAccounts: EngineAccounts = {
-  supportsProfiles: false,
-  profileSubscription: null,
-  profileDirectories: [],
-  profileEnvironment: async () => null,
   detect: detectPi,
-  authStatus: async (account, environment, detected) => {
-    const installation = installationOf(detected);
-
-    if (!installation) return unverifiedAccountStatus(account, detected);
-
-    const status = await Effect.runPromise(piAuthStatus(installation, { environment }));
+  authStatus: async (account, detected, pi) => {
     const base = {
       agentAccountId: account.id,
-      available: true,
+      available: detected.available,
       identity: null,
-      subscriptionType: null,
       version: detected.version,
     };
 
-    return Match.value(status).pipe(
-      Match.discriminatorsExhaustive("state")({
-        configured: ({ providers }): AgentAccountStatus => ({
-          ...base,
-          authentication: "ready",
-          authKind: "other",
-          message: `Pi uses its own provider sign-ins (${providers.join(", ")}). Billing depends on each provider.`,
+    if (!detected.available)
+      return {
+        ...base,
+        authentication: "unknown",
+        authKind: "unknown",
+        message: detected.message ?? "Pi is unavailable.",
+      };
+
+    return Effect.runPromise(
+      Effect.tryPromise(async () => {
+        const providers = await piProviders(pi);
+        const available = new Set((await pi.availableModels()).map((model) => model.provider));
+
+        return providers.filter((provider) => provider.configured && available.has(provider.id));
+      }).pipe(
+        Effect.match({
+          onSuccess: (usable): AgentAccountStatus =>
+            usable.length > 0
+              ? {
+                  ...base,
+                  authentication: "ready",
+                  authKind: "other",
+                  message: `Pi can use ${usable.map((provider) => provider.name).join(", ")}. Each provider bills its own usage.`,
+                }
+              : {
+                  ...base,
+                  authentication: "required",
+                  authKind: "unknown",
+                  message:
+                    "Pi has no model provider yet. Add an API key or sign in to one in Settings › Provider.",
+                },
+          onFailure: (cause): AgentAccountStatus => ({
+            ...base,
+            authentication: "unknown",
+            authKind: "unknown",
+            message:
+              `Pi's providers could not be verified. ${cause.cause instanceof Error ? cause.cause.message : ""}`.trim(),
+          }),
         }),
-        missing: (): AgentAccountStatus => ({
-          ...base,
-          authentication: "required",
-          authKind: "unknown",
-          message:
-            "Pi has no provider configured. Run pi in a terminal and use /login, or set a provider API key, then refresh providers.",
-        }),
-        unknown: ({ reason }): AgentAccountStatus => ({
-          ...base,
-          authentication: "unknown",
-          authKind: "unknown",
-          message: `Pi's providers could not be verified. ${reason}`,
-        }),
-      }),
+      ),
     );
   },
-  models: ({ executable, environment, signal }) =>
-    Effect.runPromise(
-      piModelList({ executable, version: "" }, { environment }).pipe(
-        Effect.map((models) => ({ models: models.map(piAgentModel), defaultModel: null })),
-        Effect.orElseSucceed(() => null),
-      ),
-      { signal },
-    ),
-  usage: async () => ({
-    status: "not-applicable",
-    subscriptionType: null,
-    windows: [],
-    message: "Pi doesn't report subscription quota.",
-  }),
-  loginTarget: null,
+  models: async ({ pi }) => {
+    const models = (await pi.availableModels()).flatMap((model) => {
+      const mapped = piAgentModel(model);
+
+      return mapped ? [mapped] : [];
+    });
+
+    return { models, defaultModel: null };
+  },
 };

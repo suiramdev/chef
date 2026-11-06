@@ -383,8 +383,8 @@ export function AnalyticsPage() {
           <Breakdown spending={spending} />
           <NiceToKnow spending={spending} />
           <p className="text-xs text-pretty text-muted-foreground">
-            Estimates reported by Claude Code at API prices, not your subscription bill. Rephrases
-            made before this page existed aren’t included.
+            Estimates reported by Pi at API prices, not your provider bill. Rephrases made before
+            this page existed aren’t included.
           </p>
         </>
       )}

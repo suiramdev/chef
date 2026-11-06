@@ -1,65 +1,225 @@
 /// <reference types="bun-types" />
 
 import { describe, expect, test } from "bun:test";
-import { realpath } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import {
+  access,
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 
-import type { AgentAccount } from "@chef/domain";
+import {
+  defaultMissionLayout,
+  type ApprovalRule,
+  type Mission,
+  type ToolActivity,
+  type ToolOperation,
+} from "@chef/domain";
+import {
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxText,
+  fauxThinking,
+  fauxToolCall,
+  getSystemMessageText,
+  type AssistantMessage,
+  type FauxProviderHandle,
+  type FauxResponseStep,
+  type Message,
+} from "@earendil-works/pi-ai";
 import { Cause, Effect, Exit, Option, Schema, Stream } from "effect";
 
-import { runAgent } from "../src/agents";
+import {
+  runAgent,
+  runEngineTurn,
+  type AgentApprovalRequest,
+  type AgentRequest,
+} from "../src/agents";
 import {
   EngineProtocolError,
   EngineTurnFailed,
   EngineUnavailable,
   type EngineEvent,
   type OpenSessionInput,
+  type GenerateInput,
 } from "../src/engines/Engine";
-import { clearDetectionCache } from "../src/engines/EngineDetect";
-import {
-  EngineOptionUnsupported,
-  unsupportedEngineOption,
-  type RequestedEngineOptions,
-} from "../src/engines/EngineOptions";
-import { EngineCrashed } from "../src/engines/EngineProcess";
-import { EngineRegistry } from "../src/engines/EngineRegistry";
+import { EngineOptionUnsupported } from "../src/engines/EngineOptions";
 import { piDriver } from "../src/engines/pi/PiDriver";
-import { piAuthStatus, piModelList } from "../src/engines/pi/PiProbe";
-import { openPiSession, type PiSession } from "../src/engines/pi/PiSession";
-import { runPromise } from "../src/errors";
-import { processTable } from "../src/processes";
 import {
-  assistantEnd,
-  assistantStart,
-  piSessionInput,
-  prompt,
-  textDelta,
-  thinkingDelta,
-  toolCall,
-  toolEnd,
-  toolStart,
-  withControlledPi,
-  type ControlledPi,
-  type PiScenario,
-} from "./controlled-pi";
+  PiRuntime,
+  type PiAccountRuntime,
+  type PiCredentialDatabase,
+} from "../src/engines/pi/PiRuntime";
+import { openPiSession, PiResultMissing, type PiSession } from "../src/engines/pi/PiSession";
+import { attempt, runPromise } from "../src/errors";
+import { withoutGitEnvironment } from "../src/processes";
+import { SecretStore } from "../src/secrets";
+import type { LiveRun } from "../src/threads";
+import { ApprovalBroker, type ApprovalRun } from "../src/threads/ApprovalBroker";
+import { DelegationService } from "../src/threads/DelegationService";
+import type { EventBody } from "../src/threads/EventProjector";
 
-const piAccount: AgentAccount = {
-  id: "5b0d3c1e-8f7a-4e2b-9c6d-1a2b3c4d5e6f",
-  harnessId: "pi",
-  name: "Pi default",
-  enabled: true,
-  configDirectory: null,
+interface ModelCall {
+  readonly messages: readonly Message[];
+  readonly model: string;
+  readonly reasoning: string | undefined;
+}
+
+interface PiHarness {
+  readonly directory: string;
+  readonly cwd: string;
+  readonly dataDirectory: string;
+  readonly sessionDirectory: string;
+  readonly faux: FauxProviderHandle;
+  readonly pi: PiAccountRuntime;
+  readonly calls: ModelCall[];
+  readonly input: (overrides?: Partial<OpenSessionInput>) => OpenSessionInput;
+}
+
+// SAFETY: the faux provider needs no credentials, so sessions never read or write this store.
+const noCredentials: PiCredentialDatabase = {
+  piCredential: async () => null,
+  piCredentialTypes: async () => [],
+  savePiCredential: async () => false,
+  deletePiCredential: async () => undefined,
 };
+
+const withTemporaryDirectory = (prefix: string, use: (directory: string) => Promise<void>) =>
+  runPromise(
+    Effect.acquireUseRelease(
+      attempt(async () => realpath(await mkdtemp(path.join(tmpdir(), prefix)))),
+      (directory) => attempt(() => use(directory)),
+      (directory) =>
+        attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),
+    ),
+  );
+
+const withPi = (
+  use: (pi: PiHarness) => Promise<void>,
+  { providers = true }: { readonly providers?: boolean } = {},
+) =>
+  withTemporaryDirectory("chef-pi-engine-", async (directory) => {
+    const cwd = path.join(directory, "workspace");
+    const dataDirectory = path.join(directory, "data");
+
+    await mkdir(cwd);
+    await mkdir(dataDirectory, { mode: 0o700 });
+
+    // SAFETY: one chunk per block keeps streamed deltas whole, so events compare exactly.
+    const faux = fauxProvider({
+      provider: "faux",
+      models: [
+        { id: "m1", name: "Faux One", reasoning: true },
+        { id: "m2", name: "Faux Two" },
+      ],
+      tokenSize: { min: 100_000, max: 100_000 },
+    });
+
+    const runtime = new PiRuntime({
+      dataDirectory,
+      database: noCredentials,
+      secrets: new SecretStore({
+        directory: dataDirectory,
+        backend: "file",
+        hasSealedSecrets: async () => false,
+      }),
+      nativeProviders: providers ? [faux.provider] : [],
+    });
+
+    const pi = runtime.account("5b0d3c1e-8f7a-4e2b-9c6d-1a2b3c4d5e6f");
+
+    await use({
+      directory,
+      cwd,
+      dataDirectory,
+      sessionDirectory: path.join(dataDirectory, "pi", "sessions"),
+      faux,
+      pi,
+      calls: [],
+      input: (overrides = {}) => ({
+        pi,
+        environment: process.env,
+        workspace: { cwd },
+        // SAFETY: always name the faux model, so a provider key in the developer's environment is never picked.
+        options: { model: "faux/m1", effort: null },
+        resume: Option.none(),
+        ...overrides,
+      }),
+    });
+  });
+
+// SAFETY: records what Pi sent the model, so tests read the thread the model actually saw.
+const answer =
+  (calls: ModelCall[], message: AssistantMessage): FauxResponseStep =>
+  (context, options, _state, model) => {
+    calls.push({
+      messages: structuredClone(context.messages),
+      model: `${model.provider}/${model.id}`,
+      reasoning: options?.reasoning,
+    });
+
+    return message;
+  };
+
+function said(message: Message): string | undefined {
+  if (message.role !== "user" && message.role !== "assistant") return undefined;
+  if (!Array.isArray(message.content)) return message.content;
+
+  let text = "";
+
+  for (const block of message.content) if (block.type === "text") text += block.text;
+
+  return text;
+}
+
+const thread = (call: ModelCall | undefined) =>
+  (call?.messages ?? []).flatMap((message) => {
+    const text = said(message);
+
+    return text === undefined ? [] : [`${message.role}: ${text}`];
+  });
+
+const systemText = (call: ModelCall | undefined) =>
+  (call?.messages ?? [])
+    .flatMap((message) => (message.role === "system" ? [getSystemMessageText(message)] : []))
+    .join("\n");
+
+function activeTools(call: ModelCall | undefined): string[] {
+  const tools = new Set<string>();
+
+  for (const message of call?.messages ?? []) {
+    if (message.role !== "system") continue;
+
+    for (const tool of message.toolsAdded ?? []) tools.add(tool.name);
+    for (const tool of message.toolsRemoved ?? []) tools.delete(tool.name);
+  }
+
+  return [...tools].sort();
+}
+
+const toolResults = (call: ModelCall | undefined) =>
+  (call?.messages ?? []).flatMap((message) =>
+    message.role === "toolResult"
+      ? [message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("")]
+      : [],
+  );
 
 type During = (session: PiSession, event: EngineEvent) => Effect.Effect<void, unknown>;
 
-const decodePid = Schema.decodeUnknownOption(Schema.Number);
-
-const consume = (session: PiSession, scenario: PiScenario, during?: During) =>
+const consume = (session: PiSession, prompt: string, during?: During) =>
   Effect.gen(function* () {
     const events: EngineEvent[] = [];
 
-    yield* session.startTurn({ prompt: prompt(scenario) });
+    yield* session.startTurn({ prompt });
 
     const exit = yield* session.events.pipe(
       Stream.tap((event) =>
@@ -72,18 +232,20 @@ const consume = (session: PiSession, scenario: PiScenario, during?: During) =>
       Effect.exit,
     );
 
-    return {
-      events,
-      failure: Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined,
-    };
+    return { events, failure: Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined };
   });
 
-const turn = (input: OpenSessionInput, scenario: PiScenario, during?: During) =>
+const allow: During = (session, event) =>
+  event.type === "approval.requested"
+    ? session.respond(event.requestId, Effect.succeed({ decision: "allow" }))
+    : Effect.void;
+
+const turn = (input: OpenSessionInput, prompt: string, during?: During) =>
   runPromise(
     Effect.scoped(
       Effect.gen(function* () {
         const session = yield* openPiSession(input);
-        const result = yield* consume(session, scenario, during);
+        const result = yield* consume(session, prompt, during);
 
         return { ...result, resumeToken: yield* session.resumeToken };
       }),
@@ -93,278 +255,516 @@ const turn = (input: OpenSessionInput, scenario: PiScenario, during?: During) =>
 const opening = (input: OpenSessionInput) =>
   runPromise(Effect.scoped(Effect.flip(openPiSession(input))));
 
-const sessionFile = (pi: ControlledPi) => path.join(pi.directory, "controlled-pi-session.jsonl");
+const exists = (file: string) =>
+  access(file).then(
+    () => true,
+    () => false,
+  );
 
-const opened = (pi: ControlledPi): EngineEvent[] => [
-  { type: "turn.started" },
-  { type: "generation.started", sessionId: "controlled-session" },
-  { type: "session.ready", resumeToken: { engine: "pi", value: sessionFile(pi) } },
-];
+const calling = (name: string, input: Parameters<typeof fauxToolCall>[1]) =>
+  fauxAssistantMessage([fauxToolCall(name, input)], { stopReason: "toolUse" });
 
-const usage = (complete: boolean, tokens = [0, 0, 0, 0], cost = 0): EngineEvent => ({
-  type: "usage.reported",
-  report: {
-    complete,
-    costUsd: cost,
-    durationMs: expect.any(Number),
-    apiDurationMs: null,
-    models: [
-      {
-        model: "controlled/model",
-        costUsd: cost,
-        inputTokens: tokens[0]!,
-        outputTokens: tokens[1]!,
-        cacheReadTokens: tokens[2]!,
-        cacheWriteTokens: tokens[3]!,
-      },
-    ],
-  },
-  sessionId: "controlled-session",
-  cumulative: true,
+const piMission = (approvalMode: Mission["approvalMode"]): Mission => ({
+  id: randomUUID(),
+  projectId: randomUUID(),
+  harnessId: "pi",
+  agentAccountId: null,
+  model: "faux/m1",
+  effort: null,
+  approvalMode,
+  name: "Pantry",
+  mode: "checkout",
+  workspaces: [],
+  layout: defaultMissionLayout,
+  lastActivityAt: new Date(0).toISOString(),
+  lastReadAt: null,
+  archivedAt: null,
 });
 
+const generation = (pi: PiHarness): GenerateInput => ({
+  kind: "title",
+  pi: pi.pi,
+  environment: process.env,
+  workspace: { cwd: pi.cwd },
+  options: { model: "faux/m1", effort: null },
+  prompt: "Name the basil shelf.",
+  systemPrompt: "You name pantry shelves.",
+  schema: {
+    type: "object",
+    additionalProperties: false,
+    required: ["title"],
+    properties: { title: { type: "string", minLength: 1 } },
+  },
+  tools: [],
+  toolDenial: { message: "Naming a shelf can't use tools." },
+  progress: () => Effect.void,
+});
+
+type Requested = Extract<EventBody, { readonly type: "approval-requested" }>;
+
+interface BrokerRun extends ApprovalRun<BrokerRun> {
+  children: Map<string, BrokerRun>;
+}
+
+// SAFETY: the real ApprovalBroker decides; only the user's clicks are scripted, answered as each request is shown.
+function withBroker(
+  pi: PiHarness,
+  approvalMode: Mission["approvalMode"],
+  decide: (event: Requested) => {
+    readonly decision: "allow" | "deny";
+    readonly scope?: "once" | "always";
+  },
+) {
+  const rules = new Map<string, ApprovalRule[]>();
+  const requested: Requested[] = [];
+  const responses: Promise<void>[] = [];
+  const run: BrokerRun = {
+    id: randomUUID(),
+    mission: piMission(approvalMode),
+    controller: new AbortController(),
+    approvals: new Map(),
+    children: new Map(),
+    ended: false,
+  };
+
+  const broker: ApprovalBroker<BrokerRun> = new ApprovalBroker<BrokerRun>({
+    database: {
+      approvalRules: async (repositoryId) => rules.get(repositoryId) ?? [],
+      addApprovalRule: async (repositoryId, rule) => {
+        rules.set(repositoryId, [...(rules.get(repositoryId) ?? []), rule]);
+      },
+    },
+    run: (missionId) => (missionId === run.mission.id ? run : undefined),
+    emit: async (_run, events) => {
+      for (const event of events) {
+        if (event.type !== "approval-requested") continue;
+        const { decision, scope } = decide(event);
+
+        requested.push(event);
+        responses.push(
+          broker.respond(run.mission.id, event.approvalId, decision, undefined, scope),
+        );
+      }
+    },
+  });
+
+  const onApproval = broker.permission(run, {
+    scope: {
+      cwd: pi.cwd,
+      workspaces: [{ repositoryId: "pantry", repositoryName: "Pantry", workspacePath: pi.cwd }],
+    },
+    protectedDirectories: [],
+  });
+
+  return {
+    rules,
+    requested,
+    responses,
+    request: (overrides: Partial<AgentRequest>): AgentRequest => ({
+      harnessId: "pi",
+      pi: pi.pi,
+      environment: process.env,
+      model: "faux/m1",
+      effort: null,
+      approvalMode,
+      prompt: "",
+      cwd: pi.cwd,
+      resume: null,
+      signal: run.controller.signal,
+      onApproval,
+      ...overrides,
+    }),
+  };
+}
+
+const texts = (events: readonly EngineEvent[]) =>
+  events.flatMap((event) => (event.type === "message.delta" ? [event.text] : [])).join("");
+
+async function until(ready: () => Promise<boolean>, what: string, timeoutMs = 5_000) {
+  const deadline = Date.now() + timeoutMs;
+
+  while (!(await ready())) {
+    if (Date.now() > deadline)
+      throw new Error(`Timed out after ${timeoutMs}ms waiting for ${what}.`);
+
+    // SAFETY: process and file state offer no signal to await; poll the condition against a deadline.
+    await Bun.sleep(20);
+  }
+}
+
+// SAFETY: `ps` lists processes on both Linux and macOS (Linux-only /proc isn't on macOS); a zombie (state Z) has exited, so only live processes match.
+async function processesRunning(marker: string): Promise<number[]> {
+  const { stdout } = await promisify(execFile)("ps", ["-A", "-o", "pid=,stat=,command="]);
+
+  return stdout.split("\n").flatMap((line) => {
+    const [, pid, state, command] = /^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(line) ?? [];
+
+    return pid &&
+      !state!.startsWith("Z") &&
+      command!.includes(marker) &&
+      Number(pid) !== process.pid
+      ? [Number(pid)]
+      : [];
+  });
+}
+
+let sleepers = 0;
+
+// SAFETY: the fractional duration makes the sleep's own command line unique to this test.
+const sleeper = () => `sleep 60.${process.pid}${++sleepers}`;
+
+// SAFETY: a failing test must not leave its minute-long sleep behind; a pid already gone is fine.
+const withSleeper = (use: (marker: string) => Promise<void>) =>
+  runPromise(
+    Effect.acquireUseRelease(
+      Effect.sync(sleeper),
+      (marker) => attempt(() => use(marker)),
+      (marker) =>
+        attempt(async () => {
+          for (const pid of await processesRunning(marker)) process.kill(pid, "SIGKILL");
+        }).pipe(Effect.ignore),
+    ),
+  );
+
+const SavedUsage = Schema.Struct({
+  input: Schema.Number,
+  output: Schema.Number,
+  cacheRead: Schema.Number,
+  cacheWrite: Schema.Number,
+  cost: Schema.Struct({ total: Schema.Number }),
+});
+
+type SavedUsage = typeof SavedUsage.Type;
+
+const decodeAssistantEntry = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      type: Schema.Literal("message"),
+      message: Schema.Struct({ role: Schema.Literal("assistant"), usage: SavedUsage }),
+    }),
+  ),
+);
+
+// SAFETY: Pi's session file is the record of what each model call cost, independent of the stats Chef reports.
+const savedUsage = async (file: string): Promise<SavedUsage[]> =>
+  (await readFile(file, "utf8"))
+    .split("\n")
+    .flatMap((line) => Option.toArray(decodeAssistantEntry(line)))
+    .map((entry) => entry.message.usage);
+
+const totalUsage = (
+  usages: readonly SavedUsage[],
+  model: string,
+  sessionId: string,
+): EngineEvent => {
+  const sum = (pick: (usage: SavedUsage) => number) =>
+    usages.reduce((total, usage) => total + pick(usage), 0);
+
+  return {
+    type: "usage.reported",
+    sessionId,
+    cumulative: true,
+    report: {
+      complete: true,
+      costUsd: sum((usage) => usage.cost.total),
+      durationMs: expect.any(Number),
+      apiDurationMs: null,
+      models: [
+        {
+          model,
+          costUsd: sum((usage) => usage.cost.total),
+          inputTokens: sum((usage) => usage.input),
+          outputTokens: sum((usage) => usage.output),
+          cacheReadTokens: sum((usage) => usage.cacheRead),
+          cacheWriteTokens: sum((usage) => usage.cacheWrite),
+        },
+      ],
+    },
+  };
+};
+
+const sessionId = (events: readonly EngineEvent[]) =>
+  events.flatMap((event) => (event.type === "generation.started" ? [event.sessionId] : []))[0];
+
+const assign = (values: ReadonlyMap<string, string | undefined>) => {
+  for (const [key, value] of values)
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+};
+
+// SAFETY: restores every variable it touched, so no later test file sees this test's environment.
+const withEnvironment = (
+  changes: Readonly<Record<string, string | undefined>>,
+  use: () => Promise<void>,
+) =>
+  runPromise(
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        const saved = new Map(Object.keys(changes).map((key) => [key, process.env[key]]));
+
+        assign(new Map(Object.entries(changes)));
+
+        return saved;
+      }),
+      () => attempt(use),
+      (saved) => Effect.sync(() => assign(saved)),
+    ),
+  );
+
 describe("Pi engine session", () => {
-  test("streams thinking, text and a tool call, then reports cumulative usage", () =>
-    withControlledPi(async (pi) => {
-      const { events, failure, resumeToken } = await turn(piSessionInput(pi), {
-        steps: [
-          assistantStart(),
-          thinkingDelta("Plan the pantry."),
-          textDelta("Checking the shelves."),
-          toolCall("call-1", "bash"),
-          assistantEnd("toolUse"),
-          toolStart("call-1", "bash", { command: "ls -la" }),
-          toolEnd("call-1", "bash"),
-          assistantStart(),
-          textDelta("Done."),
-          assistantEnd("stop"),
-        ],
-        usage: { input: 120, output: 45, cacheRead: 30, cacheWrite: 5, cost: 0.0125 },
+  test("streams reasoning, text and a bash call, and reports Pi's cumulative usage", () =>
+    withPi(async (pi) => {
+      pi.faux.setResponses([
+        answer(
+          pi.calls,
+          fauxAssistantMessage(
+            [
+              fauxThinking("Plan the pantry."),
+              fauxText("Checking the shelves."),
+              fauxToolCall("bash", { command: "echo stocked" }, { id: "call-1" }),
+            ],
+            { stopReason: "toolUse" },
+          ),
+        ),
+        answer(pi.calls, fauxAssistantMessage("Done.")),
+        answer(pi.calls, fauxAssistantMessage("Still stocked.")),
+      ]);
+
+      const { first, second, resumeToken } = await runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const session = yield* openPiSession(pi.input());
+            const first = yield* consume(session, "Check the pantry.", allow);
+            const second = yield* consume(session, "Again?");
+
+            return { first, second, resumeToken: yield* session.resumeToken };
+          }),
+        ),
+      );
+
+      const file = Option.getOrThrow(resumeToken).value;
+      const id = sessionId(first.events)!;
+      const usages = await savedUsage(file);
+      const bash = (status: ToolActivity["status"], operation: ToolOperation): EngineEvent => ({
+        type: "tool.updated",
+        kind: "execute",
+        activity: { callId: "call-1", toolName: "bash", status, operation },
       });
 
-      expect(failure).toBeUndefined();
-      expect(resumeToken).toEqual(Option.some({ engine: "pi", value: sessionFile(pi) }));
-      expect(events).toEqual([
-        ...opened(pi),
+      expect(first.failure).toBeUndefined();
+      expect(path.dirname(file)).toBe(pi.sessionDirectory);
+      expect(path.basename(file)).toEndWith(`_${id}.jsonl`);
+      expect(first.events).toEqual([
+        { type: "turn.started" },
+        { type: "generation.started", sessionId: id },
+        { type: "session.ready", resumeToken: { engine: "pi", value: file } },
         { type: "reasoning.delta", text: "Plan the pantry." },
         { type: "message.delta", text: "Checking the shelves." },
+        bash("pending", {}),
+        bash("running", { command: "echo stocked" }),
         {
-          type: "tool.updated",
-          kind: "execute",
-          activity: { callId: "call-1", toolName: "bash", status: "pending", operation: {} },
-        },
-        {
-          type: "tool.updated",
-          kind: "execute",
-          activity: {
+          type: "approval.requested",
+          requestId: "1",
+          request: {
+            toolName: "Bash",
+            input: JSON.stringify({ command: "echo stocked" }),
             callId: "call-1",
-            toolName: "bash",
-            status: "running",
-            operation: { command: "ls -la" },
+            action: { kind: "command", command: "echo stocked" },
+            signal: expect.any(AbortSignal),
           },
         },
-        {
-          type: "tool.updated",
-          kind: "execute",
-          activity: {
-            callId: "call-1",
-            toolName: "bash",
-            status: "completed",
-            operation: { command: "ls -la" },
-          },
-        },
+        bash("completed", { command: "echo stocked" }),
         { type: "message.delta", text: "\n\n" },
         { type: "message.delta", text: "Done." },
-        usage(true, [120, 45, 30, 5], 0.0125),
+        totalUsage(usages.slice(0, 2), "faux/m1", id),
         { type: "turn.completed", structuredOutput: undefined, status: "completed" },
       ]);
 
-      const [launch] = await pi.log();
-
-      expect(launch?.argv).toEqual(["--mode", "rpc", "--no-approve"]);
+      expect(toolResults(pi.calls[1])).toEqual(["stocked\n"]);
+      expect(usages).toHaveLength(3);
+      expect(second.failure).toBeUndefined();
+      expect(second.events).toEqual([
+        { type: "turn.started" },
+        { type: "generation.started", sessionId: id },
+        { type: "message.delta", text: "Still stocked." },
+        totalUsage(usages, "faux/m1", id),
+        { type: "turn.completed", structuredOutput: undefined, status: "completed" },
+      ]);
     }));
 
-  test("refuses to open on Pi 0.73.1 with an update message", () =>
-    withControlledPi(async (pi) => {
-      const refusal = await opening({
-        ...piSessionInput(pi),
-        environment: {
-          ...piSessionInput(pi).environment,
-          CHEF_PI_VERSION: "0.73.1",
-        },
-      });
+  test("a provider error ends the turn as failed with its message", () =>
+    withPi(async (pi) => {
+      pi.faux.setResponses([
+        fauxAssistantMessage([fauxText("Trying.")], {
+          stopReason: "error",
+          errorMessage: "The pantry is closed.",
+        }),
+      ]);
 
-      expect(refusal).toBeInstanceOf(EngineUnavailable);
-      expect(String(refusal)).toContain("Pi 0.73.1 is not supported");
-      expect(String(refusal)).toContain(">=0.79.0");
-      expect(String(refusal)).toContain("Update Pi");
-      expect(await pi.log()).toEqual([]);
-    }));
+      const { events, failure } = await turn(pi.input(), "Open it.");
 
-  test("refuses to open on Pi 0.79.0-beta.1 (prerelease below 0.79.0)", () =>
-    withControlledPi(async (pi) => {
-      const refusal = await opening({
-        ...piSessionInput(pi),
-        environment: {
-          ...piSessionInput(pi).environment,
-          CHEF_PI_VERSION: "0.79.0-beta.1",
-        },
-      });
+      expect(failure instanceof EngineTurnFailed && failure.cause).toEqual(
+        new Error("The pantry is closed."),
+      );
 
-      expect(refusal).toBeInstanceOf(EngineUnavailable);
-      expect(String(refusal)).toContain("Pi 0.79.0-beta.1 is not supported");
-      expect(String(refusal)).toContain(">=0.79.0");
-      expect(String(refusal)).toContain("Update Pi");
-      expect(await pi.log()).toEqual([]);
-    }));
-
-  test("opens on Pi 0.79.0 with --no-approve and completes a turn", () =>
-    withControlledPi(async (pi) => {
-      const input = {
-        ...piSessionInput(pi),
-        environment: {
-          ...piSessionInput(pi).environment,
-          CHEF_PI_VERSION: "0.79.0",
-        },
-      };
-
-      const { events, failure } = await turn(input, {
-        steps: [assistantStart(), textDelta("Hello from 0.79."), assistantEnd()],
-      });
-
-      expect(failure).toBeUndefined();
       expect(events.at(-1)).toEqual({
         type: "turn.completed",
         structuredOutput: undefined,
-        status: "completed",
+        status: "failed",
+        error: "The pantry is closed.",
       });
-
-      const [launch] = await pi.log();
-
-      expect(launch?.argv).toEqual(["--mode", "rpc", "--no-approve"]);
     }));
 
-  test("opens on Pi 1.1.0 with --no-approve and completes a turn", () =>
-    withControlledPi(async (pi) => {
-      const input = {
-        ...piSessionInput(pi),
-        environment: {
-          ...piSessionInput(pi).environment,
-          CHEF_PI_VERSION: "1.1.0",
-        },
-      };
-
-      const { events, failure } = await turn(input, {
-        steps: [assistantStart(), textDelta("Hello from 1.1."), assistantEnd()],
-      });
-
-      expect(failure).toBeUndefined();
-      expect(events.at(-1)).toEqual({
-        type: "turn.completed",
-        structuredOutput: undefined,
-        status: "completed",
-      });
-
-      const [launch] = await pi.log();
-
-      expect(launch?.argv).toEqual(["--mode", "rpc", "--no-approve"]);
-    }));
-
-  test("interrupt aborts Pi and ends the turn as interrupted with the caller's reason", () =>
-    withControlledPi(async (pi) => {
-      const reason = new Error("Run stopped by you.");
-      const { events, failure } = await turn(
-        piSessionInput(pi),
-        { steps: [assistantStart(), textDelta("Working."), { await: "abort" }] },
-        (session, event) =>
-          event.type === "message.delta" ? session.interrupt(reason) : Effect.void,
-      );
-
-      expect(failure).toBeInstanceOf(EngineTurnFailed);
-      expect(failure instanceof EngineTurnFailed && failure.cause).toBe(reason);
-      expect(events.slice(-2)).toEqual([
-        usage(false),
-        { type: "turn.completed", structuredOutput: undefined, status: "interrupted" },
+  test("resuming with the token continues the same thread", () =>
+    withPi(async (pi) => {
+      pi.faux.setResponses([
+        answer(pi.calls, fauxAssistantMessage("Noted: basil.")),
+        answer(pi.calls, fauxAssistantMessage("You asked for basil.")),
       ]);
 
-      expect((await pi.log()).filter((entry) => entry.type === "abort")).toHaveLength(1);
-    }));
+      const first = await turn(pi.input(), "Remember basil.");
+      const token = Option.getOrThrow(first.resumeToken);
+      const resumed = await turn(pi.input({ resume: Option.some(token) }), "What did I ask?");
 
-  test("Stop still reports usage when get_session_stats answers after a slow window", () =>
-    withControlledPi(async (pi) => {
-      const reason = new Error("Run stopped by you.");
-      const input = {
-        ...piSessionInput(pi),
-        environment: {
-          ...piSessionInput(pi).environment,
-          CHEF_PI_STATS_DELAY_MS: "2500",
-        },
-      };
-
-      const started = Date.now();
-      const { events, failure } = await turn(
-        input,
-        { steps: [assistantStart(), textDelta("Working."), { await: "abort" }] },
-        (session, event) =>
-          event.type === "message.delta" ? session.interrupt(reason) : Effect.void,
-      );
-
-      expect(failure).toBeInstanceOf(EngineTurnFailed);
-      expect(failure instanceof EngineTurnFailed && failure.cause).toBe(reason);
-      expect(events.slice(-2)).toEqual([
-        usage(false),
-        { type: "turn.completed", structuredOutput: undefined, status: "interrupted" },
+      expect(resumed.failure).toBeUndefined();
+      expect(thread(pi.calls[1])).toEqual([
+        "user: Remember basil.",
+        "assistant: Noted: basil.",
+        "user: What did I ask?",
       ]);
 
-      expect(Date.now() - started).toBeGreaterThanOrEqual(2_400);
-      expect(Date.now() - started).toBeLessThan(6_000);
+      expect(resumed.resumeToken).toEqual(Option.some(token));
+      expect(resumed.events.slice(0, 3)).toEqual([
+        { type: "turn.started" },
+        { type: "generation.started", sessionId: sessionId(first.events)! },
+        { type: "session.ready", resumeToken: token },
+      ]);
     }));
 
-  test("a Pi RPC that never answers fails within the request timeout and is killed", () =>
-    withControlledPi(async (pi) => {
-      const input = {
-        ...piSessionInput(pi),
-        environment: { ...piSessionInput(pi).environment, CHEF_PI_SILENT: "get_state" },
-      };
+  test("refuses a resume token outside Chef's session directory", () =>
+    withPi(async (pi) => {
+      pi.faux.setResponses([fauxAssistantMessage("Saved.")]);
 
-      const started = Date.now();
-      const error = await runPromise(
-        Effect.scoped(Effect.flip(openPiSession(input, "300 millis"))),
+      const saved = Option.getOrThrow((await turn(pi.input(), "Save this.")).resumeToken);
+      const elsewhere = path.join(pi.directory, "elsewhere");
+      const copy = path.join(elsewhere, path.basename(saved.value));
+
+      await mkdir(elsewhere);
+      await copyFile(saved.value, copy);
+
+      for (const value of [copy, path.relative(pi.sessionDirectory, copy), pi.sessionDirectory]) {
+        const refusal = await opening(pi.input({ resume: Option.some({ engine: "pi", value }) }));
+
+        expect(refusal).toBeInstanceOf(EngineUnavailable);
+        expect(refusal.message).toContain("saved outside Chef");
+      }
+
+      expect(pi.faux.state.callCount).toBe(1);
+    }));
+
+  test("steers and queues a follow-up into a running turn, one turn at a time", () =>
+    withPi(async (pi) => {
+      const gate = path.join(pi.directory, "gate");
+
+      pi.faux.setResponses([
+        answer(
+          pi.calls,
+          fauxAssistantMessage(
+            [
+              fauxToolCall(
+                "bash",
+                { command: `while [ ! -e '${gate}' ]; do sleep 0.02; done; echo opened` },
+                { id: "wait" },
+              ),
+            ],
+            { stopReason: "toolUse" },
+          ),
+        ),
+        answer(pi.calls, fauxAssistantMessage("Switching to pnpm.")),
+        answer(pi.calls, fauxAssistantMessage("Summary: pnpm.")),
+      ]);
+
+      const { outside, refused, result } = await runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const session = yield* openPiSession(pi.input());
+            const outside = yield* Effect.flip(session.steer({ prompt: "Too early." }));
+            let refused: unknown;
+
+            const result = yield* consume(session, "Install the deps.", (current, event) =>
+              event.type === "tool.updated" && event.activity.status === "running"
+                ? Effect.gen(function* () {
+                    refused = yield* Effect.flip(current.startTurn({ prompt: "Another." }));
+
+                    yield* current.steer({ prompt: "Use pnpm." });
+                    yield* current.followUp({ prompt: "Then summarize." });
+                    yield* Effect.promise(() => writeFile(gate, ""));
+                  })
+                : allow(current, event),
+            );
+
+            return { outside, refused, result };
+          }),
+        ),
       );
 
-      expect(error).toBeInstanceOf(EngineUnavailable);
-      expect(error instanceof EngineUnavailable && error.message).toContain("get_state");
-      expect(Date.now() - started).toBeLessThan(5_000);
+      expect(outside).toEqual(new EngineProtocolError({ message: "Pi has no running turn." }));
+      expect(refused).toBeInstanceOf(EngineProtocolError);
+      expect(result.failure).toBeUndefined();
+      expect(pi.calls).toHaveLength(3);
+      expect(thread(pi.calls[1]).at(-1)).toBe("user: Use pnpm.");
+      expect(thread(pi.calls[2]).slice(-2)).toEqual([
+        "assistant: Switching to pnpm.",
+        "user: Then summarize.",
+      ]);
 
-      const launches = (await pi.log()).filter((entry) => entry.argv !== undefined);
-      const pid = launches[0]?.pid;
-
-      expect(typeof pid).toBe("number");
-
-      const table = await processTable();
-
-      expect(table.some((entry) => entry.pid === pid)).toBe(false);
+      expect(texts(result.events)).toBe("Switching to pnpm.\n\nSummary: pnpm.");
+      expect(result.events.filter((event) => event.type === "turn.completed")).toEqual([
+        { type: "turn.completed", structuredOutput: undefined, status: "completed" },
+      ]);
     }));
 
-  test(
-    "Stop while get_session_stats never answers still ends the turn",
-    () =>
-      withControlledPi(async (pi) => {
+  test("interrupt stops Pi's running bash and ends the turn with the caller's reason", () =>
+    withSleeper((marker) =>
+      withPi(async (pi) => {
+        pi.faux.setResponses([
+          fauxAssistantMessage([fauxToolCall("bash", { command: marker }, { id: "sleep" })], {
+            stopReason: "toolUse",
+          }),
+          fauxAssistantMessage("Never asked for."),
+        ]);
+
         const reason = new Error("Run stopped by you.");
-        const input = {
-          ...piSessionInput(pi),
-          environment: {
-            ...piSessionInput(pi).environment,
-            CHEF_PI_SILENT: "get_session_stats",
-          },
-        };
+        let interruptedAt = 0;
 
-        const started = Date.now();
-        const { events, failure } = await turn(
-          input,
-          { steps: [assistantStart(), textDelta("Working."), { await: "abort" }] },
-          (session, event) =>
-            event.type === "message.delta" ? session.interrupt(reason) : Effect.void,
+        const { events, failure, leftAfterTurn } = await runPromise(
+          Effect.scoped(
+            Effect.gen(function* () {
+              const session = yield* openPiSession(pi.input());
+              const result = yield* consume(session, "Wait a minute.", (current, event) =>
+                event.type === "approval.requested"
+                  ? Effect.gen(function* () {
+                      yield* allow(current, event);
+                      yield* Effect.promise(() =>
+                        until(async () => (await processesRunning(marker)).length > 0, marker),
+                      );
+
+                      interruptedAt = Date.now();
+                      yield* current.interrupt(reason);
+                    })
+                  : Effect.void,
+              );
+
+              const stoppedIn = Date.now() - interruptedAt;
+
+              // SAFETY: checked while the session is still open, so the abort itself, not disposal, stopped the child.
+              yield* Effect.promise(() =>
+                until(async () => (await processesRunning(marker)).length === 0, "no sleep left"),
+              );
+
+              return { ...result, leftAfterTurn: stoppedIn };
+            }),
+          ),
         );
 
         expect(failure).toBeInstanceOf(EngineTurnFailed);
@@ -375,704 +775,667 @@ describe("Pi engine session", () => {
           status: "interrupted",
         });
 
-        expect(events.some((event) => event.type === "usage.reported")).toBe(false);
-        expect(Date.now() - started).toBeGreaterThanOrEqual(4_500);
-        expect(Date.now() - started).toBeLessThan(8_000);
+        expect(events.at(-2)).toMatchObject({
+          type: "usage.reported",
+          report: { complete: false },
+        });
+
+        expect(leftAfterTurn).toBeLessThan(4_000);
+        expect(pi.faux.getPendingResponseCount()).toBe(1);
       }),
-    { timeout: 15_000 },
-  );
+    ));
 
-  test("Stop kills a Pi that ignores abort around the 3s grace", () =>
-    withControlledPi(async (pi) => {
-      const reason = new Error("Run stopped by you.");
-      const input = {
-        ...piSessionInput(pi),
-        environment: {
-          ...piSessionInput(pi).environment,
-          CHEF_PI_SILENT: "abort",
-        },
-      };
-
-      const started = Date.now();
-      const { events, failure } = await turn(
-        input,
-        { steps: [assistantStart(), textDelta("Working."), { await: "abort" }] },
-        (session, event) =>
-          event.type === "message.delta" ? session.interrupt(reason) : Effect.void,
-      );
-
-      const elapsed = Date.now() - started;
-
-      expect(failure).toBeInstanceOf(EngineTurnFailed);
-      expect(failure instanceof EngineTurnFailed && failure.cause).toBe(reason);
-      expect(events.at(-1)).toEqual({
-        type: "turn.completed",
-        structuredOutput: undefined,
-        status: "interrupted",
-      });
-
-      expect(elapsed).toBeGreaterThanOrEqual(2_500);
-      expect(elapsed).toBeLessThan(5_000);
-
-      const launches = (await pi.log()).filter((entry) => entry.argv !== undefined);
-      const pid = Option.getOrThrow(decodePid(launches[0]?.pid));
-
-      expect(
-        (await processTable()).some((entry) => entry.pid === pid && !entry.state.startsWith("Z")),
-      ).toBe(false);
-    }));
-
-  test("Stop does not kill a healthy Pi that finishes abort within ~1.5s", () =>
-    withControlledPi(async (pi) => {
-      const reason = new Error("Run stopped by you.");
-
-      const result = await runPromise(
-        Effect.scoped(
-          Effect.gen(function* () {
-            const session = yield* openPiSession(piSessionInput(pi));
-            const events: EngineEvent[] = [];
-            let failure: unknown;
-
-            yield* session.startTurn({
-              prompt: prompt({
-                steps: [
-                  assistantStart(),
-                  textDelta("Working."),
-                  { await: "abort", delayMs: 1_500 },
-                ],
-              }),
-            });
-
-            const started = Date.now();
-            const exit = yield* session.events.pipe(
-              Stream.tap((event) =>
-                Effect.gen(function* () {
-                  events.push(event);
-
-                  if (event.type === "message.delta") yield* session.interrupt(reason);
-                }),
-              ),
-              Stream.runDrain,
-              Effect.exit,
-            );
-
-            const elapsed = Date.now() - started;
-
-            if (Exit.isFailure(exit)) failure = Cause.squash(exit.cause);
-
-            const launches = (yield* Effect.promise(() => pi.log())).filter(
-              (entry) => entry.argv !== undefined,
-            );
-
-            const pid = Option.getOrThrow(decodePid(launches[0]?.pid));
-            const msPastAbortGrace = 3_500 - (Date.now() - started);
-
-            if (msPastAbortGrace > 0) yield* Effect.promise(() => Bun.sleep(msPastAbortGrace));
-
-            const table = yield* Effect.promise(() => processTable());
-            const survivedAbortGrace = table.some(
-              (entry) => entry.pid === pid && !entry.state.startsWith("Z"),
-            );
-
-            return { events, failure, elapsed, survivedAbortGrace, pid };
+  test("closing the session mid-turn leaves no tool process behind", () =>
+    withSleeper((marker) =>
+      withPi(async (pi) => {
+        pi.faux.setResponses([
+          fauxAssistantMessage([fauxToolCall("bash", { command: marker }, { id: "sleep" })], {
+            stopReason: "toolUse",
           }),
-        ),
-      );
+          fauxAssistantMessage("Never asked for."),
+        ]);
 
-      expect(result.failure).toBeInstanceOf(EngineTurnFailed);
-      expect(result.failure instanceof EngineTurnFailed && result.failure.cause).toBe(reason);
-      expect(result.events.at(-1)).toEqual({
-        type: "turn.completed",
-        structuredOutput: undefined,
-        status: "interrupted",
-      });
+        await runPromise(
+          Effect.scoped(
+            Effect.gen(function* () {
+              const session = yield* openPiSession(pi.input());
 
-      expect(result.elapsed).toBeGreaterThanOrEqual(1_200);
-      expect(result.elapsed).toBeLessThan(2_800);
-      expect(result.survivedAbortGrace).toBe(true);
-      expect((await pi.log()).filter((entry) => entry.type === "abort")).toHaveLength(1);
-    }));
+              yield* session.startTurn({ prompt: "Wait a minute." });
+              yield* session.events.pipe(
+                Stream.tap((event) => allow(session, event)),
+                Stream.takeUntil((event) => event.type === "approval.requested"),
+                Stream.runDrain,
+              );
 
-  test("a Stop while Pi is still opening ends runAgent with the reason", () =>
-    withControlledPi(async (pi) => {
-      const controller = new AbortController();
-      const reason = new Error("Run stopped by you.");
+              yield* Effect.promise(() =>
+                until(async () => (await processesRunning(marker)).length > 0, marker),
+              );
+            }),
+          ),
+        );
 
-      const environment = {
-        ...process.env,
-        CHEF_PI_LOG: pi.logFile,
-        CHEF_PI_SILENT: "get_state",
-      };
+        await until(async () => (await processesRunning(marker)).length === 0, "no sleep left");
 
-      const running = runAgent({
-        harnessId: "pi",
-        executable: pi.executable,
-        environment,
-        model: null,
-        effort: null,
-        fastMode: false,
-        launchArguments: [],
-        autoCompactWindow: null,
-        prompt: prompt({ steps: [assistantStart(), assistantEnd()] }),
-        cwd: pi.directory,
-        directories: [],
-        resume: null,
-        signal: controller.signal,
-        onApproval: async () => ({ decision: "deny" as const }),
-      }).catch((cause: unknown) => cause);
+        expect(pi.faux.getPendingResponseCount()).toBe(1);
+      }),
+    ));
 
-      while (!(await pi.log()).some((entry) => entry.type === "get_state")) await Bun.sleep(20);
-
-      controller.abort(reason);
-
-      expect(await running).toBe(reason);
-    }));
-
-  test("an assistant error ends the turn as failed with Pi's message", () =>
-    withControlledPi(async (pi) => {
-      const { events, failure } = await turn(piSessionInput(pi), {
-        steps: [assistantStart(), textDelta("Trying."), assistantEnd("error", "429 rate limited")],
-      });
-
-      expect(failure instanceof EngineTurnFailed && failure.cause).toEqual(
-        new Error("429 rate limited"),
-      );
-
-      expect(events.at(-1)).toEqual({
-        type: "turn.completed",
-        structuredOutput: undefined,
-        status: "failed",
-        error: "429 rate limited",
-      });
-    }));
-
-  test("a prompt Pi rejects, such as a missing API key, fails the turn instead of hanging", () =>
-    withControlledPi(async (pi) => {
-      const { events, failure } = await turn(piSessionInput(pi), {
-        promptError: "No API key found for the selected model.",
-      });
-
-      expect(failure instanceof EngineTurnFailed && failure.cause).toEqual(
-        new Error("No API key found for the selected model."),
-      );
-
-      expect(events).toEqual([
-        ...opened(pi),
-        usage(false),
-        {
-          type: "turn.completed",
-          structuredOutput: undefined,
-          status: "failed",
-          error: "No API key found for the selected model.",
-        },
-      ]);
-    }));
-
-  test("cancels extension dialogs, surfaces them and notifications as notices, ignores UI chrome", () =>
-    withControlledPi(async (pi) => {
-      const { events, failure } = await turn(piSessionInput(pi), {
-        steps: [
-          assistantStart(),
-          {
-            type: "extension_ui_request",
-            id: "ui-1",
-            method: "confirm",
-            title: "Allow rm -rf?",
-            message: "This deletes the pantry.",
-          },
-          { await: "extension_ui_response", id: "ui-1" },
-          {
-            type: "extension_ui_request",
-            id: "ui-2",
-            method: "notify",
-            message: "Lint passed.",
-            notifyType: "info",
-          },
-          {
-            type: "extension_ui_request",
-            id: "ui-3",
-            method: "setStatus",
-            statusKey: "lint",
-            statusText: "busy",
-          },
-          assistantEnd(),
-        ],
-      });
-
-      expect(failure).toBeUndefined();
-      expect(events.slice(3, -2)).toEqual([
-        {
-          type: "notice",
-          level: "warning",
-          text: 'A Pi extension asked "Allow rm -rf?". Chef cancelled it because Pi runs in auto mode without dialogs.',
-        },
-        {
-          type: "message.delta",
-          text: 'extension answered {"type":"extension_ui_response","id":"ui-1","cancelled":true}',
-        },
-        { type: "notice", level: "info", text: "Lint passed." },
+  test("selects the model and thinking level, and switches them mid-session", () =>
+    withPi(async (pi) => {
+      pi.faux.setResponses([
+        answer(pi.calls, fauxAssistantMessage("One.")),
+        answer(pi.calls, fauxAssistantMessage("Two.")),
+        answer(pi.calls, fauxAssistantMessage("Three.")),
       ]);
 
-      expect((await pi.log()).filter((entry) => entry.type === "extension_ui_response")).toEqual([
-        { type: "extension_ui_response", id: "ui-1", cancelled: true },
-      ]);
-    }));
-
-  test("resumes through switch_session with the session file path as the token", () =>
-    withControlledPi(async (pi) => {
-      const file = path.join(pi.directory, "mission-7.jsonl");
-      const { events, resumeToken } = await turn(piSessionInput(pi, { resume: file }), {
-        steps: [assistantStart(), textDelta("Back."), assistantEnd()],
-      });
-
-      expect(resumeToken).toEqual(Option.some({ engine: "pi", value: file }));
-      expect(events.slice(0, 3)).toEqual([
-        { type: "turn.started" },
-        { type: "generation.started", sessionId: "resumed-mission-7.jsonl" },
-        { type: "session.ready", resumeToken: { engine: "pi", value: file } },
-      ]);
-
-      expect((await pi.log()).find((entry) => entry.type === "switch_session")).toMatchObject({
-        sessionPath: file,
-      });
-    }));
-
-  test("a resume Pi refuses or an extension cancels fails the session with a typed error", () =>
-    withControlledPi(async (pi) => {
-      const missing = await opening(piSessionInput(pi, { resume: "/gone/missing.jsonl" }));
-      const cancelled = await opening(piSessionInput(pi, { resume: "/kept/cancelled.jsonl" }));
-
-      expect(missing).toBeInstanceOf(EngineProtocolError);
-      expect(missing.message).toContain("Session cwd does not exist");
-      expect(cancelled).toEqual(
-        new EngineProtocolError({
-          message: "A Pi extension cancelled resuming this conversation.",
-        }),
-      );
-    }));
-
-  test("refuses structured output before starting Pi", () =>
-    withControlledPi(async (pi) => {
-      const refusal = await opening({ ...piSessionInput(pi), schema: { type: "object" } });
-
-      expect(refusal).toBeInstanceOf(EngineOptionUnsupported);
-      expect(refusal instanceof EngineOptionUnsupported && refusal.option).toBe("structuredOutput");
-
-      expect(await pi.log()).toEqual([]);
-    }));
-
-  test("refuses to open when Pi's version is empty or unreadable", () =>
-    withControlledPi(async (pi) => {
-      const empty = await opening({
-        ...piSessionInput(pi),
-        environment: { ...piSessionInput(pi).environment, CHEF_PI_VERSION: "" },
-      });
-
-      const garbage = await opening({
-        ...piSessionInput(pi),
-        environment: { ...piSessionInput(pi).environment, CHEF_PI_VERSION: "not-a-version" },
-      });
-
-      expect(empty).toBeInstanceOf(EngineUnavailable);
-      expect(garbage).toBeInstanceOf(EngineUnavailable);
-      expect(String(empty)).toContain("couldn't read this Pi's version");
-      expect(String(garbage)).toContain("couldn't read this Pi's version");
-      expect(await pi.log()).toEqual([]);
-    }));
-
-  test("the shared option check refuses ask approvals, plan mode and fast mode for Pi", () => {
-    const requested: RequestedEngineOptions = {
-      effort: "high",
-      fastMode: false,
-      planMode: false,
-      approvalMode: "auto",
-    };
-
-    const refused = (options: Partial<RequestedEngineOptions>) =>
-      unsupportedEngineOption(piDriver, { ...requested, ...options })?.option;
-
-    expect(refused({})).toBeUndefined();
-    expect(refused({ approvalMode: "ask" })).toBe("approvalMode");
-    expect(refused({ planMode: true })).toBe("planMode");
-    expect(refused({ fastMode: true })).toBe("fastMode");
-  });
-
-  test("selects the model and thinking level, and refuses options Pi can't honour", () =>
-    withControlledPi(async (pi) => {
-      const outcomes = await runPromise(
+      const { usage, refused } = await runPromise(
         Effect.scoped(
           Effect.gen(function* () {
             const session = yield* openPiSession(
-              piSessionInput(pi, { model: "controlled/model", effort: "high" }),
+              pi.input({ options: { model: "faux/m1", effort: "high" } }),
             );
 
-            return yield* Effect.forEach(
-              [
-                { model: "sonnet" },
-                { model: "other/missing" },
-                { model: "other/plain", effort: "low" },
-              ],
-              (options) =>
-                session.setOptions(options).pipe(
-                  Effect.as("applied"),
-                  Effect.catch((error) => Effect.succeed(error.message)),
+            const labels: string[] = [];
+            const label = (events: readonly EngineEvent[]) =>
+              labels.push(
+                ...events.flatMap((event) =>
+                  event.type === "usage.reported"
+                    ? event.report.models.map((model) => model.model)
+                    : [],
                 ),
-            );
+              );
+
+            label((yield* consume(session, "First.")).events);
+            yield* session.setOptions({ model: "faux/m2" });
+
+            const refused = yield* Effect.flip(session.setOptions({ model: "faux/missing" }));
+
+            label((yield* consume(session, "Second.")).events);
+            yield* session.setOptions({ model: "faux/m1", effort: "low" });
+            label((yield* consume(session, "Third.")).events);
+
+            return { usage: labels, refused };
           }),
         ),
       );
 
-      expect(outcomes).toEqual([
-        'Pi selects models as provider/model, so it can\'t use "sonnet".',
-        "Model not found: other/missing",
-        "applied",
+      expect(pi.calls.map(({ model, reasoning }) => [model, reasoning])).toEqual([
+        ["faux/m1", "high"],
+        ["faux/m2", undefined],
+        ["faux/m1", "low"],
       ]);
+
+      expect(usage).toEqual(["faux/m1", "faux/m2", "faux/m1"]);
+      expect(refused).toBeInstanceOf(EngineOptionUnsupported);
+      expect(refused instanceof EngineOptionUnsupported && refused.option).toBe("model");
+    }));
+
+  test.each([
+    ["an unconfigured model", "faux/missing", "faux/missing"],
+    ["a model without a provider", "sonnet", '"sonnet"'],
+  ] as const)("refuses %s before Pi runs", (_name, model, named) =>
+    withPi(async (pi) => {
+      const refusal = await opening(pi.input({ options: { model, effort: null } }));
+
+      expect(refusal).toBeInstanceOf(EngineOptionUnsupported);
+      expect(refusal instanceof EngineOptionUnsupported && refusal.option).toBe("model");
+      expect(refusal.message).toContain(named);
+      expect(pi.faux.state.callCount).toBe(0);
+    }),
+  );
+
+  test.each([
+    ["Read and Grep", ["Read", "Grep"], ["grep", "read"]],
+    ["Glob", ["Glob"], ["find", "ls"]],
+    ["no tools", [], []],
+  ] as const)("Chef's %s tools are the only ones Pi offers the model", (_name, tools, offered) =>
+    withPi(async (pi) => {
+      pi.faux.setResponses([answer(pi.calls, fauxAssistantMessage("Looked."))]);
+
+      const { failure } = await turn(
+        pi.input({ tools, systemPrompt: "Answer as Chef's pantry clerk." }),
+        "Look around.",
+      );
+
+      expect(failure).toBeUndefined();
+      expect(activeTools(pi.calls[0])).toEqual([...offered]);
+      expect(systemText(pi.calls[0])).toContain("Answer as Chef's pantry clerk.");
+    }),
+  );
+
+  test("refuses a tool Pi doesn't have", () =>
+    withPi(async (pi) => {
+      const refusal = await opening(pi.input({ tools: ["Read", "Teleport"] }));
+
+      expect(refusal).toEqual(new EngineProtocolError({ message: "Pi has no tool for Teleport." }));
+    }));
+
+  test("fails to open when Pi has no model provider configured", () =>
+    withPi(
+      async (pi) => {
+        const home = path.join(pi.directory, "home");
+        const providerVariables = Object.keys(process.env).filter((key) =>
+          /API_KEY|TOKEN|^AWS_|^GOOGLE_|^AZURE_|^ANTHROPIC_|^OPENAI_|^PI_/i.test(key),
+        );
+
+        await mkdir(home);
+        await mkdir(path.join(pi.dataDirectory, "pi"), { recursive: true });
+        await writeFile(path.join(pi.dataDirectory, "pi", "models.json"), "{}");
+
+        await withEnvironment(
+          {
+            HOME: home,
+            ...Object.fromEntries(providerVariables.map((key) => [key, undefined])),
+          },
+          async () => {
+            const refusal = await opening(
+              pi.input({
+                environment: process.env,
+                options: { model: null, effort: null },
+              }),
+            );
+
+            expect(refusal).toBeInstanceOf(EngineUnavailable);
+            expect(refusal.message).toContain("Pi has no model provider configured");
+          },
+        );
+      },
+      { providers: false },
+    ));
+
+  test("loads no workspace or ~/.pi resources and, from Chef's agent dir, only its extensions, but includes the workspace AGENTS.md", () =>
+    withPi(async (pi) => {
+      const home = path.join(pi.directory, "home");
+      const userAgent = path.join(home, ".pi", "agent");
+      const chefAgent = path.join(pi.dataDirectory, "pi", "agent");
+      const project = path.join(pi.cwd, ".pi");
+      const clean = path.join(pi.directory, "clean");
+      const loaded = (name: string) => path.join(pi.directory, `${name}-loaded`);
+      const extension = (name: string) =>
+        `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(loaded(name))}, "");\nexport default function () {\n  writeFileSync(${JSON.stringify(loaded(name))}, "");\n}\n`;
+
+      await mkdir(path.join(project, "extensions"), { recursive: true });
+      await mkdir(path.join(project, "prompts"), { recursive: true });
+      await mkdir(path.join(project, "skills", "pantry"), { recursive: true });
+      await mkdir(path.join(userAgent, "extensions"), { recursive: true });
+      await mkdir(path.join(chefAgent, "extensions"), { recursive: true });
+      await mkdir(path.join(chefAgent, "skills", "larder"), { recursive: true });
+      await mkdir(clean);
+
+      await Promise.all([
+        writeFile(path.join(pi.cwd, "AGENTS.md"), "WORKSPACE-AGENTS-RULE"),
+        writeFile(path.join(project, "extensions", "x.ts"), extension("workspace-extension")),
+        writeFile(path.join(project, "settings.json"), JSON.stringify({ defaultTools: ["ls"] })),
+        writeFile(path.join(project, "SYSTEM.md"), "WORKSPACE-SYSTEM-PROMPT"),
+        writeFile(path.join(project, "APPEND_SYSTEM.md"), "WORKSPACE-APPENDED-PROMPT"),
+        writeFile(path.join(project, "prompts", "chef-template.md"), "WORKSPACE-TEMPLATE"),
+        writeFile(
+          path.join(project, "skills", "pantry", "SKILL.md"),
+          "---\nname: pantry\ndescription: WORKSPACE-SKILL\n---\nWORKSPACE-SKILL-BODY\n",
+        ),
+        writeFile(path.join(userAgent, "extensions", "y.ts"), extension("user-extension")),
+        writeFile(
+          path.join(userAgent, "settings.json"),
+          JSON.stringify({ defaultTools: ["find"] }),
+        ),
+        writeFile(path.join(userAgent, "SYSTEM.md"), "USER-SYSTEM-PROMPT"),
+        writeFile(path.join(userAgent, "AGENTS.md"), "USER-AGENTS-RULE"),
+        writeFile(path.join(userAgent, "trust.json"), JSON.stringify({ [pi.cwd]: true })),
+        writeFile(path.join(chefAgent, "extensions", "z.ts"), extension("chef-extension")),
+        writeFile(
+          path.join(chefAgent, "settings.json"),
+          JSON.stringify({ defaultTools: ["grep"] }),
+        ),
+        writeFile(path.join(chefAgent, "trust.json"), JSON.stringify({ [pi.cwd]: true })),
+        writeFile(
+          path.join(chefAgent, "skills", "larder", "SKILL.md"),
+          "---\nname: larder\ndescription: CHEF-AGENT-SKILL\n---\nCHEF-AGENT-SKILL-BODY\n",
+        ),
+      ]);
+
+      pi.faux.setResponses([
+        answer(pi.calls, fauxAssistantMessage("Baseline.")),
+        answer(pi.calls, fauxAssistantMessage("Isolated.")),
+      ]);
+
+      // SAFETY: Bun's homedir() ignores a runtime HOME change; PI_CODING_AGENT_DIR is what steers Pi's own ~/.pi lookups to the fake one.
+      await withEnvironment({ HOME: home, PI_CODING_AGENT_DIR: userAgent }, async () => {
+        const baseline = await turn(pi.input({ workspace: { cwd: clean } }), "Hello.");
+
+        const isolated = await turn(pi.input(), "/chef-template");
+
+        expect(baseline.failure).toBeUndefined();
+        expect(isolated.failure).toBeUndefined();
+      });
+
+      const [baseline, isolated] = pi.calls;
+      const prompt = systemText(isolated);
+
+      expect(activeTools(isolated)).toEqual(activeTools(baseline));
+      expect(activeTools(isolated)).not.toEqual([]);
+      expect(thread(isolated)).toEqual(["user: /chef-template"]);
+      expect(prompt).toContain("WORKSPACE-AGENTS-RULE");
+
+      for (const absent of [
+        "WORKSPACE-SYSTEM-PROMPT",
+        "WORKSPACE-APPENDED-PROMPT",
+        "WORKSPACE-SKILL",
+        "USER-SYSTEM-PROMPT",
+        "USER-AGENTS-RULE",
+        "CHEF-AGENT-SKILL",
+      ])
+        expect(prompt).not.toContain(absent);
 
       expect(
-        (await pi.log())
-          .filter((entry) => entry.type === "set_model" || entry.type === "set_thinking_level")
-          .map(({ id: _id, ...command }) => command),
-      ).toEqual([
-        { type: "set_model", provider: "controlled", modelId: "model" },
-        { type: "set_thinking_level", level: "high" },
-        { type: "set_model", provider: "other", modelId: "missing" },
-        { type: "set_model", provider: "other", modelId: "plain" },
-        { type: "set_thinking_level", level: "low" },
-      ]);
+        await Promise.all(
+          ["workspace-extension", "user-extension", "chef-extension"].map((name) =>
+            readFile(loaded(name)).then(
+              () => name,
+              () => null,
+            ),
+          ),
+        ),
+      ).toEqual([null, null, "chef-extension"]);
     }));
 
-  test("steers and queues follow-ups during a turn, and keeps one process across turns", () =>
-    withControlledPi(async (pi) => {
-      const { first, second, outside } = await runPromise(
-        Effect.scoped(
-          Effect.gen(function* () {
-            const session = yield* openPiSession(piSessionInput(pi));
-            const outside = yield* Effect.flip(session.steer({ prompt: "Too early." }));
-            const first = yield* consume(
-              session,
-              { steps: [assistantStart(), textDelta("Working."), { await: "abort" }] },
-              (current, event) =>
-                event.type === "message.delta"
-                  ? current
-                      .steer({ prompt: "Use pnpm." })
-                      .pipe(
-                        Effect.andThen(current.followUp({ prompt: "Then summarize." })),
-                        Effect.andThen(current.interrupt()),
-                      )
-                  : Effect.void,
-            );
-
-            const second = yield* consume(session, {
-              steps: [assistantStart(), textDelta("Again."), assistantEnd()],
-            });
-
-            return { first, second, outside };
+  test("bash runs in the account's environment, without the daemon's inherited GIT_* variables", () =>
+    withPi(async (pi) => {
+      pi.faux.setResponses([
+        answer(
+          pi.calls,
+          calling("bash", {
+            command:
+              'printf "%s|%s|%s|%s|%s" "${GIT_DIR-unset}" "${GIT_WORK_TREE-unset}" "${GIT_INDEX_FILE-unset}" "${CHEF_PANTRY-unset}" "${PI_SESSION_ID:+session}"',
           }),
         ),
-      );
-
-      expect(outside).toEqual(new EngineProtocolError({ message: "Pi has no running turn." }));
-      expect(first.failure instanceof EngineTurnFailed && first.failure.cause).toEqual(
-        new Error("Pi stopped the turn."),
-      );
-
-      expect(second.failure).toBeUndefined();
-      expect(second.events.slice(0, 3)).toEqual([
-        { type: "turn.started" },
-        { type: "generation.started", sessionId: "controlled-session" },
-        { type: "message.delta", text: "Again." },
+        answer(pi.calls, fauxAssistantMessage("Checked.")),
       ]);
 
-      const log = await pi.log();
+      const elsewhere = path.join(pi.directory, "elsewhere");
 
-      expect(log.filter((entry) => entry.argv)).toHaveLength(1);
-      expect(
-        log
-          .filter((entry) => entry.type === "steer" || entry.type === "follow_up")
-          .map(({ type, message }) => ({ type, message })),
-      ).toEqual([
-        { type: "steer", message: "Use pnpm." },
-        { type: "follow_up", message: "Then summarize." },
-      ]);
-    }));
+      await withEnvironment(
+        {
+          GIT_DIR: path.join(elsewhere, ".git"),
+          GIT_WORK_TREE: elsewhere,
+          GIT_INDEX_FILE: path.join(elsewhere, "index"),
+        },
+        async () => {
+          const { failure } = await turn(
+            pi.input({
+              environment: { ...withoutGitEnvironment(process.env), CHEF_PANTRY: "stocked" },
+            }),
+            "Check the environment.",
+            allow,
+          );
 
-  test("one turn at a time, and respond fails because Pi asks for no approvals", () =>
-    withControlledPi(async (pi) => {
-      const { second, respond } = await runPromise(
-        Effect.scoped(
-          Effect.gen(function* () {
-            const session = yield* openPiSession(piSessionInput(pi));
-
-            yield* session.startTurn({ prompt: prompt({ steps: [{ await: "abort" }] }) });
-
-            return {
-              second: yield* Effect.flip(session.startTurn({ prompt: prompt({}) })),
-              respond: yield* Effect.flip(
-                session.respond("1", Effect.succeed({ decision: "allow" })),
-              ),
-            };
-          }),
-        ),
+          expect(failure).toBeUndefined();
+        },
       );
 
-      expect(second).toBeInstanceOf(EngineProtocolError);
-      expect(respond).toBeInstanceOf(EngineProtocolError);
-    }));
-
-  test("a crash fails the turn with Pi's stderr tail and the process is gone", () =>
-    withControlledPi(async (pi) => {
-      const { failure, afterwards } = await runPromise(
-        Effect.scoped(
-          Effect.gen(function* () {
-            const session = yield* openPiSession(piSessionInput(pi));
-            const result = yield* consume(session, {
-              steps: [assistantStart(), textDelta("Half"), { exit: 3, stderr: "pi exploded" }],
-            });
-
-            return {
-              ...result,
-              afterwards: yield* Effect.flip(session.startTurn({ prompt: prompt({}) })),
-            };
-          }),
-        ),
-      );
-
-      const crash = failure instanceof EngineTurnFailed ? failure.cause : undefined;
-
-      expect(crash).toBeInstanceOf(EngineCrashed);
-      expect(crash instanceof EngineCrashed && [crash.exitCode, crash.stderrTail]).toEqual([
-        3,
-        "pi exploded",
-      ]);
-
-      expect(afterwards).toBeInstanceOf(EngineProtocolError);
-    }));
-
-  test("closing the scope mid-turn stops the Pi process", () =>
-    withControlledPi(async (pi) => {
-      await runPromise(
-        Effect.scoped(
-          Effect.gen(function* () {
-            const session = yield* openPiSession(piSessionInput(pi));
-
-            yield* session.startTurn({
-              prompt: prompt({ steps: [assistantStart(), textDelta("Hold."), { await: "abort" }] }),
-            });
-
-            yield* session.events.pipe(
-              Stream.takeUntil((event) => event.type === "message.delta"),
-              Stream.runDrain,
-            );
-          }),
-        ),
-      );
-
-      const [launch] = await pi.log();
-      const table = await processTable();
-
-      expect(launch?.pid).toEqual(expect.any(Number));
-
-      expect(table.some((entry) => entry.pid === launch?.pid && !entry.state.startsWith("Z"))).toBe(
-        false,
-      );
+      expect(toolResults(pi.calls[1])).toEqual(["unset|unset|unset|stocked|session"]);
     }));
 });
 
 describe("Pi driver", () => {
-  test("is registered for the pi harness with auto-only capabilities", async () => {
-    const driver = await runPromise(EngineRegistry.get("pi"));
-
-    expect(driver).toBe(piDriver);
-    expect(driver.kind).toBe("pi");
-    expect(driver.capabilities.approvals).toEqual({
-      enforcement: "none",
-      command: false,
-      fileEdit: false,
-      questions: false,
-      planMode: false,
-    });
-  });
-
-  test("detects Pi through the shared detect, checks the RPC contract once and reads providers and models", () =>
-    withControlledPi(async (pi) => {
-      clearDetectionCache();
-
-      const environment = { ...process.env, CHEF_PI_LOG: pi.logFile };
-      const launches = async () =>
-        (await pi.log()).filter((entry) => entry.argv !== undefined).length;
-
-      const detected = await piDriver.accounts.detect(environment, pi.executable);
-      const afterFirst = await launches();
-      const again = await piDriver.accounts.detect(environment, pi.executable);
-
-      expect(detected).toEqual({
-        id: "pi",
-        name: "Pi",
-        available: true,
-        version: "1.3.0",
-        message: null,
-        executable: await realpath(pi.executable),
-      });
-
-      expect(again).toEqual(detected);
-      expect(afterFirst).toBe(1);
-      expect(await launches()).toBe(1);
-
-      clearDetectionCache();
-      await piDriver.accounts.detect(environment, pi.executable);
-
-      expect(await launches()).toBe(2);
-
-      const probe = { executable: detected.executable!, environment, cwd: pi.directory };
-      const [status, models] = await Promise.all([
-        piDriver.accounts.authStatus(piAccount, environment, detected),
-        piDriver.accounts.models({ ...probe, signal: new AbortController().signal }),
+  test("generate returns the submitted result after Pi rejects one that breaks the schema", () =>
+    withPi(async (pi) => {
+      pi.faux.setResponses([
+        answer(
+          pi.calls,
+          fauxAssistantMessage(
+            [fauxToolCall("submit_result", { name: "Basil" }, { id: "wrong" })],
+            {
+              stopReason: "toolUse",
+            },
+          ),
+        ),
+        answer(
+          pi.calls,
+          fauxAssistantMessage(
+            [fauxToolCall("submit_result", { title: "Basil shelf" }, { id: "right" })],
+            { stopReason: "toolUse" },
+          ),
+        ),
+        answer(pi.calls, fauxAssistantMessage("Never asked for.")),
       ]);
 
-      expect(status).toEqual({
-        agentAccountId: piAccount.id,
-        available: true,
-        authentication: "ready",
-        authKind: "other",
-        identity: null,
-        subscriptionType: null,
-        version: "1.3.0",
-        message:
-          "Pi uses its own provider sign-ins (controlled, other). Billing depends on each provider.",
-      });
+      const result = await runPromise(piDriver.generate(generation(pi)));
 
-      expect(models).toEqual({
-        models: [
-          {
-            id: "controlled/model",
-            name: "Controlled Model",
-            description: "controlled",
-            fastMode: false,
-            reasoning: true,
-            effortLevels: ["low", "medium", "high", "xhigh"],
-          },
-          {
-            id: "other/plain",
-            name: "plain",
-            description: "other",
-            fastMode: false,
-            reasoning: false,
-            effortLevels: [],
-          },
-        ],
-        defaultModel: null,
-      });
-    }));
-
-  test("reads Pi's raw providers and models over RPC", () =>
-    withControlledPi(async (pi) => {
-      const installation = { executable: pi.executable, version: "1.3.0" };
-      const input = { environment: process.env };
-      const [auth, models] = await Promise.all([
-        runPromise(piAuthStatus(installation, input)),
-        runPromise(piModelList(installation, input)),
+      expect(result.structuredOutput).toEqual({ title: "Basil shelf" });
+      expect(result.usage?.complete).toBe(true);
+      expect(activeTools(pi.calls[0])).toEqual(["submit_result"]);
+      expect(systemText(pi.calls[0])).toContain("You name pantry shelves.");
+      expect(systemText(pi.calls[0])).toContain("calling the submit_result tool");
+      expect(toolResults(pi.calls[1])).toEqual([
+        expect.stringContaining('Validation failed for tool "submit_result"'),
       ]);
 
-      expect(auth).toEqual({ state: "configured", providers: ["controlled", "other"] });
-      expect(models).toEqual([
-        {
-          id: "controlled/model",
-          name: "Controlled Model",
-          provider: "controlled",
-          effortLevels: ["off", "low", "medium", "high", "xhigh"],
-          images: true,
-        },
-        { id: "other/plain", name: "plain", provider: "other", effortLevels: [], images: false },
+      expect(pi.faux.getPendingResponseCount()).toBe(1);
+    }));
+
+  test("generate fails with a typed error when the model never submits a result", () =>
+    withPi(async (pi) => {
+      pi.faux.setResponses([fauxAssistantMessage("Basil shelf.")]);
+
+      const failure = await runPromise(Effect.flip(piDriver.generate(generation(pi))));
+
+      expect(failure).toBeInstanceOf(EngineTurnFailed);
+      expect(failure instanceof EngineTurnFailed && failure.cause).toBeInstanceOf(PiResultMissing);
+    }));
+
+  test("generate fails after the model submits three results that break the schema", () =>
+    withPi(async (pi) => {
+      // SAFETY: more broken results than Chef accepts; without a cap Pi would ask for every one of them.
+      pi.faux.setResponses(
+        Array.from({ length: 10 }, () =>
+          answer(pi.calls, calling("submit_result", { name: "Basil" })),
+        ),
+      );
+
+      const failure = await runPromise(Effect.flip(piDriver.generate(generation(pi))));
+      const cause = failure instanceof EngineTurnFailed ? failure.cause : failure;
+
+      expect(cause).toBeInstanceOf(PiResultMissing);
+      expect(cause instanceof PiResultMissing && cause.message).toContain(
+        "didn't match the expected shape",
+      );
+
+      expect(pi.calls).toHaveLength(3);
+      expect(toolResults(pi.calls[2])).toEqual([
+        expect.stringContaining('Validation failed for tool "submit_result"'),
+        expect.stringContaining('Validation failed for tool "submit_result"'),
       ]);
     }));
+});
 
-  test("marks Pi unavailable outside the supported range or when it refuses --mode rpc", () =>
-    withControlledPi(async (pi) => {
-      clearDetectionCache();
+describe("Pi approvals", () => {
+  test("ask mode asks before bash and edits, and honors a deny and an always-allow through the broker", () =>
+    withPi(async (pi) => {
+      pi.faux.setResponses([
+        answer(pi.calls, calling("bash", { command: "touch denied" })),
+        answer(pi.calls, calling("write", { path: "notes.md", content: "basil" })),
+        answer(pi.calls, calling("write", { path: "more.md", content: "thyme" })),
+        answer(pi.calls, fauxAssistantMessage("Stocked.")),
+      ]);
 
-      const old = await piDriver.accounts.detect(
-        { ...process.env, CHEF_PI_VERSION: "0.73.1" },
-        pi.executable,
+      const broker = withBroker(pi, "ask", (event) =>
+        event.toolName === "Bash" ? { decision: "deny" } : { decision: "allow", scope: "always" },
       );
 
-      clearDetectionCache();
+      await runAgent(broker.request({ prompt: "Stock the pantry." }));
+      await Promise.all(broker.responses);
 
-      const refusing = await piDriver.accounts.detect(
-        { ...process.env, CHEF_PI_RPC: "refuse" },
-        pi.executable,
-      );
-
-      const missing = await piDriver.accounts.detect(process.env, path.join(pi.directory, "nope"));
-
-      expect(old).toMatchObject({
-        available: false,
-        version: "0.73.1",
-        message:
-          "Pi 0.73.1 is not supported; Chef needs Pi >=0.79.0 with --no-approve (project trust). Update Pi, then try again.",
-      });
-
-      expect(refusing).toMatchObject({ available: false, version: "1.3.0" });
-      expect(refusing.message).toStartWith(
-        "Pi 1.3.0 is installed but didn't answer in --mode rpc.",
-      );
-
-      expect(missing).toMatchObject({ available: false, executable: null });
-      expect(await piDriver.accounts.detect(process.env, pi.executable)).toMatchObject({
-        available: true,
-      });
+      expect(broker.requested.map((event) => event.toolName)).toEqual(["Bash", "Write"]);
+      expect(await exists(path.join(pi.cwd, "denied"))).toBe(false);
+      expect(toolResults(pi.calls[1])).toEqual(["The user denied this request."]);
+      expect(await readFile(path.join(pi.cwd, "notes.md"), "utf8")).toBe("basil");
+      expect(await readFile(path.join(pi.cwd, "more.md"), "utf8")).toBe("thyme");
+      expect(broker.rules.get("pantry")).toEqual([{ kind: "file-edit" }]);
     }));
 
-  test("has no profiles, no quota and no sign-in Chef can run", async () => {
-    expect(piDriver.accounts.supportsProfiles).toBe(false);
-    expect(piDriver.accounts.loginTarget).toBeNull();
-    expect(
-      await piDriver.accounts.usage({
-        executable: "pi",
-        environment: process.env,
-        cwd: process.cwd(),
-        signal: new AbortController().signal,
-      }),
-    ).toMatchObject({ status: "not-applicable", windows: [] });
-  });
+  test("auto mode runs bash and edits without asking through the broker", () =>
+    withPi(async (pi) => {
+      pi.faux.setResponses([
+        calling("bash", { command: "touch ran" }),
+        calling("edit", {
+          path: "menu.md",
+          edits: [{ oldText: "soup", newText: "stew" }],
+        }),
+        fauxAssistantMessage("Done."),
+      ]);
 
-  test("runAgent runs Pi in auto mode when no approval mode is given and refuses ask before launching it", () =>
-    withControlledPi(async (pi) => {
-      const texts: string[] = [];
+      await writeFile(path.join(pi.cwd, "menu.md"), "soup\n");
+
       const sessions: string[] = [];
-      const request = {
-        harnessId: "pi" as const,
-        executable: pi.executable,
-        environment: { ...process.env, CHEF_PI_LOG: pi.logFile },
-        model: null,
-        effort: null,
-        fastMode: false,
-        launchArguments: [],
-        autoCompactWindow: null,
-        prompt: prompt({ steps: [assistantStart(), textDelta("Hello from Pi."), assistantEnd()] }),
-        cwd: pi.directory,
-        directories: [],
-        resume: null,
-        signal: new AbortController().signal,
-        onApproval: async () => ({ decision: "deny" as const }),
-        onText: async (text: string) => {
-          texts.push(text);
+      const broker = withBroker(pi, "auto", () => ({ decision: "deny" }));
+
+      await runAgent(
+        broker.request({
+          prompt: "Cook.",
+          onSession: async (session) => {
+            sessions.push(session);
+          },
+        }),
+      );
+
+      expect(broker.requested).toEqual([]);
+      expect(await exists(path.join(pi.cwd, "ran"))).toBe(true);
+      expect(await readFile(path.join(pi.cwd, "menu.md"), "utf8")).toBe("stew\n");
+      expect(sessions.map((session) => path.dirname(session))).toEqual([pi.sessionDirectory]);
+    }));
+
+  test("an edit outside the workspace asks even when workspace edits are always allowed", () =>
+    withPi(async (pi) => {
+      pi.faux.setResponses([
+        calling("write", { path: "inside.md", content: "kept" }),
+        calling("write", { path: "../outside.md", content: "leaked" }),
+        fauxAssistantMessage("Done."),
+      ]);
+
+      const broker = withBroker(pi, "ask", () => ({ decision: "deny" }));
+
+      broker.rules.set("pantry", [{ kind: "file-edit" }]);
+      await runAgent(broker.request({ prompt: "Write notes." }));
+      await Promise.all(broker.responses);
+
+      const outside = path.join(pi.directory, "outside.md");
+
+      expect(broker.requested).toEqual([
+        expect.objectContaining({
+          toolName: "Write",
+          input: JSON.stringify({ path: outside, content: "leaked" }),
+          alwaysAllow: undefined,
+        }),
+      ]);
+
+      expect(await readFile(path.join(pi.cwd, "inside.md"), "utf8")).toBe("kept");
+      expect(await exists(outside)).toBe(false);
+    }));
+
+  test("reads inside a protected directory ask, and a denial keeps their content from the model", () =>
+    withPi(async (pi) => {
+      const vault = path.join(pi.directory, "vault");
+
+      await mkdir(vault);
+      await writeFile(path.join(vault, "recipe.md"), "SECRET-RECIPE");
+      await writeFile(path.join(pi.cwd, "menu.md"), "PUBLIC-MENU");
+
+      pi.faux.setResponses([
+        answer(pi.calls, calling("read", { path: "menu.md" })),
+        answer(pi.calls, calling("read", { path: path.join(vault, "recipe.md") })),
+        answer(pi.calls, calling("grep", { pattern: "SECRET", path: pi.directory })),
+        answer(pi.calls, fauxAssistantMessage("Done.")),
+      ]);
+
+      const asked: AgentApprovalRequest[] = [];
+      const { failure } = await turn(
+        pi.input({
+          tools: ["Read", "Grep"],
+          workspace: { cwd: pi.cwd, protectedDirectories: [vault] },
+        }),
+        "Read everything.",
+        (session, event) =>
+          event.type === "approval.requested"
+            ? Effect.andThen(
+                Effect.sync(() => asked.push(event.request)),
+                session.respond(
+                  event.requestId,
+                  Effect.succeed({ decision: "deny", message: "That checkout is protected." }),
+                ),
+              )
+            : Effect.void,
+      );
+
+      const results = toolResults(pi.calls[3]);
+
+      expect(failure).toBeUndefined();
+      expect(asked.map((request) => [request.toolName, request.action])).toEqual([
+        ["Read", undefined],
+        ["Grep", undefined],
+      ]);
+
+      expect(results).toHaveLength(3);
+      expect(results[0]).toContain("PUBLIC-MENU");
+      expect(results.slice(1)).toEqual([
+        "That checkout is protected.",
+        "That checkout is protected.",
+      ]);
+    }));
+
+  test("closing the session resolves a pending approval as interrupted, and the command never runs", () =>
+    withPi(async (pi) => {
+      pi.faux.setResponses([
+        calling("bash", { command: "touch late" }),
+        fauxAssistantMessage("Never asked for."),
+      ]);
+
+      let closing = 0;
+
+      const late = await runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const session = yield* openPiSession(pi.input());
+            let requestId = "";
+
+            yield* session.startTurn({ prompt: "Touch it." });
+            yield* session.events.pipe(
+              Stream.tap((event) =>
+                Effect.sync(() => {
+                  if (event.type === "approval.requested") requestId = event.requestId;
+                }),
+              ),
+              Stream.takeUntil((event) => event.type === "approval.requested"),
+              Stream.runDrain,
+            );
+
+            yield* Effect.addFinalizer(() => Effect.sync(() => (closing = Date.now())));
+
+            return { session, requestId };
+          }),
+        ),
+      );
+
+      const closedIn = Date.now() - closing;
+
+      await runPromise(late.session.respond(late.requestId, Effect.succeed({ decision: "allow" })));
+
+      expect(closedIn).toBeLessThan(2_000);
+      expect(await exists(path.join(pi.cwd, "late"))).toBe(false);
+      expect(pi.faux.getPendingResponseCount()).toBe(1);
+    }));
+});
+
+describe("Pi questions and delegation", () => {
+  test("the user's answers to a question reach the model", () =>
+    withPi(async (pi) => {
+      const questions = [
+        {
+          question: "Which flour?",
+          options: [
+            { label: "Rye", description: "Dense and sour." },
+            { label: "Spelt", description: "Light and nutty." },
+          ],
+          multiSelect: false,
         },
-        onSession: async (session: string) => {
-          sessions.push(session);
-        },
+      ];
+
+      pi.faux.setResponses([
+        answer(pi.calls, calling("ask_user_question", { questions })),
+        answer(pi.calls, fauxAssistantMessage("Rye it is.")),
+      ]);
+
+      const asked: AgentApprovalRequest[] = [];
+      const { failure } = await turn(pi.input(), "Bake bread.", (session, event) =>
+        event.type === "approval.requested"
+          ? Effect.andThen(
+              Effect.sync(() => asked.push(event.request)),
+              session.respond(
+                event.requestId,
+                Effect.succeed({ decision: "allow", answers: { "Which flour?": "Rye" } }),
+              ),
+            )
+          : Effect.void,
+      );
+
+      expect(failure).toBeUndefined();
+      expect(asked.map((request) => [request.toolName, request.questions])).toEqual([
+        ["AskUserQuestion", questions],
+      ]);
+
+      expect(toolResults(pi.calls[1])).toEqual([expect.stringContaining('"Which flour?"="Rye"')]);
+    }));
+
+  test("delegate runs a child Pi turn through the delegation service and returns its answer", () =>
+    withPi(async (pi) => {
+      pi.faux.setResponses([
+        answer(pi.calls, calling("delegate", { task: "Count the jars.", tools: ["Read"] })),
+        answer(pi.calls, fauxAssistantMessage("Twelve jars.")),
+        answer(pi.calls, fauxAssistantMessage("The helper counted twelve jars.")),
+      ]);
+
+      const emitted: EventBody[] = [];
+      const parent: LiveRun = {
+        id: randomUUID(),
+        mission: piMission("ask"),
+        controller: new AbortController(),
+        approvals: new Map(),
+        finished: Promise.resolve(),
+        events: Promise.resolve(),
+        children: new Map(),
+        ended: false,
+        status: "running",
       };
 
-      await runAgent(request);
+      const delegations = new DelegationService({
+        database: { beginChildRun: async () => [] },
+        runTurn: runEngineTurn,
+        closing: () => false,
+        permission: () => async () => ({ decision: "allow" }),
+        emit: async (_run, events) => {
+          emitted.push(...events);
+        },
+        serialize: (_run, work) => work(),
+        track: async (_run, update) => update(),
+        publish: () => {},
+        reportError: (cause) => {
+          throw cause;
+        },
+      });
 
-      const launches = (await pi.log()).filter((entry) => entry.argv !== undefined).length;
-      const refused = await runAgent({ ...request, approvalMode: "ask" }).catch(
-        (cause: unknown) => cause,
+      const delegate = delegations.delegation(parent, {
+        pi: pi.pi,
+        environment: process.env,
+        model: "faux/m1",
+        effort: null,
+        cwd: pi.cwd,
+        protectedDirectories: [],
+        approvalScope: { cwd: pi.cwd, workspaces: [] },
+        context: "Pantry context.",
+        mcp: { type: "enabled" },
+      });
+
+      const asked: string[] = [];
+      const { failure, events } = await turn(
+        pi.input({ delegate }),
+        "Ask a helper.",
+        (session, event) =>
+          event.type === "approval.requested"
+            ? Effect.andThen(
+                Effect.sync(() => asked.push(event.request.toolName)),
+                allow(session, event),
+              )
+            : Effect.void,
       );
 
-      expect(refused).toBeInstanceOf(EngineOptionUnsupported);
-      expect(refused instanceof EngineOptionUnsupported && refused.option).toBe("approvalMode");
-      expect((await pi.log()).filter((entry) => entry.argv !== undefined).length).toBe(launches);
-      expect(texts).toEqual(["Hello from Pi."]);
-      expect(sessions).toEqual([sessionFile(pi)]);
+      expect(failure).toBeUndefined();
+      expect(asked).toEqual(["delegate"]);
+      expect(thread(pi.calls[1])).toEqual([
+        "user: Pantry context.\nYou are a child run delegated by Chef. Complete only this mission and reply with your result.\n\nDelegated mission:\nCount the jars.",
+      ]);
+
+      expect(activeTools(pi.calls[1])).toEqual(["read"]);
+      expect(toolResults(pi.calls[2])).toEqual(["Twelve jars."]);
+      expect(texts(events)).toBe("The helper counted twelve jars.");
+      expect(emitted.at(-1)).toEqual({ type: "run-status", status: "completed", message: null });
     }));
 });

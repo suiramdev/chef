@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { execFile } from "node:child_process";
-import { chmod, copyFile, mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,9 +31,13 @@ test("always-allowed requests stay remembered per Repository while unsafe or unm
             "--external",
             "better-sqlite3",
             "--external",
-            "@anthropic-ai/claude-agent-sdk",
-            "--external",
             "@napi-rs/keyring",
+            "--external",
+            "@earendil-works/pi-coding-agent",
+            "--external",
+            "@earendil-works/pi-ai",
+            "--external",
+            "@earendil-works/pi-mcp",
           ]);
 
           await symlink(
@@ -42,14 +46,7 @@ test("always-allowed requests stay remembered per Repository while unsafe or unm
             "dir",
           );
 
-          const executable = path.join(directory, "claude");
-          await copyFile(
-            fileURLToPath(new URL("./fixtures/controlled-claude.mjs", import.meta.url)),
-            executable,
-          );
-
-          await chmod(executable, 0o700);
-          const { stdout } = await execute("node", [outfile, executable], {
+          const { stdout } = await execute("node", [outfile], {
             timeout: 60_000,
             maxBuffer: 1024 * 1024,
           });

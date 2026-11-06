@@ -1,10 +1,8 @@
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
 import {
   type InstalledSkill,
-  type Skill,
   type SkillCatalog,
   type SkillDocument,
   type SkillSource,
@@ -13,12 +11,7 @@ import {
 import { Option, Schema } from "effect";
 
 import { hasErrorCode } from "./errors";
-import {
-  type LocatedSkill,
-  locateSkillsIn,
-  repositorySkillsDirectory,
-  userSkillsDirectory,
-} from "./prompt-context";
+import { type LocatedSkill, locateSkillsIn } from "./prompt-context";
 import { execute } from "./tools";
 
 export class SkillError extends Error {
@@ -31,30 +24,16 @@ export class SkillError extends Error {
 }
 
 export interface SkillLocation {
-  scope: Skill["scope"];
   directory: string;
-  configDirectory: string | null;
   cliDirectory: string;
 }
 
-const homeDirectory = () => process.env.HOME || homedir();
+// SAFETY: the skills CLI installs its pi target into <cwd>/.agents/skills and records sources in <cwd>/skills-lock.json when run without --global, so running it from Chef's own folder keeps it out of ~/.agents and every repository.
+export const skillLocation = (dataDirectory: string): SkillLocation => {
+  const cliDirectory = join(dataDirectory, "skills");
 
-export const userSkillLocation = (configDirectory: string | null): SkillLocation => ({
-  scope: "user",
-  directory: userSkillsDirectory(configDirectory),
-  configDirectory,
-  cliDirectory: homeDirectory(),
-});
-
-export const repositorySkillLocation = (
-  repositoryPath: string,
-  configDirectory: string | null,
-): SkillLocation => ({
-  scope: "project",
-  directory: repositorySkillsDirectory(repositoryPath),
-  configDirectory,
-  cliDirectory: repositoryPath,
-});
+  return { directory: join(cliDirectory, ".agents", "skills"), cliDirectory };
+};
 
 const maxSkillFileBytes = 1024 * 1024;
 
@@ -65,21 +44,13 @@ const SkillsLock = Schema.Struct({
 const decodeLock = Schema.decodeUnknownOption(Schema.fromJsonString(SkillsLock));
 const decodeLockEntry = Schema.decodeUnknownOption(Schema.Struct({ source: Schema.String }));
 
-function lockPath(location: SkillLocation): string {
-  if (location.scope === "project") return join(location.cliDirectory, "skills-lock.json");
-
-  const state = process.env.XDG_STATE_HOME;
-
-  return state
-    ? join(state, "skills", ".skill-lock.json")
-    : join(homeDirectory(), ".agents", ".skill-lock.json");
-}
-
 async function readLock(location: SkillLocation): Promise<Map<string, string>> {
-  const text = await readFile(lockPath(location), "utf8").catch((cause: unknown) => {
-    if (hasErrorCode(cause, "ENOENT") || hasErrorCode(cause, "ENOTDIR")) return "";
-    throw cause;
-  });
+  const text = await readFile(join(location.cliDirectory, "skills-lock.json"), "utf8").catch(
+    (cause: unknown) => {
+      if (hasErrorCode(cause, "ENOENT") || hasErrorCode(cause, "ENOTDIR")) return "";
+      throw cause;
+    },
+  );
 
   const origins = new Map<string, string>();
 
@@ -99,7 +70,7 @@ const sourceOf = (skill: LocatedSkill, lock: Map<string, string>): SkillSource =
 
 async function installedSkills(location: SkillLocation): Promise<InstalledSkill[]> {
   const [skills, lock] = await Promise.all([
-    locateSkillsIn(location.directory, location.scope),
+    locateSkillsIn(location.directory),
     readLock(location),
   ]);
 
@@ -120,27 +91,10 @@ function skillsCliStatus(): Promise<SkillCatalog["skillsCli"]> {
   );
 }
 
-export async function skillCatalog(input: {
-  configDirectory: string | null;
-  repositories: ReadonlyArray<{ projectId: string; repositoryId: string; path: string }>;
-}): Promise<SkillCatalog> {
-  const user = userSkillLocation(input.configDirectory);
-  const [userSkills, skillsCli, ...repositories] = await Promise.all([
-    installedSkills(user),
-    skillsCliStatus(),
-    ...input.repositories.map(async (repository) => {
-      const location = repositorySkillLocation(repository.path, input.configDirectory);
+export async function skillCatalog(location: SkillLocation): Promise<SkillCatalog> {
+  const [skills, skillsCli] = await Promise.all([installedSkills(location), skillsCliStatus()]);
 
-      return {
-        projectId: repository.projectId,
-        repositoryId: repository.repositoryId,
-        directory: location.directory,
-        skills: await installedSkills(location),
-      };
-    }),
-  ]);
-
-  return { user: { directory: user.directory, skills: userSkills }, repositories, skillsCli };
+  return { directory: location.directory, skills, skillsCli };
 }
 
 async function findSkill(location: SkillLocation, name: string): Promise<InstalledSkill> {
@@ -301,10 +255,7 @@ async function runSkillsCli(
   action: string,
   signal: AbortSignal,
 ): Promise<void> {
-  const folder = await stat(location.cliDirectory).catch(() => null);
-
-  if (!folder?.isDirectory())
-    throw new SkillError(`Couldn't ${action}: ${location.cliDirectory} doesn't exist.`);
+  await mkdir(location.cliDirectory, { recursive: true, mode: 0o700 });
 
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -317,8 +268,6 @@ async function runSkillsCli(
     npm_config_yes: "true",
     npm_config_update_notifier: "false",
   };
-
-  if (location.configDirectory !== null) env.CLAUDE_CONFIG_DIR = location.configDirectory;
 
   const run = cliQueue.then(() =>
     execute("npx", ["--yes", "skills@1", ...args], {
@@ -346,9 +295,6 @@ async function runSkillsCli(
   });
 }
 
-const scopeFlag = (location: SkillLocation) =>
-  location.scope === "user" ? "--global" : "--project";
-
 export function installSkills(
   location: SkillLocation,
   source: string,
@@ -356,14 +302,7 @@ export function installSkills(
 ): Promise<void> {
   return runSkillsCli(
     location,
-    [
-      "add",
-      source,
-      "--agent",
-      "claude-code",
-      ...(location.scope === "user" ? ["--global"] : []),
-      "--yes",
-    ],
+    ["add", source, "--agent", "pi", "--yes"],
     `install skills from ${source}`,
     signal,
   ).catch((cause: unknown) => {
@@ -394,7 +333,7 @@ export async function updateSkills(
 
   await runSkillsCli(
     location,
-    ["update", ...folders, scopeFlag(location), "--yes"],
+    ["update", ...folders, "--project", "--yes"],
     names.length === 1 ? `update ${names[0]}` : "update skills",
     signal,
   );
@@ -409,14 +348,7 @@ export async function removeSkill(
 
   await runSkillsCli(
     location,
-    [
-      "remove",
-      folder!,
-      "--agent",
-      "claude-code",
-      ...(location.scope === "user" ? ["--global"] : []),
-      "--yes",
-    ],
+    ["remove", folder!, "--agent", "pi", "--yes"],
     `remove ${name}`,
     signal,
   );

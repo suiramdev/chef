@@ -39,15 +39,3 @@ export function ToolStatusBadge({ status }: { status: LocalTool["status"] }) {
 export function releaseNumber(text: string | null): string | undefined {
   return text?.match(/\bv?(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)/)?.[1];
 }
-
-export function isNewerRelease(latest: string, installed: string): boolean {
-  const [next = [], current = []] = [latest, installed].map((release) =>
-    release.split(/[-+]/)[0]!.split(".").map(Number),
-  );
-
-  for (let index = 0; index < 3; index++) {
-    if (next[index] !== current[index]) return next[index]! > current[index]!;
-  }
-
-  return false;
-}

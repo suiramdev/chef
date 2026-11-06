@@ -37,9 +37,7 @@ function mission(name: string, workspaces: Mission["workspaces"] = []): Mission 
     agentAccountId: null,
     model: null,
     effort: null,
-    fastMode: false,
     approvalMode: "ask",
-    planMode: false,
     name,
     mode: "checkout",
     workspaces,
@@ -145,7 +143,7 @@ test("the transcript pages through the replay, skips delegated runs and keeps th
   expect(truncated).not.toContain("## User");
 });
 
-test("attached context explains mentions, includes skills and splits attachments", async () => {
+test("attached context explains mentions, points at skill files and splits attachments", async () => {
   const repositoryId = randomUUID();
   const workspace = path.join(directory, "workspace");
   const project: Project = {
@@ -173,14 +171,11 @@ test("attached context explains mentions, includes skills and splits attachments
 
   otherReplay.message("user", "Proof the dough.");
 
-  const skillDirectory = path.join(directory, "skills", "knead");
-
-  await mkdir(skillDirectory, { recursive: true });
-  await writeFile(path.join(skillDirectory, "SKILL.md"), "Knead for ten minutes.");
-
+  const knead = path.join(directory, "skills", "knead");
+  const shape = path.join(directory, "skills", "shape");
   const skills: LocatedSkill[] = [
-    { name: "knead", description: "", scope: "project", directory: skillDirectory },
-    { name: "shape", description: "", scope: "user", directory: path.join(directory, "user") },
+    { name: "knead", description: "", directory: knead },
+    { name: "shape", description: "", directory: shape },
   ];
 
   const image = { id: randomUUID(), name: "crumb.png", mediaType: "image/png", size: png.length };
@@ -231,7 +226,6 @@ test("attached context explains mentions, includes skills and splits attachments
   const notesDirectory = path.join(directory, "attachments", notes.id);
 
   expect(attached.images).toEqual([{ mediaType: "image/png", base64: png.toString("base64") }]);
-  expect(attached.directories).toEqual([mentionDirectory, notesDirectory]);
   expect(await readFile(mentionPath, "utf8")).toBe(
     '# Chef Mission "Other"\n\n## User\n\nProof the dough.\n',
   );
@@ -243,20 +237,17 @@ test("attached context explains mentions, includes skills and splits attachments
       `- "@oven" means the Repository oven, whose workspace is ${workspace}`,
       `- "@src/main.ts" means the file ${path.join(workspace, "src/main.ts")} (Repository oven)`,
       `- "@Other" means the other Chef Mission "Other"; its thread so far is in ${mentionPath}, and its workspaces are oven at ${workspace} on branch chef/rise`,
-      `- "@knead" means the Repository skill "knead": before answering, follow it (included below); its files are in ${skillDirectory}.`,
-      '- "@shape" means the skill "shape": before answering, invoke the Skill tool with the skill "shape" and follow it.',
+      `- "@knead" means the skill "knead": before answering, read its file ${path.join(knead, "SKILL.md")} and follow it, resolving relative paths against ${knead}.`,
+      `- "@shape" means the skill "shape": before answering, read its file ${path.join(shape, "SKILL.md")} and follow it, resolving relative paths against ${shape}.`,
       "Attached files:",
       `- ${path.join(notesDirectory, "notes.txt")} (notes.txt, text/plain, 5 bytes)`,
       "Attached images, included with this message: crumb.png",
-      '<skill name="knead">',
-      "Knead for ten minutes.",
-      "</skill>",
     ].join("\n"),
   );
 
   expect(
     await assembler.attachedContext(current, project, "hi", { mentions: [], attachments: [] }, []),
-  ).toEqual({ section: "", images: [], directories: [] });
+  ).toEqual({ section: "", images: [] });
 });
 
 test("attached context rejects mentions it cannot resolve", async () => {

@@ -1,8 +1,7 @@
 import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
 import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
-import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
-import type { AgentAccount, InstalledSkill, SkillCatalog, SkillTarget } from "@chef/domain";
+import type { InstalledSkill, SkillCatalog } from "@chef/domain";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import {
   AlertDialog,
@@ -22,31 +21,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@chef/ui/components/empty";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@chef/ui/components/select";
 import { Skeleton } from "@chef/ui/components/skeleton";
 import { Spinner } from "@chef/ui/components/spinner";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import {
-  type ChangeSkills,
-  type SkillLocationOption,
-  skillLocationOptions,
-} from "../lib/skill-locations";
+import type { ChangeSkills } from "../lib/skills";
 import { CommandError } from "./CommandError";
 import { InstallSkillDialog } from "./InstallSkillDialog";
 import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
@@ -55,108 +36,50 @@ import { SkillEditorDialog } from "./SkillEditorDialog";
 type Load =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; catalog: SkillCatalog; agentAccountId: string };
+  | { status: "ready"; catalog: SkillCatalog };
 
 export function SkillsSettings() {
   const { view } = useDesktopState();
 
   if (view.status !== "ready") return null;
-  const accounts = view.snapshot.agentAccounts.filter(
-    (account) => account.harnessId === "claude" && account.enabled,
-  );
 
-  return <SkillsCatalog accounts={accounts} />;
+  return <SkillsCatalog />;
 }
 
-function SkillsCatalog({ accounts }: { accounts: ReadonlyArray<AgentAccount> }) {
-  const { view } = useDesktopState();
-  const [selectedId, setSelectedId] = useState(accounts[0]?.id);
-  const account = accounts.find((item) => item.id === selectedId) ?? accounts[0];
+function SkillsCatalog() {
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [updatingAll, setUpdatingAll] = useState(false);
   const [running, setRunning] = useState<string | null>(null);
-  const accountId = account?.id;
-  const accountRef = useRef(accountId);
-  const projects = view.status === "ready" ? view.snapshot.projects : [];
-  const repositoryKey = projects
-    .filter((project) => project.archivedAt === null)
-    .flatMap((project) => project.repositories.map((repository) => repository.id))
-    .join();
-
-  accountRef.current = accountId;
 
   const refresh = useCallback(() => {
-    if (!accountId) return;
-    const agentAccountId = accountId;
-
-    desktop.skillCatalog(agentAccountId).then(
-      (catalog) => {
-        if (accountRef.current === agentAccountId)
-          setLoad({ status: "ready", catalog, agentAccountId });
-      },
-      (cause: unknown) => {
-        if (accountRef.current === agentAccountId)
-          setLoad({ status: "error", message: userMessage(cause) });
-      },
+    desktop.skillCatalog().then(
+      (catalog) => setLoad({ status: "ready", catalog }),
+      (cause: unknown) => setLoad({ status: "error", message: userMessage(cause) }),
     );
-  }, [accountId]);
+  }, []);
 
   useEffect(() => {
-    setLoad((current) => (current.status === "error" ? { status: "loading" } : current));
     refresh();
-  }, [refresh, repositoryKey]);
+  }, [refresh]);
 
   const change: ChangeSkills = useCallback(async (command) => {
     const catalog = await desktop.changeSkills(command);
 
-    if (accountRef.current === command.agentAccountId)
-      setLoad({ status: "ready", catalog, agentAccountId: command.agentAccountId });
+    setLoad({ status: "ready", catalog });
 
     return catalog;
   }, []);
 
-  if (!account)
-    return (
-      <SettingsPage title="Skills" description={pageDescription}>
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="stack">
-              <IconSparklesTwo />
-            </EmptyMedia>
-            <EmptyTitle>No Claude Code provider</EmptyTitle>
-            <EmptyDescription>
-              Skills live in a Claude Code configuration. Add or enable a Claude Code provider in
-              Settings → Provider to manage them.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      </SettingsPage>
-    );
-
-  const catalog =
-    load.status === "ready" && load.agentAccountId === account.id ? load.catalog : null;
-
-  const locations = catalog ? skillLocationOptions(catalog, projects, account) : [];
+  const catalog = load.status === "ready" ? load.catalog : null;
   const cliMissing = catalog?.skillsCli === "missing";
   const busy = running !== null || updatingAll;
-  const updatable = locations.filter((location) =>
-    location.skills.some((skill) => skill.source.type === "skills.sh"),
-  );
+  const updatable = (catalog?.skills ?? []).filter((skill) => skill.source.type === "skills.sh");
 
   async function updateAll() {
-    if (!account) return;
     setUpdatingAll(true);
 
     try {
-      for (const location of updatable)
-        await change({
-          type: "update-skills",
-          agentAccountId: account.id,
-          target: location.target,
-          names: location.skills
-            .filter((skill) => skill.source.type === "skills.sh")
-            .map((skill) => skill.name),
-        });
+      await change({ type: "update-skills", names: updatable.map((skill) => skill.name) });
 
       toast.success("Skills from skills.sh are up to date");
     } catch (failure) {
@@ -170,7 +93,7 @@ function SkillsCatalog({ accounts }: { accounts: ReadonlyArray<AgentAccount> }) 
   return (
     <SettingsPage
       title="Skills"
-      description={pageDescription}
+      description="Instructions Pi loads when a task needs them. Mention one with / in the composer."
       actions={
         catalog && (
           <>
@@ -191,13 +114,8 @@ function SkillsCatalog({ accounts }: { accounts: ReadonlyArray<AgentAccount> }) 
                 {updatingAll ? "Updating…" : "Update all"}
               </Button>
             )}
-            <InstallSkillDialog
-              account={account}
-              locations={locations}
-              disabled={busy || cliMissing}
-              change={change}
-            />
-            <SkillEditorDialog account={account} locations={locations} change={change} />
+            <InstallSkillDialog disabled={busy || cliMissing} change={change} />
+            <SkillEditorDialog change={change} />
           </>
         )
       }
@@ -222,120 +140,33 @@ function SkillsCatalog({ accounts }: { accounts: ReadonlyArray<AgentAccount> }) 
           </AlertAction>
         </Alert>
       ) : (
-        <>
-          <SettingsSection
-            title="User"
-            description={`Available in every project. Stored in ${catalog?.user.directory ?? "the Claude Code configuration"}.`}
-            action={
-              accounts.length > 1 && (
-                <AccountPicker accounts={accounts} value={account.id} onChange={setSelectedId} />
-              )
-            }
-          >
-            {catalog ? (
-              <SkillList
-                location={locations[0]!}
-                account={account}
-                cliDisabled={busy || cliMissing}
-                running={running}
-                setRunning={setRunning}
-                change={change}
-              />
-            ) : (
-              <LoadingList />
-            )}
-          </SettingsSection>
-          {catalog && (
-            <ProjectSkills
-              locations={locations.slice(1)}
-              account={account}
+        <SettingsSection
+          title="Installed"
+          description={`Available in every project.${catalog ? ` Stored in ${catalog.directory}.` : ""}`}
+        >
+          {catalog ? (
+            <SkillList
+              skills={catalog.skills}
               cliDisabled={busy || cliMissing}
               running={running}
               setRunning={setRunning}
               change={change}
             />
+          ) : (
+            <LoadingList />
           )}
-        </>
+        </SettingsSection>
       )}
     </SettingsPage>
   );
 }
 
-const pageDescription =
-  "Instructions Claude Code loads when a mission needs them. Mention one with / in the composer.";
-
 type RowProps = {
-  account: AgentAccount;
   cliDisabled: boolean;
   running: string | null;
   setRunning(key: string | null): void;
   change: ChangeSkills;
 };
-
-function ProjectSkills({
-  locations,
-  ...row
-}: RowProps & { locations: ReadonlyArray<SkillLocationOption> }) {
-  const projects = new Map<string, SkillLocationOption[]>();
-
-  for (const location of locations)
-    projects.set(location.projectName ?? "", [
-      ...(projects.get(location.projectName ?? "") ?? []),
-      location,
-    ]);
-
-  return [...projects].map(([projectName, repositories]) => (
-    <SettingsSection
-      key={repositories[0]!.key}
-      title={projectName}
-      description={
-        repositories.length === 1
-          ? `Project skills, stored in ${repositories[0]!.directory}.`
-          : "Project skills, stored in each repository’s .claude/skills folder."
-      }
-    >
-      <div className="space-y-4">
-        {repositories.map((location) => (
-          <div key={location.key}>
-            {repositories.length > 1 && (
-              <h3 className="mb-2 text-xs font-medium text-muted-foreground">
-                {location.repositoryName}
-              </h3>
-            )}
-            <SkillList location={location} {...row} />
-          </div>
-        ))}
-      </div>
-    </SettingsSection>
-  ));
-}
-
-function AccountPicker({
-  accounts,
-  value,
-  onChange,
-}: {
-  accounts: ReadonlyArray<AgentAccount>;
-  value: string;
-  onChange(id: string): void;
-}) {
-  const items = accounts.map((account) => ({ value: account.id, label: account.name }));
-
-  return (
-    <Select items={items} value={value} onValueChange={(next) => next && onChange(next)}>
-      <SelectTrigger size="sm" className="w-48 shrink-0" aria-label="Provider for user skills">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {items.map((item) => (
-          <SelectItem key={item.value} value={item.value}>
-            {item.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
 
 function LoadingList() {
   return (
@@ -350,8 +181,8 @@ function LoadingList() {
   );
 }
 
-function SkillList({ location, ...row }: RowProps & { location: SkillLocationOption }) {
-  if (location.skills.length === 0)
+function SkillList({ skills, ...row }: RowProps & { skills: ReadonlyArray<InstalledSkill> }) {
+  if (skills.length === 0)
     return (
       <div className={settingsCard}>
         <p className="px-4 py-3 text-sm text-muted-foreground">
@@ -361,10 +192,10 @@ function SkillList({ location, ...row }: RowProps & { location: SkillLocationOpt
     );
 
   return (
-    <ul aria-label={`${location.label} skills`} className={settingsCard}>
-      {location.skills.map((skill) => (
+    <ul aria-label="Installed skills" className={settingsCard}>
+      {skills.map((skill) => (
         <li key={skill.directory}>
-          <SkillRow skill={skill} target={location.target} location={location} {...row} />
+          <SkillRow skill={skill} {...row} />
         </li>
       ))}
     </ul>
@@ -373,38 +204,20 @@ function SkillList({ location, ...row }: RowProps & { location: SkillLocationOpt
 
 function SkillRow({
   skill,
-  target,
-  location,
-  account,
   cliDisabled,
   running,
   setRunning,
   change,
-}: {
-  skill: InstalledSkill;
-  target: SkillTarget;
-  location: SkillLocationOption;
-  account: AgentAccount;
-  cliDisabled: boolean;
-  running: string | null;
-  setRunning(key: string | null): void;
-  change: ChangeSkills;
-}) {
+}: RowProps & { skill: InstalledSkill }) {
   const [confirming, setConfirming] = useState(false);
   const fromSkillsSh = skill.source.type === "skills.sh";
-  const key = `${location.key}:${skill.name}`;
-  const updating = running === `update:${key}`;
+  const updating = running === `update:${skill.name}`;
 
   async function update() {
-    setRunning(`update:${key}`);
+    setRunning(`update:${skill.name}`);
 
     try {
-      await change({
-        type: "update-skills",
-        agentAccountId: account.id,
-        target,
-        names: [skill.name],
-      });
+      await change({ type: "update-skills", names: [skill.name] });
 
       toast.success(`${skill.name} is up to date`);
     } catch (failure) {
@@ -451,12 +264,7 @@ function SkillRow({
             {updating ? "Updating…" : "Update"}
           </Button>
         ) : (
-          <SkillEditorDialog
-            account={account}
-            locations={[location]}
-            change={change}
-            skill={skill}
-          />
+          <SkillEditorDialog change={change} skill={skill} />
         )}
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -485,8 +293,6 @@ function SkillRow({
         open={confirming}
         onOpenChange={setConfirming}
         skill={skill}
-        target={target}
-        account={account}
         setRunning={setRunning}
         change={change}
       />
@@ -498,16 +304,12 @@ function RemoveSkillDialog({
   open,
   onOpenChange,
   skill,
-  target,
-  account,
   setRunning,
   change,
 }: {
   open: boolean;
   onOpenChange(open: boolean): void;
   skill: InstalledSkill;
-  target: SkillTarget;
-  account: AgentAccount;
   setRunning(key: string | null): void;
   change: ChangeSkills;
 }) {
@@ -519,15 +321,10 @@ function RemoveSkillDialog({
     setPending(true);
     setError(undefined);
 
-    if (fromSkillsSh) setRunning(`remove:${skill.directory}`);
+    if (fromSkillsSh) setRunning(`remove:${skill.name}`);
 
     try {
-      await change({
-        type: fromSkillsSh ? "remove-skill" : "delete-skill",
-        agentAccountId: account.id,
-        target,
-        name: skill.name,
-      });
+      await change({ type: fromSkillsSh ? "remove-skill" : "delete-skill", name: skill.name });
     } catch (failure) {
       setError(userMessage(failure));
       setPending(false);
@@ -553,7 +350,7 @@ function RemoveSkillDialog({
           </AlertDialogTitle>
           <AlertDialogDescription>
             {fromSkillsSh
-              ? "Removes it from Claude Code with the skills CLI. You can add it again from skills.sh."
+              ? "Removes it with the skills CLI. You can add it again from skills.sh."
               : `This deletes ${skill.directory} and every file in it.`}
           </AlertDialogDescription>
         </AlertDialogHeader>

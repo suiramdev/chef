@@ -28,7 +28,3 @@ export function engineSupports(
       Object.entries(flags).some(([key, value]) => key === flag && value === true),
   );
 }
-
-export function engineEnforcesApprovals(account: EngineAccount | undefined): boolean {
-  return account?.capabilities?.approvals.enforcement !== "none";
-}

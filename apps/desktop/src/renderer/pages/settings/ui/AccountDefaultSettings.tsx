@@ -12,6 +12,7 @@ import { effortLabels, providerDefault, visibleModels } from "../../../entities/
 import { desktop, userMessage } from "../../../shared/api";
 import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
 import { useEnvironmentStore } from "../../../shared/model";
+import { SettingsSection, settingsCard } from "./SettingsLayout";
 
 const HARNESS = "harness";
 const CLI = "cli";
@@ -130,11 +131,8 @@ export function AccountDefaultSettings({
   }
 
   return (
-    <section aria-labelledby={`${id}-title`} className="space-y-2">
-      <h3 id={`${id}-title`} className="text-xs font-medium text-muted-foreground">
-        Default model
-      </h3>
-      <div className="divide-y rounded-md border">
+    <SettingsSection title="Default model">
+      <div className={settingsCard}>
         <div className="flex items-center gap-3 px-3 py-2.5">
           <div className="min-w-0 flex-1">
             <label htmlFor={`${id}-model`} className="block text-sm">
@@ -238,10 +236,10 @@ export function AccountDefaultSettings({
         )}
       </div>
       {error && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="mt-2 text-xs text-destructive">
           {error}
         </p>
       )}
-    </section>
+    </SettingsSection>
   );
 }

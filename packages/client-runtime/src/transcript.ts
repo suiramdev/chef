@@ -1,4 +1,4 @@
-import { type ThreadEvent, type ThreadStatus, withoutRewoundRuns } from "@chef/domain";
+import type { ThreadEvent, ThreadStatus } from "@chef/domain";
 
 export type TranscriptItem =
   | {
@@ -59,7 +59,7 @@ export function buildTranscript(events: ReadonlyArray<ThreadEvent>): Array<Trans
     } else items[position] = item;
   };
 
-  for (const event of withoutRewoundRuns(events)) {
+  for (const event of events) {
     if (event.type === "message-start") {
       upsert(`message:${event.messageId}`, {
         kind: "message",
@@ -117,10 +117,8 @@ export function buildTranscript(events: ReadonlyArray<ThreadEvent>): Array<Trans
 }
 
 export function latestRunStatus(events: ReadonlyArray<ThreadEvent>): ThreadStatus | null {
-  const visible = withoutRewoundRuns(events);
-
-  for (let index = visible.length - 1; index >= 0; index -= 1) {
-    const event = visible[index];
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index];
 
     if (event?.type === "run-status") return event.status;
   }

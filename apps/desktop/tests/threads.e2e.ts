@@ -2,38 +2,39 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import type { SnapshotAgentAccount } from "@chef/protocol";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { installClaudeFixture } from "./claude-fixture";
+import { expectNoPaneScrollAbove, expectReachableWithoutScrolling } from "./desktop-fixture";
 import {
-  expectNoPaneScrollAbove,
-  expectReachableWithoutScrolling,
-  withDesktop,
-} from "./desktop-fixture";
-
-type Desktop = Parameters<Parameters<typeof withDesktop>[0]>[0];
+  choosePi,
+  fixtureGenerations,
+  withPiDesktop,
+  writeFixtureModels,
+  type PiFixture,
+} from "./pi-fixture";
+import {
+  failAfterPartial,
+  firstUserText,
+  isResumed,
+  lastToolResult,
+  lastUserText,
+  steps,
+  type PiModelRequest,
+} from "./pi-model-server";
 
 async function openControlledThread(
-  desktop: Desktop,
+  pi: PiFixture,
   prompt: string,
-  environment: Record<string, string> = {},
-  sources: Array<{ type: "local"; path: string }> = [],
+  options: {
+    sources?: Array<{ type: "local"; path: string }>;
+    approvalMode?: "ask" | "auto";
+    beforeStart?: (window: Page, account: SnapshotAgentAccount) => Promise<void>;
+  } = {},
 ) {
-  const fixture = await installClaudeFixture(desktop.directory);
-  await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
-  const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-  await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
-  const gate = path.join(desktop.directory, "thread-gate");
-  const launchEnvironment = {
-    PATH: fixture.binDirectory,
-    CHEF_NODE_EXECUTABLE: process.execPath,
-    CHEF_FIXTURE_PID_FILE: fixture.pidFile,
-    CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-    CHEF_FIXTURE_GATE: gate,
-    ...environment,
-  };
+  const { window, account } = await pi.launch();
 
-  const window = await desktop.launch(launchEnvironment);
+  await options.beforeStart?.(window, account);
 
   await window.emulateMedia({ reducedMotion: "reduce" });
   const project = await window.evaluate(
@@ -43,24 +44,80 @@ async function openControlledThread(
         name: "Controlled thread",
         sources: projectSources,
       }),
-    sources,
+    options.sources ?? [],
   );
 
   if (project.type !== "project-created") throw new Error("Expected a real Project");
   await window.getByRole("link", { name: "New mission", exact: true }).click();
   const harness = window.getByRole("button", { name: /^Model: / });
 
-  await expect(harness).toHaveAccessibleName(/^Model: Claude/);
+  await expect(harness).toHaveAccessibleName(/^Model: Fixture Lab/);
 
-  await harness.click();
-  const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
-  await picker.getByRole("button", { name: /^Claude/ }).click();
-  await picker.getByRole("option", { name: "Default (Fixture Opus)", exact: true }).click();
-  await askBeforeActions(window);
+  await choosePi(window, window, pi.modelName);
+
+  if (options.approvalMode !== "auto") await askBeforeActions(window);
+
   await window.getByLabel("Prompt", { exact: true }).fill(prompt);
   await window.getByRole("button", { name: "Start thread", exact: true }).click();
 
-  return { window, gate, launchEnvironment };
+  return { window };
+}
+
+async function commitRepository(repository: string, files: Record<string, string>) {
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", repository, ...args], {
+      env: {
+        ...Object.fromEntries(
+          Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
+        ),
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_SYSTEM: "/dev/null",
+        GIT_CONFIG_NOSYSTEM: "1",
+      },
+    });
+
+  for (const [file, content] of Object.entries(files)) {
+    await mkdir(path.dirname(path.join(repository, file)), { recursive: true });
+    await writeFile(path.join(repository, file), content);
+  }
+
+  git("init", "--initial-branch=main");
+  git("add", ".");
+  git(
+    "-c",
+    "user.name=Chef test",
+    "-c",
+    "user.email=test@example.invalid",
+    "-c",
+    "commit.gpgsign=false",
+    "commit",
+    "-m",
+    "Fixture",
+  );
+}
+
+const delegatedChild = (task: string) => (request: PiModelRequest) =>
+  request.kind === "child" && firstUserText(request).includes(task);
+
+function scriptDelegation(pi: PiFixture, prompt: string, task: string) {
+  pi.server.script(prompt, (_request, step) =>
+    step === 0
+      ? { toolCall: { name: "delegate", arguments: { task, tools: ["Read"] } } }
+      : { text: "The delegated work is done." },
+  );
+}
+
+function scriptApproval(
+  pi: PiFixture,
+  prompt: string,
+  command: string,
+  replies: { allowed: string; denied: string },
+) {
+  pi.server.script(prompt, (request, step) =>
+    step === 0
+      ? { toolCall: { name: "bash", arguments: { command } } }
+      : { text: lastToolResult(request)?.includes("denied") ? replies.denied : replies.allowed },
+  );
 }
 
 async function askBeforeActions(window: Page) {
@@ -82,6 +139,14 @@ async function openLiveActivity(activity: Locator) {
   await collapsed.click();
 
   await expect(activity.getByRole("button", { expanded: true })).toBeVisible();
+}
+
+// SAFETY: fill("") rewrites the DOM under Lexical, which can restore its own state afterwards; deleting through the keyboard goes through the editor and is confirmed before typing again.
+async function clearPrompt(prompt: Locator) {
+  await prompt.press("ControlOrMeta+a");
+  await prompt.press("Delete");
+
+  await expect(prompt).toHaveText("");
 }
 
 async function expectReachable(control: Locator) {
@@ -111,9 +176,8 @@ async function expectReachable(control: Locator) {
 }
 
 test("controlled long Run failure preserves raw details, drafts, history recovery, and readable bubbles", async () => {
-  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
-  await withDesktop(async (desktop) => {
+  await withPiDesktop(async (desktop, pi) => {
     const originalError = [
       "OAuth token refresh failed: invalid_grant (HTTP 401).",
       "Request ID: controlled-request-4c58; provider: Claude; endpoint: https://auth.example.invalid/oauth/token",
@@ -128,10 +192,17 @@ test("controlled long Run failure preserves raw details, drafts, history recover
       "Diagnostic boundary: " + "credential-refresh-boundary-".repeat(16),
     ].join("\n");
 
-    const { window, gate } = await openControlledThread(desktop, "Hi", {
-      CHEF_FIXTURE_FAILURE_PROMPT: "Hi",
-      CHEF_FIXTURE_FAILURE: originalError,
+    const failure = failAfterPartial([{ hold: "failure" }], originalError);
+    let failed = false;
+
+    pi.server.script("Hi", () => {
+      if (failed) return undefined;
+      failed = true;
+
+      return failure.turn;
     });
+
+    const { window } = await openControlledThread(pi, "Hi");
 
     const thread = window.getByRole("region", { name: "Mission thread", exact: true });
     const draft = window.getByLabel("Message", { exact: true });
@@ -151,7 +222,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
     );
 
     await draft.fill("Keep this follow-up draft.");
-    await writeFile(`${gate}.failure`, "");
+    pi.server.release("failure");
 
     await expect(
       issue.getByRole("heading", { name: "Response failed", exact: true }),
@@ -165,7 +236,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
       0,
     );
 
-    await expect(thread.getByText(/ · claude · /)).toHaveCount(0);
+    await expect(thread.getByText(/ · pi · /i)).toHaveCount(0);
 
     await desktop.screenshot(proof("failure-collapsed-short-message.png"));
 
@@ -173,7 +244,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
     await disclosure.press("Enter");
 
     await expect(technical).toBeVisible();
-    expect(await technical.textContent()).toBe(originalError);
+    expect(await technical.textContent()).toBe(failure.shown);
 
     await disclosure.press("Tab");
 
@@ -219,7 +290,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
       await disclosure.focus();
       await disclosure.press("Enter");
 
-      expect(await technical.textContent()).toBe(originalError);
+      expect(await technical.textContent()).toBe(failure.shown);
 
       await desktop.screenshot(proof(`failure-expanded-${theme.toLowerCase()}.png`));
       await disclosure.press("Space");
@@ -273,7 +344,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
 
     await disclosure.press("Enter");
 
-    expect(await technical.textContent()).toBe(originalError);
+    expect(await technical.textContent()).toBe(failure.shown);
 
     const missionId = missionRoute.split("/").at(-1)!;
     const database = path.join(desktop.dataDirectory, "chef.sqlite");
@@ -341,7 +412,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
     await send.click();
 
     await expect(
-      thread.getByRole("article", { name: "claude message", exact: true }).last(),
+      thread.getByRole("article", { name: "Pi message", exact: true }).last(),
     ).toContainText("Fixture resumed reply.");
 
     await expect(issue).toHaveCount(0);
@@ -411,7 +482,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
 
 test("New Mission mentions repositories and files inline, preserves unavailable-account drafts, and supports an empty Project", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX executable PATH");
-  await withDesktop(async (desktop) => {
+  await withPiDesktop(async (desktop, pi) => {
     const bin = path.join(desktop.directory, "bin");
     await mkdir(bin);
     const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
@@ -439,6 +510,7 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
       ]);
     }
 
+    await rm(path.join(desktop.dataDirectory, "pi", "models.json"));
     const window = await desktop.launch({ PATH: bin, CHEF_NODE_EXECUTABLE: process.execPath });
     const project = await window.evaluate(
       (paths) =>
@@ -461,6 +533,8 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
       "Thread Project",
     );
 
+    await expect(window.getByText(/^Pi has no model provider yet\./)).toBeVisible();
+
     await expect(prompt).toBeFocused();
     await expect(form.getByRole("combobox", { name: "Repository", exact: true })).toHaveCount(0);
     await expect(form.getByLabel("Mission name", { exact: true })).toHaveCount(0);
@@ -481,7 +555,7 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
     await expect(prompt).toHaveAttribute("aria-expanded", "false");
     await expect(prompt).toHaveText("Review @");
 
-    await prompt.fill("");
+    await clearPrompt(prompt);
     await prompt.pressSequentially("Review @");
     await prompt.press("Shift+Tab");
 
@@ -583,14 +657,15 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
     await window.getByRole("button", { name: "Workspace: New worktree", exact: true }).click();
     await window.getByRole("menuitemradio", { name: "Existing checkout", exact: true }).click();
 
-    await expect(form.getByRole("button", { name: /^Model: / })).toBeDisabled();
+    await expect(window.getByText("Provider needs attention", { exact: true })).toBeVisible();
+    await expect(window.getByText(/^Pi has no model provider yet\./)).toBeVisible();
 
     await form.getByRole("button", { name: "Start thread", exact: true }).click();
 
     await expect(window.getByRole("alert")).toBeVisible();
 
     await expect(prompt).toContainText("Review");
-    await expect(prompt).toBeFocused();
+    await expect(form.getByRole("button", { name: /^Model: / })).toBeFocused();
     await expect(mention("frontend")).toBeVisible();
 
     const state = await window.evaluate(() => globalThis.window.chef.request({ type: "snapshot" }));
@@ -617,9 +692,9 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
 
     await form.getByRole("button", { name: "Start thread", exact: true }).click();
 
-    await expect(prompt).toBeFocused();
+    await expect(form.getByRole("button", { name: /^Model: / })).toBeFocused();
 
-    await prompt.fill("");
+    await clearPrompt(prompt);
     await prompt.pressSequentially("Review @");
     await prompt.press("Enter");
 
@@ -718,11 +793,9 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
 
     await desktop.screenshot(test.info().outputPath("new-thread-200-percent.png"));
 
-    const recoveredDraft = "Keep this draft while recovering native CLI availability";
+    const recoveredDraft = "Keep this draft while recovering the model provider";
     await prompt.fill(recoveredDraft);
-    const fixture = await installClaudeFixture(desktop.directory);
-    await symlink(path.join(fixture.binDirectory, "claude"), path.join(bin, "claude"));
-    await symlink(process.execPath, path.join(bin, "node"));
+    await writeFixtureModels(pi.server, desktop.dataDirectory);
     const refreshAccounts = window.getByRole("button", { name: "Refresh providers", exact: true });
     await start.focus();
 
@@ -737,9 +810,11 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
     await refreshAccounts.press("Enter");
 
     await expect(form.getByRole("button", { name: /^Model: / })).toBeEnabled();
-    await expect(form.getByRole("button", { name: /^Model: / })).toHaveAccessibleName(
-      /^Model: Claude/,
-    );
+    await expect(form.getByRole("button", { name: /^Model: / })).toHaveAccessibleName(/^Model: Pi/);
+
+    await expect(
+      window.getByText("Provider needs attention", { exact: true }).filter({ visible: true }),
+    ).toHaveCount(0);
 
     await expect(prompt).toHaveText(recoveredDraft);
 
@@ -748,21 +823,19 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
 });
 
 test("real controlled CLI transcript survives navigation, paged replay, and daemon restart", async () => {
-  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.skip(process.platform === "win32", "Runs a real POSIX shell command");
   test.setTimeout(120_000);
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
-    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
-    const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-    await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
-    const environment = {
-      PATH: fixture.binDirectory,
-      CHEF_NODE_EXECUTABLE: process.execPath,
-      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-    };
+  await withPiDesktop(async (desktop, pi) => {
+    scriptApproval(pi, "fixture:approval", "printf controlled-fixture", {
+      allowed: "Fixture approval allowed.",
+      denied: "Fixture approval denied.",
+    });
 
-    let window = await desktop.launch(environment);
+    pi.server.script("fixture:many-deltas", () => ({
+      chunks: Array.from({ length: 300 }, (_, index) => [`chunk-${index} `, { delayMs: 1 }]).flat(),
+    }));
+
+    let { window } = await pi.launch();
     const project = await window.evaluate(() =>
       globalThis.window.chef.request({
         type: "create-project",
@@ -775,28 +848,26 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     await window.getByRole("link", { name: "New mission", exact: true }).click();
     const harness = window.getByRole("button", { name: /^Model: / });
 
-    await expect(harness).toHaveAccessibleName(/^Model: Claude/);
+    await expect(harness).toHaveAccessibleName(/^Model: Fixture Lab/);
 
-    await harness.click();
-    const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
-    await picker.getByRole("button", { name: /^Claude/ }).click();
-    await picker.getByRole("option", { name: "Default (Fixture Opus)", exact: true }).click();
+    await choosePi(window);
     await askBeforeActions(window);
     const initial = "fixture:approval";
     await window.getByLabel("Prompt", { exact: true }).fill(initial);
-    const executable = path.join(fixture.binDirectory, "claude");
-    await rename(executable, `${executable}-paused`);
+    const models = path.join(desktop.dataDirectory, "pi", "models.json");
+    await rename(models, `${models}-paused`);
     await harness.click();
+    const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
     await picker.getByRole("button", { name: "Refresh providers", exact: true }).click();
 
     await expect(picker).toBeHidden();
-    await expect(harness).toBeDisabled();
-    await expect(harness).toHaveAccessibleName(/^Model: Claude/);
+    await expect(window.getByText("Provider needs attention", { exact: true })).toBeVisible();
+    await expect(harness).toHaveAccessibleName(`Model: Fixture Lab, ${pi.modelName}`);
 
     await window.getByRole("button", { name: "Start thread", exact: true }).click();
 
-    await expect(window.getByRole("alert")).toContainText("Claude");
-    await expect(harness).toHaveAccessibleName(/^Model: Claude/);
+    await expect(window.getByRole("alert").first()).toContainText("Pi");
+    await expect(harness).toHaveAccessibleName(`Model: Fixture Lab, ${pi.modelName}`);
     await expect(window.getByLabel("Prompt", { exact: true })).toHaveText(initial);
 
     const failed = await window.evaluate(() =>
@@ -807,10 +878,11 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
 
     expect(failed.snapshot.missions).toEqual([]);
 
-    await rename(`${executable}-paused`, executable);
+    await rename(`${models}-paused`, models);
     await window.getByRole("button", { name: "Refresh providers", exact: true }).click();
 
     await expect(harness).toBeEnabled();
+    await expect(window.getByText("Provider needs attention", { exact: true })).toHaveCount(0);
 
     await window.getByRole("button", { name: "Start thread", exact: true }).click();
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
@@ -831,7 +903,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
 
     await expect(
       window
-        .getByRole("article", { name: "claude message", exact: true })
+        .getByRole("article", { name: "Pi message", exact: true })
         .getByText("Fixture approval allowed.", { exact: true }),
     ).toBeVisible();
 
@@ -842,7 +914,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
 
     if (!mission) throw new Error("Expected durable generated Mission");
 
-    expect(mission.harnessId).toBe("claude");
+    expect(mission.harnessId).toBe("pi");
     expect(mission.workspaces).toEqual([]);
 
     await window.getByRole("button", { name: "Add pane", exact: true }).click();
@@ -865,7 +937,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
 
     await window.getByLabel("Message", { exact: true }).fill("fixture:many-deltas");
     await window.getByRole("button", { name: "Send message", exact: true }).click();
-    const reply = window.getByRole("article", { name: "claude message", exact: true }).last();
+    const reply = window.getByRole("article", { name: "Pi message", exact: true }).last();
 
     await expect(reply).toContainText("chunk-299 ");
     await expect(
@@ -884,9 +956,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     await window.getByRole("link", { name: mission.name, exact: true }).click();
 
     await expect(window.getByRole("article", { name: "You message", exact: true })).toHaveCount(2);
-    await expect(window.getByRole("article", { name: "claude message", exact: true })).toHaveCount(
-      2,
-    );
+    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toHaveCount(2);
 
     await expect(reply).toHaveText(transcript ?? "");
 
@@ -899,7 +969,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
 
     await desktop.close();
     await desktop.stopDaemon();
-    window = await desktop.launch(environment);
+    window = await desktop.launch();
     await window.evaluate((missionId) => {
       location.hash = `/missions/${missionId}`;
     }, mission.id);
@@ -907,322 +977,365 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     await expect(window.getByRole("heading", { name: mission.name, exact: true })).toBeVisible();
     await expect(window.getByRole("article", { name: "You message", exact: true })).toHaveCount(2);
     await expect(
-      window.getByRole("article", { name: "claude message", exact: true }).last(),
+      window.getByRole("article", { name: "Pi message", exact: true }).last(),
     ).toHaveText(transcript ?? "");
   });
 });
 
-test("Mission usage preserves reported model costs across resume and exposes optional metrics by keyboard at narrow widths", async () => {
-  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
-  test.setTimeout(120_000);
-  await withDesktop(async (desktop) => {
-    const { window, gate } = await openControlledThread(desktop, "fixture:usage-gated");
+const oneTenthCentPerToken = { input: 1000, output: 1000 };
 
-    const trigger = window.getByRole("button", { name: /^Mission usage:/ });
-    const popup = window.getByRole("dialog", { name: "Mission usage", exact: true });
-    const moreInfo = popup.getByRole("button", { name: "More info", exact: true });
-    const total = popup.locator("p").filter({ hasText: /^\$[\d,.]+$/ });
-    const modelCost = (model: string) =>
-      popup
-        .locator("dl > div")
-        .filter({ has: window.getByText(model, { exact: true }) })
-        .locator("dd");
+const pricedModels = [
+  { id: "claude-sonnet-4-5", name: "Fixture Sonnet", reasoning: true, cost: oneTenthCentPerToken },
+  { id: "claude-haiku-4-5", name: "Fixture Haiku", reasoning: true, cost: oneTenthCentPerToken },
+];
 
-    const cdp = await window.context().newCDPSession(window);
-    const usd = new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: "USD",
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 4,
-    });
+function openUsageThread(pi: PiFixture) {
+  pi.server.generate("title", (request) => ({
+    ...fixtureGenerations.title(request),
+    usage: { input: 200, output: 50, cacheRead: 3, cacheWrite: 4 },
+  }));
 
-    const accessibleImageNames = async (amount: Locator) => {
-      await amount.evaluate((element) => {
-        Object.assign(globalThis, { __chefUsdAmount: element });
-      });
+  pi.server.script("fixture:usage-gated", (request) => {
+    const resumed = isResumed(request);
 
-      const { result } = await cdp.send("Runtime.evaluate", {
-        expression: "globalThis.__chefUsdAmount",
-      });
-
-      const { nodes } = await cdp.send("Accessibility.queryAXTree", {
-        objectId: result.objectId,
-        role: "image",
-      });
-
-      return nodes.map((node) => String(node.name?.value ?? ""));
+    return {
+      chunks: [
+        "Usage report pending.",
+        { hold: resumed ? "usage-resumed" : "usage-initial" },
+        " Usage report complete.",
+      ],
+      usage: resumed
+        ? { input: 700, output: 300, cacheRead: 20, cacheWrite: 9 }
+        : { input: 500, output: 250, cacheRead: 10, cacheWrite: 7 },
     };
+  });
 
-    const expectUsd = async (amount: Locator, expected: number) => {
-      await expect(amount).toBeVisible();
-      await expect
-        .poll(async () =>
-          (await accessibleImageNames(amount)).filter((name) => !name.endsWith("%")).join(""),
-        )
-        .toBe(usd.format(expected));
-    };
-
-    const metrics = [
-      "Input tokens",
-      "Output tokens",
-      "Cache read tokens",
-      "Cache write tokens",
-      "Query duration",
-      "API duration",
-    ];
-
-    const expectCollapsed = async () => {
-      await expect(moreInfo).toHaveAttribute("aria-expanded", "false");
-
-      for (const metric of metrics) {
-        await expect(popup.getByText(metric, { exact: true })).not.toBeVisible();
-      }
-    };
-
-    const expectMetrics = async (tokens: number[]) => {
-      await expect(moreInfo).toHaveAttribute("aria-expanded", "true");
-
-      for (const [index, metric] of metrics.entries()) {
-        const row = popup
-          .locator("dl > div")
-          .filter({ has: window.getByText(metric, { exact: true }) });
-
-        await expect(row.locator("dt")).toBeVisible();
-
-        if (index < tokens.length) {
-          await expect
-            .poll(async () =>
-              Number((await accessibleImageNames(row.locator("dd"))).join("").replaceAll(",", "")),
-            )
-            .toBe(tokens[index]);
-        }
-      }
-    };
-
-    const expectPopupFits = async () => {
-      await expect
-        .poll(() =>
-          popup.evaluate((element) => {
-            const rect = element.getBoundingClientRect();
-
-            return (
-              rect.left >= 0 &&
-              rect.right <= innerWidth &&
-              element.scrollWidth <= element.clientWidth &&
-              Array.from(element.querySelectorAll("*")).every(
-                (child) =>
-                  !(child instanceof HTMLElement) || child.scrollWidth <= child.clientWidth,
-              )
-            );
+  return openControlledThread(pi, "fixture:usage-gated", {
+    beforeStart: async (window, account) => {
+      const titled = await window.evaluate(
+        (agentAccountId) =>
+          globalThis.window.chef.request({
+            type: "set-agent-account-title-model",
+            agentAccountId,
+            model: "fixture/claude-haiku-4-5",
           }),
-        )
-        .toBe(true);
+        account.id,
+      );
 
-      await expectReachable(moreInfo);
-    };
+      if (titled.type !== "snapshot") throw new Error("Expected the title model to be saved");
+    },
+  });
+}
 
-    await expect(
-      window.getByRole("article", { name: "claude message", exact: true }),
-    ).toContainText("Usage report pending.");
+test("Mission usage preserves reported model costs across resume and exposes optional metrics by keyboard at narrow widths", async () => {
+  test.setTimeout(120_000);
+  await withPiDesktop(
+    async (desktop, pi) => {
+      const { window } = await openUsageThread(pi);
 
-    await trigger.click();
-    await expectCollapsed();
-    await expectUsd(total, 0.25);
-    await expectUsd(modelCost("claude-haiku-4-5-20251001"), 0.25);
+      const trigger = window.getByRole("button", { name: /^Mission usage:/ });
+      const popup = window.getByRole("dialog", { name: "Mission usage", exact: true });
+      const moreInfo = popup.getByRole("button", { name: "More info", exact: true });
+      const total = popup.locator("p").filter({ hasText: /^\$[\d,.]+$/ });
+      const modelCost = (model: string) =>
+        popup
+          .locator("dl > div")
+          .filter({ has: window.getByText(model, { exact: true }) })
+          .locator("dd");
 
-    await expect(popup.getByText("Partial", { exact: true }).first()).toBeVisible();
+      const cdp = await window.context().newCDPSession(window);
+      const usd = new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: "USD",
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 4,
+      });
 
-    await writeFile(`${gate}.usage-initial`, "");
+      const accessibleImageNames = async (amount: Locator) => {
+        await amount.evaluate((element) => {
+          Object.assign(globalThis, { __chefUsdAmount: element });
+        });
 
-    await expect(
-      window.getByRole("status").filter({ hasText: /^Response complete$/ }),
-    ).toBeVisible();
+        const { result } = await cdp.send("Runtime.evaluate", {
+          expression: "globalThis.__chefUsdAmount",
+        });
 
-    await expectUsd(total, 1);
-    await expectUsd(modelCost("claude-haiku-4-5-20251001"), 0.25);
-    await expectUsd(modelCost("claude-sonnet-4-5-20250929"), 0.75);
+        const { nodes } = await cdp.send("Accessibility.queryAXTree", {
+          objectId: result.objectId,
+          role: "image",
+        });
 
-    const unknown = modelCost("controlled-model-with-an-unreported-cost-and-a-long-native-name");
+        return nodes.map((node) => String(node.name?.value ?? ""));
+      };
 
-    await expect(unknown).toHaveText(/^Unavailable$/i);
-    await expect(unknown).toBeVisible();
+      const expectUsd = async (amount: Locator, expected: number) => {
+        await expect(amount).toBeVisible();
+        await expect
+          .poll(async () =>
+            (await accessibleImageNames(amount)).filter((name) => !name.endsWith("%")).join(""),
+          )
+          .toBe(usd.format(expected));
+      };
 
-    await expectCollapsed();
-    await expectPopupFits();
-    await desktop.screenshot(test.info().outputPath("mission-usage-collapsed.png"));
-    await moreInfo.focus();
-    await moreInfo.press("Enter");
-    await expectMetrics([75, 25, 14, 11]);
-    await expectPopupFits();
-    await desktop.screenshot(test.info().outputPath("mission-usage-expanded.png"));
-    await moreInfo.press("Space");
-    await expectCollapsed();
+      const metrics = [
+        "Input tokens",
+        "Output tokens",
+        "Cache read tokens",
+        "Cache write tokens",
+        "Query duration",
+        "API duration",
+      ];
 
-    await expect(moreInfo).toBeFocused();
+      const expectCollapsed = async () => {
+        await expect(moreInfo).toHaveAttribute("aria-expanded", "false");
 
-    await moreInfo.press("Escape");
+        for (const metric of metrics) {
+          await expect(popup.getByText(metric, { exact: true })).not.toBeVisible();
+        }
+      };
 
-    await expect(popup).not.toBeVisible();
-    await expect(trigger).toBeFocused();
+      const expectMetrics = async (tokens: number[]) => {
+        await expect(moreInfo).toHaveAttribute("aria-expanded", "true");
 
-    await window.getByLabel("Message", { exact: true }).fill("fixture:usage-gated");
-    await window.getByRole("button", { name: "Send message", exact: true }).click();
+        for (const [index, metric] of metrics.entries()) {
+          const row = popup
+            .locator("dl > div")
+            .filter({ has: window.getByText(metric, { exact: true }) });
 
-    await expect(
-      window.getByRole("article", { name: "claude message", exact: true }).last(),
-    ).toContainText("Usage report pending.");
+          await expect(row.locator("dt")).toBeVisible();
 
-    await trigger.click();
-    await expectCollapsed();
-    await expectUsd(total, 1);
-    await expectUsd(modelCost("claude-sonnet-4-5-20250929"), 0.75);
+          if (index < tokens.length) {
+            await expect
+              .poll(async () =>
+                Number(
+                  (await accessibleImageNames(row.locator("dd"))).join("").replaceAll(",", ""),
+                ),
+              )
+              .toBe(tokens[index]);
+          }
+        }
+      };
 
-    await expect(unknown).toHaveText(/^Unavailable$/i);
-    await expect(popup.getByText("Partial", { exact: true }).first()).toBeVisible();
+      const expectPopupFits = async () => {
+        await expect
+          .poll(() =>
+            popup.evaluate((element) => {
+              const rect = element.getBoundingClientRect();
 
-    await moreInfo.focus();
-    await moreInfo.press("Enter");
-    await writeFile(`${gate}.usage-resumed`, "");
+              return (
+                rect.left >= 0 &&
+                rect.right <= innerWidth &&
+                element.scrollWidth <= element.clientWidth &&
+                Array.from(element.querySelectorAll("*")).every(
+                  (child) =>
+                    !(child instanceof HTMLElement) || child.scrollWidth <= child.clientWidth,
+                )
+              );
+            }),
+          )
+          .toBe(true);
 
-    await expect(
-      window.getByRole("status").filter({ hasText: /^Response complete$/ }),
-    ).toBeVisible();
+        await expectReachable(moreInfo);
+      };
 
-    await expectUsd(total, 2);
-    await expectUsd(modelCost("claude-haiku-4-5-20251001"), 0.25);
-    await expectUsd(modelCost("claude-sonnet-4-5-20250929"), 1.75);
+      await expect(window.getByRole("article", { name: "Pi message", exact: true })).toContainText(
+        "Usage report pending.",
+      );
 
-    await expect(unknown).toHaveText(/^Unavailable$/i);
-    await expect(unknown).toBeVisible();
-
-    await expectMetrics([115, 45, 24, 13]);
-    await moreInfo.press("Space");
-    await expectCollapsed();
-    await moreInfo.press("Escape");
-
-    await expect(popup).not.toBeVisible();
-    await expect(trigger).toBeFocused();
-
-    await window.getByRole("button", { name: "Toggle sidebar", exact: true }).click();
-
-    for (const viewport of [
-      { width: 329, height: 600, zoom: 1, name: "narrow" },
-      { width: 658, height: 1200, zoom: 2, name: "200-percent" },
-      { width: 329, height: 600, zoom: 1, name: "dark" },
-    ]) {
-      await window.emulateMedia({ colorScheme: viewport.name === "dark" ? "dark" : "light" });
-      await desktop.resize(viewport.width, viewport.height, viewport.zoom);
-      await expectReachable(trigger);
       await trigger.click();
       await expectCollapsed();
-      await expectUsd(total, 2);
+      await expectUsd(total, 0.25);
+      await expectUsd(modelCost("Fixture Haiku"), 0.25);
 
-      await expect(unknown).toHaveText(/^Unavailable$/i);
-      await expect(unknown).toBeVisible();
+      await expect(popup.getByText("Partial", { exact: true }).first()).toBeVisible();
 
+      pi.server.release("usage-initial");
+
+      await expect(
+        window.getByRole("status").filter({ hasText: /^Response complete$/ }),
+      ).toBeVisible();
+
+      await expectUsd(total, 1);
+      await expectUsd(modelCost("Fixture Haiku"), 0.25);
+      await expectUsd(modelCost("Fixture Sonnet"), 0.75);
+
+      await expectCollapsed();
       await expectPopupFits();
-      await desktop.screenshot(
-        test.info().outputPath(`mission-usage-${viewport.name}-collapsed.png`),
-      );
+      await desktop.screenshot(test.info().outputPath("mission-usage-collapsed.png"));
+      await moreInfo.focus();
+      await moreInfo.press("Enter");
+      await expectMetrics([700, 300, 13, 11]);
+      await expectPopupFits();
+      await desktop.screenshot(test.info().outputPath("mission-usage-expanded.png"));
+      await moreInfo.press("Space");
+      await expectCollapsed();
+
+      await expect(moreInfo).toBeFocused();
+
+      await moreInfo.press("Escape");
+
+      await expect(popup).not.toBeVisible();
+      await expect(trigger).toBeFocused();
+
+      await window.getByLabel("Message", { exact: true }).fill("fixture:usage-gated");
+      await window.getByRole("button", { name: "Send message", exact: true }).click();
+
+      await expect(
+        window.getByRole("article", { name: "Pi message", exact: true }).last(),
+      ).toContainText("Usage report pending.");
+
+      await trigger.click();
+      await expectCollapsed();
+      await expectUsd(total, 1);
+      await expectUsd(modelCost("Fixture Sonnet"), 0.75);
+
+      await expect(popup.getByText("Partial", { exact: true }).first()).toBeVisible();
 
       await moreInfo.focus();
       await moreInfo.press("Enter");
-      await expectMetrics([115, 45, 24, 13]);
-      await expectPopupFits();
-      await desktop.screenshot(
-        test.info().outputPath(`mission-usage-${viewport.name}-expanded.png`),
-      );
+      pi.server.release("usage-resumed");
 
-      const lowerDetails = popup.locator("p").last();
+      await expect(
+        window.getByRole("status").filter({ hasText: /^Response complete$/ }),
+      ).toBeVisible();
 
-      await expectReachable(lowerDetails);
+      await expectUsd(total, 2);
+      await expectUsd(modelCost("Fixture Haiku"), 0.25);
+      await expectUsd(modelCost("Fixture Sonnet"), 1.75);
 
-      await expect
-        .poll(() =>
-          lowerDetails.evaluate((element) => {
-            for (let parent = element.parentElement; parent; parent = parent.parentElement) {
-              if (
-                parent.scrollHeight > parent.clientHeight &&
-                /^(auto|scroll)$/.test(getComputedStyle(parent).overflowY)
-              ) {
-                return parent.scrollTop > 0;
-              }
-            }
-
-            return false;
-          }),
-        )
-        .toBe(true);
-
-      await desktop.screenshot(
-        test.info().outputPath(`mission-usage-${viewport.name}-expanded-scrolled.png`),
-      );
-
-      await expectReachable(moreInfo);
-      await moreInfo.focus();
-
+      await expectMetrics([1400, 600, 33, 20]);
       await moreInfo.press("Space");
       await expectCollapsed();
       await moreInfo.press("Escape");
 
       await expect(popup).not.toBeVisible();
       await expect(trigger).toBeFocused();
-    }
-  });
+
+      await window.getByRole("button", { name: "Toggle sidebar", exact: true }).click();
+
+      for (const viewport of [
+        { width: 329, height: 600, zoom: 1, name: "narrow" },
+        { width: 658, height: 1200, zoom: 2, name: "200-percent" },
+        { width: 329, height: 600, zoom: 1, name: "dark" },
+      ]) {
+        await window.emulateMedia({ colorScheme: viewport.name === "dark" ? "dark" : "light" });
+        await desktop.resize(viewport.width, viewport.height, viewport.zoom);
+        await expectReachable(trigger);
+        await trigger.click();
+        await expectCollapsed();
+        await expectUsd(total, 2);
+
+        await expectPopupFits();
+        await desktop.screenshot(
+          test.info().outputPath(`mission-usage-${viewport.name}-collapsed.png`),
+        );
+
+        await moreInfo.focus();
+        await moreInfo.press("Enter");
+        await expectMetrics([1400, 600, 33, 20]);
+        await expectPopupFits();
+        await desktop.screenshot(
+          test.info().outputPath(`mission-usage-${viewport.name}-expanded.png`),
+        );
+
+        const lowerDetails = popup.locator("p").last();
+
+        await expectReachable(lowerDetails);
+
+        await expect
+          .poll(() =>
+            lowerDetails.evaluate((element) => {
+              for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+                if (
+                  parent.scrollHeight > parent.clientHeight &&
+                  /^(auto|scroll)$/.test(getComputedStyle(parent).overflowY)
+                ) {
+                  return parent.scrollTop > 0;
+                }
+              }
+
+              return false;
+            }),
+          )
+          .toBe(true);
+
+        await desktop.screenshot(
+          test.info().outputPath(`mission-usage-${viewport.name}-expanded-scrolled.png`),
+        );
+
+        await expectReachable(moreInfo);
+        await moreInfo.focus();
+
+        await moreInfo.press("Space");
+        await expectCollapsed();
+        await moreInfo.press("Escape");
+
+        await expect(popup).not.toBeVisible();
+        await expect(trigger).toBeFocused();
+      }
+    },
+    { models: pricedModels },
+  );
 });
 
 test("Analytics totals mission replies, titles and rephrases, and links the priciest mission", async () => {
-  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
-  await withDesktop(async (desktop) => {
-    const { window, gate } = await openControlledThread(desktop, "fixture:usage-gated");
+  await withPiDesktop(
+    async (desktop, pi) => {
+      pi.server.generate("rephrase", (request) => ({
+        ...fixtureGenerations.rephrase(request),
+        usage: { input: 15, output: 5 },
+      }));
 
-    await writeFile(`${gate}.usage-initial`, "");
+      const { window } = await openUsageThread(pi);
 
-    await expect(
-      window.getByRole("status").filter({ hasText: /^Response complete$/ }),
-    ).toBeVisible();
+      pi.server.release("usage-initial");
 
-    const message = window.getByLabel("Message", { exact: true });
+      await expect(
+        window.getByRole("status").filter({ hasText: /^Response complete$/ }),
+      ).toBeVisible();
 
-    await message.fill("tidy the readme");
-    await window.getByRole("button", { name: "Rephrase prompt", exact: true }).click();
+      const message = window.getByLabel("Message", { exact: true });
 
-    await expect(message).toContainText("clean up the readme");
+      await message.fill("tidy the readme");
+      await window.getByRole("button", { name: "Rephrase prompt", exact: true }).click();
 
-    await window.getByRole("link", { name: "Analytics", exact: true }).click();
-    const page = window.getByRole("region", { name: "Analytics", exact: true });
-    const row = (label: string) => page.getByRole("listitem").filter({ hasText: label });
+      await expect(message).toContainText("clean up the readme");
 
-    await expect(page.getByText("Across 1 mission", { exact: false })).toBeVisible();
-    await expect(page.getByText("$1.02", { exact: true })).toBeAttached();
-    await expect(row("Mission replies")).toContainText("$0.75");
-    await expect(row("Titles and branch names")).toContainText("1 mission named for you");
-    await expect(row("Titles and branch names")).toContainText("$0.25");
-    await expect(row("Rephrasing")).toContainText("1 prompt polished");
-    await expect(row("Rephrasing")).toContainText("$0.02");
-    await expect(row("Sub-agents")).toContainText("None yet");
-    await expect(page.getByText("Sonnet 4.5", { exact: true })).toBeVisible();
+      await window.getByRole("link", { name: "Analytics", exact: true }).click();
+      const page = window.getByRole("region", { name: "Analytics", exact: true });
+      const row = (label: string) => page.getByRole("listitem").filter({ hasText: label });
 
-    await expect(page.getByRole("region", { name: "Nice to know", exact: true })).toBeVisible();
-    await expect(page.getByText("A typical mission", { exact: true })).toBeVisible();
+      await expect(page.getByText("Across 1 mission", { exact: false })).toBeVisible();
+      await expect(page.getByText("$1.02", { exact: true })).toBeAttached();
+      await expect(row("Mission replies")).toContainText("$0.75");
+      await expect(row("Titles and branch names")).toContainText("1 mission named for you");
+      await expect(row("Titles and branch names")).toContainText("$0.25");
+      await expect(row("Rephrasing")).toContainText("1 prompt polished");
+      await expect(row("Rephrasing")).toContainText("$0.02");
+      await expect(row("Sub-agents")).toContainText("None yet");
+      await expect(page.getByText("Sonnet 4.5", { exact: true })).toBeVisible();
 
-    await window.waitForFunction(() =>
-      document.getAnimations().every((animation) => animation.playState === "finished"),
-    );
+      await expect(page.getByRole("region", { name: "Nice to know", exact: true })).toBeVisible();
+      await expect(page.getByText("A typical mission", { exact: true })).toBeVisible();
 
-    await desktop.screenshot(test.info().outputPath("analytics.png"));
+      await window.waitForFunction(() =>
+        document.getAnimations().every((animation) => animation.playState === "finished"),
+      );
 
-    await page.getByRole("link", { name: /Priciest mission.*\$1\.00/ }).click();
+      await desktop.screenshot(test.info().outputPath("analytics.png"));
 
-    await expect(window.getByRole("button", { name: /^Mission usage: \$1\.00/ })).toBeVisible();
-  });
+      await page.getByRole("link", { name: /Priciest mission.*\$1\.00/ }).click();
+
+      await expect(window.getByRole("button", { name: /^Mission usage: \$1\.00/ })).toBeVisible();
+    },
+    { models: pricedModels },
+  );
 });
 
 test("a response shows the local screenshots it embeds, and keeps them once the files are gone", async () => {
-  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
-  await withDesktop(async (desktop) => {
+  await withPiDesktop(async (desktop, pi) => {
     const screenshot = path.join(desktop.directory, "agent captures", "settings preview.png");
 
     await mkdir(path.dirname(screenshot), { recursive: true });
@@ -1234,16 +1347,24 @@ test("a response shows the local screenshots it embeds, and keeps them once the 
       ),
     );
 
-    const { window, launchEnvironment } = await openControlledThread(
-      desktop,
-      "fixture:screenshot",
-      { CHEF_FIXTURE_SCREENSHOT: screenshot },
-    );
+    pi.server.script("fixture:screenshot", () => ({
+      text: [
+        "Here is the capture:",
+        "",
+        `![Settings preview](<${screenshot}>)`,
+        "",
+        "![Missing capture](/chef-fixture-missing/capture.png)",
+        "",
+        `Quoted as code: \`![Quoted capture](<${screenshot}>)\``,
+      ].join("\n"),
+    }));
+
+    const { window } = await openControlledThread(pi, "fixture:screenshot");
 
     const reply = (page: Page) =>
       page
         .getByRole("log", { name: "Messages", exact: true })
-        .getByRole("article", { name: "claude message", exact: true });
+        .getByRole("article", { name: "Pi message", exact: true });
 
     const capture = (page: Page) =>
       reply(page).getByRole("img", { name: "Settings preview", exact: true });
@@ -1278,7 +1399,7 @@ test("a response shows the local screenshots it embeds, and keeps them once the 
     await rm(screenshot);
     await desktop.close();
     await desktop.stopDaemon();
-    const reopened = await desktop.launch(launchEnvironment);
+    const reopened = await desktop.launch();
 
     await expect(capture(reopened)).toBeVisible();
     await expect
@@ -1290,10 +1411,57 @@ test("a response shows the local screenshots it embeds, and keeps them once the 
 });
 
 test("controlled SDK Markdown renders partial fences, safe formatted answers, and accessible reflow", async () => {
-  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
-  await withDesktop(async (desktop) => {
-    const { window, gate } = await openControlledThread(desktop, "fixture:markdown-gated");
+  await withPiDesktop(async (desktop, pi) => {
+    pi.server.script("fixture:markdown-gated", () => ({
+      chunks: [
+        [
+          "# Release checklist",
+          "",
+          "A **reviewed** answer with `inlineCode`.",
+          "",
+          "- Preserve the draft",
+          "- Review the approval",
+          "",
+          "1. Read the response",
+          "2. Send a follow-up",
+          "",
+          "```ts",
+          'const release = "safe";',
+          "",
+        ].join("\n"),
+        { hold: "markdown" },
+        [
+          "return release;",
+          `// ${"long-code-boundary-".repeat(24)}`,
+          "```",
+          "",
+          "| Check | Result |",
+          "| --- | --- |",
+          "| Markdown | Passed |",
+          "| Replay | Durable |",
+          "",
+          "[HTTPS guide](https://chef-markdown.invalid/guide)",
+          "[HTTP guide](http://chef-markdown.invalid/guide)",
+          "[Email reviewer](mailto:reviewer@example.invalid)",
+          "",
+          "[Unsafe script](javascript:alert%281%29)",
+          "[Unsafe data](data:text/html,unsafe)",
+          "[Local file](file:///etc/passwd)",
+          "[Relative path](/private)",
+          "",
+          "![Remote diagram](https://chef-markdown.invalid/remote.png)",
+          "",
+          '<div><button>Injected HTML control</button><img src="https://chef-markdown.invalid/raw.png"></div>',
+          "",
+          "<script>globalThis.chefMarkdownInjected = true</script>",
+          "",
+          "Formatted answer complete.",
+        ].join("\n"),
+      ],
+    }));
+
+    const { window } = await openControlledThread(pi, "fixture:markdown-gated");
 
     const externalRequests: string[] = [];
     await window.route(/https?:\/\/chef-markdown\.invalid\//, async (route) => {
@@ -1303,7 +1471,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
 
     const transcript = window.getByRole("region", { name: "Thread transcript", exact: true });
     const messages = transcript.getByRole("log", { name: "Messages", exact: true });
-    const reply = messages.getByRole("article", { name: "claude message", exact: true });
+    const reply = messages.getByRole("article", { name: "Pi message", exact: true });
 
     await expect(messages).toHaveAttribute("aria-busy", "true");
     await expect(
@@ -1329,7 +1497,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
 
     await desktop.screenshot(test.info().outputPath("thread-markdown-partial-fence.png"));
 
-    await writeFile(`${gate}.markdown`, "");
+    pi.server.release("markdown");
 
     await expect(messages).toHaveAttribute("aria-busy", "false");
     await expect(
@@ -1359,7 +1527,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
       await expect(reply.getByRole("link", { name, exact: true })).toHaveCount(0);
     }
 
-    await expect(reply.locator("img, script, button")).toHaveCount(0);
+    await expect(reply.locator("img, script, button:not([role=toolbar] button)")).toHaveCount(0);
     await expect(reply).not.toContainText("Injected HTML control");
     await expect(reply).not.toContainText("chefMarkdownInjected");
     expect(externalRequests).toEqual([]);
@@ -1477,11 +1645,11 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
     await window.getByRole("button", { name: "Send message", exact: true }).click();
 
     await expect(
-      messages.getByRole("article", { name: "claude message", exact: true }).last(),
+      messages.getByRole("article", { name: "Pi message", exact: true }).last(),
     ).toContainText("Fixture resumed reply.");
 
     await window.reload();
-    const restored = window.getByRole("article", { name: "claude message", exact: true }).first();
+    const restored = window.getByRole("article", { name: "Pi message", exact: true }).first();
 
     await expect(
       restored.getByRole("heading", { name: "Release checklist", exact: true }),
@@ -1501,15 +1669,31 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
 });
 
 test("reader PageUp and wheel release the live edge; hidden Thread preserves draft and scroll ownership; rail navigation is instant", async () => {
-  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(180_000);
-  await withDesktop(async (desktop) => {
-    const { window, gate } = await openControlledThread(desktop, "fixture:live-edge-gated");
+  await withPiDesktop(async (desktop, pi) => {
+    const paragraphs = (prefix: string, count: number) =>
+      Array.from(
+        { length: count },
+        (_, index) => `${prefix} paragraph ${index}: durable streamed content for the reader.\n\n`,
+      ).join("");
+
+    pi.server.script("fixture:live-edge-gated", () => ({
+      chunks: [
+        "## Reading position\n\n" + paragraphs("Initial", 36),
+        ...["keyboard", "following", "scroll", "hidden-reader", "resize", "hidden-follow"].flatMap(
+          (phase) => [{ hold: phase }, paragraphs(phase, 12) + `Latest ${phase} boundary.\n\n`],
+        ),
+        { hold: "done" },
+        "Live edge complete.",
+      ],
+    }));
+
+    const { window } = await openControlledThread(pi, "fixture:live-edge-gated");
 
     await window.emulateMedia({ reducedMotion: "no-preference" });
 
     const transcript = window.getByRole("region", { name: "Thread transcript", exact: true });
-    const reply = transcript.getByRole("article", { name: "claude message", exact: true });
+    const reply = transcript.getByRole("article", { name: "Pi message", exact: true });
     const jump = window.getByRole("button", { name: "Jump to latest", exact: true });
     const draft = window.getByLabel("Message", { exact: true });
     const closeChat = window.getByRole("button", { name: "Close tab: Thread", exact: true });
@@ -1519,7 +1703,7 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
         exact: true,
         includeHidden: true,
       })
-      .getByRole("article", { name: "claude message", exact: true, includeHidden: true });
+      .getByRole("article", { name: "Pi message", exact: true, includeHidden: true });
 
     const reopenChat = async () => {
       await window.getByRole("button", { name: "Reopen closed tab", exact: true }).click();
@@ -1557,7 +1741,7 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
 
     await expect(jump).toBeVisible();
 
-    await writeFile(`${gate}.keyboard`, "");
+    pi.server.release("keyboard");
 
     await expect(reply).toContainText("Latest keyboard boundary.");
     await expect
@@ -1572,7 +1756,7 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
     await expect.poll(distanceFromEnd).toBeLessThan(2);
     await expect(jump).toHaveCount(0);
 
-    await writeFile(`${gate}.following`, "");
+    pi.server.release("following");
 
     await expect(reply).toContainText("Latest following boundary.");
     await expect.poll(distanceFromEnd).toBeLessThan(2);
@@ -1600,7 +1784,7 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
     await expect(jump).toBeVisible();
 
     const readingPosition = await transcript.evaluate((element) => element.scrollTop);
-    await writeFile(`${gate}.scroll`, "");
+    pi.server.release("scroll");
 
     await expect(reply).toContainText("Latest scroll boundary.");
     await expect
@@ -1622,7 +1806,7 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
     await expect(transcript).toBeHidden();
     await expect(draft).toBeHidden();
 
-    await writeFile(`${gate}.hidden-reader`, "");
+    pi.server.release("hidden-reader");
 
     await expect(hiddenReply).toContainText("Latest hidden-reader boundary.");
 
@@ -1639,7 +1823,7 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
 
     await expect.poll(distanceFromEnd).toBeLessThan(2);
 
-    await writeFile(`${gate}.resize`, "");
+    pi.server.release("resize");
 
     await expect(reply).toContainText("Latest resize boundary.");
     await expect.poll(distanceFromEnd).toBeLessThan(2);
@@ -1654,7 +1838,7 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
 
     await expect(transcript).toBeHidden();
 
-    await writeFile(`${gate}.hidden-follow`, "");
+    pi.server.release("hidden-follow");
 
     await expect(hiddenReply).toContainText("Latest hidden-follow boundary.");
 
@@ -1663,7 +1847,7 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
     await expect.poll(distanceFromEnd).toBeLessThan(2);
     await expect(jump).toHaveCount(0);
 
-    await writeFile(`${gate}.done`, "");
+    pi.server.release("done");
 
     await expect(reply).toContainText("Live edge complete.");
     await expect.poll(distanceFromEnd).toBeLessThan(2);
@@ -1756,26 +1940,42 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
 });
 
 test("real Chef delegated activity exposes working, completed and stopped output, usable approvals, and durable keyboard replay", async () => {
-  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(180_000);
-  await withDesktop(async (desktop) => {
-    const mission = "Inspect the release fixture:child-gated";
-    const { window, gate } = await openControlledThread(
-      desktop,
-      `fixture:delegate=${JSON.stringify([{ mission, tools: ["Read"] }])}`,
-    );
+  await withPiDesktop(async (desktop, pi) => {
+    const task = "Inspect the release notes";
+    const stoppedTask = "Cancel this delegated review";
+
+    scriptDelegation(pi, "Delegate the release inspection", task);
+    scriptDelegation(pi, "Delegate the review", stoppedTask);
+    pi.server.script(delegatedChild(task), () => ({
+      chunks: [
+        "before-close ",
+        { hold: "closed" },
+        "while-closed ",
+        { hold: "reopened" },
+        "after-reopen ",
+        "gated-done",
+      ],
+    }));
+
+    pi.server.script(delegatedChild(stoppedTask), () => ({
+      chunks: ["Child partial answer before failure."],
+      end: "hangUntilAborted",
+    }));
+
+    const { window } = await openControlledThread(pi, "Delegate the release inspection");
 
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
 
     await expect(approval).toBeVisible();
-    await expect(approval.getByText(mission, { exact: true })).toBeVisible();
+    await expect(approval.getByText(task, { exact: true })).toBeVisible();
     await expect(approval.getByText("Tools: Read", { exact: true })).toBeVisible();
 
     await desktop.resize(720, 600);
     await expectReachable(approval.getByRole("button", { name: "Deny", exact: true }));
     await approval.getByText("Request details", { exact: true }).click();
 
-    await expect(approval.locator("pre")).toContainText(mission);
+    await expect(approval.locator("pre")).toContainText(task);
 
     await expectReachable(approval.getByRole("button", { name: "Allow once", exact: true }));
 
@@ -1800,7 +2000,7 @@ test("real Chef delegated activity exposes working, completed and stopped output
     ).toBeVisible();
 
     await expect(activity.getByText("before-close", { exact: true })).toBeVisible();
-    await expect(activity.getByText(mission, { exact: true })).toBeVisible();
+    await expect(activity.getByText(task, { exact: true })).toBeVisible();
     await expect(activity.getByText("Tools: Read", { exact: true })).toBeVisible();
 
     const missionRoute = await window.evaluate(() => location.hash);
@@ -1848,8 +2048,8 @@ test("real Chef delegated activity exposes working, completed and stopped output
       }
     }
 
-    await writeFile(`${gate}.closed`, "");
-    await writeFile(`${gate}.reopened`, "");
+    pi.server.release("closed");
+    pi.server.release("reopened");
 
     await expect(disclosure).toBeVisible();
 
@@ -1900,14 +2100,11 @@ test("real Chef delegated activity exposes working, completed and stopped output
       activity.getByText("before-close while-closed after-reopen gated-done", { exact: true }),
     ).toBeVisible();
 
-    const stoppedMission = "Cancel this delegated review fixture:child-error-gated";
-    await window
-      .getByLabel("Message", { exact: true })
-      .fill(`fixture:delegate=${JSON.stringify([{ mission: stoppedMission, tools: ["Read"] }])}`);
+    await window.getByLabel("Message", { exact: true }).fill("Delegate the review");
 
     await window.getByRole("button", { name: "Send message", exact: true }).click();
 
-    await expect(approval.getByText(stoppedMission, { exact: true })).toBeVisible();
+    await expect(approval.getByText(stoppedTask, { exact: true })).toBeVisible();
 
     await expectReachable(approval.getByRole("button", { name: "Allow once", exact: true }));
 
@@ -1975,7 +2172,7 @@ test("real Chef delegated activity exposes working, completed and stopped output
     await send.click();
 
     await expect(
-      window.getByRole("article", { name: "claude message", exact: true }).last(),
+      window.getByRole("article", { name: "Pi message", exact: true }).last(),
     ).toContainText("Fixture resumed reply.");
 
     await expect(stoppedDisclosure).toBeVisible();
@@ -1986,14 +2183,18 @@ test("real Chef delegated activity exposes working, completed and stopped output
 });
 
 test("a failed delegated response keeps its partial output and exact error after parent completion and replay, never claiming Completed", async () => {
-  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
-  await withDesktop(async (desktop) => {
-    const mission = "Inspect failure fixture:child-error-gated";
-    const { window, gate } = await openControlledThread(
-      desktop,
-      `fixture:delegate=${JSON.stringify([{ mission, tools: ["Read"] }])}`,
+  await withPiDesktop(async (desktop, pi) => {
+    const task = "Inspect the failing module";
+    const failure = failAfterPartial(
+      ["Child partial answer before failure.", { hold: "child-error" }],
+      "Controlled delegated execution failure",
     );
+
+    scriptDelegation(pi, "Delegate the failure inspection", task);
+    pi.server.script(delegatedChild(task), () => failure.turn);
+
+    const { window } = await openControlledThread(pi, "Delegate the failure inspection");
 
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
     await approval.getByRole("button", { name: "Allow once", exact: true }).click();
@@ -2007,7 +2208,7 @@ test("a failed delegated response keeps its partial output and exact error after
       activity.getByText("Child partial answer before failure.", { exact: true }),
     ).toBeVisible();
 
-    await writeFile(`${gate}.child-error`, "");
+    pi.server.release("child-error");
 
     const failed = activity.getByRole("button", {
       name: "Delegated mission · Failed",
@@ -2033,7 +2234,7 @@ test("a failed delegated response keeps its partial output and exact error after
 
     await activity.getByText("Error details", { exact: true }).click();
 
-    expect(await technical.textContent()).toBe("Controlled delegated execution failure");
+    expect(await technical.textContent()).toBe(failure.shown);
 
     await failed.focus();
     await failed.press("Enter");
@@ -2059,20 +2260,48 @@ test("a failed delegated response keeps its partial output and exact error after
 
     await activity.getByText("Error details", { exact: true }).click();
 
-    expect(await technical.textContent()).toBe("Controlled delegated execution failure");
+    expect(await technical.textContent()).toBe(failure.shown);
   });
 });
 
 test("Chef questions reject blank answers with focus, deliver selected and custom answers, and durably recover after denial", async () => {
-  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
-  await withDesktop(async (desktop) => {
-    const { window } = await openControlledThread(desktop, "fixture:questions");
+  await withPiDesktop(async (desktop, pi) => {
+    pi.server.script("fixture:questions", (request, step) => {
+      if (step > 0) {
+        const result = lastToolResult(request) ?? "";
+        const answer = /"Which fixture option\?"="([^"]*)"/.exec(result)?.[1];
+
+        return {
+          text: answer === undefined ? "Fixture approval denied." : `Fixture answer: ${answer}`,
+        };
+      }
+
+      return {
+        toolCall: {
+          name: "ask_user_question",
+          arguments: {
+            questions: [
+              {
+                question: "Which fixture option?",
+                multiSelect: false,
+                options: [
+                  { label: "Alpha", description: "First option" },
+                  { label: "Beta", description: "Second option" },
+                ],
+              },
+            ],
+          },
+        },
+      };
+    });
+
+    const { window } = await openControlledThread(pi, "fixture:questions");
 
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
     const option = approval.getByRole("group", { name: "Which fixture option?", exact: true });
     const sendAnswers = approval.getByRole("button", { name: "Send answers", exact: true });
-    const reply = window.getByRole("article", { name: "claude message", exact: true });
+    const reply = window.getByRole("article", { name: "Pi message", exact: true });
 
     await expect(option).toBeVisible();
 
@@ -2162,24 +2391,33 @@ for (const scenario of [
   { motion: "no-preference", outcome: "cancel" },
 ] as const) {
   test(`streamed Markdown preserves the reader and received tail: ${scenario.motion}, ${scenario.outcome}`, async () => {
-    test.skip(
-      process.platform === "win32",
-      "Controlled Claude CLI fixture uses a POSIX executable",
-    );
-
     test.setTimeout(120_000);
-    await withDesktop(async (desktop) => {
-      const { window, gate } = await openControlledThread(
-        desktop,
-        `fixture:reveal-gated fixture:reveal-${scenario.outcome}`,
+    await withPiDesktop(async (desktop, pi) => {
+      const chunks = [
+        { hold: "reveal-start" },
+        "## A response in progress\n\n[Read the guide](https://example.invalid/guide)\n\n" +
+          "The first paragraph stays readable while the next part arrives.\n\nA second **stream",
+        { hold: "reveal-next" },
+        "ed paragraph** arrives.\n\nEntities &amp; escapes \\*literal\\* and café \u{1f469}\u{1f3fd}\u200d\u{1f4bb} remain intact.\n\n" +
+          '```ts\nconst answer = "ready";\n',
+        { hold: "reveal-finish" },
+        "return answer;\n```\n\nThe final received sentence must remain readable.",
+      ];
+
+      pi.server.script("fixture:reveal-gated", () =>
+        scenario.outcome === "error"
+          ? failAfterPartial(chunks, "Controlled reveal failure").turn
+          : { chunks, end: scenario.outcome === "cancel" ? "hangUntilAborted" : "finish" },
       );
+
+      const { window } = await openControlledThread(pi, "fixture:reveal-gated");
 
       await window.emulateMedia({ reducedMotion: scenario.motion });
 
-      const reply = window.getByRole("article", { name: "claude message", exact: true });
+      const reply = window.getByRole("article", { name: "Pi message", exact: true });
       const stop = window.getByRole("button", { name: "Stop agent", exact: true });
       const guide = reply.getByRole("link", { name: "Read the guide", exact: true });
-      await writeFile(`${gate}.reveal-start`, "");
+      pi.server.release("reveal-start");
 
       await expect(guide).toBeVisible();
       await expect(reply).toContainText("The first paragraph stays readable");
@@ -2194,7 +2432,7 @@ for (const scenario of [
         selection?.addRange(range);
       });
 
-      await writeFile(`${gate}.reveal-next`, "");
+      pi.server.release("reveal-next");
 
       await expect(reply).toContainText("A second streamed paragraph arrives.");
       await expect(reply).toContainText(
@@ -2212,7 +2450,7 @@ for (const scenario of [
         test.info().outputPath(`thread-streamed-partial-${scenario.motion}.png`),
       );
 
-      await writeFile(`${gate}.reveal-finish`, "");
+      pi.server.release("reveal-finish");
 
       if (scenario.outcome === "cancel") {
         await expect(reply).toContainText("The final received sentence must remain readable.");
@@ -2262,13 +2500,66 @@ for (const scenario of [
 }
 
 test("primary SDK tools start after preparation, keep collapsed-message navigation reachable, and replay real results once per Run", async () => {
-  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.skip(process.platform === "win32", "Runs real POSIX shell commands");
   test.setTimeout(180_000);
-  await withDesktop(async (desktop) => {
-    const { window, gate, launchEnvironment } = await openControlledThread(
-      desktop,
+  await withPiDesktop(async (desktop, pi) => {
+    const repository = path.join(desktop.directory, "workspace");
+    const resultGate = path.join(desktop.directory, "primary-result");
+
+    await commitRepository(repository, {
+      "src/main.ts": "export const projectConversation = 'Private tool result';\n",
+    });
+
+    pi.server.script(
       "fixture:primary-tools",
+      steps(
+        {
+          chunks: [{ hold: "primary-start" }],
+          toolCall: {
+            name: "bash",
+            arguments: {
+              command: `until [ -e '${resultGate}' ]; do sleep 0.05; done; cat src/main.ts`,
+            },
+          },
+        },
+        {
+          toolCalls: [
+            { name: "bash", arguments: { command: "grep -rn projectConversation src" } },
+            { name: "bash", arguments: { command: "echo bun run typecheck" } },
+            {
+              name: "edit",
+              arguments: {
+                path: "src/main.ts",
+                edits: [{ oldText: "private-source-not-for-activity", newText: "updated" }],
+              },
+            },
+            {
+              name: "read",
+              arguments: {
+                path: "src/main.ts",
+                private_token: "private-argument-not-for-activity",
+              },
+            },
+          ],
+        },
+        {
+          chunks: [
+            { hold: "primary-answer" },
+            "The primary response arrived after the tool results.",
+          ],
+        },
+      ),
     );
+
+    pi.server.script(
+      "fixture:primary-cancel",
+      steps({ toolCall: { name: "bash", arguments: { command: "sleep 3600" } } }),
+    );
+
+    const { window } = await openControlledThread(pi, "fixture:primary-tools", {
+      sources: [{ type: "local", path: repository }],
+      approvalMode: "auto",
+    });
 
     const activity = window.getByRole("region", { name: "Agent activity", exact: true });
     const transcript = window.getByRole("region", { name: "Thread transcript", exact: true });
@@ -2276,7 +2567,11 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
       path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, name);
 
     const composer = window.getByRole("form", { name: "Send message", exact: true });
-    const runStatus = window.locator("header").getByRole("status");
+    const runStatus = window
+      .locator("header")
+      .filter({ has: window.getByRole("button", { name: "Add pane", exact: true }) })
+      .getByRole("status");
+
     const stop = window.getByRole("button", { name: "Stop agent", exact: true });
 
     await expect(stop).toHaveCount(1);
@@ -2295,7 +2590,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
       window.getByText("The primary response arrived after the tool results.", { exact: true }),
     ).toHaveCount(0);
 
-    await writeFile(`${gate}.primary-start`, "");
+    pi.server.release("primary-start");
 
     await expect(activity).toBeVisible();
     await expect(activity.getByRole("listitem")).toHaveCount(0);
@@ -2304,12 +2599,8 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     await openLiveActivity(activity);
 
     await expect(activity.getByRole("listitem")).toHaveCount(1);
-    await expect(activity.getByRole("listitem")).toContainText("Read");
-    await expect(activity.getByRole("listitem")).toContainText("Receiving input");
-
-    await writeFile(`${gate}.primary-input`, "");
-
-    await expect(activity.getByRole("listitem")).toContainText("/workspace/src/main.ts");
+    await expect(activity.getByRole("listitem")).toContainText("bash");
+    await expect(activity.getByRole("listitem")).toContainText("cat src/main.ts");
     await expect(activity.getByRole("listitem")).toContainText("Running");
     await expect(activity.getByText("Completed", { exact: true })).toHaveCount(0);
 
@@ -2321,13 +2612,17 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     await desktop.screenshot(proof("primary-tool-running-before-answer.png"));
 
-    await writeFile(`${gate}.primary-result`, "");
+    await writeFile(resultGate, "");
+
+    const edit = activity
+      .getByRole("listitem")
+      .filter({ has: window.getByText("edit", { exact: true }) });
 
     await expect(activity.getByRole("listitem")).toHaveCount(5);
-    await expect(activity.getByText("projectThread", { exact: false })).toBeVisible();
+    await expect(activity.getByText("projectConversation", { exact: false })).toBeVisible();
     await expect(activity.getByText("bun run typecheck", { exact: false })).toBeVisible();
-    await expect(activity.getByText("custom_workspace_probe", { exact: true })).toBeVisible();
-    await expect(activity).not.toContainText("/private/child-only.ts");
+    await expect(activity.getByText("read", { exact: true })).toBeVisible();
+    await expect(edit).toContainText("Failed");
     await expect(activity).not.toContainText("private-argument-not-for-activity");
     await expect(activity).not.toContainText("private-source-not-for-activity");
     await expect(activity).not.toContainText("Private tool result");
@@ -2354,7 +2649,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     ]) {
       await desktop.resize(viewport.width, viewport.height, viewport.zoom);
 
-      await expect(activity.getByText("custom_workspace_probe", { exact: true })).toBeVisible();
+      await expect(activity.getByText("read", { exact: true })).toBeVisible();
       await expect
         .poll(() =>
           activity.evaluate((element) => ({
@@ -2368,18 +2663,15 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     }
 
     await desktop.resize(1280, 900);
-    await writeFile(`${gate}.primary-rest`, "");
 
-    await expect(activity.getByRole("listitem").filter({ hasText: "Edit" })).toContainText(
-      "Failed",
-    );
+    await expect(edit).toContainText("Failed");
 
     await expect(
       window.getByText("The primary response arrived after the tool results.", { exact: true }),
     ).toHaveCount(0);
 
     await desktop.screenshot(proof("primary-tool-error-before-answer.png"));
-    await writeFile(`${gate}.primary-answer`, "");
+    pi.server.release("primary-answer");
     const summary = activity.getByRole("button", {
       name: "5 tools · 4 completed · 1 failed",
       exact: true,
@@ -2387,7 +2679,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     await expect(summary).toHaveAttribute("aria-expanded", "true");
     await expect(
-      window.getByRole("article", { name: "claude message", exact: true }).last(),
+      window.getByRole("article", { name: "Pi message", exact: true }).last(),
     ).toContainText("The primary response arrived after the tool results.");
 
     await summary.click();
@@ -2410,7 +2702,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     const send = composer.getByRole("button", { name: "Send message", exact: true });
     const jump = pane.getByRole("button", { name: "Jump to latest", exact: true });
     const userMessage = transcript.getByRole("article", { name: "You message", exact: true });
-    const reply = transcript.getByRole("article", { name: "claude message", exact: true });
+    const reply = transcript.getByRole("article", { name: "Pi message", exact: true });
 
     await expect
       .poll(() => transcript.evaluate((element) => element.scrollHeight - element.clientHeight))
@@ -2490,9 +2782,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     await summary.press("Enter");
 
     await expect(activity.getByRole("listitem")).toHaveCount(5);
-    await expect(activity.getByRole("listitem").filter({ hasText: "Edit" })).toContainText(
-      "Failed",
-    );
+    await expect(edit).toContainText("Failed");
 
     await desktop.screenshot(proof("primary-tools-completed-with-error.png"));
     await window.reload();
@@ -2546,7 +2836,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     await desktop.close();
     await desktop.stopDaemon();
-    const reopened = await desktop.launch(launchEnvironment);
+    const reopened = await desktop.launch();
     await reopened.emulateMedia({ reducedMotion: "reduce" });
     const restored = reopened.getByRole("region", { name: "Agent activity", exact: true });
 
@@ -2572,10 +2862,35 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 });
 
 test("a primary Run folds its narration and tools into one collapsed activity in the order the agent produced them, also after replay", async () => {
-  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.skip(process.platform === "win32", "Runs a real POSIX shell command");
   test.setTimeout(120_000);
-  await withDesktop(async (desktop) => {
-    const { window } = await openControlledThread(desktop, "fixture:interleaved");
+  await withPiDesktop(async (desktop, pi) => {
+    const repository = path.join(desktop.directory, "workspace");
+
+    await commitRepository(repository, {
+      "src/main.ts": "export const bootstrap = () => undefined;\n",
+    });
+
+    pi.server.script(
+      "fixture:interleaved",
+      steps(
+        {
+          chunks: ["I read the entry point first."],
+          toolCall: { name: "read", arguments: { path: "src/main.ts" } },
+        },
+        {
+          chunks: ["Then I search for its callers."],
+          toolCall: { name: "bash", arguments: { command: "grep -rn bootstrap src" } },
+        },
+        { text: "The entry point has one caller." },
+      ),
+    );
+
+    const { window } = await openControlledThread(pi, "fixture:interleaved", {
+      sources: [{ type: "local", path: repository }],
+      approvalMode: "auto",
+    });
+
     const log = window
       .getByRole("region", { name: "Thread transcript", exact: true })
       .getByRole("log");
@@ -2588,9 +2903,9 @@ test("a primary Run folds its narration and tools into one collapsed activity in
     const answers = log.locator('article[data-from="assistant"]');
     const work = [
       "I read the entry point first.",
-      "Read",
+      "read",
       "Then I search for its callers.",
-      "Grep",
+      "bash",
     ];
 
     for (const reload of [false, true]) {
@@ -2623,10 +2938,28 @@ test("a primary Run folds its narration and tools into one collapsed activity in
 });
 
 test("primary tool approval shows its correlated wait and denial remains a failed result after parent success", async () => {
-  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.skip(process.platform === "win32", "Runs a real POSIX shell command");
   test.setTimeout(120_000);
-  await withDesktop(async (desktop) => {
-    const { window } = await openControlledThread(desktop, "fixture:primary-approval");
+  await withPiDesktop(async (desktop, pi) => {
+    pi.server.script("fixture:primary-approval", (request, step) =>
+      step === 0
+        ? {
+            toolCall: {
+              name: "bash",
+              arguments: {
+                command: "printf approval-check",
+                private_token: "private-approval-argument",
+              },
+            },
+          }
+        : {
+            text: lastToolResult(request)?.includes("denied")
+              ? "The requested tool was denied."
+              : "The requested tool was allowed.",
+          },
+    );
+
+    const { window } = await openControlledThread(pi, "fixture:primary-approval");
     const activity = window.getByRole("region", { name: "Agent activity", exact: true });
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
     const proof = (name: string) =>
@@ -2704,7 +3037,7 @@ test("primary tool approval shows its correlated wait and denial remains a faile
     await expect(summary).toHaveAttribute("aria-expanded", "true");
     await expect(activity.getByRole("listitem")).toContainText("Failed");
     await expect(
-      window.getByRole("article", { name: "claude message", exact: true }).last(),
+      window.getByRole("article", { name: "Pi message", exact: true }).last(),
     ).toContainText("The requested tool was denied.");
 
     await expect
@@ -2739,45 +3072,25 @@ test("primary tool approval shows its correlated wait and denial remains a faile
 });
 
 test("always allowing a primary tool remembers the rule and skips the next identical approval", async () => {
-  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
+  test.skip(process.platform === "win32", "Runs a real POSIX shell command");
   test.setTimeout(120_000);
-  await withDesktop(async (desktop) => {
+  await withPiDesktop(async (desktop, pi) => {
     const repository = path.join(desktop.directory, "projects", "pantry");
-    const git = (...args: string[]) =>
-      execFileSync("git", ["-C", repository, ...args], {
-        env: {
-          ...Object.fromEntries(
-            Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
-          ),
-          GIT_CONFIG_GLOBAL: "/dev/null",
-          GIT_CONFIG_SYSTEM: "/dev/null",
-          GIT_CONFIG_NOSYSTEM: "1",
-        },
-      });
 
-    await mkdir(repository, { recursive: true });
-    git("init", "--initial-branch=main");
-    await writeFile(path.join(repository, "README.md"), "Pantry\n");
-    git("add", ".");
-    git(
-      "-c",
-      "user.name=Chef test",
-      "-c",
-      "user.email=test@example.invalid",
-      "-c",
-      "commit.gpgsign=false",
-      "commit",
-      "-m",
-      "Fixture",
-    );
+    await commitRepository(repository, { "README.md": "Pantry\n" });
 
     const prompt = "fixture:primary-approval";
-    const { window } = await openControlledThread(desktop, prompt, {}, [
-      { type: "local", path: repository },
-    ]);
+    scriptApproval(pi, prompt, "printf approval-check", {
+      allowed: "The requested tool was allowed.",
+      denied: "The requested tool was denied.",
+    });
+
+    const { window } = await openControlledThread(pi, prompt, {
+      sources: [{ type: "local", path: repository }],
+    });
 
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
-    const messages = window.getByRole("article", { name: "claude message", exact: true });
+    const messages = window.getByRole("article", { name: "Pi message", exact: true });
     const proof = (name: string) =>
       path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, name);
 
@@ -2792,9 +3105,7 @@ test("always allowing a primary tool remembers the rule and skips the next ident
 
     await expect(approval.getByRole("button", { name: "Allow once", exact: true })).toBeVisible();
     await expect(approval.getByRole("button", { name: "Deny", exact: true })).toBeVisible();
-    await expect(
-      window.getByText("Claude Code needs your decision before continuing."),
-    ).toHaveCount(0);
+    await expect(window.getByText(/needs your decision before continuing\./)).toHaveCount(0);
 
     await desktop.screenshot(proof("primary-tool-approval-always-allow.png"));
 
@@ -2813,48 +3124,13 @@ test("always allowing a primary tool remembers the rule and skips the next ident
 });
 
 test("a sent message shows inline repository and file mentions, attachment chips and an image that opens full size", async () => {
-  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(90_000);
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
-    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
-    const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-    await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
+  await withPiDesktop(async (desktop, pi) => {
     const repository = path.join(desktop.directory, "projects", "kitchen");
-    const git = (...args: string[]) =>
-      execFileSync("git", ["-C", repository, ...args], {
-        env: {
-          ...Object.fromEntries(
-            Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
-          ),
-          GIT_CONFIG_GLOBAL: "/dev/null",
-          GIT_CONFIG_SYSTEM: "/dev/null",
-          GIT_CONFIG_NOSYSTEM: "1",
-        },
-      });
 
-    await mkdir(path.join(repository, "src"), { recursive: true });
-    git("init", "--initial-branch=main");
-    await writeFile(path.join(repository, "src", "recipe.ts"), "export const salt = 1;\n");
-    git("add", ".");
-    git(
-      "-c",
-      "user.name=Chef test",
-      "-c",
-      "user.email=test@example.invalid",
-      "-c",
-      "commit.gpgsign=false",
-      "commit",
-      "-m",
-      "Fixture",
-    );
+    await commitRepository(repository, { "src/recipe.ts": "export const salt = 1;\n" });
 
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory,
-      CHEF_NODE_EXECUTABLE: process.execPath,
-      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-    });
+    const { window } = await pi.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     const created = await window.evaluate(
@@ -2869,9 +3145,7 @@ test("a sent message shows inline repository and file mentions, attachment chips
 
     if (created.type !== "project-created") throw new Error("Expected a Project");
     const project = created.snapshot.projects.find((item) => item.id === created.projectId);
-    const account = created.snapshot.agentAccounts.find(
-      (item) => item.harnessId === "claude" && item.configDirectory === null,
-    );
+    const account = created.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
 
     if (!project?.repositories[0] || !account) throw new Error("Expected a repository and account");
     const [kitchen] = project.repositories;
@@ -2910,7 +3184,6 @@ test("a sent message shows inline repository and file mentions, attachment chips
       prompt: "Review the plating in @kitchen and @recipe.ts",
       model: null,
       effort: null,
-      fastMode: false,
       approvalMode: "ask",
       context: {
         mentions: [
@@ -2976,54 +3249,20 @@ test("a sent message shows inline repository and file mentions, attachment chips
 });
 
 test("the follow-up composer sends inline repository, file and skill mentions with an image and clears them", async () => {
-  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(90_000);
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
-    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
-    const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-    await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
+  await withPiDesktop(async (desktop, pi) => {
     const repository = path.join(desktop.directory, "projects", "kitchen");
-    const git = (...args: string[]) =>
-      execFileSync("git", ["-C", repository, ...args], {
-        env: {
-          ...Object.fromEntries(
-            Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
-          ),
-          GIT_CONFIG_GLOBAL: "/dev/null",
-          GIT_CONFIG_SYSTEM: "/dev/null",
-          GIT_CONFIG_NOSYSTEM: "1",
-        },
-      });
 
-    await mkdir(path.join(repository, "src"), { recursive: true });
-    git("init", "--initial-branch=main");
-    await writeFile(path.join(repository, "src", "recipe.ts"), "export const salt = 1;\n");
-    await mkdir(path.join(repository, ".claude", "skills", "better-ui"), { recursive: true });
+    const skill = path.join(desktop.dataDirectory, "skills", ".agents", "skills", "better-ui");
+
+    await commitRepository(repository, { "src/recipe.ts": "export const salt = 1;\n" });
+    await mkdir(skill, { recursive: true });
     await writeFile(
-      path.join(repository, ".claude", "skills", "better-ui", "SKILL.md"),
+      path.join(skill, "SKILL.md"),
       "---\nname: better-ui\ndescription: Polish UI details\n---\nCheck spacing twice.\n",
     );
 
-    git("add", ".");
-    git(
-      "-c",
-      "user.name=Chef test",
-      "-c",
-      "user.email=test@example.invalid",
-      "-c",
-      "commit.gpgsign=false",
-      "commit",
-      "-m",
-      "Fixture",
-    );
-
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory,
-      CHEF_NODE_EXECUTABLE: process.execPath,
-      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-    });
+    const { window } = await pi.launch();
 
     const created = await window.evaluate(
       (source) =>
@@ -3039,9 +3278,7 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
     const kitchen = created.snapshot.projects.find((item) => item.id === created.projectId)
       ?.repositories[0];
 
-    const account = created.snapshot.agentAccounts.find(
-      (item) => item.harnessId === "claude" && item.configDirectory === null,
-    );
+    const account = created.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
 
     if (!kitchen || !account) throw new Error("Expected a repository and account");
     const started = await window.evaluate((command) => globalThis.window.chef.request(command), {
@@ -3052,7 +3289,6 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
       prompt: "Taste the dish in @kitchen",
       model: null,
       effort: null,
-      fastMode: false,
       approvalMode: "ask",
       context: {
         mentions: [
@@ -3148,48 +3384,13 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
 });
 
 test("the composer mentions a folder with @ and another Mission with #, and the agent receives both", async () => {
-  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(90_000);
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
-    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
-    const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-    await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
+  await withPiDesktop(async (desktop, pi) => {
     const repository = path.join(desktop.directory, "projects", "kitchen");
-    const git = (...args: string[]) =>
-      execFileSync("git", ["-C", repository, ...args], {
-        env: {
-          ...Object.fromEntries(
-            Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
-          ),
-          GIT_CONFIG_GLOBAL: "/dev/null",
-          GIT_CONFIG_SYSTEM: "/dev/null",
-          GIT_CONFIG_NOSYSTEM: "1",
-        },
-      });
 
-    await mkdir(path.join(repository, "packages", "ui"), { recursive: true });
-    git("init", "--initial-branch=main");
-    await writeFile(path.join(repository, "packages", "ui", "button.ts"), "export {};\n");
-    git("add", ".");
-    git(
-      "-c",
-      "user.name=Chef test",
-      "-c",
-      "user.email=test@example.invalid",
-      "-c",
-      "commit.gpgsign=false",
-      "commit",
-      "-m",
-      "Fixture",
-    );
+    await commitRepository(repository, { "packages/ui/button.ts": "export {};\n" });
 
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory,
-      CHEF_NODE_EXECUTABLE: process.execPath,
-      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-    });
+    const { window } = await pi.launch();
 
     const created = await window.evaluate(
       (source) =>
@@ -3202,9 +3403,7 @@ test("the composer mentions a folder with @ and another Mission with #, and the 
     );
 
     if (created.type !== "project-created") throw new Error("Expected a Project");
-    const account = created.snapshot.agentAccounts.find(
-      (item) => item.harnessId === "claude" && item.configDirectory === null,
-    );
+    const account = created.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
 
     if (!account) throw new Error("Expected an account");
     const start = (prompt: string) =>
@@ -3216,7 +3415,6 @@ test("the composer mentions a folder with @ and another Mission with #, and the 
         prompt,
         model: null,
         effort: null,
-        fastMode: false,
         approvalMode: "ask",
         context: { mentions: [], attachmentIds: [] },
       } as const);
@@ -3239,7 +3437,7 @@ test("the composer mentions a folder with @ and another Mission with #, and the 
       }, missionId);
 
       await expect(
-        window.getByRole("article", { name: "claude message", exact: true }).first(),
+        window.getByRole("article", { name: "Pi message", exact: true }).first(),
       ).toContainText("Fixture streamed reply.");
     }
 
@@ -3292,19 +3490,11 @@ test("the composer mentions a folder with @ and another Mission with #, and the 
     await expect(sentMentions.nth(1)).toHaveAttribute("data-kind", "mission");
     await expect(sentMentions.nth(1)).toContainText("Soup tasting");
 
-    // SAFETY: the controlled CLI writes one JSON record per line with these fields.
-    const prompts = async () =>
-      (await readFile(fixture.logFile, "utf8"))
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => JSON.parse(line) as { kind: string; prompt?: string })
-        .flatMap((entry) => (entry.kind === "prompt" && entry.prompt ? [entry.prompt] : []));
+    const prompts = () => pi.server.conversationRequests().map(lastUserText);
 
-    await expect
-      .poll(async () => (await prompts()).some((item) => item.includes("Restyle")))
-      .toBe(true);
+    await expect.poll(() => prompts().some((item) => item.includes("Restyle"))).toBe(true);
 
-    const prompt = (await prompts()).findLast((item) => item.includes("Restyle"))!;
+    const prompt = prompts().findLast((item) => item.includes("Restyle"))!;
 
     expect(prompt).toMatch(
       /- "@ui" means the folder \S+\/kitchen\/packages\/ui \(Repository kitchen\)/,

@@ -25,9 +25,7 @@ import {
   useAccountModels,
   type ModelTraits,
 } from "../../../features/select-model";
-import { PlanModeControl } from "../../../features/toggle-plan-mode";
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
-import { engineEnforcesApprovals, engineSupports } from "../../../shared/lib/engine-capabilities";
 import { useEnvironmentStore, usePageTab } from "../../../shared/model";
 import {
   emptyComposerValue,
@@ -73,9 +71,8 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
   const project = projects.find((item) => item.id === projectId);
   const { accountStatuses, loadAccounts, refreshAccounts } = useEnvironmentStore();
   const [model, setModel] = useState<string | null>(null);
-  const [traits, setTraits] = useState<ModelTraits>({ effort: null, fastMode: false });
+  const [traits, setTraits] = useState<ModelTraits>({ effort: null });
   const [approvalMode, setApprovalMode] = useState<ApprovalMode>("auto");
-  const [planMode, setPlanMode] = useState(false);
 
   const mentionedRepositoryIds = [
     ...new Set(
@@ -91,14 +88,13 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
       : (project?.repositories.map((repository) => repository.id) ?? []);
 
   const accountsLoading = agentAccounts.some(
-    (account) =>
-      account.enabled && (!accountStatuses[account.id] || accountStatuses[account.id]?.loading),
+    (account) => !accountStatuses[account.id] || accountStatuses[account.id]?.loading,
   );
 
   const available = agentAccounts.filter((account) => {
     const load = accountStatuses[account.id];
 
-    return account.enabled && !load?.loading && !load?.error && load?.status?.available;
+    return !load?.loading && !load?.error && load?.status?.available;
   });
 
   const selectedAccount = agentAccounts.find((account) => account.id === agentAccountId);
@@ -107,44 +103,26 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
   const selectedLoading =
     agentAccountId === null ? accountsLoading : (selectedLoad?.loading ?? false);
 
-  const disabledAccountMessage =
-    selectedAccount && !selectedAccount.enabled
-      ? "This account is disabled in Chef. Enable it in Provider settings before starting."
-      : undefined;
-
-  const subscriptionRequirement =
-    selectedAccount &&
-    selectedAccount.configDirectory !== null &&
-    selectedStatus?.available &&
-    (selectedStatus.authentication !== "ready" || selectedStatus.authKind !== "subscription")
-      ? "Additional Claude profiles require a confirmed subscription. Sign in with Claude in Provider settings, then refresh providers."
-      : undefined;
-
   const prerequisite =
-    disabledAccountMessage ??
-    (error?.field === "account"
+    error?.field === "account"
       ? error.message
       : (selectedLoad?.error ??
         (selectedStatus && !selectedStatus.available
           ? (selectedStatus.message ??
-            "This provider is unavailable. Install its native CLI, then refresh providers.")
-          : (subscriptionRequirement ??
-            (selectedStatus?.authentication === "required"
+            "This provider is unavailable. Refresh providers to try again.")
+          : selectedStatus?.authentication === "required"
+            ? (selectedStatus.message ??
+              "Sign in to a model provider in Provider settings, then refresh providers.")
+            : selectedStatus?.authentication === "unknown"
               ? (selectedStatus.message ??
-                "Sign in to this profile in Provider settings, then refresh providers.")
-              : selectedStatus?.authentication === "unknown"
-                ? (selectedStatus.message ??
-                  "Native authentication is unverified. Check this account's connection before starting.")
-                : !selectedAccount && !accountsLoading
-                  ? "Choose an available provider. Install or connect its native CLI, then refresh providers."
-                  : undefined)))));
+                "Sign-in is unverified. Check this account's connection before starting.")
+              : !selectedAccount && !accountsLoading
+                ? "Choose an available provider. Connect a model provider in Provider settings, then refresh providers."
+                : undefined));
 
   const catalog = useAccountModels(selectedAccount?.id ?? null);
   const selectedModel =
     model === null ? catalog.default.model : catalog.all.find((item) => item.id === model);
-
-  const startBlocked =
-    subscriptionRequirement !== undefined || disabledAccountMessage !== undefined;
 
   const current = useRef(true);
   const submitting = useRef(false);
@@ -189,12 +167,8 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
     if (agentAccountId !== null) return;
     const initial =
       available.find(
-        (account) =>
-          accountStatuses[account.id]?.status?.authentication === "ready" &&
-          (account.configDirectory === null ||
-            accountStatuses[account.id]?.status?.authKind === "subscription"),
-      ) ??
-      (accountsLoading ? undefined : available.find((account) => account.configDirectory === null));
+        (account) => accountStatuses[account.id]?.status?.authentication === "ready",
+      ) ?? (accountsLoading ? undefined : available[0]);
 
     if (initial) setAgentAccountId(initial.id);
   }, [agentAccountId, accountsLoading, available, accountStatuses]);
@@ -209,7 +183,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
   useEffect(() => {
     if (model !== null && catalog.loaded && !selectedModel?.enabled) {
       setModel(null);
-      setTraits({ effort: null, fastMode: false });
+      setTraits({ effort: null });
     }
   }, [model, catalog.loaded, selectedModel?.enabled]);
 
@@ -247,7 +221,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
   async function submit() {
     if (submitting.current) return;
     if (!project) return fail("Choose a Project before starting a thread.", "project");
-    if (disabledAccountMessage) return fail(disabledAccountMessage, "account");
+
     if (!selectedAccount || !selectedStatus?.available || selectedLoad?.error || selectedLoading)
       return fail(
         selectedLoad?.error ??
@@ -256,12 +230,10 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
         "account",
       );
 
-    if (subscriptionRequirement) return fail(subscriptionRequirement, "account");
-
     if (selectedStatus.authentication === "required")
       return fail(
         selectedStatus.message ??
-          "Sign in to this profile in Provider settings, then refresh providers.",
+          "Sign in to a model provider in Provider settings, then refresh providers.",
         "account",
       );
 
@@ -284,9 +256,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
         draftId: draftId ?? undefined,
         model,
         effort: traits.effort,
-        fastMode: traits.fastMode,
-        approvalMode: engineEnforcesApprovals(selectedAccount) ? approvalMode : "auto",
-        planMode: planMode && engineSupports(selectedAccount, "approvals.planMode"),
+        approvalMode,
         baseBranches:
           mode === "worktree"
             ? Object.entries(baseBranches)
@@ -384,7 +354,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
           label="Prompt"
           placeholder="What would you like to work on? @ for repositories and files, / for skills"
           disabled={busy || view.status !== "ready"}
-          blocked={startBlocked || selectedLoading}
+          blocked={selectedLoading}
           error={error?.field === "prompt" ? error.message : undefined}
           autoFocus
           controls={
@@ -413,16 +383,11 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
                 onValueChange={setTraits}
                 disabled={busy}
               />
-              {engineEnforcesApprovals(selectedAccount) && (
-                <ApprovalModeControl
-                  value={approvalMode}
-                  onValueChange={setApprovalMode}
-                  disabled={busy}
-                />
-              )}
-              {engineSupports(selectedAccount, "approvals.planMode") && (
-                <PlanModeControl value={planMode} onValueChange={setPlanMode} disabled={busy} />
-              )}
+              <ApprovalModeControl
+                value={approvalMode}
+                onValueChange={setApprovalMode}
+                disabled={busy}
+              />
             </>
           }
           submit={
@@ -435,7 +400,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
               <PromptSubmit
                 label="Start thread"
                 busy={busy || selectedLoading}
-                disabled={busy || selectedLoading || view.status !== "ready" || startBlocked}
+                disabled={busy || selectedLoading || view.status !== "ready"}
               />
             </>
           }

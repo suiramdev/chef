@@ -19,6 +19,13 @@ import {
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
 import { HarnessIcon } from "../../../shared/ui/harness-icon";
+import { ProviderMark } from "../../../shared/ui/provider-logo";
+import {
+  accountProviderEntries,
+  choiceEntryId,
+  modelProviderId,
+  providerEntryId,
+} from "../model/provider-entries";
 import { harnessName, providerState } from "../model/provider-state";
 import type { ModelChoice } from "../model/selection";
 
@@ -40,8 +47,14 @@ export function ModelSelector({
   accountFilter?: (account: SnapshotAgentAccount) => boolean;
 }) {
   const { view } = useDesktopState();
-  const { accountStatuses, accountModels, loadAccountModels, refreshAccounts } =
-    useEnvironmentStore();
+  const {
+    accountStatuses,
+    accountModels,
+    loadAccountModels,
+    accountProviders,
+    loadAccountProviders,
+    refreshAccounts,
+  } = useEnvironmentStore();
 
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -50,10 +63,7 @@ export function ModelSelector({
   const settings = view.status === "ready" ? view.snapshot.agentAccountSettings : [];
   const checked = lockedAccountId === undefined;
   const states = new Map(
-    accounts.map((account) => [
-      account.id,
-      providerState(account, accountStatuses[account.id], checked),
-    ]),
+    accounts.map((account) => [account.id, providerState(accountStatuses[account.id], checked)]),
   );
 
   const catalogs = new Map(
@@ -66,6 +76,13 @@ export function ModelSelector({
     ]),
   );
 
+  // SAFETY: a chosen model that was later disabled stays listed, so its provider keeps an entry and the trigger keeps its name and logo.
+  const shown = (agentAccountId: string) =>
+    (catalogs.get(agentAccountId) ?? []).filter(
+      (item) =>
+        item.enabled || (value?.agentAccountId === agentAccountId && item.id === value.model),
+    );
+
   const defaults = new Map(
     accounts.map((account) => [
       account.id,
@@ -77,41 +94,75 @@ export function ModelSelector({
     ]),
   );
 
-  const providers: ModelPickerProvider[] = accounts.map((account) => {
-    const fallback = defaults.get(account.id);
+  const entries = accounts.flatMap((account) =>
+    accountProviderEntries(account.id, shown(account.id), defaults.get(account.id)?.id ?? null),
+  );
+
+  const entryById = new Map(entries.map((entry) => [entry.id, entry]));
+  const accountById = new Map(accounts.map((account) => [account.id, account]));
+
+  const names = new Map(
+    entries.map((entry) => [
+      entry.id,
+      entry.modelProviderId === null
+        ? (accountById.get(entry.agentAccountId)?.name ?? entry.agentAccountId)
+        : (accountProviders[entry.agentAccountId]?.providers?.providers.find(
+            (provider) => provider.id === entry.modelProviderId,
+          )?.name ?? entry.modelProviderId),
+    ]),
+  );
+
+  const providers: ModelPickerProvider[] = entries.flatMap((entry) => {
+    const account = accountById.get(entry.agentAccountId);
+
+    if (!account) return [];
+    const name = names.get(entry.id) ?? entry.id;
+    const fallback = entry.carriesDefault ? defaults.get(account.id) : undefined;
+    const shared = entries.some((other) => other.id !== entry.id && names.get(other.id) === name);
 
     return {
-      id: account.id,
-      name: accounts.some((other) => other.id !== account.id && other.name === account.name)
-        ? `${account.name} · ${harnessName(account)}`
-        : account.name,
-      icon: <HarnessIcon harnessId={account.harnessId} />,
+      id: entry.id,
+      name: shared
+        ? `${name} · ${entry.modelProviderId === null ? harnessName(account.harnessId) : account.name}`
+        : name,
+      icon:
+        entry.modelProviderId === null ? (
+          <HarnessIcon harnessId={account.harnessId} />
+        ) : (
+          <ProviderMark providerId={entry.modelProviderId} name={name} />
+        ),
       ...states.get(account.id),
+      defaultOption: entry.carriesDefault,
       defaultModel: fallback?.id
         ? {
             name: fallback.model?.name ?? fallback.id,
             description: fallback.configured
               ? "Default set in Provider settings"
-              : `Use ${harnessName(account)}'s default model`,
+              : `Use ${harnessName(account.harnessId)}'s default model`,
           }
         : undefined,
     };
   });
 
   const models: ModelPickerModel[] = accounts.flatMap((account) => {
-    const enabled = (catalogs.get(account.id) ?? []).filter((item) => item.enabled);
+    const enabled = shown(account.id);
 
     return [
       ...enabled.filter((item) => item.favorite),
       ...enabled.filter((item) => !item.favorite),
-    ].map((item) => ({
-      id: item.id,
-      providerId: account.id,
-      name: item.name,
-      description: item.description || undefined,
-      favorite: item.favorite,
-      badges: item.custom ? ["Custom"] : undefined,
-    }));
+    ].map((item) => {
+      const provider = modelProviderId(item.id);
+
+      return {
+        id: item.id,
+        providerId: providerEntryId(account.id, provider),
+        name: item.name,
+        description:
+          item.description && item.description !== provider ? item.description : undefined,
+        favorite: item.favorite,
+        badges: item.custom ? ["Custom"] : undefined,
+      };
+    });
   });
 
   const wanted = accounts
@@ -124,16 +175,22 @@ export function ModelSelector({
     .join(" ");
 
   useEffect(() => {
-    for (const id of wanted.split(" ").filter(Boolean)) loadAccountModels(id);
-  }, [wanted, loadAccountModels]);
+    for (const id of wanted.split(" ").filter(Boolean)) {
+      loadAccountModels(id);
+      loadAccountProviders(id);
+    }
+  }, [wanted, loadAccountModels, loadAccountProviders]);
 
   async function favorite(model: ModelPickerModel, next: boolean) {
-    const current = catalogs.get(model.providerId) ?? [];
+    const agentAccountId = entryById.get(model.providerId)?.agentAccountId;
+
+    if (!agentAccountId) return;
+    const current = catalogs.get(agentAccountId) ?? [];
 
     try {
       await desktop.request({
         type: "set-agent-account-models",
-        agentAccountId: model.providerId,
+        agentAccountId,
         models: modelPreferences(
           current.map((item) => (item.id === model.id ? { ...item, favorite: next } : item)),
         ),
@@ -147,20 +204,29 @@ export function ModelSelector({
     <ModelPicker
       providers={providers}
       models={models}
-      value={value ? { providerId: value.agentAccountId, modelId: value.model } : null}
-      onValueChange={(next) =>
+      value={value ? { providerId: choiceEntryId(value, entries), modelId: value.model } : null}
+      onValueChange={(next) => {
+        const agentAccountId = entryById.get(next.providerId)?.agentAccountId;
+
+        if (!agentAccountId) return;
         onValueChange(
-          { agentAccountId: next.providerId, model: next.modelId },
+          { agentAccountId, model: next.modelId },
           next.modelId === null
-            ? defaults.get(next.providerId)?.model
-            : catalogs.get(next.providerId)?.find((item) => item.id === next.modelId),
-        )
-      }
+            ? defaults.get(agentAccountId)?.model
+            : catalogs.get(agentAccountId)?.find((item) => item.id === next.modelId),
+        );
+      }}
       onFavoriteChange={(model, next) => void favorite(model, next)}
-      lockedProviderId={lockedAccountId ?? null}
-      loadingProviderIds={accounts
-        .filter((account) => accountModels[account.id]?.loading)
-        .map((account) => account.id)}
+      lockedProviderIds={
+        lockedAccountId
+          ? entries
+              .filter((entry) => entry.agentAccountId === lockedAccountId)
+              .map((entry) => entry.id)
+          : null
+      }
+      loadingProviderIds={entries
+        .filter((entry) => accountModels[entry.agentAccountId]?.loading)
+        .map((entry) => entry.id)}
       placeholder={placeholder}
       disabled={disabled}
       open={open}
@@ -170,7 +236,7 @@ export function ModelSelector({
       }
       onAddProvider={
         lockedAccountId === undefined
-          ? () => void navigate({ to: "/settings/accounts", search: { add: true } })
+          ? () => void navigate({ to: "/settings/accounts" })
           : undefined
       }
       footer={

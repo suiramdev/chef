@@ -1,148 +1,319 @@
-import { chmod, copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
-import { Effect, Option } from "effect";
+import type { Database } from "@chef/database";
+import type { ApprovalMode, ThreadEvent, Mission } from "@chef/domain";
+import {
+  contentText,
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxToolCall,
+  type AssistantMessage,
+  type FauxProviderHandle,
+  type FauxResponseStep,
+  type Message,
+  type ToolCall,
+} from "@earendil-works/pi-ai";
 
-import type { OpenSessionInput } from "../src/engines/Engine";
-import { attempt, runPromise } from "../src/errors";
+import { AgentAccountManager } from "../src/agent-accounts";
+import { PiRuntime, type PiExtensionsHost } from "../src/engines/pi/PiRuntime";
+import { inspectRepository } from "../src/projects";
+import { SecretStore } from "../src/secrets";
+import { ThreadManager } from "../src/threads";
+import type { Coalescing } from "../src/threads/EventProjector";
 
-export type PiWire =
-  | string
-  | number
-  | boolean
-  | null
-  | readonly PiWire[]
-  | { readonly [key: string]: PiWire };
+const execute = promisify(execFile);
 
-export type PiStep =
-  | { readonly type: string; readonly [key: string]: PiWire }
-  | { readonly await: "extension_ui_response"; readonly id: string }
-  | { readonly await: "abort" }
-  | { readonly exit: number; readonly stderr?: string };
+export const fauxModel = "faux/m1";
 
-export interface PiScenario {
-  readonly steps?: ReadonlyArray<PiStep>;
-  readonly usage?: Partial<
-    Record<"input" | "output" | "cacheRead" | "cacheWrite" | "cost", number>
-  >;
-  readonly promptError?: string;
-  readonly disposition?: "started" | "handled";
-  readonly settle?: boolean;
+export async function isolate(directory: string): Promise<void> {
+  // SAFETY: provider keys in the developer's environment would give Pi real models; only the faux provider may answer here.
+  for (const key of Object.keys(process.env))
+    if (/^(ANTHROPIC_|OPENAI_|GIT_|PI_|AWS_|GOOGLE_|AZURE_)|API_KEY|TOKEN/i.test(key))
+      delete process.env[key];
+
+  const temporary = path.join(directory, "tmp");
+
+  await mkdir(temporary);
+
+  Object.assign(process.env, {
+    HOME: directory,
+    TMPDIR: temporary,
+    GIT_CONFIG_GLOBAL: path.join(directory, "gitconfig"),
+    GIT_CONFIG_NOSYSTEM: "1",
+  });
 }
 
-export interface ControlledPi {
-  readonly executable: string;
-  readonly directory: string;
-  readonly logFile: string;
-  readonly log: () => Promise<ReadonlyArray<{ readonly [key: string]: PiWire }>>;
-}
+export async function createPantry(directory: string) {
+  const checkout = path.join(directory, "pantry");
+  await mkdir(checkout);
+  const git = (...args: string[]) => execute("git", ["-C", checkout, ...args]);
 
-export function withControlledPi<T>(use: (pi: ControlledPi) => Promise<T>): Promise<T> {
-  return runPromise(
-    Effect.acquireUseRelease(
-      attempt(() => mkdtemp(path.join(tmpdir(), "chef-controlled-pi-"))),
-      (directory) =>
-        attempt(async () => {
-          const executable = path.join(directory, "pi");
-          const logFile = path.join(directory, "pi-log.jsonl");
-
-          await copyFile(
-            fileURLToPath(new URL("./fixtures/controlled-pi.mjs", import.meta.url)),
-            executable,
-          );
-
-          await chmod(executable, 0o700);
-
-          return use({
-            executable,
-            directory,
-            logFile,
-            log: async () =>
-              (await readFile(logFile, "utf8").catch(() => ""))
-                .split("\n")
-                .filter(Boolean)
-                .map((line) => JSON.parse(line)),
-          });
-        }),
-      (directory) =>
-        attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),
-    ),
+  await git("init", "--initial-branch=main");
+  await git(
+    "-c",
+    "user.name=Chef",
+    "-c",
+    "user.email=chef@example.invalid",
+    "commit",
+    "--allow-empty",
+    "-m",
+    "Initial",
   );
+
+  return inspectRepository(checkout);
 }
 
-export function piSessionInput(
-  pi: ControlledPi,
-  overrides: Partial<OpenSessionInput["options"]> & {
-    readonly resume?: string;
-    readonly tools?: readonly string[];
-  } = {},
-): OpenSessionInput {
-  const { resume, tools, ...options } = overrides;
+export const said = (message: Message | undefined): string =>
+  message?.role === "user" ? contentText(message.content) : "";
+
+export interface ScriptedPi {
+  readonly provider: FauxProviderHandle["provider"];
+  script(...steps: FauxResponseStep[]): void;
+  readonly unanswered: () => number;
+}
+
+// SAFETY: Chef names a new Mission with a concurrent Pi call; it is answered on the side, so scripted steps reach only the turns a test drives, whatever the arrival order.
+export function scriptedPi(tokenSize = 100_000): ScriptedPi {
+  const faux = fauxProvider({
+    provider: "faux",
+    models: [{ id: "m1" }],
+    tokenSize: { min: tokenSize, max: tokenSize },
+  });
+
+  const steps: FauxResponseStep[] = [];
+
+  const route: FauxResponseStep = (context, options, state, model) => {
+    faux.appendResponses([route]);
+
+    if (context.messages.some((message) => said(message).includes("CHEF_TITLE_REQUEST")))
+      return act(fauxToolCall("submit_result", { title: "Pantry run", branch: "pantry-run" }));
+
+    const step = steps.shift();
+
+    if (!step) throw new Error("Pi asked for a response the test never scripted.");
+
+    return step instanceof Function ? step(context, options, state, model) : step;
+  };
+
+  // SAFETY: each call takes one router and queues the next; the reserve covers a Mission's run, its title and its children calling at once.
+  faux.setResponses(Array.from({ length: 4 }, () => route));
 
   return {
-    executable: pi.executable,
-    environment: { ...process.env, CHEF_PI_LOG: pi.logFile },
-    launchArguments: [],
-    workspace: { cwd: pi.directory, additionalDirectories: [] },
-    options: {
-      model: null,
-      effort: null,
-      fastMode: false,
-      autoCompactWindow: null,
-      approvalMode: "auto",
-      ...options,
+    provider: faux.provider,
+    script: (...added) => {
+      steps.push(...added);
     },
-    resume: Option.fromNullishOr(resume).pipe(Option.map((value) => ({ engine: "pi", value }))),
-    tools,
+    unanswered: () => steps.length,
   };
 }
 
-export const prompt = (scenario: PiScenario) => JSON.stringify(scenario);
+export const reply = (text: string) => fauxAssistantMessage(text);
 
-export const assistantStart = (): PiStep => ({
-  type: "message_start",
-  message: { role: "assistant", content: [], stopReason: "pending" },
-});
+export const act = (...calls: ToolCall[]) => fauxAssistantMessage(calls, { stopReason: "toolUse" });
 
-export const assistantEnd = (stopReason = "stop", errorMessage?: string): PiStep => {
-  const message: { [key: string]: PiWire } = {
-    role: "assistant",
-    provider: "controlled",
-    model: "model",
-    stopReason,
+export const failure = (message: string) =>
+  fauxAssistantMessage([], { stopReason: "error", errorMessage: message });
+
+export const bash = (id: string, command: string) => fauxToolCall("bash", { command }, { id });
+
+export const write = (id: string, file: string, content: string) =>
+  fauxToolCall("write", { path: file, content }, { id });
+
+export const edit = (id: string, file: string, oldText: string, newText: string) =>
+  fauxToolCall("edit", { path: file, edits: [{ oldText, newText }] }, { id });
+
+export const read = (id: string, file: string) => fauxToolCall("read", { path: file }, { id });
+
+export function held(): { readonly step: FauxResponseStep; readonly reached: Promise<void> } {
+  const reached = Promise.withResolvers<void>();
+
+  return {
+    reached: reached.promise,
+    step: (_context, options) => {
+      const signal = options?.signal;
+      const released = Promise.withResolvers<AssistantMessage>();
+      const release = () => released.resolve(reply("Stopped."));
+
+      assert.ok(signal, "Pi streams every model call with an abort signal.");
+      reached.resolve();
+
+      if (signal.aborted) release();
+      else signal.addEventListener("abort", release, { once: true });
+
+      return released.promise;
+    },
   };
+}
 
-  if (errorMessage !== undefined) message.errorMessage = errorMessage;
+export async function piAccounts(
+  database: Database,
+  dataDirectory: string,
+  pi: ScriptedPi,
+  extensions?: PiExtensionsHost,
+) {
+  const accounts = new AgentAccountManager(
+    database,
+    dataDirectory,
+    new PiRuntime({
+      dataDirectory,
+      database,
+      secrets: new SecretStore({
+        directory: dataDirectory,
+        backend: "file",
+        hasSealedSecrets: () => database.hasSealedSecrets(),
+      }),
+      nativeProviders: [pi.provider],
+      extensions,
+    }),
+  );
 
-  return { type: "message_end", message };
-};
+  const agentAccountId = (await database.snapshot()).agentAccounts.find(
+    (account) => account.harnessId === "pi",
+  )?.id;
 
-const update = (assistantMessageEvent: { readonly [key: string]: PiWire }): PiStep => ({
-  type: "message_update",
-  usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-  assistantMessageEvent,
-});
+  assert.ok(agentAccountId, "Every database holds the default Pi account.");
+  await accounts.setDefault(agentAccountId, fauxModel, null);
 
-export const textDelta = (delta: string) => update({ type: "text_delta", contentIndex: 0, delta });
+  return { accounts, agentAccountId };
+}
 
-export const thinkingDelta = (delta: string) =>
-  update({ type: "thinking_delta", contentIndex: 0, delta });
+type Approval = Extract<ThreadEvent, { type: "approval-requested" }>;
 
-export const toolCall = (id: string, toolName: string) =>
-  update({ type: "toolcall_start", contentIndex: 1, id, toolName });
+type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
 
-export const toolStart = (
-  toolCallId: string,
-  toolName: string,
-  args: { readonly [key: string]: PiWire },
-): PiStep => ({ type: "tool_execution_start", toolCallId, toolName, args });
+const terminal: ReadonlySet<string> = new Set(["completed", "failed", "cancelled", "interrupted"]);
 
-export const toolEnd = (toolCallId: string, toolName: string, isError = false): PiStep => ({
-  type: "tool_execution_end",
-  toolCallId,
-  toolName,
-  result: { content: [{ type: "text", text: "PRIVATE_TOOL_OUTPUT" }] },
-  isError,
-});
+export class Threads {
+  readonly events: ThreadEvent[] = [];
+  readonly failures: unknown[] = [];
+  readonly manager: ThreadManager;
+  private waiting: Array<() => void> = [];
+
+  constructor(
+    database: Database,
+    dataDirectory: string,
+    accounts: AgentAccountManager,
+    options: { readonly answered?: ReadonlySet<string>; readonly coalescing?: Coalescing } = {},
+  ) {
+    this.manager = new ThreadManager(
+      database,
+      dataDirectory,
+      accounts,
+      {
+        publish: (event) => {
+          this.events.push(event);
+
+          if (
+            options.answered &&
+            event.type === "approval-requested" &&
+            !options.answered.has(event.callId ?? "")
+          ) {
+            this.failures.push(new Error(`Unexpected approval request for ${event.callId}`));
+            void this.manager
+              .respond(event.missionId, event.approvalId, "deny")
+              .catch((cause: unknown) => this.failures.push(cause));
+          }
+
+          this.wake();
+        },
+        snapshotChanged: async () => this.wake(),
+        reportError: (cause) => this.failures.push(cause),
+      },
+      options.coalescing,
+    );
+  }
+
+  private wake() {
+    for (const wake of this.waiting.splice(0)) wake();
+  }
+
+  async until(ready: () => boolean): Promise<void> {
+    while (!ready()) {
+      assert.deepEqual(this.failures, []);
+      await new Promise<void>((resolve) => this.waiting.push(resolve));
+    }
+  }
+
+  async next<T extends ThreadEvent>(match: (event: ThreadEvent) => event is T): Promise<T> {
+    let found: T | undefined;
+
+    await this.until(() => (found = this.events.find(match)) !== undefined);
+
+    return found!;
+  }
+
+  start(projectId: string, agentAccountId: string, approvalMode: ApprovalMode, prompt: string) {
+    return this.manager.start({
+      type: "start-mission",
+      projectId,
+      agentAccountId,
+      model: fauxModel,
+      effort: null,
+      approvalMode,
+      mode: "checkout",
+      prompt,
+      context: { mentions: [], attachmentIds: [] },
+    });
+  }
+
+  approval(callId: string): Promise<Approval> {
+    return this.next(
+      (event): event is Approval => event.type === "approval-requested" && event.callId === callId,
+    );
+  }
+
+  ended(missionId: string, after = 0): Promise<RunStatus> {
+    return this.next(
+      (event): event is RunStatus =>
+        event.type === "run-status" &&
+        event.missionId === missionId &&
+        terminal.has(event.status) &&
+        this.events.indexOf(event) >= after,
+    );
+  }
+
+  async completed(mission: Pick<Mission, "id">): Promise<void> {
+    const status = await this.ended(mission.id);
+
+    assert.deepEqual(this.failures, []);
+    assert.equal(status.status, "completed", status.message ?? undefined);
+  }
+
+  outcomes(missionId: string) {
+    return this.events.flatMap((event) =>
+      event.type === "run-status" && event.missionId === missionId && terminal.has(event.status)
+        ? [event.status]
+        : [],
+    );
+  }
+
+  userPrompts(missionId: string) {
+    const starts = new Set(
+      this.events.flatMap((event) =>
+        event.type === "message-start" && event.role === "user" && event.missionId === missionId
+          ? [event.messageId]
+          : [],
+      ),
+    );
+
+    return this.events.flatMap((event) =>
+      event.type === "message-delta" && starts.has(event.messageId) ? [event.text] : [],
+    );
+  }
+
+  requestedCallIds(missionId: string) {
+    return this.events.flatMap((event) =>
+      event.type === "approval-requested" && event.missionId === missionId ? [event.callId] : [],
+    );
+  }
+
+  queued(missionId: string) {
+    const queue = this.manager.queues().find((item) => item.missionId === missionId);
+
+    return { paused: queue?.paused ?? false, prompts: queue?.prompts.map((item) => item.prompt) };
+  }
+}

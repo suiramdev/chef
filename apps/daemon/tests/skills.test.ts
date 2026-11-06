@@ -1,7 +1,16 @@
 /// <reference types="bun-types" />
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,38 +22,37 @@ import {
   installSkills,
   readSkillDocument,
   removeSkill,
-  repositorySkillLocation,
   SkillError,
   skillCatalog,
+  skillLocation,
   updateSkill,
   updateSkills,
-  userSkillLocation,
 } from "../src/skills";
 
 const fixture = fileURLToPath(new URL("./fixtures/skills-cli.mjs", import.meta.url));
 const saved = { ...process.env };
 const signal = new AbortController().signal;
 let directory: string;
-let configDirectory: string;
-let repository: string;
+let dataDirectory: string;
+let skillsDirectory: string;
+let home: string;
 let log: string;
 
 beforeAll(async () => {
   directory = await mkdtemp(path.join(tmpdir(), "chef-skills-"));
-  configDirectory = path.join(directory, "profile");
-  repository = path.join(directory, "pantry");
+  dataDirectory = path.join(directory, "data");
+  skillsDirectory = path.join(dataDirectory, "skills", ".agents", "skills");
+  home = path.join(directory, "home");
   log = path.join(directory, "npx.log");
   const bin = path.join(directory, "bin");
 
   await mkdir(bin);
-  await mkdir(repository);
-  await mkdir(path.join(directory, "home"));
+  await mkdir(home);
   await copyFile(fixture, path.join(bin, "npx"));
   await chmod(path.join(bin, "npx"), 0o755);
 
   process.env.PATH = `${bin}${path.delimiter}${saved.PATH ?? ""}`;
-  process.env.HOME = path.join(directory, "home");
-  process.env.CLAUDE_CONFIG_DIR = path.join(directory, "default-claude");
+  process.env.HOME = home;
   process.env.SKILLS_FIXTURE_LOG = log;
   delete process.env.XDG_STATE_HOME;
 });
@@ -61,156 +69,138 @@ const calls = async () =>
     .filter(Boolean)
     .map(
       (line) =>
-        JSON.parse(line) as {
-          command: string;
-          args: string[];
-          cwd: string;
-          claudeConfigDirectory: string | null;
-          stdin: boolean;
-        },
+        JSON.parse(line) as { command: string; args: string[]; cwd: string; stdin: boolean },
     );
 
-const catalog = () =>
-  skillCatalog({
-    configDirectory,
-    repositories: [{ projectId: "project", repositoryId: "repository", path: repository }],
-  });
+const location = () => skillLocation(dataDirectory);
 
-test("local skills are created, edited and deleted where Claude Code reads them", async () => {
-  const user = userSkillLocation(configDirectory);
-  const project = repositorySkillLocation(repository, configDirectory);
-
-  await createSkill(user, {
+test("local skills are created, edited and deleted in Chef's skills directory", async () => {
+  await createSkill(location(), {
     name: "plating",
     description: "Plate dishes: neatly, with garnish",
     content: "# Plating\n\nWipe the rim.\n",
   });
 
-  await createSkill(project, {
+  await createSkill(location(), {
     name: "stocktake",
     description: "Count the pantry",
     content: "Count every jar.",
   });
 
-  expect(await readFile(path.join(configDirectory, "skills", "plating", "SKILL.md"), "utf8")).toBe(
+  expect(await readFile(path.join(skillsDirectory, "plating", "SKILL.md"), "utf8")).toBe(
     '---\nname: plating\ndescription: "Plate dishes: neatly, with garnish"\n---\n# Plating\n\nWipe the rim.\n',
   );
 
-  expect(createSkill(project, { name: "stocktake", description: "", content: "" })).rejects.toThrow(
-    new SkillError("A skill named “stocktake” already exists here.", "name"),
-  );
+  expect(
+    createSkill(location(), { name: "stocktake", description: "", content: "" }),
+  ).rejects.toThrow(new SkillError("A skill named “stocktake” already exists here.", "name"));
 
-  expect(await listSkills({ configDirectory, repositoryPaths: [repository] })).toEqual([
-    { name: "plating", description: "Plate dishes: neatly, with garnish", scope: "user" },
-    { name: "stocktake", description: "Count the pantry", scope: "project" },
+  expect(await listSkills(skillsDirectory)).toEqual([
+    { name: "plating", description: "Plate dishes: neatly, with garnish" },
+    { name: "stocktake", description: "Count the pantry" },
   ]);
 
   await writeFile(
-    path.join(configDirectory, "skills", "plating", "SKILL.md"),
+    path.join(skillsDirectory, "plating", "SKILL.md"),
     "---\nname: plating\ndescription: >\n  Old text\n  folded\nallowed-tools: Read\n---\n\nOld body\n",
   );
 
-  expect(await readSkillDocument(user, "plating")).toEqual({
+  expect(await readSkillDocument(location(), "plating")).toEqual({
     name: "plating",
     description: "Old text folded",
     content: "Old body\n",
   });
 
-  await updateSkill(user, { name: "plating", description: "Garnish last", content: "New body" });
+  await updateSkill(location(), {
+    name: "plating",
+    description: "Garnish last",
+    content: "New body",
+  });
 
-  expect(await readFile(path.join(configDirectory, "skills", "plating", "SKILL.md"), "utf8")).toBe(
+  expect(await readFile(path.join(skillsDirectory, "plating", "SKILL.md"), "utf8")).toBe(
     "---\nname: plating\ndescription: Garnish last\nallowed-tools: Read\n---\nNew body\n",
   );
 
-  await deleteSkill(project, "stocktake");
+  await deleteSkill(location(), "stocktake");
 
-  expect((await catalog()).repositories[0]!.skills).toEqual([]);
+  expect((await skillCatalog(location())).skills.map(({ name }) => name)).toEqual(["plating"]);
   expect(await calls()).toEqual([]);
 });
 
-test("skills.sh skills are listed with their origin and managed through npx skills", async () => {
-  const user = userSkillLocation(configDirectory);
-  const project = repositorySkillLocation(repository, configDirectory);
+test("skills.sh skills install for Pi into Chef's skills directory, never the home folder", async () => {
+  await installSkills(location(), "acme/kitchen-skills@knife-work", signal);
+  await installSkills(location(), "acme/recipes", signal);
 
-  await installSkills(user, "acme/kitchen-skills@knife-work", signal);
-  await installSkills(project, "acme/recipes", signal);
-
-  const listed = await catalog();
+  const listed = await skillCatalog(location());
 
   expect(listed.skillsCli).toBe("available");
-  expect(listed.user.directory).toBe(path.join(configDirectory, "skills"));
-  expect(listed.user.skills.map(({ name, source }) => ({ name, source }))).toEqual([
-    { name: "knife-work", source: { type: "skills.sh", origin: "acme/kitchen-skills" } },
-    { name: "plating", source: { type: "local" } },
-  ]);
-
-  expect(listed.repositories[0]!.skills).toEqual([
+  expect(listed.directory).toBe(skillsDirectory);
+  expect(listed.skills).toEqual([
+    {
+      name: "knife-work",
+      description: "Installed from acme/kitchen-skills",
+      source: { type: "skills.sh", origin: "acme/kitchen-skills" },
+      directory: path.join(skillsDirectory, "knife-work"),
+    },
+    {
+      name: "plating",
+      description: "Garnish last",
+      source: { type: "local" },
+      directory: path.join(skillsDirectory, "plating"),
+    },
     {
       name: "recipes",
       description: "Installed from acme/recipes",
-      scope: "project",
       source: { type: "skills.sh", origin: "acme/recipes" },
-      directory: path.join(repository, ".claude", "skills", "recipes"),
+      directory: path.join(skillsDirectory, "recipes"),
     },
   ]);
 
-  expect(deleteSkill(user, "knife-work")).rejects.toThrow(
+  expect(deleteSkill(location(), "knife-work")).rejects.toThrow(
     "“knife-work” was installed from skills.sh. Update or remove it from skills.sh instead.",
   );
 
-  expect(updateSkills(user, ["plating"], signal)).rejects.toThrow(
+  expect(updateSkills(location(), ["plating"], signal)).rejects.toThrow(
     "“plating” is a local skill and has no skills.sh source.",
   );
 
-  await updateSkills(user, ["knife-work"], signal);
-  await updateSkills(project, ["recipes"], signal);
+  await updateSkills(location(), ["knife-work", "recipes"], signal);
 
-  expect((await readSkillDocument(user, "knife-work")).content).toBe("Version 1\nVersion 2\n");
+  expect((await readSkillDocument(location(), "knife-work")).content).toBe(
+    "Version 1\nVersion 2\n",
+  );
 
-  await removeSkill(project, "recipes", signal);
+  await removeSkill(location(), "recipes", signal);
 
-  expect((await catalog()).repositories[0]!.skills).toEqual([]);
+  expect((await skillCatalog(location())).skills.map(({ name }) => name)).toEqual([
+    "knife-work",
+    "plating",
+  ]);
+
+  const cwd = path.join(dataDirectory, "skills");
+
   expect(await calls()).toEqual([
     {
       command: "add",
-      args: ["acme/kitchen-skills@knife-work", "--agent", "claude-code", "--global", "--yes"],
-      cwd: path.join(directory, "home"),
-      claudeConfigDirectory: configDirectory,
+      args: ["acme/kitchen-skills@knife-work", "--agent", "pi", "--yes"],
+      cwd,
       stdin: false,
     },
-    {
-      command: "add",
-      args: ["acme/recipes", "--agent", "claude-code", "--yes"],
-      cwd: repository,
-      claudeConfigDirectory: configDirectory,
-      stdin: false,
-    },
+    { command: "add", args: ["acme/recipes", "--agent", "pi", "--yes"], cwd, stdin: false },
     {
       command: "update",
-      args: ["knife-work", "--global", "--yes"],
-      cwd: path.join(directory, "home"),
-      claudeConfigDirectory: configDirectory,
+      args: ["knife-work", "recipes", "--project", "--yes"],
+      cwd,
       stdin: false,
     },
-    {
-      command: "update",
-      args: ["recipes", "--project", "--yes"],
-      cwd: repository,
-      claudeConfigDirectory: configDirectory,
-      stdin: false,
-    },
-    {
-      command: "remove",
-      args: ["recipes", "--agent", "claude-code", "--yes"],
-      cwd: repository,
-      claudeConfigDirectory: configDirectory,
-      stdin: false,
-    },
+    { command: "remove", args: ["recipes", "--agent", "pi", "--yes"], cwd, stdin: false },
   ]);
+
+  expect(await readdir(home)).toEqual([]);
 });
 
 test("skills.sh failures surface the CLI output, and a missing npx disables the actions", async () => {
-  const failure = await installSkills(userSkillLocation(null), "acme/missing-skills", signal).catch(
+  const failure = await installSkills(location(), "acme/missing-skills", signal).catch(
     (cause: unknown) => cause,
   );
 
@@ -221,14 +211,10 @@ test("skills.sh failures surface the CLI output, and a missing npx disables the 
       "Couldn't install skills from acme/missing-skills.\nCloning repository…\nFailed to clone acme/missing-skills: repository not found",
   });
 
-  expect((await calls()).at(-1)?.claudeConfigDirectory).toBe(
-    path.join(directory, "default-claude"),
-  );
-
   process.env.PATH = path.join(directory, "empty");
 
-  expect((await catalog()).skillsCli).toBe("missing");
-  expect(installSkills(userSkillLocation(null), "acme/recipes", signal)).rejects.toThrow(
+  expect((await skillCatalog(location())).skillsCli).toBe("missing");
+  expect(installSkills(location(), "acme/recipes", signal)).rejects.toThrow(
     "npx isn't available. Install Node.js to manage skills.sh skills.",
   );
 });

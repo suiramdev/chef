@@ -10,6 +10,18 @@
 > Pour la partie moteurs et solutions open-source, j'ai lu le **code source** des projets, en clone au 20–21 oct. 2026. Les liens sont épinglés sur le commit lu.
 > Un point non confirmé dans le code est marqué **(à vérifier)**.
 
+> **Révision du 3 nov. 2026 (décision du propriétaire).** Chef n'a plus qu'**un moteur, livré avec l'app : Pi**, toujours derrière le contrat neutre `EngineDriver`.
+>
+> - **Pi** est **embarqué dans le daemon** via le SDK `@earendil-works/pi-coding-agent` (version épinglée), et non plus via `pi --mode rpc`. Chef possède ses répertoires (`<data>/pi`, `PI_CODING_AGENT_DIR`), ses réglages (en mémoire) et ses identifiants (scellés dans SQLite par `SecretStore`). Rien n'est chargé depuis `~/.pi` ou le workspace (extensions, réglages, skills, prompts, thèmes, `mcp.json`).
+> - **Tous les autres moteurs sont retirés**, Claude Code compris (après un passage intermédiaire sur son binaire embarqué). Les migrations v9 et v12 rattachent leurs Threads et bots au compte Pi par défaut, qui est créé automatiquement (historique lisible, nouvelle session au prochain message), et suppriment leurs comptes et les dossiers de profil Claude créés par Chef.
+> - **Fonctions retirées avec Claude Code** : mode plan, rewind, fast mode, `autoCompactWindow`, fenêtres de quota, profils multi-comptes, création et suppression de comptes.
+> - **NG3 est levé** : Pi reçoit les approbations, les questions, la délégation et la génération structurée de Chef via une extension inline (`tool_call`) et des outils custom (`ask_user_question`, `delegate`, `submit_result`). La capacité `tools.mcpInjection` devient `tools.delegation`.
+> - **Skills** : installés par Chef dans `<data>/skills` (`npx skills@1 --agent pi`), puis chargés par Pi via `additionalSkillPaths`.
+> - **MCP** : l'extension MCP intégrée à Pi (avec codemode et `tool_search`) est alimentée par un registre Chef (migration v11, Settings › MCP). Les secrets et tokens OAuth sont scellés, et chaque appel MCP passe par la porte d'approbation.
+> - **Politique d'abonnement** : un abonnement Claude ne passe jamais par Pi, et Chef n'embarque aucune extension qui se fait passer pour le client d'un autre éditeur (par exemple `pi-claude-auth`). Le fournisseur `anthropic` n'accepte qu'une clé API.
+>
+> Les sections ci-dessous décrivent le design multi-moteurs d'origine ; là où elles contredisent cette révision, la révision l'emporte.
+
 ---
 
 ## 1. Contexte
@@ -626,12 +638,12 @@ Ordre et dépendances :
 ## 9. Questions ouvertes
 
 1. **Effect 3 ou 4 ?** **Tranchée : Effect 4.** Le monorepo migre à l'étape 2, juste après l'extraction de l'adapter Claude (justification au §7, « Étape Effect 4 »).
-2. **ACP v1 ou v2 ?** La v2 est en alpha (`2.0.0-alpha.9`). Proposition : cibler v1, avec un adaptateur de version isolé dans `engines/acp`.
-3. **OpenCode : ACP ou natif ?** **Tranchée : natif `opencode serve`** (HTTP + SSE, client Effect officiel, un serveur partagé par environnement et par compte, healthcheck et redémarrage). `opencode acp` reste disponible en **preset de repli** dans l'adapter ACP générique. Le risque de churn de l'API v2 est atténué par l'épinglage de version, la détection de version dans `detect` et des fixtures par version (§5.10).
-4. **Pi sans approbations** : **tranchée : mode auto uniquement.** Pi déclare `approvals.enforcement = "none"`, et le daemon refuse `ask` et `plan` pour Pi. L'extension Chef de confirmation (`extension_ui_request: confirm`) est **explicitement hors scope** (§5.5).
-5. **Pi ou OMP ?** **Tranchée : les deux.** OMP passe par le preset ACP natif (`omp acp`), Pi par son RPC natif. Les deux drivers ne partagent pas de client RPC, car leurs RPC divergent (§5.11).
-6. **Skills et instructions** : `~/.claude/skills` et `CLAUDE.md` contre `AGENTS.md`, les skills OpenCode et les extensions Pi. Faut-il un « provider de contexte » par driver, ou injecter les skills Chef dans le prompt ?
-7. **Délégation (`delegate`)** : l'injection MCP est possible en ACP (`session/new.mcpServers`), à vérifier pour Pi et Codex. Sinon, on désactive la capacité.
-8. **Coût** : quand un moteur ne donne pas de coût (`usage.cost = "none"`), faut-il l'estimer depuis les tokens avec une table de prix, ou afficher « n/d » ? Proposition : « n/d » en v1.
-9. **Profils multi-comptes** hors Claude : quelles variables isolent la config d'OpenCode, Pi et OMP ? **(à vérifier)**
-10. **Licence** : `claude-agent-acp` est marqué « proprietary » dans le registre ACP. C'est une raison de plus pour garder l'adapter Claude natif.
+2. **ACP v1 ou v2 ?** **Caduque (révision du 3 nov. 2026)** : plus aucun moteur ne passe par ACP.
+3. **OpenCode : ACP ou natif ?** **Caduque (révision du 3 nov. 2026)** : OpenCode est retiré.
+4. **Pi sans approbations** : **révisée le 3 nov. 2026** : Pi embarqué reçoit les approbations de Chef via une extension inline `tool_call` ; `ask` est le mode par défaut et le mode plan est retiré.
+5. **Pi ou OMP ?** **Révisée le 3 nov. 2026** : Pi seul, embarqué via son SDK. OMP est retiré.
+6. **Skills et instructions** : **tranchée** : les skills sont gérés par Chef dans `<data>/skills` et chargés par Pi. Les `AGENTS.md`/`CLAUDE.md` du projet restent lus par Pi comme simple texte.
+7. **Délégation (`delegate`)** : **tranchée** : via un outil custom Pi `delegate`. Capacité `tools.delegation`.
+8. **Coût** : **tranchée** : c'est Pi qui le calcule, avec les prix par modèle de son catalogue ou de `models.json`.
+9. **Profils multi-comptes** : **caduque** : un seul compte Pi, qui regroupe plusieurs fournisseurs.
+10. **Licence** : **caduque** : plus d'adapter Claude.

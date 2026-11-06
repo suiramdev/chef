@@ -18,7 +18,6 @@ import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
 import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
 
-const THREAD = "thread";
 const DEFAULT = "default";
 
 export function RephraseSettings() {
@@ -40,8 +39,7 @@ function RephraseForm({ settings }: { settings: Settings }) {
   const id = useId();
   const { view } = useDesktopState();
   const { loadAccountModels } = useEnvironmentStore();
-  const accounts = view.status === "ready" ? view.snapshot.agentAccounts : [];
-  const account = accounts.find((item) => item.id === settings.agentAccountId);
+  const account = view.status === "ready" ? view.snapshot.agentAccounts[0] : undefined;
   const catalog = useAccountModels(account?.id ?? null);
   const [instructions, setInstructions] = useState(settings.instructions);
   const [editing, setEditing] = useState(false);
@@ -72,16 +70,6 @@ function RephraseForm({ settings }: { settings: Settings }) {
       setSaving(false);
     }
   }
-
-  const accountItems = [
-    { value: THREAD, label: "Same as the thread" },
-    ...accounts
-      .filter((item) => item.enabled || item.id === settings.agentAccountId)
-      .map((item) => ({ value: item.id, label: item.name })),
-    ...(settings.agentAccountId && !account
-      ? [{ value: settings.agentAccountId, label: "Removed account" }]
-      : []),
-  ];
 
   const models = catalog.all.filter((model) => model.enabled || model.id === settings.model);
   const modelItems = [
@@ -166,43 +154,27 @@ function RephraseForm({ settings }: { settings: Settings }) {
       </SettingsSection>
       <SettingsSection
         title="Model"
-        description="A fast model keeps rephrasing quick. Defaults follow the provider's default model."
+        description="A fast model keeps rephrasing quick. Default follows Pi's default model."
       >
         <div className={settingsCard}>
-          <SettingsRow title="Provider" description="The account that rewrites prompts.">
-            {select(
-              "Provider",
-              "account",
-              accountItems,
-              settings.agentAccountId ?? THREAD,
-              (value) => {
-                const agentAccountId = value === null || value === THREAD ? null : value;
+          <SettingsRow title="Model" description="The model that rewrites prompts.">
+            {select("Model", "model", modelItems, settings.model ?? DEFAULT, (value) => {
+              const model = value === null || value === DEFAULT ? null : value;
+              const next = catalog.all.find(
+                (item) => item.id === (model ?? catalog.default.model?.id),
+              );
 
-                if (agentAccountId !== settings.agentAccountId)
-                  void persist({ agentAccountId, model: null, effort: null });
-              },
-            )}
+              if (model !== settings.model)
+                void persist({
+                  model,
+                  effort:
+                    settings.effort && next?.effortLevels.includes(settings.effort)
+                      ? settings.effort
+                      : null,
+                });
+            })}
           </SettingsRow>
-          {account && (
-            <SettingsRow title="Model" description={`Models enabled for ${account.name}.`}>
-              {select("Model", "model", modelItems, settings.model ?? DEFAULT, (value) => {
-                const model = value === null || value === DEFAULT ? null : value;
-                const next = catalog.all.find(
-                  (item) => item.id === (model ?? catalog.default.model?.id),
-                );
-
-                if (model !== settings.model)
-                  void persist({
-                    model,
-                    effort:
-                      settings.effort && next?.effortLevels.includes(settings.effort)
-                        ? settings.effort
-                        : null,
-                  });
-              })}
-            </SettingsRow>
-          )}
-          {account && levels.length > 0 && (
+          {levels.length > 0 && (
             <SettingsRow title="Effort" description="Lower effort answers faster.">
               {select(
                 "Effort",

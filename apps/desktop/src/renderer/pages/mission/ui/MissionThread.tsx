@@ -1,3 +1,4 @@
+import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo";
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import { replyExcerptLimit, type MessageImage, type Project, type Mission } from "@chef/domain";
 import { AgentActivity, type AgentActivityItem } from "@chef/ui/agentui/agent-activity";
@@ -7,11 +8,8 @@ import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import { ComposerControlSeparator } from "@chef/ui/components/composer";
-import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
-import { Spinner } from "@chef/ui/components/spinner";
-import { Link } from "@tanstack/react-router";
 import { Effect, Match } from "effect";
 import {
   memo,
@@ -22,11 +20,11 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { toast } from "sonner";
 
 import { TeaserFruit } from "../../../features/fruit-easter-egg";
 import { ApprovalModeControl } from "../../../features/select-approval-mode";
 import {
+  harnessName,
   hasTraits,
   ModelSelector,
   supportedTraits,
@@ -34,14 +32,9 @@ import {
   useAccountModels,
   type ModelTraits,
 } from "../../../features/select-model";
-import { PlanModeControl } from "../../../features/toggle-plan-mode";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
-import {
-  engineEnforcesApprovals,
-  engineSupports,
-  type EngineAccount,
-} from "../../../shared/lib/engine-capabilities";
+import { engineSupports } from "../../../shared/lib/engine-capabilities";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import {
   emptyComposerValue,
@@ -50,14 +43,11 @@ import {
   promptContext,
   PromptSubmit,
   messageMention,
-  sentMention,
-  withoutMention,
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { useCookingPhrase } from "../model/cooking-phrases";
 import { promptDelivery } from "../model/prompt-delivery";
-import { rewindBlocker } from "../model/rewind";
 import type { ThreadMessage, Delegation, PrimaryActivity } from "../model/thread-projection";
 import type { ThreadState } from "../model/use-thread";
 import { ApprovalRequest } from "./ApprovalRequest";
@@ -92,32 +82,6 @@ const delegationStatusLabels: Record<Delegation["status"], string> = {
 
 const isActive = (status: Delegation["status"] | "idle") =>
   ["preparing", "running", "awaiting-approval"].includes(status);
-
-function restoredPrompt(
-  message: ThreadMessage,
-  repositories: Project["repositories"],
-): ComposerEditorValue {
-  const restored = (message.context?.mentions ?? []).flatMap(({ start, end, target }) =>
-    start < end && end <= message.text.length
-      ? [
-          {
-            target,
-            item: {
-              start,
-              end,
-              mention: sentMention(target, message.text.slice(start, end), repositories),
-            },
-          },
-        ]
-      : [],
-  );
-
-  return restored.reduce<ComposerEditorValue>(
-    (value, { target, item }) =>
-      target.type === "attachment" ? withoutMention(value, item.mention.key) : value,
-    { text: message.text, mentions: restored.map(({ item }) => item) },
-  );
-}
 
 function DelegatedRun({ delegation }: { delegation: Delegation }) {
   const active = isActive(delegation.status);
@@ -359,9 +323,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
   active,
   connectionLost,
   pullRequests,
-  account,
   onReply,
-  onRewind,
   onFollowChange,
   viewportRef,
 }: {
@@ -372,9 +334,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
   active: boolean;
   connectionLost: boolean;
   pullRequests?: ReactNode;
-  account: EngineAccount | undefined;
   onReply(message: ThreadMessage): void;
-  onRewind(message: ThreadMessage): Promise<boolean>;
   onFollowChange(following: boolean): void;
   viewportRef: RefObject<HTMLElement | null>;
 }) {
@@ -416,6 +376,18 @@ const ThreadTranscript = memo(function ThreadTranscript({
             delegation: (delegation) => (
               <DelegatedRun key={delegation.id} delegation={delegation} />
             ),
+            notice: (notice) => (
+              <Alert key={notice.id} variant={notice.level === "error" ? "destructive" : "default"}>
+                {notice.level === "info" ? (
+                  <IconCircleInfo aria-hidden="true" />
+                ) : (
+                  <IconExclamationTriangle aria-hidden="true" />
+                )}
+                <AlertDescription>
+                  <p className="whitespace-pre-wrap break-words">{notice.text}</p>
+                </AlertDescription>
+              </Alert>
+            ),
             message: (message) =>
               message.role === "assistant" &&
               !message.text &&
@@ -424,7 +396,13 @@ const ThreadTranscript = memo(function ThreadTranscript({
                 <Message
                   key={message.id}
                   from={message.role}
-                  label={message.role === "user" ? "You" : (mission.harnessId ?? "Agent")}
+                  label={
+                    message.role === "user"
+                      ? "You"
+                      : mission.harnessId
+                        ? harnessName(mission.harnessId)
+                        : "Agent"
+                  }
                   context={
                     message.context && (
                       <MessageAttachments
@@ -440,19 +418,6 @@ const ThreadTranscript = memo(function ThreadTranscript({
                         createdAt={message.createdAt}
                         align={message.role === "user" ? "end" : "start"}
                         onReply={message.text.trim() ? () => onReply(message) : undefined}
-                        rewind={{
-                          role: message.role,
-                          disabledReason: rewindBlocker(
-                            account,
-                            {
-                              entries: thread.entries,
-                              active,
-                              connected: !connectionLost,
-                            },
-                            message,
-                          ),
-                          onRewind: () => onRewind(message),
-                        }}
                       />
                     )
                   }
@@ -613,29 +578,24 @@ export function MissionThread({
       ? view.snapshot.agentAccounts.find((item) => item.id === mission.agentAccountId)
       : undefined;
 
-  const accountDisabled = account?.enabled === false;
   const [prompt, setPrompt] = useState(emptyComposerValue);
   const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
-  const [enabling, setEnabling] = useState(false);
-  const [enableError, setEnableError] = useState<string>();
   const mounted = useRef(true);
   const submitting = useRef(false);
   const input = useRef<PromptComposerHandle>(null);
   const restoreFocus = useRef(false);
   const focusComposer = useRef(false);
-  const shownMissionId = useRef(mission.id);
   const viewport = useRef<HTMLElement>(null);
   const [following, setFollowing] = useState(true);
   const [selection, setSelection] = useState<{ model: string | null; traits: ModelTraits }>({
     model: mission.model,
-    traits: { effort: mission.effort, fastMode: mission.fastMode },
+    traits: { effort: mission.effort },
   });
 
   const [approvalMode, setApprovalMode] = useState(mission.approvalMode);
-  const [planMode, setPlanMode] = useState(mission.planMode);
 
   const catalog = useAccountModels(mission.agentAccountId);
   const selectedModel =
@@ -681,7 +641,7 @@ export function MissionThread({
     return () => cancelAnimationFrame(frame);
   }, [prompt]);
 
-  const harness = mission.harnessId ?? "Agent";
+  const harness = mission.harnessId ? harnessName(mission.harnessId) : "Agent";
   const reply = useCallback(
     (message: ThreadMessage) => {
       const mention = messageMention(
@@ -712,58 +672,16 @@ export function MissionThread({
     [harness],
   );
 
-  const missionId = mission.id;
-  const repositories = project.repositories;
-
-  useEffect(() => {
-    shownMissionId.current = missionId;
-  }, [missionId]);
-
-  const rewind = useCallback(
-    async (message: ThreadMessage) => {
-      const rewound = await Effect.runPromise(
-        Effect.tryPromise({
-          try: () => desktop.rewindThread(missionId, threadId, message.messageId),
-          catch: (failure) => failure,
-        }).pipe(
-          Effect.as(true),
-          Effect.catch((failure) =>
-            Effect.sync(() => {
-              toast.error(userMessage(failure));
-
-              return false;
-            }),
-          ),
-        ),
-      );
-
-      if (!rewound) return false;
-
-      if (mounted.current && shownMissionId.current === missionId && message.role === "user") {
-        focusComposer.current = true;
-        setError(undefined);
-        setPrompt(restoredPrompt(message, repositories));
-      }
-
-      return true;
-    },
-    [missionId, threadId, repositories],
-  );
-
   useEffect(() => {
     setSelection({
       model: mission.model,
-      traits: { effort: mission.effort, fastMode: mission.fastMode },
+      traits: { effort: mission.effort },
     });
-  }, [mission.model, mission.effort, mission.fastMode]);
+  }, [mission.model, mission.effort]);
 
   useEffect(() => {
     setApprovalMode(mission.approvalMode);
   }, [mission.approvalMode]);
-
-  useEffect(() => {
-    setPlanMode(mission.planMode);
-  }, [mission.planMode]);
 
   useEffect(() => {
     setPrompt(projectIndependentValue);
@@ -771,40 +689,8 @@ export function MissionThread({
     setNotice(undefined);
   }, [mission.id]);
 
-  async function enableAccount() {
-    if (enabling || !account) return;
-    setEnabling(true);
-    setEnableError(undefined);
-
-    await Effect.runPromise(
-      Effect.tryPromise({
-        try: () =>
-          desktop.request({
-            type: "set-agent-account-enabled",
-            agentAccountId: account.id,
-            enabled: true,
-          }),
-        catch: (cause) => cause,
-      }).pipe(
-        Effect.catch((cause) =>
-          Effect.sync(() => {
-            if (mounted.current) setEnableError(userMessage(cause));
-          }),
-        ),
-        Effect.ensuring(
-          Effect.sync(() => {
-            if (mounted.current) {
-              setEnabling(false);
-              input.current?.focus();
-            }
-          }),
-        ),
-      ),
-    );
-  }
-
   async function send() {
-    if (submitting.current || thread.loading || thread.error || accountDisabled) return;
+    if (submitting.current || thread.loading || thread.error) return;
 
     if (!prompt.text.trim()) {
       setError("Write a message before sending.");
@@ -837,9 +723,7 @@ export function MissionThread({
             context: promptContext(prompt, attachments),
             model: selection.model,
             effort: selection.traits.effort,
-            fastMode: selection.traits.fastMode,
-            approvalMode: engineEnforcesApprovals(account) ? approvalMode : "auto",
-            planMode: planMode && engineSupports(account, "approvals.planMode"),
+            approvalMode,
             delivery: promptDelivery(active, busyDelivery, canSteer),
           }),
         catch: (failure) => failure,
@@ -890,9 +774,7 @@ export function MissionThread({
           active={active}
           connectionLost={connectionLost}
           pullRequests={pullRequests}
-          account={account}
           onReply={reply}
-          onRewind={rewind}
           onFollowChange={setFollowing}
           viewportRef={viewport}
         />
@@ -914,32 +796,6 @@ export function MissionThread({
       </div>
       <div className="w-full shrink-0 px-10 pt-0.5 pb-3">
         <div className="mx-auto w-full max-w-3xl">
-          {accountDisabled && (
-            <div className="mb-2 space-y-2">
-              <p role="status" className="text-xs text-muted-foreground">
-                This account is disabled in Chef. Enable it to send another message.
-              </p>
-              <div className="flex flex-wrap items-center gap-3">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={enabling || connectionLost}
-                  onClick={() => void enableAccount()}
-                >
-                  {enabling && <Spinner />}Enable account
-                </Button>
-                <Link to="/settings/accounts" className="text-xs underline underline-offset-4">
-                  Provider settings
-                </Link>
-              </div>
-              {enableError && (
-                <p role="alert" className="text-sm text-destructive">
-                  {enableError}
-                </p>
-              )}
-            </div>
-          )}
           {stopError && !connectionLost && (
             <Alert variant="destructive" className="mb-2">
               <AlertTitle>Unable to stop the agent</AlertTitle>
@@ -961,7 +817,7 @@ export function MissionThread({
             repositories={project.repositories}
             active={active}
             canSteer={canSteer}
-            disabled={connectionLost || accountDisabled}
+            disabled={connectionLost}
           />
           <div className="relative">
             <PromptComposer
@@ -979,7 +835,7 @@ export function MissionThread({
               label="Message"
               placeholder="Ask a follow-up…"
               disabled={sending || !!thread.error}
-              blocked={thread.loading || accountDisabled}
+              blocked={thread.loading}
               error={error}
               controls={
                 <>
@@ -1013,20 +869,11 @@ export function MissionThread({
                       />
                     </>
                   )}
-                  {engineEnforcesApprovals(account) && (
-                    <ApprovalModeControl
-                      value={approvalMode}
-                      onValueChange={setApprovalMode}
-                      disabled={sending}
-                    />
-                  )}
-                  {engineSupports(account, "approvals.planMode") && (
-                    <PlanModeControl
-                      value={planMode}
-                      onValueChange={setPlanMode}
-                      disabled={sending}
-                    />
-                  )}
+                  <ApprovalModeControl
+                    value={approvalMode}
+                    onValueChange={setApprovalMode}
+                    disabled={sending}
+                  />
                 </>
               }
               submit={
@@ -1038,7 +885,7 @@ export function MissionThread({
                           busyDelivery === "steer" && canSteer ? "Steer message" : "Queue message"
                         }
                         busy={sending}
-                        disabled={sending || !!thread.error || accountDisabled}
+                        disabled={sending || !!thread.error}
                       />
                     )}
                     <PromptSubmit
@@ -1059,7 +906,7 @@ export function MissionThread({
                   <PromptSubmit
                     label="Send message"
                     busy={sending || thread.loading}
-                    disabled={sending || thread.loading || !!thread.error || accountDisabled}
+                    disabled={sending || thread.loading || !!thread.error}
                   />
                 )
               }

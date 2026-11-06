@@ -20,7 +20,7 @@ const runId = randomUUID();
 const childRunId = randomUUID();
 const userMessageId = randomUUID();
 const replyId = randomUUID();
-const sessionId = "legacy-claude-session";
+const sessionId = "legacy-pi-session";
 const sessionCwd = "/tmp/legacy-mission";
 
 const Names = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema.String })));
@@ -96,25 +96,20 @@ function rewindToSingleThread(filename: string) {
     );
     CREATE INDEX conversation_events_type ON conversation_events(json_extract(event, '$.type'));`);
 
-  const claude = Text(
-    db
-      .prepare(
-        "SELECT id FROM agent_accounts WHERE harness_id = 'claude' AND config_directory IS NULL",
-      )
-      .pluck()
-      .get(),
+  const pi = Text(
+    db.prepare("SELECT id FROM agent_accounts WHERE harness_id = 'pi'").pluck().get(),
   );
 
   db.prepare("INSERT INTO projects (id, name) VALUES (?, ?)").run(projectId, "Pantry");
   db.prepare(
     `INSERT INTO threads (id, project_id, name, mode, harness_id, agent_account_id, layout_json,
       last_activity_at, resume_token)
-      VALUES (?, ?, 'Pantry inventory', 'checkout', 'claude', ?, ?, ?, json_object(
-        'engine', 'claude', 'value', ?, 'cwd', ?))`,
+      VALUES (?, ?, 'Pantry inventory', 'checkout', 'pi', ?, ?, ?, json_object(
+        'engine', 'pi', 'value', ?, 'cwd', ?))`,
   ).run(
     missionId,
     projectId,
-    claude,
+    pi,
     JSON.stringify(legacyLayout),
     legacyHistory.at(-1)!.createdAt,
     sessionId,
@@ -220,7 +215,6 @@ await runPromise(
         assert.deepEqual(await database.threadSession(missionId), {
           sessionId,
           cwd: sessionCwd,
-          resumeAt: null,
         });
 
         assert.deepEqual(await database.missionThreads(terminalMissionId), []);
@@ -282,7 +276,6 @@ await runPromise(
         assert.deepEqual(await database.threadSession(missionId), {
           sessionId,
           cwd: sessionCwd,
-          resumeAt: null,
         });
 
         await database.setMissionLayout(missionId, {
@@ -338,7 +331,6 @@ await runPromise(
         assert.deepEqual(await reopened.threadSession(second), {
           sessionId: "second-session",
           cwd: sessionCwd,
-          resumeAt: null,
         });
 
         assert.equal(

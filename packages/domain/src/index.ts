@@ -82,28 +82,11 @@ export type Project = typeof Project.Type;
 
 export const MissionId = UUID;
 
-export const HarnessId = Schema.Literals([
-  "claude",
-  "codex",
-  "opencode",
-  "amp",
-  "pi",
-  "omp",
-  "opencode-acp",
-  "custom-acp",
-]);
+export const HarnessId = Schema.Literals(["pi"]);
 
 export type HarnessId = typeof HarnessId.Type;
 
-export const AgentHarnessId = Schema.Literals([
-  "claude",
-  "codex",
-  "opencode",
-  "pi",
-  "omp",
-  "opencode-acp",
-  "custom-acp",
-]);
+export const AgentHarnessId = Schema.Literals(["pi"]);
 
 export type AgentHarnessId = typeof AgentHarnessId.Type;
 
@@ -115,30 +98,11 @@ export const AgentAccount = Schema.Struct({
   id: UUID,
   harnessId: AgentHarnessId,
   name: AgentAccountName,
-  enabled: Schema.Boolean,
-  configDirectory: Schema.NullOr(Schema.String),
 });
 
 export type AgentAccount = typeof AgentAccount.Type;
 
-export const EnvironmentVariableName = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/),
-  Schema.isMaxLength(128),
-);
-
-// SAFETY: env values may be secrets; this stored definition stays in the daemon and only CustomAcpAgentSummary reaches the renderer.
-export const CustomAcpAgent = Schema.Struct({
-  command: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(4096)),
-  args: Schema.Array(Schema.String.check(Schema.isMaxLength(4096))).check(Schema.isMaxLength(64)),
-  // SAFETY: a refined Record key silently drops keys that don't match; the names are checked on the whole record instead.
-  env: Schema.Record(Schema.String, Schema.String.check(Schema.isMaxLength(32768))).check(
-    Schema.isPropertyNames(EnvironmentVariableName),
-  ),
-});
-
-export type CustomAcpAgent = typeof CustomAcpAgent.Type;
-
-// SAFETY: a sealed value is an AES-256-GCM envelope `v1:<iv>:<tag>:<ciphertext>` in base64; only the daemon holds its key. The length bound covers the largest env value encoded in UTF-8.
+// SAFETY: a sealed value is an AES-256-GCM envelope `v1:<iv>:<tag>:<ciphertext>` in base64; only the daemon holds its key.
 export const SealedSecret = Schema.String.check(
   Schema.isPattern(
     /^v1:[A-Za-z0-9+/]{16}:[A-Za-z0-9+/]{22}==:(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/,
@@ -146,60 +110,19 @@ export const SealedSecret = Schema.String.check(
   Schema.isMaxLength(131_200),
 );
 
-// SAFETY: the definition SQLite keeps: command and arguments in clear, every env value sealed.
-export const StoredCustomAcpAgent = Schema.Struct({
-  command: CustomAcpAgent.fields.command,
-  args: CustomAcpAgent.fields.args,
-  env: Schema.Record(Schema.String, SealedSecret).check(
-    Schema.isPropertyNames(EnvironmentVariableName),
-  ),
-});
-
-export type StoredCustomAcpAgent = typeof StoredCustomAcpAgent.Type;
-
-export const CustomAcpAgentSummary = Schema.Struct({
-  command: CustomAcpAgent.fields.command,
-  args: CustomAcpAgent.fields.args,
-  envKeys: Schema.Array(EnvironmentVariableName),
-});
-
-export type CustomAcpAgentSummary = typeof CustomAcpAgentSummary.Type;
-
 export const EngineCapabilities = Schema.Struct({
-  session: Schema.Struct({
-    resume: Schema.Boolean,
-    resumeRequiresCwd: Schema.Boolean,
-    fork: Schema.Boolean,
-    rewind: Schema.Boolean,
-    list: Schema.Boolean,
-    process: Schema.Literals(["per-turn", "per-session", "shared-server"]),
-  }),
+  session: Schema.Struct({ resume: Schema.Boolean }),
   turns: Schema.Struct({ interrupt: Schema.Boolean, steer: Schema.Boolean, queue: Schema.Boolean }),
-  streaming: Schema.Struct({
-    text: Schema.Boolean,
-    reasoning: Schema.Boolean,
-    toolInput: Schema.Boolean,
-  }),
+  streaming: Schema.Struct({ text: Schema.Boolean, reasoning: Schema.Boolean }),
   approvals: Schema.Struct({
-    enforcement: Schema.Literals(["native", "none"]),
     command: Schema.Boolean,
     fileEdit: Schema.Boolean,
     questions: Schema.Boolean,
-    planMode: Schema.Boolean,
   }),
-  options: Schema.Struct({
-    modelSelection: Schema.Boolean,
-    effort: Schema.Boolean,
-    fastMode: Schema.Boolean,
-    autoCompactWindow: Schema.Boolean,
-  }),
-  usage: Schema.Struct({
-    tokens: Schema.Boolean,
-    cost: Schema.Literals(["engine", "none"]),
-    quotaWindows: Schema.Boolean,
-  }),
+  options: Schema.Struct({ modelSelection: Schema.Boolean, effort: Schema.Boolean }),
+  usage: Schema.Struct({ tokens: Schema.Boolean }),
   tools: Schema.Struct({
-    mcpInjection: Schema.Boolean,
+    delegation: Schema.Boolean,
     structuredOutput: Schema.Boolean,
     images: Schema.Boolean,
     restrictTools: Schema.Boolean,
@@ -211,10 +134,6 @@ export type EngineCapabilities = typeof EngineCapabilities.Type;
 export const ModelId = Schema.String.check(Schema.isPattern(/^\S+$/), Schema.isMaxLength(256));
 
 export type ModelId = typeof ModelId.Type;
-
-export const AutoCompactWindow = Schema.Int.check(
-  Schema.isBetween({ minimum: 100_000, maximum: 1_000_000 }),
-);
 
 export const EffortLevel = Schema.Literals(["low", "medium", "high", "xhigh", "max"]);
 
@@ -236,11 +155,6 @@ export type ModelPreference = typeof ModelPreference.Type;
 
 export const AgentAccountSettings = Schema.Struct({
   agentAccountId: UUID,
-  binaryPath: Schema.NullOr(Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(4096))),
-  launchArguments: Schema.Array(Schema.NonEmptyString.check(Schema.isMaxLength(1024))).check(
-    Schema.isMaxLength(64),
-  ),
-  autoCompactWindow: Schema.NullOr(AutoCompactWindow),
   models: Schema.Array(ModelPreference).check(Schema.isMaxLength(256)),
   defaultModel: Schema.NullOr(ModelId),
   defaultEffort: Schema.NullOr(EffortLevel),
@@ -253,7 +167,6 @@ export const rephraseInstructionsLimit = 4000;
 
 export const RephraseSettings = Schema.Struct({
   enabled: Schema.Boolean,
-  agentAccountId: Schema.NullOr(UUID),
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
   includeImages: Schema.Boolean,
@@ -264,7 +177,6 @@ export type RephraseSettings = typeof RephraseSettings.Type;
 
 export const defaultRephraseSettings: RephraseSettings = {
   enabled: true,
-  agentAccountId: null,
   model: null,
   effort: null,
   includeImages: true,
@@ -289,7 +201,6 @@ export const AgentModel = Schema.Struct({
   id: ModelId,
   name: Schema.String,
   description: Schema.String,
-  fastMode: Schema.Boolean,
   reasoning: Schema.Boolean,
   effortLevels: Schema.Array(EffortLevel),
 });
@@ -310,42 +221,84 @@ export const AgentAccountStatus = Schema.Struct({
   agentAccountId: UUID,
   available: Schema.Boolean,
   authentication: Schema.Literals(["ready", "required", "unknown"]),
-  authKind: Schema.Literals(["subscription", "api-key", "other", "unknown"]),
+  authKind: Schema.Literals(["api-key", "other", "unknown"]),
   identity: Schema.NullOr(Schema.String),
-  subscriptionType: Schema.NullOr(Schema.String),
   version: Schema.NullOr(Schema.String),
   message: Schema.NullOr(Schema.String),
 });
 
 export type AgentAccountStatus = typeof AgentAccountStatus.Type;
 
+export const ModelProviderId = Schema.String.check(
+  Schema.isPattern(/^\S+$/),
+  Schema.isMaxLength(256),
+);
+
+export const ModelProviderLoginMethod = Schema.Literals(["oauth", "api_key"]);
+
+export type ModelProviderLoginMethod = typeof ModelProviderLoginMethod.Type;
+
+export const AgentAccountLoginPrompt = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.Literals(["text", "secret", "select", "manual_code"]),
+  message: Schema.String,
+  placeholder: Schema.NullOr(Schema.String),
+  options: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      label: Schema.String,
+      description: Schema.NullOr(Schema.String),
+    }),
+  ),
+});
+
+export type AgentAccountLoginPrompt = typeof AgentAccountLoginPrompt.Type;
+
+export const AgentAccountProviderLogin = Schema.Struct({
+  providerId: ModelProviderId,
+  providerName: Schema.String,
+  method: ModelProviderLoginMethod,
+  prompt: Schema.NullOr(AgentAccountLoginPrompt),
+  instructions: Schema.NullOr(Schema.String),
+  deviceCode: Schema.NullOr(
+    Schema.Struct({ userCode: Schema.String, verificationUri: Schema.String }),
+  ),
+  progress: Schema.NullOr(Schema.String),
+  links: Schema.Array(Schema.Struct({ url: Schema.String, label: Schema.NullOr(Schema.String) })),
+});
+
+export type AgentAccountProviderLogin = typeof AgentAccountProviderLogin.Type;
+
 export const AgentAccountLogin = Schema.Struct({
   agentAccountId: UUID,
   status: Schema.Literals(["waiting", "completed", "failed", "cancelled"]),
   url: Schema.NullOr(Schema.String),
   message: Schema.NullOr(Schema.String),
+  provider: Schema.NullOr(AgentAccountProviderLogin),
 });
 
 export type AgentAccountLogin = typeof AgentAccountLogin.Type;
 
-export const AgentAccountUsage = Schema.Struct({
-  agentAccountId: UUID,
-  status: Schema.Literals(["available", "unavailable", "not-applicable"]),
-  subscriptionType: Schema.NullOr(Schema.String),
-  windows: Schema.Array(
-    Schema.Struct({
-      id: Schema.String,
-      label: Schema.String,
-      utilization: Schema.NullOr(
-        Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
-      ),
-      resetsAt: Schema.NullOr(Schema.String),
-    }),
-  ),
-  message: Schema.NullOr(Schema.String),
+export const AgentAccountProvider = Schema.Struct({
+  id: ModelProviderId,
+  name: Schema.String,
+  oauth: Schema.Boolean,
+  oauthLabel: Schema.NullOr(Schema.String),
+  apiKey: Schema.Boolean,
+  configured: Schema.Boolean,
+  authType: Schema.NullOr(ModelProviderLoginMethod),
+  source: Schema.NullOr(Schema.String),
+  signedIn: Schema.Boolean,
 });
 
-export type AgentAccountUsage = typeof AgentAccountUsage.Type;
+export type AgentAccountProvider = typeof AgentAccountProvider.Type;
+
+export const AgentAccountProviders = Schema.Struct({
+  agentAccountId: UUID,
+  providers: Schema.Array(AgentAccountProvider),
+});
+
+export type AgentAccountProviders = typeof AgentAccountProviders.Type;
 
 export const MissionWorkspace = Schema.Struct({
   repositoryId: UUID,
@@ -478,9 +431,7 @@ export const Mission = Schema.Struct({
   agentAccountId: Schema.NullOr(UUID),
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
-  fastMode: Schema.Boolean,
   approvalMode: ApprovalMode,
-  planMode: Schema.Boolean,
   name: Schema.NonEmptyString,
   mode: Schema.Literals(["worktree", "checkout"]),
   workspaces: Schema.Array(MissionWorkspace),
@@ -895,7 +846,6 @@ export const skillDescriptionLimit = 1024;
 export const Skill = Schema.Struct({
   name: SkillName,
   description: Schema.String.check(Schema.isMaxLength(skillDescriptionLimit)),
-  scope: Schema.Literals(["user", "project"]),
 });
 
 export type Skill = typeof Skill.Type;
@@ -921,27 +871,9 @@ export const InstalledSkill = Schema.Struct({
 
 export type InstalledSkill = typeof InstalledSkill.Type;
 
-export const SkillTarget = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("user") }),
-  Schema.Struct({
-    type: Schema.Literal("repository"),
-    projectId: ProjectId,
-    repositoryId: UUID,
-  }),
-]);
-
-export type SkillTarget = typeof SkillTarget.Type;
-
 export const SkillCatalog = Schema.Struct({
-  user: Schema.Struct({ directory: Schema.String, skills: Schema.Array(InstalledSkill) }),
-  repositories: Schema.Array(
-    Schema.Struct({
-      projectId: ProjectId,
-      repositoryId: UUID,
-      directory: Schema.String,
-      skills: Schema.Array(InstalledSkill),
-    }),
-  ),
+  directory: Schema.String,
+  skills: Schema.Array(InstalledSkill),
   skillsCli: Schema.Literals(["available", "missing"]),
 });
 
@@ -959,6 +891,21 @@ export const SkillsSource = Schema.String.check(
   Schema.isPattern(/^[^-\s]\S*$/),
   Schema.isMaxLength(2048),
 );
+
+export const PiExtensionEntry = Schema.Struct({
+  name: Schema.String,
+  path: Schema.String,
+  enabled: Schema.Boolean,
+});
+
+export type PiExtensionEntry = typeof PiExtensionEntry.Type;
+
+export const PiExtensionCatalog = Schema.Struct({
+  directory: Schema.String,
+  extensions: Schema.Array(PiExtensionEntry),
+});
+
+export type PiExtensionCatalog = typeof PiExtensionCatalog.Type;
 
 export const replyExcerptLimit = 600;
 
@@ -1060,7 +1007,80 @@ export const BotAvailability = Schema.Union([
 
 export type BotAvailability = typeof BotAvailability.Type;
 
-export const McpServerName = Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(128));
+export const McpServerName = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9_-]+$/),
+  Schema.isMaxLength(64),
+);
+
+export type McpServerName = typeof McpServerName.Type;
+
+export const McpExposure = Schema.Literals(["codemode", "deferred", "direct", "hidden"]);
+
+export type McpExposure = typeof McpExposure.Type;
+
+export const McpVariableName = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/),
+  Schema.isMaxLength(128),
+);
+
+export const McpHeaderName = Schema.String.check(
+  Schema.isPattern(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/),
+  Schema.isMaxLength(128),
+);
+
+export const McpServerUrl = Schema.String.check(
+  Schema.isPattern(/^https?:\/\/\S+$/),
+  Schema.isMaxLength(2048),
+);
+
+export const mcpDescriptionLimit = 512;
+
+const McpText = Schema.String.check(Schema.isMaxLength(4096));
+
+export const McpStdioTransport = Schema.Struct({
+  type: Schema.Literal("stdio"),
+  command: McpText.check(Schema.isPattern(/\S/)),
+  args: Schema.Array(McpText).check(Schema.isMaxLength(256)),
+  cwd: Schema.NullOr(McpText.check(Schema.isPattern(/\S/))),
+});
+
+export const McpHttpTransport = Schema.Struct({
+  type: Schema.Literal("http"),
+  url: McpServerUrl,
+});
+
+export const McpServerStatus = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("unchecked") }),
+  Schema.Struct({ type: Schema.Literal("checking") }),
+  Schema.Struct({ type: Schema.Literal("connected"), tools: Schema.Array(Schema.String) }),
+  Schema.Struct({ type: Schema.Literal("sign-in-required") }),
+  Schema.Struct({ type: Schema.Literal("signing-in"), url: Schema.NullOr(Schema.String) }),
+  Schema.Struct({ type: Schema.Literal("failed"), message: Schema.String }),
+]);
+
+export type McpServerStatus = typeof McpServerStatus.Type;
+
+export const McpServerSettings = Schema.Struct({
+  name: McpServerName,
+  description: Schema.String.check(Schema.isMaxLength(mcpDescriptionLimit)),
+  transport: Schema.Union([
+    Schema.Struct({ ...McpStdioTransport.fields, env: Schema.Array(McpVariableName) }),
+    Schema.Struct({ ...McpHttpTransport.fields, headers: Schema.Array(McpHeaderName) }),
+  ]),
+  enabled: Schema.Boolean,
+  exposure: McpExposure,
+  createdAt: Schema.String,
+});
+
+export type McpServerSettings = typeof McpServerSettings.Type;
+
+export const McpServer = Schema.Struct({
+  ...McpServerSettings.fields,
+  signedIn: Schema.Boolean,
+  status: McpServerStatus,
+});
+
+export type McpServer = typeof McpServer.Type;
 
 export const Bot = Schema.Struct({
   id: BotId,
@@ -1156,13 +1176,18 @@ export const ThreadEvent = Schema.Union([
   }),
   Schema.Struct({
     ...ThreadIdentity,
+    type: Schema.Literal("notice"),
+    level: Schema.Literals(["info", "warning", "error"]),
+    text: Schema.String,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
     type: Schema.Literal("approval-requested"),
     approvalId: Schema.String,
     toolName: Schema.String,
     callId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(256))),
     input: Schema.String,
     questions: Schema.optional(Schema.Array(ApprovalQuestion)),
-    plan: Schema.optional(Schema.String),
     alwaysAllow: Schema.optional(Schema.Struct({ label: Schema.NonEmptyString })),
   }),
   Schema.Struct({
@@ -1178,24 +1203,9 @@ export const ThreadEvent = Schema.Union([
     mission: Schema.String,
     tools: Schema.Array(Schema.String),
   }),
-  Schema.Struct({
-    ...ThreadIdentity,
-    type: Schema.Literal("thread-rewound"),
-    runIds: Schema.Array(UUID).check(Schema.isMinLength(1)),
-  }),
 ]);
 
 export type ThreadEvent = typeof ThreadEvent.Type;
-
-export function withoutRewoundRuns(events: ReadonlyArray<ThreadEvent>): ReadonlyArray<ThreadEvent> {
-  const rewound = new Set(
-    events.flatMap((event) => (event.type === "thread-rewound" ? event.runIds : [])),
-  );
-
-  return rewound.size === 0
-    ? events
-    : events.filter((event) => event.type !== "thread-rewound" && !rewound.has(event.runId));
-}
 
 export const TerminalSession = Schema.Struct({
   id: UUID,
@@ -1289,30 +1299,13 @@ export function remoteKey(url: string): string {
 }
 
 export const LocalTool = Schema.Struct({
-  id: Schema.Literals([
-    "git",
-    "gh",
-    "glab",
-    "tea",
-    "fj",
-    "codex",
-    "claude",
-    "opencode",
-    "amp",
-    "pi",
-    "omp",
-  ]),
-  category: Schema.Literals(["git", "forge", "harness"]),
+  id: Schema.Literals(["git", "gh", "glab", "tea", "fj"]),
+  category: Schema.Literals(["git", "forge"]),
   status: Schema.Literals(["installed", "missing", "error"]),
   version: Schema.NullOr(Schema.String),
-  latestVersion: Schema.NullOr(Schema.String),
 });
 
 export type LocalTool = typeof LocalTool.Type;
-
-export function harnessTool(harness: HarnessId): Exclude<HarnessId, "opencode-acp"> {
-  return harness === "opencode-acp" ? "opencode" : harness;
-}
 
 export const ForgeRepository = Schema.Struct({
   fullName: Schema.String,

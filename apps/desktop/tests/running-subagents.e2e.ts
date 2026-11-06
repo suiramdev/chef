@@ -1,28 +1,33 @@
-import { execFileSync } from "node:child_process";
-import { symlink, writeFile } from "node:fs/promises";
-import path from "node:path";
-
 import { expect, test } from "@playwright/test";
 
-import { installClaudeFixture } from "./claude-fixture";
-import { withDesktop } from "./desktop-fixture";
+import { choosePi, withPiDesktop } from "./pi-fixture";
+import { firstUserText, toolResults } from "./pi-model-server";
 
 test("the Mission lists its running subagents above the composer, links each to its delegated mission, and clears the list once they finish", async () => {
-  test.skip(process.platform === "win32", "Controlled Claude CLI fixture uses a POSIX executable");
   test.setTimeout(120_000);
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
-    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
-    const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-    await symlink(gitExecutable, path.join(fixture.binDirectory, "git"));
-    const gate = path.join(desktop.directory, "subagents-gate");
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory,
-      CHEF_NODE_EXECUTABLE: process.execPath,
-      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-      CHEF_FIXTURE_GATE: gate,
-    });
+  await withPiDesktop(async (desktop, pi) => {
+    const mission = "Inspect the pantry fixture:child-gated";
+
+    pi.server.script(
+      (sent) => sent.kind === "child" && firstUserText(sent).includes("fixture:child-gated"),
+      () => ({
+        chunks: [
+          "before-close",
+          { hold: "closed" },
+          " while-closed",
+          { hold: "reopened" },
+          " after-reopen gated-done",
+        ],
+      }),
+    );
+
+    pi.server.script("fixture:delegate", (sent, step) =>
+      step === 0
+        ? { toolCall: { name: "delegate", arguments: { task: mission, tools: ["Read"] } } }
+        : { text: `Delegations: ${toolResults(sent).join(" | ")}` },
+    );
+
+    const { window } = await pi.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     const created = await window.evaluate(() =>
@@ -33,17 +38,11 @@ test("the Mission lists its running subagents above the composer, links each to 
     await window.getByRole("link", { name: "New mission", exact: true }).click();
     const harness = window.getByRole("button", { name: /^Model: / });
 
-    await expect(harness).toHaveAccessibleName(/^Model: Claude/);
+    await expect(harness).toHaveAccessibleName(/^Model: Fixture Lab/);
 
-    await harness.click();
-    const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
-    await picker.getByRole("button", { name: /^Claude/ }).click();
-    await picker.getByRole("option", { name: "Default (Fixture Opus)", exact: true }).click();
+    await choosePi(window);
 
-    const mission = "Inspect the pantry fixture:child-gated";
-    await window
-      .getByLabel("Prompt", { exact: true })
-      .fill(`fixture:delegate=${JSON.stringify([{ mission, tools: ["Read"] }])}`);
+    await window.getByLabel("Prompt", { exact: true }).fill("Check the pantry fixture:delegate");
 
     await window.getByRole("button", { name: "Start thread", exact: true }).click();
 
@@ -80,8 +79,8 @@ test("the Mission lists its running subagents above the composer, links each to 
 
     await desktop.resize(1280, 900);
 
-    await writeFile(`${gate}.closed`, "");
-    await writeFile(`${gate}.reopened`, "");
+    pi.server.release("closed");
+    pi.server.release("reopened");
 
     await expect(
       window.getByRole("status").filter({ hasText: /^Response complete$/ }),

@@ -1,17 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase, type ThreadRunContext, type Database } from "@chef/database";
-import {
-  defaultMissionLayout,
-  type AgentAccount,
-  type ThreadEvent,
-  type Mission,
-} from "@chef/domain";
+import { defaultMissionLayout, type ThreadEvent, type Mission } from "@chef/domain";
 import Sqlite from "better-sqlite3";
 import { Effect } from "effect";
 
@@ -25,6 +20,9 @@ const noContext: ThreadRunContext = {
   mentions: [],
   attachmentIds: [],
 };
+
+// SAFETY: a version 1 database predates accounts; its thread Mission ran on an engine Chef no longer ships.
+const removedHarness = "codex";
 
 async function seedLegacy(filename: string, workspace: string) {
   await mkdir(path.dirname(filename), { recursive: true });
@@ -56,7 +54,7 @@ async function seedLegacy(filename: string, workspace: string) {
   const machineId = randomUUID();
   const projectId = randomUUID();
   const repositoryId = randomUUID();
-  const claudeMissionId = randomUUID();
+  const threadMissionId = randomUUID();
   const terminalMissionId = randomUUID();
   const nativeSessionId = randomUUID();
   const terminalSessionId = randomUUID();
@@ -65,19 +63,17 @@ async function seedLegacy(filename: string, workspace: string) {
   const userMessageId = randomUUID();
   const assistantMessageId = randomUUID();
   const marker = `OLD-${randomUUID()}`;
-  const historyPrompt = `Remember marker: ${marker}`;
-  const historyReply = `Native stored marker: ${marker}`;
   const bodies: EventBody[] = [
     { type: "message-start", messageId: userMessageId, role: "user" },
-    { type: "message-delta", messageId: userMessageId, text: historyPrompt },
+    { type: "message-delta", messageId: userMessageId, text: `Remember marker: ${marker}` },
     { type: "message-start", messageId: assistantMessageId, role: "assistant" },
-    { type: "message-delta", messageId: assistantMessageId, text: historyReply },
+    { type: "message-delta", messageId: assistantMessageId, text: `Stored marker: ${marker}` },
     { type: "run-status", status: "completed", message: null },
   ];
 
   const events: ThreadEvent[] = bodies.map((event, index) => ({
     ...event,
-    missionId: claudeMissionId,
+    missionId: threadMissionId,
     runId,
     sequence: index + 1,
     createdAt: "2026-10-06T12:00:00.000Z",
@@ -157,10 +153,11 @@ async function seedLegacy(filename: string, workspace: string) {
             path.join(workspace, ".git"),
           );
 
-          db.prepare("INSERT INTO threads VALUES (?, ?, ?, 'checkout', 'claude', ?, ?, ?)").run(
-            claudeMissionId,
+          db.prepare("INSERT INTO threads VALUES (?, ?, ?, 'checkout', ?, ?, ?, ?)").run(
+            threadMissionId,
             projectId,
-            "Existing Claude Mission",
+            "Existing thread Mission",
+            removedHarness,
             nativeSessionId,
             workspace,
             JSON.stringify(defaultMissionLayout),
@@ -174,17 +171,18 @@ async function seedLegacy(filename: string, workspace: string) {
           );
 
           const addWorkspace = db.prepare("INSERT INTO thread_workspaces VALUES (?, ?, ?, ?, ?)");
-          addWorkspace.run(claudeMissionId, projectId, repositoryId, "legacy/account", workspace);
+          addWorkspace.run(threadMissionId, projectId, repositoryId, "legacy/account", workspace);
+
           addWorkspace.run(terminalMissionId, projectId, repositoryId, "legacy/account", workspace);
           db.prepare("INSERT INTO conversation_runs VALUES (?, ?, 'completed', NULL)").run(
             runId,
-            claudeMissionId,
+            threadMissionId,
           );
 
           const addEvent = db.prepare("INSERT INTO conversation_events VALUES (?, ?, ?, ?)");
 
           for (const event of events)
-            addEvent.run(claudeMissionId, runId, event.sequence, JSON.stringify(event));
+            addEvent.run(threadMissionId, runId, event.sequence, JSON.stringify(event));
 
           db.prepare("INSERT INTO sessions VALUES (?, ?, 'terminal', ?, 'exited', 0, ?)").run(
             terminalSessionId,
@@ -204,7 +202,8 @@ async function seedLegacy(filename: string, workspace: string) {
             }),
           );
 
-          db.prepare("INSERT INTO navigation VALUES (1, ?, ?)").run(projectId, claudeMissionId);
+          db.prepare("INSERT INTO navigation VALUES (1, ?, ?)").run(projectId, threadMissionId);
+
           db.prepare(
             "INSERT INTO disabled_forge_hosts VALUES ('github', 'disabled.example.invalid')",
           ).run();
@@ -217,15 +216,11 @@ async function seedLegacy(filename: string, workspace: string) {
     machineId,
     projectId,
     repositoryId,
-    claudeMissionId,
+    threadMissionId,
     terminalMissionId,
-    nativeSessionId,
     terminalSessionId,
     executionId,
     cwd: workspace,
-    marker,
-    historyPrompt,
-    historyReply,
     events,
     layout: defaultMissionLayout,
   };
@@ -245,511 +240,141 @@ function constraintRejected(operation: () => void, code: string): boolean {
   );
 }
 
-async function migrationProof() {
-  return runPromise(
+const withDatabase = <A>(filename: string, use: (database: Database) => Promise<A>) =>
+  runPromise(
     Effect.acquireUseRelease(
-      attempt(() => mkdtemp(path.join(tmpdir(), "chef-native-account-migration-"))),
-      (directory) =>
-        attempt(async () => {
-          const filename = path.join(directory, "chef.sqlite");
-          const seeded = await seedLegacy(filename, path.join(directory, "workspace"));
-          const before = await runPromise(
-            Effect.acquireUseRelease(
-              attempt(() => openDatabase(filename)),
-              (database) =>
-                attempt(async () => {
-                  const initial = await database.snapshot();
-                  const nativeSession = await database.threadSession(seeded.claudeMissionId);
-                  const history = await database.threadReplay(seeded.claudeMissionId, 0);
-                  const terminal = await database.terminalReplay(seeded.terminalSessionId, 0);
-                  const original = initial.missions.find(
-                    (mission) => mission.id === seeded.claudeMissionId,
-                  );
-
-                  const terminalMission = initial.missions.find(
-                    (mission) => mission.id === seeded.terminalMissionId,
-                  );
-
-                  const codex = initial.agentAccounts.find(
-                    (account) => account.harnessId === "codex",
-                  );
-
-                  if (!original || !terminalMission || !codex)
-                    throw new Error("Expected migrated fixture identities");
-
-                  await database.updateMission({
-                    ...original,
-                    name: "Renamed native Mission",
-                    harnessId: "codex",
-                    agentAccountId: codex.id,
-                  });
-
-                  await database.updateMission({
-                    ...terminalMission,
-                    harnessId: "claude",
-                    agentAccountId: original.agentAccountId,
-                  });
-
-                  const afterUpdate = await database.snapshot();
-                  const reservations = await Promise.allSettled([
-                    database.beginThreadRun(
-                      { ...original, id: randomUUID(), agentAccountId: randomUUID() },
-                      randomUUID(),
-                      "Missing account must not start",
-                      true,
-                      noContext,
-                    ),
-                    database.beginThreadRun(
-                      { ...original, id: randomUUID(), agentAccountId: codex.id },
-                      randomUUID(),
-                      "Wrong harness must not start",
-                      true,
-                      noContext,
-                    ),
-                    database.beginThreadRun(
-                      { ...original, harnessId: "codex", agentAccountId: codex.id },
-                      randomUUID(),
-                      "Existing ownership must not change",
-                      false,
-                      noContext,
-                    ),
-                  ]);
-
-                  const afterRejected = await database.snapshot();
-                  const unchangedHistory = await database.threadReplay(seeded.claudeMissionId, 0);
-
-                  return {
-                    initial,
-                    nativeSession,
-                    history,
-                    terminal,
-                    afterUpdate,
-                    reservations: reservations.map((result) => result.status),
-                    afterRejected,
-                    unchangedHistory,
-                  };
-                }),
-              (database) => attempt(() => database.close()).pipe(Effect.orDie),
-            ),
-          );
-
-          const after = await runPromise(
-            Effect.acquireUseRelease(
-              attempt(() => openDatabase(filename)),
-              (database) =>
-                attempt(async () => {
-                  const reopened = await database.snapshot();
-                  const reopenedSession = await database.threadSession(seeded.claudeMissionId);
-                  const reopenedHistory = await database.threadReplay(seeded.claudeMissionId, 0);
-
-                  const constraints = Effect.runSync(
-                    Effect.acquireUseRelease(
-                      Effect.sync(() => new Sqlite(filename)),
-                      (raw) =>
-                        Effect.sync(() => {
-                          raw.pragma("foreign_keys = ON");
-                          const userVersion = raw.pragma("user_version", { simple: true });
-                          const duplicateDefaultRejected = constraintRejected(
-                            () =>
-                              raw
-                                .prepare(
-                                  "INSERT INTO agent_accounts (id, harness_id, name, config_directory) VALUES (?, 'claude', 'Duplicate native default', NULL)",
-                                )
-                                .run(randomUUID()),
-                            "SQLITE_CONSTRAINT_UNIQUE",
-                          );
-
-                          const foreignKeyRejected = constraintRejected(
-                            () =>
-                              raw
-                                .prepare("UPDATE missions SET agent_account_id = ? WHERE id = ?")
-                                .run(randomUUID(), seeded.claudeMissionId),
-                            "SQLITE_CONSTRAINT_FOREIGNKEY",
-                          );
-
-                          return { userVersion, duplicateDefaultRejected, foreignKeyRejected };
-                        }),
-                      (raw) => Effect.sync(() => raw.close()),
-                    ),
-                  );
-
-                  return { reopened, reopenedSession, reopenedHistory, ...constraints };
-                }),
-              (database) => attempt(() => database.close()).pipe(Effect.orDie),
-            ),
-          );
-
-          return { seeded, ...before, ...after };
-        }),
-      (directory) =>
-        attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),
+      attempt(() => openDatabase(filename)),
+      (database) => attempt(() => use(database)),
+      (database) => attempt(() => database.close()).pipe(Effect.orDie),
     ),
   );
+
+async function legacyProof(directory: string) {
+  const filename = path.join(directory, "legacy.sqlite");
+  const seeded = await seedLegacy(filename, path.join(directory, "workspace"));
+  const before = await withDatabase(filename, async (database) => {
+    const initial = await database.snapshot();
+    const nativeSession = await database.threadSession(seeded.threadMissionId);
+    const history = await database.threadReplay(seeded.threadMissionId, 0);
+    const terminal = await database.terminalReplay(seeded.terminalSessionId, 0);
+    const original = initial.missions.find((mission) => mission.id === seeded.threadMissionId);
+    const terminalMission = initial.missions.find(
+      (mission) => mission.id === seeded.terminalMissionId,
+    );
+
+    const pi = initial.agentAccounts.find((account) => account.harnessId === "pi");
+
+    if (!original || !terminalMission || !pi)
+      throw new Error("Expected migrated fixture identities");
+
+    await database.updateMission({
+      ...original,
+      name: "Renamed native Mission",
+      agentAccountId: randomUUID(),
+    });
+
+    await database.updateMission({ ...terminalMission, harnessId: "pi", agentAccountId: pi.id });
+
+    const afterUpdate = await database.snapshot();
+    const reservations = await Promise.allSettled([
+      database.beginThreadRun(
+        { ...original, id: randomUUID(), agentAccountId: randomUUID() },
+        randomUUID(),
+        "Missing account must not start",
+        true,
+        noContext,
+      ),
+      database.beginThreadRun(
+        { ...terminalMission, harnessId: "pi", agentAccountId: pi.id },
+        randomUUID(),
+        "A terminal Mission must not become a thread",
+        false,
+        noContext,
+      ),
+    ]);
+
+    const afterRejected = await database.snapshot();
+    const unchangedHistory = await database.threadReplay(seeded.threadMissionId, 0);
+
+    return {
+      initial,
+      nativeSession,
+      history,
+      terminal,
+      afterUpdate,
+      reservations: reservations.map((result) => result.status),
+      afterRejected,
+      unchangedHistory,
+    };
+  });
+
+  const after = await withDatabase(filename, async (database) => {
+    const reopened = await database.snapshot();
+    const reopenedSession = await database.threadSession(seeded.threadMissionId);
+    const reopenedHistory = await database.threadReplay(seeded.threadMissionId, 0);
+    const reopenedTerminal = await database.terminalReplay(seeded.terminalSessionId, 0);
+    const constraints = Effect.runSync(
+      Effect.acquireUseRelease(
+        Effect.sync(() => new Sqlite(filename)),
+        (raw) =>
+          Effect.sync(() => {
+            raw.pragma("foreign_keys = ON");
+
+            return {
+              foreignKeyViolations: raw.pragma("foreign_key_check"),
+              secondPiRejected: constraintRejected(
+                () =>
+                  raw
+                    .prepare(
+                      "INSERT INTO agent_accounts (id, harness_id, name) VALUES (?, 'pi', 'Second Pi')",
+                    )
+                    .run(randomUUID()),
+                "SQLITE_CONSTRAINT_UNIQUE",
+              ),
+              foreignKeyRejected: constraintRejected(
+                () =>
+                  raw
+                    .prepare("UPDATE missions SET agent_account_id = ? WHERE id = ?")
+                    .run(randomUUID(), seeded.threadMissionId),
+                "SQLITE_CONSTRAINT_FOREIGNKEY",
+              ),
+            };
+          }),
+        (raw) => Effect.sync(() => raw.close()),
+      ),
+    );
+
+    const migrated = reopened.missions.find((mission) => mission.id === seeded.threadMissionId);
+
+    if (!migrated) throw new Error("Expected the migrated Mission after reopening");
+
+    const continued = await database.beginThreadRun(
+      migrated,
+      randomUUID(),
+      "Continue on Pi",
+      false,
+      noContext,
+    );
+
+    return {
+      reopened,
+      reopenedSession,
+      reopenedHistory,
+      reopenedTerminal,
+      ...constraints,
+      continued: continued.flatMap((event) => (event.type === "message-delta" ? [event.text] : [])),
+    };
+  });
+
+  return { seeded, ...before, ...after };
 }
 
-async function accountCrudProof() {
-  return runPromise(
-    Effect.acquireUseRelease(
-      attempt(() => mkdtemp(path.join(tmpdir(), "chef-account-crud-"))),
-      (directory) =>
-        attempt(async () => {
-          const filename = path.join(directory, "chef.sqlite");
-          const seeded = await seedLegacy(filename, path.join(directory, "workspace"));
-          const profile: AgentAccount = {
-            id: randomUUID(),
-            harnessId: "claude",
-            name: "  Work profile  ",
-            configDirectory: path.join(directory, "profiles", randomUUID()),
-            enabled: true,
-          };
+async function freshProof(directory: string) {
+  const filename = path.join(directory, "fresh.sqlite");
+  const fresh = await withDatabase(filename, (database) => database.snapshot());
+  const reopened = await withDatabase(filename, (database) => database.snapshot());
 
-          const unused: AgentAccount = {
-            id: randomUUID(),
-            harnessId: "claude",
-            name: "Unused profile",
-            configDirectory: path.join(directory, "profiles", randomUUID()),
-            enabled: true,
-          };
-
-          const profileFile = path.join(unused.configDirectory!, "profile-state.json");
-          const profileContents = `Private fixture state ${randomUUID()}\n`;
-          await mkdir(unused.configDirectory!, { recursive: true });
-          await writeFile(profileFile, profileContents);
-
-          const before = await runPromise(
-            Effect.acquireUseRelease(
-              attempt(() => openDatabase(filename)),
-              (database) =>
-                attempt(async () => {
-                  const initial = await database.snapshot();
-                  const claude = initial.agentAccounts.find(
-                    (account) => account.harnessId === "claude",
-                  );
-
-                  const codex = initial.agentAccounts.find(
-                    (account) => account.harnessId === "codex",
-                  );
-
-                  if (!claude || !codex) throw new Error("Expected native default accounts");
-
-                  const sameName: AgentAccount = {
-                    id: randomUUID(),
-                    harnessId: "claude",
-                    name: codex.name,
-                    configDirectory: path.join(directory, "profiles", randomUUID()),
-                    enabled: true,
-                  };
-
-                  const nativeSession = await database.threadSession(seeded.claudeMissionId);
-                  const history = await database.threadReplay(seeded.claudeMissionId, 0);
-                  const terminal = await database.terminalReplay(seeded.terminalSessionId, 0);
-                  const creations = [
-                    await database.createAgentAccount(profile),
-                    await database.createAgentAccount(unused),
-                    await database.createAgentAccount(sameName),
-                  ];
-
-                  const created = await database.snapshot();
-                  const renames = [
-                    await database.renameAgentAccount(claude.id, "  Personal Claude  "),
-                    await database.renameAgentAccount(codex.id, "  Personal Codex  "),
-                    await database.renameAgentAccount(profile.id, "  Renamed work profile  "),
-                  ];
-
-                  const renamed = await database.snapshot();
-                  const associatedMission: Mission = {
-                    id: randomUUID(),
-                    projectId: seeded.projectId,
-                    name: "Persistent profile thread",
-                    mode: "checkout",
-                    harnessId: "claude",
-                    agentAccountId: profile.id,
-                    model: null,
-                    effort: null,
-                    fastMode: false,
-                    approvalMode: "ask",
-                    planMode: false,
-                    workspaces: [],
-                    layout: defaultMissionLayout,
-                    lastActivityAt: new Date().toISOString(),
-                    lastReadAt: null,
-                    archivedAt: null,
-                  };
-
-                  const associatedRunId = randomUUID();
-                  await database.beginThreadRun(
-                    associatedMission,
-                    associatedRunId,
-                    "Persist this profile association",
-                    true,
-                    noContext,
-                  );
-
-                  const activeRemoval = await database.removeAgentAccount(profile.id);
-                  await database.setThreadSession(associatedMission.id, randomUUID(), seeded.cwd);
-
-                  await database.appendThreadEvent({
-                    type: "run-status",
-                    missionId: associatedMission.id,
-                    runId: associatedRunId,
-                    status: "completed",
-                    message: null,
-                  });
-
-                  const beforeGuards = await database.snapshot();
-                  const associatedSession = await database.threadSession(associatedMission.id);
-                  const associatedHistory = await database.threadReplay(associatedMission.id, 0);
-
-                  const guards = {
-                    duplicateCreate: await database.createAgentAccount({
-                      ...profile,
-                      id: randomUUID(),
-                      name: "  Renamed work profile  ",
-                    }),
-                    duplicateDefaultName: await database.createAgentAccount({
-                      ...profile,
-                      id: randomUUID(),
-                      name: "  Personal Claude  ",
-                    }),
-                    duplicateRename: await database.renameAgentAccount(
-                      unused.id,
-                      "  Renamed work profile  ",
-                    ),
-                    duplicateDefaultRename: await database.renameAgentAccount(
-                      claude.id,
-                      "Renamed work profile",
-                    ),
-                    unknownRename: await database.renameAgentAccount(randomUUID(), "Unknown"),
-                    sameRename: await database.renameAgentAccount(
-                      profile.id,
-                      "  Renamed work profile  ",
-                    ),
-                    defaultRemovals: [
-                      await database.removeAgentAccount(claude.id),
-                      await database.removeAgentAccount(codex.id),
-                    ],
-                    unknownRemoval: await database.removeAgentAccount(randomUUID()),
-                    activeRemoval,
-                    completedRemoval: await database.removeAgentAccount(profile.id),
-                  };
-
-                  const validations = [
-                    {
-                      operation: "create-native-default",
-                      run: () =>
-                        database.createAgentAccount({
-                          ...profile,
-                          id: randomUUID(),
-                          configDirectory: null,
-                        }),
-                    },
-                    {
-                      operation: "create-codex-profile",
-                      run: () =>
-                        database.createAgentAccount({
-                          ...profile,
-                          id: randomUUID(),
-                          harnessId: "codex",
-                        }),
-                    },
-                    {
-                      operation: "create-blank-name",
-                      run: () =>
-                        database.createAgentAccount({ ...profile, id: randomUUID(), name: "   " }),
-                    },
-                    {
-                      operation: "create-long-name",
-                      run: () =>
-                        database.createAgentAccount({
-                          ...profile,
-                          id: randomUUID(),
-                          name: "x".repeat(65),
-                        }),
-                    },
-                    {
-                      operation: "create-invalid-id",
-                      run: () =>
-                        database.createAgentAccount({
-                          ...profile,
-                          id: "not-a-uuid",
-                          name: "Invalid identity",
-                        }),
-                    },
-                    {
-                      operation: "rename-blank-name",
-                      run: () => database.renameAgentAccount(profile.id, "   "),
-                    },
-                    {
-                      operation: "rename-long-name",
-                      run: () => database.renameAgentAccount(profile.id, "x".repeat(65)),
-                    },
-                  ];
-
-                  const validationFailures = await Promise.all(
-                    validations.map(async ({ operation, run }) => {
-                      const result = (await Promise.allSettled([run()]))[0]!;
-
-                      return {
-                        operation,
-                        status: result.status,
-                      };
-                    }),
-                  );
-
-                  const [storageFailure] = await Promise.allSettled([
-                    database.createAgentAccount({ ...profile, name: "Duplicate identity" }),
-                  ]);
-
-                  const afterGuards = await database.snapshot();
-                  const unusedRemoval = await database.removeAgentAccount(unused.id);
-                  const removedFileContents = await readFile(profileFile, "utf8");
-                  const afterRemoval = await database.snapshot();
-                  const races = [];
-
-                  for (const order of ["reservation-first", "removal-first"] as const) {
-                    const account: AgentAccount = {
-                      id: randomUUID(),
-                      harnessId: "claude",
-                      name: order,
-                      configDirectory: path.join(directory, "profiles", randomUUID()),
-                      enabled: true,
-                    };
-
-                    await database.createAgentAccount(account);
-                    const mission: Mission = {
-                      ...associatedMission,
-                      id: randomUUID(),
-                      name: order,
-                      agentAccountId: account.id,
-                    };
-
-                    const runId = randomUUID();
-                    let reservation: PromiseSettledResult<ReadonlyArray<ThreadEvent>>;
-                    let removal: PromiseSettledResult<boolean>;
-
-                    if (order === "reservation-first")
-                      [reservation, removal] = await Promise.allSettled([
-                        database.beginThreadRun(mission, runId, order, true, noContext),
-                        database.removeAgentAccount(account.id),
-                      ]);
-                    else
-                      [removal, reservation] = await Promise.allSettled([
-                        database.removeAgentAccount(account.id),
-                        database.beginThreadRun(mission, runId, order, true, noContext),
-                      ]);
-
-                    if (removal.status === "rejected") throw removal.reason;
-                    if (reservation.status === "fulfilled")
-                      await database.appendThreadEvent({
-                        type: "run-status",
-                        missionId: mission.id,
-                        runId,
-                        status: "completed",
-                        message: null,
-                      });
-
-                    const snapshot = await database.snapshot();
-                    const [replay] = await Promise.allSettled([
-                      database.threadReplay(mission.id, 0),
-                    ]);
-
-                    races.push({
-                      order,
-                      account,
-                      mission,
-                      reservation: reservation.status,
-                      removed: removal.value,
-                      accountPresent: snapshot.agentAccounts.some((item) => item.id === account.id),
-                      storedMission:
-                        snapshot.missions.find((item) => item.id === mission.id) ?? null,
-                      replay: replay!.status,
-                      history: replay!.status === "fulfilled" ? replay!.value : null,
-                    });
-                  }
-
-                  return {
-                    initial,
-                    nativeSession,
-                    history,
-                    terminal,
-                    profile,
-                    unused,
-                    sameName,
-                    creations,
-                    created,
-                    renames,
-                    renamed,
-                    associatedMission,
-                    associatedSession,
-                    associatedHistory,
-                    beforeGuards,
-                    guards,
-                    validationFailures,
-                    storageFailure: storageFailure!.status,
-                    afterGuards,
-                    unusedRemoval,
-                    profileContents,
-                    removedFileContents,
-                    afterRemoval,
-                    races,
-                    final: await database.snapshot(),
-                    unchangedNativeSession: await database.threadSession(seeded.claudeMissionId),
-                    unchangedHistory: await database.threadReplay(seeded.claudeMissionId, 0),
-                    unchangedTerminal: await database.terminalReplay(seeded.terminalSessionId, 0),
-                    unchangedAssociatedSession: await database.threadSession(associatedMission.id),
-                    unchangedAssociatedHistory: await database.threadReplay(
-                      associatedMission.id,
-                      0,
-                    ),
-                  };
-                }),
-              (database) => attempt(() => database.close()).pipe(Effect.orDie),
-            ),
-          );
-
-          const after = await runPromise(
-            Effect.acquireUseRelease(
-              attempt(() => openDatabase(filename)),
-              (database) =>
-                attempt(async () => {
-                  const integrity = Effect.runSync(
-                    Effect.acquireUseRelease(
-                      Effect.sync(() => new Sqlite(filename)),
-                      (raw) =>
-                        Effect.sync(() => ({
-                          userVersion: raw.pragma("user_version", { simple: true }),
-                          foreignKeyViolations: raw.pragma("foreign_key_check"),
-                        })),
-                      (raw) => Effect.sync(() => raw.close()),
-                    ),
-                  );
-
-                  return {
-                    reopened: await database.snapshot(),
-                    reopenedNativeSession: await database.threadSession(seeded.claudeMissionId),
-                    reopenedHistory: await database.threadReplay(seeded.claudeMissionId, 0),
-                    reopenedTerminal: await database.terminalReplay(seeded.terminalSessionId, 0),
-                    reopenedAssociatedSession: await database.threadSession(
-                      before.associatedMission.id,
-                    ),
-                    reopenedAssociatedHistory: await database.threadReplay(
-                      before.associatedMission.id,
-                      0,
-                    ),
-                    reopenedFileContents: await readFile(profileFile, "utf8"),
-                    ...integrity,
-                  };
-                }),
-              (database) => attempt(() => database.close()).pipe(Effect.orDie),
-            ),
-          );
-
-          return { ...before, ...after };
-        }),
-      (directory) =>
-        attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),
-    ),
-  );
+  return { fresh: fresh.agentAccounts, reopened: reopened.agentAccounts };
 }
 
 async function activationProof() {
@@ -761,32 +386,28 @@ async function activationProof() {
     attempt(async () => {
       const seeded = await seedLegacy(filename, path.join(directory, "workspace"));
       database = await openDatabase(filename);
-      const profile: AgentAccount = {
-        id: randomUUID(),
-        harnessId: "claude",
-        name: "Migrated private identity",
-        configDirectory: path.join(directory, "private-profile"),
-        enabled: true,
-      };
-
-      await mkdir(profile.configDirectory!);
-      const credentials = path.join(profile.configDirectory!, "native-credentials.json");
-      const secret = `Owned native credential ${randomUUID()}`;
-      await writeFile(credentials, secret);
-      await database.createAgentAccount(profile);
       const legacy = await database.snapshot();
-      const legacySession = await database.threadSession(seeded.claudeMissionId);
-      const legacyHistory = await database.threadReplay(seeded.claudeMissionId, 0);
+      const pi = legacy.agentAccounts.find((account) => account.harnessId === "pi");
+
+      assert.ok(pi, "the migration seeds the Pi account");
+      const legacyHistory = await database.threadReplay(seeded.threadMissionId, 0);
       const legacyTerminal = await database.terminalReplay(seeded.terminalSessionId, 0);
       await database.close();
       database = undefined;
 
+      // SAFETY: rewinds to the version 2 shape; migrations 6 to 13 read `config_directory` and its partial index, so the rewind restores both, and the schema setup adds `enabled` back until version 14 drops it again.
       Effect.runSync(
         Effect.acquireUseRelease(
           Effect.sync(() => new Sqlite(filename)),
           (raw) =>
             Effect.sync(() => {
-              raw.exec("ALTER TABLE agent_accounts DROP COLUMN enabled; PRAGMA user_version = 2");
+              raw.exec(`
+                ALTER TABLE agent_accounts ADD COLUMN config_directory TEXT;
+                DROP INDEX agent_accounts_default;
+                CREATE UNIQUE INDEX agent_accounts_default ON agent_accounts(harness_id)
+                  WHERE config_directory IS NULL;
+                PRAGMA user_version = 2;
+              `);
             }),
           (raw) => Effect.sync(() => raw.close()),
         ),
@@ -799,13 +420,11 @@ async function activationProof() {
         projectId: seeded.projectId,
         name: "Activation reservation",
         mode: "checkout",
-        harnessId: "claude",
-        agentAccountId: profile.id,
+        harnessId: "pi",
+        agentAccountId: pi.id,
         model: null,
         effort: null,
-        fastMode: false,
         approvalMode: "ask",
-        planMode: false,
         workspaces: [],
         layout: defaultMissionLayout,
         lastActivityAt: new Date().toISOString(),
@@ -824,9 +443,6 @@ async function activationProof() {
         message: null,
       });
 
-      const accepted = await database.threadReplay(mission.id, 0);
-      assert.equal(await database.setAgentAccountEnabled(profile.id, false), true);
-      assert.deepEqual(await database.threadReplay(mission.id, 0), accepted);
       const childId = randomUUID();
       await database.beginChildRun(mission.id, runId, childId, "Accepted parent's child", []);
       await database.appendThreadEvent({
@@ -845,45 +461,17 @@ async function activationProof() {
         message: null,
       });
 
-      const disabled = await database.snapshot();
-      const completed = await database.threadReplay(mission.id, 0);
+      const completed = await database.snapshot();
+      const completedHistory = await database.threadReplay(mission.id, 0);
 
-      for (const create of [true, false]) {
-        await assert.rejects(
-          database.beginThreadRun(
-            create ? { ...mission, id: randomUUID() } : mission,
-            randomUUID(),
-            "Disabled account must not write a message",
-            create,
-            noContext,
-          ),
-          /disabled/i,
-        );
+      assert.deepEqual(await database.threadReplay(seeded.threadMissionId, 0), legacyHistory);
 
-        assert.deepEqual(await database.snapshot(), disabled);
-        assert.deepEqual(await database.threadReplay(mission.id, 0), completed);
-      }
-
-      assert.equal(await database.setAgentAccountEnabled(randomUUID(), false), false);
-      assert.deepEqual(await database.snapshot(), disabled);
-      assert.deepEqual(await database.threadSession(seeded.claudeMissionId), legacySession);
-      assert.deepEqual(await database.threadReplay(seeded.claudeMissionId, 0), legacyHistory);
       assert.deepEqual(await database.terminalReplay(seeded.terminalSessionId, 0), legacyTerminal);
-      assert.equal(await readFile(credentials, "utf8"), secret);
       await database.close();
       database = await openDatabase(filename);
-      assert.deepEqual(
-        await database.snapshot(),
-        disabled,
-        "disabled account survives database reopen",
-      );
+      assert.deepEqual(await database.snapshot(), completed, "account survives database reopen");
+      assert.deepEqual(await database.threadReplay(mission.id, 0), completedHistory);
 
-      await assert.rejects(
-        database.beginThreadRun(mission, randomUUID(), "Still disabled", false, noContext),
-        /disabled/i,
-      );
-
-      await database.setAgentAccountEnabled(profile.id, true);
       const followup = await database.beginThreadRun(
         mission,
         randomUUID(),
@@ -899,34 +487,8 @@ async function activationProof() {
 
       assert.equal(
         (await database.snapshot()).missions.find((item) => item.id === mission.id)?.agentAccountId,
-        profile.id,
+        pi.id,
       );
-
-      assert.equal(await readFile(credentials, "utf8"), secret);
-
-      for (const account of legacy.agentAccounts.filter(
-        (value) => value.configDirectory === null,
-      )) {
-        const restored = {
-          ...mission,
-          id: randomUUID(),
-          harnessId: account.harnessId,
-          agentAccountId: account.id,
-        };
-
-        const events = await database.beginThreadRun(
-          restored,
-          randomUUID(),
-          "Migrated native identity still accepts Runs",
-          true,
-          noContext,
-        );
-
-        assert.equal(
-          events.find((event) => event.type === "message-delta")?.text,
-          "Migrated native identity still accepts Runs",
-        );
-      }
     }).pipe(
       Effect.ensuring(
         attempt(async () => {
@@ -938,16 +500,18 @@ async function activationProof() {
   );
 }
 
-if (process.argv[2] === "--seed") {
-  const filename = process.argv[3];
-  const workspace = process.argv[4];
+if (process.argv[2] === "--activation") await activationProof();
+else
+  await runPromise(
+    Effect.acquireUseRelease(
+      attempt(() => mkdtemp(path.join(tmpdir(), "chef-account-proof-"))),
+      (directory) =>
+        attempt(async () => {
+          const legacy = await legacyProof(directory);
 
-  if (!filename || !workspace)
-    throw new Error("--seed requires a SQLite filename and workspace path");
-
-  console.log(JSON.stringify(await seedLegacy(filename, workspace)));
-} else if (process.argv[2] === "--activation") {
-  await activationProof();
-} else {
-  console.log(JSON.stringify({ ...(await migrationProof()), crud: await accountCrudProof() }));
-}
+          console.log(JSON.stringify({ legacy, ...(await freshProof(directory)) }));
+        }),
+      (directory) =>
+        attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),
+    ),
+  );

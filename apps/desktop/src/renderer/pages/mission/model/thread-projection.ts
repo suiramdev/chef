@@ -1,10 +1,9 @@
-import {
-  type ThreadEvent,
-  type ThreadStatus,
-  type MessageContext,
-  type MessageImage,
-  type ToolActivity,
-  withoutRewoundRuns,
+import type {
+  ThreadEvent,
+  ThreadStatus,
+  MessageContext,
+  MessageImage,
+  ToolActivity,
 } from "@chef/domain";
 
 import { projectMissionUsage, type MissionUsageSummary } from "./mission-usage";
@@ -58,10 +57,18 @@ export type PrimaryActivity = {
   steps: ActivityStep[];
 };
 
+export type ThreadNotice = {
+  kind: "notice";
+  id: string;
+  runId: string;
+  level: "info" | "warning" | "error";
+  text: string;
+};
+
 type Approval = Extract<ThreadEvent, { type: "approval-requested" }>;
 
 export type ThreadProjection = {
-  entries: Array<ThreadMessage | Delegation | PrimaryActivity>;
+  entries: Array<ThreadMessage | Delegation | PrimaryActivity | ThreadNotice>;
   approvals: Approval[];
   status: ThreadStatus | "idle";
   statusMessage: string | null;
@@ -184,7 +191,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
   let status: ThreadProjection["status"] = "idle";
   let statusMessage: string | null = null;
 
-  for (const event of withoutRewoundRuns(events)) {
+  for (const event of events) {
     const delegation = delegations.get(event.runId);
 
     switch (event.type) {
@@ -378,6 +385,15 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         break;
       case "approval-resolved":
         approvals.delete(event.approvalId);
+        break;
+      case "notice":
+        entries.push({
+          kind: "notice",
+          id: `${event.runId}:notice:${event.sequence}`,
+          runId: event.runId,
+          level: event.level,
+          text: event.text,
+        });
         break;
     }
   }

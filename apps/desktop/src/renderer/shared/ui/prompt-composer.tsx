@@ -1,6 +1,5 @@
 import { IconStop } from "@central-icons-react/round-filled-radius-3-stroke-2/IconStop";
 import { IconBubbleText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleText";
-import { IconFileBend } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileBend";
 import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText";
 import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
 import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
@@ -155,7 +154,7 @@ export function skillMention(skill: Skill): ComposerMentionData {
     description: skill.description || undefined,
     payload: {
       target: { type: "skill", name: skill.name },
-      projectScoped: skill.scope === "project",
+      projectScoped: false,
     } satisfies MentionPayload,
   };
 }
@@ -209,7 +208,7 @@ function withMention(value: ComposerEditorValue, mention: ComposerMentionData) {
   };
 }
 
-export function withoutMention(value: ComposerEditorValue, key: string): ComposerEditorValue {
+function withoutMention(value: ComposerEditorValue, key: string): ComposerEditorValue {
   const removed = value.mentions.find((item) => item.mention.key === key);
 
   if (!removed) return value;
@@ -476,14 +475,10 @@ export function PromptComposer({
     files: ReadonlyArray<WorkspaceEntry>;
   }>();
 
-  const [skillResults, setSkillResults] = useState<{
-    scope: string;
-    skills: ReadonlyArray<Skill>;
-  }>();
+  const [skills, setSkills] = useState<ReadonlyArray<Skill>>([]);
 
   const fileQuery = trigger?.character === "@" ? trigger.query : "";
   const fileScope = `${projectId}:${missionId}`;
-  const skillScope = `${projectId}:${missionId}:${agentAccountId}`;
 
   useImperativeHandle(
     ref,
@@ -559,22 +554,21 @@ export function PromptComposer({
   }, [projectId, missionId, fileQuery, fileScope]);
 
   useEffect(() => {
-    if (projectId === null || agentAccountId === null) return;
     let current = true;
 
-    desktop.listSkills({ projectId, missionId, agentAccountId }).then(
-      (skills) => {
-        if (current) setSkillResults({ scope: skillScope, skills });
+    desktop.listSkills().then(
+      (listed) => {
+        if (current) setSkills(listed);
       },
       () => {
-        if (current) setSkillResults({ scope: skillScope, skills: [] });
+        if (current) setSkills([]);
       },
     );
 
     return () => {
       current = false;
     };
-  }, [projectId, missionId, agentAccountId, skillScope]);
+  }, [projectId, missionId]);
 
   useEffect(
     () => () => {
@@ -696,8 +690,8 @@ export function PromptComposer({
         mention: null,
       });
 
-    if (current.character === "/" && skillResults?.scope === skillScope)
-      for (const skill of skillResults.skills) {
+    if (current.character === "/")
+      for (const skill of skills) {
         const mention = skillMention(skill);
 
         if (!mentioned.has(mention.key) && skill.name.toLocaleLowerCase().includes(query))

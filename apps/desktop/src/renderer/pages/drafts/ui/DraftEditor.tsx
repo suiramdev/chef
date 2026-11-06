@@ -103,8 +103,7 @@ export function DraftEditor({
   const snapshot = view.status === "ready" ? view.snapshot : undefined;
   const [assistant, setAssistant] = useState<AssistantChoice | null>(null);
   const assistants = snapshot?.agentAccounts.filter(assistsDrafts) ?? [];
-  const fallback = (assistants.find((account) => account.harnessId === "claude") ?? assistants[0])
-    ?.id;
+  const fallback = assistants[0]?.id;
 
   const assistantChoice =
     assistant && assistants.some((account) => account.id === assistant.agentAccountId)

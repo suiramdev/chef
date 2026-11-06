@@ -7,6 +7,7 @@ import { Effect } from "effect";
 import type { ResolvedAgentAccount } from "../agent-accounts";
 import type { AgentRequest, runEngineTurn } from "../agents";
 import type { ApprovalScope } from "../approval-rules";
+import type { McpScope } from "../engines/pi/PiMcp";
 import { attempt, runPromise } from "../errors";
 import { ThreadError } from "../threads";
 import type { ApprovalPolicy } from "./ApprovalBroker";
@@ -14,18 +15,15 @@ import { makeEventProjector, type Coalescing, type EventBody } from "./EventProj
 import type { LiveRun } from "./RunService";
 
 export interface ChildLaunch {
-  executable: string;
   environment: ResolvedAgentAccount["environment"];
+  pi: ResolvedAgentAccount["pi"];
   model: string | null;
   effort: EffortLevel | null;
-  fastMode: boolean;
-  launchArguments: readonly string[];
-  autoCompactWindow: number | null;
   cwd: string;
-  directories: string[];
   protectedDirectories: readonly string[];
   approvalScope: ApprovalScope;
   context: string;
+  mcp: McpScope;
 }
 
 // SAFETY: keep a Set; object lookup would treat inherited keys like `constructor` as granted tools.
@@ -153,18 +151,13 @@ export class DelegationService {
         await this.host.runTurn(
           {
             harnessId: parent.mission.harnessId!,
-            executable: launch.executable,
+            pi: launch.pi,
             environment: launch.environment,
             model: launch.model,
             effort: launch.effort,
-            fastMode: launch.fastMode,
-            // SAFETY: a child delegated while its parent plans stays read-only, like its parent.
-            planMode: parent.mission.planMode,
-            launchArguments: launch.launchArguments,
-            autoCompactWindow: launch.autoCompactWindow,
             cwd: launch.cwd,
-            directories: launch.directories,
             protectedDirectories: launch.protectedDirectories,
+            mcp: launch.mcp,
             resume: null,
             signal: child.controller.signal,
             tools,

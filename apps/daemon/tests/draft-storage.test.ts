@@ -30,8 +30,6 @@ test("saving a draft with unchanged content keeps its edit time and still succee
             "--external",
             "better-sqlite3",
             "--external",
-            "@anthropic-ai/claude-agent-sdk",
-            "--external",
             "@napi-rs/keyring",
           ]);
 

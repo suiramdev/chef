@@ -1,11 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { readFile, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { installClaudeFixture } from "./claude-fixture";
-import { withDesktop } from "./desktop-fixture";
+import { fixtureGenerations, withPiDesktop } from "./pi-fixture";
+import { firstUserText, images } from "./pi-model-server";
 
 const pixel = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -13,24 +12,16 @@ const pixel = Buffer.from(
 );
 
 test("Rephrase rewrites the prompt with its image and mentions, can be stopped and undone, and follows Settings", async () => {
-  test.skip(process.platform === "win32", "Uses an isolated POSIX executable PATH");
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
-    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
-    const git = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-    await symlink(git, path.join(fixture.binDirectory, "git"));
+  await withPiDesktop(async (desktop, pi) => {
     const repository = path.join(desktop.directory, "frontend");
-    execFileSync(git, ["init", "--initial-branch=main", repository]);
-    const gate = path.join(desktop.directory, "rephrase-gate");
+    execFileSync("git", ["init", "--initial-branch=main", repository]);
 
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory,
-      CHEF_NODE_EXECUTABLE: process.execPath,
-      CHEF_FIXTURE_PID_FILE: fixture.pidFile,
-      CHEF_FIXTURE_LOG_FILE: fixture.logFile,
-      CHEF_FIXTURE_GATE: gate,
-      CHEF_FIXTURE_REPHRASE_GATE: "1",
-    });
+    pi.server.generate("rephrase", (sent) => ({
+      ...fixtureGenerations.rephrase(sent),
+      chunks: [{ hold: "rephrase" }],
+    }));
+
+    const { window } = await pi.launch();
 
     const project = await window.evaluate(
       (repositoryPath) =>
@@ -51,7 +42,7 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
       .locator('[data-slot="composer-mention"]')
       .filter({ hasText: "frontend" });
 
-    await expect(form.getByRole("button", { name: /^Model: Claude/ })).toBeVisible();
+    await expect(form.getByRole("button", { name: /^Model: Fixture Lab/ })).toBeVisible();
     await expect(rephrase).toBeDisabled();
 
     await prompt.pressSequentially("tidy the readme in @front");
@@ -81,12 +72,16 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
 
     await desktop.screenshot(test.info().outputPath("rephrase-glow.png"));
 
+    await pi.server.waiting("rephrase");
     await stop.press("Escape");
 
     await expect(prompt).not.toHaveAttribute("aria-busy");
     await expect(prompt).toHaveText(original!);
+    await expect
+      .poll(() => pi.server.requests.filter((sent) => sent.kind === "rephrase")[0]?.aborted)
+      .toBe(true);
 
-    await writeFile(`${gate}.rephrase`, "");
+    pi.server.release("rephrase");
     await form.getByRole("button", { name: "Rephrase prompt", exact: true }).click();
 
     await expect(prompt).toHaveText(
@@ -96,15 +91,10 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
     await expect(mention).toBeVisible();
     await expect(prompt).toBeFocused();
 
-    // SAFETY: the controlled CLI writes one JSON record per line with these fields.
-    const sent = (await readFile(fixture.logFile, "utf8"))
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => JSON.parse(line) as { kind: string; prompt?: string; images?: unknown[] })
-      .findLast((entry) => entry.kind === "prompt" && entry.prompt?.includes("<prompt>"));
+    const sent = pi.server.requests.findLast((request) => request.kind === "rephrase");
 
-    expect(sent?.prompt).toContain("tidy the readme in ⟦1⟧ please");
-    expect(sent?.images).toHaveLength(1);
+    expect(sent && firstUserText(sent)).toContain("tidy the readme in ⟦1⟧ please");
+    expect(sent && images(sent)).toHaveLength(1);
 
     await form.getByRole("button", { name: "Undo", exact: true }).click();
 

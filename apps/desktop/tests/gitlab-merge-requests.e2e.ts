@@ -7,9 +7,8 @@ import { expect, test } from "@playwright/test";
 import { Effect } from "effect";
 import type { Page } from "playwright";
 
-import { installClaudeFixture } from "./claude-fixture";
-import { withDesktop } from "./desktop-fixture";
 import { runEffect } from "./effect-runner";
+import { withPiDesktop } from "./pi-fixture";
 
 const host = "gitlab.example.org";
 
@@ -221,7 +220,7 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
   await runEffect(
     Effect.tryPromise({
       try: () =>
-        withDesktop(async (desktop) => {
+        withPiDesktop(async (desktop, pi) => {
           const forgeBin = path.join(desktop.directory, "forge-bin");
           await mkdir(forgeBin, { recursive: true });
 
@@ -250,10 +249,8 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
           );
 
           await repository(web, "https://git.example.test/ada/web.git");
-          const fixture = await installClaudeFixture(desktop.directory);
-          const window = await desktop.launch({
-            PATH: [forgeBin, fixture.binDirectory, process.env.PATH].join(path.delimiter),
-            CHEF_FIXTURE_LOG_FILE: fixture.logFile,
+          const { window, account } = await pi.launch({
+            PATH: [forgeBin, process.env.PATH].join(path.delimiter),
           });
 
           const created = await request(window, {
@@ -312,11 +309,6 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
             "group/sub/billing#4",
           );
 
-          const account = created.snapshot.agentAccounts.find(
-            (item) => item.harnessId === "claude" && item.configDirectory === null,
-          );
-
-          if (!account) throw new Error("Expected native default Claude account");
           const prompt = "Work in @billing and @web";
           const started = await request(window, {
             type: "start-mission",
@@ -340,7 +332,6 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
             },
             model: null,
             effort: null,
-            fastMode: false,
             approvalMode: "ask",
           });
 

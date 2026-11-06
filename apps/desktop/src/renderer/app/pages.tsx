@@ -17,8 +17,10 @@ import {
   AppearanceSettings,
   ArchivedMissionsSettings,
   DevicesSettings,
+  ExtensionsSettings,
   ForgesSettings,
   GeneralSettings,
+  McpSettings,
   ProjectSettings,
   ProjectsSettings,
   RephraseSettings,
@@ -56,12 +58,16 @@ export function renderPage(match: PageMatch) {
       return <RephraseSettings />;
     case "/settings/skills":
       return <SkillsSettings />;
+    case "/settings/mcp":
+      return <McpSettings />;
+    case "/settings/extensions":
+      return <ExtensionsSettings />;
     case "/settings/projects":
       return <ProjectsSettings />;
     case "/settings/projects/$projectId":
       return <ProjectSettings projectId={match.paramsError ? "" : match.params.projectId} />;
     case "/settings/accounts":
-      return <AgentAccountsSettings addProvider={match.search.add === true} />;
+      return <AgentAccountsSettings />;
     case "/settings/forges":
       return <ForgesSettings />;
     case "/settings/archived":

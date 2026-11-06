@@ -1,5 +1,4 @@
 import { IconCloudDownload } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCloudDownload";
-import type { AgentAccount } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
   Dialog,
@@ -18,33 +17,18 @@ import {
   FieldLabel,
 } from "@chef/ui/components/field";
 import { Input } from "@chef/ui/components/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@chef/ui/components/select";
 import { Spinner } from "@chef/ui/components/spinner";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { userMessage } from "../../../shared/api";
-import {
-  type ChangeSkills,
-  isSkillsSource,
-  type SkillLocationOption,
-} from "../lib/skill-locations";
+import { type ChangeSkills, isSkillsSource } from "../lib/skills";
 import { CommandError } from "./CommandError";
 
 export function InstallSkillDialog({
-  account,
-  locations,
   disabled,
   change,
 }: {
-  account: AgentAccount;
-  locations: ReadonlyArray<SkillLocationOption>;
   disabled: boolean;
   change: ChangeSkills;
 }) {
@@ -70,8 +54,6 @@ export function InstallSkillDialog({
       <DialogContent className="max-h-full overflow-y-auto sm:max-w-lg" showCloseButton={!pending}>
         <InstallForm
           key={session}
-          account={account}
-          locations={locations}
           change={change}
           pending={pending}
           setPending={setPending}
@@ -83,15 +65,11 @@ export function InstallSkillDialog({
 }
 
 function InstallForm({
-  account,
-  locations,
   change,
   pending,
   setPending,
   onDone,
 }: {
-  account: AgentAccount;
-  locations: ReadonlyArray<SkillLocationOption>;
   change: ChangeSkills;
   pending: boolean;
   setPending(pending: boolean): void;
@@ -100,12 +78,9 @@ function InstallForm({
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [source, setSource] = useState("");
-  const [locationKey, setLocationKey] = useState(locations[0]?.key);
   const [invalid, setInvalid] = useState<string>();
   const [error, setError] = useState<string>();
-  const location = locations.find((item) => item.key === locationKey) ?? locations[0];
   const trimmed = source.trim();
-  const items = locations.map((item) => ({ value: item.key, label: item.label }));
 
   useEffect(() => {
     if (invalid) input.current?.focus();
@@ -114,7 +89,7 @@ function InstallForm({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (pending || !location) return;
+    if (pending) return;
 
     if (!isSkillsSource(trimmed) || trimmed.length === 0) {
       setInvalid("Enter a repository like owner/repo, owner/repo@skill, or a Git URL.");
@@ -127,12 +102,7 @@ function InstallForm({
     setError(undefined);
 
     try {
-      await change({
-        type: "install-skill",
-        agentAccountId: account.id,
-        target: location.target,
-        source: trimmed,
-      });
+      await change({ type: "install-skill", source: trimmed });
     } catch (failure) {
       setError(userMessage(failure));
       setPending(false);
@@ -155,7 +125,7 @@ function InstallForm({
       <DialogHeader>
         <DialogTitle>Add from skills.sh</DialogTitle>
         <DialogDescription>
-          Installs for Claude Code with the skills CLI. Find sources on{" "}
+          Installs with the skills CLI so Pi can use it in every project. Find sources on{" "}
           <a href="https://skills.sh" target="_blank" rel="noreferrer" className="underline">
             skills.sh
           </a>
@@ -186,26 +156,6 @@ function InstallForm({
               owner/repo installs every skill in it; owner/repo@skill installs one.
             </FieldDescription>
           )}
-        </Field>
-        <Field>
-          <FieldLabel htmlFor={`${id}-location`}>Install for</FieldLabel>
-          <Select
-            items={items}
-            value={location?.key}
-            disabled={pending}
-            onValueChange={(next) => next && setLocationKey(next)}
-          >
-            <SelectTrigger id={`${id}-location`} className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {items.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
         </Field>
       </FieldGroup>
       {error && <CommandError message={error} />}

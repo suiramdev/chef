@@ -1,30 +1,32 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 
 import { openDatabase, type Database } from "@chef/database";
 import type { ThreadEvent } from "@chef/domain";
 import { Effect } from "effect";
 
-import { AgentAccountManager } from "../../src/agent-accounts";
 import { attempt, runPromise } from "../../src/errors";
-import { inspectRepository } from "../../src/projects";
-import { ThreadManager } from "../../src/threads";
 import type { Coalescing } from "../../src/threads/EventProjector";
-import { startMessage, text } from "../controlled-claude";
+import {
+  Threads,
+  createPantry,
+  isolate,
+  piAccounts,
+  reply,
+  scriptedPi,
+  type ScriptedPi,
+} from "../controlled-pi";
 
-const execute = promisify(execFile);
-const executable = process.argv[2]!;
-const tokens = Array.from({ length: 200 }, (_, index) => `token-${index} `);
+// SAFETY: the faux provider streams four characters per token at token size 1, so each of these 200 tokens arrives as its own delta.
+const tokens = Array.from({ length: 200 }, (_, index) => `${String(index).padStart(3, "0")} `);
 
 async function streamReply(
   database: Database,
   dataDirectory: string,
   projectId: string,
-  agentAccountId: string,
+  pi: ScriptedPi,
   coalescing: Coalescing | undefined,
 ) {
   const appended: ThreadEvent[] = [];
@@ -39,42 +41,15 @@ async function streamReply(
     },
   };
 
-  const finished = Promise.withResolvers<void>();
-  const failures: unknown[] = [];
-  const manager = new ThreadManager(
-    counted,
-    dataDirectory,
-    new AgentAccountManager(counted, dataDirectory),
-    {
-      publish: (event) => {
-        if (
-          event.type === "run-status" &&
-          ["completed", "failed", "cancelled", "interrupted"].includes(event.status)
-        )
-          finished.resolve();
-      },
-      snapshotChanged: async () => undefined,
-      reportError: (cause) => failures.push(cause),
-    },
-    coalescing,
-  );
+  const { accounts, agentAccountId } = await piAccounts(counted, dataDirectory, pi);
+  const threads = new Threads(counted, dataDirectory, accounts, { coalescing });
 
-  const mission = await manager.start({
-    type: "start-mission",
-    projectId,
-    agentAccountId,
-    model: null,
-    effort: null,
-    fastMode: false,
-    approvalMode: "ask",
-    mode: "checkout",
-    prompt: JSON.stringify({ steps: [startMessage("msg-tokens"), ...tokens.map(text)] }),
-    context: { mentions: [], attachmentIds: [] },
-  });
+  pi.script(reply(tokens.join("")));
 
-  await finished.promise;
-  await manager.close();
-  assert.deepEqual(failures, []);
+  const mission = await threads.start(projectId, agentAccountId, "ask", "Count to 200.");
+
+  await threads.completed(mission);
+  await threads.manager.close();
 
   const events: ThreadEvent[] = [];
 
@@ -110,32 +85,9 @@ await runPromise(
     attempt(async () => realpath(await mkdtemp(path.join(tmpdir(), "chef-delta-coalescing-")))),
     (directory) =>
       attempt(async () => {
-        for (const key of Object.keys(process.env))
-          if (/^(ANTHROPIC_|CLAUDE_|GIT_)/i.test(key)) delete process.env[key];
+        await isolate(directory);
 
-        Object.assign(process.env, {
-          HOME: directory,
-          GIT_CONFIG_GLOBAL: path.join(directory, "gitconfig"),
-          GIT_CONFIG_NOSYSTEM: "1",
-        });
-
-        const checkout = path.join(directory, "pantry");
-        await mkdir(checkout);
-        const git = (...args: string[]) => execute("git", ["-C", checkout, ...args]);
-
-        await git("init", "--initial-branch=main");
-        await git(
-          "-c",
-          "user.name=Chef",
-          "-c",
-          "user.email=chef@example.invalid",
-          "commit",
-          "--allow-empty",
-          "-m",
-          "Initial",
-        );
-
-        const repository = await inspectRepository(checkout);
+        const repository = await createPantry(directory);
         const dataDirectory = path.join(directory, "data");
         await mkdir(dataDirectory, { mode: 0o700 });
 
@@ -144,32 +96,15 @@ await runPromise(
         const measured = await runPromise(
           attempt(async () => {
             const projectId = await database.createProject("Pantry", [repository]);
-            const agentAccountId = (await database.snapshot()).agentAccounts.find(
-              (account) => account.harnessId === "claude" && account.configDirectory === null,
-            )!.id;
-
-            assert.ok(
-              await database.setAgentAccountRuntime({
-                agentAccountId,
-                binaryPath: executable,
-                launchArguments: [],
-                autoCompactWindow: null,
-              }),
-            );
+            const pi = scriptedPi(1);
 
             return {
               tokens: tokens.join(""),
-              perDelta: await streamReply(database, dataDirectory, projectId, agentAccountId, {
+              perDelta: await streamReply(database, dataDirectory, projectId, pi, {
                 window: "50 millis",
                 size: 1,
               }),
-              coalesced: await streamReply(
-                database,
-                dataDirectory,
-                projectId,
-                agentAccountId,
-                undefined,
-              ),
+              coalesced: await streamReply(database, dataDirectory, projectId, pi, undefined),
             };
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );

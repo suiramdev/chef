@@ -15,6 +15,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { modelPreferences, visibleModels, type VisibleModel } from "../../../entities/agent-model";
 import { desktop, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
+import { SettingsSection, settingsCard } from "./SettingsLayout";
 
 export function AccountModelsSettings({
   agentAccountId,
@@ -115,7 +116,6 @@ export function AccountModelsSettings({
         custom: true,
         favorite: false,
         enabled: true,
-        fastMode: false,
         reasoning: false,
         effortLevels: [],
       },
@@ -131,11 +131,7 @@ export function AccountModelsSettings({
   function row(model: VisibleModel) {
     const group = models.filter((item) => item.favorite === model.favorite);
     const index = group.findIndex((item) => item.id === model.id);
-    const tags = [
-      model.fastMode && "Fast mode",
-      model.reasoning && "Reasoning",
-      model.custom && "Custom",
-    ].filter(Boolean);
+    const tags = [model.reasoning && "Reasoning", model.custom && "Custom"].filter(Boolean);
 
     return (
       <li key={model.id} className="flex h-10 items-center gap-2 px-3">
@@ -224,125 +220,126 @@ export function AccountModelsSettings({
   }
 
   return (
-    <section aria-labelledby={`${id}-title`} className="space-y-2">
-      <h3 id={`${id}-title`} className="text-xs font-medium text-muted-foreground">
-        Models
-      </h3>
-      <div className="flex items-center gap-2">
-        <Input
-          aria-label="Filter models"
-          placeholder="Filter models"
-          className="max-w-64 flex-1"
-          autoComplete="off"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-        />
-        <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-          {models.length} {models.length === 1 ? "model" : "models"} · {favoriteCount}{" "}
-          {favoriteCount === 1 ? "favorite" : "favorites"}
-        </span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={models.length === 0}
-          onClick={() => void persist(models.map((model) => ({ ...model, enabled: allDisabled })))}
-        >
-          {allDisabled ? "Enable all" : "Disable all"}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-expanded={adding}
-          onClick={() => {
-            setAdding((open) => !open);
-            setAddError(undefined);
-          }}
-        >
-          <IconPlusSmall aria-hidden="true" />
-          Add custom model
-        </Button>
-      </div>
-      {adding && (
-        <form
-          className="flex flex-wrap items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void addCustom();
-          }}
-        >
+    <SettingsSection title="Models">
+      <div className="space-y-2">
+        <div className="flex items-center gap-2">
           <Input
-            autoFocus
-            aria-label="Model ID"
-            placeholder="Model ID"
-            className="w-56"
+            aria-label="Filter models"
+            placeholder="Filter models"
+            className="max-w-64 flex-1"
             autoComplete="off"
-            spellCheck={false}
-            required
-            value={customId}
-            aria-invalid={addError ? true : undefined}
-            aria-describedby={addError ? `${id}-add-error` : undefined}
-            onChange={(event) => setCustomId(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") setAdding(false);
-            }}
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
           />
-          <Input
-            aria-label="Display name (optional)"
-            placeholder="Display name (optional)"
-            className="w-56"
-            autoComplete="off"
-            value={customName}
-            onChange={(event) => setCustomName(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") setAdding(false);
+          <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+            {models.length} {models.length === 1 ? "model" : "models"} · {favoriteCount}{" "}
+            {favoriteCount === 1 ? "favorite" : "favorites"}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={models.length === 0}
+            onClick={() =>
+              void persist(models.map((model) => ({ ...model, enabled: allDisabled })))
+            }
+          >
+            {allDisabled ? "Enable all" : "Disable all"}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-expanded={adding}
+            onClick={() => {
+              setAdding((open) => !open);
+              setAddError(undefined);
             }}
-          />
-          <Button type="submit" size="sm">
-            {saving && <Spinner />}Add model
+          >
+            <IconPlusSmall aria-hidden="true" />
+            Add custom model
           </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setAdding(false)}>
-            Cancel
-          </Button>
-          {addError && (
-            <div id={`${id}-add-error`} role="alert" className="w-full text-xs text-destructive">
-              {addError}
+        </div>
+        {adding && (
+          <form
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void addCustom();
+            }}
+          >
+            <Input
+              autoFocus
+              aria-label="Model ID"
+              placeholder="Model ID"
+              className="w-56"
+              autoComplete="off"
+              spellCheck={false}
+              required
+              value={customId}
+              aria-invalid={addError ? true : undefined}
+              aria-describedby={addError ? `${id}-add-error` : undefined}
+              onChange={(event) => setCustomId(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setAdding(false);
+              }}
+            />
+            <Input
+              aria-label="Display name (optional)"
+              placeholder="Display name (optional)"
+              className="w-56"
+              autoComplete="off"
+              value={customName}
+              onChange={(event) => setCustomName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setAdding(false);
+              }}
+            />
+            <Button type="submit" size="sm">
+              {saving && <Spinner />}Add model
+            </Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setAdding(false)}>
+              Cancel
+            </Button>
+            {addError && (
+              <div id={`${id}-add-error`} role="alert" className="w-full text-xs text-destructive">
+                {addError}
+              </div>
+            )}
+          </form>
+        )}
+        {error && (
+          <div role="alert" className="text-xs text-destructive">
+            {error}
+          </div>
+        )}
+        <div className={`${settingsCard} pb-1`}>
+          {!catalog && (!load || load.loading) ? (
+            <div role="status" className="flex items-center px-3 py-2.5 text-sm">
+              <ThinkingShimmer>Loading models…</ThinkingShimmer>
+            </div>
+          ) : (
+            (load?.error || catalog?.status === "unavailable") && (
+              <div role="alert" className="px-3 py-2.5 text-sm">
+                {load?.error ?? catalog?.message ?? "Models are unavailable."} Custom models can
+                still be managed.
+              </div>
+            )
+          )}
+          {models.length > 0 && favorites.length === 0 && others.length === 0 && (
+            <div className="px-3 py-2.5 text-sm text-muted-foreground">
+              No models match “{filter}”.
             </div>
           )}
-        </form>
-      )}
-      {error && (
-        <div role="alert" className="text-xs text-destructive">
-          {error}
-        </div>
-      )}
-      <div className="rounded-md border pb-1">
-        {!catalog && (!load || load.loading) ? (
-          <div role="status" className="flex items-center px-3 py-2.5 text-sm">
-            <ThinkingShimmer>Loading models…</ThinkingShimmer>
-          </div>
-        ) : (
-          (load?.error || catalog?.status === "unavailable") && (
-            <div role="alert" className="px-3 py-2.5 text-sm">
-              {load?.error ?? catalog?.message ?? "Models are unavailable."} Custom models can still
-              be managed.
+          {models.length === 0 && catalog?.status === "available" && !load?.error && (
+            <div className="px-3 py-2.5 text-sm text-muted-foreground">
+              No models found. Add a custom model to use one.
             </div>
-          )
-        )}
-        {models.length > 0 && favorites.length === 0 && others.length === 0 && (
-          <div className="px-3 py-2.5 text-sm text-muted-foreground">
-            No models match “{filter}”.
-          </div>
-        )}
-        {models.length === 0 && catalog?.status === "available" && !load?.error && (
-          <div className="px-3 py-2.5 text-sm text-muted-foreground">
-            No models found. Add a custom model to use one.
-          </div>
-        )}
-        {group("Favorites", favorites)}
-        {group("All", others)}
+          )}
+          {group("Favorites", favorites)}
+          {group("All", others)}
+        </div>
       </div>
-    </section>
+    </SettingsSection>
   );
 }

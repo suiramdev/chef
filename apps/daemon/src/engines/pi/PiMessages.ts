@@ -10,12 +10,6 @@ export const PiRecord = Schema.StructWithRest(Schema.Struct({ type: Schema.Strin
 
 export type PiRecord = typeof PiRecord.Type;
 
-export interface PiReply {
-  readonly type: "extension_ui_response";
-  readonly id: string;
-  readonly cancelled: true;
-}
-
 const Message = Schema.Struct({
   role: Schema.String,
   provider: Schema.optional(Schema.String),
@@ -34,11 +28,20 @@ const MessageUpdate = Schema.Struct({
     }),
     Schema.Struct({
       type: Schema.Literal("toolcall_start"),
-      id: Schema.String,
-      toolName: Schema.String,
+      contentIndex: Schema.Number,
+      partial: Schema.Struct({ content: Schema.Array(Schema.Unknown) }),
     }),
+    Schema.Struct({ type: Schema.Literal("toolcall_end"), toolCall: Schema.Unknown }),
   ]),
 });
+
+const StreamedToolCall = Schema.Struct({
+  type: Schema.Literal("toolCall"),
+  id: Schema.String,
+  name: Schema.String,
+});
+
+const decodeStreamedToolCall = Schema.decodeUnknownOption(StreamedToolCall);
 
 const ToolExecutionStart = Schema.Struct({
   toolCallId: Schema.String,
@@ -63,16 +66,6 @@ const RetryStart = Schema.Struct({
 const RetryEnd = Schema.Struct({
   success: Schema.Boolean,
   finalError: Schema.optional(Schema.String),
-});
-
-const ExtensionError = Schema.Struct({ error: Schema.optional(Schema.String) });
-
-const ExtensionUiRequest = Schema.Struct({
-  id: Schema.String,
-  method: Schema.String,
-  title: Schema.optional(Schema.String),
-  message: Schema.optional(Schema.String),
-  notifyType: Schema.optional(Schema.Literals(["info", "warning", "error"])),
 });
 
 export const PiToolArguments = Schema.Struct({
@@ -104,12 +97,8 @@ const decode = {
   settled: Schema.decodeUnknownOption(AgentSettled),
   retryStart: Schema.decodeUnknownOption(RetryStart),
   retryEnd: Schema.decodeUnknownOption(RetryEnd),
-  extensionError: Schema.decodeUnknownOption(ExtensionError),
-  extensionUi: Schema.decodeUnknownOption(ExtensionUiRequest),
   toolArguments: Schema.decodeUnknownOption(PiToolArguments),
 };
-
-const dialogMethods: ReadonlySet<string> = new Set(["select", "confirm", "input", "editor"]);
 
 const noticeLimit = 2048;
 
@@ -170,12 +159,12 @@ export interface PiTurnState {
   readonly stop: Option.Option<{ readonly reason: string; readonly error?: string }>;
   readonly retryFailure: Option.Option<string>;
   readonly model: Option.Option<string>;
+  readonly interrupted: boolean;
 }
 
 export interface PiMapped {
   readonly state: PiTurnState;
   readonly events: ReadonlyArray<EngineEvent>;
-  readonly replies: ReadonlyArray<PiReply>;
   readonly outcome: Option.Option<PiTurnOutcome>;
 }
 
@@ -187,6 +176,7 @@ export const idlePiState: PiTurnState = {
   stop: Option.none(),
   retryFailure: Option.none(),
   model: Option.none(),
+  interrupted: false,
 };
 
 export const beginPiTurn = (state: PiTurnState): PiTurnState => ({
@@ -197,9 +187,14 @@ export const beginPiTurn = (state: PiTurnState): PiTurnState => ({
 
 export const endPiTurn = (state: PiTurnState): PiTurnState => ({ ...state, active: false });
 
+// SAFETY: aborting a turn kills its running tools, and Pi reports each as an errored result; a stopped tool has no result of its own, so those errors are dropped and the tool stays unresolved for the stopped Run.
+export const interruptPiTurn = (state: PiTurnState): PiTurnState => ({
+  ...state,
+  interrupted: true,
+});
+
 class Step {
   readonly events: EngineEvent[] = [];
-  readonly replies: PiReply[] = [];
   outcome: Option.Option<PiTurnOutcome> = Option.none();
 
   constructor(public state: PiTurnState) {}
@@ -247,22 +242,6 @@ class Step {
 
     this.update({ active: false });
   }
-
-  extensionUi(record: PiRecord) {
-    const request = Option.getOrUndefined(decode.extensionUi(record));
-
-    if (!request) return;
-
-    if (dialogMethods.has(request.method)) {
-      // SAFETY: Chef shows no Pi dialog (RFC 0002 §5.11); an unanswered dialog would block the extension, so it is cancelled at once. Fire-and-forget methods expect no answer, so only notify surfaces.
-      this.replies.push({ type: "extension_ui_response", id: request.id, cancelled: true });
-      this.notice(
-        "warning",
-        `A Pi extension asked "${request.title ?? request.method}". Chef cancelled it because Pi runs in auto mode without dialogs.`,
-      );
-    } else if (request.method === "notify" && request.message)
-      this.notice(request.notifyType ?? "info", request.message);
-  }
 }
 
 const assistantMessage = (record: PiRecord) =>
@@ -282,8 +261,18 @@ const handlers: Readonly<Record<string, (step: Step, record: PiRecord) => void>>
     if (update?.type === "text_delta") step.text(update.delta);
     else if (update?.type === "thinking_delta" && update.delta)
       step.events.push({ type: "reasoning.delta", text: update.delta });
-    else if (update?.type === "toolcall_start")
-      step.tool({ callId: update.id, toolName: update.toolName, status: "pending" });
+    else if (update?.type === "toolcall_start" || update?.type === "toolcall_end") {
+      // SAFETY: a provider may name the call only once it ends; pending is dropped for a call already seen, so both points can announce it.
+      const call = Option.getOrUndefined(
+        decodeStreamedToolCall(
+          update.type === "toolcall_start"
+            ? update.partial.content[update.contentIndex]
+            : update.toolCall,
+        ),
+      );
+
+      if (call) step.tool({ callId: call.id, toolName: call.name, status: "pending" });
+    }
   },
   message_end: (step, record) => {
     const message = Option.getOrUndefined(assistantMessage(record));
@@ -316,7 +305,7 @@ const handlers: Readonly<Record<string, (step: Step, record: PiRecord) => void>>
   tool_execution_end: (step, record) => {
     const tool = Option.getOrUndefined(decode.toolEnd(record));
 
-    if (tool)
+    if (tool && !(tool.isError && step.state.interrupted))
       step.tool({
         callId: tool.toolCallId,
         toolName: tool.toolName,
@@ -338,12 +327,6 @@ const handlers: Readonly<Record<string, (step: Step, record: PiRecord) => void>>
     if (retry && !retry.success)
       step.update({ retryFailure: Option.some(retry.finalError ?? "Pi gave up retrying.") });
   },
-  extension_error: (step, record) => {
-    const failure = Option.getOrUndefined(decode.extensionError(record));
-
-    if (failure)
-      step.notice("warning", `A Pi extension failed: ${failure.error ?? "unknown error"}`);
-  },
   agent_settled: (step, record) => {
     const settled = Option.getOrUndefined(decode.settled(record));
 
@@ -354,11 +337,9 @@ const handlers: Readonly<Record<string, (step: Step, record: PiRecord) => void>>
 export function mapPiRecord(state: PiTurnState, record: PiRecord): PiMapped {
   const step = new Step(state);
 
-  if (record.type === "extension_ui_request") step.extensionUi(record);
-  else if (state.active && Object.hasOwn(handlers, record.type))
-    handlers[record.type]!(step, record);
+  if (state.active && Object.hasOwn(handlers, record.type)) handlers[record.type]!(step, record);
 
-  return { state: step.state, events: step.events, replies: step.replies, outcome: step.outcome };
+  return { state: step.state, events: step.events, outcome: step.outcome };
 }
 
 const amount = (value: number) => (Number.isFinite(value) && value >= 0 ? value : null);

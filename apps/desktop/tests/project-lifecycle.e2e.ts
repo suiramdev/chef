@@ -1,13 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { access, mkdir, symlink, writeFile } from "node:fs/promises";
+import { access, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
-import { installClaudeFixture } from "./claude-fixture";
 import { withDesktop } from "./desktop-fixture";
+import { withPiDesktop } from "./pi-fixture";
 
 function git(repository: string, ...args: string[]) {
   return execFileSync("git", ["-C", repository, ...args], {
@@ -196,21 +196,10 @@ test("Project keeps its missions while its repository moves to another checkout,
 });
 
 test("deleting a Project after typing its name removes its missions and Chef worktrees but keeps branches and checkouts", async () => {
-  test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
-  await withDesktop(async (desktop) => {
-    const fixture = await installClaudeFixture(desktop.directory);
-    await symlink(process.execPath, path.join(fixture.binDirectory, "node"));
-    await symlink(
-      execFileSync("which", ["git"], { encoding: "utf8" }).trim(),
-      path.join(fixture.binDirectory, "git"),
-    );
-
+  await withPiDesktop(async (desktop, pi) => {
     const repository = path.join(desktop.directory, "engine");
     await commitFixture(repository);
-    const window = await desktop.launch({
-      PATH: fixture.binDirectory,
-      CHEF_NODE_EXECUTABLE: process.execPath,
-    });
+    const { window, account } = await pi.launch();
 
     const created = await request(window, {
       type: "create-project",
@@ -221,9 +210,6 @@ test("deleting a Project after typing its name removes its missions and Chef wor
     if (created.type !== "project-created") throw new Error("Expected Project creation");
     const selected = created.snapshot.projects.find((item) => item.id === created.projectId)!;
     const repositoryId = selected.repositories[0]!.id;
-    const account = created.snapshot.agentAccounts.find(
-      (item) => item.harnessId === "claude" && item.configDirectory === null,
-    )!;
 
     const prompt = "@engine Review the selected code";
     const started = await request(window, {
@@ -238,7 +224,6 @@ test("deleting a Project after typing its name removes its missions and Chef wor
       },
       model: null,
       effort: null,
-      fastMode: false,
       approvalMode: "ask",
     });
 

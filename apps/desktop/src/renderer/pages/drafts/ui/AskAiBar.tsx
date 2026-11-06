@@ -70,8 +70,6 @@ export function AskAiBar({
       ? catalog.default.model
       : catalog.all.find((item) => item.id === assistant.model);
 
-  const withoutFastMode = selected && { ...selected, fastMode: false };
-
   useEffect(() => {
     onWorkingChange(phase.kind === "working");
 
@@ -228,7 +226,6 @@ export function AskAiBar({
                     ...choice,
                     effort: supportedTraits(entry, {
                       effort: assistant?.effort ?? null,
-                      fastMode: false,
                     }).effort,
                   })
                 }
@@ -236,10 +233,10 @@ export function AskAiBar({
                 placeholder="No available provider"
                 disabled={working}
               />
-              {hasTraits(withoutFastMode) && <ComposerControlSeparator />}
+              {hasTraits(selected) && <ComposerControlSeparator />}
               <TraitsControl
-                model={withoutFastMode}
-                value={{ effort: assistant?.effort ?? null, fastMode: false }}
+                model={selected}
+                value={{ effort: assistant?.effort ?? null }}
                 defaultEffort={assistant?.model == null ? catalog.default.effort : null}
                 onValueChange={(traits) =>
                   assistant && onAssistantChange({ ...assistant, effort: traits.effort })

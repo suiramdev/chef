@@ -12,7 +12,7 @@ import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/errors";
 
-test("v2 migration and durable activation preserve native identity while guarding parent reservations, not accepted children", async () => {
+test("v2 migration and durable activation keep the Pi account while guarding parent reservations, not accepted children", async () => {
   const execute = promisify(execFile);
   await runPromise(
     Effect.acquireUseRelease(

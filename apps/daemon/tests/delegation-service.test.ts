@@ -1,15 +1,25 @@
 /// <reference types="bun-types" />
 
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { defaultMissionLayout, type Mission } from "@chef/domain";
-import { Effect, Option, Stream } from "effect";
+import {
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxToolCall,
+  type AssistantMessage,
+  type FauxResponseStep,
+  type Message,
+} from "@earendil-works/pi-ai";
 
-import type { runEngineTurn, TurnRequest } from "../src/agents";
-import type { EngineEvent } from "../src/engines/Engine";
+import { runEngineTurn } from "../src/agents";
+import { PiRuntime, type PiCredentialDatabase } from "../src/engines/pi/PiRuntime";
+import { SecretStore } from "../src/secrets";
 import type { LiveRun } from "../src/threads";
-import type { ApprovalPolicy } from "../src/threads/ApprovalBroker";
 import {
   type ChildLaunch,
   delegationResultLimit,
@@ -19,16 +29,22 @@ import {
 } from "../src/threads/DelegationService";
 import type { EventBody } from "../src/threads/EventProjector";
 
+// SAFETY: the faux provider needs no credentials, so the child sessions never read or write this store.
+const noCredentials: PiCredentialDatabase = {
+  piCredential: async () => null,
+  piCredentialTypes: async () => [],
+  savePiCredential: async () => false,
+  deletePiCredential: async () => undefined,
+};
+
 const mission: Mission = {
   id: randomUUID(),
   projectId: randomUUID(),
-  harnessId: "claude-code",
+  harnessId: "pi",
   agentAccountId: null,
   model: null,
   effort: null,
-  fastMode: false,
   approvalMode: "ask",
-  planMode: false,
   name: "Delegation",
   mode: "worktree",
   workspaces: [],
@@ -38,20 +54,48 @@ const mission: Mission = {
   archivedAt: null,
 };
 
-const launch: ChildLaunch = {
-  executable: "claude",
-  environment: {},
-  model: null,
-  effort: null,
-  fastMode: false,
-  launchArguments: [],
-  autoCompactWindow: null,
-  cwd: "/work/repo",
-  directories: [],
-  protectedDirectories: ["/repo"],
-  approvalScope: { cwd: "/work/repo", workspaces: [] },
-  context: "Context",
-};
+const faux = fauxProvider({
+  provider: "faux",
+  models: [{ id: "m1" }],
+  tokenSize: { min: 100_000, max: 100_000 },
+});
+
+let directory: string;
+let launch: ChildLaunch;
+
+beforeAll(async () => {
+  directory = await realpath(await mkdtemp(path.join(tmpdir(), "chef-delegation-")));
+  const workspace = path.join(directory, "worktree");
+  const dataDirectory = path.join(directory, "data");
+
+  await mkdir(workspace);
+  await mkdir(dataDirectory, { mode: 0o700 });
+
+  launch = {
+    pi: new PiRuntime({
+      dataDirectory,
+      database: noCredentials,
+      secrets: new SecretStore({
+        directory: dataDirectory,
+        backend: "file",
+        hasSealedSecrets: async () => false,
+      }),
+      nativeProviders: [faux.provider],
+    }).account(randomUUID()),
+    environment: {},
+    model: "faux/m1",
+    effort: null,
+    cwd: workspace,
+    protectedDirectories: [path.join(directory, "checkout")],
+    approvalScope: { cwd: workspace, workspaces: [] },
+    context: "Context",
+    mcp: { type: "enabled" },
+  };
+});
+
+afterAll(async () => {
+  await rm(directory, { recursive: true, force: true });
+});
 
 function run(parent?: LiveRun): LiveRun {
   return {
@@ -68,36 +112,49 @@ function run(parent?: LiveRun): LiveRun {
   };
 }
 
-function harness(reply: readonly EngineEvent[] = []) {
-  const requests: TurnRequest[] = [];
-  const policies: ApprovalPolicy[] = [];
+// SAFETY: records what Pi sent the child's model, so tests read the tools the child was actually offered.
+function script(...messages: AssistantMessage[]): Message[][] {
+  const seen: Message[][] = [];
+
+  faux.setResponses(
+    messages.map((message): FauxResponseStep => (context) => {
+      seen.push(structuredClone(context.messages));
+
+      return message;
+    }),
+  );
+
+  return seen;
+}
+
+function offeredTools(messages: readonly Message[] | undefined): string[] {
+  const tools = new Set<string>();
+
+  for (const message of messages ?? []) {
+    if (message.role !== "system") continue;
+
+    for (const tool of message.toolsAdded ?? []) tools.add(tool.name);
+    for (const tool of message.toolsRemoved ?? []) tools.delete(tool.name);
+  }
+
+  return [...tools].sort();
+}
+
+function harness() {
+  const asked: string[] = [];
   const emitted: EventBody[] = [];
-
-  const runTurn: typeof runEngineTurn = (request, consume) => {
-    requests.push(request);
-
-    return Effect.runPromise(
-      Effect.scoped(
-        consume({
-          events: Stream.fromIterable(reply),
-          startTurn: () => Effect.void,
-          interrupt: () => Effect.void,
-          respond: () => Effect.void,
-          resumeToken: Effect.succeed(Option.none()),
-        }),
-      ),
-    );
-  };
 
   const service = new DelegationService({
     database: { beginChildRun: async () => [] },
-    runTurn,
+    runTurn: runEngineTurn,
     closing: () => false,
-    permission: (_run, policy) => {
-      policies.push(policy);
+    permission:
+      () =>
+      async ({ callId }) => {
+        asked.push(callId ?? "");
 
-      return async () => ({ decision: "allow" });
-    },
+        return { decision: "allow" };
+      },
     emit: async (_run, events) => {
       emitted.push(...events);
     },
@@ -113,16 +170,16 @@ function harness(reply: readonly EngineEvent[] = []) {
 
   return {
     parent,
-    requests,
-    policies,
+    asked,
     emitted,
     delegate: (mission: string, tools?: readonly string[]) =>
       service.delegation(parent, launch).run(mission, tools, undefined),
   };
 }
 
-test("refuses missions outside the length limit and tools outside the delegable set", async () => {
-  const { delegate, requests } = harness();
+test("refuses missions outside the length limit and tools outside the delegable set, and gives a child read-only tools by default", async () => {
+  const { delegate, emitted } = harness();
+  const seen = script(fauxAssistantMessage("Counted."));
 
   for (const mission of ["  ", "x".repeat(delegationMissionLimit + 1)])
     expect(await delegate(mission)).toEqual({
@@ -132,14 +189,20 @@ test("refuses missions outside the length limit and tools outside the delegable 
 
   expect((await delegate("Mission", ["Read", "WebFetch"])).text).toContain("Refused: WebFetch.");
   expect((await delegate("Mission", ["Read", "Read"])).text).toContain("Refused: duplicate tools.");
-  expect(requests).toEqual([]);
+  expect(seen).toEqual([]);
+  expect(emitted).toEqual([]);
 
-  expect((await delegate("x".repeat(delegationMissionLimit))).isError).toBe(false);
-  expect(requests[0]?.tools).toEqual(["Read", "Grep", "Glob"]);
+  expect(await delegate("x".repeat(delegationMissionLimit))).toEqual({
+    text: "Counted.",
+    isError: false,
+  });
+
+  expect(offeredTools(seen[0])).toEqual(["find", "grep", "ls", "read"]);
 });
 
 test("refuses a delegation while the maximum of children is active", async () => {
-  const { parent, delegate, requests } = harness();
+  const { parent, delegate } = harness();
+  const seen = script(fauxAssistantMessage("Done."));
 
   for (let index = 0; index < maxActiveChildren; index += 1) {
     const child = run(parent);
@@ -151,27 +214,37 @@ test("refuses a delegation while the maximum of children is active", async () =>
     isError: true,
   });
 
-  expect(requests).toEqual([]);
+  expect(seen).toEqual([]);
 
   parent.children.values().next().value!.ended = true;
 
-  expect((await delegate("Mission")).isError).toBe(false);
+  expect(await delegate("Mission")).toEqual({ text: "Done.", isError: false });
   expect(parent.children.size).toBe(maxActiveChildren);
 });
 
-test("truncates the child's reply and forwards the protected directories", async () => {
-  const { delegate, emitted, policies, requests } = harness([
-    { type: "message.delta", text: "a".repeat(delegationResultLimit) },
-    { type: "message.delta", text: "overflow" },
-    { type: "turn.completed" },
-  ]);
+test("truncates the child's reply and keeps its protected reads behind approval", async () => {
+  const { delegate, asked, emitted } = harness();
 
-  expect(await delegate("Mission", ["Edit"])).toEqual({
+  script(
+    fauxAssistantMessage(
+      [
+        fauxToolCall(
+          "read",
+          { path: path.join(launch.protectedDirectories[0]!, "a.ts") },
+          { id: "inside" },
+        ),
+        fauxToolCall("read", { path: path.join(launch.cwd, "b.ts") }, { id: "outside" }),
+      ],
+      { stopReason: "toolUse" },
+    ),
+    fauxAssistantMessage(`${"a".repeat(delegationResultLimit)}overflow`),
+  );
+
+  expect(await delegate("Mission", ["Read"])).toEqual({
     text: "a".repeat(delegationResultLimit),
     isError: false,
   });
 
-  expect(policies).toEqual([{ scope: launch.approvalScope, protectedDirectories: ["/repo"] }]);
-  expect(requests[0]).toMatchObject({ protectedDirectories: ["/repo"], tools: ["Edit"] });
+  expect(asked).toEqual(["inside"]);
   expect(emitted.at(-1)).toEqual({ type: "run-status", status: "completed", message: null });
 });

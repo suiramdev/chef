@@ -112,7 +112,6 @@ export default function MissionScreen() {
           prompt: prompt.trim(),
           model: mission.model,
           effort: mission.effort,
-          fastMode: mission.fastMode,
           approvalMode: mission.approvalMode,
           context: { mentions: [], attachmentIds: [] },
         },

@@ -1,5 +1,7 @@
 import type { Draft, EffortLevel, Project } from "@chef/domain";
 
+import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
+
 export type DraftGroup = {
   project: Project;
   pending: ReadonlyArray<Draft>;
@@ -42,9 +44,6 @@ export type AssistantChoice = {
   effort: EffortLevel | null;
 };
 
-export function assistsDrafts(account: {
-  readonly enabled: boolean;
-  readonly capabilities?: { readonly tools: { readonly structuredOutput: boolean } };
-}) {
-  return account.enabled && account.capabilities?.tools.structuredOutput === true;
+export function assistsDrafts(account: EngineAccount) {
+  return engineSupports(account, "tools.structuredOutput");
 }

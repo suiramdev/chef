@@ -14,7 +14,6 @@ const command = (prompt: string): SendMessageCommand => ({
   prompt,
   model: null,
   effort: null,
-  fastMode: false,
   approvalMode: "auto",
   context: { mentions: [], attachmentIds: [] },
 });

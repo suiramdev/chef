@@ -2,12 +2,19 @@
 
 import { describe, expect, test } from "bun:test";
 
+import {
+  fauxProvider,
+  type FauxModelDefinition,
+  type ThinkingLevelMap,
+} from "@earendil-works/pi-ai";
 import { Option } from "effect";
 
-import type { EngineEvent, OpenSessionInput } from "../src/engines/Engine";
+import type { EngineEvent } from "../src/engines/Engine";
+import { piAgentModel } from "../src/engines/pi/PiAccounts";
 import {
   beginPiTurn,
   idlePiState,
+  interruptPiTurn,
   mapPiRecord,
   piToolKind,
   piToolOperation,
@@ -16,40 +23,108 @@ import {
   type PiRecord,
   type PiTurnState,
 } from "../src/engines/pi/PiMessages";
-import { piModels, supportedPiVersion } from "../src/engines/pi/PiProbe";
-import { piLaunchArguments, piModelSelection } from "../src/engines/pi/PiSession";
-import {
-  assistantEnd,
-  assistantStart,
-  textDelta,
-  thinkingDelta,
-  toolCall,
-  toolEnd,
-  toolStart,
-  type PiStep,
-} from "./controlled-pi";
+import type { PiModel } from "../src/engines/pi/PiRuntime";
+import { piModelSelection } from "../src/engines/pi/PiSession";
 
-const record = (step: PiStep): PiRecord => JSON.parse(JSON.stringify(step));
+// SAFETY: these builders follow the shapes of the SDK's AgentSessionEvent, which Chef subscribes to.
+const assistantStart = (): PiRecord => ({
+  type: "message_start",
+  message: { role: "assistant", content: [] },
+});
 
-function replay(steps: ReadonlyArray<PiStep>, state: PiTurnState = beginPiTurn(idlePiState)) {
+function assistantEnd(stopReason = "stop", errorMessage?: string): PiRecord {
+  const message: {
+    role: string;
+    provider: string;
+    model: string;
+    stopReason: string;
+    errorMessage?: string;
+  } = {
+    role: "assistant",
+    provider: "faux",
+    model: "m1",
+    stopReason,
+  };
+
+  if (errorMessage !== undefined) message.errorMessage = errorMessage;
+
+  return { type: "message_end", message };
+}
+
+const textDelta = (delta: string): PiRecord => ({
+  type: "message_update",
+  assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta },
+});
+
+const thinkingDelta = (delta: string): PiRecord => ({
+  type: "message_update",
+  assistantMessageEvent: { type: "thinking_delta", contentIndex: 0, delta },
+});
+
+const toolCallStart = (call: { id?: string; name?: string }): PiRecord => ({
+  type: "message_update",
+  assistantMessageEvent: {
+    type: "toolcall_start",
+    contentIndex: 1,
+    partial: {
+      content: [
+        { type: "text", text: "Looking." },
+        { type: "toolCall", arguments: {}, ...call },
+      ],
+    },
+  },
+});
+
+const toolCallEnd = (id: string, name: string): PiRecord => ({
+  type: "message_update",
+  assistantMessageEvent: {
+    type: "toolcall_end",
+    contentIndex: 1,
+    toolCall: { type: "toolCall", id, name, arguments: {} },
+  },
+});
+
+const toolStart = (
+  id: string,
+  name: string,
+  args: Readonly<Record<string, string | number>>,
+): PiRecord => ({
+  type: "tool_execution_start",
+  toolCallId: id,
+  toolName: name,
+  args,
+});
+
+const toolEnd = (id: string, name: string, isError = false): PiRecord => ({
+  type: "tool_execution_end",
+  toolCallId: id,
+  toolName: name,
+  result: { content: [] },
+  isError,
+});
+
+const settled = (aborted = false): PiRecord => ({ type: "agent_settled", aborted });
+
+function replay(records: ReadonlyArray<PiRecord>, state: PiTurnState = beginPiTurn(idlePiState)) {
   const events: EngineEvent[] = [];
-  const replies: unknown[] = [];
   let outcome = Option.none<PiTurnOutcome>();
 
-  for (const step of steps) {
-    const mapped = mapPiRecord(state, record(step));
+  for (const record of records) {
+    const mapped = mapPiRecord(state, record);
 
     state = mapped.state;
     events.push(...mapped.events);
-    replies.push(...mapped.replies);
 
     if (Option.isSome(mapped.outcome)) outcome = mapped.outcome;
   }
 
-  return { state, events, replies, outcome };
+  return { state, events, outcome };
 }
 
-const settled = (aborted = false): PiStep => ({ type: "agent_settled", aborted });
+const statuses = (events: readonly EngineEvent[]) =>
+  events.flatMap((event) =>
+    event.type === "tool.updated" ? [[event.activity.callId, event.activity.status]] : [],
+  );
 
 describe("Pi tool mapping", () => {
   test.each([
@@ -80,7 +155,8 @@ describe("Pi tool mapping", () => {
 describe("Pi record mapper", () => {
   test("keeps the native tool call id across pending, running and failed", () => {
     const { events } = replay([
-      toolCall("toolu_1", "read"),
+      toolCallStart({ id: "toolu_1", name: "read" }),
+      toolCallEnd("toolu_1", "read"),
       toolStart("toolu_1", "read", { path: "/etc/hosts" }),
       toolEnd("toolu_1", "read", true),
       toolEnd("toolu_1", "read", false),
@@ -92,6 +168,21 @@ describe("Pi record mapper", () => {
       ["pending", "read"],
       ["running", "read"],
       ["failed", "read"],
+    ]);
+  });
+
+  test("a call the provider names only when it ends still goes pending first", () => {
+    const { events } = replay([
+      toolCallStart({}),
+      toolCallEnd("toolu_2", "bash"),
+      toolStart("toolu_2", "bash", { command: "ls" }),
+      toolEnd("toolu_2", "bash"),
+    ]);
+
+    expect(statuses(events)).toEqual([
+      ["toolu_2", "pending"],
+      ["toolu_2", "running"],
+      ["toolu_2", "completed"],
     ]);
   });
 
@@ -112,6 +203,21 @@ describe("Pi record mapper", () => {
         },
       },
     ]);
+  });
+
+  test("a tool the user stopped stays unresolved, while one that finished keeps its result", () => {
+    const running = replay([
+      toolStart("toolu_3", "bash", { command: "sleep 3600" }),
+      toolStart("toolu_4", "bash", { command: "true" }),
+    ]).state;
+
+    const { events, outcome } = replay(
+      [toolEnd("toolu_4", "bash"), toolEnd("toolu_3", "bash", true), settled(true)],
+      interruptPiTurn(running),
+    );
+
+    expect(statuses(events)).toEqual([["toolu_4", "completed"]]);
+    expect(outcome).toEqual(Option.some(PiTurnOutcome.Interrupted()));
   });
 
   test("separates text of successive assistant messages, not of one message", () => {
@@ -155,8 +261,8 @@ describe("Pi record mapper", () => {
       [{ type: "auto_retry_end", success: false, attempt: 3, finalError: "529" }, settled()],
       PiTurnOutcome.Failed({ error: new Error("529") }),
     ],
-  ] as const)("agent_settled after %s", (_name, steps, expected) => {
-    const { outcome, state } = replay(steps);
+  ] as const)("agent_settled after %s", (_name, records, expected) => {
+    const { outcome, state } = replay(records);
 
     expect(outcome).toEqual(Option.some(expected));
     expect(state.active).toBe(false);
@@ -171,33 +277,27 @@ describe("Pi record mapper", () => {
   test("records the assistant model for usage labels across turns", () => {
     const { state } = replay([assistantEnd("stop"), settled()]);
 
-    expect(beginPiTurn(state).model).toEqual(Option.some("controlled/model"));
+    expect(beginPiTurn(state).model).toEqual(Option.some("faux/m1"));
   });
 
-  test("ignores session events outside a Chef turn but still cancels extension dialogs", () => {
-    const { events, replies } = replay(
+  test("ignores session events outside a Chef turn", () => {
+    const { events, outcome } = replay(
       [
         textDelta("Stray."),
-        { type: "extension_ui_request", id: "d", method: "select", title: "Pick", options: [] },
-        { type: "extension_ui_request", id: "n", method: "notify", message: "Hi." },
+        toolCallStart({ id: "late", name: "bash" }),
+        { type: "auto_retry_start", attempt: 1, maxAttempts: 3, delayMs: 10, errorMessage: "x" },
+        settled(),
       ],
       idlePiState,
     );
 
     expect(events).toEqual([]);
-    expect(replies).toEqual([{ type: "extension_ui_response", id: "d", cancelled: true }]);
+    expect(outcome).toEqual(Option.none());
   });
 
-  test.each(["select", "confirm", "input", "editor"])("cancels the %s dialog", (method) => {
-    expect(
-      replay([{ type: "extension_ui_request", id: "x", method, title: "Question" }]).replies,
-    ).toEqual([{ type: "extension_ui_response", id: "x", cancelled: true }]);
-  });
-
-  test("surfaces retries and extension failures as notices", () => {
+  test("surfaces retries as notices", () => {
     const { events } = replay([
       { type: "auto_retry_start", attempt: 1, maxAttempts: 3, delayMs: 2000, errorMessage: "529" },
-      { type: "extension_error", extensionPath: "/x.ts", event: "tool_call", error: "boom" },
     ]);
 
     expect(events).toEqual([
@@ -206,7 +306,6 @@ describe("Pi record mapper", () => {
         level: "info",
         text: "Pi is retrying after a provider error (attempt 1 of 3): 529",
       },
-      { type: "notice", level: "warning", text: "A Pi extension failed: boom" },
     ]);
   });
 
@@ -215,6 +314,14 @@ describe("Pi record mapper", () => {
       replay([
         { type: "compaction_start", reason: "threshold" },
         { type: "message_update", assistantMessageEvent: { type: "text_delta" } },
+        {
+          type: "message_update",
+          assistantMessageEvent: {
+            type: "toolcall_start",
+            contentIndex: 4,
+            partial: { content: [] },
+          },
+        },
         { type: "tool_execution_start", toolCallId: 7 },
       ]).events,
     ).toEqual([]);
@@ -230,7 +337,7 @@ describe("Pi usage, models and options", () => {
           tokens: { input: 10, output: 5, cacheRead: 2, cacheWrite: 1 },
           cost: 0.5,
         },
-        { model: "anthropic/claude", complete: true, durationMs: 1200 },
+        { model: "openai/gpt-5", complete: true, durationMs: 1200 },
       ),
     ).toEqual({
       type: "usage.reported",
@@ -243,7 +350,7 @@ describe("Pi usage, models and options", () => {
         apiDurationMs: null,
         models: [
           {
-            model: "anthropic/claude",
+            model: "openai/gpt-5",
             costUsd: 0.5,
             inputTokens: 10,
             outputTokens: 5,
@@ -255,71 +362,79 @@ describe("Pi usage, models and options", () => {
     });
   });
 
-  test("models advertise Pi's thinking levels as effort levels", () => {
-    expect(
-      piModels({
-        models: [
-          { id: "r", provider: "p", reasoning: true },
-          {
-            id: "max",
-            provider: "p",
-            reasoning: true,
-            thinkingLevelMap: { max: "max", off: null },
-          },
-        ],
-      }).map((model) => model.effortLevels),
-    ).toEqual([
-      ["off", "minimal", "low", "medium", "high"],
-      ["minimal", "low", "medium", "high", "max"],
-    ]);
+  test("usage Pi can't count stays unknown instead of negative or infinite", () => {
+    const usage = piUsage(
+      {
+        sessionId: "s-2",
+        tokens: { input: -1, output: Number.POSITIVE_INFINITY, cacheRead: 0, cacheWrite: 0 },
+        cost: Number.NaN,
+      },
+      { model: "faux/m1", complete: false, durationMs: 5 },
+    );
+
+    expect(usage.type === "usage.reported" && usage.report.costUsd).toBeNull();
+    expect(usage.type === "usage.reported" && usage.report.models[0]).toMatchObject({
+      costUsd: null,
+      inputTokens: null,
+      outputTokens: null,
+      cacheReadTokens: 0,
+    });
   });
+
+  function model(
+    provider: string,
+    definition: FauxModelDefinition,
+    thinkingLevelMap?: ThinkingLevelMap,
+  ): PiModel {
+    const built: PiModel = fauxProvider({ provider, models: [definition] }).getModel();
+
+    if (thinkingLevelMap) built.thinkingLevelMap = thinkingLevelMap;
+
+    return built;
+  }
 
   test.each([
-    ["0.73.1", false],
-    ["0.78.9", false],
-    ["0.79.0-beta.1", false],
-    ["0.79.0", true],
-    ["1.0.0", true],
-    ["1.1.0", true],
-    ["1.2.9", true],
-    ["1.3.0", true],
-    ["1.4.0-rc.1", false],
-    ["pi 1.12.4", true],
-    ["2.0.0", false],
-    ["unknown", false],
-  ] as const)("version %s supported: %s", (version, supported) => {
-    expect(supportedPiVersion(version)).toBe(supported);
+    ["a reasoning model", true, undefined, ["low", "medium", "high"]],
+    [
+      "a model mapping max and dropping off",
+      true,
+      { max: "max", off: null },
+      ["low", "medium", "high", "max"],
+    ],
+    [
+      "a model mapping xhigh and refusing low",
+      true,
+      { xhigh: "xhigh", low: null },
+      ["medium", "high", "xhigh"],
+    ],
+    ["a model without reasoning", false, undefined, []],
+  ] as const)(
+    "%s advertises Pi's thinking levels as effort levels",
+    (_name, reasoning, thinkingLevelMap, levels) => {
+      const mapped = piAgentModel(model("p", { id: "r", reasoning }, thinkingLevelMap));
+
+      expect(mapped?.effortLevels).toEqual([...levels]);
+      expect(mapped?.reasoning).toBe(levels.length > 0);
+    },
+  );
+
+  test("models are addressed as provider/id with the provider as their description", () => {
+    expect(piAgentModel(model("openrouter", { id: "kimi", name: "Kimi" }))).toEqual({
+      id: "openrouter/kimi",
+      name: "Kimi",
+      description: "openrouter",
+      reasoning: false,
+      effortLevels: [],
+    });
   });
 
-  test("models are addressed as provider/model, splitting on the first slash", () => {
-    expect(piModelSelection("openrouter/anthropic/claude")).toEqual(
-      Option.some({ provider: "openrouter", modelId: "anthropic/claude" }),
+  test("model selections split provider and id on the first slash", () => {
+    expect(piModelSelection("openrouter/moonshot/kimi")).toEqual(
+      Option.some({ provider: "openrouter", modelId: "moonshot/kimi" }),
     );
 
     expect(piModelSelection("sonnet")).toEqual(Option.none());
     expect(piModelSelection("anthropic/")).toEqual(Option.none());
-  });
-
-  test("launch arguments distrust the workspace and map tool restrictions", () => {
-    const input: OpenSessionInput = {
-      executable: "pi",
-      environment: {},
-      launchArguments: ["--offline"],
-      workspace: { cwd: "/workspace", additionalDirectories: [] },
-      options: { model: null, effort: null, fastMode: false, autoCompactWindow: null },
-      resume: Option.none(),
-      systemPrompt: "Be brief.",
-      tools: [],
-    };
-
-    expect(piLaunchArguments(input)).toEqual([
-      "--no-approve",
-      "--system-prompt",
-      "Be brief.",
-      "--no-tools",
-      "--offline",
-    ]);
-
-    expect(piLaunchArguments({ ...input, tools: ["read", "grep"] })).toContain("read,grep");
+    expect(piModelSelection("/kimi")).toEqual(Option.none());
   });
 });
