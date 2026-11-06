@@ -157,11 +157,11 @@ try {
     await cp(sourceDir, path.join(modulesDir, name), { recursive: true, dereference: true });
   }
 
-  const piPackages = await copyPackageClosure(
-    daemonDir,
-    "@earendil-works/pi-coding-agent",
-    modulesDir,
-  );
+  let piPackages = 0;
+
+  // SAFETY: the daemon resolves the Anthropic auth extension at runtime, so it ships beside Pi rather than inside the bundle.
+  for (const name of ["@earendil-works/pi-coding-agent", "@gotgenes/pi-anthropic-auth"])
+    piPackages += await copyPackageClosure(daemonDir, name, modulesDir);
 
   console.log(`Bundled Pi with ${piPackages} packages.`);
 
