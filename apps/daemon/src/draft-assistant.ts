@@ -31,7 +31,8 @@ const improvedSchema = {
   required: ["markdown", "title"],
   properties: {
     markdown: { type: "string", minLength: 1 },
-    title: { type: ["string", "null"], maxLength: draftTitleLimit },
+    // SAFETY: Pi validates submit_result against this schema and asks the model to retry, so the title length is checked after decoding to report it instead.
+    title: { type: ["string", "null"] },
   },
 };
 

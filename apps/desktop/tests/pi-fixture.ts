@@ -51,10 +51,15 @@ export const fixtureGenerations: Record<PiGenerationKind, (request: PiModelReque
     const instruction = tagged(request, "instruction");
     const selection = tagged(request, "selection");
 
+    const rename = /^Rename to (.+)$/.exec(instruction)?.[1];
+
     return submit({
-      markdown: selection
-        ? `${selection.toUpperCase()} (${instruction})`
-        : `${tagged(request, "draft")}\n\n## Acceptance criteria\n\n- [ ] ${instruction}`,
+      markdown: rename
+        ? selection || tagged(request, "draft")
+        : selection
+          ? `${selection.toUpperCase()} (${instruction})`
+          : `${tagged(request, "draft")}\n\n## Acceptance criteria\n\n- [ ] ${instruction}`,
+      title: rename === "blank" ? "   " : rename === "long" ? "T".repeat(121) : (rename ?? null),
     });
   },
   rephrase: (request) =>

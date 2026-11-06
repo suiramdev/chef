@@ -261,6 +261,7 @@ async function legacyProof(directory: string) {
     const terminalMission = initial.missions.find(
       (mission) => mission.id === seeded.terminalMissionId,
     );
+
     const pi = initial.agentAccounts.find((account) => account.harnessId === "pi");
 
     if (!original || !terminalMission || !pi)
