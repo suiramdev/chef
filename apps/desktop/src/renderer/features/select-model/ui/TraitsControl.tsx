@@ -32,7 +32,7 @@ export function TraitsControl({
   value: ModelTraits;
   onValueChange(traits: ModelTraits): void;
   defaultEffort?: EffortLevel | null;
-  // SAFETY: Auto is only offered when a classifier model is configured; without one the entry is hidden and any stored Auto selection reads as Default.
+  // SAFETY: Auto needs a classifier model; without one the entry shows disabled with a reason and any stored Auto selection reads as Default.
   autoAvailable?: boolean;
   disabled?: boolean;
 }) {
@@ -68,11 +68,18 @@ export function TraitsControl({
             value={selected}
             onValueChange={(next: EffortChoice) => change(next)}
           >
-            {autoAvailable && (
-              <DropdownMenuRadioItem value="auto" closeOnClick>
-                {autoEffortLabel}
-              </DropdownMenuRadioItem>
-            )}
+            <DropdownMenuRadioItem value="auto" closeOnClick disabled={!autoAvailable}>
+              {autoAvailable ? (
+                autoEffortLabel
+              ) : (
+                <span className="flex flex-col">
+                  <span>{autoEffortLabel}</span>
+                  <span className="text-xs text-muted-foreground">
+                    Link a classifier model to enable
+                  </span>
+                </span>
+              )}
+            </DropdownMenuRadioItem>
             <DropdownMenuRadioItem value="default" closeOnClick>
               {fallback ? `Default (${effortLabels[fallback]})` : "Default"}
             </DropdownMenuRadioItem>

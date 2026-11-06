@@ -66,11 +66,15 @@ export function AccountDefaultSettings({
     ? (fallback.model?.effortLevels ?? [])
     : [];
 
-  // SAFETY: Auto defers the default effort to a classifier model at run time; it is only offered when this account can reach one, mirroring the composer.
+  // SAFETY: Auto defers the default effort to a classifier model at run time; without one the option shows disabled with a reason, mirroring the composer.
   const autoAvailable = catalog?.hasClassifier ?? false;
   const titles = engineSupports(account, "tools.structuredOutput");
-  const effortItems = [
-    ...(autoAvailable ? [{ value: AUTO, label: autoEffortLabel }] : []),
+  const effortItems: { value: string; label: string; disabled?: boolean }[] = [
+    {
+      value: AUTO,
+      label: autoAvailable ? autoEffortLabel : `${autoEffortLabel} — link a classifier model`,
+      disabled: !autoAvailable,
+    },
     { value: CLI, label: `${harness} default` },
     ...levels.map((level) => ({ value: level, label: effortLabels[level] })),
   ];
@@ -262,7 +266,7 @@ export function AccountDefaultSettings({
               </SelectTrigger>
               <SelectContent>
                 {effortItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
+                  <SelectItem key={item.value} value={item.value} disabled={item.disabled}>
                     {item.label}
                   </SelectItem>
                 ))}

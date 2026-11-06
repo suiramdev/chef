@@ -4,12 +4,12 @@ import type { Page } from "playwright";
 
 import { choosePi, withPiDesktop } from "./pi-fixture";
 
-// SAFETY: no classifier model is configured here (no classifier credential), so Auto must be hidden everywhere. Runs offline on the fixture model; no key needed.
+// SAFETY: no classifier model is configured here (no classifier credential), so Auto must show disabled with a reason rather than apply. Runs offline on the fixture model; no key needed.
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
 
-test("Without a classifier model, Auto is hidden in the composer and provider settings", async () => {
+test("Without a classifier model, Auto is shown disabled in the composer and provider settings", async () => {
   test.setTimeout(180_000);
 
   await withPiDesktop(async (desktop, pi) => {
@@ -43,9 +43,12 @@ test("Without a classifier model, Auto is hidden in the composer and provider se
     await effort.click();
 
     await expect(window.getByRole("menuitemradio", { name: "Default", exact: true })).toBeVisible();
-    await expect(window.getByRole("menuitemradio", { name: "Auto", exact: true })).toHaveCount(0);
+    await expect(window.getByRole("menuitemradio", { name: /^Auto/ })).toBeVisible();
+    await expect(
+      window.getByText("Link a classifier model to enable", { exact: true }),
+    ).toBeVisible();
 
-    await shot("disabled-01-composer-no-auto.png");
+    await shot("disabled-01-composer-auto-disabled.png");
     await window.keyboard.press("Escape");
 
     await window.evaluate(() => {
@@ -64,9 +67,9 @@ test("Without a classifier model, Auto is hidden in the composer and provider se
     await settings.getByLabel("Effort", { exact: true }).click();
 
     await expect(window.getByRole("option", { name: "High", exact: true })).toBeVisible();
-    await expect(window.getByRole("option", { name: "Auto", exact: true })).toHaveCount(0);
+    await expect(window.getByRole("option", { name: /link a classifier model/i })).toBeVisible();
 
-    await shot("disabled-03-effort-select-no-auto.png");
+    await shot("disabled-03-effort-select-auto-disabled.png");
     await window.keyboard.press("Escape");
   });
 });
