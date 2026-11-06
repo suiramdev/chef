@@ -79,6 +79,7 @@ export function AccountDefaultSettings({
   const ceilingLevels: EffortLevel[] = levels.filter(
     (level) => level !== "off" && level !== "minimal",
   );
+
   const configuredCeiling = settings.autoEffortCeiling ?? defaultAutoEffortCeiling;
   // SAFETY: the resolver caps Auto at min(ceiling, the model's top tier), so when the configured ceiling is above what the model exposes, show the model's top tier — the level that actually applies.
   const currentCeiling = ceilingLevels.includes(configuredCeiling)
