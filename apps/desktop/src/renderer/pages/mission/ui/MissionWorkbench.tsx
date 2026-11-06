@@ -123,6 +123,8 @@ export function MissionWorkbench({
   const latest = useRef(mission.layout);
   const saving = useRef(Promise.resolve());
   const pending = useRef(0);
+  const savedRevision = useRef(0);
+  const revision = view.status === "ready" ? view.snapshot.revision : 0;
   const [saveError, setSaveError] = useState<string>();
   const [opening, setOpening] = useState<ReadonlySet<string>>(new Set());
   const openingIds = useRef(new Set<string>());
@@ -181,10 +183,11 @@ export function MissionWorkbench({
   }, []);
 
   useEffect(() => {
-    if (pending.current !== 0) return;
+    // SAFETY: snapshots of concurrent commands can be read before the last saved layout landed and arrive after its reply; adopting one would undo that save.
+    if (pending.current !== 0 || revision < savedRevision.current) return;
     latest.current = mission.layout;
     setLayout(mission.layout);
-  }, [mission.layout]);
+  }, [mission.layout, revision]);
 
   useEffect(() => {
     const current = new Map(terminals.map((session) => [session.id, session.status]));
@@ -223,7 +226,13 @@ export function MissionWorkbench({
     pending.current++;
     saving.current = saving.current.then(async () => {
       try {
-        await desktop.request({ type: "set-mission-layout", missionId: mission.id, layout: next });
+        const saved = await desktop.request({
+          type: "set-mission-layout",
+          missionId: mission.id,
+          layout: next,
+        });
+
+        savedRevision.current = saved.revision;
         setSaveError(undefined);
       } catch (cause) {
         setSaveError(`Couldn't save this mission's layout. ${userMessage(cause)}`);

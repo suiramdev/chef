@@ -86,6 +86,7 @@ export const SnapshotAgentAccount = Schema.Struct({
 export type SnapshotAgentAccount = typeof SnapshotAgentAccount.Type;
 
 export const Snapshot = Schema.Struct({
+  revision: Schema.Int,
   machine: Machine,
   projects: Schema.Array(Project),
   agentAccounts: Schema.Array(SnapshotAgentAccount),

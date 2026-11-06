@@ -84,13 +84,22 @@ test("Provider model settings reach the next Run and survive restart", async () 
 
       await expect
         .poll(() =>
-          window.evaluate(() => {
+          settings.evaluate((element) => {
             const main = document.getElementById("main-content")!;
             const page = document.scrollingElement!;
+            const owners: Element[] = [];
+
+            for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+              if (
+                parent.scrollHeight > parent.clientHeight + 1 &&
+                /^(auto|scroll)$/.test(getComputedStyle(parent).overflowY)
+              )
+                owners.push(parent);
+            }
 
             return {
               pageScrolls: page.scrollHeight > page.clientHeight,
-              mainScrolls: main.scrollHeight > main.clientHeight,
+              mainScrolls: owners.length === 1 && main.contains(owners[0]!),
             };
           }),
         )
