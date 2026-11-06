@@ -38,6 +38,16 @@ function gitEnvironment(): NodeJS.ProcessEnv {
 
 const parseUrl = Option.liftThrowable((input: string) => new URL(input));
 
+function gitlabHostEnvironment(url: string): NodeJS.ProcessEnv {
+  return parseUrl(url).pipe(
+    Option.filter((parsed) => parsed.protocol === "https:" || parsed.protocol === "http:"),
+    Option.match({
+      onNone: (): NodeJS.ProcessEnv => ({}),
+      onSome: (parsed): NodeJS.ProcessEnv => ({ GITLAB_HOST: parsed.host }),
+    }),
+  );
+}
+
 function remoteMetadata(
   remote: string | undefined,
   knownProvider?: ForgeProvider,
@@ -183,7 +193,7 @@ async function cloneRepository(
   destination: string,
   signal: AbortSignal,
 ): Promise<void> {
-  const { cli, args } =
+  const command: { cli: string; args: ReadonlyArray<string>; env?: NodeJS.ProcessEnv } =
     source.provider === "gitea" || source.provider === "forgejo"
       ? await giteaCloneCommand(source.provider, new URL(source.url), destination)
       : Match.value(source.provider).pipe(
@@ -194,15 +204,18 @@ async function cloneRepository(
           Match.when("gitlab", () => ({
             cli: "glab",
             args: ["repo", "clone", source.url, destination],
+            env: gitlabHostEnvironment(source.url),
           })),
           Match.when("git", () => ({ cli: "git", args: ["clone", "--", source.url, destination] })),
           Match.exhaustive,
         );
 
+  const { cli, args } = command;
+
   signal.throwIfAborted();
   await new Promise<void>((resolve, reject) => {
     const child = spawn(cli, args, {
-      env: gitEnvironment(),
+      env: { ...gitEnvironment(), ...command.env },
       stdio: "ignore",
       detached: process.platform !== "win32",
     });

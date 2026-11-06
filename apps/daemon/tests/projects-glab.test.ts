@@ -1,16 +1,18 @@
 /// <reference types="bun-types" />
 
 import { afterEach, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { inspectRepository } from "../src/projects";
+import { inspectRepository, withRepositories } from "../src/projects";
 import { execute } from "../src/tools";
 
 const saved = {
   GLAB_CONFIG_DIR: process.env.GLAB_CONFIG_DIR,
   XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+  PATH: process.env.PATH,
 };
 
 afterEach(() => {
@@ -95,5 +97,46 @@ test("inspectRepository leaves a self-host unknown without glab config", async (
   } finally {
     await rm(directory, { recursive: true, force: true });
     await rm(config, { recursive: true, force: true });
+  }
+});
+
+test("withRepositories pins glab to the clone URL host for self-managed instances", async () => {
+  const fixtures = dirname(fileURLToPath(import.meta.url));
+  const binDirectory = await mkdtemp(join(tmpdir(), "chef-glab-bin-"));
+  const projectDirectory = await mkdtemp(join(tmpdir(), "chef-glab-project-"));
+  const log = join(binDirectory, "clone.log");
+  const shim = join(binDirectory, "glab");
+
+  await writeFile(
+    shim,
+    `#!/usr/bin/env node\nimport(${JSON.stringify(join(fixtures, "fixtures", "fake-glab-clone.mjs"))});\n`,
+    { mode: 0o755 },
+  );
+
+  await chmod(shim, 0o755);
+
+  process.env.PATH = `${binDirectory}:${saved.PATH ?? ""}`;
+  process.env.FAKE_GLAB_CLONE_LOG = log;
+
+  try {
+    await withRepositories(
+      [{ type: "clone", provider: "gitlab", url: "https://git.acme.io/team/app.git" }],
+      projectDirectory,
+      async () => {},
+      new AbortController().signal,
+    );
+
+    const entries = (await readFile(log, "utf8"))
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+
+    const clone = entries.find((entry) => entry.args[0] === "repo" && entry.args[1] === "clone");
+
+    expect(clone?.host).toBe("git.acme.io");
+  } finally {
+    delete process.env.FAKE_GLAB_CLONE_LOG;
+    await rm(binDirectory, { recursive: true, force: true });
+    await rm(projectDirectory, { recursive: true, force: true });
   }
 });
