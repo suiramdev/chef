@@ -510,7 +510,7 @@ function storedDevice(row: DeviceRow): StoredDevice {
 }
 
 // SAFETY: the highest user_version this build's migrations write; bump it with every new versioned step.
-export const schemaVersion = 14;
+export const schemaVersion = 15;
 
 export class NewerDatabaseError extends Error {
   override readonly name = "NewerDatabaseError";
@@ -782,7 +782,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
               if (!renamed && !threadColumnsNow.some((column) => column.name === "effort"))
                 yield* sql`ALTER TABLE threads ADD COLUMN effort TEXT
-                CHECK (effort IN ('low', 'medium', 'high', 'xhigh', 'max'))`;
+                CHECK (effort IN ('off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'))`;
 
               if (!renamed && !threadColumnsNow.some((column) => column.name === "approval_mode"))
                 yield* sql`ALTER TABLE threads ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'ask'
@@ -824,7 +824,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
               if (!settingsColumns.some((column) => column.name === "default_effort"))
                 yield* sql`ALTER TABLE agent_account_settings ADD COLUMN default_effort TEXT
-                CHECK (default_effort IN ('low', 'medium', 'high', 'xhigh', 'max'))`;
+                CHECK (default_effort IN ('off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'))`;
 
               if (!settingsColumns.some((column) => column.name === "title_model"))
                 yield* sql`ALTER TABLE agent_account_settings ADD COLUMN title_model TEXT`;
@@ -1432,6 +1432,36 @@ export async function openDatabase(filename: string): Promise<Database> {
                 yield* sql`ALTER TABLE agent_accounts DROP COLUMN enabled`;
 
               yield* sql`PRAGMA user_version = 14`;
+            }
+
+            // SAFETY: Pi reports wider thinking levels (off, minimal) than Chef's effort stored before, so the effort CHECK on missions and agent_account_settings must accept them. SQLite can't relax a CHECK in place, and better-sqlite3's defensive mode forbids editing sqlite_master, so each table is rebuilt with the widened constraint: a copy carries every row and column across (foreign keys are off here), the old table is dropped, and the copy takes its name back, which other tables' references, written against that name, keep pointing at. No stored effort becomes invalid, so the copy never rejects a row.
+            if ((named?.user_version ?? 0) < 15) {
+              for (const table of ["missions", "agent_account_settings"] as const) {
+                const [existing] = yield* sql<{
+                  sql: string;
+                }>`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ${table}`;
+
+                if (!existing) continue;
+
+                const widened = existing.sql.replace(
+                  /IN \('low', 'medium', 'high', 'xhigh', 'max'\)/g,
+                  "IN ('off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max')",
+                );
+
+                if (widened === existing.sql) continue;
+                const temp = `${table}_migrate`;
+                const createTemp = widened.replace(
+                  new RegExp(`^CREATE TABLE ("?)${table}\\1`),
+                  `CREATE TABLE ${temp}`,
+                );
+
+                yield* sql.unsafe(createTemp);
+                yield* sql.unsafe(`INSERT INTO ${temp} SELECT * FROM ${table}`);
+                yield* sql.unsafe(`DROP TABLE ${table}`);
+                yield* sql.unsafe(`ALTER TABLE ${temp} RENAME TO ${table}`);
+              }
+
+              yield* sql`PRAGMA user_version = 15`;
             }
 
             yield* sql`INSERT OR IGNORE INTO machine (singleton, id) VALUES (1, ${randomUUID()})`;

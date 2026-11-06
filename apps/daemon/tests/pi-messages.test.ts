@@ -394,18 +394,18 @@ describe("Pi usage, models and options", () => {
   }
 
   test.each([
-    ["a reasoning model", true, undefined, ["low", "medium", "high"]],
+    ["a reasoning model", true, undefined, ["off", "minimal", "low", "medium", "high"]],
     [
       "a model mapping max and dropping off",
       true,
       { max: "max", off: null },
-      ["low", "medium", "high", "max"],
+      ["minimal", "low", "medium", "high", "max"],
     ],
     [
       "a model mapping xhigh and refusing low",
       true,
       { xhigh: "xhigh", low: null },
-      ["medium", "high", "xhigh"],
+      ["off", "minimal", "medium", "high", "xhigh"],
     ],
     ["a model without reasoning", false, undefined, []],
   ] as const)(

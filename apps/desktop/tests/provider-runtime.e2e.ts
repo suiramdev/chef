@@ -488,6 +488,104 @@ test("Model and effort chosen per message reach each Run of the Mission", async 
   );
 });
 
+test("A Pi reasoning model's minimal and off effort persist and reach each Run", async () => {
+  test.setTimeout(120_000);
+  await withPiDesktop(
+    async (desktop, pi) => {
+      const window = await desktop.launch();
+      const account = await piAccount(window, null);
+
+      await window.emulateMedia({ reducedMotion: "reduce" });
+      const project = await request(window, {
+        type: "create-project",
+        name: "Effort",
+        sources: [],
+      });
+
+      if (project.type !== "project-created") throw new Error("Expected a real empty Project");
+
+      const savedDefault = async () => {
+        const reply = await request(window, { type: "snapshot" });
+        const settings =
+          reply.type === "snapshot"
+            ? reply.snapshot.agentAccountSettings.find((item) => item.agentAccountId === account.id)
+            : undefined;
+
+        return { model: settings?.defaultModel, effort: settings?.defaultEffort };
+      };
+
+      await window.evaluate(() => {
+        location.hash = "/settings/accounts";
+      });
+
+      await openPiAccount(window);
+      const defaults = window.getByRole("region", { name: "Default model", exact: true });
+      const model = defaults.getByRole("combobox", { name: "Model", exact: true });
+
+      await model.click();
+      await window.getByRole("option", { name: "Fixture Opus", exact: true }).click();
+
+      await expect.poll(savedDefault).toEqual({ model: "fixture/fixture-opus", effort: null });
+
+      const effort = defaults.getByRole("combobox", { name: "Effort", exact: true });
+
+      await effort.click();
+
+      await expect(window.getByRole("option", { name: "Minimal", exact: true })).toBeVisible();
+
+      await window.getByRole("option", { name: "Minimal", exact: true }).click();
+
+      await expect.poll(savedDefault).toEqual({ model: "fixture/fixture-opus", effort: "minimal" });
+
+      await window.getByRole("link", { name: "Exit settings", exact: true }).click();
+      await window.getByRole("link", { name: "New mission", exact: true }).click();
+      const form = window.getByRole("form", { name: "New mission", exact: true });
+
+      await expect(form.getByRole("button", { name: /^Model options: / })).toHaveAccessibleName(
+        "Model options: Minimal effort",
+      );
+
+      await form.getByLabel("Prompt", { exact: true }).fill("Use the default effort");
+      await form.getByRole("button", { name: "Start thread", exact: true }).click();
+
+      await expect(window).toHaveURL(/#\/missions\//);
+
+      const missionId = decodeURIComponent(
+        (await window.evaluate(() => location.hash)).split("/missions/")[1]!.split(/[/?]/)[0]!,
+      );
+
+      await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(1);
+      expect(sent(pi.server, "Use the default effort")).toEqual([
+        { model: "fixture-opus", effort: "minimal" },
+      ]);
+
+      expect(
+        await request(window, {
+          type: "send-message",
+          missionId,
+          prompt: "Stop thinking",
+          context: { mentions: [], attachmentIds: [] },
+          model: "fixture/fixture-opus",
+          effort: "off",
+          approvalMode: "ask",
+        }),
+      ).toMatchObject({ type: "thread-ack" });
+
+      await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(2);
+
+      const restored = await request(window, { type: "snapshot" });
+
+      if (restored.type !== "snapshot") throw new Error("Expected authoritative snapshot");
+
+      expect(restored.snapshot.missions.find((mission) => mission.id === missionId)).toMatchObject({
+        model: "fixture/fixture-opus",
+        effort: "off",
+      });
+    },
+    { models: [piFixtureModel] },
+  );
+});
+
 test("The composer picks model and effort, then locks the provider for follow-ups", async () => {
   test.setTimeout(180_000);
   await withPiDesktop(

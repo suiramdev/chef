@@ -17,6 +17,8 @@ export interface VisibleModel {
 }
 
 export const effortLabels: Record<EffortLevel, string> = {
+  off: "Off",
+  minimal: "Minimal",
   low: "Low",
   medium: "Medium",
   high: "High",

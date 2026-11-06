@@ -417,7 +417,7 @@ const migrated = (filename: string) =>
       );
 
     assert.deepEqual(inspect(filename, claudeAccountIds), {
-      version: 14,
+      version: 15,
       droppedColumns: [],
       claudeRows: { accounts: 0, settings: 0, models: 0, credentials: 0 },
       piCredentials: withPi ? 1 : 0,
@@ -548,7 +548,7 @@ const migrated = (filename: string) =>
 
     await reopened.close();
 
-    assert.equal(inspect(filename, claudeAccountIds).version, 14);
+    assert.equal(inspect(filename, claudeAccountIds).version, 15);
   });
 
 const fresh = (filename: string) =>
@@ -564,7 +564,7 @@ const fresh = (filename: string) =>
     );
 
     assert.deepEqual(inspect(filename, [randomUUID()]), {
-      version: 14,
+      version: 15,
       droppedColumns: [],
       claudeRows: { accounts: 0, settings: 0, models: 0, credentials: 0 },
       piCredentials: 0,

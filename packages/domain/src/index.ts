@@ -135,7 +135,15 @@ export const ModelId = Schema.String.check(Schema.isPattern(/^\S+$/), Schema.isM
 
 export type ModelId = typeof ModelId.Type;
 
-export const EffortLevel = Schema.Literals(["low", "medium", "high", "xhigh", "max"]);
+export const EffortLevel = Schema.Literals([
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+]);
 
 export type EffortLevel = typeof EffortLevel.Type;
 
