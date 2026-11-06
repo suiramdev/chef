@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { openDatabase, type ConversationRunContext, type Database } from "@chef/database";
-import { defaultThreadLayout, type ConversationEvent, type Thread } from "@chef/domain";
+import { openDatabase, type ThreadRunContext, type Database } from "@chef/database";
+import { defaultMissionLayout, type ThreadEvent, type Mission } from "@chef/domain";
 import { decodeResponse } from "@chef/protocol";
 import { Effect, Schema } from "effect";
 
@@ -22,7 +22,7 @@ import {
   scriptedPi,
 } from "../controlled-pi";
 
-const noContext: ConversationRunContext = {
+const noContext: ThreadRunContext = {
   mentions: [],
   attachmentIds: [],
 };
@@ -30,7 +30,7 @@ const noContext: ConversationRunContext = {
 function runPi(
   database: Database,
   agent: ResolvedAgentAccount,
-  threadId: string,
+  missionId: string,
   runId: string,
   cwd: string,
   tools?: readonly string[],
@@ -48,8 +48,8 @@ function runPi(
     tools,
     onApproval: async () => ({ decision: "allow" }),
     onToolActivity: async (activity) => {
-      await database.appendConversationEvent({
-        threadId,
+      await database.appendThreadEvent({
+        missionId,
         runId,
         type: "tool-activity",
         ...activity,
@@ -66,14 +66,14 @@ function replay() {
         Effect.gen(function* () {
           yield* attempt(() => isolate(directory));
 
-          const filename = path.join(directory, "conversation.sqlite");
+          const filename = path.join(directory, "thread.sqlite");
           const workspace = path.join(directory, "workspace");
           const dataDirectory = path.join(directory, "data");
 
           yield* attempt(() => mkdir(workspace));
           yield* attempt(() => mkdir(dataDirectory, { mode: 0o700 }));
 
-          const { thread, oldRunId, parentRunId, childRunId } = yield* Effect.acquireUseRelease(
+          const { mission, oldRunId, parentRunId, childRunId } = yield* Effect.acquireUseRelease(
             attempt(() => openDatabase(filename)),
             (initial) =>
               attempt(async () => {
@@ -82,7 +82,7 @@ function replay() {
                 const { accounts, agentAccountId } = await piAccounts(initial, dataDirectory, pi);
                 const agent = await accounts.resolve(agentAccountId);
 
-                const thread = {
+                const mission = {
                   id: randomUUID(),
                   projectId,
                   harnessId: "pi",
@@ -93,41 +93,41 @@ function replay() {
                   name: "Replay actual tools",
                   mode: "checkout",
                   workspaces: [],
-                  layout: defaultThreadLayout,
+                  layout: defaultMissionLayout,
                   lastActivityAt: new Date().toISOString(),
                   lastReadAt: null,
                   archivedAt: null,
-                } satisfies Thread;
+                } satisfies Mission;
 
                 const oldRunId = randomUUID();
                 const parentRunId = randomUUID();
                 const childRunId = randomUUID();
-                await initial.beginConversationRun(
-                  thread,
+                await initial.beginThreadRun(
+                  mission,
                   oldRunId,
                   "Historical prompt before tool activity existed.",
                   true,
                   noContext,
                 );
 
-                await initial.appendConversationEvent({
-                  threadId: thread.id,
+                await initial.appendThreadEvent({
+                  missionId: mission.id,
                   runId: oldRunId,
                   type: "run-status",
                   status: "completed",
                   message: null,
                 });
 
-                await initial.beginConversationRun(
-                  thread,
+                await initial.beginThreadRun(
+                  mission,
                   parentRunId,
                   "Inspect the workspace.",
                   false,
                   noContext,
                 );
 
-                await initial.appendConversationEvent({
-                  threadId: thread.id,
+                await initial.appendThreadEvent({
+                  missionId: mission.id,
                   runId: parentRunId,
                   type: "run-status",
                   status: "running",
@@ -141,10 +141,10 @@ function replay() {
                   reply("Inspected."),
                 );
 
-                await runPi(initial, agent, thread.id, parentRunId, workspace);
+                await runPi(initial, agent, mission.id, parentRunId, workspace);
 
                 await initial.beginChildRun(
-                  thread.id,
+                  mission.id,
                   parentRunId,
                   childRunId,
                   "Read independently",
@@ -153,25 +153,25 @@ function replay() {
 
                 pi.script(act(read("child-read", "/workspace/child.ts")), reply("Unreadable."));
 
-                await runPi(initial, agent, thread.id, childRunId, workspace, ["Read"]);
+                await runPi(initial, agent, mission.id, childRunId, workspace, ["Read"]);
 
-                await initial.appendConversationEvent({
-                  threadId: thread.id,
+                await initial.appendThreadEvent({
+                  missionId: mission.id,
                   runId: childRunId,
                   type: "run-status",
                   status: "failed",
                   message: "Read failed.",
                 });
 
-                await initial.appendConversationEvent({
-                  threadId: thread.id,
+                await initial.appendThreadEvent({
+                  missionId: mission.id,
                   runId: parentRunId,
                   type: "run-status",
                   status: "completed",
                   message: null,
                 });
 
-                return { thread, oldRunId, parentRunId, childRunId };
+                return { mission, oldRunId, parentRunId, childRunId };
               }),
             (initial) => attempt(() => initial.close()).pipe(Effect.orDie),
           );
@@ -180,35 +180,36 @@ function replay() {
             attempt(() => openDatabase(filename)),
             (database) =>
               attempt(async () => {
-                const pages: ConversationEvent[][] = [];
+                const pages: ThreadEvent[][] = [];
                 let cursor = 0;
                 let watermark = 0;
 
                 do {
-                  const replayPage = await database.conversationReplay(thread.id, cursor);
+                  const replayPage = await database.threadReplay(mission.id, cursor);
                   const decoded = decodeResponse(
                     Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))(
                       JSON.stringify({
                         id: "replay-request",
-                        type: "conversation-state",
-                        thread,
+                        type: "thread-state",
+                        mission,
+                        threadId: mission.id,
                         ...replayPage,
                       }),
                     ),
                   );
 
-                  if (decoded.type !== "conversation-state")
-                    throw new Error("Expected a conversation replay response.");
+                  if (decoded.type !== "thread-state")
+                    throw new Error("Expected a thread replay response.");
 
                   pages.push([...decoded.events]);
                   cursor = decoded.cursor;
                   watermark = decoded.watermark;
                 } while (cursor < watermark);
 
-                const empty = await database.conversationReplay(thread.id, watermark);
+                const empty = await database.threadReplay(mission.id, watermark);
 
                 return {
-                  thread,
+                  mission,
                   oldRunId,
                   parentRunId,
                   childRunId,

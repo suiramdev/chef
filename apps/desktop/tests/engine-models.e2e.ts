@@ -97,11 +97,8 @@ test("Every self-managed engine lists its own models in Provider settings and th
         location.hash = "/";
       });
 
-      await window.getByRole("link", { name: "New thread", exact: true }).first().click();
-      const form = window.getByRole("form", {
-        name: "New thread",
-        exact: true,
-      });
+      await window.getByRole("link", { name: "New mission", exact: true }).first().click();
+      const form = window.getByRole("form", { name: "New mission", exact: true });
 
       await form.getByRole("button", { name: /^Model: / }).click();
       const picker = window.getByRole("dialog", {
@@ -120,9 +117,9 @@ test("Every self-managed engine lists its own models in Provider settings and th
       await expect(window.getByText("Provider needs attention")).toHaveCount(0);
 
       await form.getByLabel("Prompt", { exact: true }).fill(engine.prompt);
-      await form.getByRole("button", { name: "Start conversation", exact: true }).click();
+      await form.getByRole("button", { name: "Start thread", exact: true }).click();
 
-      await expect(window).toHaveURL(/#\/threads\//);
+      await expect(window).toHaveURL(/#\/missions\//);
 
       await expect
         .poll(() =>

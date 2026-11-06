@@ -8,13 +8,24 @@ import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-str
 import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import { IconSettingsSliderHor } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsSliderHor";
-import type { Project, Thread, ThreadActivity } from "@chef/domain";
+import {
+  missionActivityStatuses,
+  type Project,
+  type Mission,
+  type MissionActivity,
+} from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@chef/ui/components/collapsible";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "@chef/ui/components/context-menu";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,7 +47,7 @@ import {
 } from "@chef/ui/components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { Link, useLocation } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { type ComponentType, type ReactElement, type ReactNode, useEffect, useState } from "react";
 
 import chefLogo from "../../../assets/chef.svg";
 import { ProjectIcon } from "../entities/project";
@@ -45,24 +56,73 @@ import { ProjectDrawer } from "../features/manage-project";
 import { settingsSections } from "../pages/settings";
 import type { DesktopView } from "../shared/api";
 import { usePullRequestStore } from "../shared/model";
-import { ThreadNavigationItem } from "./ThreadNavigationItem";
+import { MissionNavigationItem } from "./MissionNavigationItem";
+
+type ProjectMenuAction = {
+  label: string;
+  Icon: typeof IconSettingsSliderHor;
+  link: ReactElement;
+};
+
+function ProjectMenuItems({
+  actions,
+  Item,
+}: {
+  actions: ReadonlyArray<ProjectMenuAction>;
+  Item: ComponentType<{ render?: ReactElement; children?: ReactNode }>;
+}) {
+  return actions.map(({ label, Icon, link }) => (
+    <Item key={label} render={link}>
+      <Icon aria-hidden="true" />
+      {label}
+    </Item>
+  ));
+}
 
 function ProjectEntry({
   project,
-  threads,
+  missions,
   activity,
   open,
   onOpenChange,
 }: {
   project: Project;
-  threads: ReadonlyArray<Thread>;
-  activity: ReadonlyMap<string, ThreadActivity["status"]>;
+  missions: ReadonlyArray<Mission>;
+  activity: ReadonlyMap<string, MissionActivity["status"]>;
   open: boolean;
   onOpenChange(open: boolean): void;
 }) {
   const { state, isMobile, setOpen: setSidebarOpen, setOpenMobile } = useSidebar();
   const pathname = useLocation({ select: (location) => location.pathname });
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [contextMenuOpen, setContextMenuOpen] = useState(false);
+
+  const newMission: ProjectMenuAction = {
+    label: "New mission",
+    Icon: IconPlusMedium,
+    link: (
+      <Link
+        to="/"
+        search={{ projectId: project.id }}
+        state={() => ({ newMissionDraft: crypto.randomUUID() })}
+        onClick={() => setOpenMobile(false)}
+      />
+    ),
+  };
+
+  const moreActions: ReadonlyArray<ProjectMenuAction> = [
+    {
+      label: "Project settings",
+      Icon: IconSettingsSliderHor,
+      link: (
+        <Link
+          to="/settings/projects/$projectId"
+          params={{ projectId: project.id }}
+          onClick={() => setOpenMobile(false)}
+        />
+      ),
+    },
+  ];
 
   return (
     <Collapsible
@@ -75,21 +135,33 @@ function ProjectEntry({
       }}
       render={<SidebarMenuItem />}
     >
-      <div className="group/project-row relative" data-menu-open={menuOpen ? "" : undefined}>
-        <SidebarMenuButton size="sm" tooltip={project.name} render={<CollapsibleTrigger />}>
-          <ProjectIcon project={project}>
-            <RepositoryIcon
-              repository={project.repositories.length === 1 ? project.repositories[0] : undefined}
+      <div
+        className="group/project-row relative"
+        data-menu-open={dropdownOpen || contextMenuOpen ? "" : undefined}
+      >
+        <ContextMenu onOpenChange={setContextMenuOpen}>
+          <SidebarMenuButton
+            size="sm"
+            tooltip={project.name}
+            render={<ContextMenuTrigger render={<CollapsibleTrigger />} />}
+          >
+            <ProjectIcon project={project}>
+              <RepositoryIcon
+                repository={project.repositories.length === 1 ? project.repositories[0] : undefined}
+              />
+            </ProjectIcon>
+            <span className="min-w-0 truncate">{project.name}</span>
+            <IconChevronRight
+              aria-hidden="true"
+              className="size-1.5! text-sidebar-foreground group-focus-within/project-row:me-12 group-hover/project-row:me-12 group-data-menu-open/project-row:me-12 group-data-panel-open/menu-button:rotate-90 group-data-[collapsible=icon]:hidden"
             />
-          </ProjectIcon>
-          <span className="min-w-0 truncate">{project.name}</span>
-          <IconChevronRight
-            aria-hidden="true"
-            className="size-1.5! text-sidebar-foreground group-focus-within/project-row:me-12 group-hover/project-row:me-12 group-data-menu-open/project-row:me-12 group-data-panel-open/menu-button:rotate-90 group-data-[collapsible=icon]:hidden"
-          />
-        </SidebarMenuButton>
+          </SidebarMenuButton>
+          <ContextMenuContent>
+            <ProjectMenuItems actions={[newMission, ...moreActions]} Item={ContextMenuItem} />
+          </ContextMenuContent>
+        </ContextMenu>
         <div className="absolute top-0.5 right-1 hidden items-center gap-0.5 group-focus-within/project-row:flex group-hover/project-row:flex group-data-menu-open/project-row:flex group-data-[collapsible=icon]:hidden!">
-          <DropdownMenu onOpenChange={setMenuOpen}>
+          <DropdownMenu onOpenChange={setDropdownOpen}>
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -110,18 +182,7 @@ function ProjectEntry({
               <TooltipContent>More actions</TooltipContent>
             </Tooltip>
             <DropdownMenuContent className="w-44">
-              <DropdownMenuItem
-                render={
-                  <Link
-                    to="/settings/projects/$projectId"
-                    params={{ projectId: project.id }}
-                    onClick={() => setOpenMobile(false)}
-                  />
-                }
-              >
-                <IconSettingsSliderHor aria-hidden="true" />
-                Project settings
-              </DropdownMenuItem>
+              <ProjectMenuItems actions={moreActions} Item={DropdownMenuItem} />
             </DropdownMenuContent>
           </DropdownMenu>
           <Tooltip>
@@ -131,35 +192,28 @@ function ProjectEntry({
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  aria-label={`New thread in ${project.name}`}
-                  render={
-                    <Link
-                      to="/"
-                      search={{ projectId: project.id }}
-                      state={() => ({ newThreadDraft: crypto.randomUUID() })}
-                      onClick={() => setOpenMobile(false)}
-                    />
-                  }
+                  aria-label={`New mission in ${project.name}`}
+                  render={newMission.link}
                 />
               }
             >
               <IconPlusMedium aria-hidden="true" />
             </TooltipTrigger>
-            <TooltipContent>New thread</TooltipContent>
+            <TooltipContent>New mission</TooltipContent>
           </Tooltip>
         </div>
       </div>
       <CollapsibleContent className="group-data-[collapsible=icon]:hidden">
-        {threads.length === 0 ? (
-          <p className="py-1 pr-2 pl-7 text-xs text-sidebar-foreground/60">No threads yet</p>
+        {missions.length === 0 ? (
+          <p className="py-1 pr-2 pl-7 text-xs text-sidebar-foreground/60">No missions yet</p>
         ) : (
           <SidebarMenuSub>
-            {threads.map((thread) => (
-              <ThreadNavigationItem
-                key={thread.id}
-                thread={thread}
-                activity={activity.get(thread.id)}
-                current={pathname === `/threads/${thread.id}`}
+            {missions.map((mission) => (
+              <MissionNavigationItem
+                key={mission.id}
+                mission={mission}
+                activity={activity.get(mission.id)}
+                current={pathname === `/missions/${mission.id}`}
               />
             ))}
           </SidebarMenuSub>
@@ -169,27 +223,27 @@ function ProjectEntry({
   );
 }
 
-function NewThread({ disabled }: { disabled: boolean }) {
+function NewMission({ disabled }: { disabled: boolean }) {
   const { setOpenMobile } = useSidebar();
   const pathname = useLocation({ select: (location) => location.pathname });
 
   return (
     <SidebarMenuButton
       size="sm"
-      tooltip="New thread"
+      tooltip="New mission"
       isActive={pathname === "/"}
       disabled={disabled}
       render={
         <Link
           to="/"
           search={{}}
-          state={() => ({ newThreadDraft: crypto.randomUUID() })}
+          state={() => ({ newMissionDraft: crypto.randomUUID() })}
           onClick={() => setOpenMobile(false)}
         />
       }
     >
       <IconEditSmall1 aria-hidden="true" />
-      <span>New thread</span>
+      <span>New mission</span>
     </SidebarMenuButton>
   );
 }
@@ -223,11 +277,7 @@ function MainNavigation({
 }) {
   const { setOpenMobile } = useSidebar();
   const pathname = useLocation({ select: (location) => location.pathname });
-  const activity = new Map(
-    view.status === "ready"
-      ? view.snapshot.activity.map((entry) => [entry.threadId, entry.status] as const)
-      : [],
-  );
+  const activity = missionActivityStatuses(view.status === "ready" ? view.snapshot.activity : []);
 
   return (
     <SidebarContent>
@@ -235,7 +285,7 @@ function MainNavigation({
         <SidebarGroup>
           <SidebarMenu>
             <SidebarMenuItem>
-              <NewThread disabled={view.status !== "ready"} />
+              <NewMission disabled={view.status !== "ready"} />
             </SidebarMenuItem>
             <SidebarMenuItem>
               <SidebarMenuButton
@@ -308,8 +358,9 @@ function MainNavigation({
                     <ProjectEntry
                       key={project.id}
                       project={project}
-                      threads={view.snapshot.threads.filter(
-                        (thread) => thread.projectId === project.id && thread.archivedAt === null,
+                      missions={view.snapshot.missions.filter(
+                        (mission) =>
+                          mission.projectId === project.id && mission.archivedAt === null,
                       )}
                       activity={activity}
                       open={openProjects.has(project.id)}
@@ -381,7 +432,7 @@ export function Navigation({ view }: { view: DesktopView }) {
   const [openProjects, setOpenProjects] = useState<ReadonlySet<string>>(() => new Set());
   const activeProjectId =
     view.status === "ready"
-      ? view.snapshot.threads.find((thread) => pathname === `/threads/${thread.id}`)?.projectId
+      ? view.snapshot.missions.find((mission) => pathname === `/missions/${mission.id}`)?.projectId
       : undefined;
 
   useEffect(() => {
@@ -395,9 +446,9 @@ export function Navigation({ view }: { view: DesktopView }) {
 
   useEffect(() => {
     if (!snapshot) return;
-    usePullRequestStore.getState().observeThreads(
-      snapshot.threads.map((thread) => thread.id),
-      new Set(snapshot.activity.map((entry) => entry.threadId)),
+    usePullRequestStore.getState().observeMissions(
+      snapshot.missions.map((mission) => mission.id),
+      new Set(snapshot.activity.map((entry) => entry.missionId)),
     );
   }, [snapshot]);
 

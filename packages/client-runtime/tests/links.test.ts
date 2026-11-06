@@ -12,7 +12,7 @@ import {
   parsePairingLink,
   parsePairLink,
   routeSendsTokenInClear,
-  threadLink,
+  missionLink,
   webSocketUrl,
 } from "../src/links";
 
@@ -98,8 +98,8 @@ test("plain http is only accepted silently on loopback and overlay hosts", () =>
   expect(routeSendsTokenInClear({ url: "https://203.0.113.4", token: "t" })).toBe(false);
 });
 
-test("thread deep links are scoped by environment", () => {
-  expect(threadLink("env-1", "thread-1")).toBe("chef://env/env-1/thread/thread-1");
+test("mission deep links are scoped by environment", () => {
+  expect(missionLink("env-1", "mission-1")).toBe("chef://env/env-1/mission/mission-1");
 });
 
 test("short codes accept lowercase, no dash, spaces and Crockford aliases", () => {

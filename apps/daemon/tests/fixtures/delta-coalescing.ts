@@ -4,13 +4,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase, type Database } from "@chef/database";
-import type { ConversationEvent } from "@chef/domain";
+import type { ThreadEvent } from "@chef/domain";
 import { Effect } from "effect";
 
-import type { Coalescing } from "../../src/conversations/EventProjector";
 import { attempt, runPromise } from "../../src/errors";
+import type { Coalescing } from "../../src/threads/EventProjector";
 import {
-  Conversations,
+  Threads,
   createPantry,
   isolate,
   piAccounts,
@@ -29,11 +29,11 @@ async function streamReply(
   pi: ScriptedPi,
   coalescing: Coalescing | undefined,
 ) {
-  const appended: ConversationEvent[] = [];
+  const appended: ThreadEvent[] = [];
   const counted: Database = {
     ...database,
-    appendConversationEvent: async (input) => {
-      const event = await database.appendConversationEvent(input);
+    appendThreadEvent: async (input) => {
+      const event = await database.appendThreadEvent(input);
 
       appended.push(event);
 
@@ -42,19 +42,19 @@ async function streamReply(
   };
 
   const { accounts, agentAccountId } = await piAccounts(counted, dataDirectory, pi);
-  const conversations = new Conversations(counted, dataDirectory, accounts, { coalescing });
+  const threads = new Threads(counted, dataDirectory, accounts, { coalescing });
 
   pi.script(reply(tokens.join("")));
 
-  const thread = await conversations.start(projectId, agentAccountId, "ask", "Count to 200.");
+  const mission = await threads.start(projectId, agentAccountId, "ask", "Count to 200.");
 
-  await conversations.completed(thread);
-  await conversations.manager.close();
+  await threads.completed(mission);
+  await threads.manager.close();
 
-  const events: ConversationEvent[] = [];
+  const events: ThreadEvent[] = [];
 
   for (let cursor = 0; ;) {
-    const replay = await database.conversationReplay(thread.id, cursor);
+    const replay = await database.threadReplay(mission.id, cursor);
 
     events.push(...replay.events);
 

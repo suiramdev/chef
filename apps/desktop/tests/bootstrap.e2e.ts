@@ -238,39 +238,39 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
 
     await window.getByRole("link", { name: "Exit settings", exact: true }).click();
 
-    const newThread = window
+    const newMission = window
       .getByRole("navigation", { name: "Main", exact: true })
-      .getByRole("link", { name: "New thread", exact: true });
+      .getByRole("link", { name: "New mission", exact: true });
 
-    await newThread.click();
-    const threadForm = window.getByRole("form", { name: "New thread", exact: true });
+    await newMission.click();
+    const missionForm = window.getByRole("form", { name: "New mission", exact: true });
     await window.getByRole("combobox", { name: "Project", exact: true }).click();
     await window.getByRole("option", { name: "sample-project", exact: true }).click();
 
-    await expect(threadForm.getByLabel("Prompt", { exact: true })).toBeVisible();
-    await expect(threadForm.getByRole("button", { name: /^Model: / })).toBeVisible();
+    await expect(missionForm.getByLabel("Prompt", { exact: true })).toBeVisible();
+    await expect(missionForm.getByRole("button", { name: /^Model: / })).toBeVisible();
 
     await expect(
-      threadForm.getByRole("button", { name: "Start conversation", exact: true }),
+      missionForm.getByRole("button", { name: "Start thread", exact: true }),
     ).toBeVisible();
 
-    await expect(threadForm.getByRole("combobox", { name: "Repository", exact: true })).toHaveCount(
-      0,
-    );
+    await expect(
+      missionForm.getByRole("combobox", { name: "Repository", exact: true }),
+    ).toHaveCount(0);
 
     const sampleProject = window.getByRole("button", { name: "sample-project", exact: true });
-    const noThreads = window.getByText("No threads yet", { exact: true });
+    const noMissions = window.getByText("No missions yet", { exact: true });
 
     await expect(sampleProject).toHaveAttribute("aria-expanded", "false");
 
     await sampleProject.click();
 
     await expect(sampleProject).toHaveAttribute("aria-expanded", "true");
-    await expect(noThreads).toBeVisible();
+    await expect(noMissions).toBeVisible();
 
     await sampleProject.click();
 
-    await expect(noThreads).toBeHidden();
+    await expect(noMissions).toBeHidden();
 
     await window.getByRole("button", { name: "Toggle sidebar" }).click();
 
@@ -287,7 +287,7 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
     await sampleProject.click();
 
     await expect(window.getByText("chef.")).toBeVisible();
-    await expect(noThreads).toBeVisible();
+    await expect(noMissions).toBeVisible();
 
     const nativeWindow = await app.browserWindow(window);
 

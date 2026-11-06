@@ -1,9 +1,9 @@
-import type { PullRequest, Thread, WorkspacePullRequest } from "@chef/domain";
+import type { PullRequest, Mission, WorkspacePullRequest } from "@chef/domain";
 import { create } from "zustand";
 
 import { desktop, userMessage } from "../api";
 
-export interface ThreadPullRequestsLoad {
+export interface MissionPullRequestsLoad {
   workspaces: string;
   pullRequests?: ReadonlyArray<WorkspacePullRequest>;
   loading: boolean;
@@ -17,42 +17,42 @@ const freshFor = 60_000;
 let run = 0;
 const generation = new Map<string, number>();
 const readAt = new Map<string, number>();
-let activeThreads: ReadonlySet<string> = new Set();
+let activeMissions: ReadonlySet<string> = new Set();
 
 type PullRequestState = {
-  threads: Partial<Record<string, ThreadPullRequestsLoad>>;
-  load(threadId: string, workspaces: string, maxAge?: number): void;
-  pullRequestCreated(threadId: string, repositoryId: string, pullRequest: PullRequest): void;
-  pullRequestUpdated(threadId: string, repositoryId: string, pullRequest: PullRequest): void;
-  observeThreads(threadIds: ReadonlyArray<string>, active: ReadonlySet<string>): void;
+  missions: Partial<Record<string, MissionPullRequestsLoad>>;
+  load(missionId: string, workspaces: string, maxAge?: number): void;
+  pullRequestCreated(missionId: string, repositoryId: string, pullRequest: PullRequest): void;
+  pullRequestUpdated(missionId: string, repositoryId: string, pullRequest: PullRequest): void;
+  observeMissions(missionIds: ReadonlyArray<string>, active: ReadonlySet<string>): void;
   revalidate(): void;
 };
 
-export function workspacesKey(thread: Pick<Thread, "workspaces">): string {
-  return thread.workspaces
+export function workspacesKey(mission: Pick<Mission, "workspaces">): string {
+  return mission.workspaces
     .map((workspace) => `${workspace.repositoryId}:${workspace.branch ?? ""}`)
     .join(",");
 }
 
 export const usePullRequestStore = create<PullRequestState>()((set, get) => {
   function update(
-    threadId: string,
-    change: (current: ThreadPullRequestsLoad) => Partial<ThreadPullRequestsLoad>,
+    missionId: string,
+    change: (current: MissionPullRequestsLoad) => Partial<MissionPullRequestsLoad>,
   ) {
     set((state) => {
-      const current = state.threads[threadId];
+      const current = state.missions[missionId];
 
       return current
-        ? { threads: { ...state.threads, [threadId]: { ...current, ...change(current) } } }
+        ? { missions: { ...state.missions, [missionId]: { ...current, ...change(current) } } }
         : state;
     });
   }
 
   function found(
-    current: ThreadPullRequestsLoad,
+    current: MissionPullRequestsLoad,
     repositoryId: string,
     pullRequest: PullRequest,
-  ): ThreadPullRequestsLoad["pullRequests"] {
+  ): MissionPullRequestsLoad["pullRequests"] {
     return current.pullRequests?.map((entry) =>
       entry.repositoryId === repositoryId
         ? { ...entry, result: { status: "found", pullRequest } }
@@ -61,10 +61,10 @@ export const usePullRequestStore = create<PullRequestState>()((set, get) => {
   }
 
   return {
-    threads: {},
-    load(threadId, workspaces, maxAge = Infinity) {
-      const current = get().threads[threadId];
-      const read = readAt.get(threadId);
+    missions: {},
+    load(missionId, workspaces, maxAge = Infinity) {
+      const current = get().missions[missionId];
+      const read = readAt.get(missionId);
 
       if (current && current.workspaces === workspaces && !current.stale) {
         if (current.loading) return;
@@ -72,11 +72,11 @@ export const usePullRequestStore = create<PullRequestState>()((set, get) => {
       }
 
       const request = ++run;
-      generation.set(threadId, request);
+      generation.set(missionId, request);
       set((state) => ({
-        threads: {
-          ...state.threads,
-          [threadId]: {
+        missions: {
+          ...state.missions,
+          [missionId]: {
             workspaces,
             pullRequests: current?.workspaces === workspaces ? current.pullRequests : undefined,
             loading: true,
@@ -86,16 +86,16 @@ export const usePullRequestStore = create<PullRequestState>()((set, get) => {
         },
       }));
 
-      void desktop.threadPullRequests(threadId).then(
+      void desktop.missionPullRequests(missionId).then(
         (pullRequests) => {
-          if (generation.get(threadId) !== request) return;
-          readAt.set(threadId, Date.now());
-          update(threadId, () => ({ pullRequests, loading: false, error: undefined }));
+          if (generation.get(missionId) !== request) return;
+          readAt.set(missionId, Date.now());
+          update(missionId, () => ({ pullRequests, loading: false, error: undefined }));
         },
         (failure) => {
-          if (generation.get(threadId) !== request) return;
-          readAt.set(threadId, Date.now());
-          update(threadId, () => ({
+          if (generation.get(missionId) !== request) return;
+          readAt.set(missionId, Date.now());
+          update(missionId, () => ({
             pullRequests: undefined,
             loading: false,
             error: userMessage(failure),
@@ -103,56 +103,56 @@ export const usePullRequestStore = create<PullRequestState>()((set, get) => {
         },
       );
     },
-    pullRequestCreated(threadId, repositoryId, pullRequest) {
-      update(threadId, (current) => ({
+    pullRequestCreated(missionId, repositoryId, pullRequest) {
+      update(missionId, (current) => ({
         pullRequests: found(current, repositoryId, pullRequest),
         created: [...current.created, repositoryId],
       }));
     },
-    pullRequestUpdated(threadId, repositoryId, pullRequest) {
-      update(threadId, (current) => ({
+    pullRequestUpdated(missionId, repositoryId, pullRequest) {
+      update(missionId, (current) => ({
         pullRequests: found(current, repositoryId, pullRequest),
         created: current.created.filter((id) => id !== repositoryId),
       }));
     },
-    observeThreads(threadIds, active) {
-      const ended = [...activeThreads].filter((threadId) => !active.has(threadId));
-      const known = new Set(threadIds);
-      const { threads } = get();
+    observeMissions(missionIds, active) {
+      const ended = [...activeMissions].filter((missionId) => !active.has(missionId));
+      const known = new Set(missionIds);
+      const { missions } = get();
 
-      activeThreads = active;
+      activeMissions = active;
 
-      for (const threadId of generation.keys())
-        if (!known.has(threadId)) {
-          generation.delete(threadId);
-          readAt.delete(threadId);
+      for (const missionId of generation.keys())
+        if (!known.has(missionId)) {
+          generation.delete(missionId);
+          readAt.delete(missionId);
         }
 
-      const forgotten = Object.keys(threads).some((threadId) => !known.has(threadId));
-      const invalidated = ended.filter((threadId) => known.has(threadId) && threads[threadId]);
+      const forgotten = Object.keys(missions).some((missionId) => !known.has(missionId));
+      const invalidated = ended.filter((missionId) => known.has(missionId) && missions[missionId]);
 
       if (!forgotten && invalidated.length === 0) return;
       set({
-        threads: Object.fromEntries(
-          Object.entries(threads)
-            .filter(([threadId]) => known.has(threadId))
-            .map(([threadId, current]) => [
-              threadId,
-              current && invalidated.includes(threadId) ? { ...current, stale: true } : current,
+        missions: Object.fromEntries(
+          Object.entries(missions)
+            .filter(([missionId]) => known.has(missionId))
+            .map(([missionId, current]) => [
+              missionId,
+              current && invalidated.includes(missionId) ? { ...current, stale: true } : current,
             ]),
         ),
       });
     },
     revalidate() {
       const now = Date.now();
-      const { threads } = get();
-      const expired = Object.keys(threads).filter((threadId) => {
-        const read = readAt.get(threadId);
+      const { missions } = get();
+      const expired = Object.keys(missions).filter((missionId) => {
+        const read = readAt.get(missionId);
 
-        return !threads[threadId]?.loading && read !== undefined && now - read >= freshFor;
+        return !missions[missionId]?.loading && read !== undefined && now - read >= freshFor;
       });
 
-      for (const threadId of expired) update(threadId, () => ({ stale: true }));
+      for (const missionId of expired) update(missionId, () => ({ stale: true }));
     },
   };
 });

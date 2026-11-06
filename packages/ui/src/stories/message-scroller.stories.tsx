@@ -107,7 +107,7 @@ const history: Entry[] = [
   { id: "m14", kind: "message", from: "Alex", time: "9:40 AM", text: lastText },
 ];
 
-function ConversationEntry({ entry }: { entry: Entry }) {
+function ThreadEntry({ entry }: { entry: Entry }) {
   if (entry.kind === "day") {
     return (
       <Marker variant="separator">
@@ -154,7 +154,7 @@ type ProviderProps = Pick<
   "autoScroll" | "defaultScrollPosition"
 >;
 
-function Conversation({ autoScroll, defaultScrollPosition }: ProviderProps) {
+function Thread({ autoScroll, defaultScrollPosition }: ProviderProps) {
   const [entries, setEntries] = useState(history);
   const [draft, setDraft] = useState("");
 
@@ -162,7 +162,7 @@ function Conversation({ autoScroll, defaultScrollPosition }: ProviderProps) {
     <MessageScrollerProvider autoScroll={autoScroll} defaultScrollPosition={defaultScrollPosition}>
       <div className="flex h-120 w-lg flex-col gap-3 rounded-xl border bg-card p-3">
         <MessageScroller className="min-h-0 flex-1">
-          <MessageScrollerViewport aria-label="Conversation">
+          <MessageScrollerViewport aria-label="Thread">
             <MessageScrollerContent className="mx-2">
               {entries.map((entry) => (
                 <MessageScrollerItem
@@ -170,7 +170,7 @@ function Conversation({ autoScroll, defaultScrollPosition }: ProviderProps) {
                   messageId={entry.id}
                   scrollAnchor={entry.kind === "message" && entry.from === "You"}
                 >
-                  <ConversationEntry entry={entry} />
+                  <ThreadEntry entry={entry} />
                 </MessageScrollerItem>
               ))}
             </MessageScrollerContent>
@@ -225,7 +225,7 @@ const meta = {
     children: { control: false },
   },
   render: ({ autoScroll, defaultScrollPosition }) => (
-    <Conversation autoScroll={autoScroll} defaultScrollPosition={defaultScrollPosition} />
+    <Thread autoScroll={autoScroll} defaultScrollPosition={defaultScrollPosition} />
   ),
 } satisfies Meta<typeof MessageScrollerProvider>;
 
@@ -235,7 +235,7 @@ type Story = StoryObj<typeof meta>;
 
 export const JumpToLatest: Story = {
   play: async ({ canvas }) => {
-    const viewport = await canvas.findByRole("region", { name: "Conversation" });
+    const viewport = await canvas.findByRole("region", { name: "Thread" });
     const log = within(viewport).getByRole("log");
     const first = within(log).getByText(firstText);
     const last = within(log).getByText(lastText);
@@ -257,7 +257,7 @@ export const JumpToLatest: Story = {
 
 export const SendMessage: Story = {
   play: async ({ canvas }) => {
-    const viewport = await canvas.findByRole("region", { name: "Conversation" });
+    const viewport = await canvas.findByRole("region", { name: "Thread" });
     const log = within(viewport).getByRole("log");
     const jump = canvas.getByRole("button", { name: "Scroll to end" });
 

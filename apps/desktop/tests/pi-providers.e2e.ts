@@ -155,8 +155,8 @@ test("Pi model providers are set up, used and signed out entirely from Chef Sett
       location.hash = "/";
     });
 
-    await window.getByRole("link", { name: "New thread", exact: true }).first().click();
-    const form = window.getByRole("form", { name: "New thread", exact: true });
+    await window.getByRole("link", { name: "New mission", exact: true }).first().click();
+    const form = window.getByRole("form", { name: "New mission", exact: true });
 
     await form.getByRole("button", { name: /^Model: / }).click();
     const picker = window.getByRole("dialog", {
@@ -170,9 +170,9 @@ test("Pi model providers are set up, used and signed out entirely from Chef Sett
     await expect(form.getByRole("button", { name: /^Model: / })).toContainText("Lab Model");
 
     await form.getByLabel("Prompt", { exact: true }).fill("Answer from the local lab");
-    await form.getByRole("button", { name: "Start conversation", exact: true }).click();
+    await form.getByRole("button", { name: "Start thread", exact: true }).click();
 
-    await expect(window).toHaveURL(/#\/threads\//);
+    await expect(window).toHaveURL(/#\/missions\//);
     await expect(window.getByRole("article", { name: "Pi message", exact: true })).toContainText(
       "Local Lab answered through Pi.",
       { timeout: 20_000 },

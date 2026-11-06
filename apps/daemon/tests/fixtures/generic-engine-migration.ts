@@ -9,10 +9,11 @@ import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
 
 import { attempt, runPromise } from "../../src/errors";
-import { restoreVersion11 } from "./claude-era-database";
+import { restoreVersion12 } from "./claude-era-database";
+import { rewindToLegacyNames } from "./legacy-names";
 
 const projectId = randomUUID();
-const threadId = randomUUID();
+const missionId = randomUUID();
 const sessionId = randomUUID();
 const sessionCwd = "/tmp/chef-native-session";
 
@@ -32,7 +33,9 @@ const ResumeToken = Schema.decodeUnknownSync(
 
 function rewindToVersion5(filename: string) {
   const db = new Sqlite(filename);
-  const claude = restoreVersion11(db);
+  const claude = restoreVersion12(db);
+
+  rewindToLegacyNames(db);
 
   db.exec(`PRAGMA foreign_keys = OFF;
     CREATE TABLE agent_accounts_old (
@@ -55,8 +58,8 @@ function rewindToVersion5(filename: string) {
   db.prepare(
     `INSERT INTO threads (id, project_id, name, mode, harness_id, harness_session_id,
       harness_session_cwd, agent_account_id)
-      VALUES (?, ?, 'Existing thread', 'checkout', 'claude', ?, ?, ?)`,
-  ).run(threadId, projectId, sessionId, sessionCwd, claude);
+      VALUES (?, ?, 'Existing mission', 'checkout', 'claude', ?, ?, ?)`,
+  ).run(missionId, projectId, sessionId, sessionCwd, claude);
 
   db.prepare(
     `INSERT INTO agent_account_settings (agent_account_id, binary_path, launch_arguments)
@@ -87,8 +90,8 @@ function inspect(filename: string) {
     version: db.pragma("user_version", { simple: true }),
     accountColumns: db.pragma("table_info(agent_accounts)"),
     accountIndexes: db.pragma("index_list(agent_accounts)"),
-    threadColumns: Names(db.pragma("table_info(threads)")).map(({ name }) => name),
-    eventIndexes: Names(db.pragma("index_list(conversation_events)")).map(({ name }) => name),
+    missionColumns: Names(db.pragma("table_info(missions)")).map(({ name }) => name),
+    eventIndexes: Names(db.pragma("index_list(thread_events)")).map(({ name }) => name),
     foreignKeyViolations: db.pragma("foreign_key_check"),
   };
 
@@ -102,15 +105,15 @@ function inspect(filename: string) {
   db.close();
 
   assert.doesNotMatch(accountsSql, /CHECK \(harness_id/);
-  assert.equal(shape.version, 13);
+  assert.equal(shape.version, 14);
   assert.ok(
     !Names(shape.accountColumns)
       .map(({ name }) => name)
       .includes("engine_config"),
   );
 
-  assert.ok(shape.threadColumns.includes("resume_token"));
-  assert.ok(shape.eventIndexes.includes("conversation_events_type"));
+  assert.ok(shape.missionColumns.includes("resume_token"));
+  assert.ok(shape.eventIndexes.includes("thread_events_type"));
   assert.deepEqual(shape.foreignKeyViolations, []);
 
   return shape;
@@ -127,15 +130,15 @@ const storedToken = (filename: string, id: string) => {
 const resumesPiSession = async (filename: string) => {
   const database = await openDatabase(filename);
 
-  await database.setConversationSession(threadId, sessionId, sessionCwd);
-  assert.deepEqual(await database.conversationSession(threadId), {
+  await database.setThreadSession(missionId, sessionId, sessionCwd);
+  assert.deepEqual(await database.threadSession(missionId), {
     sessionId,
     cwd: sessionCwd,
   });
 
   await database.close();
 
-  assert.deepEqual(storedToken(filename, threadId), {
+  assert.deepEqual(storedToken(filename, missionId), {
     engine: "pi",
     value: sessionId,
     cwd: sessionCwd,
@@ -152,13 +155,13 @@ const fresh = (filename: string) =>
     const db = new Sqlite(filename);
     db.prepare("INSERT INTO projects (id, name) VALUES (?, ?)").run(projectId, "Fresh project");
     db.prepare(
-      "INSERT INTO threads (id, project_id, name, mode, harness_id) VALUES (?, ?, 'Fresh thread', 'checkout', 'pi')",
-    ).run(threadId, projectId);
+      "INSERT INTO missions (id, project_id, name, mode, harness_id) VALUES (?, ?, 'Fresh mission', 'checkout', 'pi')",
+    ).run(missionId, projectId);
 
     db.close();
 
     const reopened = await openDatabase(filename);
-    assert.equal(await reopened.conversationSession(threadId), null);
+    assert.equal(await reopened.threadSession(missionId), null);
     await reopened.close();
 
     await resumesPiSession(filename);
@@ -172,10 +175,10 @@ const migrated = (filename: string, freshShape: ReturnType<typeof inspect>) =>
     const claude = rewindToVersion5(filename);
 
     const database = await openDatabase(filename);
-    const { agentAccounts, threads } = await database.snapshot();
+    const { agentAccounts, missions } = await database.snapshot();
 
     assert.equal(
-      await database.conversationSession(threadId),
+      await database.threadSession(missionId),
       null,
       "a Claude session can't be resumed on Pi",
     );
@@ -192,9 +195,9 @@ const migrated = (filename: string, freshShape: ReturnType<typeof inspect>) =>
     );
 
     assert.deepEqual(
-      threads.map(({ id, harnessId, agentAccountId }) => ({ id, harnessId, agentAccountId })),
-      [{ id: threadId, harnessId: "pi", agentAccountId: agentAccounts[0]?.id }],
-      "the Claude Thread continues on the Pi account",
+      missions.map(({ id, harnessId, agentAccountId }) => ({ id, harnessId, agentAccountId })),
+      [{ id: missionId, harnessId: "pi", agentAccountId: agentAccounts[0]?.id }],
+      "the Claude Mission continues on the Pi account",
     );
 
     const db = new Sqlite(filename, { readonly: true });

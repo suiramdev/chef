@@ -8,7 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import { openDatabase, type Database } from "@chef/database";
-import type { ConversationEvent } from "@chef/domain";
+import type { ThreadEvent } from "@chef/domain";
 import {
   fauxAssistantMessage,
   fauxProvider,
@@ -22,7 +22,6 @@ import Sqlite from "better-sqlite3";
 import { Cause, Effect, Exit, Option, Schema, Stream } from "effect";
 
 import { AgentAccountManager } from "../../src/agent-accounts";
-import { ConversationManager } from "../../src/conversations";
 import type { EngineEvent, OpenSessionInput } from "../../src/engines/Engine";
 import type { McpScope } from "../../src/engines/pi/PiMcp";
 import { PiRuntime, type PiAccountRuntime } from "../../src/engines/pi/PiRuntime";
@@ -31,6 +30,7 @@ import { attempt, runPromise } from "../../src/errors";
 import { McpServers } from "../../src/mcp-servers";
 import { inspectRepository } from "../../src/projects";
 import { SecretStore } from "../../src/secrets";
+import { ThreadManager } from "../../src/threads";
 
 const execute = promisify(execFile);
 
@@ -203,7 +203,7 @@ await runPromise(
               context.messages.some(
                 (message) =>
                   message.role === "system" &&
-                  getSystemMessageText(message).includes("You name software conversations"),
+                  getSystemMessageText(message).includes("You name software threads"),
               )
             )
               return fauxAssistantMessage(
@@ -429,9 +429,9 @@ await runPromise(
 
             await allStopped([logs.kitchen, logs.pantry], "the connection checks");
 
-            const events: ConversationEvent[] = [];
+            const events: ThreadEvent[] = [];
             const failures: unknown[] = [];
-            const conversations = new ConversationManager(database, dataDirectory, accounts, {
+            const threads = new ThreadManager(database, dataDirectory, accounts, {
               publish: (event) => {
                 events.push(event);
               },
@@ -439,23 +439,23 @@ await runPromise(
               reportError: (cause) => failures.push(cause),
             });
 
-            const approvals = (threadId: string) =>
+            const approvals = (missionId: string) =>
               events.flatMap((event) =>
-                event.type === "approval-requested" && event.threadId === threadId ? [event] : [],
+                event.type === "approval-requested" && event.missionId === missionId ? [event] : [],
               );
 
-            const endedRuns = (threadId: string) =>
+            const endedRuns = (missionId: string) =>
               events.flatMap((event) =>
                 event.type === "run-status" &&
-                event.threadId === threadId &&
+                event.missionId === missionId &&
                 terminalStatuses.includes(event.status)
                   ? [event]
                   : [],
               );
 
-            const lastReply = (threadId: string) => {
+            const lastReply = (missionId: string) => {
               const deltas = events.flatMap((event) =>
-                event.type === "message-delta" && event.threadId === threadId ? [event] : [],
+                event.type === "message-delta" && event.missionId === missionId ? [event] : [],
               );
 
               const messageId = deltas.at(-1)?.messageId;
@@ -473,8 +473,8 @@ await runPromise(
 
             faux.setResponses(callThenSay("mcp__kitchen__echo", "plating", "Plated."));
 
-            const thread = await conversations.start({
-              type: "start-conversation",
+            const mission = await threads.start({
+              type: "start-mission",
               projectId,
               agentAccountId,
               model: "faux/m1",
@@ -486,7 +486,7 @@ await runPromise(
             });
 
             const allowRequest = await eventually(
-              () => approvals(thread.id)[0],
+              () => approvals(mission.id)[0],
               "the MCP tool call to ask for approval",
             );
 
@@ -497,10 +497,10 @@ await runPromise(
               "the MCP tool ran before it was approved",
             );
 
-            await conversations.respond(thread.id, allowRequest.approvalId, "allow");
+            await threads.respond(mission.id, allowRequest.approvalId, "allow");
 
             const allowedRun = await eventually(
-              () => endedRuns(thread.id)[0],
+              () => endedRuns(mission.id)[0],
               "the allowed run to end",
             );
 
@@ -515,7 +515,7 @@ await runPromise(
               { tool: "mcp__kitchen__echo", text: `echo:plating secret:${kitchenSecret}` },
             ]);
 
-            assert.equal(lastReply(thread.id), "Plated.");
+            assert.equal(lastReply(mission.id), "Plated.");
 
             const allowedCalls = await calls(logs.kitchen);
 
@@ -536,9 +536,9 @@ await runPromise(
 
             faux.setResponses(callThenSay("mcp__kitchen__echo", "again", "Skipped."));
 
-            await conversations.send({
+            await threads.send({
               type: "send-message",
-              threadId: thread.id,
+              missionId: mission.id,
               prompt: "Plate it again.",
               model: "faux/m1",
               effort: null,
@@ -547,16 +547,16 @@ await runPromise(
             });
 
             const denyRequest = await eventually(
-              () => approvals(thread.id)[1],
+              () => approvals(mission.id)[1],
               "the second MCP tool call to ask for approval",
             );
 
             assert.equal(denyRequest.toolName, "mcp__kitchen__echo");
 
-            await conversations.respond(thread.id, denyRequest.approvalId, "deny");
+            await threads.respond(mission.id, denyRequest.approvalId, "deny");
 
             const deniedRun = await eventually(
-              () => endedRuns(thread.id)[1],
+              () => endedRuns(mission.id)[1],
               "the denied run to end",
             );
 
@@ -568,7 +568,7 @@ await runPromise(
             assert.equal(deniedResults[0]?.tool, "mcp__kitchen__echo");
             assert.match(deniedResults[0]?.text ?? "", /denied/i);
             assert.ok(!deniedResults[0]?.text.includes(kitchenSecret));
-            assert.equal(lastReply(thread.id), "Skipped.");
+            assert.equal(lastReply(mission.id), "Skipped.");
             assert.equal(
               (await calls(logs.kitchen)).length,
               1,
@@ -624,7 +624,7 @@ await runPromise(
               "a bot session started a server outside its scope",
             );
 
-            await conversations.close();
+            await threads.close();
             assert.deepEqual(failures, []);
             await database.close();
 

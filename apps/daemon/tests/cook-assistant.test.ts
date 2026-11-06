@@ -16,8 +16,6 @@ import {
 } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
-import { ConversationError } from "../src/conversations";
-import { makeGenerate, type Generate } from "../src/conversations/Generation";
 import {
   CookAssistant,
   cookAssistantAccount,
@@ -28,6 +26,8 @@ import { EngineTurnFailed, type EngineDriver, type GenerateInput } from "../src/
 import { piDriver } from "../src/engines/pi/PiDriver";
 import { PiRuntime } from "../src/engines/pi/PiRuntime";
 import { SecretStore } from "../src/secrets";
+import { ThreadError } from "../src/threads";
+import { makeGenerate, type Generate } from "../src/threads/Generation";
 
 const dataDirectory = await mkdtemp(join(tmpdir(), "chef-cook-assistant-"));
 
@@ -265,7 +265,7 @@ describe("cook assistant turns", () => {
       const { assistant } = setup(answering({ type: "sheet", question: null, sheet }));
 
       expect(await assistant.turn(turn(opening)).catch((cause) => cause)).toEqual(
-        new ConversationError("The AI returned an incomplete cook sheet. Try again."),
+        new ThreadError("The AI returned an incomplete cook sheet. Try again."),
       );
     });
 
@@ -281,7 +281,7 @@ describe("cook assistant turns", () => {
     const asking = setup(answering({ type: "question", question: "One more?", sheet: null }));
 
     expect(await asking.assistant.turn(turn(transcript)).catch((cause) => cause)).toEqual(
-      new ConversationError("The AI returned an unexpected result. Try again."),
+      new ThreadError("The AI returned an unexpected result. Try again."),
     );
 
     const input = asking.prompts[0];
@@ -314,7 +314,7 @@ describe("cook assistant turns", () => {
     await started.promise;
     assistant.cancel(requestId);
 
-    expect(await pending).toEqual(new ConversationError("Stopped."));
+    expect(await pending).toEqual(new ThreadError("Stopped."));
     expect(interrupted).toBe(true);
   });
 
@@ -322,7 +322,7 @@ describe("cook assistant turns", () => {
     const { assistant } = setup(() => Effect.never, { timeout: 1 });
 
     expect(await assistant.turn(turn(opening)).catch((cause) => cause)).toEqual(
-      new ConversationError(cookAssistantRequests.messages.timedOut),
+      new ThreadError(cookAssistantRequests.messages.timedOut),
     );
   });
 

@@ -4,7 +4,7 @@ import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 import type {
   ChangedFile,
-  ThreadWorkspace,
+  MissionWorkspace,
   WorkspaceBranch,
   WorkspaceChanges,
   WorkspaceFileDiff,
@@ -48,12 +48,12 @@ export async function git(
 }
 
 export async function assertWorkspace(
-  workspace: ThreadWorkspace,
+  workspace: MissionWorkspace,
   signal: AbortSignal,
 ): Promise<void> {
   if ((await realpath(workspace.workspacePath)) !== workspace.workspacePath)
     throw new RepositoryError(
-      "This Thread checkout has moved. Restore its original path, then refresh.",
+      "This Mission checkout has moved. Restore its original path, then refresh.",
     );
 
   const root = (await git(workspace.workspacePath, ["rev-parse", "--show-toplevel"], signal))
@@ -62,7 +62,7 @@ export async function assertWorkspace(
 
   if ((await realpath(root)) !== workspace.workspacePath)
     throw new RepositoryError(
-      "This Thread checkout has moved. Restore its original path, then refresh.",
+      "This Mission checkout has moved. Restore its original path, then refresh.",
     );
 }
 
@@ -74,7 +74,7 @@ const statuses: Readonly<Record<string, ChangedFile["status"]>> = {
 };
 
 export async function changedFiles(
-  workspace: ThreadWorkspace,
+  workspace: MissionWorkspace,
   signal: AbortSignal,
 ): Promise<ChangedFile[]> {
   await assertWorkspace(workspace, signal);
@@ -233,7 +233,7 @@ async function assertWorkingParent(workspacePath: string, filename: string): Pro
 }
 
 async function workspaceLineChanges(
-  workspace: ThreadWorkspace,
+  workspace: MissionWorkspace,
   files: ChangedFile[],
   signal: AbortSignal,
 ): Promise<WorkspaceChanges["files"]> {
@@ -363,7 +363,7 @@ export async function publishRemote(
 }
 
 async function readBranch(
-  workspace: ThreadWorkspace,
+  workspace: MissionWorkspace,
   signal: AbortSignal,
 ): Promise<WorkspaceBranch> {
   const path = workspace.workspacePath;
@@ -399,7 +399,7 @@ async function readBranch(
 }
 
 export function readWorkspaceChanges(
-  workspace: ThreadWorkspace,
+  workspace: MissionWorkspace,
   signal: AbortSignal,
 ): Promise<WorkspaceChanges> {
   return runPromise(
@@ -524,7 +524,7 @@ export function workingText(workspacePath: string, file: ChangedFile): Promise<s
 }
 
 export function readWorkspaceFileDiff(
-  workspace: ThreadWorkspace,
+  workspace: MissionWorkspace,
   path: string,
   staged: boolean,
   signal: AbortSignal,

@@ -51,7 +51,7 @@ export interface AgentResult {
 export interface AgentDelegate {
   description: string;
   run(
-    task: string,
+    mission: string,
     tools: readonly string[] | undefined,
     signal: AbortSignal | undefined,
   ): Promise<{ text: string; isError: boolean }>;

@@ -1,4 +1,5 @@
 import type { TransportState } from "@chef/client-runtime/connection";
+import { missionActivityStatuses } from "@chef/domain";
 import { Platform, StyleSheet, Text, View } from "react-native";
 
 import { colors, fonts } from "../../lib/theme";
@@ -37,9 +38,12 @@ function activitySummary(environment: EnvironmentView | null): string | null {
 
   if (!snapshot) return null;
 
-  const threads = snapshot.threads.filter((thread) => thread.archivedAt === null).length;
-  const running = snapshot.activity.filter((entry) => entry.status === "running").length;
-  const counted = `${threads} ${threads === 1 ? "thread" : "threads"}`;
+  const missions = snapshot.missions.filter((mission) => mission.archivedAt === null).length;
+  const running = [...missionActivityStatuses(snapshot.activity).values()].filter(
+    (status) => status === "running",
+  ).length;
+
+  const counted = `${missions} ${missions === 1 ? "mission" : "missions"}`;
 
   return running > 0 ? `${counted}, ${running} running` : counted;
 }
@@ -56,11 +60,11 @@ const statePills: Record<TransportState, { label: string; tone: "ok" | "bad" | "
 
 export function SuccessStep({
   paired,
-  onOpenThreads,
+  onOpenMissions,
   onDone,
 }: {
   readonly paired: PairedEnvironment;
-  readonly onOpenThreads: () => void;
+  readonly onOpenMissions: () => void;
   readonly onDone: () => void;
 }) {
   const environment = useEnvironment(paired.key);
@@ -73,7 +77,7 @@ export function SuccessStep({
     <StepScreen
       footer={
         <>
-          <ActionButton label="Open Threads" onPress={onOpenThreads} />
+          <ActionButton label="Open Missions" onPress={onOpenMissions} />
           <ActionButton label="Done" variant="ghost" onPress={onDone} />
         </>
       }
@@ -82,7 +86,7 @@ export function SuccessStep({
         <Heading
           mark={<Mark icon="check" tone="ok" />}
           title={`${paired.machine.name} is paired`}
-          lead={`Its threads now show up in Threads. The token is in ${keyStore}${paired.usedCode ? "; the code is used up" : ""}.`}
+          lead={`Its missions now show up in Missions. The token is in ${keyStore}${paired.usedCode ? "; the code is used up" : ""}.`}
         />
       </View>
       <View style={styles.groupSpace}>

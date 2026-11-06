@@ -12,7 +12,7 @@ import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/errors";
 
-test("the seeded Pi account runs in the daemon without a pi binary: status, models and a titled conversation in ask mode, and refuses runs once disabled", async () => {
+test("the seeded Pi account runs in the daemon without a pi binary: status, models and a titled thread in ask mode, and refuses runs once disabled", async () => {
   const execute = promisify(execFile);
 
   await runPromise(

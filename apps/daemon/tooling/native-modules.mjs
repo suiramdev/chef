@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { chmodSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -44,4 +44,11 @@ for (const name of Object.keys(openBindingProbes)) {
     process.stderr.write(after.stderr);
     process.exit(1);
   }
+}
+
+// SAFETY: node-pty publishes its macOS spawn-helper without the execute bit, so every terminal fails with "posix_spawnp failed".
+if (process.platform === "darwin") {
+  const directory = path.dirname(daemonRequire.resolve("node-pty/package.json"));
+  const { dir } = daemonRequire("node-pty/lib/utils.js").loadNativeModule("pty");
+  chmodSync(path.resolve(directory, "lib", dir, "spawn-helper"), 0o755);
 }

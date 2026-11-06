@@ -441,7 +441,7 @@ describe("devices", () => {
 
   test("revoking names what stops and what keeps running", () => {
     expect(revokeDescription(pixel, "mac-maison")).toBe(
-      "Its token stops working now and its open connections close, terminal included. Threads keep running on mac-maison. To use this phone again, pair it again.",
+      "Its token stops working now and its open connections close, terminal included. Missions keep running on mac-maison. To use this phone again, pair it again.",
     );
 
     expect(revokeDescription(ipad, "mac-maison")).toContain("To use this tablet again");

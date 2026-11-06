@@ -8,36 +8,36 @@ import path from "node:path";
 
 import type { MessageAttachment } from "@chef/domain";
 
-import { ConversationError } from "../src/conversations";
-import { AttachmentService, type AttachmentDatabase } from "../src/conversations/AttachmentService";
+import { ThreadError } from "../src/threads";
+import { AttachmentService, type AttachmentDatabase } from "../src/threads/AttachmentService";
 
 const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
 
 interface Row {
   attachment: MessageAttachment;
-  threadId: string | null;
+  missionId: string | null;
   createdAt: number;
 }
 
 function fakeDatabase() {
   const rows = new Map<string, Row>();
   const database: AttachmentDatabase = {
-    stageAttachment: async (attachment: MessageAttachment, threadId?: string) => {
-      rows.set(attachment.id, { attachment, threadId: threadId ?? null, createdAt: Date.now() });
+    stageAttachment: async (attachment: MessageAttachment, missionId?: string) => {
+      rows.set(attachment.id, { attachment, missionId: missionId ?? null, createdAt: Date.now() });
     },
     stagedAttachment: async (id: string) => {
       const row = rows.get(id);
 
-      return row && row.threadId === null ? row.attachment : null;
+      return row && row.missionId === null ? row.attachment : null;
     },
-    threadAttachment: async (threadId: string, id: string) => {
+    missionAttachment: async (missionId: string, id: string) => {
       const row = rows.get(id);
 
-      return row && row.threadId === threadId ? row.attachment : null;
+      return row && row.missionId === missionId ? row.attachment : null;
     },
     discardUnsentAttachments: async (stagedBefore: Date, storedIds: readonly string[]) => {
       for (const [id, row] of rows)
-        if (row.threadId === null && row.createdAt < stagedBefore.getTime()) rows.delete(id);
+        if (row.missionId === null && row.createdAt < stagedBefore.getTime()) rows.delete(id);
 
       return storedIds.filter((id) => !rows.has(id));
     },
@@ -85,7 +85,7 @@ test("staging sniffs images, keeps declared media types and rejects unreadable d
 
   await expect(
     service.stageAttachment({ name: "bad.png", mediaType: "image/png", data: "abc" }),
-  ).rejects.toThrow(new ConversationError("bad.png could not be read. Attach it again."));
+  ).rejects.toThrow(new ThreadError("bad.png could not be read. Attach it again."));
 
   await expect(
     service.stageAttachment({
@@ -104,7 +104,7 @@ test("staging sniffs images, keeps declared media types and rejects unreadable d
   );
 });
 
-test("embedded local images are stored for the Thread and readable as its content", async () => {
+test("embedded local images are stored for the Mission and readable as its content", async () => {
   const { database } = fakeDatabase();
   const service = new AttachmentService(database, directory);
   const source = path.join(directory, "diagram.png");
@@ -113,7 +113,7 @@ test("embedded local images are stored for the Thread and readable as its conten
   await writeFile(hidden, png);
 
   const images = await service.keepEmbeddedImages(
-    "thread-1",
+    "mission-1",
     `Here: ![diagram](${source}) and ![missing](/nowhere.png)\n\`\`\`\n![hidden](${hidden})\n\`\`\``,
   );
 
@@ -125,16 +125,16 @@ test("embedded local images are stored for the Thread and readable as its conten
 
   const id = images[0]!.attachment.id;
 
-  expect(await service.attachmentContent("thread-1", id)).toEqual({
+  expect(await service.attachmentContent("mission-1", id)).toEqual({
     attachment: images[0]!.attachment,
     data: png.toString("base64"),
   });
 
-  await expect(service.attachmentContent("thread-2", id)).rejects.toThrow(
-    "This attachment doesn't belong to this Thread.",
+  await expect(service.attachmentContent("mission-2", id)).rejects.toThrow(
+    "This attachment doesn't belong to this Mission.",
   );
 
-  await expect(service.stagedAttachments([id])).rejects.toThrow(ConversationError);
+  await expect(service.stagedAttachments([id])).rejects.toThrow(ThreadError);
 });
 
 test("sweeping discards expired unsent attachments and orphaned directories", async () => {

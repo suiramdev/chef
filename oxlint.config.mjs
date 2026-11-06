@@ -29,6 +29,7 @@ export default defineConfig({
     "**/playwright-report/**",
     "packages/ui/src/components/ui/**",
     "packages/ui/src/components/agentui/**",
+    "apps/desktop/src/renderer/shared/lib/sound/patches/**",
   ],
   overrides: [
     {

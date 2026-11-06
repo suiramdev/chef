@@ -15,6 +15,7 @@ import { desktop, DesktopStateContext, type DesktopView } from "../shared/api";
 import { useEnvironmentStore } from "../shared/model";
 import { Navigation } from "./Navigation";
 import { PageTabBar, PageTabPanels, usePageTabsSync } from "./PageTabs";
+import { UpdateSounds } from "./UpdateSounds";
 
 export function Layout() {
   const [view, setView] = useState<DesktopView>({ status: "loading" });
@@ -91,6 +92,7 @@ export function Layout() {
 
   return (
     <DesktopStateContext.Provider value={{ view, refresh, connectionLost }}>
+      <UpdateSounds />
       <SidebarProvider className="h-svh">
         <button
           type="button"

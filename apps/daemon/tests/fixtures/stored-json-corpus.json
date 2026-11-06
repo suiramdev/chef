@@ -1,359 +1,359 @@
 [
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: message-start (messageId+role, user)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":1,\"createdAt\":\"2026-03-02T09:00:01.250Z\",\"type\":\"message-start\",\"messageId\":\"00000000-0000-4000-8000-000000000004\",\"role\":\"user\"}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":1,\"createdAt\":\"2026-03-02T09:00:01.250Z\",\"type\":\"message-start\",\"messageId\":\"00000000-0000-4000-8000-000000000004\",\"role\":\"user\"}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: message-delta (messageId+text)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":11,\"createdAt\":\"2026-03-02T09:00:02.500Z\",\"type\":\"message-delta\",\"messageId\":\"00000000-0000-4000-8000-000000000006\",\"text\":\"Checking \"}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":11,\"createdAt\":\"2026-03-02T09:00:02.500Z\",\"type\":\"message-delta\",\"messageId\":\"00000000-0000-4000-8000-000000000006\",\"text\":\"Checking \"}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: message-end (messageId)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":3,\"createdAt\":\"2026-03-02T09:00:03.750Z\",\"type\":\"message-end\",\"messageId\":\"00000000-0000-4000-8000-000000000004\"}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":3,\"createdAt\":\"2026-03-02T09:00:03.750Z\",\"type\":\"message-end\",\"messageId\":\"00000000-0000-4000-8000-000000000004\"}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: run-status (status+message, preparing)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":4,\"createdAt\":\"2026-03-02T09:00:05.000Z\",\"type\":\"run-status\",\"status\":\"preparing\",\"message\":\"Preparing Project context…\"}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":4,\"createdAt\":\"2026-03-02T09:00:05.000Z\",\"type\":\"run-status\",\"status\":\"preparing\",\"message\":\"Preparing Project context…\"}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: run-usage (phase+sessionId+report, metadata, null report)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":5,\"createdAt\":\"2026-03-02T09:00:06.250Z\",\"type\":\"run-usage\",\"phase\":\"metadata\",\"sessionId\":null,\"report\":null}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":5,\"createdAt\":\"2026-03-02T09:00:06.250Z\",\"type\":\"run-usage\",\"phase\":\"metadata\",\"sessionId\":null,\"report\":null}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: run-usage (phase+sessionId+report, metadata, report)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":6,\"createdAt\":\"2026-03-02T09:00:07.500Z\",\"type\":\"run-usage\",\"phase\":\"metadata\",\"sessionId\":\"00000000-0000-4000-8000-000000000005\",\"report\":{\"complete\":true,\"costUsd\":0,\"durationMs\":1,\"apiDurationMs\":0,\"models\":[]}}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":6,\"createdAt\":\"2026-03-02T09:00:07.500Z\",\"type\":\"run-usage\",\"phase\":\"metadata\",\"sessionId\":\"00000000-0000-4000-8000-000000000005\",\"report\":{\"complete\":true,\"costUsd\":0,\"durationMs\":1,\"apiDurationMs\":0,\"models\":[]}}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: run-status (status+message, running)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":7,\"createdAt\":\"2026-03-02T09:00:08.750Z\",\"type\":\"run-status\",\"status\":\"running\",\"message\":null}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":7,\"createdAt\":\"2026-03-02T09:00:08.750Z\",\"type\":\"run-status\",\"status\":\"running\",\"message\":null}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: run-usage (phase+sessionId+report, response, null report)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":8,\"createdAt\":\"2026-03-02T09:00:10.000Z\",\"type\":\"run-usage\",\"phase\":\"response\",\"sessionId\":null,\"report\":null}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":8,\"createdAt\":\"2026-03-02T09:00:10.000Z\",\"type\":\"run-usage\",\"phase\":\"response\",\"sessionId\":null,\"report\":null}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: thinking-delta (text)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":21,\"createdAt\":\"2026-03-02T09:00:11.250Z\",\"type\":\"thinking-delta\",\"text\":\"Unstreamed reasoning.\"}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":21,\"createdAt\":\"2026-03-02T09:00:11.250Z\",\"type\":\"thinking-delta\",\"text\":\"Unstreamed reasoning.\"}"
   },
   {
     "name": "golden failed run: message-start (messageId+role, assistant)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":9,\"createdAt\":\"2026-03-02T09:00:12.500Z\",\"type\":\"message-start\",\"messageId\":\"00000000-0000-4000-8000-000000000006\",\"role\":\"assistant\"}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":9,\"createdAt\":\"2026-03-02T09:00:12.500Z\",\"type\":\"message-start\",\"messageId\":\"00000000-0000-4000-8000-000000000006\",\"role\":\"assistant\"}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: tool-activity (callId+toolName+status+operation, pending, empty operation)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":13,\"createdAt\":\"2026-03-02T09:00:13.750Z\",\"type\":\"tool-activity\",\"callId\":\"tool-bash\",\"toolName\":\"Bash\",\"status\":\"pending\",\"operation\":{}}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":13,\"createdAt\":\"2026-03-02T09:00:13.750Z\",\"type\":\"tool-activity\",\"callId\":\"tool-bash\",\"toolName\":\"Bash\",\"status\":\"pending\",\"operation\":{}}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: tool-activity (callId+toolName+status+operation, running, command)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":14,\"createdAt\":\"2026-03-02T09:00:15.000Z\",\"type\":\"tool-activity\",\"callId\":\"tool-bash\",\"toolName\":\"Bash\",\"status\":\"running\",\"operation\":{\"command\":\"ls -la\"}}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":14,\"createdAt\":\"2026-03-02T09:00:15.000Z\",\"type\":\"tool-activity\",\"callId\":\"tool-bash\",\"toolName\":\"Bash\",\"status\":\"running\",\"operation\":{\"command\":\"ls -la\"}}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: tool-activity (callId+toolName+status+operation, running, path)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":16,\"createdAt\":\"2026-03-02T09:00:16.250Z\",\"type\":\"tool-activity\",\"callId\":\"tool-read\",\"toolName\":\"Read\",\"status\":\"running\",\"operation\":{\"path\":\"/workspace/pantry.md\"}}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":16,\"createdAt\":\"2026-03-02T09:00:16.250Z\",\"type\":\"tool-activity\",\"callId\":\"tool-read\",\"toolName\":\"Read\",\"status\":\"running\",\"operation\":{\"path\":\"/workspace/pantry.md\"}}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: tool-activity (callId+toolName+status+operation, completed, command)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":17,\"createdAt\":\"2026-03-02T09:00:17.500Z\",\"type\":\"tool-activity\",\"callId\":\"tool-bash\",\"toolName\":\"Bash\",\"status\":\"completed\",\"operation\":{\"command\":\"ls -la\"}}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":17,\"createdAt\":\"2026-03-02T09:00:17.500Z\",\"type\":\"tool-activity\",\"callId\":\"tool-bash\",\"toolName\":\"Bash\",\"status\":\"completed\",\"operation\":{\"command\":\"ls -la\"}}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: tool-activity (callId+toolName+status+operation, failed, path)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":18,\"createdAt\":\"2026-03-02T09:00:18.750Z\",\"type\":\"tool-activity\",\"callId\":\"tool-read\",\"toolName\":\"Read\",\"status\":\"failed\",\"operation\":{\"path\":\"/workspace/pantry.md\"}}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":18,\"createdAt\":\"2026-03-02T09:00:18.750Z\",\"type\":\"tool-activity\",\"callId\":\"tool-read\",\"toolName\":\"Read\",\"status\":\"failed\",\"operation\":{\"path\":\"/workspace/pantry.md\"}}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: tool-activity (callId+toolName+status+operation, running, empty operation)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":19,\"createdAt\":\"2026-03-02T09:00:20.000Z\",\"type\":\"tool-activity\",\"callId\":\"tool-grep\",\"toolName\":\"Grep\",\"status\":\"running\",\"operation\":{}}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":19,\"createdAt\":\"2026-03-02T09:00:20.000Z\",\"type\":\"tool-activity\",\"callId\":\"tool-grep\",\"toolName\":\"Grep\",\"status\":\"running\",\"operation\":{}}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: tool-activity (callId+toolName+status+operation, completed, empty operation)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":20,\"createdAt\":\"2026-03-02T09:00:21.250Z\",\"type\":\"tool-activity\",\"callId\":\"tool-grep\",\"toolName\":\"Grep\",\"status\":\"completed\",\"operation\":{}}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":20,\"createdAt\":\"2026-03-02T09:00:21.250Z\",\"type\":\"tool-activity\",\"callId\":\"tool-grep\",\"toolName\":\"Grep\",\"status\":\"completed\",\"operation\":{}}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: run-usage (phase+sessionId+report, response, report)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000007\",\"sequence\":34,\"createdAt\":\"2026-03-02T09:00:22.500Z\",\"type\":\"run-usage\",\"phase\":\"response\",\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"report\":{\"complete\":true,\"costUsd\":0,\"durationMs\":1,\"apiDurationMs\":0,\"models\":[]}}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000007\",\"sequence\":34,\"createdAt\":\"2026-03-02T09:00:22.500Z\",\"type\":\"run-usage\",\"phase\":\"response\",\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"report\":{\"complete\":true,\"costUsd\":0,\"durationMs\":1,\"apiDurationMs\":0,\"models\":[]}}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: run-status (status+message, completed)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":25,\"createdAt\":\"2026-03-02T09:00:23.750Z\",\"type\":\"run-status\",\"status\":\"completed\",\"message\":null}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":25,\"createdAt\":\"2026-03-02T09:00:23.750Z\",\"type\":\"run-status\",\"status\":\"completed\",\"message\":null}"
   },
   {
     "name": "golden run cancelled while awaiting approval: approval-requested (approvalId+toolName+callId+input+alwaysAllow)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":10,\"createdAt\":\"2026-03-02T09:00:25.000Z\",\"type\":\"approval-requested\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006\",\"toolName\":\"Bash\",\"callId\":\"cancel-bash\",\"input\":\"{\\\"command\\\":\\\"npm run bake\\\",\\\"description\\\":\\\"Bake\\\"}\",\"alwaysAllow\":{\"label\":\"`npm run` commands in pantry\"}}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":10,\"createdAt\":\"2026-03-02T09:00:25.000Z\",\"type\":\"approval-requested\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006\",\"toolName\":\"Bash\",\"callId\":\"cancel-bash\",\"input\":\"{\\\"command\\\":\\\"npm run bake\\\",\\\"description\\\":\\\"Bake\\\"}\",\"alwaysAllow\":{\"label\":\"`npm run` commands in pantry\"}}"
   },
   {
     "name": "golden ask mode approvals allowed: run-status (status+message, awaiting-approval)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":11,\"createdAt\":\"2026-03-02T09:00:26.250Z\",\"type\":\"run-status\",\"status\":\"awaiting-approval\",\"message\":\"Claude Code needs your decision before continuing.\"}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":11,\"createdAt\":\"2026-03-02T09:00:26.250Z\",\"type\":\"run-status\",\"status\":\"awaiting-approval\",\"message\":\"Claude Code needs your decision before continuing.\"}"
   },
   {
     "name": "golden ask mode approvals allowed: approval-resolved (approvalId+decision, allow)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":12,\"createdAt\":\"2026-03-02T09:00:27.500Z\",\"type\":\"approval-resolved\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006\",\"decision\":\"allow\"}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":12,\"createdAt\":\"2026-03-02T09:00:27.500Z\",\"type\":\"approval-resolved\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006\",\"decision\":\"allow\"}"
   },
   {
     "name": "golden ask mode approvals allowed: approval-requested (approvalId+toolName+callId+input+questions)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":15,\"createdAt\":\"2026-03-02T09:00:28.750Z\",\"type\":\"approval-requested\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000007\",\"toolName\":\"AskUserQuestion\",\"callId\":\"ask-question\",\"input\":\"{\\\"questions\\\":[{\\\"question\\\":\\\"Which shelf should hold the flour?\\\",\\\"header\\\":\\\"Shelf\\\",\\\"options\\\":[{\\\"label\\\":\\\"Top\\\",\\\"description\\\":\\\"The top shelf\\\"},{\\\"label\\\":\\\"Bottom\\\",\\\"description\\\":\\\"The bottom shelf\\\"}],\\\"multiSelect\\\":false}]}\",\"questions\":[{\"question\":\"Which shelf should hold the flour?\",\"options\":[{\"label\":\"Top\",\"description\":\"The top shelf\"},{\"label\":\"Bottom\",\"description\":\"The bottom shelf\"}],\"multiSelect\":false}]}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":15,\"createdAt\":\"2026-03-02T09:00:28.750Z\",\"type\":\"approval-requested\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000007\",\"toolName\":\"AskUserQuestion\",\"callId\":\"ask-question\",\"input\":\"{\\\"questions\\\":[{\\\"question\\\":\\\"Which shelf should hold the flour?\\\",\\\"header\\\":\\\"Shelf\\\",\\\"options\\\":[{\\\"label\\\":\\\"Top\\\",\\\"description\\\":\\\"The top shelf\\\"},{\\\"label\\\":\\\"Bottom\\\",\\\"description\\\":\\\"The bottom shelf\\\"}],\\\"multiSelect\\\":false}]}\",\"questions\":[{\"question\":\"Which shelf should hold the flour?\",\"options\":[{\"label\":\"Top\",\"description\":\"The top shelf\"},{\"label\":\"Bottom\",\"description\":\"The bottom shelf\"}],\"multiSelect\":false}]}"
   },
   {
     "name": "golden ask mode approval denied: approval-requested (approvalId+toolName+callId+input)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":10,\"createdAt\":\"2026-03-02T09:00:30.000Z\",\"type\":\"approval-requested\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006\",\"toolName\":\"Write\",\"callId\":\"ask-write\",\"input\":\"{\\\"file_path\\\":\\\"/tmp/chef-fixture/pantry/notes.md\\\",\\\"content\\\":\\\"Pantry notes\\\"}\"}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":10,\"createdAt\":\"2026-03-02T09:00:30.000Z\",\"type\":\"approval-requested\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006\",\"toolName\":\"Write\",\"callId\":\"ask-write\",\"input\":\"{\\\"file_path\\\":\\\"/tmp/chef-fixture/pantry/notes.md\\\",\\\"content\\\":\\\"Pantry notes\\\"}\"}"
   },
   {
     "name": "golden ask mode approval denied: approval-resolved (approvalId+decision, deny)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":12,\"createdAt\":\"2026-03-02T09:00:31.250Z\",\"type\":\"approval-resolved\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006\",\"decision\":\"deny\"}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":12,\"createdAt\":\"2026-03-02T09:00:31.250Z\",\"type\":\"approval-resolved\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006\",\"decision\":\"deny\"}"
   },
   {
     "name": "golden failed run: run-status (status+message, failed)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":13,\"createdAt\":\"2026-03-02T09:00:33.750Z\",\"type\":\"run-status\",\"status\":\"failed\",\"message\":\"Controlled CLI lost the inventory.\"}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":13,\"createdAt\":\"2026-03-02T09:00:33.750Z\",\"type\":\"run-status\",\"status\":\"failed\",\"message\":\"Controlled CLI lost the inventory.\"}"
   },
   {
-    "name": "golden delegated child run: run-started (parentRunId+task+tools)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000007\",\"sequence\":14,\"createdAt\":\"2026-03-02T09:00:35.000Z\",\"type\":\"run-started\",\"parentRunId\":\"00000000-0000-4000-8000-000000000003\",\"task\":\"{\\\"steps\\\":[{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"message_start\\\",\\\"message\\\":{\\\"id\\\":\\\"msg-child\\\",\\\"type\\\":\\\"message\\\",\\\"role\\\":\\\"assistant\\\",\\\"model\\\":\\\"controlled-cli\\\",\\\"content\\\":[],\\\"stop_reason\\\":null,\\\"stop_sequence\\\":null,\\\"usage\\\":{\\\"input_tokens\\\":0,\\\"output_tokens\\\":0}}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_start\\\",\\\"index\\\":0,\\\"content_block\\\":{\\\"type\\\":\\\"tool_use\\\",\\\"id\\\":\\\"child-read\\\",\\\"name\\\":\\\"Read\\\",\\\"input\\\":{}}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_delta\\\",\\\"index\\\":0,\\\"delta\\\":{\\\"type\\\":\\\"input_json_delta\\\",\\\"partial_json\\\":\\\"{\\\\\\\"file_path\\\\\\\":\\\\\\\"/workspace/child.md\\\\\\\"}\\\"}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_stop\\\",\\\"index\\\":0}},{\\\"type\\\":\\\"user\\\",\\\"parent_tool_use_id\\\":null,\\\"message\\\":{\\\"role\\\":\\\"user\\\",\\\"content\\\":[{\\\"type\\\":\\\"tool_result\\\",\\\"tool_use_id\\\":\\\"child-read\\\",\\\"is_error\\\":false,\\\"content\\\":\\\"PRIVATE_TOOL_OUTPUT\\\"}]}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_delta\\\",\\\"index\\\":9,\\\"delta\\\":{\\\"type\\\":\\\"text_delta\\\",\\\"text\\\":\\\"The child read the label.\\\"}}}]}\",\"tools\":[\"Read\"]}"
+    "name": "golden delegated child run: run-started (parentRunId+mission+tools)",
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000007\",\"sequence\":14,\"createdAt\":\"2026-03-02T09:00:35.000Z\",\"type\":\"run-started\",\"parentRunId\":\"00000000-0000-4000-8000-000000000003\",\"mission\":\"{\\\"steps\\\":[{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"message_start\\\",\\\"message\\\":{\\\"id\\\":\\\"msg-child\\\",\\\"type\\\":\\\"message\\\",\\\"role\\\":\\\"assistant\\\",\\\"model\\\":\\\"controlled-cli\\\",\\\"content\\\":[],\\\"stop_reason\\\":null,\\\"stop_sequence\\\":null,\\\"usage\\\":{\\\"input_tokens\\\":0,\\\"output_tokens\\\":0}}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_start\\\",\\\"index\\\":0,\\\"content_block\\\":{\\\"type\\\":\\\"tool_use\\\",\\\"id\\\":\\\"child-read\\\",\\\"name\\\":\\\"Read\\\",\\\"input\\\":{}}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_delta\\\",\\\"index\\\":0,\\\"delta\\\":{\\\"type\\\":\\\"input_json_delta\\\",\\\"partial_json\\\":\\\"{\\\\\\\"file_path\\\\\\\":\\\\\\\"/workspace/child.md\\\\\\\"}\\\"}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_stop\\\",\\\"index\\\":0}},{\\\"type\\\":\\\"user\\\",\\\"parent_tool_use_id\\\":null,\\\"message\\\":{\\\"role\\\":\\\"user\\\",\\\"content\\\":[{\\\"type\\\":\\\"tool_result\\\",\\\"tool_use_id\\\":\\\"child-read\\\",\\\"is_error\\\":false,\\\"content\\\":\\\"PRIVATE_TOOL_OUTPUT\\\"}]}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_delta\\\",\\\"index\\\":9,\\\"delta\\\":{\\\"type\\\":\\\"text_delta\\\",\\\"text\\\":\\\"The child read the label.\\\"}}}]}\",\"tools\":[\"Read\"]}"
   },
   {
     "name": "golden delegated child run: run-usage (phase+sessionId+report, delegation, null report)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000007\",\"sequence\":16,\"createdAt\":\"2026-03-02T09:00:36.250Z\",\"type\":\"run-usage\",\"phase\":\"delegation\",\"sessionId\":null,\"report\":null}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000007\",\"sequence\":16,\"createdAt\":\"2026-03-02T09:00:36.250Z\",\"type\":\"run-usage\",\"phase\":\"delegation\",\"sessionId\":null,\"report\":null}"
   },
   {
     "name": "golden delegated child run: tool-activity (callId+toolName+status+operation, completed, path)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000007\",\"sequence\":19,\"createdAt\":\"2026-03-02T09:00:37.500Z\",\"type\":\"tool-activity\",\"callId\":\"child-read\",\"toolName\":\"Read\",\"status\":\"completed\",\"operation\":{\"path\":\"/workspace/child.md\"}}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000007\",\"sequence\":19,\"createdAt\":\"2026-03-02T09:00:37.500Z\",\"type\":\"tool-activity\",\"callId\":\"child-read\",\"toolName\":\"Read\",\"status\":\"completed\",\"operation\":{\"path\":\"/workspace/child.md\"}}"
   },
   {
     "name": "golden delegated child run: run-usage (phase+sessionId+report, delegation, report)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000007\",\"sequence\":22,\"createdAt\":\"2026-03-02T09:00:38.750Z\",\"type\":\"run-usage\",\"phase\":\"delegation\",\"sessionId\":\"00000000-0000-4000-8000-000000000009\",\"report\":{\"complete\":true,\"costUsd\":0,\"durationMs\":1,\"apiDurationMs\":0,\"models\":[]}}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000007\",\"sequence\":22,\"createdAt\":\"2026-03-02T09:00:38.750Z\",\"type\":\"run-usage\",\"phase\":\"delegation\",\"sessionId\":\"00000000-0000-4000-8000-000000000009\",\"report\":{\"complete\":true,\"costUsd\":0,\"durationMs\":1,\"apiDurationMs\":0,\"models\":[]}}"
   },
   {
     "name": "golden run cancelled while awaiting approval: run-status (status+message, cancelled)",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":12,\"createdAt\":\"2026-03-02T09:00:40.000Z\",\"type\":\"run-status\",\"status\":\"cancelled\",\"message\":\"Claude Code process terminated by signal SIGKILL\"}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":12,\"createdAt\":\"2026-03-02T09:00:40.000Z\",\"type\":\"run-status\",\"status\":\"cancelled\",\"message\":\"Claude Code process terminated by signal SIGKILL\"}"
   },
   {
     "name": "message-start with full context",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":1,\"type\":\"message-start\",\"messageId\":\"00000000-0000-4000-8000-000000000902\",\"role\":\"user\",\"context\":{\"mentions\":[{\"start\":0,\"end\":7,\"target\":{\"type\":\"repository\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\"}},{\"start\":8,\"end\":20,\"target\":{\"type\":\"file\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"path\":\"src/index.ts\"}},{\"start\":21,\"end\":25,\"target\":{\"type\":\"folder\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"path\":\"src\"}},{\"start\":26,\"end\":32,\"target\":{\"type\":\"skill\",\"name\":\"review:pr\"}},{\"start\":33,\"end\":40,\"target\":{\"type\":\"thread\",\"threadId\":\"00000000-0000-4000-8000-000000000904\"}}],\"attachments\":[{\"id\":\"00000000-0000-4000-8000-000000000905\",\"name\":\"screenshot.png\",\"mediaType\":\"image/png\",\"size\":2048}]}}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":1,\"type\":\"message-start\",\"messageId\":\"00000000-0000-4000-8000-000000000902\",\"role\":\"user\",\"context\":{\"mentions\":[{\"start\":0,\"end\":7,\"target\":{\"type\":\"repository\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\"}},{\"start\":8,\"end\":20,\"target\":{\"type\":\"file\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"path\":\"src/index.ts\"}},{\"start\":21,\"end\":25,\"target\":{\"type\":\"folder\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"path\":\"src\"}},{\"start\":26,\"end\":32,\"target\":{\"type\":\"skill\",\"name\":\"review:pr\"}},{\"start\":33,\"end\":40,\"target\":{\"type\":\"mission\",\"missionId\":\"00000000-0000-4000-8000-000000000904\"}}],\"attachments\":[{\"id\":\"00000000-0000-4000-8000-000000000905\",\"name\":\"screenshot.png\",\"mediaType\":\"image/png\",\"size\":2048}]}}"
   },
   {
     "name": "message-start with empty context",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":2,\"type\":\"message-start\",\"messageId\":\"00000000-0000-4000-8000-000000000902\",\"role\":\"user\",\"context\":{\"mentions\":[],\"attachments\":[]}}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":2,\"type\":\"message-start\",\"messageId\":\"00000000-0000-4000-8000-000000000902\",\"role\":\"user\",\"context\":{\"mentions\":[],\"attachments\":[]}}"
   },
   {
     "name": "message-start assistant",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":3,\"type\":\"message-start\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"role\":\"assistant\"}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":3,\"type\":\"message-start\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"role\":\"assistant\"}"
   },
   {
     "name": "message-delta unicode",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":4,\"type\":\"message-delta\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"text\":\"Crème brûlée 🍮 — \\\"quoted\\\"\\n\\ttab \\\\ backslash  \"}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":4,\"type\":\"message-delta\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"text\":\"Crème brûlée 🍮 — \\\"quoted\\\"\\n\\ttab \\\\ backslash  \"}"
   },
   {
     "name": "message-delta empty text",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":5,\"type\":\"message-delta\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"text\":\"\"}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":5,\"type\":\"message-delta\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"text\":\"\"}"
   },
   {
     "name": "message-end with images",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":6,\"type\":\"message-end\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"images\":[{\"source\":\"/tmp/chef-fixture/out.png\",\"attachment\":{\"id\":\"00000000-0000-4000-8000-000000000907\",\"name\":\"out.png\",\"mediaType\":\"image/png\",\"size\":0}}]}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":6,\"type\":\"message-end\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"images\":[{\"source\":\"/tmp/chef-fixture/out.png\",\"attachment\":{\"id\":\"00000000-0000-4000-8000-000000000907\",\"name\":\"out.png\",\"mediaType\":\"image/png\",\"size\":0}}]}"
   },
   {
     "name": "message-end with empty images",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":7,\"type\":\"message-end\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"images\":[]}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":7,\"type\":\"message-end\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"images\":[]}"
   },
   {
     "name": "tool-activity with every operation field",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":8,\"type\":\"tool-activity\",\"callId\":\"toolu_01\",\"toolName\":\"Grep\",\"status\":\"failed\",\"operation\":{\"command\":\"rg flour\",\"path\":\"/tmp/chef-fixture/pantry\",\"pattern\":\"flour|sugar\"}}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":8,\"type\":\"tool-activity\",\"callId\":\"toolu_01\",\"toolName\":\"Grep\",\"status\":\"failed\",\"operation\":{\"command\":\"rg flour\",\"path\":\"/tmp/chef-fixture/pantry\",\"pattern\":\"flour|sugar\"}}"
   },
   {
     "name": "tool-activity pending",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":9,\"type\":\"tool-activity\",\"callId\":\"toolu_02\",\"toolName\":\"Read\",\"status\":\"pending\",\"operation\":{}}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":9,\"type\":\"tool-activity\",\"callId\":\"toolu_02\",\"toolName\":\"Read\",\"status\":\"pending\",\"operation\":{}}"
   },
   {
     "name": "run-usage delegation with null amounts",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":10,\"type\":\"run-usage\",\"phase\":\"delegation\",\"sessionId\":\"session-1\",\"report\":{\"complete\":false,\"costUsd\":null,\"durationMs\":null,\"apiDurationMs\":null,\"models\":[{\"model\":\"claude-sonnet\",\"costUsd\":null,\"inputTokens\":1,\"outputTokens\":null,\"cacheReadTokens\":null,\"cacheWriteTokens\":0}]}}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":10,\"type\":\"run-usage\",\"phase\":\"delegation\",\"sessionId\":\"session-1\",\"report\":{\"complete\":false,\"costUsd\":null,\"durationMs\":null,\"apiDurationMs\":null,\"models\":[{\"model\":\"claude-sonnet\",\"costUsd\":null,\"inputTokens\":1,\"outputTokens\":null,\"cacheReadTokens\":null,\"cacheWriteTokens\":0}]}}"
   },
   {
     "name": "run-usage fractional amounts",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":11,\"type\":\"run-usage\",\"phase\":\"response\",\"sessionId\":null,\"report\":{\"complete\":true,\"costUsd\":0.000123456789,\"durationMs\":1e+21,\"apiDurationMs\":12.5,\"models\":[]}}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":11,\"type\":\"run-usage\",\"phase\":\"response\",\"sessionId\":null,\"report\":{\"complete\":true,\"costUsd\":0.000123456789,\"durationMs\":1e+21,\"apiDurationMs\":12.5,\"models\":[]}}"
   },
   {
     "name": "run-status interrupted with message",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":12,\"type\":\"run-status\",\"status\":\"interrupted\",\"message\":\"Chef restarted before the run finished.\"}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":12,\"type\":\"run-status\",\"status\":\"interrupted\",\"message\":\"Chef restarted before the run finished.\"}"
   },
   {
     "name": "run-status failed with message",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":13,\"type\":\"run-status\",\"status\":\"failed\",\"message\":\"Couldn't process the request\"}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":13,\"type\":\"run-status\",\"status\":\"failed\",\"message\":\"Couldn't process the request\"}"
   },
   {
     "name": "run-status cancelled",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":14,\"type\":\"run-status\",\"status\":\"cancelled\",\"message\":null}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":14,\"type\":\"run-status\",\"status\":\"cancelled\",\"message\":null}"
   },
   {
     "name": "run-status awaiting-approval",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":15,\"type\":\"run-status\",\"status\":\"awaiting-approval\",\"message\":null}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":15,\"type\":\"run-status\",\"status\":\"awaiting-approval\",\"message\":null}"
   },
   {
     "name": "approval-requested without callId",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":16,\"type\":\"approval-requested\",\"approvalId\":\"approval-1\",\"toolName\":\"Bash\",\"input\":\"{}\"}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":16,\"type\":\"approval-requested\",\"approvalId\":\"approval-1\",\"toolName\":\"Bash\",\"input\":\"{}\"}"
   },
   {
     "name": "approval-requested with every optional field",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":17,\"type\":\"approval-requested\",\"approvalId\":\"approval-2\",\"toolName\":\"AskUserQuestion\",\"callId\":\"toolu_03\",\"input\":\"{\\\"question\\\":\\\"x\\\"}\",\"questions\":[{\"question\":\"Pick\",\"options\":[],\"multiSelect\":true}],\"alwaysAllow\":{\"label\":\"Always\"}}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":17,\"type\":\"approval-requested\",\"approvalId\":\"approval-2\",\"toolName\":\"AskUserQuestion\",\"callId\":\"toolu_03\",\"input\":\"{\\\"question\\\":\\\"x\\\"}\",\"questions\":[{\"question\":\"Pick\",\"options\":[],\"multiSelect\":true}],\"alwaysAllow\":{\"label\":\"Always\"}}"
   },
   {
     "name": "approval-resolved deny",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":18,\"type\":\"approval-resolved\",\"approvalId\":\"approval-2\",\"decision\":\"deny\"}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":18,\"type\":\"approval-resolved\",\"approvalId\":\"approval-2\",\"decision\":\"deny\"}"
   },
   {
     "name": "run-started with no tools",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":19,\"type\":\"run-started\",\"parentRunId\":\"00000000-0000-4000-8000-000000000908\",\"task\":\"Read the label\",\"tools\":[]}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":19,\"type\":\"run-started\",\"parentRunId\":\"00000000-0000-4000-8000-000000000908\",\"mission\":\"Read the label\",\"tools\":[]}"
   },
   {
     "name": "thinking-delta",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":20,\"type\":\"thinking-delta\",\"text\":\"Weighing options.\"}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":20,\"type\":\"thinking-delta\",\"text\":\"Weighing options.\"}"
   },
   {
     "name": "event with an unknown legacy property",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":21,\"type\":\"run-status\",\"status\":\"running\",\"message\":null,\"harness\":\"claude\"}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":21,\"type\":\"run-status\",\"status\":\"running\",\"message\":null,\"harness\":\"claude\"}"
   },
   {
     "name": "event with keys in non-schema order",
-    "schema": "ConversationEvent",
-    "stored": "{\"type\":\"message-delta\",\"text\":\"reordered\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"sequence\":22,\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"threadId\":\"00000000-0000-4000-8000-000000000900\"}"
+    "schema": "ThreadEvent",
+    "stored": "{\"type\":\"message-delta\",\"text\":\"reordered\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"sequence\":22,\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"missionId\":\"00000000-0000-4000-8000-000000000900\"}"
   },
   {
     "name": "nested unknown property in tool operation",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":23,\"type\":\"tool-activity\",\"callId\":\"toolu_04\",\"toolName\":\"Bash\",\"status\":\"running\",\"operation\":{\"command\":\"ls\",\"description\":\"List\"}}"
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":23,\"type\":\"tool-activity\",\"callId\":\"toolu_04\",\"toolName\":\"Bash\",\"status\":\"running\",\"operation\":{\"command\":\"ls\",\"description\":\"List\"}}"
   },
   {
     "name": "unknown event type",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":1,\"type\":\"compaction\"}",
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":1,\"type\":\"compaction\"}",
     "invalid": true
   },
   {
     "name": "sequence zero",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":0,\"type\":\"thinking-delta\",\"text\":\"x\"}",
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":0,\"type\":\"thinking-delta\",\"text\":\"x\"}",
     "invalid": true
   },
   {
     "name": "unknown run status",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":1,\"type\":\"run-status\",\"status\":\"paused\",\"message\":null}",
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":1,\"type\":\"run-status\",\"status\":\"paused\",\"message\":null}",
     "invalid": true
   },
   {
     "name": "empty tool callId",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":1,\"type\":\"tool-activity\",\"callId\":\"\",\"toolName\":\"Read\",\"status\":\"running\",\"operation\":{}}",
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":1,\"type\":\"tool-activity\",\"callId\":\"\",\"toolName\":\"Read\",\"status\":\"running\",\"operation\":{}}",
     "invalid": true
   },
   {
     "name": "non-UUID messageId",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":1,\"type\":\"message-delta\",\"messageId\":\"msg-1\",\"text\":\"x\"}",
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":1,\"type\":\"message-delta\",\"messageId\":\"msg-1\",\"text\":\"x\"}",
     "invalid": true
   },
   {
     "name": "missing nullable field",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":1,\"type\":\"run-status\",\"status\":\"running\"}",
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":1,\"type\":\"run-status\",\"status\":\"running\"}",
     "invalid": true
   },
   {
     "name": "null optional field",
-    "schema": "ConversationEvent",
-    "stored": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":1,\"type\":\"approval-requested\",\"approvalId\":\"a\",\"toolName\":\"Bash\",\"input\":\"{}\",\"callId\":null}",
+    "schema": "ThreadEvent",
+    "stored": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"sequence\":1,\"type\":\"approval-requested\",\"approvalId\":\"a\",\"toolName\":\"Bash\",\"input\":\"{}\",\"callId\":null}",
     "invalid": true
   },
   {
     "name": "malformed JSON",
-    "schema": "ConversationEvent",
+    "schema": "ThreadEvent",
     "stored": "{\"type\":",
     "invalid": true
   },
   {
     "name": "JSON null",
-    "schema": "ConversationEvent",
+    "schema": "ThreadEvent",
     "stored": "null",
     "invalid": true
   },
   {
     "name": "default layout",
-    "schema": "ThreadLayout",
-    "stored": "{\"rootId\":\"chat\",\"panes\":[{\"id\":\"chat\",\"kind\":\"chat\",\"repositoryId\":null,\"sessionId\":null}],\"groups\":[{\"id\":\"chat\",\"tabIds\":[\"chat\"],\"activeTabId\":\"chat\"}],\"splits\":[]}"
+    "schema": "MissionLayout",
+    "stored": "{\"rootId\":\"thread\",\"panes\":[{\"id\":\"thread\",\"kind\":\"thread\",\"repositoryId\":null,\"sessionId\":null}],\"groups\":[{\"id\":\"thread\",\"tabIds\":[\"thread\"],\"activeTabId\":\"thread\"}],\"splits\":[]}"
   },
   {
     "name": "split layout with every pane kind",
-    "schema": "ThreadLayout",
-    "stored": "{\"rootId\":\"split-1\",\"panes\":[{\"id\":\"chat\",\"kind\":\"chat\",\"repositoryId\":null,\"sessionId\":null},{\"id\":\"terminal\",\"kind\":\"terminal\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":\"00000000-0000-4000-8000-000000000910\"},{\"id\":\"changes\",\"kind\":\"changes\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":null},{\"id\":\"pr\",\"kind\":\"pull-request\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":null},{\"id\":\"terminal-2\",\"kind\":\"terminal\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":null}],\"groups\":[{\"id\":\"chat\",\"tabIds\":[\"chat\",\"pr\"],\"activeTabId\":\"pr\"},{\"id\":\"side\",\"tabIds\":[\"terminal\",\"changes\",\"terminal-2\"],\"activeTabId\":null}],\"splits\":[{\"id\":\"split-1\",\"orientation\":\"vertical\",\"first\":\"chat\",\"second\":\"side\",\"ratio\":62.5}]}"
+    "schema": "MissionLayout",
+    "stored": "{\"rootId\":\"split-1\",\"panes\":[{\"id\":\"thread\",\"kind\":\"thread\",\"repositoryId\":null,\"sessionId\":null},{\"id\":\"terminal\",\"kind\":\"terminal\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":\"00000000-0000-4000-8000-000000000910\"},{\"id\":\"changes\",\"kind\":\"changes\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":null},{\"id\":\"pr\",\"kind\":\"pull-request\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":null},{\"id\":\"terminal-2\",\"kind\":\"terminal\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":null}],\"groups\":[{\"id\":\"thread\",\"tabIds\":[\"thread\",\"pr\"],\"activeTabId\":\"pr\"},{\"id\":\"side\",\"tabIds\":[\"terminal\",\"changes\",\"terminal-2\"],\"activeTabId\":null}],\"splits\":[{\"id\":\"split-1\",\"orientation\":\"vertical\",\"first\":\"thread\",\"second\":\"side\",\"ratio\":62.5}]}"
   },
   {
     "name": "layout with no root",
-    "schema": "ThreadLayout",
-    "stored": "{\"rootId\":null,\"panes\":[{\"id\":\"chat\",\"kind\":\"chat\",\"repositoryId\":null,\"sessionId\":null}],\"groups\":[],\"splits\":[]}"
+    "schema": "MissionLayout",
+    "stored": "{\"rootId\":null,\"panes\":[{\"id\":\"thread\",\"kind\":\"thread\",\"repositoryId\":null,\"sessionId\":null}],\"groups\":[],\"splits\":[]}"
   },
   {
     "name": "legacy layout without groups",
-    "schema": "ThreadLayout",
-    "stored": "{\"rootId\":\"chat\",\"panes\":[{\"id\":\"chat\",\"kind\":\"chat\",\"repositoryId\":null,\"sessionId\":null}],\"splits\":[]}",
+    "schema": "MissionLayout",
+    "stored": "{\"rootId\":\"thread\",\"panes\":[{\"id\":\"thread\",\"kind\":\"thread\",\"repositoryId\":null,\"sessionId\":null}],\"splits\":[]}",
     "invalid": true
   },
   {
-    "name": "layout with two chat panes",
-    "schema": "ThreadLayout",
-    "stored": "{\"rootId\":\"chat\",\"panes\":[{\"id\":\"chat\",\"kind\":\"chat\",\"repositoryId\":null,\"sessionId\":null},{\"id\":\"chat-2\",\"kind\":\"chat\",\"repositoryId\":null,\"sessionId\":null}],\"groups\":[{\"id\":\"chat\",\"tabIds\":[\"chat\",\"chat-2\"],\"activeTabId\":\"chat\"}],\"splits\":[]}",
+    "name": "layout with two thread panes",
+    "schema": "MissionLayout",
+    "stored": "{\"rootId\":\"thread\",\"panes\":[{\"id\":\"thread\",\"kind\":\"thread\",\"repositoryId\":null,\"sessionId\":null},{\"id\":\"thread-2\",\"kind\":\"thread\",\"repositoryId\":null,\"sessionId\":null}],\"groups\":[{\"id\":\"thread\",\"tabIds\":[\"thread\",\"thread-2\"],\"activeTabId\":\"thread\"}],\"splits\":[]}",
     "invalid": true
   },
   {
     "name": "layout split ratio out of range",
-    "schema": "ThreadLayout",
-    "stored": "{\"rootId\":\"s\",\"panes\":[{\"id\":\"chat\",\"kind\":\"chat\",\"repositoryId\":null,\"sessionId\":null},{\"id\":\"changes\",\"kind\":\"changes\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":null}],\"groups\":[{\"id\":\"a\",\"tabIds\":[\"chat\"],\"activeTabId\":\"chat\"},{\"id\":\"b\",\"tabIds\":[\"changes\"],\"activeTabId\":\"changes\"}],\"splits\":[{\"id\":\"s\",\"orientation\":\"horizontal\",\"first\":\"a\",\"second\":\"b\",\"ratio\":95}]}",
+    "schema": "MissionLayout",
+    "stored": "{\"rootId\":\"s\",\"panes\":[{\"id\":\"thread\",\"kind\":\"thread\",\"repositoryId\":null,\"sessionId\":null},{\"id\":\"changes\",\"kind\":\"changes\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":null}],\"groups\":[{\"id\":\"a\",\"tabIds\":[\"thread\"],\"activeTabId\":\"thread\"},{\"id\":\"b\",\"tabIds\":[\"changes\"],\"activeTabId\":\"changes\"}],\"splits\":[{\"id\":\"s\",\"orientation\":\"horizontal\",\"first\":\"a\",\"second\":\"b\",\"ratio\":95}]}",
     "invalid": true
   },
   {

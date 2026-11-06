@@ -5,6 +5,7 @@ import { ThemeProvider } from "next-themes";
 import { createRoot } from "react-dom/client";
 
 import { router } from "./router";
+import { SoundEffects } from "./SoundEffects";
 
 import "./styles.css";
 
@@ -19,6 +20,7 @@ createRoot(root).render(
     <TooltipProvider delay={400}>
       <RouterProvider router={router} />
       <Toaster position="bottom-left" />
+      <SoundEffects />
     </TooltipProvider>
   </ThemeProvider>,
 );

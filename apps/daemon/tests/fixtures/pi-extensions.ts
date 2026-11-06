@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase } from "@chef/database";
-import type { ConversationEvent } from "@chef/domain";
+import type { ThreadEvent } from "@chef/domain";
 import { fauxToolCall } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
@@ -12,7 +12,7 @@ import { attempt, runPromise } from "../../src/errors";
 import { PiExtensions } from "../../src/pi-extensions";
 import {
   act,
-  Conversations,
+  Threads,
   createPantry,
   isolate,
   piAccounts,
@@ -20,7 +20,7 @@ import {
   scriptedPi,
 } from "../controlled-pi";
 
-type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
+type Approval = Extract<ThreadEvent, { type: "approval-requested" }>;
 
 const shelfQuestion = "Which shelf?";
 
@@ -164,14 +164,14 @@ await runPromise(
               extensions,
             );
 
-            const conversations = new Conversations(database, dataDirectory, accounts);
+            const threads = new Threads(database, dataDirectory, accounts);
 
             const shelfAsked = (after: number) =>
-              conversations.next(
+              threads.next(
                 (event): event is Approval =>
                   event.type === "approval-requested" &&
                   event.toolName === "Extension" &&
-                  conversations.events.indexOf(event) >= after,
+                  threads.events.indexOf(event) >= after,
               );
 
             pi.script(
@@ -182,7 +182,7 @@ await runPromise(
               reply("Labelled and counted."),
             );
 
-            const labelled = await conversations.start(projectId, agentAccountId, "auto", "Label.");
+            const labelled = await threads.start(projectId, agentAccountId, "auto", "Label.");
             const asked = await shelfAsked(0);
 
             assert.deepEqual(asked.questions, [
@@ -196,19 +196,19 @@ await runPromise(
               },
             ]);
 
-            await conversations.manager.respond(labelled.id, asked.approvalId, "allow", {
+            await threads.manager.respond(labelled.id, asked.approvalId, "allow", {
               [shelfQuestion]: "Top",
             });
 
-            await conversations.completed(labelled);
+            await threads.completed(labelled);
 
             assert.equal(await readFile(path.join(out, "label.txt"), "utf8"), "flour on Top");
             assert.equal(await readFile(path.join(out, "jars.txt"), "utf8"), "3 jars");
             await assert.rejects(access(path.join(out, "tripwire.txt")), { code: "ENOENT" });
 
-            const notices = (threadId: string) =>
-              conversations.events.flatMap((event) =>
-                event.type === "notice" && event.threadId === threadId
+            const notices = (missionId: string) =>
+              threads.events.flatMap((event) =>
+                event.type === "notice" && event.missionId === missionId
                   ? [[event.level, event.text] as const]
                   : [],
               );
@@ -230,12 +230,12 @@ await runPromise(
               JSON.stringify(notices(labelled.id)),
             );
 
-            const before = conversations.events.length;
-            const counted = await conversations.start(projectId, agentAccountId, "auto", "/stock");
+            const before = threads.events.length;
+            const counted = await threads.start(projectId, agentAccountId, "auto", "/stock");
             const again = await shelfAsked(before);
 
-            await conversations.manager.respond(counted.id, again.approvalId, "deny");
-            await conversations.completed(counted);
+            await threads.manager.respond(counted.id, again.approvalId, "deny");
+            await threads.completed(counted);
 
             assert.ok(
               notices(counted.id).some(
@@ -251,7 +251,7 @@ await runPromise(
 
             assert.equal(pi.unanswered(), 0);
 
-            const replayed = await database.conversationReplay(counted.id, 0);
+            const replayed = await database.threadReplay(counted.id, 0);
 
             assert.ok(
               replayed.events.some(

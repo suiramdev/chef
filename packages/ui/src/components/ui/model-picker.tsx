@@ -69,7 +69,7 @@ export interface ModelPickerProps {
 }
 
 const FAVORITES = "favorites"
-const LOCKED_REASON = "Locked to this thread"
+const LOCKED_REASON = "Locked to this mission"
 
 interface Row {
   key: string

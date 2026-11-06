@@ -1,7 +1,7 @@
 export { settingsSections } from "./config/sections";
 export { AgentAccountsSettings } from "./ui/AgentAccountsSettings";
 export { AppearanceSettings } from "./ui/AppearanceSettings";
-export { ArchivedThreadsSettings } from "./ui/ArchivedThreadsSettings";
+export { ArchivedMissionsSettings } from "./ui/ArchivedMissionsSettings";
 export { DevicesSettings } from "./ui/DevicesSettings";
 export { ExtensionsSettings } from "./ui/ExtensionsSettings";
 export { ForgesSettings } from "./ui/ForgesSettings";

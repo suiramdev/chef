@@ -2,17 +2,14 @@ import { mkdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { Database } from "@chef/database";
-import { draftBodyLimit } from "@chef/domain";
+import { draftBodyLimit, draftTitleLimit } from "@chef/domain";
 import type { ImproveDraftCommand } from "@chef/protocol";
 import { Option, Schema } from "effect";
 
 import type { AgentAccountManager } from "./agent-accounts";
-import { ConversationError } from "./conversations";
-import { makeGenerate, type Generate } from "./conversations/Generation";
-import {
-  GenerationRequests,
-  type GenerationRequestsConfig,
-} from "./conversations/GenerationRequests";
+import { ThreadError } from "./threads";
+import { makeGenerate, type Generate } from "./threads/Generation";
+import { GenerationRequests, type GenerationRequestsConfig } from "./threads/GenerationRequests";
 
 export const draftRequests: GenerationRequestsConfig = {
   timeout: 180_000,
@@ -26,14 +23,19 @@ export const draftRequests: GenerationRequestsConfig = {
 
 const readOnlyTools = ["Read", "Grep", "Glob"] as const;
 
-const Improved = Schema.Struct({ markdown: Schema.String });
+const Improved = Schema.Struct({ markdown: Schema.String, title: Schema.NullOr(Schema.String) });
 
 const improvedSchema = {
   type: "object",
   additionalProperties: false,
-  required: ["markdown"],
-  properties: { markdown: { type: "string", minLength: 1 } },
+  required: ["markdown", "title"],
+  properties: {
+    markdown: { type: "string", minLength: 1 },
+    title: { type: ["string", "null"], maxLength: draftTitleLimit },
+  },
 };
+
+export type ImprovedDraft = { markdown: string; title: string | null };
 
 export class DraftAssistant {
   private readonly requests = new GenerationRequests(draftRequests);
@@ -55,12 +57,12 @@ export class DraftAssistant {
     this.requests.close();
   }
 
-  improve(command: ImproveDraftCommand): Promise<string> {
+  improve(command: ImproveDraftCommand): Promise<ImprovedDraft> {
     return this.requests.run(command.requestId, async (signal) => {
       const { projects } = await this.database.snapshot();
       const project = projects.find((item) => item.id === command.projectId);
 
-      if (!project) throw new ConversationError("This project no longer exists.", "project");
+      if (!project) throw new ThreadError("This project no longer exists.", "project");
 
       const agent = await this.accounts.resolve(command.agentAccountId);
       const primary = project.repositories[0]?.repositoryPath;
@@ -70,18 +72,24 @@ export class DraftAssistant {
       const selection = command.selection?.trim() ? command.selection : null;
 
       const instructions = [
-        "You help a developer write a feature draft: a markdown spec that will later be sent to an AI coding agent as its task.",
+        "You help a developer write a feature draft: a markdown spec that will later be sent to an AI coding agent as its mission.",
         primary
           ? "You can read the project's code with Read, Grep and Glob. Use them when they make the draft more accurate: real file and module names, existing patterns, what already exists. Never modify anything, never invent files or APIs you haven't seen."
           : "You can't read any code for this project: work from the draft alone and never invent files or APIs.",
         "Apply the developer's instruction. Write in the same language as the draft. Keep every concrete detail that the instruction doesn't ask you to change. Stay concise and use markdown (headings, lists, `- [ ]` checklists, code) only where it helps.",
-        "Don't implement the feature or answer as a chat: return only the new markdown.",
+        "Don't implement the feature or answer as a thread: return only the new markdown.",
         selection
-          ? "Rewrite only the selected excerpt. Return the replacement for that excerpt alone; the rest of the draft is context."
-          : "Rewrite the whole draft and return the complete new draft.",
+          ? "Rewrite only the selected excerpt. Return the replacement for that excerpt alone in `markdown`; the rest of the draft is context."
+          : "Rewrite the whole draft and return the complete new draft in `markdown`.",
+        selection
+          ? `Return a new plain-text title (at most ${draftTitleLimit} characters, no markdown) in \`title\` only when the instruction explicitly asks to rename or retitle the draft; otherwise return null.`
+          : `Return a new plain-text title (at most ${draftTitleLimit} characters, no markdown) in \`title\` only when the instruction asks for one or your rewrite makes the current title inaccurate; otherwise return null.`,
         "<instruction>",
         command.instruction.trim(),
         "</instruction>",
+        "<title>",
+        command.title,
+        "</title>",
         "<draft>",
         command.body,
         "</draft>",
@@ -104,16 +112,23 @@ export class DraftAssistant {
       const decoded = Schema.decodeUnknownOption(Improved)(result.structuredOutput);
 
       if (Option.isNone(decoded) || !decoded.value.markdown.trim())
-        throw new ConversationError("The AI returned an unexpected result. Try again.");
+        throw new ThreadError("The AI returned an unexpected result. Try again.");
 
       const markdown = decoded.value.markdown.trim();
 
       if (markdown.length > draftBodyLimit)
-        throw new ConversationError(
+        throw new ThreadError(
           "The AI's version is longer than 16,384 characters. Ask for something shorter.",
         );
 
-      return markdown;
+      const title = decoded.value.title?.trim() || null;
+
+      if (title !== null && title.length > draftTitleLimit)
+        throw new ThreadError(
+          `The AI's title is longer than ${draftTitleLimit} characters. Ask for something shorter.`,
+        );
+
+      return { markdown, title: title === command.title.trim() ? null : title };
     });
   }
 }

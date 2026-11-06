@@ -11,12 +11,6 @@ import type { RunUsage } from "@chef/domain";
 import { Effect } from "effect";
 
 import { commitMessageRequests } from "../src/commit-message";
-import { ConversationError } from "../src/conversations";
-import { makeGenerate, type Generation } from "../src/conversations/Generation";
-import {
-  GenerationRequests,
-  type GenerationRequestsConfig,
-} from "../src/conversations/GenerationRequests";
 import { cookAssistantRequests } from "../src/cook-assistant";
 import { draftRequests } from "../src/draft-assistant";
 import {
@@ -30,6 +24,12 @@ import { piDriver } from "../src/engines/pi/PiDriver";
 import { PiRuntime } from "../src/engines/pi/PiRuntime";
 import { rephraseRequests } from "../src/rephrase";
 import { SecretStore } from "../src/secrets";
+import { ThreadError } from "../src/threads";
+import { makeGenerate, type Generation } from "../src/threads/Generation";
+import {
+  GenerationRequests,
+  type GenerationRequestsConfig,
+} from "../src/threads/GenerationRequests";
 
 const dataDirectory = await realpath(await mkdtemp(path.join(tmpdir(), "chef-generation-")));
 
@@ -157,7 +157,7 @@ describe("one-shot generation helper", () => {
   });
 
   test("engine errors reject with the historical plain errors and turn failures with their cause", async () => {
-    const cause = new ConversationError("Pi returned an error.");
+    const cause = new ThreadError("Pi returned an error.");
     const outcomes = await Promise.all(
       [
         new EngineUnavailable({
@@ -185,7 +185,7 @@ describe("one-shot generation helper", () => {
 
   test("a signal aborted before the generation rejects with its reason without starting the engine", async () => {
     const controller = new AbortController();
-    const reason = new ConversationError("Rephrasing stopped.");
+    const reason = new ThreadError("Rephrasing stopped.");
     let started = false;
 
     controller.abort(reason);
@@ -205,7 +205,7 @@ describe("one-shot generation helper", () => {
 
   test("aborting the signal interrupts the engine and rejects with the abort reason", async () => {
     const controller = new AbortController();
-    const reason = new ConversationError("Stopped.");
+    const reason = new ThreadError("Stopped.");
     const started = Promise.withResolvers<void>();
     let interrupted = false;
 
@@ -245,7 +245,7 @@ describe("generation requests", () => {
       fakeEngines(() => Effect.never),
     )({ ...generation(signal), kind: "rephrase" });
 
-  test("cancel, close and the timeout reject with their own ConversationError", async () => {
+  test("cancel, close and the timeout reject with their own ThreadError", async () => {
     const requests = new GenerationRequests({ timeout: 60_000, messages });
     const timed = new GenerationRequests({ timeout: 1, messages });
 
@@ -254,10 +254,10 @@ describe("generation requests", () => {
     const closed = requests.run("closed", hanging).catch((cause) => cause);
     requests.close();
 
-    expect(await cancelled).toEqual(new ConversationError("Stopped by you."));
-    expect(await closed).toEqual(new ConversationError("The local service is shutting down."));
+    expect(await cancelled).toEqual(new ThreadError("Stopped by you."));
+    expect(await closed).toEqual(new ThreadError("The local service is shutting down."));
     expect(await timed.run("slow", hanging).catch((cause) => cause)).toEqual(
-      new ConversationError("Took too long."),
+      new ThreadError("Took too long."),
     );
   });
 
@@ -266,7 +266,7 @@ describe("generation requests", () => {
     const first = requests.run("same", hanging).catch((cause) => cause);
 
     expect(await requests.run("same", hanging).catch((cause) => cause)).toEqual(
-      new ConversationError("Already running."),
+      new ThreadError("Already running."),
     );
 
     requests.cancel("same");
@@ -275,9 +275,9 @@ describe("generation requests", () => {
     expect(await requests.run("same", async () => "again")).toBe("again");
   });
 
-  test("plain errors become ConversationErrors, falling back when empty; others pass through", async () => {
+  test("plain errors become ThreadErrors, falling back when empty; others pass through", async () => {
     const requests = new GenerationRequests({ timeout: 60_000, messages });
-    const own = new ConversationError("Pick a mention inside the prompt.", "context");
+    const own = new ThreadError("Pick a mention inside the prompt.", "context");
     const typed = new TypeError("Unexpected.");
 
     const outcomes = await Promise.all(
@@ -292,14 +292,14 @@ describe("generation requests", () => {
     );
 
     expect(outcomes).toEqual([
-      new ConversationError("Pi has no model provider configured."),
-      new ConversationError("Couldn't generate. Try again."),
+      new ThreadError("Pi has no model provider configured."),
+      new ThreadError("Couldn't generate. Try again."),
       own,
       typed,
     ]);
 
     expect(outcomes[2]).toBe(own);
-    expect(outcomes[0]).toBeInstanceOf(ConversationError);
+    expect(outcomes[0]).toBeInstanceOf(ThreadError);
   });
 });
 
@@ -380,10 +380,10 @@ describe("each caller keeps its own messages", () => {
 
       expect(outcomes).toEqual({
         timeout: expected.timeout,
-        busy: new ConversationError(expected.busy),
-        stopped: new ConversationError(expected.stopped),
-        timedOut: new ConversationError(expected.timedOut),
-        failed: new ConversationError(expected.failed),
+        busy: new ThreadError(expected.busy),
+        stopped: new ThreadError(expected.stopped),
+        timedOut: new ThreadError(expected.timedOut),
+        failed: new ThreadError(expected.failed),
       });
     });
 });

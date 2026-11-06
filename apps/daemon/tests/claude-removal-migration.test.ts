@@ -53,13 +53,13 @@ const runFixture = async (mode: "pi" | "claude-only" | "fresh") => {
 };
 
 test(
-  "a version 11 database with a Pi account moves its Claude Threads, bots and rephrase settings onto that account and drops Claude",
+  "a version 12 database with a Pi account moves its Claude Missions, bots and rephrase settings onto that account and drops Claude",
   () => runFixture("pi"),
   70_000,
 );
 
 test(
-  "a version 10 Claude-only database gains one Pi account that takes over its Claude Threads and bots",
+  "a version 11 Claude-only database gains one Pi account that takes over its Claude Missions and bots",
   () => runFixture("claude-only"),
   70_000,
 );

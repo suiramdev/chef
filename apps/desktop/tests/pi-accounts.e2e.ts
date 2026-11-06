@@ -9,7 +9,7 @@ async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
 
-test("Pi runs on its own providers and answers a Thread in auto", async () => {
+test("Pi runs on its own providers and answers a Mission in auto", async () => {
   test.setTimeout(120_000);
   const server = await startPiModelServer();
 
@@ -63,8 +63,8 @@ test("Pi runs on its own providers and answers a Thread in auto", async () => {
       location.hash = "/";
     });
 
-    await window.getByRole("link", { name: "New thread", exact: true }).click();
-    const form = window.getByRole("form", { name: "New thread", exact: true });
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
+    const form = window.getByRole("form", { name: "New mission", exact: true });
 
     await form.getByRole("button", { name: /^Model: / }).click();
     const picker = window.getByRole("dialog", {
@@ -85,9 +85,9 @@ test("Pi runs on its own providers and answers a Thread in auto", async () => {
     ).toBeVisible();
 
     await form.getByLabel("Prompt", { exact: true }).fill("Say hello from Pi");
-    await form.getByRole("button", { name: "Start conversation", exact: true }).click();
+    await form.getByRole("button", { name: "Start thread", exact: true }).click();
 
-    await expect(window).toHaveURL(/#\/threads\//);
+    await expect(window).toHaveURL(/#\/missions\//);
     await expect(
       window.getByRole("article", { name: "Pi message", exact: true }).last(),
     ).toContainText("Hi from Pi.", { timeout: 30_000 });
@@ -105,6 +105,6 @@ test("Pi runs on its own providers and answers a Thread in auto", async () => {
     expect(messageText(turns[1]?.messages.at(-1))).toContain("pi-auto-marker");
     expect(turns[1]?.messages.at(-1)?.role).toBe("tool");
 
-    await desktop.screenshot(test.info().outputPath("pi-thread.png"));
+    await desktop.screenshot(test.info().outputPath("pi-mission.png"));
   }).finally(() => server.close());
 });

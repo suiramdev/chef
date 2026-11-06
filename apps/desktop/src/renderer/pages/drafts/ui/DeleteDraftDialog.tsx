@@ -57,7 +57,7 @@ export function DeleteDraftDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete “{title}”?</AlertDialogTitle>
           <AlertDialogDescription>
-            The draft is removed for good. Threads it already started stay.
+            The draft is removed for good. Missions it already started stay.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

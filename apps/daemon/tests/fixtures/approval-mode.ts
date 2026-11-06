@@ -11,7 +11,7 @@ import { attempt, runPromise } from "../../src/errors";
 import {
   act,
   bash,
-  Conversations,
+  Threads,
   createPantry,
   isolate,
   piAccounts,
@@ -43,7 +43,7 @@ await runPromise(
             const projectId = await database.createProject("Pantry", [repository]);
             const pi = scriptedPi();
             const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
-            const conversations = new Conversations(database, dataDirectory, accounts, {
+            const threads = new Threads(database, dataDirectory, accounts, {
               answered: new Set(["auto-question", "ask-bash"]),
             });
 
@@ -72,27 +72,27 @@ await runPromise(
               reply("The flour goes on the top shelf."),
             );
 
-            const auto = await conversations.start(projectId, agentAccountId, "auto", "Tidy up.");
+            const auto = await threads.start(projectId, agentAccountId, "auto", "Tidy up.");
 
             assert.equal(auto.approvalMode, "auto");
 
-            const asked = await conversations.approval("auto-question");
+            const asked = await threads.approval("auto-question");
 
             assert.deepEqual(
               asked.questions?.map((item) => item.question),
               [question],
             );
 
-            await conversations.manager.respond(auto.id, asked.approvalId, "allow", {
+            await threads.manager.respond(auto.id, asked.approvalId, "allow", {
               [question]: "Top",
             });
 
-            await conversations.completed(auto);
-            assert.deepEqual(conversations.requestedCallIds(auto.id), ["auto-question"]);
+            await threads.completed(auto);
+            assert.deepEqual(threads.requestedCallIds(auto.id), ["auto-question"]);
             await assert.rejects(access(build), { code: "ENOENT" });
             assert.equal(await readFile(notes, "utf8"), "Pantry notes");
             assert.equal(
-              (await database.snapshot()).threads.find((thread) => thread.id === auto.id)
+              (await database.snapshot()).missions.find((mission) => mission.id === auto.id)
                 ?.approvalMode,
               "auto",
             );
@@ -100,11 +100,11 @@ await runPromise(
             await mkdir(build);
             pi.script(act(bash("ask-bash", "rm -rf build && git status")), reply("Cleaned."));
 
-            const ask = await conversations.start(projectId, agentAccountId, "ask", "Clean up.");
-            const bashApproval = await conversations.approval("ask-bash");
+            const ask = await threads.start(projectId, agentAccountId, "ask", "Clean up.");
+            const bashApproval = await threads.approval("ask-bash");
 
             assert.ok(
-              conversations.events.some(
+              threads.events.some(
                 (event) =>
                   event.type === "run-status" &&
                   event.runId === bashApproval.runId &&
@@ -113,10 +113,10 @@ await runPromise(
             );
 
             await access(build);
-            await conversations.manager.respond(ask.id, bashApproval.approvalId, "allow");
+            await threads.manager.respond(ask.id, bashApproval.approvalId, "allow");
 
-            await conversations.completed(ask);
-            assert.deepEqual(conversations.requestedCallIds(ask.id), ["ask-bash"]);
+            await threads.completed(ask);
+            assert.deepEqual(threads.requestedCallIds(ask.id), ["ask-bash"]);
             await assert.rejects(access(build), { code: "ENOENT" });
             assert.equal(pi.unanswered(), 0);
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),

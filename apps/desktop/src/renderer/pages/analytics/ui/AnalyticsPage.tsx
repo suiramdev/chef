@@ -48,7 +48,7 @@ const kinds: Record<
   }
 > = {
   reply: {
-    label: "Thread replies",
+    label: "Mission replies",
     icon: IconChatBubble7,
     swatch: "bg-chart-3",
     describe: (count) => `${plural(count, "reply", "replies")} doing the real work`,
@@ -57,13 +57,13 @@ const kinds: Record<
     label: "Titles and branch names",
     icon: IconPencilSparkle,
     swatch: "bg-chart-1",
-    describe: (count) => `${plural(count, "thread")} named for you`,
+    describe: (count) => `${plural(count, "mission")} named for you`,
   },
   delegation: {
     label: "Sub-agents",
     icon: IconAgents,
     swatch: "bg-chart-5",
-    describe: (count) => `${plural(count, "task")} handed off`,
+    describe: (count) => `${plural(count, "mission")} handed off`,
   },
   rephrase: {
     label: "Rephrasing",
@@ -118,9 +118,9 @@ function useSpending() {
   const { view } = useDesktopState();
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
-  const threads = view.status === "ready" ? view.snapshot.threads : [];
-  const revision = `${threads.length}:${threads.reduce(
-    (latest, thread) => (thread.lastActivityAt > latest ? thread.lastActivityAt : latest),
+  const missions = view.status === "ready" ? view.snapshot.missions : [];
+  const revision = `${missions.length}:${missions.reduce(
+    (latest, mission) => (mission.lastActivityAt > latest ? mission.lastActivityAt : latest),
     "",
   )}`;
 
@@ -175,7 +175,7 @@ function Total({ spending }: { spending: Spending }) {
         )}
       </p>
       <p className="text-sm text-pretty text-muted-foreground">
-        Across {plural(spending.threads.count, "thread")}
+        Across {plural(spending.missions.count, "mission")}
         {spending.since ? ` since ${sinceDay.format(new Date(spending.since))}` : ""}.
       </p>
       <p className="mt-1 flex items-center gap-1.5 text-sm">
@@ -262,7 +262,7 @@ function Fact({ label, value, note }: { label: string; value: ReactNode; note: R
 
 function NiceToKnow({ spending }: { spending: Spending }) {
   const known = facts(spending);
-  const priciest = spending.threads.priciest;
+  const priciest = spending.missions.priciest;
 
   return (
     <section data-rise="2" aria-labelledby="analytics-facts" className="flex flex-col gap-4">
@@ -271,8 +271,8 @@ function NiceToKnow({ spending }: { spending: Spending }) {
       </h2>
       <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <Fact
-          label="A typical thread"
-          value={known.averageThreadUsd === null ? "—" : money(known.averageThreadUsd)}
+          label="A typical mission"
+          value={known.averageMissionUsd === null ? "—" : money(known.averageMissionUsd)}
           note="Replies, titles and sub-agents included"
         />
         <Fact
@@ -297,13 +297,13 @@ function NiceToKnow({ spending }: { spending: Spending }) {
       </dl>
       {priciest && (
         <Link
-          to="/threads/$threadId"
-          params={{ threadId: priciest.threadId }}
+          to="/missions/$missionId"
+          params={{ missionId: priciest.missionId }}
           data-pressable
           className="flex items-center justify-between gap-3 rounded-xl border border-border/60 p-4 focus-visible:outline-2 focus-visible:outline-ring"
         >
           <span className="min-w-0">
-            <span className="block text-xs text-muted-foreground">Priciest thread</span>
+            <span className="block text-xs text-muted-foreground">Priciest mission</span>
             <span className="block truncate text-sm font-medium">{priciest.name}</span>
           </span>
           <span className="shrink-0 text-sm font-medium tabular-nums">
@@ -360,7 +360,7 @@ export function AnalyticsPage() {
       )}
       {!spending ? (
         load.status === "loading" && <Loading />
-      ) : spending.costUsd === 0 && spending.threads.count === 0 ? (
+      ) : spending.costUsd === 0 && spending.missions.count === 0 ? (
         <Empty>
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -368,12 +368,12 @@ export function AnalyticsPage() {
             </EmptyMedia>
             <EmptyTitle>Nothing spent yet</EmptyTitle>
             <EmptyDescription>
-              Start a thread and its replies, titles and rephrases show up here.
+              Start a mission and its replies, titles and rephrases show up here.
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
             <Button variant="outline" size="sm" render={<Link to="/" />}>
-              New thread
+              New mission
             </Button>
           </EmptyContent>
         </Empty>

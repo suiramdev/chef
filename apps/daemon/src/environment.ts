@@ -19,7 +19,7 @@ export function capabilities(tcpListening: boolean): Capabilities {
     ...Object.fromEntries(engines.map((harness) => [`engine:${harness}`, true])),
     hello: true,
     "command-scopes": true,
-    "conversation-replay": true,
+    "thread-replay": true,
     "terminal-replay": true,
     "agent-account-login": true,
     "request-payload-limit": requestPayloadLimit,

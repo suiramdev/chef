@@ -31,26 +31,26 @@ export function activityDays(events: ActivityEvents, since: string): ReadonlyArr
     let current = days.get(date);
 
     if (!current) {
-      current = { date, threads: 0, prompts: 0, durationMs: 0, costUsd: null };
+      current = { date, missions: 0, prompts: 0, durationMs: 0, costUsd: null };
       days.set(date, current);
     }
 
     return current;
   }
 
-  for (const createdAt of events.threadStarts) day(createdAt).threads++;
+  for (const createdAt of events.missionStarts) day(createdAt).missions++;
   for (const createdAt of events.prompts) day(createdAt).prompts++;
 
   const queries = new Map<string, (typeof events.cumulativeUsage)[number]>();
   const sessionCosts = new Map<string, number>();
 
   for (const event of events.cumulativeUsage) {
-    const query = `${event.threadId}:${event.runId}:${event.phase}`;
+    const query = `${event.missionId}:${event.runId}:${event.phase}`;
     queries.set(query, event);
     const cost = event.report?.costUsd;
 
     if (cost == null) continue;
-    const session = event.sessionId ? `${event.threadId}:${event.sessionId}` : query;
+    const session = event.sessionId ? `${event.missionId}:${event.sessionId}` : query;
     const previous = sessionCosts.get(session) ?? 0;
 
     if (cost <= previous) continue;

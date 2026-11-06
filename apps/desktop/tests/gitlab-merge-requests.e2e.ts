@@ -216,7 +216,7 @@ else if (args[0] === "api") process.stdout.write(${JSON.stringify(JSON.stringify
 else process.exit(1);
 `;
 
-test("GitLab merge requests show beside GitHub pull requests with their own badge, number and wording, a Thread creates, edits and merges its merge request through glab, and Settings switches only govern the repository picker", async () => {
+test("GitLab merge requests show beside GitHub pull requests with their own badge, number and wording, a Mission creates, edits and merges its merge request through glab, and Settings switches only govern the repository picker", async () => {
   await runEffect(
     Effect.tryPromise({
       try: () =>
@@ -311,7 +311,7 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
 
           const prompt = "Work in @billing and @web";
           const started = await request(window, {
-            type: "start-conversation",
+            type: "start-mission",
             projectId: project.id,
             agentAccountId: account.id,
             mode: "worktree",
@@ -335,7 +335,7 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
             approvalMode: "ask",
           });
 
-          if (started.type !== "conversation-started") throw new Error("Expected a conversation");
+          if (started.type !== "mission-started") throw new Error("Expected a thread");
           let workspaces: ReadonlyArray<{
             repositoryId: string;
             workspacePath: string;
@@ -347,8 +347,11 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
               const snapshot = await request(window, { type: "snapshot" });
 
               if (snapshot.type !== "snapshot") return undefined;
-              const thread = snapshot.snapshot.threads.find((item) => item.id === started.threadId);
-              workspaces = thread?.workspaces ?? [];
+              const mission = snapshot.snapshot.missions.find(
+                (item) => item.id === started.missionId,
+              );
+
+              workspaces = mission?.workspaces ?? [];
 
               return {
                 workspaces: workspaces.length,
@@ -358,16 +361,16 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
             .toEqual({ workspaces: 2, activeRuns: 0 });
 
           for (const item of workspaces)
-            await writeFile(path.join(item.workspacePath, "CHANGE.txt"), "Thread change\n");
+            await writeFile(path.join(item.workspacePath, "CHANGE.txt"), "Mission change\n");
 
           await window.evaluate((id) => {
-            location.hash = `/threads/${id}`;
-          }, started.threadId);
+            location.hash = `/missions/${id}`;
+          }, started.missionId);
 
           const billingId = project.repositories.find((item) => item.name === "billing")?.id;
           const branch = workspaces.find((item) => item.repositoryId === billingId)?.branch;
 
-          if (!branch) throw new Error("Expected the billing Thread branch");
+          if (!branch) throw new Error("Expected the billing Mission branch");
           const section = window.getByRole("region", { name: "Merge requests", exact: true });
 
           await expect(
@@ -381,7 +384,7 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
             ),
           ).toBeVisible();
 
-          await desktop.screenshot(test.info().outputPath("gitlab-thread-unknown-remote.png"));
+          await desktop.screenshot(test.info().outputPath("gitlab-mission-unknown-remote.png"));
 
           await section.getByRole("button", { name: "Create merge request", exact: true }).click();
           const form = section.getByRole("form", { name: "Create merge request", exact: true });

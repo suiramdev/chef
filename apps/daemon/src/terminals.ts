@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import type { Database } from "@chef/database";
 import type { TerminalEvent, TerminalSession } from "@chef/domain";
 import type { TerminalReplay } from "@chef/protocol";
-import { Effect, Result } from "effect";
+import { Effect, Match, Result } from "effect";
 import { spawn, type IDisposable, type IPty } from "node-pty";
 
 import { attempt, hasErrorCode, runPromise } from "./errors";
@@ -74,12 +74,12 @@ export class TerminalManager {
   ) {}
 
   open(
-    threadId: string,
+    missionId: string,
     cols: number,
     rows: number,
     repositoryId?: string,
   ): Promise<TerminalSession> {
-    const operation = this.openTerminal(threadId, cols, rows, repositoryId);
+    const operation = this.openTerminal(missionId, cols, rows, repositoryId);
     this.opening.add(operation);
     void operation.then(
       () => this.opening.delete(operation),
@@ -90,26 +90,26 @@ export class TerminalManager {
   }
 
   private async openTerminal(
-    threadId: string,
+    missionId: string,
     cols: number,
     rows: number,
     repositoryId?: string,
   ): Promise<TerminalSession> {
     this.ensureOpen();
-    const thread = (await this.database.snapshot()).threads.find((item) => item.id === threadId);
+    const mission = (await this.database.snapshot()).missions.find((item) => item.id === missionId);
 
-    if (!thread) throw new TerminalError("This Thread no longer exists.");
+    if (!mission) throw new TerminalError("This Mission no longer exists.");
     const workspace = repositoryId
-      ? thread.workspaces.find((item) => item.repositoryId === repositoryId)
-      : thread.workspaces.length === 1
-        ? thread.workspaces[0]
+      ? mission.workspaces.find((item) => item.repositoryId === repositoryId)
+      : mission.workspaces.length === 1
+        ? mission.workspaces[0]
         : undefined;
 
     if (!workspace)
       throw new TerminalError(
-        thread.workspaces.length > 1
+        mission.workspaces.length > 1
           ? "Choose a Repository workspace before opening a terminal."
-          : "This Thread has no available Repository workspace.",
+          : "This Mission has no available Repository workspace.",
       );
 
     await runPromise(
@@ -125,7 +125,7 @@ export class TerminalManager {
         Effect.mapError(
           () =>
             new TerminalError(
-              "This Thread's workspace is unavailable. Restore it before opening a terminal.",
+              "This Mission's workspace is unavailable. Restore it before opening a terminal.",
             ),
         ),
       ),
@@ -182,8 +182,15 @@ export class TerminalManager {
     ])
       delete env[key];
 
+    const shellArgs = Match.value(process.platform).pipe(
+      Match.withReturnType<string[]>(),
+      Match.when("win32", () => []),
+      Match.when("darwin", () => ["-l", "-i"]),
+      Match.orElse(() => ["-i"]),
+    );
+
     const spawned = Result.try(() =>
-      spawn(shell, process.platform === "win32" ? [] : ["-i"], {
+      spawn(shell, shellArgs, {
         cwd: workspace.workspacePath,
         cols,
         rows,
@@ -204,7 +211,7 @@ export class TerminalManager {
     const terminal: LiveTerminal = {
       session: {
         id: randomUUID(),
-        threadId,
+        missionId,
         repositoryId: workspace.repositoryId,
         kind: "terminal",
         executionId: randomUUID(),

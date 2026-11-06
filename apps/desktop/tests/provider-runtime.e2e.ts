@@ -21,18 +21,18 @@ function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
 
-async function completedRuns(window: Page, threadId: string) {
+async function completedRuns(window: Page, missionId: string) {
   let completed = 0;
   let cursor = 0;
 
   for (;;) {
     const reply = await request(window, {
-      type: "conversation",
-      threadId,
+      type: "thread",
+      missionId,
       after: cursor,
     });
 
-    if (reply.type !== "conversation-state") throw new Error("Expected conversation replay");
+    if (reply.type !== "thread-state") throw new Error("Expected thread replay");
     completed += reply.events.filter(
       (event) => event.type === "run-status" && event.status === "completed",
     ).length;
@@ -149,7 +149,7 @@ test("Provider model settings reach the next Run and survive restart", async () 
 
       if (project.type !== "project-created") throw new Error("Expected a real empty Project");
       await window.getByRole("link", { name: "Exit settings", exact: true }).click();
-      await window.getByRole("link", { name: "New thread", exact: true }).click();
+      await window.getByRole("link", { name: "New mission", exact: true }).click();
       const picker = window.getByRole("button", { name: /^Model: / });
 
       await expect(picker).toHaveAccessibleName(/^Model: Fixture Lab/);
@@ -169,7 +169,7 @@ test("Provider model settings reach the next Run and survive restart", async () 
 
       await dialog.getByRole("option", { name: "Fixture Haiku", exact: true }).click();
       await window.getByLabel("Prompt", { exact: true }).fill("Use the configured runtime");
-      await window.getByRole("button", { name: "Start conversation", exact: true }).click();
+      await window.getByRole("button", { name: "Start thread", exact: true }).click();
 
       await expect
         .poll(() => sent(pi.server, "Use the configured runtime").map((item) => item.model))
@@ -244,9 +244,9 @@ test("The provider default model and effort drive runs that keep Default", async
       await expect.poll(savedDefault).toEqual({ model: "fixture/fixture-opus", effort: "high" });
 
       await window.getByRole("link", { name: "Exit settings", exact: true }).click();
-      await window.getByRole("link", { name: "New thread", exact: true }).click();
+      await window.getByRole("link", { name: "New mission", exact: true }).click();
       const form = window.getByRole("form", {
-        name: "New thread",
+        name: "New mission",
         exact: true,
       });
 
@@ -269,15 +269,15 @@ test("The provider default model and effort drive runs that keep Default", async
 
       await window.keyboard.press("Escape");
       await form.getByLabel("Prompt", { exact: true }).fill("Use the provider default");
-      await form.getByRole("button", { name: "Start conversation", exact: true }).click();
+      await form.getByRole("button", { name: "Start thread", exact: true }).click();
 
-      await expect(window).toHaveURL(/#\/threads\//);
+      await expect(window).toHaveURL(/#\/missions\//);
 
-      const threadId = decodeURIComponent(
-        (await window.evaluate(() => location.hash)).split("/threads/")[1]!.split(/[/?]/)[0]!,
+      const missionId = decodeURIComponent(
+        (await window.evaluate(() => location.hash)).split("/missions/")[1]!.split(/[/?]/)[0]!,
       );
 
-      await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(1);
+      await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(1);
       expect(sent(pi.server, "Use the provider default")).toEqual([
         { model: "fixture-opus", effort: "high" },
       ]);
@@ -294,8 +294,8 @@ test("The provider default model and effort drive runs that keep Default", async
       await expect(effort).toHaveCount(0);
 
       await window.evaluate((id) => {
-        location.hash = `/threads/${id}`;
-      }, threadId);
+        location.hash = `/missions/${id}`;
+      }, missionId);
 
       const chat = window.getByRole("form", {
         name: "Send message",
@@ -311,7 +311,7 @@ test("The provider default model and effort drive runs that keep Default", async
       await chat.getByLabel("Message", { exact: true }).fill("Follow the new default");
       await chat.getByLabel("Message", { exact: true }).press("Enter");
 
-      await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(2);
+      await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(2);
       expect(sent(pi.server, "Use the provider default", "Follow the new default")).toEqual([
         { model: "fixture-opus", effort: "high" },
         { model: "fixture-haiku", effort: null },
@@ -321,7 +321,7 @@ test("The provider default model and effort drive runs that keep Default", async
   );
 });
 
-test("The title model setting names new Threads with its own model", async () => {
+test("The title model setting names new Missions with its own model", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(
     async (desktop, pi) => {
@@ -368,7 +368,7 @@ test("The title model setting names new Threads with its own model", async () =>
         .toBe("fixture/fixture-haiku");
 
       const started = await request(window, {
-        type: "start-conversation",
+        type: "start-mission",
         projectId: project.projectId,
         agentAccountId: account.id,
         mode: "checkout",
@@ -379,10 +379,10 @@ test("The title model setting names new Threads with its own model", async () =>
         approvalMode: "ask",
       });
 
-      if (started.type !== "conversation-started") throw new Error("Expected a started Thread");
+      if (started.type !== "mission-started") throw new Error("Expected a started Mission");
 
       await expect
-        .poll(() => completedRuns(window, started.threadId), {
+        .poll(() => completedRuns(window, started.missionId), {
           timeout: 20_000,
         })
         .toBe(1);
@@ -397,7 +397,7 @@ test("The title model setting names new Threads with its own model", async () =>
 
       if (reply.type !== "snapshot") throw new Error("Expected authoritative snapshot");
 
-      expect(reply.snapshot.threads.find((item) => item.id === started.threadId)?.name).toBe(
+      expect(reply.snapshot.missions.find((item) => item.id === started.missionId)?.name).toBe(
         "Fixture conversation",
       );
     },
@@ -405,7 +405,7 @@ test("The title model setting names new Threads with its own model", async () =>
   );
 });
 
-test("Model and effort chosen per message reach each Run of the Thread", async () => {
+test("Model and effort chosen per message reach each Run of the Mission", async () => {
   test.setTimeout(90_000);
   await withPiDesktop(
     async (desktop, pi) => {
@@ -419,7 +419,7 @@ test("Model and effort chosen per message reach each Run of the Thread", async (
 
       if (project.type !== "project-created") throw new Error("Expected a real empty Project");
       const started = await request(window, {
-        type: "start-conversation",
+        type: "start-mission",
         projectId: project.projectId,
         agentAccountId: account.id,
         mode: "checkout",
@@ -430,24 +430,24 @@ test("Model and effort chosen per message reach each Run of the Thread", async (
         approvalMode: "ask",
       });
 
-      if (started.type !== "conversation-started") throw new Error("Expected a conversation");
-      const { threadId } = started;
+      if (started.type !== "mission-started") throw new Error("Expected a thread");
+      const { missionId } = started;
 
-      await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(1);
+      await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(1);
 
       expect(
         await request(window, {
           type: "send-message",
-          threadId,
+          missionId,
           prompt: "Now answer briefly",
           context: { mentions: [], attachmentIds: [] },
           model: "fixture/fixture-haiku",
           effort: "low",
           approvalMode: "ask",
         }),
-      ).toMatchObject({ type: "conversation-ack" });
+      ).toMatchObject({ type: "thread-ack" });
 
-      await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(2);
+      await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(2);
 
       expect(sent(pi.server, "Think hard and fast", "Now answer briefly")).toEqual([
         { model: "fixture-opus", effort: "high" },
@@ -468,7 +468,7 @@ test("Model and effort chosen per message reach each Run of the Thread", async (
 
       if (restored.type !== "snapshot") throw new Error("Expected authoritative snapshot");
 
-      expect(restored.snapshot.threads.find((thread) => thread.id === threadId)).toMatchObject({
+      expect(restored.snapshot.missions.find((mission) => mission.id === missionId)).toMatchObject({
         agentAccountId: account.id,
         model: "fixture/fixture-haiku",
         effort: "low",
@@ -544,9 +544,9 @@ test("The composer picks model and effort, then locks the provider for follow-up
 
       await desktop.resize(1280, 860);
       await theme("Light");
-      await window.getByRole("link", { name: "New thread", exact: true }).click();
+      await window.getByRole("link", { name: "New mission", exact: true }).click();
       const form = window.getByRole("form", {
-        name: "New thread",
+        name: "New mission",
         exact: true,
       });
 
@@ -556,7 +556,7 @@ test("The composer picks model and effort, then locks the provider for follow-up
       await expect(picker).toHaveAccessibleName("Model: Fixture Lab, Default (Fixture Opus)");
       await expect(traits).toHaveAccessibleName("Model options: Default effort");
 
-      await shot("composer-new-thread-light");
+      await shot("composer-new-mission-light");
 
       await picker.click();
       const dialog = window.getByRole("dialog", {
@@ -606,20 +606,20 @@ test("The composer picks model and effort, then locks the provider for follow-up
       await expect(traits).toHaveText("High");
 
       await form.getByLabel("Prompt", { exact: true }).fill("Plan the composer work");
-      await form.getByRole("button", { name: "Start conversation", exact: true }).click();
+      await form.getByRole("button", { name: "Start thread", exact: true }).click();
 
-      await expect(window).toHaveURL(/#\/threads\//);
+      await expect(window).toHaveURL(/#\/missions\//);
 
       const started = await request(window, { type: "snapshot" });
 
       if (started.type !== "snapshot") throw new Error("Expected authoritative snapshot");
-      const threadId = started.snapshot.threads[0]!.id;
+      const missionId = started.snapshot.missions[0]!.id;
 
-      expect(started.snapshot.threads[0]).toMatchObject({
+      expect(started.snapshot.missions[0]).toMatchObject({
         agentAccountId: account.id,
       });
 
-      await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(1);
+      await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(1);
 
       const chat = window.getByRole("form", {
         name: "Send message",
@@ -676,9 +676,9 @@ test("The composer picks model and effort, then locks the provider for follow-up
 
       await expect(picker).toHaveAccessibleName("Model: Fixture Lab, Default (Fixture Opus)");
 
-      await shot("composer-new-thread-narrow-dark");
+      await shot("composer-new-mission-narrow-dark");
       await desktop.resize(1280, 860);
-      await shot("composer-new-thread-dark");
+      await shot("composer-new-mission-dark");
       await picker.click();
 
       await expect(dialog.getByRole("option", { name: "Fixture Opus", exact: true })).toBeVisible();
@@ -698,8 +698,8 @@ test("The composer picks model and effort, then locks the provider for follow-up
       await shot("composer-traits-menu-dark");
       await window.keyboard.press("Escape");
       await window.evaluate((id) => {
-        location.hash = `/threads/${id}`;
-      }, threadId);
+        location.hash = `/missions/${id}`;
+      }, missionId);
 
       expect(hanging.requests.map((item) => item.aborted)).toEqual([false]);
 
@@ -713,7 +713,7 @@ test("The composer picks model and effort, then locks the provider for follow-up
   );
 });
 
-test("Attachments and file references reach the Run, round-trip in the transcript and stay owned by their Thread", async () => {
+test("Attachments and file references reach the Run, round-trip in the transcript and stay owned by their Mission", async () => {
   test.setTimeout(90_000);
   await withPiDesktop(async (desktop, pi) => {
     const repository = path.join(desktop.directory, "projects", "pantry");
@@ -812,7 +812,7 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
     ];
 
     const started = await request(window, {
-      type: "start-conversation",
+      type: "start-mission",
       projectId: created.projectId,
       agentAccountId: account.id,
       mode: "checkout",
@@ -826,14 +826,14 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
       approvalMode: "ask",
     });
 
-    if (started.type !== "conversation-started") throw new Error("Expected a conversation");
-    const { threadId } = started;
+    if (started.type !== "mission-started") throw new Error("Expected a thread");
+    const { missionId } = started;
 
-    await expect.poll(() => completedRuns(window, threadId), { timeout: 20_000 }).toBe(1);
+    await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(1);
 
-    const replay = await request(window, { type: "conversation", threadId });
+    const replay = await request(window, { type: "thread", missionId });
 
-    if (replay.type !== "conversation-state") throw new Error("Expected conversation replay");
+    if (replay.type !== "thread-state") throw new Error("Expected thread replay");
 
     expect(
       replay.events.find((event) => event.type === "message-start" && event.role === "user"),
@@ -841,7 +841,7 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
       context: { mentions, attachments: [image.attachment, text.attachment] },
     });
 
-    const workspace = replay.thread.workspaces.find((item) => item.repositoryId === pantry.id);
+    const workspace = replay.mission.workspaces.find((item) => item.repositoryId === pantry.id);
 
     if (!workspace) throw new Error("Expected the referenced Repository workspace");
     const response = pi.server
@@ -870,7 +870,7 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
     expect(
       await request(window, {
         type: "attachment-content",
-        threadId,
+        missionId,
         attachmentId: image.attachment.id,
       }),
     ).toMatchObject({
@@ -880,7 +880,7 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
     });
 
     const other = await request(window, {
-      type: "start-conversation",
+      type: "start-mission",
       projectId: created.projectId,
       agentAccountId: account.id,
       mode: "checkout",
@@ -891,22 +891,22 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
       approvalMode: "ask",
     });
 
-    if (other.type !== "conversation-started") throw new Error("Expected a second conversation");
+    if (other.type !== "mission-started") throw new Error("Expected a second thread");
 
     expect(
       await request(window, {
         type: "attachment-content",
-        threadId: other.threadId,
+        missionId: other.missionId,
         attachmentId: image.attachment.id,
       }),
     ).toMatchObject({ type: "error", field: "attachment" });
 
-    await expect.poll(() => completedRuns(window, other.threadId), { timeout: 20_000 }).toBe(1);
+    await expect.poll(() => completedRuns(window, other.missionId), { timeout: 20_000 }).toBe(1);
 
     expect(
       await request(window, {
         type: "send-message",
-        threadId: other.threadId,
+        missionId: other.missionId,
         prompt: "Reuse the shelf photo",
         context: { mentions: [], attachmentIds: [text.attachment.id] },
         model: null,

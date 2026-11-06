@@ -142,11 +142,11 @@ export function ItemDetail({
               <Link
                 to="/"
                 search={{ projectId: item.projectId }}
-                state={() => ({ newThreadPrompt: issuePrompt(item) })}
+                state={() => ({ newMissionPrompt: issuePrompt(item) })}
               />
             }
           >
-            Start a thread
+            Start a mission
           </Button>
         )}
         <Button

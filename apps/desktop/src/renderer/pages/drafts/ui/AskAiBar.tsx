@@ -5,6 +5,7 @@ import { IconCrossMedium } from "@central-icons-react/round-outlined-radius-3-st
 import { IconListBullets } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconListBullets";
 import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
+import { IconText1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconText1";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -24,16 +25,20 @@ import { desktop, userMessage } from "../../../shared/api";
 type Phase =
   | { kind: "compose"; error: string | null }
   | { kind: "working"; instruction: string }
-  | { kind: "applied"; instruction: string };
+  | { kind: "applied"; instruction: string; retitled: boolean };
+
+export type AskAiResult = { markdown: string; title: string | null };
 
 const suggestions: ReadonlyArray<{ label: string; icon: ReactNode }> = [
   { label: "Improve writing", icon: <IconPencil /> },
   { label: "Acceptance criteria", icon: <IconListBullets /> },
   { label: "Ground in the code", icon: <IconCode /> },
+  { label: "Retitle", icon: <IconText1 /> },
 ];
 
 export function AskAiBar({
   selection,
+  title,
   body,
   projectId,
   agentAccountId,
@@ -43,11 +48,12 @@ export function AskAiBar({
   onClose,
 }: {
   selection: string | null;
+  title: string;
   body: string;
   projectId: string;
   agentAccountId: string | null;
   onWorkingChange(working: boolean): void;
-  onApply(markdown: string): void;
+  onApply(result: AskAiResult): void;
   onUndo(): void;
   onClose(): void;
 }) {
@@ -81,10 +87,11 @@ export function AskAiBar({
     setPhase({ kind: "working", instruction: request });
 
     try {
-      const markdown = await desktop.improveDraft({
+      const result = await desktop.improveDraft({
         requestId,
         projectId,
         agentAccountId,
+        title,
         body,
         selection,
         instruction: request,
@@ -92,8 +99,8 @@ export function AskAiBar({
 
       if (active.current !== requestId) return;
       active.current = null;
-      onApply(markdown);
-      setPhase({ kind: "applied", instruction: request });
+      onApply(result);
+      setPhase({ kind: "applied", instruction: request, retitled: result.title !== null });
       requestAnimationFrame(() => done.current?.focus());
     } catch (failure) {
       if (active.current !== requestId) return;
@@ -147,7 +154,7 @@ export function AskAiBar({
             <span className="flex min-w-0 flex-1 items-center gap-2 text-sm">
               <IconCheckmark1 aria-hidden="true" className="size-4 shrink-0 text-chart-2" />
               <span className="truncate" role="status">
-                {`Applied “${phase.instruction}” to ${target}`}
+                {`Applied “${phase.instruction}” to ${target}${phase.retitled ? " and title" : ""}`}
               </span>
             </span>
             <Button variant="ghost" size="sm" onClick={onUndo}>

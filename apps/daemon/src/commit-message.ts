@@ -2,20 +2,17 @@ import { mkdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { Database } from "@chef/database";
-import type { ThreadWorkspace } from "@chef/domain";
+import type { MissionWorkspace } from "@chef/domain";
 import type { GenerateCommitMessageCommand } from "@chef/protocol";
 import { Effect, Option, Schema } from "effect";
 
 import type { AgentAccountManager } from "./agent-accounts";
 import { changedFiles, git, gitText, workingText } from "./changes";
-import { ConversationError } from "./conversations";
-import { makeGenerate, type Generate } from "./conversations/Generation";
-import {
-  GenerationRequests,
-  type GenerationRequestsConfig,
-} from "./conversations/GenerationRequests";
 import { EngineRegistry } from "./engines/EngineRegistry";
 import { attempt, runPromise } from "./errors";
+import { ThreadError } from "./threads";
+import { makeGenerate, type Generate } from "./threads/Generation";
+import { GenerationRequests, type GenerationRequestsConfig } from "./threads/GenerationRequests";
 
 export const commitMessageRequests: GenerationRequestsConfig = {
   timeout: 90_000,
@@ -50,7 +47,7 @@ function clip(text: string, limit: number): string {
 }
 
 async function readDiff(
-  workspace: ThreadWorkspace,
+  workspace: MissionWorkspace,
   staged: boolean,
   signal: AbortSignal,
 ): Promise<{ stat: string; diff: string }> {
@@ -106,20 +103,20 @@ export class CommitMessageWriter {
   write(command: GenerateCommitMessageCommand): Promise<string> {
     return this.requests.run(command.requestId, async (signal) => {
       const snapshot = await this.database.snapshot();
-      const thread = snapshot.threads.find((item) => item.id === command.threadId);
+      const mission = snapshot.missions.find((item) => item.id === command.missionId);
 
-      const workspace = thread?.workspaces.find(
+      const workspace = mission?.workspaces.find(
         (item) => item.repositoryId === command.repositoryId,
       );
 
-      if (!thread || !workspace)
-        throw new ConversationError("This Thread has no such Repository workspace.");
+      if (!mission || !workspace)
+        throw new ThreadError("This Mission has no such Repository workspace.");
 
       const files = await changedFiles(workspace, signal);
       const staged = files.some((file) => file.staged);
       const included = files.filter((file) => file.staged === staged);
 
-      if (included.length === 0) throw new ConversationError("There's nothing to commit.");
+      if (included.length === 0) throw new ThreadError("There's nothing to commit.");
 
       const { stat, diff } = await readDiff(workspace, staged, signal);
       const untracked = staged ? [] : included.filter((file) => file.status === "untracked");
@@ -150,10 +147,10 @@ export class CommitMessageWriter {
       );
 
       const account =
-        writers.find((item) => item.id === thread.agentAccountId) ?? writers[0] ?? null;
+        writers.find((item) => item.id === mission.agentAccountId) ?? writers[0] ?? null;
 
       if (!account)
-        throw new ConversationError(
+        throw new ThreadError(
           "Add or turn on an agent account in Settings to write commit messages with AI.",
         );
 
@@ -212,7 +209,7 @@ export class CommitMessageWriter {
         : "";
 
       if (Option.isNone(decoded) || !subject)
-        throw new ConversationError("The AI returned an unexpected result. Try again.");
+        throw new ThreadError("The AI returned an unexpected result. Try again.");
 
       const body = decoded.value.body.trim();
 

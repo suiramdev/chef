@@ -5,12 +5,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase } from "@chef/database";
-import { defaultThreadLayout, type ConversationEvent } from "@chef/domain";
+import { defaultMissionLayout, type ThreadEvent } from "@chef/domain";
 import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
 
 import { attempt, runPromise } from "../../src/errors";
-import { restoreVersion11 } from "./claude-era-database";
+import { restoreVersion12 } from "./claude-era-database";
 
 const mode = process.argv[2];
 const withPi = mode === "pi";
@@ -18,9 +18,9 @@ const withPi = mode === "pi";
 const projectId = randomUUID();
 const profileAccountId = randomUUID();
 const piAccountId = randomUUID();
-const claudeThreadId = randomUUID();
-const profileThreadId = randomUUID();
-const piThreadId = randomUUID();
+const claudeMissionId = randomUUID();
+const profileMissionId = randomUUID();
+const piMissionId = randomUUID();
 const piSessionId = randomUUID();
 const firstRunId = randomUUID();
 const rewoundRunId = randomUUID();
@@ -33,7 +33,7 @@ const Names = Schema.decodeUnknownSync(Schema.Array(Schema.String));
 const Count = Schema.decodeUnknownSync(Schema.Number);
 
 const identity = (runId: string, sequence: number) => ({
-  threadId: claudeThreadId,
+  missionId: claudeMissionId,
   runId,
   sequence,
   createdAt,
@@ -44,7 +44,7 @@ const firstAnswer = randomUUID();
 const rewoundPrompt = randomUUID();
 const lastPrompt = randomUUID();
 
-const planApproval: ConversationEvent = {
+const planApproval: ThreadEvent = {
   ...identity(firstRunId, 4),
   type: "approval-requested",
   approvalId: `${firstRunId}:plan`,
@@ -53,7 +53,7 @@ const planApproval: ConversationEvent = {
   input: JSON.stringify({ plan }),
 };
 
-const keptHistory: ConversationEvent[] = [
+const keptHistory: ThreadEvent[] = [
   { ...identity(firstRunId, 1), type: "message-start", messageId: firstPrompt, role: "user" },
   { ...identity(firstRunId, 2), type: "message-delta", messageId: firstPrompt, text: "Tidy up." },
   { ...identity(firstRunId, 3), type: "message-end", messageId: firstPrompt },
@@ -72,7 +72,7 @@ const keptHistory: ConversationEvent[] = [
   { ...identity(lastRunId, 17), type: "run-status", status: "completed", message: null },
 ];
 
-const rewoundHistory: ConversationEvent[] = [
+const rewoundHistory: ThreadEvent[] = [
   { ...identity(rewoundRunId, 9), type: "message-start", messageId: rewoundPrompt, role: "user" },
   {
     ...identity(rewoundRunId, 10),
@@ -84,7 +84,7 @@ const rewoundHistory: ConversationEvent[] = [
     ...identity(rewoundChildRunId, 11),
     type: "run-started",
     parentRunId: rewoundRunId,
-    task: "Read the label",
+    mission: "Read the label",
     tools: [],
   },
   { ...identity(rewoundChildRunId, 12), type: "run-status", status: "completed", message: null },
@@ -96,7 +96,7 @@ const storedHistory = [
   ...rewoundHistory,
   {
     ...identity(rewoundRunId, 14),
-    type: "conversation-rewound",
+    type: "thread-rewound",
     runIds: [rewoundRunId, rewoundChildRunId],
   },
 ];
@@ -124,10 +124,10 @@ const bot = (name: string, harnessId: string, agentAccountId: string, position: 
 const claudeBot = bot("Sous", "claude", profileAccountId, 0);
 const piBot = bot("Pastry", "pi", piAccountId, 1);
 
-// SAFETY: reproduces what a Claude-era Chef stored: the default Claude account and a profile account with CLI runtime settings and models, Threads in fast and plan mode with a rewound run and a plan approval in their history, a Claude bot, and rephrase settings on Claude; version 11 may also hold a Pi account the user added, version 10 has no MCP tables yet.
+// SAFETY: reproduces what a Claude-era Chef stored: the default Claude account and a profile account with CLI runtime settings and models, Missions in fast and plan mode with a rewound run and a plan approval in their history, a Claude bot, and rephrase settings on Claude; version 12 may also hold a Pi account the user added, version 11 has no MCP tables yet.
 function seedClaudeEra(filename: string) {
   const db = new Sqlite(filename);
-  const claudeAccountId = restoreVersion11(db);
+  const claudeAccountId = restoreVersion12(db);
 
   db.prepare(
     "INSERT INTO agent_accounts (id, harness_id, name, config_directory, enabled) VALUES (?, 'claude', 'Work', ?, 1)",
@@ -166,18 +166,24 @@ function seedClaudeEra(filename: string) {
 
   db.prepare("INSERT INTO projects (id, name) VALUES (?, ?)").run(projectId, "Pantry");
 
-  const thread = db.prepare(
-    `INSERT INTO threads (id, project_id, name, mode, harness_id, agent_account_id, model, effort,
+  const mission = db.prepare(
+    `INSERT INTO missions (id, project_id, name, mode, harness_id, agent_account_id, model, effort,
       fast_mode, approval_mode, plan_mode, resume_token, layout_json, last_activity_at, last_read_at)
       VALUES (?, ?, ?, 'checkout', ?, ?, ?, ?, ?, 'auto', ?, ?, ?, ?, ?)`,
   );
 
-  const layout = JSON.stringify(defaultThreadLayout);
+  const thread = db.prepare(
+    `INSERT INTO threads (id, mission_id, created_at, resume_token, last_activity_at, last_read_at)
+      VALUES (?, ?, ?, ?, ?, ?)`,
+  );
+
+  const layout = JSON.stringify(defaultMissionLayout);
   const claudeToken = (value: string) =>
     JSON.stringify({ engine: "claude", value, cwd: "/tmp/pantry", resumeAt: randomUUID() });
 
-  thread.run(
-    claudeThreadId,
+  const claudeMissionToken = claudeToken(randomUUID());
+  mission.run(
+    claudeMissionId,
     projectId,
     "Claude pantry",
     "claude",
@@ -186,14 +192,17 @@ function seedClaudeEra(filename: string) {
     "max",
     1,
     1,
-    claudeToken(randomUUID()),
+    claudeMissionToken,
     layout,
     createdAt,
     createdAt,
   );
 
-  thread.run(
-    profileThreadId,
+  thread.run(claudeMissionId, claudeMissionId, createdAt, claudeMissionToken, createdAt, createdAt);
+
+  const profileMissionToken = claudeToken(randomUUID());
+  mission.run(
+    profileMissionId,
     projectId,
     "Profile pantry",
     "claude",
@@ -202,33 +211,62 @@ function seedClaudeEra(filename: string) {
     "low",
     0,
     1,
-    claudeToken(randomUUID()),
+    profileMissionToken,
     layout,
     createdAt,
     createdAt,
   );
 
-  const run = db.prepare(
-    "INSERT INTO conversation_runs (id, thread_id, status, parent_run_id, checkpoint) VALUES (?, ?, 'completed', ?, ?)",
+  thread.run(
+    profileMissionId,
+    profileMissionId,
+    createdAt,
+    profileMissionToken,
+    createdAt,
+    createdAt,
   );
 
-  run.run(firstRunId, claudeThreadId, null, JSON.stringify({ sessionId: randomUUID(), at: "t1" }));
+  const run = db.prepare(
+    "INSERT INTO thread_runs (id, mission_id, thread_id, status, parent_run_id, checkpoint) VALUES (?, ?, ?, 'completed', ?, ?)",
+  );
+
+  run.run(
+    firstRunId,
+    claudeMissionId,
+    claudeMissionId,
+    null,
+    JSON.stringify({ sessionId: randomUUID(), at: "t1" }),
+  );
+
   run.run(
     rewoundRunId,
-    claudeThreadId,
+    claudeMissionId,
+    claudeMissionId,
     null,
     JSON.stringify({ sessionId: randomUUID(), at: "t2" }),
   );
 
-  run.run(rewoundChildRunId, claudeThreadId, rewoundRunId, null);
-  run.run(lastRunId, claudeThreadId, null, JSON.stringify({ sessionId: randomUUID(), at: "t3" }));
+  run.run(rewoundChildRunId, claudeMissionId, claudeMissionId, rewoundRunId, null);
+  run.run(
+    lastRunId,
+    claudeMissionId,
+    claudeMissionId,
+    null,
+    JSON.stringify({ sessionId: randomUUID(), at: "t3" }),
+  );
 
   const event = db.prepare(
-    "INSERT INTO conversation_events (thread_id, run_id, sequence, event) VALUES (?, ?, ?, ?)",
+    "INSERT INTO thread_events (mission_id, thread_id, run_id, sequence, event) VALUES (?, ?, ?, ?, ?)",
   );
 
   for (const stored of storedHistory)
-    event.run(claudeThreadId, stored.runId, stored.sequence, JSON.stringify(stored));
+    event.run(
+      claudeMissionId,
+      claudeMissionId,
+      stored.runId,
+      stored.sequence,
+      JSON.stringify(stored),
+    );
 
   const insertBot = db.prepare(
     `INSERT INTO bots (id, name, title, description, instructions, image, harness_id, agent_account_id,
@@ -270,9 +308,11 @@ function seedClaudeEra(filename: string) {
     }),
   );
 
-  if (withPi)
-    thread.run(
-      piThreadId,
+  if (withPi) {
+    const piToken = JSON.stringify({ engine: "pi", value: piSessionId, cwd: "/tmp/pantry" });
+
+    mission.run(
+      piMissionId,
       projectId,
       "Pi pantry",
       "pi",
@@ -281,15 +321,17 @@ function seedClaudeEra(filename: string) {
       "high",
       0,
       0,
-      JSON.stringify({ engine: "pi", value: piSessionId, cwd: "/tmp/pantry" }),
+      piToken,
       layout,
       createdAt,
       createdAt,
     );
-  else
+
+    thread.run(piMissionId, piMissionId, createdAt, piToken, createdAt, createdAt);
+  } else
     db.exec(`DROP TABLE mcp_oauth_credentials;
       DROP TABLE mcp_servers;
-      PRAGMA user_version = 10;`);
+      PRAGMA user_version = 11;`);
 
   db.close();
 
@@ -297,8 +339,8 @@ function seedClaudeEra(filename: string) {
 }
 
 const dropped = {
-  threads: ["fast_mode", "plan_mode"],
-  conversation_runs: ["checkpoint"],
+  missions: ["fast_mode", "plan_mode"],
+  thread_runs: ["checkpoint"],
   agent_accounts: ["config_directory"],
   agent_account_settings: ["binary_path", "launch_arguments", "auto_compact_window"],
 };
@@ -332,9 +374,7 @@ function inspect(filename: string, claudeAccountIds: ReadonlyArray<string>) {
     piCredentials: Count(db.prepare("SELECT COUNT(*) FROM pi_credentials").pluck().get()),
     storedPlans: Count(
       db
-        .prepare(
-          "SELECT COUNT(*) FROM conversation_events WHERE json_type(event, '$.plan') IS NOT NULL",
-        )
+        .prepare("SELECT COUNT(*) FROM thread_events WHERE json_type(event, '$.plan') IS NOT NULL")
         .pluck()
         .get(),
     ),
@@ -377,7 +417,7 @@ const migrated = (filename: string) =>
       );
 
     assert.deepEqual(inspect(filename, claudeAccountIds), {
-      version: 13,
+      version: 14,
       droppedColumns: [],
       claudeRows: { accounts: 0, settings: 0, models: 0, credentials: 0 },
       piCredentials: withPi ? 1 : 0,
@@ -408,21 +448,21 @@ const migrated = (filename: string) =>
         titleModel: "anthropic/claude-haiku-4-5",
       });
 
-    const threadState = (id: string) => {
-      const thread = snapshot.threads.find((item) => item.id === id);
+    const missionState = (id: string) => {
+      const mission = snapshot.missions.find((item) => item.id === id);
 
       return {
-        harnessId: thread?.harnessId,
-        agentAccountId: thread?.agentAccountId,
-        model: thread?.model,
-        effort: thread?.effort,
-        approvalMode: thread?.approvalMode,
+        harnessId: mission?.harnessId,
+        agentAccountId: mission?.agentAccountId,
+        model: mission?.model,
+        effort: mission?.effort,
+        approvalMode: mission?.approvalMode,
       };
     };
 
-    for (const id of [claudeThreadId, profileThreadId]) {
+    for (const id of [claudeMissionId, profileMissionId]) {
       assert.deepEqual(
-        threadState(id),
+        missionState(id),
         {
           harnessId: "pi",
           agentAccountId: pi.id,
@@ -430,20 +470,20 @@ const migrated = (filename: string) =>
           effort: null,
           approvalMode: "auto",
         },
-        "a Claude Thread continues on the Pi account without a Claude model or effort",
+        "a Claude Mission continues on the Pi account without a Claude model or effort",
       );
 
-      assert.equal(await database.conversationSession(id), null, "in a fresh session");
+      assert.equal(await database.threadSession(id), null, "in a fresh session");
     }
 
     assert.deepEqual(
-      (await database.conversationReplay(claudeThreadId, 0)).events,
+      (await database.threadReplay(claudeMissionId, 0)).events,
       keptHistory,
       "the history stays readable without the rewound runs, the rewind marker or the plan",
     );
 
     if (withPi) {
-      assert.deepEqual(threadState(piThreadId), {
+      assert.deepEqual(missionState(piMissionId), {
         harnessId: "pi",
         agentAccountId: piAccountId,
         model: "anthropic/claude-sonnet-4-5",
@@ -451,7 +491,7 @@ const migrated = (filename: string) =>
         approvalMode: "auto",
       });
 
-      assert.deepEqual(await database.conversationSession(piThreadId), {
+      assert.deepEqual(await database.threadSession(piMissionId), {
         sessionId: piSessionId,
         cwd: "/tmp/pantry",
       });
@@ -478,7 +518,7 @@ const migrated = (filename: string) =>
     await database.close();
 
     const rewind = new Sqlite(filename);
-    rewind.pragma("user_version = 11");
+    rewind.pragma("user_version = 12");
     rewind.close();
 
     const reopened = await openDatabase(filename);
@@ -486,14 +526,14 @@ const migrated = (filename: string) =>
     assert.deepEqual(
       await reopened.snapshot(),
       snapshot,
-      "running version 12 again changes nothing",
+      "running version 13 again changes nothing",
     );
 
-    assert.deepEqual((await reopened.conversationReplay(claudeThreadId, 0)).events, keptHistory);
+    assert.deepEqual((await reopened.threadReplay(claudeMissionId, 0)).events, keptHistory);
 
-    const thread = snapshot.threads.find((item) => item.id === claudeThreadId)!;
-    const continued = await reopened.beginConversationRun(
-      thread,
+    const mission = snapshot.missions.find((item) => item.id === claudeMissionId)!;
+    const continued = await reopened.beginThreadRun(
+      mission,
       randomUUID(),
       "Restock the rice.",
       false,
@@ -501,14 +541,14 @@ const migrated = (filename: string) =>
     );
 
     assert.deepEqual(
-      (await reopened.conversationReplay(claudeThreadId, 0)).events,
+      (await reopened.threadReplay(claudeMissionId, 0)).events,
       [...keptHistory, ...continued],
       "the next message follows the kept history",
     );
 
     await reopened.close();
 
-    assert.equal(inspect(filename, claudeAccountIds).version, 13);
+    assert.equal(inspect(filename, claudeAccountIds).version, 14);
   });
 
 const fresh = (filename: string) =>
@@ -524,7 +564,7 @@ const fresh = (filename: string) =>
     );
 
     assert.deepEqual(inspect(filename, [randomUUID()]), {
-      version: 13,
+      version: 14,
       droppedColumns: [],
       claudeRows: { accounts: 0, settings: 0, models: 0, credentials: 0 },
       piCredentials: 0,

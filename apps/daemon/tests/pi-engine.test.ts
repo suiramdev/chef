@@ -17,9 +17,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
-  defaultThreadLayout,
+  defaultMissionLayout,
   type ApprovalRule,
-  type Thread,
+  type Mission,
   type ToolActivity,
   type ToolOperation,
 } from "@chef/domain";
@@ -43,10 +43,6 @@ import {
   type AgentApprovalRequest,
   type AgentRequest,
 } from "../src/agents";
-import type { LiveRun } from "../src/conversations";
-import { ApprovalBroker, type ApprovalRun } from "../src/conversations/ApprovalBroker";
-import { DelegationService } from "../src/conversations/DelegationService";
-import type { EventBody } from "../src/conversations/EventProjector";
 import {
   EngineProtocolError,
   EngineTurnFailed,
@@ -66,6 +62,10 @@ import { openPiSession, PiResultMissing, type PiSession } from "../src/engines/p
 import { attempt, runPromise } from "../src/errors";
 import { withoutGitEnvironment } from "../src/processes";
 import { SecretStore } from "../src/secrets";
+import type { LiveRun } from "../src/threads";
+import { ApprovalBroker, type ApprovalRun } from "../src/threads/ApprovalBroker";
+import { DelegationService } from "../src/threads/DelegationService";
+import type { EventBody } from "../src/threads/EventProjector";
 
 interface ModelCall {
   readonly messages: readonly Message[];
@@ -156,7 +156,7 @@ const withPi = (
     });
   });
 
-// SAFETY: records what Pi sent the model, so tests read the conversation the model actually saw.
+// SAFETY: records what Pi sent the model, so tests read the thread the model actually saw.
 const answer =
   (calls: ModelCall[], message: AssistantMessage): FauxResponseStep =>
   (context, options, _state, model) => {
@@ -180,7 +180,7 @@ function said(message: Message): string | undefined {
   return text;
 }
 
-const conversation = (call: ModelCall | undefined) =>
+const thread = (call: ModelCall | undefined) =>
   (call?.messages ?? []).flatMap((message) => {
     const text = said(message);
 
@@ -263,7 +263,7 @@ const exists = (file: string) =>
 const calling = (name: string, input: Parameters<typeof fauxToolCall>[1]) =>
   fauxAssistantMessage([fauxToolCall(name, input)], { stopReason: "toolUse" });
 
-const piThread = (approvalMode: Thread["approvalMode"]): Thread => ({
+const piMission = (approvalMode: Mission["approvalMode"]): Mission => ({
   id: randomUUID(),
   projectId: randomUUID(),
   harnessId: "pi",
@@ -274,7 +274,7 @@ const piThread = (approvalMode: Thread["approvalMode"]): Thread => ({
   name: "Pantry",
   mode: "checkout",
   workspaces: [],
-  layout: defaultThreadLayout,
+  layout: defaultMissionLayout,
   lastActivityAt: new Date(0).toISOString(),
   lastReadAt: null,
   archivedAt: null,
@@ -308,7 +308,7 @@ interface BrokerRun extends ApprovalRun<BrokerRun> {
 // SAFETY: the real ApprovalBroker decides; only the user's clicks are scripted, answered as each request is shown.
 function withBroker(
   pi: PiHarness,
-  approvalMode: Thread["approvalMode"],
+  approvalMode: Mission["approvalMode"],
   decide: (event: Requested) => {
     readonly decision: "allow" | "deny";
     readonly scope?: "once" | "always";
@@ -319,7 +319,7 @@ function withBroker(
   const responses: Promise<void>[] = [];
   const run: BrokerRun = {
     id: randomUUID(),
-    thread: piThread(approvalMode),
+    mission: piMission(approvalMode),
     controller: new AbortController(),
     approvals: new Map(),
     children: new Map(),
@@ -333,14 +333,16 @@ function withBroker(
         rules.set(repositoryId, [...(rules.get(repositoryId) ?? []), rule]);
       },
     },
-    run: (threadId) => (threadId === run.thread.id ? run : undefined),
+    run: (missionId) => (missionId === run.mission.id ? run : undefined),
     emit: async (_run, events) => {
       for (const event of events) {
         if (event.type !== "approval-requested") continue;
         const { decision, scope } = decide(event);
 
         requested.push(event);
-        responses.push(broker.respond(run.thread.id, event.approvalId, decision, undefined, scope));
+        responses.push(
+          broker.respond(run.mission.id, event.approvalId, decision, undefined, scope),
+        );
       }
     },
   });
@@ -610,7 +612,7 @@ describe("Pi engine session", () => {
       });
     }));
 
-  test("resuming with the token continues the same conversation", () =>
+  test("resuming with the token continues the same thread", () =>
     withPi(async (pi) => {
       pi.faux.setResponses([
         answer(pi.calls, fauxAssistantMessage("Noted: basil.")),
@@ -622,7 +624,7 @@ describe("Pi engine session", () => {
       const resumed = await turn(pi.input({ resume: Option.some(token) }), "What did I ask?");
 
       expect(resumed.failure).toBeUndefined();
-      expect(conversation(pi.calls[1])).toEqual([
+      expect(thread(pi.calls[1])).toEqual([
         "user: Remember basil.",
         "assistant: Noted: basil.",
         "user: What did I ask?",
@@ -707,8 +709,8 @@ describe("Pi engine session", () => {
       expect(refused).toBeInstanceOf(EngineProtocolError);
       expect(result.failure).toBeUndefined();
       expect(pi.calls).toHaveLength(3);
-      expect(conversation(pi.calls[1]).at(-1)).toBe("user: Use pnpm.");
-      expect(conversation(pi.calls[2]).slice(-2)).toEqual([
+      expect(thread(pi.calls[1]).at(-1)).toBe("user: Use pnpm.");
+      expect(thread(pi.calls[2]).slice(-2)).toEqual([
         "assistant: Switching to pnpm.",
         "user: Then summarize.",
       ]);
@@ -1008,7 +1010,7 @@ describe("Pi engine session", () => {
 
       expect(activeTools(isolated)).toEqual(activeTools(baseline));
       expect(activeTools(isolated)).not.toEqual([]);
-      expect(conversation(isolated)).toEqual(["user: /chef-template"]);
+      expect(thread(isolated)).toEqual(["user: /chef-template"]);
       expect(prompt).toContain("WORKSPACE-AGENTS-RULE");
 
       for (const absent of [
@@ -1347,7 +1349,7 @@ describe("Pi questions and delegation", () => {
       const emitted: EventBody[] = [];
       const parent: LiveRun = {
         id: randomUUID(),
-        thread: piThread("ask"),
+        mission: piMission("ask"),
         controller: new AbortController(),
         approvals: new Map(),
         finished: Promise.resolve(),
@@ -1400,8 +1402,8 @@ describe("Pi questions and delegation", () => {
 
       expect(failure).toBeUndefined();
       expect(asked).toEqual(["delegate"]);
-      expect(conversation(pi.calls[1])).toEqual([
-        "user: Pantry context.\nYou are a child run delegated by Chef. Complete only this task and reply with your result.\n\nDelegated task:\nCount the jars.",
+      expect(thread(pi.calls[1])).toEqual([
+        "user: Pantry context.\nYou are a child run delegated by Chef. Complete only this mission and reply with your result.\n\nDelegated mission:\nCount the jars.",
       ]);
 
       expect(activeTools(pi.calls[1])).toEqual(["read"]);

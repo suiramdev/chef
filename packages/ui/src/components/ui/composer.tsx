@@ -339,7 +339,7 @@ type ComposerMentionKind =
   | "folder"
   | "file"
   | "skill"
-  | "thread"
+  | "mission"
   | "message"
   | "image"
 
@@ -358,7 +358,7 @@ const mentionIcons: Record<ComposerMentionKind, React.ReactNode> = {
   folder: <IconFolderOpen aria-hidden="true" />,
   file: <IconFileText aria-hidden="true" />,
   skill: <IconSparklesTwo aria-hidden="true" />,
-  thread: <IconBubbleText aria-hidden="true" />,
+  mission: <IconBubbleText aria-hidden="true" />,
   message: <IconArrowShareLeft aria-hidden="true" />,
   image: <IconImages1 aria-hidden="true" />,
 }

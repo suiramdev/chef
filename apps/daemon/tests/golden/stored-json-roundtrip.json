@@ -3,7 +3,7 @@
     "name": "golden streamed text, thinking, tool lifecycle and usage: message-start (messageId+role, user)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 1,
       "createdAt": "2026-03-02T09:00:01.250Z",
@@ -11,13 +11,13 @@
       "messageId": "00000000-0000-4000-8000-000000000004",
       "role": "user"
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":1,\"createdAt\":\"2026-03-02T09:00:01.250Z\",\"type\":\"message-start\",\"messageId\":\"00000000-0000-4000-8000-000000000004\",\"role\":\"user\"}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":1,\"createdAt\":\"2026-03-02T09:00:01.250Z\",\"type\":\"message-start\",\"messageId\":\"00000000-0000-4000-8000-000000000004\",\"role\":\"user\"}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: message-delta (messageId+text)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 11,
       "createdAt": "2026-03-02T09:00:02.500Z",
@@ -25,26 +25,26 @@
       "messageId": "00000000-0000-4000-8000-000000000006",
       "text": "Checking "
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":11,\"createdAt\":\"2026-03-02T09:00:02.500Z\",\"type\":\"message-delta\",\"messageId\":\"00000000-0000-4000-8000-000000000006\",\"text\":\"Checking \"}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":11,\"createdAt\":\"2026-03-02T09:00:02.500Z\",\"type\":\"message-delta\",\"messageId\":\"00000000-0000-4000-8000-000000000006\",\"text\":\"Checking \"}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: message-end (messageId)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 3,
       "createdAt": "2026-03-02T09:00:03.750Z",
       "type": "message-end",
       "messageId": "00000000-0000-4000-8000-000000000004"
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":3,\"createdAt\":\"2026-03-02T09:00:03.750Z\",\"type\":\"message-end\",\"messageId\":\"00000000-0000-4000-8000-000000000004\"}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":3,\"createdAt\":\"2026-03-02T09:00:03.750Z\",\"type\":\"message-end\",\"messageId\":\"00000000-0000-4000-8000-000000000004\"}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: run-status (status+message, preparing)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 4,
       "createdAt": "2026-03-02T09:00:05.000Z",
@@ -52,13 +52,13 @@
       "status": "preparing",
       "message": "Preparing Project context…"
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":4,\"createdAt\":\"2026-03-02T09:00:05.000Z\",\"type\":\"run-status\",\"status\":\"preparing\",\"message\":\"Preparing Project context…\"}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":4,\"createdAt\":\"2026-03-02T09:00:05.000Z\",\"type\":\"run-status\",\"status\":\"preparing\",\"message\":\"Preparing Project context…\"}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: run-usage (phase+sessionId+report, metadata, null report)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 5,
       "createdAt": "2026-03-02T09:00:06.250Z",
@@ -67,13 +67,13 @@
       "sessionId": null,
       "report": null
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":5,\"createdAt\":\"2026-03-02T09:00:06.250Z\",\"type\":\"run-usage\",\"phase\":\"metadata\",\"sessionId\":null,\"report\":null}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":5,\"createdAt\":\"2026-03-02T09:00:06.250Z\",\"type\":\"run-usage\",\"phase\":\"metadata\",\"sessionId\":null,\"report\":null}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: run-usage (phase+sessionId+report, metadata, report)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 6,
       "createdAt": "2026-03-02T09:00:07.500Z",
@@ -88,13 +88,13 @@
         "models": []
       }
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":6,\"createdAt\":\"2026-03-02T09:00:07.500Z\",\"type\":\"run-usage\",\"phase\":\"metadata\",\"sessionId\":\"00000000-0000-4000-8000-000000000005\",\"report\":{\"complete\":true,\"costUsd\":0,\"durationMs\":1,\"apiDurationMs\":0,\"models\":[]}}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":6,\"createdAt\":\"2026-03-02T09:00:07.500Z\",\"type\":\"run-usage\",\"phase\":\"metadata\",\"sessionId\":\"00000000-0000-4000-8000-000000000005\",\"report\":{\"complete\":true,\"costUsd\":0,\"durationMs\":1,\"apiDurationMs\":0,\"models\":[]}}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: run-status (status+message, running)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 7,
       "createdAt": "2026-03-02T09:00:08.750Z",
@@ -102,13 +102,13 @@
       "status": "running",
       "message": null
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":7,\"createdAt\":\"2026-03-02T09:00:08.750Z\",\"type\":\"run-status\",\"status\":\"running\",\"message\":null}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":7,\"createdAt\":\"2026-03-02T09:00:08.750Z\",\"type\":\"run-status\",\"status\":\"running\",\"message\":null}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: run-usage (phase+sessionId+report, response, null report)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 8,
       "createdAt": "2026-03-02T09:00:10.000Z",
@@ -117,26 +117,26 @@
       "sessionId": null,
       "report": null
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":8,\"createdAt\":\"2026-03-02T09:00:10.000Z\",\"type\":\"run-usage\",\"phase\":\"response\",\"sessionId\":null,\"report\":null}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":8,\"createdAt\":\"2026-03-02T09:00:10.000Z\",\"type\":\"run-usage\",\"phase\":\"response\",\"sessionId\":null,\"report\":null}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: thinking-delta (text)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 21,
       "createdAt": "2026-03-02T09:00:11.250Z",
       "type": "thinking-delta",
       "text": "Unstreamed reasoning."
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":21,\"createdAt\":\"2026-03-02T09:00:11.250Z\",\"type\":\"thinking-delta\",\"text\":\"Unstreamed reasoning.\"}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":21,\"createdAt\":\"2026-03-02T09:00:11.250Z\",\"type\":\"thinking-delta\",\"text\":\"Unstreamed reasoning.\"}"
   },
   {
     "name": "golden failed run: message-start (messageId+role, assistant)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 9,
       "createdAt": "2026-03-02T09:00:12.500Z",
@@ -144,13 +144,13 @@
       "messageId": "00000000-0000-4000-8000-000000000006",
       "role": "assistant"
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":9,\"createdAt\":\"2026-03-02T09:00:12.500Z\",\"type\":\"message-start\",\"messageId\":\"00000000-0000-4000-8000-000000000006\",\"role\":\"assistant\"}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":9,\"createdAt\":\"2026-03-02T09:00:12.500Z\",\"type\":\"message-start\",\"messageId\":\"00000000-0000-4000-8000-000000000006\",\"role\":\"assistant\"}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: tool-activity (callId+toolName+status+operation, pending, empty operation)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 13,
       "createdAt": "2026-03-02T09:00:13.750Z",
@@ -160,13 +160,13 @@
       "status": "pending",
       "operation": {}
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":13,\"createdAt\":\"2026-03-02T09:00:13.750Z\",\"type\":\"tool-activity\",\"callId\":\"tool-bash\",\"toolName\":\"Bash\",\"status\":\"pending\",\"operation\":{}}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":13,\"createdAt\":\"2026-03-02T09:00:13.750Z\",\"type\":\"tool-activity\",\"callId\":\"tool-bash\",\"toolName\":\"Bash\",\"status\":\"pending\",\"operation\":{}}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: tool-activity (callId+toolName+status+operation, running, command)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 14,
       "createdAt": "2026-03-02T09:00:15.000Z",
@@ -178,13 +178,13 @@
         "command": "ls -la"
       }
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":14,\"createdAt\":\"2026-03-02T09:00:15.000Z\",\"type\":\"tool-activity\",\"callId\":\"tool-bash\",\"toolName\":\"Bash\",\"status\":\"running\",\"operation\":{\"command\":\"ls -la\"}}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":14,\"createdAt\":\"2026-03-02T09:00:15.000Z\",\"type\":\"tool-activity\",\"callId\":\"tool-bash\",\"toolName\":\"Bash\",\"status\":\"running\",\"operation\":{\"command\":\"ls -la\"}}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: tool-activity (callId+toolName+status+operation, running, path)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 16,
       "createdAt": "2026-03-02T09:00:16.250Z",
@@ -196,13 +196,13 @@
         "path": "/workspace/pantry.md"
       }
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":16,\"createdAt\":\"2026-03-02T09:00:16.250Z\",\"type\":\"tool-activity\",\"callId\":\"tool-read\",\"toolName\":\"Read\",\"status\":\"running\",\"operation\":{\"path\":\"/workspace/pantry.md\"}}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":16,\"createdAt\":\"2026-03-02T09:00:16.250Z\",\"type\":\"tool-activity\",\"callId\":\"tool-read\",\"toolName\":\"Read\",\"status\":\"running\",\"operation\":{\"path\":\"/workspace/pantry.md\"}}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: tool-activity (callId+toolName+status+operation, completed, command)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 17,
       "createdAt": "2026-03-02T09:00:17.500Z",
@@ -214,13 +214,13 @@
         "command": "ls -la"
       }
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":17,\"createdAt\":\"2026-03-02T09:00:17.500Z\",\"type\":\"tool-activity\",\"callId\":\"tool-bash\",\"toolName\":\"Bash\",\"status\":\"completed\",\"operation\":{\"command\":\"ls -la\"}}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":17,\"createdAt\":\"2026-03-02T09:00:17.500Z\",\"type\":\"tool-activity\",\"callId\":\"tool-bash\",\"toolName\":\"Bash\",\"status\":\"completed\",\"operation\":{\"command\":\"ls -la\"}}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: tool-activity (callId+toolName+status+operation, failed, path)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 18,
       "createdAt": "2026-03-02T09:00:18.750Z",
@@ -232,13 +232,13 @@
         "path": "/workspace/pantry.md"
       }
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":18,\"createdAt\":\"2026-03-02T09:00:18.750Z\",\"type\":\"tool-activity\",\"callId\":\"tool-read\",\"toolName\":\"Read\",\"status\":\"failed\",\"operation\":{\"path\":\"/workspace/pantry.md\"}}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":18,\"createdAt\":\"2026-03-02T09:00:18.750Z\",\"type\":\"tool-activity\",\"callId\":\"tool-read\",\"toolName\":\"Read\",\"status\":\"failed\",\"operation\":{\"path\":\"/workspace/pantry.md\"}}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: tool-activity (callId+toolName+status+operation, running, empty operation)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 19,
       "createdAt": "2026-03-02T09:00:20.000Z",
@@ -248,13 +248,13 @@
       "status": "running",
       "operation": {}
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":19,\"createdAt\":\"2026-03-02T09:00:20.000Z\",\"type\":\"tool-activity\",\"callId\":\"tool-grep\",\"toolName\":\"Grep\",\"status\":\"running\",\"operation\":{}}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":19,\"createdAt\":\"2026-03-02T09:00:20.000Z\",\"type\":\"tool-activity\",\"callId\":\"tool-grep\",\"toolName\":\"Grep\",\"status\":\"running\",\"operation\":{}}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: tool-activity (callId+toolName+status+operation, completed, empty operation)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 20,
       "createdAt": "2026-03-02T09:00:21.250Z",
@@ -264,13 +264,13 @@
       "status": "completed",
       "operation": {}
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":20,\"createdAt\":\"2026-03-02T09:00:21.250Z\",\"type\":\"tool-activity\",\"callId\":\"tool-grep\",\"toolName\":\"Grep\",\"status\":\"completed\",\"operation\":{}}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":20,\"createdAt\":\"2026-03-02T09:00:21.250Z\",\"type\":\"tool-activity\",\"callId\":\"tool-grep\",\"toolName\":\"Grep\",\"status\":\"completed\",\"operation\":{}}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: run-usage (phase+sessionId+report, response, report)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000007",
       "sequence": 34,
       "createdAt": "2026-03-02T09:00:22.500Z",
@@ -285,13 +285,13 @@
         "models": []
       }
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000007\",\"sequence\":34,\"createdAt\":\"2026-03-02T09:00:22.500Z\",\"type\":\"run-usage\",\"phase\":\"response\",\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"report\":{\"complete\":true,\"costUsd\":0,\"durationMs\":1,\"apiDurationMs\":0,\"models\":[]}}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000007\",\"sequence\":34,\"createdAt\":\"2026-03-02T09:00:22.500Z\",\"type\":\"run-usage\",\"phase\":\"response\",\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"report\":{\"complete\":true,\"costUsd\":0,\"durationMs\":1,\"apiDurationMs\":0,\"models\":[]}}"
   },
   {
     "name": "golden streamed text, thinking, tool lifecycle and usage: run-status (status+message, completed)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 25,
       "createdAt": "2026-03-02T09:00:23.750Z",
@@ -299,13 +299,13 @@
       "status": "completed",
       "message": null
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":25,\"createdAt\":\"2026-03-02T09:00:23.750Z\",\"type\":\"run-status\",\"status\":\"completed\",\"message\":null}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":25,\"createdAt\":\"2026-03-02T09:00:23.750Z\",\"type\":\"run-status\",\"status\":\"completed\",\"message\":null}"
   },
   {
     "name": "golden run cancelled while awaiting approval: approval-requested (approvalId+toolName+callId+input+alwaysAllow)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 10,
       "createdAt": "2026-03-02T09:00:25.000Z",
@@ -318,13 +318,13 @@
         "label": "`npm run` commands in pantry"
       }
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":10,\"createdAt\":\"2026-03-02T09:00:25.000Z\",\"type\":\"approval-requested\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006\",\"toolName\":\"Bash\",\"callId\":\"cancel-bash\",\"input\":\"{\\\"command\\\":\\\"npm run bake\\\",\\\"description\\\":\\\"Bake\\\"}\",\"alwaysAllow\":{\"label\":\"`npm run` commands in pantry\"}}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":10,\"createdAt\":\"2026-03-02T09:00:25.000Z\",\"type\":\"approval-requested\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006\",\"toolName\":\"Bash\",\"callId\":\"cancel-bash\",\"input\":\"{\\\"command\\\":\\\"npm run bake\\\",\\\"description\\\":\\\"Bake\\\"}\",\"alwaysAllow\":{\"label\":\"`npm run` commands in pantry\"}}"
   },
   {
     "name": "golden ask mode approvals allowed: run-status (status+message, awaiting-approval)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 11,
       "createdAt": "2026-03-02T09:00:26.250Z",
@@ -332,13 +332,13 @@
       "status": "awaiting-approval",
       "message": "Claude Code needs your decision before continuing."
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":11,\"createdAt\":\"2026-03-02T09:00:26.250Z\",\"type\":\"run-status\",\"status\":\"awaiting-approval\",\"message\":\"Claude Code needs your decision before continuing.\"}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":11,\"createdAt\":\"2026-03-02T09:00:26.250Z\",\"type\":\"run-status\",\"status\":\"awaiting-approval\",\"message\":\"Claude Code needs your decision before continuing.\"}"
   },
   {
     "name": "golden ask mode approvals allowed: approval-resolved (approvalId+decision, allow)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 12,
       "createdAt": "2026-03-02T09:00:27.500Z",
@@ -346,13 +346,13 @@
       "approvalId": "00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006",
       "decision": "allow"
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":12,\"createdAt\":\"2026-03-02T09:00:27.500Z\",\"type\":\"approval-resolved\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006\",\"decision\":\"allow\"}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":12,\"createdAt\":\"2026-03-02T09:00:27.500Z\",\"type\":\"approval-resolved\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006\",\"decision\":\"allow\"}"
   },
   {
     "name": "golden ask mode approvals allowed: approval-requested (approvalId+toolName+callId+input+questions)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 15,
       "createdAt": "2026-03-02T09:00:28.750Z",
@@ -378,13 +378,13 @@
         }
       ]
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":15,\"createdAt\":\"2026-03-02T09:00:28.750Z\",\"type\":\"approval-requested\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000007\",\"toolName\":\"AskUserQuestion\",\"callId\":\"ask-question\",\"input\":\"{\\\"questions\\\":[{\\\"question\\\":\\\"Which shelf should hold the flour?\\\",\\\"header\\\":\\\"Shelf\\\",\\\"options\\\":[{\\\"label\\\":\\\"Top\\\",\\\"description\\\":\\\"The top shelf\\\"},{\\\"label\\\":\\\"Bottom\\\",\\\"description\\\":\\\"The bottom shelf\\\"}],\\\"multiSelect\\\":false}]}\",\"questions\":[{\"question\":\"Which shelf should hold the flour?\",\"options\":[{\"label\":\"Top\",\"description\":\"The top shelf\"},{\"label\":\"Bottom\",\"description\":\"The bottom shelf\"}],\"multiSelect\":false}]}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":15,\"createdAt\":\"2026-03-02T09:00:28.750Z\",\"type\":\"approval-requested\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000007\",\"toolName\":\"AskUserQuestion\",\"callId\":\"ask-question\",\"input\":\"{\\\"questions\\\":[{\\\"question\\\":\\\"Which shelf should hold the flour?\\\",\\\"header\\\":\\\"Shelf\\\",\\\"options\\\":[{\\\"label\\\":\\\"Top\\\",\\\"description\\\":\\\"The top shelf\\\"},{\\\"label\\\":\\\"Bottom\\\",\\\"description\\\":\\\"The bottom shelf\\\"}],\\\"multiSelect\\\":false}]}\",\"questions\":[{\"question\":\"Which shelf should hold the flour?\",\"options\":[{\"label\":\"Top\",\"description\":\"The top shelf\"},{\"label\":\"Bottom\",\"description\":\"The bottom shelf\"}],\"multiSelect\":false}]}"
   },
   {
     "name": "golden ask mode approval denied: approval-requested (approvalId+toolName+callId+input)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 10,
       "createdAt": "2026-03-02T09:00:30.000Z",
@@ -394,13 +394,13 @@
       "callId": "ask-write",
       "input": "{\"file_path\":\"/tmp/chef-fixture/pantry/notes.md\",\"content\":\"Pantry notes\"}"
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":10,\"createdAt\":\"2026-03-02T09:00:30.000Z\",\"type\":\"approval-requested\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006\",\"toolName\":\"Write\",\"callId\":\"ask-write\",\"input\":\"{\\\"file_path\\\":\\\"/tmp/chef-fixture/pantry/notes.md\\\",\\\"content\\\":\\\"Pantry notes\\\"}\"}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":10,\"createdAt\":\"2026-03-02T09:00:30.000Z\",\"type\":\"approval-requested\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006\",\"toolName\":\"Write\",\"callId\":\"ask-write\",\"input\":\"{\\\"file_path\\\":\\\"/tmp/chef-fixture/pantry/notes.md\\\",\\\"content\\\":\\\"Pantry notes\\\"}\"}"
   },
   {
     "name": "golden ask mode approval denied: approval-resolved (approvalId+decision, deny)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 12,
       "createdAt": "2026-03-02T09:00:31.250Z",
@@ -408,13 +408,13 @@
       "approvalId": "00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006",
       "decision": "deny"
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":12,\"createdAt\":\"2026-03-02T09:00:31.250Z\",\"type\":\"approval-resolved\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006\",\"decision\":\"deny\"}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":12,\"createdAt\":\"2026-03-02T09:00:31.250Z\",\"type\":\"approval-resolved\",\"approvalId\":\"00000000-0000-4000-8000-000000000003:00000000-0000-4000-8000-000000000006\",\"decision\":\"deny\"}"
   },
   {
     "name": "golden failed run: run-status (status+message, failed)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 13,
       "createdAt": "2026-03-02T09:00:33.750Z",
@@ -422,28 +422,28 @@
       "status": "failed",
       "message": "Controlled CLI lost the inventory."
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":13,\"createdAt\":\"2026-03-02T09:00:33.750Z\",\"type\":\"run-status\",\"status\":\"failed\",\"message\":\"Controlled CLI lost the inventory.\"}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":13,\"createdAt\":\"2026-03-02T09:00:33.750Z\",\"type\":\"run-status\",\"status\":\"failed\",\"message\":\"Controlled CLI lost the inventory.\"}"
   },
   {
-    "name": "golden delegated child run: run-started (parentRunId+task+tools)",
+    "name": "golden delegated child run: run-started (parentRunId+mission+tools)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000007",
       "sequence": 14,
       "createdAt": "2026-03-02T09:00:35.000Z",
       "type": "run-started",
       "parentRunId": "00000000-0000-4000-8000-000000000003",
-      "task": "{\"steps\":[{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"message_start\",\"message\":{\"id\":\"msg-child\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"controlled-cli\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"child-read\",\"name\":\"Read\",\"input\":{}}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"file_path\\\":\\\"/workspace/child.md\\\"}\"}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_stop\",\"index\":0}},{\"type\":\"user\",\"parent_tool_use_id\":null,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"child-read\",\"is_error\":false,\"content\":\"PRIVATE_TOOL_OUTPUT\"}]}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":9,\"delta\":{\"type\":\"text_delta\",\"text\":\"The child read the label.\"}}}]}",
+      "mission": "{\"steps\":[{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"message_start\",\"message\":{\"id\":\"msg-child\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"controlled-cli\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"child-read\",\"name\":\"Read\",\"input\":{}}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"file_path\\\":\\\"/workspace/child.md\\\"}\"}}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_stop\",\"index\":0}},{\"type\":\"user\",\"parent_tool_use_id\":null,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"child-read\",\"is_error\":false,\"content\":\"PRIVATE_TOOL_OUTPUT\"}]}},{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":9,\"delta\":{\"type\":\"text_delta\",\"text\":\"The child read the label.\"}}}]}",
       "tools": ["Read"]
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000007\",\"sequence\":14,\"createdAt\":\"2026-03-02T09:00:35.000Z\",\"type\":\"run-started\",\"parentRunId\":\"00000000-0000-4000-8000-000000000003\",\"task\":\"{\\\"steps\\\":[{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"message_start\\\",\\\"message\\\":{\\\"id\\\":\\\"msg-child\\\",\\\"type\\\":\\\"message\\\",\\\"role\\\":\\\"assistant\\\",\\\"model\\\":\\\"controlled-cli\\\",\\\"content\\\":[],\\\"stop_reason\\\":null,\\\"stop_sequence\\\":null,\\\"usage\\\":{\\\"input_tokens\\\":0,\\\"output_tokens\\\":0}}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_start\\\",\\\"index\\\":0,\\\"content_block\\\":{\\\"type\\\":\\\"tool_use\\\",\\\"id\\\":\\\"child-read\\\",\\\"name\\\":\\\"Read\\\",\\\"input\\\":{}}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_delta\\\",\\\"index\\\":0,\\\"delta\\\":{\\\"type\\\":\\\"input_json_delta\\\",\\\"partial_json\\\":\\\"{\\\\\\\"file_path\\\\\\\":\\\\\\\"/workspace/child.md\\\\\\\"}\\\"}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_stop\\\",\\\"index\\\":0}},{\\\"type\\\":\\\"user\\\",\\\"parent_tool_use_id\\\":null,\\\"message\\\":{\\\"role\\\":\\\"user\\\",\\\"content\\\":[{\\\"type\\\":\\\"tool_result\\\",\\\"tool_use_id\\\":\\\"child-read\\\",\\\"is_error\\\":false,\\\"content\\\":\\\"PRIVATE_TOOL_OUTPUT\\\"}]}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_delta\\\",\\\"index\\\":9,\\\"delta\\\":{\\\"type\\\":\\\"text_delta\\\",\\\"text\\\":\\\"The child read the label.\\\"}}}]}\",\"tools\":[\"Read\"]}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000007\",\"sequence\":14,\"createdAt\":\"2026-03-02T09:00:35.000Z\",\"type\":\"run-started\",\"parentRunId\":\"00000000-0000-4000-8000-000000000003\",\"mission\":\"{\\\"steps\\\":[{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"message_start\\\",\\\"message\\\":{\\\"id\\\":\\\"msg-child\\\",\\\"type\\\":\\\"message\\\",\\\"role\\\":\\\"assistant\\\",\\\"model\\\":\\\"controlled-cli\\\",\\\"content\\\":[],\\\"stop_reason\\\":null,\\\"stop_sequence\\\":null,\\\"usage\\\":{\\\"input_tokens\\\":0,\\\"output_tokens\\\":0}}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_start\\\",\\\"index\\\":0,\\\"content_block\\\":{\\\"type\\\":\\\"tool_use\\\",\\\"id\\\":\\\"child-read\\\",\\\"name\\\":\\\"Read\\\",\\\"input\\\":{}}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_delta\\\",\\\"index\\\":0,\\\"delta\\\":{\\\"type\\\":\\\"input_json_delta\\\",\\\"partial_json\\\":\\\"{\\\\\\\"file_path\\\\\\\":\\\\\\\"/workspace/child.md\\\\\\\"}\\\"}}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_stop\\\",\\\"index\\\":0}},{\\\"type\\\":\\\"user\\\",\\\"parent_tool_use_id\\\":null,\\\"message\\\":{\\\"role\\\":\\\"user\\\",\\\"content\\\":[{\\\"type\\\":\\\"tool_result\\\",\\\"tool_use_id\\\":\\\"child-read\\\",\\\"is_error\\\":false,\\\"content\\\":\\\"PRIVATE_TOOL_OUTPUT\\\"}]}},{\\\"type\\\":\\\"stream_event\\\",\\\"parent_tool_use_id\\\":null,\\\"event\\\":{\\\"type\\\":\\\"content_block_delta\\\",\\\"index\\\":9,\\\"delta\\\":{\\\"type\\\":\\\"text_delta\\\",\\\"text\\\":\\\"The child read the label.\\\"}}}]}\",\"tools\":[\"Read\"]}"
   },
   {
     "name": "golden delegated child run: run-usage (phase+sessionId+report, delegation, null report)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000007",
       "sequence": 16,
       "createdAt": "2026-03-02T09:00:36.250Z",
@@ -452,13 +452,13 @@
       "sessionId": null,
       "report": null
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000007\",\"sequence\":16,\"createdAt\":\"2026-03-02T09:00:36.250Z\",\"type\":\"run-usage\",\"phase\":\"delegation\",\"sessionId\":null,\"report\":null}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000007\",\"sequence\":16,\"createdAt\":\"2026-03-02T09:00:36.250Z\",\"type\":\"run-usage\",\"phase\":\"delegation\",\"sessionId\":null,\"report\":null}"
   },
   {
     "name": "golden delegated child run: tool-activity (callId+toolName+status+operation, completed, path)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000007",
       "sequence": 19,
       "createdAt": "2026-03-02T09:00:37.500Z",
@@ -470,13 +470,13 @@
         "path": "/workspace/child.md"
       }
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000007\",\"sequence\":19,\"createdAt\":\"2026-03-02T09:00:37.500Z\",\"type\":\"tool-activity\",\"callId\":\"child-read\",\"toolName\":\"Read\",\"status\":\"completed\",\"operation\":{\"path\":\"/workspace/child.md\"}}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000007\",\"sequence\":19,\"createdAt\":\"2026-03-02T09:00:37.500Z\",\"type\":\"tool-activity\",\"callId\":\"child-read\",\"toolName\":\"Read\",\"status\":\"completed\",\"operation\":{\"path\":\"/workspace/child.md\"}}"
   },
   {
     "name": "golden delegated child run: run-usage (phase+sessionId+report, delegation, report)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000007",
       "sequence": 22,
       "createdAt": "2026-03-02T09:00:38.750Z",
@@ -491,13 +491,13 @@
         "models": []
       }
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000007\",\"sequence\":22,\"createdAt\":\"2026-03-02T09:00:38.750Z\",\"type\":\"run-usage\",\"phase\":\"delegation\",\"sessionId\":\"00000000-0000-4000-8000-000000000009\",\"report\":{\"complete\":true,\"costUsd\":0,\"durationMs\":1,\"apiDurationMs\":0,\"models\":[]}}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000007\",\"sequence\":22,\"createdAt\":\"2026-03-02T09:00:38.750Z\",\"type\":\"run-usage\",\"phase\":\"delegation\",\"sessionId\":\"00000000-0000-4000-8000-000000000009\",\"report\":{\"complete\":true,\"costUsd\":0,\"durationMs\":1,\"apiDurationMs\":0,\"models\":[]}}"
   },
   {
     "name": "golden run cancelled while awaiting approval: run-status (status+message, cancelled)",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000001",
+      "missionId": "00000000-0000-4000-8000-000000000001",
       "runId": "00000000-0000-4000-8000-000000000003",
       "sequence": 12,
       "createdAt": "2026-03-02T09:00:40.000Z",
@@ -505,13 +505,13 @@
       "status": "cancelled",
       "message": "Claude Code process terminated by signal SIGKILL"
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":12,\"createdAt\":\"2026-03-02T09:00:40.000Z\",\"type\":\"run-status\",\"status\":\"cancelled\",\"message\":\"Claude Code process terminated by signal SIGKILL\"}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000001\",\"runId\":\"00000000-0000-4000-8000-000000000003\",\"sequence\":12,\"createdAt\":\"2026-03-02T09:00:40.000Z\",\"type\":\"run-status\",\"status\":\"cancelled\",\"message\":\"Claude Code process terminated by signal SIGKILL\"}"
   },
   {
     "name": "message-start with full context",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 1,
       "createdAt": "2026-03-02T10:00:00.000Z",
@@ -558,8 +558,8 @@
             "start": 33,
             "end": 40,
             "target": {
-              "type": "thread",
-              "threadId": "00000000-0000-4000-8000-000000000904"
+              "type": "mission",
+              "missionId": "00000000-0000-4000-8000-000000000904"
             }
           }
         ],
@@ -573,13 +573,13 @@
         ]
       }
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":1,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"message-start\",\"messageId\":\"00000000-0000-4000-8000-000000000902\",\"role\":\"user\",\"context\":{\"mentions\":[{\"start\":0,\"end\":7,\"target\":{\"type\":\"repository\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\"}},{\"start\":8,\"end\":20,\"target\":{\"type\":\"file\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"path\":\"src/index.ts\"}},{\"start\":21,\"end\":25,\"target\":{\"type\":\"folder\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"path\":\"src\"}},{\"start\":26,\"end\":32,\"target\":{\"type\":\"skill\",\"name\":\"review:pr\"}},{\"start\":33,\"end\":40,\"target\":{\"type\":\"thread\",\"threadId\":\"00000000-0000-4000-8000-000000000904\"}}],\"attachments\":[{\"id\":\"00000000-0000-4000-8000-000000000905\",\"name\":\"screenshot.png\",\"mediaType\":\"image/png\",\"size\":2048}]}}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":1,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"message-start\",\"messageId\":\"00000000-0000-4000-8000-000000000902\",\"role\":\"user\",\"context\":{\"mentions\":[{\"start\":0,\"end\":7,\"target\":{\"type\":\"repository\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\"}},{\"start\":8,\"end\":20,\"target\":{\"type\":\"file\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"path\":\"src/index.ts\"}},{\"start\":21,\"end\":25,\"target\":{\"type\":\"folder\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"path\":\"src\"}},{\"start\":26,\"end\":32,\"target\":{\"type\":\"skill\",\"name\":\"review:pr\"}},{\"start\":33,\"end\":40,\"target\":{\"type\":\"mission\",\"missionId\":\"00000000-0000-4000-8000-000000000904\"}}],\"attachments\":[{\"id\":\"00000000-0000-4000-8000-000000000905\",\"name\":\"screenshot.png\",\"mediaType\":\"image/png\",\"size\":2048}]}}"
   },
   {
     "name": "message-start with empty context",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 2,
       "createdAt": "2026-03-02T10:00:00.000Z",
@@ -591,13 +591,13 @@
         "attachments": []
       }
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":2,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"message-start\",\"messageId\":\"00000000-0000-4000-8000-000000000902\",\"role\":\"user\",\"context\":{\"mentions\":[],\"attachments\":[]}}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":2,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"message-start\",\"messageId\":\"00000000-0000-4000-8000-000000000902\",\"role\":\"user\",\"context\":{\"mentions\":[],\"attachments\":[]}}"
   },
   {
     "name": "message-start assistant",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 3,
       "createdAt": "2026-03-02T10:00:00.000Z",
@@ -605,13 +605,13 @@
       "messageId": "00000000-0000-4000-8000-000000000906",
       "role": "assistant"
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":3,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"message-start\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"role\":\"assistant\"}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":3,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"message-start\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"role\":\"assistant\"}"
   },
   {
     "name": "message-delta unicode",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 4,
       "createdAt": "2026-03-02T10:00:00.000Z",
@@ -619,13 +619,13 @@
       "messageId": "00000000-0000-4000-8000-000000000906",
       "text": "Crème brûlée 🍮 — \"quoted\"\n\ttab \\ backslash  "
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":4,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"message-delta\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"text\":\"Crème brûlée 🍮 — \\\"quoted\\\"\\n\\ttab \\\\ backslash  \"}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":4,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"message-delta\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"text\":\"Crème brûlée 🍮 — \\\"quoted\\\"\\n\\ttab \\\\ backslash  \"}"
   },
   {
     "name": "message-delta empty text",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 5,
       "createdAt": "2026-03-02T10:00:00.000Z",
@@ -633,13 +633,13 @@
       "messageId": "00000000-0000-4000-8000-000000000906",
       "text": ""
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":5,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"message-delta\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"text\":\"\"}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":5,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"message-delta\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"text\":\"\"}"
   },
   {
     "name": "message-end with images",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 6,
       "createdAt": "2026-03-02T10:00:00.000Z",
@@ -657,13 +657,13 @@
         }
       ]
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":6,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"message-end\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"images\":[{\"source\":\"/tmp/chef-fixture/out.png\",\"attachment\":{\"id\":\"00000000-0000-4000-8000-000000000907\",\"name\":\"out.png\",\"mediaType\":\"image/png\",\"size\":0}}]}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":6,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"message-end\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"images\":[{\"source\":\"/tmp/chef-fixture/out.png\",\"attachment\":{\"id\":\"00000000-0000-4000-8000-000000000907\",\"name\":\"out.png\",\"mediaType\":\"image/png\",\"size\":0}}]}"
   },
   {
     "name": "message-end with empty images",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 7,
       "createdAt": "2026-03-02T10:00:00.000Z",
@@ -671,13 +671,13 @@
       "messageId": "00000000-0000-4000-8000-000000000906",
       "images": []
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":7,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"message-end\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"images\":[]}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":7,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"message-end\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"images\":[]}"
   },
   {
     "name": "tool-activity with every operation field",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 8,
       "createdAt": "2026-03-02T10:00:00.000Z",
@@ -691,13 +691,13 @@
         "pattern": "flour|sugar"
       }
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":8,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"tool-activity\",\"callId\":\"toolu_01\",\"toolName\":\"Grep\",\"status\":\"failed\",\"operation\":{\"command\":\"rg flour\",\"path\":\"/tmp/chef-fixture/pantry\",\"pattern\":\"flour|sugar\"}}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":8,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"tool-activity\",\"callId\":\"toolu_01\",\"toolName\":\"Grep\",\"status\":\"failed\",\"operation\":{\"command\":\"rg flour\",\"path\":\"/tmp/chef-fixture/pantry\",\"pattern\":\"flour|sugar\"}}"
   },
   {
     "name": "tool-activity pending",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 9,
       "createdAt": "2026-03-02T10:00:00.000Z",
@@ -707,13 +707,13 @@
       "status": "pending",
       "operation": {}
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":9,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"tool-activity\",\"callId\":\"toolu_02\",\"toolName\":\"Read\",\"status\":\"pending\",\"operation\":{}}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":9,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"tool-activity\",\"callId\":\"toolu_02\",\"toolName\":\"Read\",\"status\":\"pending\",\"operation\":{}}"
   },
   {
     "name": "run-usage delegation with null amounts",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 10,
       "createdAt": "2026-03-02T10:00:00.000Z",
@@ -737,13 +737,13 @@
         ]
       }
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":10,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"run-usage\",\"phase\":\"delegation\",\"sessionId\":\"session-1\",\"report\":{\"complete\":false,\"costUsd\":null,\"durationMs\":null,\"apiDurationMs\":null,\"models\":[{\"model\":\"claude-sonnet\",\"costUsd\":null,\"inputTokens\":1,\"outputTokens\":null,\"cacheReadTokens\":null,\"cacheWriteTokens\":0}]}}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":10,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"run-usage\",\"phase\":\"delegation\",\"sessionId\":\"session-1\",\"report\":{\"complete\":false,\"costUsd\":null,\"durationMs\":null,\"apiDurationMs\":null,\"models\":[{\"model\":\"claude-sonnet\",\"costUsd\":null,\"inputTokens\":1,\"outputTokens\":null,\"cacheReadTokens\":null,\"cacheWriteTokens\":0}]}}"
   },
   {
     "name": "run-usage fractional amounts",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 11,
       "createdAt": "2026-03-02T10:00:00.000Z",
@@ -758,13 +758,13 @@
         "models": []
       }
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":11,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"run-usage\",\"phase\":\"response\",\"sessionId\":null,\"report\":{\"complete\":true,\"costUsd\":0.000123456789,\"durationMs\":1e+21,\"apiDurationMs\":12.5,\"models\":[]}}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":11,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"run-usage\",\"phase\":\"response\",\"sessionId\":null,\"report\":{\"complete\":true,\"costUsd\":0.000123456789,\"durationMs\":1e+21,\"apiDurationMs\":12.5,\"models\":[]}}"
   },
   {
     "name": "run-status interrupted with message",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 12,
       "createdAt": "2026-03-02T10:00:00.000Z",
@@ -772,13 +772,13 @@
       "status": "interrupted",
       "message": "Chef restarted before the run finished."
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":12,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"run-status\",\"status\":\"interrupted\",\"message\":\"Chef restarted before the run finished.\"}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":12,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"run-status\",\"status\":\"interrupted\",\"message\":\"Chef restarted before the run finished.\"}"
   },
   {
     "name": "run-status failed with message",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 13,
       "createdAt": "2026-03-02T10:00:00.000Z",
@@ -786,13 +786,13 @@
       "status": "failed",
       "message": "Couldn't process the request"
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":13,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"run-status\",\"status\":\"failed\",\"message\":\"Couldn't process the request\"}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":13,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"run-status\",\"status\":\"failed\",\"message\":\"Couldn't process the request\"}"
   },
   {
     "name": "run-status cancelled",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 14,
       "createdAt": "2026-03-02T10:00:00.000Z",
@@ -800,13 +800,13 @@
       "status": "cancelled",
       "message": null
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":14,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"run-status\",\"status\":\"cancelled\",\"message\":null}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":14,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"run-status\",\"status\":\"cancelled\",\"message\":null}"
   },
   {
     "name": "run-status awaiting-approval",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 15,
       "createdAt": "2026-03-02T10:00:00.000Z",
@@ -814,13 +814,13 @@
       "status": "awaiting-approval",
       "message": null
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":15,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"run-status\",\"status\":\"awaiting-approval\",\"message\":null}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":15,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"run-status\",\"status\":\"awaiting-approval\",\"message\":null}"
   },
   {
     "name": "approval-requested without callId",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 16,
       "createdAt": "2026-03-02T10:00:00.000Z",
@@ -829,13 +829,13 @@
       "toolName": "Bash",
       "input": "{}"
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":16,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"approval-requested\",\"approvalId\":\"approval-1\",\"toolName\":\"Bash\",\"input\":\"{}\"}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":16,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"approval-requested\",\"approvalId\":\"approval-1\",\"toolName\":\"Bash\",\"input\":\"{}\"}"
   },
   {
     "name": "approval-requested with every optional field",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 17,
       "createdAt": "2026-03-02T10:00:00.000Z",
@@ -855,13 +855,13 @@
         "label": "Always"
       }
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":17,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"approval-requested\",\"approvalId\":\"approval-2\",\"toolName\":\"AskUserQuestion\",\"callId\":\"toolu_03\",\"input\":\"{\\\"question\\\":\\\"x\\\"}\",\"questions\":[{\"question\":\"Pick\",\"options\":[],\"multiSelect\":true}],\"alwaysAllow\":{\"label\":\"Always\"}}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":17,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"approval-requested\",\"approvalId\":\"approval-2\",\"toolName\":\"AskUserQuestion\",\"callId\":\"toolu_03\",\"input\":\"{\\\"question\\\":\\\"x\\\"}\",\"questions\":[{\"question\":\"Pick\",\"options\":[],\"multiSelect\":true}],\"alwaysAllow\":{\"label\":\"Always\"}}"
   },
   {
     "name": "approval-resolved deny",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 18,
       "createdAt": "2026-03-02T10:00:00.000Z",
@@ -869,41 +869,41 @@
       "approvalId": "approval-2",
       "decision": "deny"
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":18,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"approval-resolved\",\"approvalId\":\"approval-2\",\"decision\":\"deny\"}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":18,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"approval-resolved\",\"approvalId\":\"approval-2\",\"decision\":\"deny\"}"
   },
   {
     "name": "run-started with no tools",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 19,
       "createdAt": "2026-03-02T10:00:00.000Z",
       "type": "run-started",
       "parentRunId": "00000000-0000-4000-8000-000000000908",
-      "task": "Read the label",
+      "mission": "Read the label",
       "tools": []
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":19,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"run-started\",\"parentRunId\":\"00000000-0000-4000-8000-000000000908\",\"task\":\"Read the label\",\"tools\":[]}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":19,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"run-started\",\"parentRunId\":\"00000000-0000-4000-8000-000000000908\",\"mission\":\"Read the label\",\"tools\":[]}"
   },
   {
     "name": "thinking-delta",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 20,
       "createdAt": "2026-03-02T10:00:00.000Z",
       "type": "thinking-delta",
       "text": "Weighing options."
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":20,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"thinking-delta\",\"text\":\"Weighing options.\"}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":20,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"thinking-delta\",\"text\":\"Weighing options.\"}"
   },
   {
     "name": "event with an unknown legacy property",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 21,
       "createdAt": "2026-03-02T10:00:00.000Z",
@@ -911,13 +911,13 @@
       "status": "running",
       "message": null
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":21,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"run-status\",\"status\":\"running\",\"message\":null}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":21,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"run-status\",\"status\":\"running\",\"message\":null}"
   },
   {
     "name": "event with keys in non-schema order",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 22,
       "createdAt": "2026-03-02T10:00:00.000Z",
@@ -925,13 +925,13 @@
       "messageId": "00000000-0000-4000-8000-000000000906",
       "text": "reordered"
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":22,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"message-delta\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"text\":\"reordered\"}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":22,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"message-delta\",\"messageId\":\"00000000-0000-4000-8000-000000000906\",\"text\":\"reordered\"}"
   },
   {
     "name": "nested unknown property in tool operation",
     "decodes": true,
     "decoded": {
-      "threadId": "00000000-0000-4000-8000-000000000900",
+      "missionId": "00000000-0000-4000-8000-000000000900",
       "runId": "00000000-0000-4000-8000-000000000901",
       "sequence": 23,
       "createdAt": "2026-03-02T10:00:00.000Z",
@@ -943,7 +943,7 @@
         "command": "ls"
       }
     },
-    "encoded": "{\"threadId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":23,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"tool-activity\",\"callId\":\"toolu_04\",\"toolName\":\"Bash\",\"status\":\"running\",\"operation\":{\"command\":\"ls\"}}"
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":23,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"tool-activity\",\"callId\":\"toolu_04\",\"toolName\":\"Bash\",\"status\":\"running\",\"operation\":{\"command\":\"ls\"}}"
   },
   {
     "name": "unknown event type",
@@ -985,25 +985,25 @@
     "name": "default layout",
     "decodes": true,
     "decoded": {
-      "rootId": "chat",
+      "rootId": "thread",
       "panes": [
         {
-          "id": "chat",
-          "kind": "chat",
+          "id": "thread",
+          "kind": "thread",
           "repositoryId": null,
           "sessionId": null
         }
       ],
       "groups": [
         {
-          "id": "chat",
-          "tabIds": ["chat"],
-          "activeTabId": "chat"
+          "id": "thread",
+          "tabIds": ["thread"],
+          "activeTabId": "thread"
         }
       ],
       "splits": []
     },
-    "encoded": "{\"rootId\":\"chat\",\"panes\":[{\"id\":\"chat\",\"kind\":\"chat\",\"repositoryId\":null,\"sessionId\":null}],\"groups\":[{\"id\":\"chat\",\"tabIds\":[\"chat\"],\"activeTabId\":\"chat\"}],\"splits\":[]}"
+    "encoded": "{\"rootId\":\"thread\",\"panes\":[{\"id\":\"thread\",\"kind\":\"thread\",\"repositoryId\":null,\"sessionId\":null}],\"groups\":[{\"id\":\"thread\",\"tabIds\":[\"thread\"],\"activeTabId\":\"thread\"}],\"splits\":[]}"
   },
   {
     "name": "split layout with every pane kind",
@@ -1012,8 +1012,8 @@
       "rootId": "split-1",
       "panes": [
         {
-          "id": "chat",
-          "kind": "chat",
+          "id": "thread",
+          "kind": "thread",
           "repositoryId": null,
           "sessionId": null
         },
@@ -1044,8 +1044,8 @@
       ],
       "groups": [
         {
-          "id": "chat",
-          "tabIds": ["chat", "pr"],
+          "id": "thread",
+          "tabIds": ["thread", "pr"],
           "activeTabId": "pr"
         },
         {
@@ -1058,13 +1058,13 @@
         {
           "id": "split-1",
           "orientation": "vertical",
-          "first": "chat",
+          "first": "thread",
           "second": "side",
           "ratio": 62.5
         }
       ]
     },
-    "encoded": "{\"rootId\":\"split-1\",\"panes\":[{\"id\":\"chat\",\"kind\":\"chat\",\"repositoryId\":null,\"sessionId\":null},{\"id\":\"terminal\",\"kind\":\"terminal\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":\"00000000-0000-4000-8000-000000000910\"},{\"id\":\"changes\",\"kind\":\"changes\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":null},{\"id\":\"pr\",\"kind\":\"pull-request\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":null},{\"id\":\"terminal-2\",\"kind\":\"terminal\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":null}],\"groups\":[{\"id\":\"chat\",\"tabIds\":[\"chat\",\"pr\"],\"activeTabId\":\"pr\"},{\"id\":\"side\",\"tabIds\":[\"terminal\",\"changes\",\"terminal-2\"],\"activeTabId\":null}],\"splits\":[{\"id\":\"split-1\",\"orientation\":\"vertical\",\"first\":\"chat\",\"second\":\"side\",\"ratio\":62.5}]}"
+    "encoded": "{\"rootId\":\"split-1\",\"panes\":[{\"id\":\"thread\",\"kind\":\"thread\",\"repositoryId\":null,\"sessionId\":null},{\"id\":\"terminal\",\"kind\":\"terminal\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":\"00000000-0000-4000-8000-000000000910\"},{\"id\":\"changes\",\"kind\":\"changes\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":null},{\"id\":\"pr\",\"kind\":\"pull-request\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":null},{\"id\":\"terminal-2\",\"kind\":\"terminal\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":null}],\"groups\":[{\"id\":\"thread\",\"tabIds\":[\"thread\",\"pr\"],\"activeTabId\":\"pr\"},{\"id\":\"side\",\"tabIds\":[\"terminal\",\"changes\",\"terminal-2\"],\"activeTabId\":null}],\"splits\":[{\"id\":\"split-1\",\"orientation\":\"vertical\",\"first\":\"thread\",\"second\":\"side\",\"ratio\":62.5}]}"
   },
   {
     "name": "layout with no root",
@@ -1073,8 +1073,8 @@
       "rootId": null,
       "panes": [
         {
-          "id": "chat",
-          "kind": "chat",
+          "id": "thread",
+          "kind": "thread",
           "repositoryId": null,
           "sessionId": null
         }
@@ -1082,14 +1082,14 @@
       "groups": [],
       "splits": []
     },
-    "encoded": "{\"rootId\":null,\"panes\":[{\"id\":\"chat\",\"kind\":\"chat\",\"repositoryId\":null,\"sessionId\":null}],\"groups\":[],\"splits\":[]}"
+    "encoded": "{\"rootId\":null,\"panes\":[{\"id\":\"thread\",\"kind\":\"thread\",\"repositoryId\":null,\"sessionId\":null}],\"groups\":[],\"splits\":[]}"
   },
   {
     "name": "legacy layout without groups",
     "decodes": false
   },
   {
-    "name": "layout with two chat panes",
+    "name": "layout with two thread panes",
     "decodes": false
   },
   {

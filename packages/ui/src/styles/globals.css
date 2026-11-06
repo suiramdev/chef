@@ -493,7 +493,8 @@
 /*
  * Composer glow while AI works on the prompt (#components/ui/composer): a conic ring, a halo that
  * orbits the composer and drifting sparkles while the input is busy, then a sheen, a sparkle burst
- * and a text reveal once ComposerSparkles reports `done`.
+ * and a text reveal once ComposerSparkles reports `done`. MarkdownDocument (`data-assist`) and any
+ * `assist-field` wrapper (with an `assist-field-input` inside) share the same effect.
  */
 @property --composer-glow-angle {
   syntax: "<angle>";
@@ -514,14 +515,16 @@
 }
 
 [data-slot="composer"],
-[data-slot="markdown-document"] {
+[data-slot="markdown-document"],
+[data-slot="assist-field"] {
   --composer-glow-a: oklch(0.68 0.21 290);
   --composer-glow-b: oklch(0.74 0.15 230);
   --composer-glow-c: oklch(0.72 0.2 350);
 }
 
 [data-slot="composer"]:has([data-slot="composer-input"][aria-busy="true"]),
-[data-slot="markdown-document"][data-assist="working"] {
+[data-slot="markdown-document"][data-assist="working"],
+[data-slot="assist-field"][data-assist="working"] {
   box-shadow:
     calc(cos(var(--composer-aura-angle)) * 22px) calc(sin(var(--composer-aura-angle)) * 12px) 44px
       var(--composer-aura-spread) color-mix(in oklch, var(--composer-glow-a) 65%, transparent),
@@ -535,7 +538,8 @@
 
 [data-slot="composer"]:has([data-slot="composer-input"][aria-busy="true"])::before,
 [data-slot="composer"]:has([data-slot="composer-sparkles"][data-state="done"])::before,
-[data-slot="markdown-document"][data-assist]::before {
+[data-slot="markdown-document"][data-assist]::before,
+[data-slot="assist-field"][data-assist]::before {
   content: "";
   position: absolute;
   inset: -1px;
@@ -557,7 +561,8 @@
 }
 
 [data-slot="composer"]:has([data-slot="composer-sparkles"][data-state="done"])::before,
-[data-slot="markdown-document"][data-assist="landed"]::before {
+[data-slot="markdown-document"][data-assist="landed"]::before,
+[data-slot="assist-field"][data-assist="landed"]::before {
   animation:
     composer-glow-spin 2.4s linear infinite,
     composer-ring-fade 900ms cubic-bezier(0.2, 0, 0, 1) both;
@@ -572,7 +577,8 @@
   color: inherit;
 }
 
-[data-slot="markdown-document"][data-assist="landed"] [data-slot="markdown-document-input"] {
+[data-slot="markdown-document"][data-assist="landed"] [data-slot="markdown-document-input"],
+[data-slot="assist-field"][data-assist="landed"] [data-slot="assist-field-input"] {
   animation: composer-text-reveal 500ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
@@ -582,7 +588,8 @@
 
 [data-slot="composer-input"][aria-busy="true"],
 [data-slot="markdown-document"][data-assist="working"][data-assist-scope="document"]
-  [data-slot="markdown-document-input"] {
+  [data-slot="markdown-document-input"],
+[data-slot="assist-field"][data-assist="working"] [data-slot="assist-field-input"] {
   color: transparent;
   caret-color: transparent;
   background-image: linear-gradient(
@@ -760,15 +767,20 @@
   [data-slot="composer-input"][aria-busy="true"],
   [data-slot="markdown-document"][data-assist="working"],
   [data-slot="markdown-document"][data-assist="working"]::before,
-  [data-slot="markdown-document"][data-assist="working"] [data-slot="markdown-document-input"] {
+  [data-slot="markdown-document"][data-assist="working"] [data-slot="markdown-document-input"],
+  [data-slot="assist-field"][data-assist="working"],
+  [data-slot="assist-field"][data-assist="working"]::before,
+  [data-slot="assist-field"][data-assist="working"] [data-slot="assist-field-input"] {
     animation: none;
   }
 
-  [data-slot="markdown-document"][data-assist="landed"]::before {
+  [data-slot="markdown-document"][data-assist="landed"]::before,
+  [data-slot="assist-field"][data-assist="landed"]::before {
     animation: composer-ring-fade 900ms ease-out both;
   }
 
-  [data-slot="markdown-document"][data-assist="landed"] [data-slot="markdown-document-input"] {
+  [data-slot="markdown-document"][data-assist="landed"] [data-slot="markdown-document-input"],
+  [data-slot="assist-field"][data-assist="landed"] [data-slot="assist-field-input"] {
     animation: none;
   }
 

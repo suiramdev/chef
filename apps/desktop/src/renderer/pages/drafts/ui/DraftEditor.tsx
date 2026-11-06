@@ -7,6 +7,7 @@ import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-st
 import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import { defaultDraftTitle, draftTitleLimit, type Draft, type Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
+import { ComposerSparkles } from "@chef/ui/components/composer";
 import { Kbd } from "@chef/ui/components/kbd";
 import {
   MarkdownDocument,
@@ -30,7 +31,7 @@ import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { engineSupports } from "../../../shared/lib/engine-capabilities";
 import { formatCompactRelativeTime } from "../../../shared/lib/relative-time";
 import { isLaunchable, unwrittenDraftMessage, useLaunchDraft } from "../model/launch";
-import { AskAiBar } from "./AskAiBar";
+import { AskAiBar, type AskAiResult } from "./AskAiBar";
 import { DeleteDraftDialog } from "./DeleteDraftDialog";
 
 type Content = { title: string; body: string };
@@ -50,6 +51,10 @@ const askShortcut = navigator.platform.startsWith("Mac") ? "⌘J" : "Ctrl+J";
 
 function contentOf(title: string, body: string): Content {
   return { title: title.trim() || defaultDraftTitle, body };
+}
+
+function sameContent(a: Content | null, b: Content) {
+  return a !== null && a.title === b.title && a.body === b.body;
 }
 
 function ago(timestamp: string, now: number) {
@@ -79,25 +84,29 @@ export function DraftEditor({
   const { view } = useDesktopState();
   const editor = useRef<MarkdownDocumentHandle>(null);
   const [title, setTitle] = useState(draft.title === defaultDraftTitle ? "" : draft.title);
+  const latestTitle = useRef(title);
   const [body, setBody] = useState(draft.body);
   const [ask, setAsk] = useState<{ selection: string | null } | null>(null);
   const [assist, setAssist] = useState<Assist>("idle");
+  const [retitled, setRetitled] = useState(false);
   const [save, setSave] = useState<SaveState>({ status: "saved" });
   const [launchError, setLaunchError] = useState<string>();
   const [launching, setLaunching] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [fresh] = useState(draft.title === defaultDraftTitle && draft.body === "");
   const pending = useRef<Content | null>(null);
+  const persisted = useRef<Content | null>(contentOf(draft.title, draft.body));
+  const saving = useRef(false);
   const saveNow = useRef(false);
-  const beforeAi = useRef<string | null>(null);
+  const beforeAi = useRef<Content | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const snapshot = view.status === "ready" ? view.snapshot : undefined;
   const agentAccountId =
     snapshot?.agentAccounts.find((account) => engineSupports(account, "tools.structuredOutput"))
       ?.id ?? null;
 
-  const launchedThread = draft.launchedThreadId
-    ? snapshot?.threads.find((thread) => thread.id === draft.launchedThreadId)
+  const launchedMission = draft.launchedMissionId
+    ? snapshot?.missions.find((mission) => mission.id === draft.launchedMissionId)
     : undefined;
 
   async function flush() {
@@ -106,6 +115,8 @@ export function DraftEditor({
 
     if (!next) return true;
     pending.current = null;
+    persisted.current = next;
+    saving.current = true;
     setSave({ status: "saving" });
 
     try {
@@ -115,15 +126,29 @@ export function DraftEditor({
 
       return true;
     } catch (failure) {
+      persisted.current = null;
       pending.current ??= next;
       setSave({ status: "error", message: userMessage(failure) });
 
       return false;
+    } finally {
+      saving.current = false;
     }
   }
 
   function schedule(nextTitle: string, nextBody: string) {
-    pending.current = contentOf(nextTitle, nextBody);
+    const next = contentOf(nextTitle, nextBody);
+
+    if (sameContent(persisted.current, next)) {
+      clearTimeout(timer.current);
+      pending.current = null;
+
+      if (!saving.current) setSave({ status: "saved" });
+
+      return;
+    }
+
+    pending.current = next;
     setSave({ status: "saving" });
     clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), saveDelay);
@@ -165,9 +190,23 @@ export function DraftEditor({
     requestAnimationFrame(() => editor.current?.focus());
   }
 
-  function applyAi(markdown: string) {
-    beforeAi.current = body;
+  function changeTitle(next: string) {
+    latestTitle.current = next;
+    setTitle(next);
+  }
+
+  function applyAi(result: AskAiResult) {
+    beforeAi.current = { title, body };
     saveNow.current = true;
+
+    setRetitled(result.title !== null);
+
+    if (result.title !== null) {
+      changeTitle(result.title);
+      schedule(result.title, body);
+    }
+
+    const { markdown } = result;
 
     if (ask?.selection) editor.current?.replaceMarkedSelection(markdown);
     else editor.current?.setMarkdown(markdown);
@@ -176,9 +215,17 @@ export function DraftEditor({
   }
 
   function undoAi() {
-    if (beforeAi.current !== null) {
+    const before = beforeAi.current;
+
+    if (before !== null) {
       saveNow.current = true;
-      editor.current?.setMarkdown(beforeAi.current);
+
+      if (before.title !== title) {
+        changeTitle(before.title);
+        schedule(before.title, body);
+      }
+
+      editor.current?.setMarkdown(before.body);
     }
 
     closeAsk();
@@ -214,6 +261,12 @@ export function DraftEditor({
   useImperativeHandle(ref, () => ({ launch: () => void launch(), discard }));
 
   const shownTitle = title.trim() || defaultDraftTitle;
+  const titleAssist: Assist =
+    assist === "working" && ask?.selection === null
+      ? "working"
+      : assist === "landed" && retitled
+        ? "landed"
+        : "idle";
 
   return (
     <div
@@ -299,37 +352,51 @@ export function DraftEditor({
             <h2 ref={headingRef} tabIndex={-1} className="sr-only">
               {shownTitle}
             </h2>
-            <input
-              aria-label="Title"
-              value={title}
-              maxLength={draftTitleLimit}
-              placeholder={defaultDraftTitle}
-              autoFocus={fresh}
-              onChange={(event) => {
-                setTitle(event.target.value);
-                schedule(event.target.value, body);
-              }}
-              onBlur={() => void flush()}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" && event.key !== "ArrowDown") return;
-                event.preventDefault();
-                editor.current?.focus();
-              }}
-              className="w-full bg-transparent text-4xl leading-tight font-semibold tracking-tight text-foreground outline-none placeholder:text-muted-foreground/40"
-            />
+            <div
+              data-slot="assist-field"
+              data-assist={titleAssist === "idle" ? undefined : titleAssist}
+              className="relative -mx-4 -my-2 rounded-2xl px-4 py-2"
+            >
+              <input
+                data-slot="assist-field-input"
+                aria-label="Title"
+                aria-busy={titleAssist === "working" || undefined}
+                readOnly={assist === "working"}
+                value={title}
+                maxLength={draftTitleLimit}
+                placeholder={defaultDraftTitle}
+                autoFocus={fresh}
+                onChange={(event) => {
+                  changeTitle(event.target.value);
+                  schedule(event.target.value, body);
+                }}
+                onBlur={() => void flush()}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" && event.key !== "ArrowDown") return;
+                  event.preventDefault();
+                  editor.current?.focus();
+                }}
+                className="w-full bg-transparent text-4xl leading-tight font-semibold tracking-tight text-foreground outline-none placeholder:text-muted-foreground/40"
+              />
+              <ComposerSparkles
+                state={
+                  titleAssist === "working" ? "active" : titleAssist === "landed" ? "done" : "idle"
+                }
+              />
+            </div>
             <p className="mt-3 mb-8 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
               <span>{`Edited ${ago(draft.updatedAt, now)}`}</span>
               {draft.launchedAt && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span>{`Launched ${ago(draft.launchedAt, now)}`}</span>
-                  {launchedThread && (
+                  {launchedMission && (
                     <Link
-                      to="/threads/$threadId"
-                      params={{ threadId: launchedThread.id }}
+                      to="/missions/$missionId"
+                      params={{ missionId: launchedMission.id }}
                       className="inline-flex items-center gap-0.5 rounded-sm text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      {`Open “${launchedThread.name}”`}
+                      {`Open “${launchedMission.name}”`}
                       <IconArrowUpRight aria-hidden="true" className="size-3.5" />
                     </Link>
                   )}
@@ -352,7 +419,7 @@ export function DraftEditor({
               onChange={(next) => {
                 setBody(next);
                 setLaunchError(undefined);
-                schedule(title, next);
+                schedule(latestTitle.current, next);
 
                 if (!saveNow.current) return;
                 saveNow.current = false;
@@ -376,6 +443,7 @@ export function DraftEditor({
               <div className="pointer-events-auto mx-auto w-full max-w-2xl">
                 <AskAiBar
                   selection={ask.selection}
+                  title={shownTitle}
                   body={body}
                   projectId={project.id}
                   agentAccountId={agentAccountId}

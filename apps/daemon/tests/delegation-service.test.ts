@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { defaultThreadLayout, type Thread } from "@chef/domain";
+import { defaultMissionLayout, type Mission } from "@chef/domain";
 import {
   fauxAssistantMessage,
   fauxProvider,
@@ -17,17 +17,17 @@ import {
 } from "@earendil-works/pi-ai";
 
 import { runEngineTurn } from "../src/agents";
-import type { LiveRun } from "../src/conversations";
+import { PiRuntime, type PiCredentialDatabase } from "../src/engines/pi/PiRuntime";
+import { SecretStore } from "../src/secrets";
+import type { LiveRun } from "../src/threads";
 import {
   type ChildLaunch,
   delegationResultLimit,
-  delegationTaskLimit,
+  delegationMissionLimit,
   DelegationService,
   maxActiveChildren,
-} from "../src/conversations/DelegationService";
-import type { EventBody } from "../src/conversations/EventProjector";
-import { PiRuntime, type PiCredentialDatabase } from "../src/engines/pi/PiRuntime";
-import { SecretStore } from "../src/secrets";
+} from "../src/threads/DelegationService";
+import type { EventBody } from "../src/threads/EventProjector";
 
 // SAFETY: the faux provider needs no credentials, so the child sessions never read or write this store.
 const noCredentials: PiCredentialDatabase = {
@@ -37,7 +37,7 @@ const noCredentials: PiCredentialDatabase = {
   deletePiCredential: async () => undefined,
 };
 
-const thread: Thread = {
+const mission: Mission = {
   id: randomUUID(),
   projectId: randomUUID(),
   harnessId: "pi",
@@ -48,7 +48,7 @@ const thread: Thread = {
   name: "Delegation",
   mode: "worktree",
   workspaces: [],
-  layout: defaultThreadLayout,
+  layout: defaultMissionLayout,
   lastActivityAt: new Date(0).toISOString(),
   lastReadAt: null,
   archivedAt: null,
@@ -100,7 +100,7 @@ afterAll(async () => {
 function run(parent?: LiveRun): LiveRun {
   return {
     id: randomUUID(),
-    thread,
+    mission,
     controller: new AbortController(),
     approvals: new Map(),
     finished: Promise.resolve(),
@@ -172,27 +172,27 @@ function harness() {
     parent,
     asked,
     emitted,
-    delegate: (task: string, tools?: readonly string[]) =>
-      service.delegation(parent, launch).run(task, tools, undefined),
+    delegate: (mission: string, tools?: readonly string[]) =>
+      service.delegation(parent, launch).run(mission, tools, undefined),
   };
 }
 
-test("refuses tasks outside the length limit and tools outside the delegable set, and gives a child read-only tools by default", async () => {
+test("refuses missions outside the length limit and tools outside the delegable set, and gives a child read-only tools by default", async () => {
   const { delegate, emitted } = harness();
   const seen = script(fauxAssistantMessage("Counted."));
 
-  for (const task of ["  ", "x".repeat(delegationTaskLimit + 1)])
-    expect(await delegate(task)).toEqual({
-      text: `Describe the delegated task in 1 to ${delegationTaskLimit} characters.`,
+  for (const mission of ["  ", "x".repeat(delegationMissionLimit + 1)])
+    expect(await delegate(mission)).toEqual({
+      text: `Describe the delegated mission in 1 to ${delegationMissionLimit} characters.`,
       isError: true,
     });
 
-  expect((await delegate("Task", ["Read", "WebFetch"])).text).toContain("Refused: WebFetch.");
-  expect((await delegate("Task", ["Read", "Read"])).text).toContain("Refused: duplicate tools.");
+  expect((await delegate("Mission", ["Read", "WebFetch"])).text).toContain("Refused: WebFetch.");
+  expect((await delegate("Mission", ["Read", "Read"])).text).toContain("Refused: duplicate tools.");
   expect(seen).toEqual([]);
   expect(emitted).toEqual([]);
 
-  expect(await delegate("x".repeat(delegationTaskLimit))).toEqual({
+  expect(await delegate("x".repeat(delegationMissionLimit))).toEqual({
     text: "Counted.",
     isError: false,
   });
@@ -209,7 +209,7 @@ test("refuses a delegation while the maximum of children is active", async () =>
     parent.children.set(child.id, child);
   }
 
-  expect(await delegate("Task")).toEqual({
+  expect(await delegate("Mission")).toEqual({
     text: `At most ${maxActiveChildren} delegated runs can be active at once. Wait for one to finish, then delegate again.`,
     isError: true,
   });
@@ -218,7 +218,7 @@ test("refuses a delegation while the maximum of children is active", async () =>
 
   parent.children.values().next().value!.ended = true;
 
-  expect(await delegate("Task")).toEqual({ text: "Done.", isError: false });
+  expect(await delegate("Mission")).toEqual({ text: "Done.", isError: false });
   expect(parent.children.size).toBe(maxActiveChildren);
 });
 
@@ -240,7 +240,7 @@ test("truncates the child's reply and keeps its protected reads behind approval"
     fauxAssistantMessage(`${"a".repeat(delegationResultLimit)}overflow`),
   );
 
-  expect(await delegate("Task", ["Read"])).toEqual({
+  expect(await delegate("Mission", ["Read"])).toEqual({
     text: "a".repeat(delegationResultLimit),
     isError: false,
   });

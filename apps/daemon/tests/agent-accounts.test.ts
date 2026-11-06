@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { AgentAccount, ConversationEvent, TerminalSession, ThreadLayout, UUID } from "@chef/domain";
+import { AgentAccount, ThreadEvent, TerminalSession, MissionLayout, UUID } from "@chef/domain";
 import { Snapshot } from "@chef/protocol";
 import { Effect, Schema, Struct } from "effect";
 
@@ -22,7 +22,7 @@ const StoredSnapshot = Snapshot.mapFields(
 );
 
 const Replay = Schema.Struct({
-  events: Schema.Array(ConversationEvent),
+  events: Schema.Array(ThreadEvent),
   cursor: Schema.Int,
   watermark: Schema.Int,
 });
@@ -46,13 +46,13 @@ const Proof = Schema.Struct({
       machineId: UUID,
       projectId: UUID,
       repositoryId: UUID,
-      conversationThreadId: UUID,
-      terminalThreadId: UUID,
+      threadMissionId: UUID,
+      terminalMissionId: UUID,
       terminalSessionId: UUID,
       executionId: UUID,
       cwd: Schema.String,
-      events: Schema.Array(ConversationEvent),
-      layout: ThreadLayout,
+      events: Schema.Array(ThreadEvent),
+      layout: MissionLayout,
     }),
     initial: StoredSnapshot,
     nativeSession: NativeSession,
@@ -119,7 +119,7 @@ describe("the Pi account", () => {
     expect(proof.reopened).toEqual(proof.fresh);
   });
 
-  test("a legacy Thread of a removed engine continues on the Pi account in a fresh session, keeping its history and terminal Sessions", () => {
+  test("a legacy Mission of a removed engine continues on the Pi account in a fresh session, keeping its history and terminal Sessions", () => {
     const { seeded, initial } = proof.legacy;
 
     expect(initial.agentAccounts.map((account) => account.harnessId)).toEqual(["pi"]);
@@ -128,28 +128,34 @@ describe("the Pi account", () => {
 
     expect(initial.machine.id).toBe(seeded.machineId);
     expect(initial.lastProjectId).toBe(seeded.projectId);
-    expect(initial.lastThreadId).toBe(seeded.conversationThreadId);
+    expect(initial.lastMissionId).toBe(seeded.threadMissionId);
     expect(initial.disabledForgeHosts).toEqual([
       { provider: "github", hostname: "disabled.example.invalid" },
     ]);
 
-    expect(
-      initial.threads.find((thread) => thread.id === seeded.conversationThreadId),
-    ).toMatchObject({
-      projectId: seeded.projectId,
-      name: "Existing conversation Thread",
-      harnessId: "pi",
-      agentAccountId: pi!.id,
-      model: null,
-      effort: null,
-      mode: "checkout",
-      layout: seeded.layout,
-      workspaces: [
-        { repositoryId: seeded.repositoryId, branch: "legacy/account", workspacePath: seeded.cwd },
-      ],
-    });
+    expect(initial.missions.find((mission) => mission.id === seeded.threadMissionId)).toMatchObject(
+      {
+        projectId: seeded.projectId,
+        name: "Existing thread Mission",
+        harnessId: "pi",
+        agentAccountId: pi!.id,
+        model: null,
+        effort: null,
+        mode: "checkout",
+        layout: seeded.layout,
+        workspaces: [
+          {
+            repositoryId: seeded.repositoryId,
+            branch: "legacy/account",
+            workspacePath: seeded.cwd,
+          },
+        ],
+      },
+    );
 
-    expect(initial.threads.find((thread) => thread.id === seeded.terminalThreadId)).toMatchObject({
+    expect(
+      initial.missions.find((mission) => mission.id === seeded.terminalMissionId),
+    ).toMatchObject({
       harnessId: null,
       agentAccountId: null,
       layout: seeded.layout,
@@ -159,7 +165,7 @@ describe("the Pi account", () => {
     expect(proof.legacy.history.events).toEqual(seeded.events);
     expect(proof.legacy.terminal.session).toMatchObject({
       id: seeded.terminalSessionId,
-      threadId: seeded.terminalThreadId,
+      missionId: seeded.terminalMissionId,
       executionId: seeded.executionId,
       repositoryId: seeded.repositoryId,
       status: "exited",
@@ -178,13 +184,13 @@ describe("the Pi account", () => {
     expect(proof.legacy.continued).toEqual(["Continue on Pi"]);
   });
 
-  test("ordinary Thread updates cannot reassign the account or turn a terminal Thread into a conversation", () => {
+  test("ordinary Mission updates cannot reassign the account or turn a terminal Mission into a thread", () => {
     const { initial, afterUpdate } = proof.legacy;
 
-    expect(afterUpdate.threads).toEqual(initial.threads);
+    expect(afterUpdate.missions).toEqual(initial.missions);
   });
 
-  test("a missing account or a terminal Thread rejects before reserving a run or changing history, and the schema refuses a second Pi account", () => {
+  test("a missing account or a terminal Mission rejects before reserving a run or changing history, and the schema refuses a second Pi account", () => {
     const legacy = proof.legacy;
 
     expect(legacy.reservations).toEqual(["rejected", "rejected"]);
@@ -194,7 +200,7 @@ describe("the Pi account", () => {
     expect(legacy.foreignKeyRejected).toBe(true);
   });
 
-  test("a second database open retains the account, Threads, history and terminal Sessions", () => {
+  test("a second database open retains the account, Missions, history and terminal Sessions", () => {
     const legacy = proof.legacy;
 
     expect(legacy.reopened).toEqual(legacy.afterRejected);

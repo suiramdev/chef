@@ -1,4 +1,4 @@
-import type { ConversationEvent, Thread } from "@chef/domain";
+import type { ThreadEvent, Mission } from "@chef/domain";
 import {
   type ClientKind,
   type Command,
@@ -303,24 +303,24 @@ export class EnvironmentConnection {
   }
 }
 
-export async function loadConversation(
+export async function loadThread(
   connection: EnvironmentConnection,
-  threadId: string,
+  missionId: string,
   after = 0,
-): Promise<{ thread: Thread; events: ReadonlyArray<ConversationEvent>; cursor: number }> {
-  const events: Array<ConversationEvent> = [];
+): Promise<{ mission: Mission; events: ReadonlyArray<ThreadEvent>; cursor: number }> {
+  const events: Array<ThreadEvent> = [];
   let cursor = after;
 
   for (;;) {
     const page = await connection.call(
-      { type: "conversation", threadId, after: cursor },
-      "conversation-state",
+      { type: "thread", missionId, after: cursor },
+      "thread-state",
     );
 
     events.push(...page.events);
     cursor = page.cursor;
 
     if (page.events.length === 0 || page.cursor >= page.watermark)
-      return { thread: page.thread, events, cursor };
+      return { mission: page.mission, events, cursor };
   }
 }

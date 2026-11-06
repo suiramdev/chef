@@ -1,4 +1,4 @@
-import type { AgentAccountLogin, ConversationEvent, TerminalEvent } from "@chef/domain";
+import type { AgentAccountLogin, TerminalEvent } from "@chef/domain";
 import type { Command, DaemonEnvironment, Push, Reply, Snapshot } from "@chef/protocol";
 import { contextBridge, ipcRenderer } from "electron";
 
@@ -13,6 +13,8 @@ type RemoteAccessPush = Extract<
   Push,
   { type: "pairing-changed" | "devices-changed" | "remote-listener-changed" }
 >;
+
+type ThreadPush = Pick<Extract<Push, { type: "thread-event" }>, "threadId" | "event">;
 
 function watchZoom(): void {
   matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
@@ -44,13 +46,12 @@ contextBridge.exposeInMainWorld("chef", {
 
     return () => ipcRenderer.removeListener("chef:terminal-event", handler);
   },
-  onConversationEvent: (listener: (event: ConversationEvent) => void): (() => void) => {
-    const handler = (_event: Electron.IpcRendererEvent, event: ConversationEvent) =>
-      listener(event);
+  onThreadEvent: (listener: (push: ThreadPush) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, push: ThreadPush) => listener(push);
 
-    ipcRenderer.on("chef:conversation-event", handler);
+    ipcRenderer.on("chef:thread-event", handler);
 
-    return () => ipcRenderer.removeListener("chef:conversation-event", handler);
+    return () => ipcRenderer.removeListener("chef:thread-event", handler);
   },
   onAgentAccountLogin: (listener: (login: AgentAccountLogin) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, login: AgentAccountLogin) =>

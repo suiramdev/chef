@@ -5,24 +5,25 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase, type Database } from "@chef/database";
-import { defaultThreadLayout, type ConversationEvent, type Thread } from "@chef/domain";
+import { defaultMissionLayout, type ThreadEvent, type Mission } from "@chef/domain";
 import { Effect } from "effect";
 
 import { runEngineTurn } from "../../src/agents";
-import { ConversationError } from "../../src/conversations";
-import { AttachmentService } from "../../src/conversations/AttachmentService";
-import { makeGenerate } from "../../src/conversations/Generation";
-import { PromptAssembler } from "../../src/conversations/PromptAssembler";
-import { RunService } from "../../src/conversations/RunService";
 import { attempt, runPromise } from "../../src/errors";
+import { ThreadError } from "../../src/threads";
+import { AttachmentService } from "../../src/threads/AttachmentService";
+import { makeGenerate } from "../../src/threads/Generation";
+import { PromptAssembler } from "../../src/threads/PromptAssembler";
+import { RunService } from "../../src/threads/RunService";
 import { createPantry, held, isolate, piAccounts, reply, scriptedPi } from "../controlled-pi";
 
-type RunStatus = Extract<ConversationEvent, { type: "run-status" }>;
+type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
 
 const terminal: ReadonlySet<string> = new Set(["completed", "failed", "cancelled", "interrupted"]);
 
 class Runs {
-  readonly events: ConversationEvent[] = [];
+  readonly events: ThreadEvent[] = [];
+  readonly threads = new Map<ThreadEvent, string>();
   readonly failures: unknown[] = [];
   readonly service: RunService;
   private waiting: Array<() => void> = [];
@@ -32,8 +33,9 @@ class Runs {
       database,
       dataDirectory,
       callbacks: {
-        publish: (event) => {
+        publish: (event, threadId) => {
           this.events.push(event);
+          this.threads.set(event, threadId);
 
           for (const wake of this.waiting.splice(0)) wake();
         },
@@ -47,9 +49,7 @@ class Runs {
     });
   }
 
-  async next<T extends ConversationEvent>(
-    match: (event: ConversationEvent) => event is T,
-  ): Promise<T> {
+  async next<T extends ThreadEvent>(match: (event: ThreadEvent) => event is T): Promise<T> {
     for (;;) {
       const found = this.events.find(match);
 
@@ -59,16 +59,20 @@ class Runs {
     }
   }
 
-  finished(threadId: string) {
+  finished(missionId: string, threadId = missionId) {
     return this.next(
       (event): event is RunStatus =>
-        event.type === "run-status" && event.threadId === threadId && terminal.has(event.status),
+        event.type === "run-status" &&
+        event.missionId === missionId &&
+        this.threads.get(event) === threadId &&
+        terminal.has(event.status),
     );
   }
 
-  lifecycle(threadId: string) {
+  lifecycle(missionId: string, threadId = missionId) {
     return this.events.flatMap((event) => {
-      if (event.threadId !== threadId) return [];
+      if (event.missionId !== missionId || this.threads.get(event) !== threadId) return [];
+
       if (event.type === "message-start") return [`message-start:${event.role}`];
       if (event.type === "run-status") return [`run-status:${event.status}`];
 
@@ -101,7 +105,7 @@ await runPromise(
             const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
             const agent = await accounts.resolve(agentAccountId);
             const runs = new Runs(database, dataDirectory);
-            const thread = (name: string): Thread => ({
+            const mission = (name: string): Mission => ({
               id: randomUUID(),
               projectId,
               name,
@@ -112,24 +116,25 @@ await runPromise(
               effort: null,
               approvalMode: "ask",
               workspaces: [],
-              layout: defaultThreadLayout,
+              layout: defaultMissionLayout,
               lastActivityAt: new Date().toISOString(),
               lastReadAt: null,
               archivedAt: null,
             });
 
-            const reserve = (target: Thread, prompt: string) =>
+            const reserve = (target: Mission, prompt: string, create = true, threadId?: string) =>
               runs.service.reserve(
                 target,
                 project,
                 agent,
                 prompt,
                 { mentions: [], attachmentIds: [] },
-                true,
+                create,
                 new Map(),
+                threadId,
               );
 
-            const completed = thread("Completed run");
+            const completed = mission("Completed run");
             pi.script(reply("The flour is on the top shelf."));
             await reserve(completed, "Where is the flour?");
 
@@ -146,33 +151,81 @@ await runPromise(
               "run-status:completed",
             ]);
 
-            const busy = thread("Held run");
+            const busy = mission("Held run");
             const hold = held();
             pi.script(hold.step);
             await reserve(busy, "Keep cooking.");
             await hold.reached;
 
             await assert.rejects(
-              reserve(busy, "A second run."),
+              reserve(busy, "A second run.", false),
               (cause: unknown) =>
-                cause instanceof ConversationError &&
+                cause instanceof ThreadError &&
                 cause.message ===
-                  "This Thread already has an active run. Wait for it to finish or stop it first.",
+                  "This thread already has an active run. Wait for it to finish or stop it first.",
             );
 
-            assert.deepEqual(runs.service.activity(), [{ threadId: busy.id, status: "running" }]);
+            assert.deepEqual(runs.service.activity(), [
+              { missionId: busy.id, threadId: busy.id, status: "running" },
+            ]);
+
+            const second = await database.createThread(busy.id);
+            assert.deepEqual(await database.missionThreads(busy.id), [busy.id, second]);
+
+            const secondHold = held();
+            pi.script(secondHold.step);
+            await reserve(busy, "Second thread.", false, second);
+            await secondHold.reached;
+
+            assert.deepEqual(
+              runs.service
+                .activity()
+                .map((entry) => entry.threadId)
+                .sort(),
+              [busy.id, second].sort(),
+            );
+
+            const primaryReplay = await database.threadReplay(busy.id, 0);
+            const secondReplay = await database.threadReplay(second, 0);
+            assert.equal(secondReplay.events[0]?.sequence, 1);
+            assert.ok(
+              secondReplay.events.some(
+                (event) => event.type === "message-delta" && event.text === "Second thread.",
+              ),
+            );
+
+            assert.ok(
+              primaryReplay.events.every(
+                (event) => event.type !== "message-delta" || event.text !== "Second thread.",
+              ),
+            );
+
+            await runs.service.cancel(second);
+            assert.equal((await runs.finished(busy.id, second)).status, "cancelled");
+            assert.deepEqual(runs.service.activity(), [
+              { missionId: busy.id, threadId: busy.id, status: "running" },
+            ]);
 
             await runs.service.cancel(busy.id);
 
             assert.equal((await runs.finished(busy.id)).status, "cancelled");
             assert.deepEqual(runs.service.activity(), []);
+            assert.deepEqual(runs.lifecycle(busy.id, second).slice(0, 4), [
+              "message-start:user",
+              "message-end",
+              "run-status:preparing",
+              "run-status:running",
+            ]);
+
+            assert.equal(runs.lifecycle(busy.id, second).at(-1), "run-status:cancelled");
+            await assert.rejects(database.threadReplay(randomUUID(), 0), /Thread no longer exists/);
             assert.equal(pi.unanswered(), 0);
             assert.deepEqual(runs.failures, []);
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 
         process.stdout.write(
-          "RunService completed a Pi run in order, rejected a busy Thread and cancelled a run.\n",
+          "RunService completed a Pi run in order, rejected a busy Mission and cancelled a run.\n",
         );
       }),
     (directory) =>

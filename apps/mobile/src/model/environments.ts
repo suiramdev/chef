@@ -4,7 +4,7 @@ import {
   type TransportState,
 } from "@chef/client-runtime/connection";
 import type { EnvironmentRoute } from "@chef/client-runtime/links";
-import type { ConversationEvent } from "@chef/domain";
+import type { ThreadEvent } from "@chef/domain";
 import type { Snapshot } from "@chef/protocol";
 
 import { deleteSecret, readSecret, writeSecret } from "../lib/secure-storage";
@@ -37,7 +37,7 @@ type Live = {
   snapshot: Snapshot | null;
 };
 
-type ConversationListener = (event: ConversationEvent) => void;
+type ThreadListener = (event: ThreadEvent) => void;
 
 function tokenKey(key: string): string {
   return `chef.environment.${key}.token`;
@@ -50,7 +50,7 @@ function randomKey(): string {
 class EnvironmentStore {
   private readonly live = new Map<string, Live>();
   private readonly listeners = new Set<() => void>();
-  private readonly conversationListeners = new Map<string, Set<ConversationListener>>();
+  private readonly threadListeners = new Map<string, Set<ThreadListener>>();
   private readonly connectedListeners = new Set<(key: string) => void>();
   private view: ReadonlyArray<EnvironmentView> = [];
   private loaded = false;
@@ -130,11 +130,11 @@ class EnvironmentStore {
     return null;
   }
 
-  onConversationEvent(key: string, threadId: string, listener: ConversationListener): () => void {
-    const id = `${key}:${threadId}`;
-    const listeners = this.conversationListeners.get(id) ?? new Set();
+  onThreadEvent(key: string, missionId: string, listener: ThreadListener): () => void {
+    const id = `${key}:${missionId}`;
+    const listeners = this.threadListeners.get(id) ?? new Set();
     listeners.add(listener);
-    this.conversationListeners.set(id, listeners);
+    this.threadListeners.set(id, listeners);
 
     return () => listeners.delete(listener);
   }
@@ -158,10 +158,11 @@ class EnvironmentStore {
         if (push.type === "snapshot-changed") {
           entry.snapshot = push.snapshot;
           this.publish();
-        } else if (push.type === "conversation-event") {
-          const id = `${saved.key}:${push.event.threadId}`;
+        } else if (push.type === "thread-event" && push.threadId === push.event.missionId) {
+          // SAFETY: mobile shows each Mission's primary chat, whose thread id is the Mission id.
+          const id = `${saved.key}:${push.event.missionId}`;
 
-          for (const listener of this.conversationListeners.get(id) ?? []) listener(push.event);
+          for (const listener of this.threadListeners.get(id) ?? []) listener(push.event);
         }
       },
     });

@@ -18,7 +18,7 @@ const meta = {
         <MarkerIcon>
           <IconPencil />
         </MarkerIcon>
-        <MarkerContent>Sam renamed the conversation to “Launch checklist”</MarkerContent>
+        <MarkerContent>Sam renamed the thread to “Launch checklist”</MarkerContent>
       </Marker>
     </div>
   ),
@@ -57,7 +57,7 @@ export const Timeline: Story = {
           <IconCheckCircle2 />
         </MarkerIcon>
         <MarkerContent>
-          Task completed · <a href="#details">View details</a>
+          Mission completed · <a href="#details">View details</a>
         </MarkerContent>
       </Marker>
     </div>

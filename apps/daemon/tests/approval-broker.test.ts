@@ -6,15 +6,15 @@ import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { type ApprovalRule, defaultThreadLayout, type Thread } from "@chef/domain";
+import { type ApprovalRule, defaultMissionLayout, type Mission } from "@chef/domain";
 
 import type { AgentApprovalRequest } from "../src/agents";
 import {
   ApprovalBroker,
   type ApprovalPolicy,
   type ApprovalRun,
-} from "../src/conversations/ApprovalBroker";
-import type { EventBody } from "../src/conversations/EventProjector";
+} from "../src/threads/ApprovalBroker";
+import type { EventBody } from "../src/threads/EventProjector";
 
 interface TestRun extends ApprovalRun<TestRun> {
   children: Map<string, TestRun>;
@@ -33,7 +33,7 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-function thread(approvalMode: Thread["approvalMode"]): Thread {
+function mission(approvalMode: Mission["approvalMode"]): Mission {
   return {
     id: randomUUID(),
     projectId: randomUUID(),
@@ -45,19 +45,19 @@ function thread(approvalMode: Thread["approvalMode"]): Thread {
     name: "Approvals",
     mode: "checkout",
     workspaces: [],
-    layout: defaultThreadLayout,
+    layout: defaultMissionLayout,
     lastActivityAt: new Date(0).toISOString(),
     lastReadAt: null,
     archivedAt: null,
   };
 }
 
-function harness(approvalMode: Thread["approvalMode"]) {
+function harness(approvalMode: Mission["approvalMode"]) {
   const rules = new Map<string, ApprovalRule[]>();
   const emitted: EventBody[] = [];
   const root: TestRun = {
     id: randomUUID(),
-    thread: thread(approvalMode),
+    mission: mission(approvalMode),
     controller: new AbortController(),
     approvals: new Map(),
     children: new Map(),
@@ -71,7 +71,7 @@ function harness(approvalMode: Thread["approvalMode"]) {
         rules.set(repositoryId, [...(rules.get(repositoryId) ?? []), rule]);
       },
     },
-    run: (threadId) => (threadId === root.thread.id ? root : undefined),
+    run: (missionId) => (missionId === root.mission.id ? root : undefined),
     emit: async (_run, events) => {
       emitted.push(...events);
     },
@@ -142,7 +142,7 @@ test("auto mode still asks questions", async () => {
   const asked = approve(request({ toolName: "AskUserQuestion", questions: [question] }));
   const [questionId] = await requested();
 
-  await broker.respond(root.thread.id, questionId!, "allow", { "Which?": "This" });
+  await broker.respond(root.mission.id, questionId!, "allow", { "Which?": "This" });
 
   expect(await asked).toEqual({ decision: "allow", answers: { "Which?": "This" } });
   expect(root.approvals.size).toBe(0);
@@ -157,7 +157,7 @@ test("respond resolves the pending approval and remembers an always allow", asyn
 
   expect(emitted[0]).toMatchObject({ type: "approval-requested", alwaysAllow: {} });
 
-  await broker.respond(root.thread.id, approvalId!, "allow", undefined, "always");
+  await broker.respond(root.mission.id, approvalId!, "allow", undefined, "always");
 
   expect(await first).toEqual({ decision: "allow", answers: undefined });
   expect(rules.get("repo")).toHaveLength(1);
@@ -169,7 +169,7 @@ test("respond resolves the pending approval and remembers an always allow", asyn
 
   expect(await approve(request())).toEqual({ decision: "allow" });
 
-  await expect(broker.respond(root.thread.id, approvalId!, "allow")).rejects.toThrow(
+  await expect(broker.respond(root.mission.id, approvalId!, "allow")).rejects.toThrow(
     "can no longer be answered",
   );
 });
@@ -185,7 +185,7 @@ test("an always allow also answers the pending requests its rule covers", async 
   const other = approve(command("npm run build"));
   const [firstId, coveredId, otherId] = await requested(3);
 
-  await broker.respond(root.thread.id, firstId!, "allow", undefined, "always");
+  await broker.respond(root.mission.id, firstId!, "allow", undefined, "always");
 
   expect(await first).toMatchObject({ decision: "allow" });
   expect(await covered).toMatchObject({ decision: "allow" });
@@ -203,7 +203,7 @@ test("an always allow also answers the pending requests its rule covers", async 
     message: null,
   });
 
-  await broker.respond(root.thread.id, otherId!, "deny");
+  await broker.respond(root.mission.id, otherId!, "deny");
 
   expect((await other).decision).toBe("deny");
 });
@@ -248,7 +248,7 @@ test("auto mode asks before touching a protected checkout", async () => {
     expect.objectContaining({ type: "approval-requested", alwaysAllow: undefined }),
   );
 
-  for (const id of ids) await broker.respond(root.thread.id, id, "deny");
+  for (const id of ids) await broker.respond(root.mission.id, id, "deny");
 
   expect((await direct).decision).toBe("deny");
   expect((await relative).decision).toBe("deny");
@@ -275,10 +275,10 @@ test("a remembered rule allows edits outside protected directories but not insid
   expect(emitted[0]).toMatchObject({ type: "approval-requested", alwaysAllow: undefined });
 
   await expect(
-    broker.respond(root.thread.id, approvalId!, "allow", undefined, "always"),
+    broker.respond(root.mission.id, approvalId!, "allow", undefined, "always"),
   ).rejects.toThrow("Chef can't remember this request");
 
-  await broker.respond(root.thread.id, approvalId!, "allow");
+  await broker.respond(root.mission.id, approvalId!, "allow");
 
   expect((await pending).decision).toBe("allow");
 });
@@ -294,7 +294,7 @@ test("approval status names Pi as the engine waiting", async () => {
     message: "Pi needs your decision before continuing.",
   });
 
-  await broker.respond(root.thread.id, id!, "deny");
+  await broker.respond(root.mission.id, id!, "deny");
   await asked;
 });
 
@@ -315,7 +315,7 @@ test("a withdrawn approval clears its card and resumes the run", async () => {
     { type: "run-status", status: "awaiting-approval", message: null },
   ]);
 
-  await expect(broker.respond(root.thread.id, firstId!, "allow")).rejects.toThrow(
+  await expect(broker.respond(root.mission.id, firstId!, "allow")).rejects.toThrow(
     "can no longer be answered",
   );
 
@@ -323,8 +323,8 @@ test("a withdrawn approval clears its card and resumes the run", async () => {
   const third = approve(request({ signal: other.signal }));
   const [, , thirdId] = await requested(3);
 
-  await broker.respond(root.thread.id, secondId!, "allow");
-  await broker.respond(root.thread.id, thirdId!, "deny");
+  await broker.respond(root.mission.id, secondId!, "allow");
+  await broker.respond(root.mission.id, thirdId!, "deny");
   other.abort();
 
   expect((await second).decision).toBe("allow");

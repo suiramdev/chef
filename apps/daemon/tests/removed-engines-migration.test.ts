@@ -15,7 +15,7 @@ import { attempt, runPromise } from "../src/errors";
 const execute = promisify(execFile);
 
 test(
-  "a version 8 database moves accounts, Threads and bots of removed engines onto Pi and keeps their history",
+  "a version 8 database moves accounts, Missions and bots of removed engines onto Pi and keeps their history",
   () =>
     runPromise(
       Effect.acquireUseRelease(

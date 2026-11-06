@@ -311,7 +311,7 @@ function requestKind(messages: readonly PiChatMessage[]): PiRequestKind {
 
   if (first.includes("\n<prompt>\n")) return "rephrase";
 
-  if (first.includes("\nDelegated task:\n")) return "child";
+  if (first.includes("\nDelegated mission:\n")) return "child";
 
   return "conversation";
 }

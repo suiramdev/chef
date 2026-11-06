@@ -1,4 +1,4 @@
-import type { ConversationEvent, ConversationStatus } from "@chef/domain";
+import type { ThreadEvent, ThreadStatus } from "@chef/domain";
 
 export type TranscriptItem =
   | {
@@ -25,14 +25,14 @@ export type TranscriptItem =
   | {
       readonly kind: "status";
       readonly id: string;
-      readonly status: ConversationStatus;
+      readonly status: ThreadStatus;
       readonly message: string | null;
     };
 
 export function mergeEvents(
-  current: ReadonlyArray<ConversationEvent>,
-  incoming: ReadonlyArray<ConversationEvent>,
-): { events: ReadonlyArray<ConversationEvent>; gap: boolean; contiguousThrough: number } {
+  current: ReadonlyArray<ThreadEvent>,
+  incoming: ReadonlyArray<ThreadEvent>,
+): { events: ReadonlyArray<ThreadEvent>; gap: boolean; contiguousThrough: number } {
   const bySequence = new Map(current.map((event) => [event.sequence, event]));
 
   for (const event of incoming) bySequence.set(event.sequence, event);
@@ -44,13 +44,9 @@ export function mergeEvents(
   return { events, gap: firstHole !== -1, contiguousThrough };
 }
 
-const visibleStatuses: ReadonlySet<ConversationStatus> = new Set([
-  "failed",
-  "interrupted",
-  "cancelled",
-]);
+const visibleStatuses: ReadonlySet<ThreadStatus> = new Set(["failed", "interrupted", "cancelled"]);
 
-export function buildTranscript(events: ReadonlyArray<ConversationEvent>): Array<TranscriptItem> {
+export function buildTranscript(events: ReadonlyArray<ThreadEvent>): Array<TranscriptItem> {
   const items: Array<TranscriptItem> = [];
   const positions = new Map<string, number>();
 
@@ -120,9 +116,7 @@ export function buildTranscript(events: ReadonlyArray<ConversationEvent>): Array
   return items;
 }
 
-export function latestRunStatus(
-  events: ReadonlyArray<ConversationEvent>,
-): ConversationStatus | null {
+export function latestRunStatus(events: ReadonlyArray<ThreadEvent>): ThreadStatus | null {
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index];
 

@@ -5,7 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import type { Database } from "@chef/database";
-import type { ApprovalMode, ConversationEvent, Thread } from "@chef/domain";
+import type { ApprovalMode, ThreadEvent, Mission } from "@chef/domain";
 import {
   contentText,
   fauxAssistantMessage,
@@ -19,11 +19,11 @@ import {
 } from "@earendil-works/pi-ai";
 
 import { AgentAccountManager } from "../src/agent-accounts";
-import { ConversationManager } from "../src/conversations";
-import type { Coalescing } from "../src/conversations/EventProjector";
 import { PiRuntime, type PiExtensionsHost } from "../src/engines/pi/PiRuntime";
 import { inspectRepository } from "../src/projects";
 import { SecretStore } from "../src/secrets";
+import { ThreadManager } from "../src/threads";
+import type { Coalescing } from "../src/threads/EventProjector";
 
 const execute = promisify(execFile);
 
@@ -76,7 +76,7 @@ export interface ScriptedPi {
   readonly unanswered: () => number;
 }
 
-// SAFETY: Chef names a new Thread with a concurrent Pi call; it is answered on the side, so scripted steps reach only the turns a test drives, whatever the arrival order.
+// SAFETY: Chef names a new Mission with a concurrent Pi call; it is answered on the side, so scripted steps reach only the turns a test drives, whatever the arrival order.
 export function scriptedPi(tokenSize = 100_000): ScriptedPi {
   const faux = fauxProvider({
     provider: "faux",
@@ -99,7 +99,7 @@ export function scriptedPi(tokenSize = 100_000): ScriptedPi {
     return step instanceof Function ? step(context, options, state, model) : step;
   };
 
-  // SAFETY: each call takes one router and queues the next; the reserve covers a Thread's run, its title and its children calling at once.
+  // SAFETY: each call takes one router and queues the next; the reserve covers a Mission's run, its title and its children calling at once.
   faux.setResponses(Array.from({ length: 4 }, () => route));
 
   return {
@@ -181,16 +181,16 @@ export async function piAccounts(
   return { accounts, agentAccountId };
 }
 
-type Approval = Extract<ConversationEvent, { type: "approval-requested" }>;
+type Approval = Extract<ThreadEvent, { type: "approval-requested" }>;
 
-type RunStatus = Extract<ConversationEvent, { type: "run-status" }>;
+type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
 
 const terminal: ReadonlySet<string> = new Set(["completed", "failed", "cancelled", "interrupted"]);
 
-export class Conversations {
-  readonly events: ConversationEvent[] = [];
+export class Threads {
+  readonly events: ThreadEvent[] = [];
   readonly failures: unknown[] = [];
-  readonly manager: ConversationManager;
+  readonly manager: ThreadManager;
   private waiting: Array<() => void> = [];
 
   constructor(
@@ -199,7 +199,7 @@ export class Conversations {
     accounts: AgentAccountManager,
     options: { readonly answered?: ReadonlySet<string>; readonly coalescing?: Coalescing } = {},
   ) {
-    this.manager = new ConversationManager(
+    this.manager = new ThreadManager(
       database,
       dataDirectory,
       accounts,
@@ -214,7 +214,7 @@ export class Conversations {
           ) {
             this.failures.push(new Error(`Unexpected approval request for ${event.callId}`));
             void this.manager
-              .respond(event.threadId, event.approvalId, "deny")
+              .respond(event.missionId, event.approvalId, "deny")
               .catch((cause: unknown) => this.failures.push(cause));
           }
 
@@ -238,9 +238,7 @@ export class Conversations {
     }
   }
 
-  async next<T extends ConversationEvent>(
-    match: (event: ConversationEvent) => event is T,
-  ): Promise<T> {
+  async next<T extends ThreadEvent>(match: (event: ThreadEvent) => event is T): Promise<T> {
     let found: T | undefined;
 
     await this.until(() => (found = this.events.find(match)) !== undefined);
@@ -250,7 +248,7 @@ export class Conversations {
 
   start(projectId: string, agentAccountId: string, approvalMode: ApprovalMode, prompt: string) {
     return this.manager.start({
-      type: "start-conversation",
+      type: "start-mission",
       projectId,
       agentAccountId,
       model: fauxModel,
@@ -268,35 +266,35 @@ export class Conversations {
     );
   }
 
-  ended(threadId: string, after = 0): Promise<RunStatus> {
+  ended(missionId: string, after = 0): Promise<RunStatus> {
     return this.next(
       (event): event is RunStatus =>
         event.type === "run-status" &&
-        event.threadId === threadId &&
+        event.missionId === missionId &&
         terminal.has(event.status) &&
         this.events.indexOf(event) >= after,
     );
   }
 
-  async completed(thread: Pick<Thread, "id">): Promise<void> {
-    const status = await this.ended(thread.id);
+  async completed(mission: Pick<Mission, "id">): Promise<void> {
+    const status = await this.ended(mission.id);
 
     assert.deepEqual(this.failures, []);
     assert.equal(status.status, "completed", status.message ?? undefined);
   }
 
-  outcomes(threadId: string) {
+  outcomes(missionId: string) {
     return this.events.flatMap((event) =>
-      event.type === "run-status" && event.threadId === threadId && terminal.has(event.status)
+      event.type === "run-status" && event.missionId === missionId && terminal.has(event.status)
         ? [event.status]
         : [],
     );
   }
 
-  userPrompts(threadId: string) {
+  userPrompts(missionId: string) {
     const starts = new Set(
       this.events.flatMap((event) =>
-        event.type === "message-start" && event.role === "user" && event.threadId === threadId
+        event.type === "message-start" && event.role === "user" && event.missionId === missionId
           ? [event.messageId]
           : [],
       ),
@@ -307,14 +305,14 @@ export class Conversations {
     );
   }
 
-  requestedCallIds(threadId: string) {
+  requestedCallIds(missionId: string) {
     return this.events.flatMap((event) =>
-      event.type === "approval-requested" && event.threadId === threadId ? [event.callId] : [],
+      event.type === "approval-requested" && event.missionId === missionId ? [event.callId] : [],
     );
   }
 
-  queued(threadId: string) {
-    const queue = this.manager.queues().find((item) => item.threadId === threadId);
+  queued(missionId: string) {
+    const queue = this.manager.queues().find((item) => item.missionId === missionId);
 
     return { paused: queue?.paused ?? false, prompts: queue?.prompts.map((item) => item.prompt) };
   }

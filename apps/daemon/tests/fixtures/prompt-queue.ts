@@ -6,10 +6,10 @@ import path from "node:path";
 
 import { openDatabase } from "@chef/database";
 import {
-  defaultThreadLayout,
+  defaultMissionLayout,
   type ApprovalMode,
-  type ConversationEvent,
-  type Thread,
+  type ThreadEvent,
+  type Mission,
 } from "@chef/domain";
 import type { SendMessageCommand } from "@chef/protocol";
 import {
@@ -21,12 +21,12 @@ import {
 } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
-import { ConversationError } from "../../src/conversations";
 import { attempt, runPromise } from "../../src/errors";
+import { ThreadError } from "../../src/threads";
 import {
   act,
   bash,
-  Conversations,
+  Threads,
   createPantry,
   failure,
   fauxModel,
@@ -38,7 +38,7 @@ import {
   scriptedPi,
 } from "../controlled-pi";
 
-type MessageStart = Extract<ConversationEvent, { type: "message-start" }>;
+type MessageStart = Extract<ThreadEvent, { type: "message-start" }>;
 
 // SAFETY: the bash call holds the turn open until the gate file exists, so a steer lands mid-run.
 const gated = (gate: string) =>
@@ -72,7 +72,7 @@ await runPromise(
         let database = await openDatabase(filename);
 
         await runPromise(
-          attempt(() => database.setConversationSettings({ busyDelivery: "steer" })).pipe(
+          attempt(() => database.setThreadSettings({ busyDelivery: "steer" })).pipe(
             Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie)),
           ),
         );
@@ -81,18 +81,18 @@ await runPromise(
 
         await runPromise(
           attempt(async () => {
-            assert.deepEqual((await database.snapshot()).conversationSettings, {
+            assert.deepEqual((await database.snapshot()).threadSettings, {
               busyDelivery: "steer",
             });
 
             const projectId = await database.createProject("Pantry", [repository]);
             const pi = scriptedPi();
             const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
-            const conversations = new Conversations(database, dataDirectory, accounts);
-            const { manager } = conversations;
+            const threads = new Threads(database, dataDirectory, accounts);
+            const { manager } = threads;
 
-            const namedThreadWithFinishedRun = async (name: string): Promise<Thread> => {
-              const thread: Thread = {
+            const namedMissionWithFinishedRun = async (name: string): Promise<Mission> => {
+              const mission: Mission = {
                 id: randomUUID(),
                 projectId,
                 name,
@@ -103,37 +103,37 @@ await runPromise(
                 effort: null,
                 approvalMode: "auto",
                 workspaces: [],
-                layout: defaultThreadLayout,
+                layout: defaultMissionLayout,
                 lastActivityAt: new Date().toISOString(),
                 lastReadAt: null,
                 archivedAt: null,
               };
 
               const runId = randomUUID();
-              await database.beginConversationRun(thread, runId, "Seed", true, {
+              await database.beginThreadRun(mission, runId, "Seed", true, {
                 mentions: [],
                 attachmentIds: [],
               });
 
-              await database.appendConversationEvent({
-                threadId: thread.id,
+              await database.appendThreadEvent({
+                missionId: mission.id,
                 runId,
                 type: "run-status",
                 status: "completed",
                 message: null,
               });
 
-              return thread;
+              return mission;
             };
 
             const message = (
-              thread: Thread,
+              mission: Mission,
               prompt: string,
               approvalMode: ApprovalMode,
               delivery?: SendMessageCommand["delivery"],
             ): SendMessageCommand => ({
               type: "send-message",
-              threadId: thread.id,
+              missionId: mission.id,
               prompt,
               model: fauxModel,
               effort: null,
@@ -142,22 +142,22 @@ await runPromise(
               delivery,
             });
 
-            const queuedId = (threadId: string, prompt: string) =>
+            const queuedId = (missionId: string, prompt: string) =>
               manager
                 .queues()
-                .find((item) => item.threadId === threadId)!
+                .find((item) => item.missionId === missionId)!
                 .prompts.find((item) => item.prompt === prompt)!.id;
 
-            const assistantStarted = (threadId: string, after: number) =>
-              conversations.next(
+            const assistantStarted = (missionId: string, after: number) =>
+              threads.next(
                 (event): event is MessageStart =>
                   event.type === "message-start" &&
                   event.role === "assistant" &&
-                  event.threadId === threadId &&
-                  conversations.events.indexOf(event) >= after,
+                  event.missionId === missionId &&
+                  threads.events.indexOf(event) >= after,
               );
 
-            const kitchen = await namedThreadWithFinishedRun("Kitchen");
+            const kitchen = await namedMissionWithFinishedRun("Kitchen");
             const first = "Install the dependencies.";
             const second = "Run the tests.";
             const third = "Write the changelog.";
@@ -171,12 +171,12 @@ await runPromise(
             );
 
             assert.equal(await manager.send(message(kitchen, first, "ask")), "started");
-            const approval = await conversations.approval("install");
+            const approval = await threads.approval("install");
 
             assert.equal(await manager.send(message(kitchen, second, "ask", "queue")), "queued");
             assert.equal(await manager.send(message(kitchen, third, "ask")), "queued");
             assert.equal(await manager.send(message(kitchen, dropped, "ask")), "queued");
-            assert.deepEqual(conversations.queued(kitchen.id), {
+            assert.deepEqual(threads.queued(kitchen.id), {
               paused: false,
               prompts: [second, third, dropped],
             });
@@ -184,22 +184,18 @@ await runPromise(
             const droppedId = queuedId(kitchen.id, dropped);
 
             await manager.removeQueued(kitchen.id, droppedId);
-            await assert.rejects(manager.removeQueued(kitchen.id, droppedId), ConversationError);
-            assert.deepEqual(conversations.queued(kitchen.id).prompts, [second, third]);
+            await assert.rejects(manager.removeQueued(kitchen.id, droppedId), ThreadError);
+            assert.deepEqual(threads.queued(kitchen.id).prompts, [second, third]);
 
             await manager.respond(kitchen.id, approval.approvalId, "allow");
-            await conversations.until(() => conversations.outcomes(kitchen.id).length === 3);
+            await threads.until(() => threads.outcomes(kitchen.id).length === 3);
 
-            assert.deepEqual(conversations.outcomes(kitchen.id), [
-              "completed",
-              "completed",
-              "completed",
-            ]);
+            assert.deepEqual(threads.outcomes(kitchen.id), ["completed", "completed", "completed"]);
 
-            assert.deepEqual(conversations.userPrompts(kitchen.id), [first, second, third]);
+            assert.deepEqual(threads.userPrompts(kitchen.id), [first, second, third]);
             assert.deepEqual(manager.queues(), []);
 
-            const pantry = await namedThreadWithFinishedRun("Pantry");
+            const pantry = await namedMissionWithFinishedRun("Pantry");
             const holding = "Keep cooking.";
             const waiting = "After the stop.";
             const later = "After the resumed turn.";
@@ -212,10 +208,10 @@ await runPromise(
             assert.equal(await manager.send(message(pantry, later, "auto")), "queued");
 
             await manager.cancel(pantry.id);
-            await conversations.until(() => conversations.queued(pantry.id).paused);
+            await threads.until(() => threads.queued(pantry.id).paused);
 
-            assert.deepEqual(conversations.outcomes(pantry.id), ["cancelled"]);
-            assert.deepEqual(conversations.queued(pantry.id), {
+            assert.deepEqual(threads.outcomes(pantry.id), ["cancelled"]);
+            assert.deepEqual(threads.queued(pantry.id), {
               paused: true,
               prompts: [waiting, later],
             });
@@ -226,22 +222,18 @@ await runPromise(
               "started",
             );
 
-            await conversations.until(() => conversations.outcomes(pantry.id).length === 2);
+            await threads.until(() => threads.outcomes(pantry.id).length === 2);
 
-            assert.deepEqual(conversations.outcomes(pantry.id), ["cancelled", "completed"]);
-            assert.deepEqual(conversations.queued(pantry.id), { paused: true, prompts: [later] });
+            assert.deepEqual(threads.outcomes(pantry.id), ["cancelled", "completed"]);
+            assert.deepEqual(threads.queued(pantry.id), { paused: true, prompts: [later] });
 
             pi.script(reply("Resumed."));
             await manager.resumeQueued(pantry.id);
-            await conversations.until(() => conversations.outcomes(pantry.id).length === 3);
+            await threads.until(() => threads.outcomes(pantry.id).length === 3);
 
-            assert.deepEqual(conversations.outcomes(pantry.id), [
-              "cancelled",
-              "completed",
-              "completed",
-            ]);
+            assert.deepEqual(threads.outcomes(pantry.id), ["cancelled", "completed", "completed"]);
 
-            assert.deepEqual(conversations.userPrompts(pantry.id), [holding, waiting, later]);
+            assert.deepEqual(threads.userPrompts(pantry.id), [holding, waiting, later]);
             assert.deepEqual(manager.queues(), []);
 
             const cleared = "Never sent after clearing.";
@@ -250,44 +242,44 @@ await runPromise(
             pi.script(secondHold.step);
             assert.ok(
               ["started", "queued"].includes(await manager.send(message(pantry, holding, "auto"))),
-              "A prompt sent while the previous run is still leaving the Thread starts or queues.",
+              "A prompt sent while the previous run is still leaving the Mission starts or queues.",
             );
 
             await secondHold.reached;
             assert.equal(await manager.send(message(pantry, cleared, "auto")), "queued");
             await manager.cancel(pantry.id);
-            await conversations.until(() => conversations.queued(pantry.id).paused);
+            await threads.until(() => threads.queued(pantry.id).paused);
             await manager.clearQueued(pantry.id);
 
             assert.deepEqual(manager.queues(), []);
-            assert.deepEqual(conversations.outcomes(pantry.id), [
+            assert.deepEqual(threads.outcomes(pantry.id), [
               "cancelled",
               "completed",
               "completed",
               "cancelled",
             ]);
 
-            const scullery = await namedThreadWithFinishedRun("Scullery");
+            const scullery = await namedMissionWithFinishedRun("Scullery");
             const afterFailure = "Waits after the failure.";
 
             pi.script(act(bash("check", "git status")), failure("Controlled failure."));
             assert.equal(await manager.send(message(scullery, "Check it.", "ask")), "started");
-            const failingApproval = await conversations.approval("check");
+            const failingApproval = await threads.approval("check");
 
             assert.equal(await manager.send(message(scullery, afterFailure, "ask")), "queued");
             await manager.respond(scullery.id, failingApproval.approvalId, "allow");
-            await conversations.until(() => conversations.queued(scullery.id).paused);
+            await threads.until(() => threads.queued(scullery.id).paused);
 
-            assert.deepEqual(conversations.outcomes(scullery.id), ["failed"]);
-            assert.equal((await conversations.ended(scullery.id)).message, "Controlled failure.");
-            assert.deepEqual(conversations.queued(scullery.id), {
+            assert.deepEqual(threads.outcomes(scullery.id), ["failed"]);
+            assert.equal((await threads.ended(scullery.id)).message, "Controlled failure.");
+            assert.deepEqual(threads.queued(scullery.id), {
               paused: true,
               prompts: [afterFailure],
             });
 
             await manager.clearQueued(scullery.id);
 
-            const larder = await namedThreadWithFinishedRun("Larder");
+            const larder = await namedMissionWithFinishedRun("Larder");
             const steered: Message[][] = [];
             const firstGate = path.join(directory, "first-gate");
 
@@ -304,24 +296,24 @@ await runPromise(
             );
 
             await writeFile(firstGate, "");
-            await conversations.until(() => conversations.outcomes(larder.id).length === 1);
+            await threads.until(() => threads.outcomes(larder.id).length === 1);
 
-            assert.deepEqual(conversations.outcomes(larder.id), ["completed"]);
+            assert.deepEqual(threads.outcomes(larder.id), ["completed"]);
             assert.equal(
               said(steered[0]?.findLast((entry) => entry.role === "user")),
               "Use pnpm.",
               "Pi gave the model the steered prompt after the running tool.",
             );
 
-            const steeredRun = conversations.events.find(
+            const steeredRun = threads.events.find(
               (event) =>
-                event.threadId === larder.id &&
+                event.missionId === larder.id &&
                 event.type === "run-status" &&
                 event.status === "running",
             )!.runId;
 
             assert.deepEqual(
-              conversations.events.flatMap((event) =>
+              threads.events.flatMap((event) =>
                 event.runId === steeredRun && event.type === "message-start" ? [event.role] : [],
               ),
               ["user", "assistant", "user", "assistant"],
@@ -329,7 +321,7 @@ await runPromise(
 
             const pulled: Message[][] = [];
             const secondGate = path.join(directory, "second-gate");
-            const restarted = conversations.events.length;
+            const restarted = threads.events.length;
             const pulledPrompt = "Then run the tests.";
 
             pi.script(gated(secondGate), observed(pulled, "Tests ran."));
@@ -337,7 +329,7 @@ await runPromise(
 
             assert.ok(
               ["started", "queued"].includes(building),
-              "A prompt sent while the previous run is still leaving the Thread starts or queues.",
+              "A prompt sent while the previous run is still leaving the Mission starts or queues.",
             );
 
             await assistantStarted(larder.id, restarted);
@@ -353,16 +345,16 @@ await runPromise(
 
             assert.deepEqual(manager.queues(), []);
             await writeFile(secondGate, "");
-            await conversations.until(() => conversations.outcomes(larder.id).length === 2);
+            await threads.until(() => threads.outcomes(larder.id).length === 2);
 
-            assert.deepEqual(conversations.outcomes(larder.id), ["completed", "completed"]);
+            assert.deepEqual(threads.outcomes(larder.id), ["completed", "completed"]);
             assert.equal(
               said(pulled[0]?.findLast((entry) => entry.role === "user")),
               pulledPrompt,
               "Pi gave the model the queued prompt pulled into the running turn.",
             );
 
-            assert.deepEqual(conversations.userPrompts(larder.id), [
+            assert.deepEqual(threads.userPrompts(larder.id), [
               "Install the dependencies.",
               "Use pnpm.",
               "Build it.",
@@ -370,7 +362,7 @@ await runPromise(
             ]);
 
             assert.equal(pi.unanswered(), 0);
-            assert.deepEqual(conversations.failures, []);
+            assert.deepEqual(threads.failures, []);
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 

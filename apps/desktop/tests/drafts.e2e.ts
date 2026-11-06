@@ -6,6 +6,7 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
+import { withDesktop } from "./desktop-fixture";
 import { choosePi, fixtureGenerations, withPiDesktop } from "./pi-fixture";
 import { lastToolResult, messageText, stepOf, tagged } from "./pi-model-server";
 
@@ -20,7 +21,117 @@ async function snapshotOf(window: Page) {
   return reply.snapshot;
 }
 
-test("drafts are markdown documents that stay separate, improve with AI on a selection or the whole draft, survive a restart, and launch a thread", async () => {
+test("opening a draft leaves its edit time and list position alone until its content changes", async () => {
+  test.setTimeout(90_000);
+  await withDesktop(async (desktop) => {
+    const repository = path.join(desktop.directory, "projects", "kitchen");
+
+    await mkdir(repository, { recursive: true });
+    execFileSync("git", ["-C", repository, "init", "--initial-branch=main"]);
+    const window = await desktop.launch();
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    const created = await request(window, {
+      type: "create-project",
+      name: "Kitchen",
+      sources: [{ type: "local", path: repository }],
+    });
+
+    if (created.type !== "project-created") throw new Error("Expected a Project");
+    const createDraft = async (title: string, body: string) => {
+      const reply = await request(window, {
+        type: "create-draft",
+        projectId: created.projectId,
+        title,
+        body,
+      });
+
+      if (reply.type !== "draft-created") throw new Error("Expected a draft");
+      return reply.draftId;
+    };
+
+    const pantryId = await createDraft(
+      "Pantry",
+      "# Pantry\n\n- [ ] Restock salt\n- [x] Buy pepper\n\n1. Sort shelves\n2. Label jars",
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const platingId = await createDraft("Plating", "## Plating\n\nPlate the dish nicely.");
+    const updatedAtOf = async (draftId: string) =>
+      (await snapshotOf(window)).drafts.find((item) => item.id === draftId)?.updatedAt ?? "";
+
+    const pantryEdited = await updatedAtOf(pantryId);
+    const platingEdited = await updatedAtOf(platingId);
+
+    expect(pantryEdited < platingEdited).toBe(true);
+
+    await window.getByRole("link", { name: "Drafts", exact: true }).click();
+    const list = () => window.getByRole("region", { name: /^Kitchen/ });
+    const rows = () => list().locator("[data-draft-row]");
+    const row = (name: string) => list().getByRole("button", { name: new RegExp(`^${name}`) });
+    const editor = () => window.getByRole("region", { name: "Draft editor", exact: true });
+    const body = () => editor().getByRole("textbox", { name: "Draft", exact: true });
+    const title = () => editor().getByRole("textbox", { name: "Title", exact: true });
+    const status = () => editor().getByRole("status");
+
+    await expect(rows()).toHaveCount(2);
+    await expect(rows().nth(0)).toHaveAttribute("data-draft-row", platingId);
+    await expect(rows().nth(1)).toHaveAttribute("data-draft-row", pantryId);
+
+    await window.evaluate(() => {
+      const seen = new Set<string>();
+
+      new MutationObserver(() => {
+        document
+          .querySelectorAll('[aria-label="Draft editor"] [role="status"]')
+          .forEach((node) => seen.add(node.textContent ?? ""));
+
+        document.body.dataset.draftStatuses = [...seen].join("|");
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
+
+    await row("Pantry").click();
+
+    await expect(title()).toHaveValue("Pantry");
+    await expect(body().getByRole("checkbox", { name: "Restock salt" })).toBeVisible();
+
+    await body().getByText("Sort shelves").click();
+    await title().focus();
+    await body().focus();
+    await window.waitForTimeout(1_500);
+
+    await row("Plating").click();
+
+    await expect(title()).toHaveValue("Plating");
+
+    await row("Pantry").click();
+
+    await expect(title()).toHaveValue("Pantry");
+
+    await window.waitForTimeout(1_500);
+
+    await expect(status()).toHaveText("Saved");
+    await expect(window.locator("body")).not.toHaveAttribute("data-draft-statuses", /Saving/);
+    expect(await updatedAtOf(pantryId)).toBe(pantryEdited);
+    expect(await updatedAtOf(platingId)).toBe(platingEdited);
+    await expect(rows().nth(0)).toHaveAttribute("data-draft-row", platingId);
+    await expect(rows().nth(1)).toHaveAttribute("data-draft-row", pantryId);
+    await expect(rows().nth(1).locator("time")).toHaveAttribute("datetime", pantryEdited);
+
+    await body().getByText("Label jars").click();
+    await window.keyboard.type(" by spice");
+
+    await expect.poll(async () => (await updatedAtOf(pantryId)) > platingEdited).toBe(true);
+    await expect(rows().nth(0)).toHaveAttribute("data-draft-row", pantryId);
+    await expect(status()).toHaveText("Saved");
+    expect((await snapshotOf(window)).drafts.find((item) => item.id === pantryId)?.body).toContain(
+      " by spice",
+    );
+  });
+});
+
+test("drafts are markdown documents that stay separate, improve with AI on a selection or the whole draft, survive a restart, and launch a mission", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     const repository = path.join(desktop.directory, "projects", "kitchen");
@@ -131,6 +242,7 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     const ask = () => editor().getByRole("region", { name: "Ask AI", exact: true });
     const instruction = () => ask().getByRole("combobox", { name: "Instruction", exact: true });
     const glow = () => editor().locator('[data-slot="markdown-document"]');
+    const titleGlow = () => editor().locator('[data-slot="assist-field"]');
 
     await editor().getByRole("button", { name: "Ask AI", exact: true }).click();
 
@@ -141,6 +253,8 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     await instruction().press("Enter");
 
     await expect(glow()).toHaveAttribute("data-assist", "working");
+    await expect(titleGlow()).toHaveAttribute("data-assist", "working");
+    await expect(title()).toHaveAttribute("readonly", "");
     await expect(body()).toHaveAttribute("aria-busy", "true");
     await expect(launch()).toBeDisabled();
 
@@ -159,6 +273,7 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     await expect(launch()).toBeEnabled();
     await expect(body()).toHaveAttribute("contenteditable", "true");
     await expect(glow()).not.toHaveAttribute("data-assist", /./);
+    await expect(titleGlow()).not.toHaveAttribute("data-assist", /./);
 
     const withCriteria =
       "# Goal\n\nUse less salt everywhere\n\n## Acceptance criteria\n\n- [ ] Cover edge cases";
@@ -194,6 +309,62 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     await expect.poll(savedBody).toBe(withCriteria);
     await expect(saved()).toBeVisible();
 
+    const heading = () => editor().getByRole("heading", { level: 2, name: "Salt reduction" });
+    const crumb = () => editor().getByRole("navigation", { name: "Breadcrumb", exact: true });
+    const savedTitles = async () => (await snapshotOf(window)).drafts.map((item) => item.title);
+
+    await editor().getByRole("button", { name: "Ask AI", exact: true }).click();
+    await instruction().fill("Rename to Low-sodium kitchen");
+    await instruction().press("Enter");
+
+    await expect(ask().getByRole("status")).toHaveText(
+      "Applied “Rename to Low-sodium kitchen” to the whole draft and title",
+    );
+
+    await expect(title()).toHaveValue("Low-sodium kitchen");
+    await expect(crumb()).toContainText("Low-sodium kitchen");
+    await expect(
+      editor().getByRole("heading", { level: 2, name: "Low-sodium kitchen" }),
+    ).toBeAttached();
+
+    await expect.poll(savedTitles).toContain("Low-sodium kitchen");
+    await expect(body().getByRole("checkbox", { name: "Cover edge cases" })).toBeVisible();
+
+    await ask().getByRole("button", { name: "Undo", exact: true }).click();
+
+    await expect(ask()).toHaveCount(0);
+    await expect(title()).toHaveValue("Salt reduction");
+    await expect(crumb()).toContainText("Salt reduction");
+    await expect(heading()).toBeAttached();
+    await expect.poll(savedTitles).toContain("Salt reduction");
+    await expect.poll(savedBody).toBe(withCriteria);
+
+    for (const [rename, error] of [
+      ["blank", null],
+      ["long", "The AI's title is longer than 120 characters. Ask for something shorter."],
+    ] as const) {
+      await editor().getByRole("button", { name: "Ask AI", exact: true }).click();
+      await instruction().fill(`Rename to ${rename}`);
+      await instruction().press("Enter");
+
+      if (error) await expect(ask().getByRole("alert")).toHaveText(error);
+      else
+        await expect(ask().getByRole("status")).toHaveText(
+          "Applied “Rename to blank” to the whole draft",
+        );
+
+      await ask()
+        .getByRole("button", { name: error ? "Close" : /^Done/ })
+        .click();
+
+      await expect(ask()).toHaveCount(0);
+      await expect(title()).toHaveValue("Salt reduction");
+    }
+
+    await expect(saved()).toBeVisible();
+    await expect.poll(savedTitles).toContain("Salt reduction");
+    await expect.poll(savedBody).toBe(withCriteria);
+
     await desktop.close();
     await desktop.stopDaemon();
     ({ window } = await pi.launch());
@@ -211,7 +382,7 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     await row("Plating").click();
     await editor().getByRole("button", { name: "Launch", exact: true }).click();
 
-    const form = window.getByRole("form", { name: "New thread", exact: true });
+    const form = window.getByRole("form", { name: "New mission", exact: true });
 
     await expect(form.getByLabel("Prompt", { exact: true })).toHaveText(
       /^## Plating\s*Plate the dish nicely\.$/,
@@ -222,18 +393,18 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     await expect(harness).toHaveAccessibleName(/^Model: Fixture Lab/);
 
     await choosePi(window, form);
-    await form.getByRole("button", { name: "Start conversation", exact: true }).click();
+    await form.getByRole("button", { name: "Start thread", exact: true }).click();
 
-    await expect(window).toHaveURL(/#\/threads\//);
+    await expect(window).toHaveURL(/#\/missions\//);
 
     const message = window.getByRole("article", { name: "You message", exact: true });
 
     await expect(message).toContainText("Plate the dish nicely.");
 
-    const threadId = window.url().split("/threads/")[1]!;
+    const missionId = window.url().split("/missions/")[1]!;
     const launched = (await snapshotOf(window)).drafts.find((item) => item.id === second.draftId);
 
-    expect(launched?.launchedThreadId).toBe(threadId);
+    expect(launched?.launchedMissionId).toBe(missionId);
 
     await window.getByRole("link", { name: "Drafts", exact: true }).click();
     const launchedToggle = list().getByRole("button", { name: "Launched 1", exact: true });
@@ -247,7 +418,7 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
       .getByRole("link", { name: /^Open “/ })
       .click();
 
-    await expect(window).toHaveURL(new RegExp(`#/threads/${threadId}$`));
+    await expect(window).toHaveURL(new RegExp(`#/missions/${missionId}$`));
 
     await window.getByRole("link", { name: "Drafts", exact: true }).click();
     await row("Salt reduction").click();
@@ -265,15 +436,15 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
 
     await expect
       .poll(async () =>
-        (await snapshotOf(window)).activity.some((entry) => entry.threadId === threadId),
+        (await snapshotOf(window)).activity.some((entry) => entry.missionId === missionId),
       )
       .toBe(false);
 
-    await request(window, { type: "set-thread-archived", threadId, archived: true });
-    await request(window, { type: "prune-archived-threads", olderThanHours: 0 });
+    await request(window, { type: "set-mission-archived", missionId, archived: true });
+    await request(window, { type: "prune-archived-missions", olderThanHours: 0 });
     const pruned = (await snapshotOf(window)).drafts.find((item) => item.id === second.draftId);
 
-    expect(pruned?.launchedThreadId).toBeNull();
+    expect(pruned?.launchedMissionId).toBeNull();
     expect(pruned?.launchedAt).not.toBeNull();
 
     await request(window, { type: "delete-project", projectId: created.projectId });

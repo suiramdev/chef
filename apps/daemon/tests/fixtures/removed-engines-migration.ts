@@ -5,20 +5,20 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase } from "@chef/database";
-import { defaultThreadLayout, type ConversationEvent } from "@chef/domain";
+import { defaultMissionLayout, type ThreadEvent } from "@chef/domain";
 import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
 
 import { attempt, runPromise } from "../../src/errors";
-import { restoreVersion11 } from "./claude-era-database";
+import { restoreVersion12 } from "./claude-era-database";
 
 const projectId = randomUUID();
 const codexAccountId = randomUUID();
 const customAccountId = randomUUID();
-const codexThreadId = randomUUID();
-const customThreadId = randomUUID();
-const claudeThreadId = randomUUID();
-const terminalThreadId = randomUUID();
+const codexMissionId = randomUUID();
+const customMissionId = randomUUID();
+const claudeMissionId = randomUUID();
+const terminalMissionId = randomUUID();
 const codexRunId = randomUUID();
 const claudeRunId = randomUUID();
 const claudeSessionId = randomUUID();
@@ -27,7 +27,7 @@ const createdAt = "2026-10-06T12:00:00.000Z";
 const userMessageId = randomUUID();
 const assistantMessageId = randomUUID();
 
-const codexHistory: ConversationEvent[] = (
+const codexHistory: ThreadEvent[] = (
   [
     { type: "message-start", messageId: userMessageId, role: "user" },
     { type: "message-delta", messageId: userMessageId, text: "Plan the pantry." },
@@ -37,7 +37,7 @@ const codexHistory: ConversationEvent[] = (
   ] as const
 ).map((event, index) => ({
   ...event,
-  threadId: codexThreadId,
+  missionId: codexMissionId,
   runId: codexRunId,
   sequence: index + 1,
   createdAt,
@@ -72,10 +72,10 @@ const Names = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema
 const Text = Schema.decodeUnknownSync(Schema.String);
 const Count = Schema.decodeUnknownSync(Schema.Number);
 
-// SAFETY: reproduces the version 8 schema (custom ACP column and index predicate) with accounts, Threads, bots and settings of engines Chef no longer runs.
+// SAFETY: reproduces the version 8 schema (custom ACP column and index predicate) with accounts, Missions, bots and settings of engines Chef no longer runs.
 function seedVersion8(filename: string) {
   const db = new Sqlite(filename);
-  const claudeAccountId = restoreVersion11(db);
+  const claudeAccountId = restoreVersion12(db);
 
   db.exec(`ALTER TABLE agent_accounts ADD COLUMN engine_config TEXT;
     DROP INDEX agent_accounts_default;
@@ -102,30 +102,41 @@ function seedVersion8(filename: string) {
 
   db.prepare("INSERT INTO projects (id, name) VALUES (?, ?)").run(projectId, "Pantry");
 
-  const thread = db.prepare(
-    `INSERT INTO threads (id, project_id, name, mode, harness_id, agent_account_id, model, effort,
+  const mission = db.prepare(
+    `INSERT INTO missions (id, project_id, name, mode, harness_id, agent_account_id, model, effort,
       fast_mode, approval_mode, plan_mode, resume_token, layout_json, last_activity_at, last_read_at)
       VALUES (?, ?, ?, 'checkout', ?, ?, ?, ?, 0, 'auto', 0, ?, ?, ?, ?)`,
   );
 
-  const layout = JSON.stringify(defaultThreadLayout);
+  const thread = db.prepare(
+    `INSERT INTO threads (id, mission_id, created_at, resume_token, last_activity_at, last_read_at)
+      VALUES (?, ?, ?, ?, ?, ?)`,
+  );
 
-  thread.run(
-    codexThreadId,
+  const layout = JSON.stringify(defaultMissionLayout);
+  const codexToken = JSON.stringify({ engine: "codex", value: randomUUID(), cwd: "/tmp/pantry" });
+  const claudeToken = JSON.stringify({
+    engine: "claude",
+    value: claudeSessionId,
+    cwd: "/tmp/pantry",
+  });
+
+  mission.run(
+    codexMissionId,
     projectId,
     "Codex pantry",
     "codex",
     codexAccountId,
     "gpt-5-codex",
     "high",
-    JSON.stringify({ engine: "codex", value: randomUUID(), cwd: "/tmp/pantry" }),
+    codexToken,
     layout,
     createdAt,
     createdAt,
   );
 
-  thread.run(
-    customThreadId,
+  mission.run(
+    customMissionId,
     projectId,
     "Custom pantry",
     "custom-acp",
@@ -138,22 +149,22 @@ function seedVersion8(filename: string) {
     createdAt,
   );
 
-  thread.run(
-    claudeThreadId,
+  mission.run(
+    claudeMissionId,
     projectId,
     "Claude pantry",
     "claude",
     claudeAccountId,
     "opus",
     "max",
-    JSON.stringify({ engine: "claude", value: claudeSessionId, cwd: "/tmp/pantry" }),
+    claudeToken,
     layout,
     createdAt,
     createdAt,
   );
 
-  thread.run(
-    terminalThreadId,
+  mission.run(
+    terminalMissionId,
     projectId,
     "Terminal pantry",
     null,
@@ -166,19 +177,29 @@ function seedVersion8(filename: string) {
     createdAt,
   );
 
+  thread.run(codexMissionId, codexMissionId, createdAt, codexToken, createdAt, createdAt);
+  thread.run(customMissionId, customMissionId, createdAt, null, createdAt, createdAt);
+  thread.run(claudeMissionId, claudeMissionId, createdAt, claudeToken, createdAt, createdAt);
+
   const run = db.prepare(
-    "INSERT INTO conversation_runs (id, thread_id, status, checkpoint) VALUES (?, ?, 'completed', ?)",
+    "INSERT INTO thread_runs (id, mission_id, thread_id, status, checkpoint) VALUES (?, ?, ?, 'completed', ?)",
   );
 
-  run.run(codexRunId, codexThreadId, JSON.stringify({ sessionId: randomUUID(), at: "turn-1" }));
-  run.run(claudeRunId, claudeThreadId, claudeCheckpoint);
+  run.run(
+    codexRunId,
+    codexMissionId,
+    codexMissionId,
+    JSON.stringify({ sessionId: randomUUID(), at: "turn-1" }),
+  );
+
+  run.run(claudeRunId, claudeMissionId, claudeMissionId, claudeCheckpoint);
 
   const event = db.prepare(
-    "INSERT INTO conversation_events (thread_id, run_id, sequence, event) VALUES (?, ?, ?, ?)",
+    "INSERT INTO thread_events (mission_id, thread_id, run_id, sequence, event) VALUES (?, ?, ?, ?, ?)",
   );
 
   for (const stored of codexHistory)
-    event.run(codexThreadId, codexRunId, stored.sequence, JSON.stringify(stored));
+    event.run(codexMissionId, codexMissionId, codexRunId, stored.sequence, JSON.stringify(stored));
 
   const insertBot = db.prepare(
     `INSERT INTO bots (id, name, title, description, instructions, image, harness_id, agent_account_id,
@@ -266,7 +287,7 @@ await runPromise(
         const migrated = await database.snapshot();
         const shape = inspect(filename);
 
-        assert.equal(shape.version, 13);
+        assert.equal(shape.version, 14);
         assert.ok(!shape.accountColumns.includes("engine_config"), "the custom ACP column is gone");
         assert.ok(!shape.accountColumns.includes("enabled"), "the account toggle column is gone");
         assert.doesNotMatch(shape.defaultIndex, /harness_id\s*<>/);
@@ -286,16 +307,16 @@ await runPromise(
           [piAccountId],
         );
 
-        const thread = (id: string) => migrated.threads.find((item) => item.id === id);
+        const mission = (id: string) => migrated.missions.find((item) => item.id === id);
 
-        for (const id of [codexThreadId, customThreadId, claudeThreadId])
+        for (const id of [codexMissionId, customMissionId, claudeMissionId])
           assert.deepEqual(
             {
-              harnessId: thread(id)?.harnessId,
-              agentAccountId: thread(id)?.agentAccountId,
-              model: thread(id)?.model,
-              effort: thread(id)?.effort,
-              approvalMode: thread(id)?.approvalMode,
+              harnessId: mission(id)?.harnessId,
+              agentAccountId: mission(id)?.agentAccountId,
+              model: mission(id)?.model,
+              effort: mission(id)?.effort,
+              approvalMode: mission(id)?.approvalMode,
             },
             {
               harnessId: "pi",
@@ -304,19 +325,19 @@ await runPromise(
               effort: null,
               approvalMode: "auto",
             },
-            "a Thread of a removed engine continues on the default Pi account",
+            "a Mission of a removed engine continues on the default Pi account",
           );
 
-        assert.equal(await database.conversationSession(codexThreadId), null);
-        assert.equal(await database.conversationSession(claudeThreadId), null);
+        assert.equal(await database.threadSession(codexMissionId), null);
+        assert.equal(await database.threadSession(claudeMissionId), null);
         assert.deepEqual(
-          (await database.conversationReplay(codexThreadId, 0)).events,
+          (await database.threadReplay(codexMissionId, 0)).events,
           codexHistory,
-          "the Thread's history stays readable",
+          "the Mission's history stays readable",
         );
 
-        assert.equal(thread(terminalThreadId)?.harnessId, null, "a terminal Thread stays one");
-        assert.equal(thread(terminalThreadId)?.agentAccountId, null);
+        assert.equal(mission(terminalMissionId)?.harnessId, null, "a terminal Mission stays one");
+        assert.equal(mission(terminalMissionId)?.agentAccountId, null);
 
         const moved = (seeded: typeof codexBot) => ({
           ...seeded,
@@ -341,10 +362,10 @@ await runPromise(
         const reopened = await openDatabase(filename);
 
         assert.deepEqual(await reopened.snapshot(), migrated, "reopening changes nothing");
-        assert.equal(inspect(filename).version, 13);
+        assert.equal(inspect(filename).version, 14);
 
-        const continued = await reopened.beginConversationRun(
-          thread(codexThreadId)!,
+        const continued = await reopened.beginThreadRun(
+          mission(codexMissionId)!,
           randomUUID(),
           "Restock the rice.",
           false,

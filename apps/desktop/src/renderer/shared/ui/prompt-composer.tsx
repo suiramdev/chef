@@ -14,7 +14,7 @@ import {
   type MessageAttachment,
   type Repository,
   type Skill,
-  type Thread,
+  type Mission,
   type WorkspaceEntry,
 } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
@@ -58,6 +58,7 @@ import {
 import { desktop, useDesktopState, userMessage } from "../api";
 import { ellipsize } from "../lib/ellipsize";
 import { formatByteSize } from "../lib/format-bytes";
+import { playSound } from "../lib/sound";
 
 export type ComposerAttachment = {
   key: string;
@@ -128,16 +129,16 @@ export function folderMention(folder: FileReference, repository: Repository): Co
   };
 }
 
-export function threadMention(thread: Pick<Thread, "id" | "name">): ComposerMentionData {
+export function missionMention(mission: Pick<Mission, "id" | "name">): ComposerMentionData {
   return {
-    key: `thread:${thread.id}`,
-    kind: "thread",
-    text: `#${thread.name}`,
-    label: thread.name,
-    title: thread.name,
-    description: "Thread",
+    key: `mission:${mission.id}`,
+    kind: "mission",
+    text: `#${mission.name}`,
+    label: mission.name,
+    title: mission.name,
+    description: "Mission",
     payload: {
-      target: { type: "thread", threadId: thread.id },
+      target: { type: "mission", missionId: mission.id },
       projectScoped: true,
     } satisfies MentionPayload,
   };
@@ -255,8 +256,8 @@ export function sentMention(
       payload: { target, projectScoped: false } satisfies MentionPayload,
     };
 
-  if (target.type === "thread")
-    return threadMention({ id: target.threadId, name: text.replace(/^#/, "") || "Thread" });
+  if (target.type === "mission")
+    return missionMention({ id: target.missionId, name: text.replace(/^#/, "") || "Mission" });
 
   if (target.type === "message")
     return messageMention(target, target.role === "user" ? "you" : "the agent");
@@ -380,7 +381,7 @@ function carriesFiles(transfer: DataTransfer) {
 
 type MenuItem = {
   key: string;
-  group: "Actions" | "Repositories" | "Folders" | "Files" | "Skills" | "Threads";
+  group: "Actions" | "Repositories" | "Folders" | "Files" | "Skills" | "Missions";
   icon: ReactNode;
   label: string;
   description: string;
@@ -399,7 +400,7 @@ function mentionItem(
 }
 
 const fileResultLimit = 8;
-const threadResultLimit = 8;
+const missionResultLimit = 8;
 
 export function PromptSubmit(props: ComposerSubmitProps) {
   return (
@@ -417,7 +418,7 @@ export function PromptComposer({
   attachments,
   onAttachmentsChange,
   projectId,
-  threadId,
+  missionId,
   agentAccountId,
   repositories,
   onSubmit,
@@ -437,7 +438,7 @@ export function PromptComposer({
   attachments: ReadonlyArray<ComposerAttachment>;
   onAttachmentsChange: Dispatch<SetStateAction<ReadonlyArray<ComposerAttachment>>>;
   projectId: string | null;
-  threadId: string | null;
+  missionId: string | null;
   agentAccountId: string | null;
   repositories: ReadonlyArray<Repository>;
   onSubmit(): void;
@@ -475,7 +476,7 @@ export function PromptComposer({
   const [skills, setSkills] = useState<ReadonlyArray<Skill>>([]);
 
   const fileQuery = trigger?.character === "@" ? trigger.query : "";
-  const fileScope = `${projectId}:${threadId}`;
+  const fileScope = `${projectId}:${missionId}`;
 
   useImperativeHandle(
     ref,
@@ -534,7 +535,7 @@ export function PromptComposer({
     if (projectId === null || fileQuery === "") return;
     let current = true;
     const timer = setTimeout(() => {
-      desktop.searchFiles({ projectId, threadId, query: fileQuery }).then(
+      desktop.searchFiles({ projectId, missionId, query: fileQuery }).then(
         (files) => {
           if (current) setFileResults({ scope: fileScope, files });
         },
@@ -548,7 +549,7 @@ export function PromptComposer({
       current = false;
       clearTimeout(timer);
     };
-  }, [projectId, threadId, fileQuery, fileScope]);
+  }, [projectId, missionId, fileQuery, fileScope]);
 
   useEffect(() => {
     let current = true;
@@ -565,7 +566,7 @@ export function PromptComposer({
     return () => {
       current = false;
     };
-  }, [projectId, threadId]);
+  }, [projectId, missionId]);
 
   useEffect(
     () => () => {
@@ -590,14 +591,14 @@ export function PromptComposer({
 
   const rephraseBlocked = disabled || rephrasing || !value.text.trim();
 
-  const mentionableThreads =
+  const mentionableMissions =
     view.status === "ready" && projectId !== null
-      ? view.snapshot.threads
+      ? view.snapshot.missions
           .filter(
-            (thread) =>
-              thread.projectId === projectId &&
-              thread.id !== threadId &&
-              thread.archivedAt === null,
+            (mission) =>
+              mission.projectId === projectId &&
+              mission.id !== missionId &&
+              mission.archivedAt === null,
           )
           .toSorted((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt))
       : [];
@@ -655,16 +656,16 @@ export function PromptComposer({
     }
 
     if (current.character === "#")
-      for (const thread of mentionableThreads) {
-        if (items.length === threadResultLimit) break;
-        const mention = threadMention(thread);
+      for (const mission of mentionableMissions) {
+        if (items.length === missionResultLimit) break;
+        const mention = missionMention(mission);
 
-        if (!mentioned.has(mention.key) && thread.name.toLocaleLowerCase().includes(query))
+        if (!mentioned.has(mention.key) && mission.name.toLocaleLowerCase().includes(query))
           items.push(
             mentionItem(
-              "Threads",
+              "Missions",
               <IconBubbleText />,
-              thread.workspaces.flatMap((workspace) => workspace.branch ?? []).join(", "),
+              mission.workspaces.flatMap((workspace) => workspace.branch ?? []).join(", "),
               "end",
               mention,
             ),
@@ -703,7 +704,7 @@ export function PromptComposer({
 
   const active = Math.min(cursor, Math.max(0, items.length - 1));
   const groups = (
-    ["Actions", "Repositories", "Folders", "Files", "Skills", "Threads"] as const
+    ["Actions", "Repositories", "Folders", "Files", "Skills", "Missions"] as const
   ).flatMap((group) => {
     const entries = items.flatMap((item, index) => (item.group === group ? [{ item, index }] : []));
 
@@ -896,6 +897,7 @@ export function PromptComposer({
           return;
         }
 
+        playSound("submit");
         onSubmit();
       }}
     >
@@ -930,7 +932,7 @@ export function PromptComposer({
               trigger?.character === "/"
                 ? "Skills and actions"
                 : trigger?.character === "#"
-                  ? "Threads"
+                  ? "Missions"
                   : "Context suggestions"
             }
           >
@@ -1061,8 +1063,8 @@ export function PromptComposer({
       />
       <p id={`${id}-help`} className="sr-only">
         {repositories.length > 0
-          ? "Type @ to mention a repository, folder or file, # to mention another thread, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line."
-          : "Type # to mention another thread, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line. You can add repositories to this Project in Settings."}
+          ? "Type @ to mention a repository, folder or file, # to mention another mission, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line."
+          : "Type # to mention another mission, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line. You can add repositories to this Project in Settings."}
         {rephraseAvailable &&
           " Type /rephrase or use the Rephrase button to rewrite your prompt with AI."}
       </p>

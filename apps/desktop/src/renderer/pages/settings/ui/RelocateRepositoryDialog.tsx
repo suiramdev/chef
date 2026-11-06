@@ -131,8 +131,8 @@ function RelocateRepositoryForm({
       <DialogHeader>
         <DialogTitle>Change location of {repository.name}</DialogTitle>
         <DialogDescription>
-          Point Chef to another local checkout of this repository. New threads use it; existing
-          threads keep their workspaces. The current folder stays on disk.
+          Point Chef to another local checkout of this repository. New missions use it; existing
+          missions keep their workspaces. The current folder stays on disk.
         </DialogDescription>
       </DialogHeader>
       <Field data-invalid={error !== undefined || undefined}>

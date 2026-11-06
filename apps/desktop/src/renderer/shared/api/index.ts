@@ -2,7 +2,8 @@ import {
   type ActivityDay,
   AgentAccountLogin,
   TerminalEvent,
-  ConversationEvent,
+  ThreadEvent,
+  ThreadId,
   type AgentAccountModels,
   type AgentAccountProviders,
   type AgentAccountStatus,
@@ -44,7 +45,7 @@ import {
   type ImproveDraftCommand,
   type RephrasedMention,
   type RephrasePromptCommand,
-  type StartConversationCommand,
+  type StartMissionCommand,
   type SendMessageCommand,
   type MessageDelivery,
   type ForgePage,
@@ -59,7 +60,7 @@ import {
 } from "@chef/protocol";
 import { Schema } from "effect";
 
-export { DesktopStateContext, useDesktopState, type DesktopView } from "./state";
+export { DesktopStateContext, useBusyMissionIds, useDesktopState, type DesktopView } from "./state";
 
 export type ConnectionState = {
   connected: boolean;
@@ -102,7 +103,7 @@ declare global {
       connectionState(): Promise<ConnectionState>;
       onSnapshotChange(listener: (snapshot: Snapshot) => void): () => void;
       onTerminalEvent(listener: (event: TerminalEvent) => void): () => void;
-      onConversationEvent(listener: (event: ConversationEvent) => void): () => void;
+      onThreadEvent(listener: (push: { threadId: string; event: ThreadEvent }) => void): () => void;
       onAgentAccountLogin(listener: (login: AgentAccountLogin) => void): () => void;
       onRemoteAccessChange(listener: (push: RemoteAccessPush) => void): () => void;
       onConnectionChange(listener: (state: ConnectionState) => void): () => void;
@@ -130,8 +131,7 @@ async function send(command: Command): Promise<Reply> {
 async function acknowledge(command: Command): Promise<MessageDelivery> {
   const response = await send(command);
 
-  if (response.type !== "conversation-ack")
-    throw new Error("Unexpected response from the local service");
+  if (response.type !== "thread-ack") throw new Error("Unexpected response from the local service");
 
   return response.delivery ?? "started";
 }
@@ -171,36 +171,60 @@ export const desktop = {
 
     return response;
   },
-  startConversation: async (command: StartConversationCommand) => {
+  startMission: async (command: StartMissionCommand) => {
     const response = await send(command);
 
-    if (response.type !== "conversation-started")
+    if (response.type !== "mission-started")
       throw new Error("Unexpected response from the local service");
 
     return response;
   },
   sendMessage: (command: SendMessageCommand): Promise<MessageDelivery> => acknowledge(command),
-  steerQueuedPrompt: (threadId: string, promptId: string): Promise<MessageDelivery> =>
-    acknowledge({ type: "steer-queued-prompt", threadId, promptId }),
-  resumeQueuedPrompts: async (threadId: string): Promise<void> => {
-    await acknowledge({ type: "resume-queued-prompts", threadId });
+  steerQueuedPrompt: (
+    missionId: string,
+    threadId: string,
+    promptId: string,
+  ): Promise<MessageDelivery> =>
+    acknowledge({ type: "steer-queued-prompt", missionId, threadId, promptId }),
+  resumeQueuedPrompts: async (missionId: string, threadId: string): Promise<void> => {
+    await acknowledge({ type: "resume-queued-prompts", missionId, threadId });
   },
-  clearQueuedPrompts: async (threadId: string): Promise<void> => {
-    await acknowledge({ type: "clear-queued-prompts", threadId });
+  clearQueuedPrompts: async (missionId: string, threadId: string): Promise<void> => {
+    await acknowledge({ type: "clear-queued-prompts", missionId, threadId });
   },
-  removeQueuedPrompt: async (threadId: string, promptId: string): Promise<void> => {
-    await acknowledge({ type: "remove-queued-prompt", threadId, promptId });
+  removeQueuedPrompt: async (
+    missionId: string,
+    threadId: string,
+    promptId: string,
+  ): Promise<void> => {
+    await acknowledge({ type: "remove-queued-prompt", missionId, threadId, promptId });
   },
-  conversation: async (threadId: string, after = 0) => {
-    const response = await send({ type: "conversation", threadId, after });
+  moveQueuedPrompt: async (
+    missionId: string,
+    threadId: string,
+    promptId: string,
+    toIndex: number,
+  ): Promise<void> => {
+    await acknowledge({ type: "move-queued-prompt", missionId, threadId, promptId, toIndex });
+  },
+  thread: async (missionId: string, threadId: string, after = 0) => {
+    const response = await send({ type: "thread", missionId, threadId, after });
 
-    if (response.type !== "conversation-state")
+    if (response.type !== "thread-state")
       throw new Error("Unexpected response from the local service");
 
     return response;
   },
-  cancelRun: async (threadId: string): Promise<void> => {
-    await acknowledge({ type: "cancel-run", threadId });
+  createThread: async (missionId: string): Promise<string> => {
+    const response = await send({ type: "create-thread", missionId });
+
+    if (response.type !== "thread-created")
+      throw new Error("Unexpected response from the local service");
+
+    return response.threadId;
+  },
+  cancelRun: async (missionId: string, threadId: string): Promise<void> => {
+    await acknowledge({ type: "cancel-run", missionId, threadId });
   },
   respondApproval: async (
     command: Extract<Command, { type: "respond-approval" }>,
@@ -227,15 +251,15 @@ export const desktop = {
     window.chef.onAgentAccountLogin((login) =>
       listener(Schema.decodeUnknownSync(AgentAccountLogin)(login)),
     ),
-  refreshThread: async (threadId: string): Promise<void> => {
-    const response = await send({ type: "refresh-thread", threadId });
+  refreshMission: async (missionId: string): Promise<void> => {
+    const response = await send({ type: "refresh-mission", missionId });
 
     if (response.type !== "snapshot") throw new Error("Unexpected response from the local service");
   },
-  threadPullRequests: async (threadId: string): Promise<ReadonlyArray<WorkspacePullRequest>> => {
-    const response = await send({ type: "thread-pull-requests", threadId });
+  missionPullRequests: async (missionId: string): Promise<ReadonlyArray<WorkspacePullRequest>> => {
+    const response = await send({ type: "mission-pull-requests", missionId });
 
-    if (response.type !== "thread-pull-requests")
+    if (response.type !== "mission-pull-requests")
       throw new Error("Unexpected response from the local service");
 
     return response.pullRequests;
@@ -321,8 +345,8 @@ export const desktop = {
       branches: response.branches,
     };
   },
-  workspaceChanges: async (threadId: string, repositoryId: string): Promise<WorkspaceChanges> => {
-    const response = await send({ type: "workspace-changes", threadId, repositoryId });
+  workspaceChanges: async (missionId: string, repositoryId: string): Promise<WorkspaceChanges> => {
+    const response = await send({ type: "workspace-changes", missionId, repositoryId });
 
     if (response.type !== "workspace-changes")
       throw new Error("Unexpected response from the local service");
@@ -330,11 +354,11 @@ export const desktop = {
     return response.changes;
   },
   workspaceGit: async (
-    threadId: string,
+    missionId: string,
     repositoryId: string,
     action: WorkspaceGitAction,
   ): Promise<WorkspaceChanges> => {
-    const response = await send({ type: "workspace-git", threadId, repositoryId, action });
+    const response = await send({ type: "workspace-git", missionId, repositoryId, action });
 
     if (response.type !== "workspace-changes")
       throw new Error("Unexpected response from the local service");
@@ -342,14 +366,14 @@ export const desktop = {
     return response.changes;
   },
   workspaceFileDiff: async (
-    threadId: string,
+    missionId: string,
     repositoryId: string,
     path: string,
     staged: boolean,
   ): Promise<WorkspaceFileDiff> => {
     const response = await send({
       type: "workspace-file-diff",
-      threadId,
+      missionId,
       repositoryId,
       path,
       staged,
@@ -399,10 +423,10 @@ export const desktop = {
     return response.attachment;
   },
   attachmentContent: async (
-    threadId: string,
+    missionId: string,
     attachmentId: string,
   ): Promise<{ attachment: MessageAttachment; data: string }> => {
-    const response = await send({ type: "attachment-content", threadId, attachmentId });
+    const response = await send({ type: "attachment-content", missionId, attachmentId });
 
     if (response.type !== "attachment-content")
       throw new Error("Unexpected response from the local service");
@@ -477,13 +501,15 @@ export const desktop = {
 
     return response;
   },
-  improveDraft: async (command: Omit<ImproveDraftCommand, "type">): Promise<string> => {
+  improveDraft: async (
+    command: Omit<ImproveDraftCommand, "type">,
+  ): Promise<{ markdown: string; title: string | null }> => {
     const response = await send({ type: "improve-draft", ...command });
 
     if (response.type !== "draft-improved")
       throw new Error("Unexpected response from the local service");
 
-    return response.markdown;
+    return { markdown: response.markdown, title: response.title };
   },
   cancelDraftImprovement: async (requestId: string): Promise<void> => {
     const response = await send({ type: "cancel-draft-improvement", requestId });
@@ -517,9 +543,12 @@ export const desktop = {
     window.chef.onTerminalEvent((event) =>
       listener(Schema.decodeUnknownSync(TerminalEvent)(event)),
     ),
-  onConversationEvent: (listener: (event: ConversationEvent) => void): (() => void) =>
-    window.chef.onConversationEvent((event) =>
-      listener(Schema.decodeUnknownSync(ConversationEvent)(event)),
+  onThreadEvent: (listener: (threadId: string, event: ThreadEvent) => void): (() => void) =>
+    window.chef.onThreadEvent((push) =>
+      listener(
+        Schema.decodeUnknownSync(ThreadId)(push.threadId),
+        Schema.decodeUnknownSync(ThreadEvent)(push.event),
+      ),
     ),
   tools: async (): Promise<ReadonlyArray<LocalTool>> => {
     const response = await send({ type: "tools" });

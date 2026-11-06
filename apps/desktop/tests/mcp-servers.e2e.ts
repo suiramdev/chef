@@ -91,8 +91,8 @@ test("Settings › MCP adds a stdio server whose tool a Pi Thread calls after ap
       location.hash = "/";
     });
 
-    await window.getByRole("link", { name: "New thread", exact: true }).click();
-    const thread = window.getByRole("form", { name: "New thread", exact: true });
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
+    const thread = window.getByRole("form", { name: "New mission", exact: true });
 
     await thread.getByRole("button", { name: /^Model: / }).click();
     const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
@@ -109,9 +109,9 @@ test("Settings › MCP adds a stdio server whose tool a Pi Thread calls after ap
     ).toBeVisible();
 
     await thread.getByLabel("Prompt", { exact: true }).fill(prompt);
-    await thread.getByRole("button", { name: "Start conversation", exact: true }).click();
+    await thread.getByRole("button", { name: "Start thread", exact: true }).click();
 
-    await expect(window).toHaveURL(/#\/threads\//);
+    await expect(window).toHaveURL(/#\/missions\//);
 
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
 

@@ -9,7 +9,7 @@ import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
 
 import { attempt, runPromise } from "../../src/errors";
-import { restoreVersion11 } from "./claude-era-database";
+import { restoreVersion12 } from "./claude-era-database";
 
 const projectId = randomUUID();
 
@@ -34,7 +34,7 @@ const Names = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema
 function rewindToVersion7(filename: string) {
   const db = new Sqlite(filename);
 
-  restoreVersion11(db);
+  restoreVersion12(db);
   db.exec(`DROP TABLE brigade_settings;
     DROP TABLE bots;
     PRAGMA user_version = 7;`);
@@ -80,7 +80,7 @@ await runPromise(
 
         const database = await openDatabase(filename);
         assert.deepEqual(inspect(filename), {
-          version: 13,
+          version: 14,
           tables: ["bots", "brigade_settings"],
           foreignKeyViolations: [],
         });
@@ -120,7 +120,7 @@ await runPromise(
 
         assert.deepEqual(after.bots, [bot], "bots survive reopening a migrated database");
         assert.equal(after.defaultBotId, bot.id);
-        assert.equal(inspect(filename).version, 13);
+        assert.equal(inspect(filename).version, 14);
       }),
     (directory) =>
       attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),

@@ -163,18 +163,18 @@ const folders: ComposerMentionData[] = [
   payload: { type: "folder", repositoryId: folder.repository, path: folder.path },
 }));
 
-const threads: ComposerMentionData[] = [
+const missions: ComposerMentionData[] = [
   { id: "t1", name: "Fix the login redirect" },
   { id: "t2", name: "Polish the settings page" },
   { id: "t3", name: "Draft the release notes" },
-].map((thread) => ({
-  key: `thread:${thread.id}`,
-  kind: "thread",
-  text: `#${thread.name}`,
-  label: thread.name,
-  title: thread.name,
-  description: "Thread",
-  payload: { type: "thread", threadId: thread.id },
+].map((mission) => ({
+  key: `mission:${mission.id}`,
+  kind: "mission",
+  text: `#${mission.name}`,
+  label: mission.name,
+  title: mission.name,
+  description: "Mission",
+  payload: { type: "mission", missionId: mission.id },
 }));
 
 const skills: ComposerMentionData[] = [
@@ -206,7 +206,7 @@ const mentionIcons = {
   folder: <IconFolderOpen />,
   file: <IconFileText />,
   skill: <IconSparklesTwo />,
-  thread: <IconBubbleText />,
+  mission: <IconBubbleText />,
   message: <IconArrowShareLeft />,
   image: <IconImages1 />,
 };
@@ -230,7 +230,7 @@ function sentence(
 }
 
 type MenuGroup = {
-  label: "Repositories" | "Folders" | "Files" | "Skills" | "Threads";
+  label: "Repositories" | "Folders" | "Files" | "Skills" | "Missions";
   options: ComposerMentionData[];
 };
 
@@ -242,8 +242,8 @@ function menuGroups(trigger: NonNullable<ComposerTrigger>): MenuGroup[] {
       : trigger.character === "#"
         ? [
             {
-              label: "Threads",
-              options: threads.filter((thread) => thread.label.toLowerCase().includes(needle)),
+              label: "Missions",
+              options: missions.filter((mission) => mission.label.toLowerCase().includes(needle)),
             },
           ]
         : [
@@ -437,7 +437,7 @@ function InlineComposerDemo({
             aria-expanded={open}
             aria-controls={open ? `${id}-menu` : undefined}
             aria-activedescendant={open ? optionId(options[activeIndex]!) : undefined}
-            placeholder="Ask Chef… @ to mention, / for skills, # for threads"
+            placeholder="Ask Chef… @ to mention, / for skills, # for missions"
             onChange={setValue}
             onSubmit={send}
             onPasteFiles={attach}
@@ -468,7 +468,7 @@ function InlineComposerDemo({
                 trigger?.character === "/"
                   ? "Skills"
                   : trigger?.character === "#"
-                    ? "Threads"
+                    ? "Missions"
                     : "Mentions"
               }
             >
@@ -483,7 +483,7 @@ function InlineComposerDemo({
                       label={option.label}
                       description={option.description}
                       truncate={
-                        option.kind === "skill" || option.kind === "thread" ? "end" : "start"
+                        option.kind === "skill" || option.kind === "mission" ? "end" : "start"
                       }
                       onClick={() => choose(option)}
                     />
@@ -798,14 +798,14 @@ export const PickFolder: Story = {
   },
 };
 
-export const PickThread: Story = {
+export const PickMission: Story = {
   render: () => <InlineComposerDemo initialValue={sentence`Continue from `} autoFocus />,
   play: async ({ canvas, canvasElement }) => {
     const input = canvas.getByRole("combobox", { name: "Message" });
     const body = within(canvasElement.ownerDocument.body);
 
     await userEvent.keyboard("#");
-    const menu = await body.findByRole("listbox", { name: "Threads" });
+    const menu = await body.findByRole("listbox", { name: "Missions" });
     await expect(within(menu).getAllByRole("option")).toHaveLength(3);
 
     await userEvent.keyboard("pol");
@@ -813,13 +813,13 @@ export const PickThread: Story = {
     await userEvent.keyboard("{Enter}");
 
     await waitFor(() => expect(body.queryByRole("listbox")).not.toBeInTheDocument());
-    await expect(input.querySelector('[data-kind="thread"]')).toHaveTextContent(
+    await expect(input.querySelector('[data-kind="mission"]')).toHaveTextContent(
       "Polish the settings page",
     );
 
     await expectSerialized(canvas, {
       text: "Continue from #Polish the settings page ",
-      mentions: [{ start: 14, end: 39, key: threads[1]!.key }],
+      mentions: [{ start: 14, end: 39, key: missions[1]!.key }],
     });
 
     await userEvent.keyboard("# heading");
@@ -930,6 +930,28 @@ export const InlineMarkdown: Story = {
       text: "**Publish a major from `beta` now**",
       mentions: [],
     });
+  },
+};
+
+export const InlineMarkdownSend: Story = {
+  render: () => <InlineComposerDemo autoFocus />,
+  play: async ({ canvas }) => {
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    await waitFor(() => expect(input).toHaveFocus());
+
+    await userEvent.keyboard("Run `ls`{ArrowLeft}{ArrowRight}{Enter}");
+    await expect(canvas.getByRole("region", { name: "Sent message" })).toHaveTextContent(
+      "Run `ls`",
+    );
+
+    await expectSerialized(canvas, { text: "", mentions: [] });
+
+    await userEvent.keyboard("then **ship**{ArrowLeft}{ArrowRight}{Enter}");
+    await expectSerialized(canvas, { text: "", mentions: [] });
+
+    await userEvent.keyboard("next");
+    await expect(input.querySelector("code, strong")).toBeNull();
+    await expectSerialized(canvas, { text: "next", mentions: [] });
   },
 };
 

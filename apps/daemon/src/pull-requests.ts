@@ -3,7 +3,7 @@ import type {
   PullRequestCheck,
   PullRequestMergeMethod,
   Repository,
-  Thread,
+  Mission,
   WorkspacePullRequest,
 } from "@chef/domain";
 import { pullRequestDescriptionLimit } from "@chef/protocol";
@@ -25,8 +25,8 @@ import {
   gitlabMerge,
   gitlabUpdate,
 } from "./gitlab-merge-requests";
+import { inspectMissionCheckout } from "./missions";
 import { RepositoryError } from "./projects";
-import { inspectThreadCheckout } from "./threads";
 import { execute, glabSubfolders, readGlabHosts } from "./tools";
 
 type Result = WorkspacePullRequest["result"];
@@ -509,12 +509,12 @@ function workspaceChanged(workspacePath: string, branch: string | null): Effect.
 }
 
 function resolveWorkspace(
-  { workspacePath, branch: storedBranch }: Thread["workspaces"][number],
+  { workspacePath, branch: storedBranch }: Mission["workspaces"][number],
   repository: Repository | undefined,
   signal: AbortSignal,
 ): Effect.Effect<ResolvedWorkspace> {
   return Effect.gen(function* () {
-    const checkout = yield* attempt(() => inspectThreadCheckout(workspacePath, signal)).pipe(
+    const checkout = yield* attempt(() => inspectMissionCheckout(workspacePath, signal)).pipe(
       Effect.result,
     );
 
@@ -527,7 +527,7 @@ function resolveWorkspace(
           "failed",
           checkout.failure instanceof RepositoryError
             ? checkout.failure.message
-            : "This Thread checkout is unavailable. Refresh to try again.",
+            : "This Mission checkout is unavailable. Refresh to try again.",
         ),
       } as const;
 
@@ -538,7 +538,7 @@ function resolveWorkspace(
         changed: true,
         result: unavailable(
           "failed",
-          "This Thread checkout has moved. Restore its original path, then refresh.",
+          "This Mission checkout has moved. Restore its original path, then refresh.",
         ),
       } as const;
 
@@ -568,14 +568,14 @@ function repositoryForge(repository: Repository | undefined): PullRequestForge |
   );
 }
 
-export function threadPullRequests(
-  thread: Thread,
+export function missionPullRequests(
+  mission: Mission,
   repositories: ReadonlyArray<Repository>,
   signal: AbortSignal,
 ): Promise<ReadonlyArray<WorkspacePullRequest>> {
   return runPromise(
     Effect.forEach(
-      thread.workspaces,
+      mission.workspaces,
       (workspace) => {
         const repository = repositories.find((item) => item.id === workspace.repositoryId);
 
@@ -704,11 +704,11 @@ const mergeLabels: Record<PullRequestMergeMethod, string> = {
 
 const busy = new Set<string>();
 
-function threadWorkspace(thread: Thread, repositoryId: string): Thread["workspaces"][number] {
-  const workspace = thread.workspaces.find((item) => item.repositoryId === repositoryId);
+function missionWorkspace(mission: Mission, repositoryId: string): Mission["workspaces"][number] {
+  const workspace = mission.workspaces.find((item) => item.repositoryId === repositoryId);
 
   if (!workspace)
-    throw new RepositoryError("This Repository isn't part of the Thread.", "repository");
+    throw new RepositoryError("This Repository isn't part of the Mission.", "repository");
 
   return workspace;
 }
@@ -728,8 +728,8 @@ function validTitle(command: { title: string; body: string }): string {
   return title;
 }
 
-function claim(thread: Thread, repositoryId: string, message: string): string {
-  const key = `${thread.id}:${repositoryId}`;
+function claim(mission: Mission, repositoryId: string, message: string): string {
+  const key = `${mission.id}:${repositoryId}`;
 
   if (busy.has(key)) throw new RepositoryError(message, "repository");
   busy.add(key);
@@ -738,7 +738,7 @@ function claim(thread: Thread, repositoryId: string, message: string): string {
 }
 
 function publishedHead(
-  workspace: Thread["workspaces"][number],
+  workspace: Mission["workspaces"][number],
   repositories: ReadonlyArray<Repository>,
   signal: AbortSignal,
   action: Action,
@@ -850,14 +850,14 @@ function actionFailure(
 }
 
 export function createPullRequest(
-  thread: Thread,
+  mission: Mission,
   repositories: ReadonlyArray<Repository>,
   command: { repositoryId: string; title: string; body: string },
   signal: AbortSignal,
 ): Promise<PullRequest> {
-  const workspace = threadWorkspace(thread, command.repositoryId);
+  const workspace = missionWorkspace(mission, command.repositoryId);
   const title = validTitle(command);
-  const key = claim(thread, workspace.repositoryId, "This pull request is already being created.");
+  const key = claim(mission, workspace.repositoryId, "This pull request is already being created.");
   let failure: Pick<Head, "hostname" | "forge"> = { hostname: "github.com", forge: "github" };
 
   return runPromise(
@@ -935,14 +935,14 @@ export function createPullRequest(
 }
 
 export function updatePullRequest(
-  thread: Thread,
+  mission: Mission,
   repositories: ReadonlyArray<Repository>,
   command: { repositoryId: string; number: number; title: string; body: string; base: string },
   signal: AbortSignal,
 ): Promise<PullRequest> {
-  const workspace = threadWorkspace(thread, command.repositoryId);
+  const workspace = missionWorkspace(mission, command.repositoryId);
   const title = validTitle(command);
-  const key = claim(thread, workspace.repositoryId, "This pull request is already being saved.");
+  const key = claim(mission, workspace.repositoryId, "This pull request is already being saved.");
   let failure: Pick<Head, "hostname" | "forge"> = { hostname: "github.com", forge: "github" };
 
   return runPromise(
@@ -974,7 +974,7 @@ export function updatePullRequest(
 }
 
 export function mergePullRequest(
-  thread: Thread,
+  mission: Mission,
   repositories: ReadonlyArray<Repository>,
   command: {
     repositoryId: string;
@@ -984,8 +984,8 @@ export function mergePullRequest(
   },
   signal: AbortSignal,
 ): Promise<PullRequest> {
-  const workspace = threadWorkspace(thread, command.repositoryId);
-  const key = claim(thread, workspace.repositoryId, "This pull request is already being merged.");
+  const workspace = missionWorkspace(mission, command.repositoryId);
+  const key = claim(mission, workspace.repositoryId, "This pull request is already being merged.");
   let failure: Pick<Head, "hostname" | "forge"> = { hostname: "github.com", forge: "github" };
 
   return runPromise(
@@ -1038,12 +1038,12 @@ export function mergePullRequest(
 }
 
 export function pullRequestBranches(
-  thread: Thread,
+  mission: Mission,
   repositories: ReadonlyArray<Repository>,
   command: { repositoryId: string; number: number },
   signal: AbortSignal,
 ): Promise<ReadonlyArray<string>> {
-  const workspace = threadWorkspace(thread, command.repositoryId);
+  const workspace = missionWorkspace(mission, command.repositoryId);
   let failure: Pick<Head, "hostname" | "forge"> = { hostname: "github.com", forge: "github" };
 
   return runPromise(

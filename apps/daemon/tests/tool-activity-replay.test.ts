@@ -8,22 +8,22 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { ConversationEvent, Thread, type ToolActivity, UUID } from "@chef/domain";
+import { ThreadEvent, Mission, type ToolActivity, UUID } from "@chef/domain";
 import { decodeResponse } from "@chef/protocol";
 import { Effect, Schema } from "effect";
 
 import { attempt, runPromise } from "../src/errors";
 
 const ReplayProof = Schema.Struct({
-  thread: Thread,
+  mission: Mission,
   oldRunId: UUID,
   parentRunId: UUID,
   childRunId: UUID,
-  pages: Schema.Array(Schema.Array(ConversationEvent)),
+  pages: Schema.Array(Schema.Array(ThreadEvent)),
   cursor: Schema.Number,
   watermark: Schema.Number,
   empty: Schema.Struct({
-    events: Schema.Array(ConversationEvent),
+    events: Schema.Array(ThreadEvent),
     cursor: Schema.Number,
     watermark: Schema.Number,
   }),
@@ -78,26 +78,30 @@ function readNodeReplay(): Promise<typeof ReplayProof.Type> {
 }
 
 const identity = {
-  threadId: "f8d4e2c3-f3eb-4df4-9c54-bd4ac7715349",
+  missionId: "f8d4e2c3-f3eb-4df4-9c54-bd4ac7715349",
   runId: "f16059d9-0794-4217-a7cc-568686aa3545",
   sequence: 1,
   createdAt: "2026-10-06T12:00:00.000Z",
 };
 
 function wireActivity(activity: ToolActivity) {
-  return { type: "conversation-event", event: { ...identity, type: "tool-activity", ...activity } };
+  return {
+    type: "thread-event",
+    threadId: identity.missionId,
+    event: { ...identity, type: "tool-activity", ...activity },
+  };
 }
 
 const activityLifecycle = ({
-  threadId,
+  missionId,
   runId,
   type,
   callId,
   toolName,
   status,
   operation,
-}: Extract<ConversationEvent, { type: "tool-activity" }>) => ({
-  threadId,
+}: Extract<ThreadEvent, { type: "tool-activity" }>) => ({
+  missionId,
   runId,
   type,
   callId,
@@ -108,7 +112,7 @@ const activityLifecycle = ({
 
 describe("durable tool activity at the database and protocol boundary", () => {
   test("replays complete per-Run lifecycles across restart and a 128-event boundary beside old transcript events", async () => {
-    const { thread, oldRunId, parentRunId, childRunId, pages, cursor, watermark, empty } =
+    const { mission, oldRunId, parentRunId, childRunId, pages, cursor, watermark, empty } =
       await readNodeReplay();
 
     expect(pages.map((page) => page.length)).toEqual([128, 18]);
@@ -141,7 +145,7 @@ describe("durable tool activity at the database and protocol boundary", () => {
     for (let index = 0; index < 43; index++) {
       expect(activities.slice(index * 3, index * 3 + 3).map(activityLifecycle)).toEqual([
         {
-          threadId: thread.id,
+          missionId: mission.id,
           runId: parentRunId,
           type: "tool-activity",
           callId: `durable-${index}`,
@@ -150,7 +154,7 @@ describe("durable tool activity at the database and protocol boundary", () => {
           operation: {},
         },
         {
-          threadId: thread.id,
+          missionId: mission.id,
           runId: parentRunId,
           type: "tool-activity",
           callId: `durable-${index}`,
@@ -159,7 +163,7 @@ describe("durable tool activity at the database and protocol boundary", () => {
           operation: { command: `printf tool-${index}` },
         },
         {
-          threadId: thread.id,
+          missionId: mission.id,
           runId: parentRunId,
           type: "tool-activity",
           callId: `durable-${index}`,
@@ -184,7 +188,7 @@ describe("durable tool activity at the database and protocol boundary", () => {
 
     expect(activities.slice(-3).map(activityLifecycle)).toEqual([
       {
-        threadId: thread.id,
+        missionId: mission.id,
         runId: childRunId,
         type: "tool-activity",
         callId: "child-read",
@@ -193,7 +197,7 @@ describe("durable tool activity at the database and protocol boundary", () => {
         operation: {},
       },
       {
-        threadId: thread.id,
+        missionId: mission.id,
         runId: childRunId,
         type: "tool-activity",
         callId: "child-read",
@@ -202,7 +206,7 @@ describe("durable tool activity at the database and protocol boundary", () => {
         operation: { path: "/workspace/child.ts" },
       },
       {
-        threadId: thread.id,
+        missionId: mission.id,
         runId: childRunId,
         type: "tool-activity",
         callId: "child-read",
@@ -267,22 +271,37 @@ describe("durable tool activity at the database and protocol boundary", () => {
       input: "printf safe",
     };
 
-    expect(decodeResponse({ type: "conversation-event", event: oldApproval })).toEqual({
-      type: "conversation-event",
+    expect(
+      decodeResponse({
+        type: "thread-event",
+        threadId: identity.missionId,
+        event: oldApproval,
+      }),
+    ).toEqual({
+      type: "thread-event",
+      threadId: identity.missionId,
       event: oldApproval,
     });
 
     const correlated = { ...oldApproval, approvalId: "approval-current", callId: "actual-tool-id" };
 
-    expect(decodeResponse({ type: "conversation-event", event: correlated })).toEqual({
-      type: "conversation-event",
+    expect(
+      decodeResponse({
+        type: "thread-event",
+        threadId: identity.missionId,
+        event: correlated,
+      }),
+    ).toEqual({
+      type: "thread-event",
+      threadId: identity.missionId,
       event: correlated,
     });
 
     for (const status of ["queued", "cancelled", "done"]) {
       expect(() =>
         decodeResponse({
-          type: "conversation-event",
+          type: "thread-event",
+          threadId: identity.missionId,
           event: {
             ...identity,
             type: "tool-activity",

@@ -10,7 +10,7 @@ import { Effect } from "effect";
 
 import { attempt, runPromise } from "../../src/errors";
 import { spending } from "../../src/spending";
-import { restoreVersion11 } from "./claude-era-database";
+import { restoreVersion12 } from "./claude-era-database";
 
 function report(costUsd: number, outputTokens: number): RunUsage {
   return {
@@ -39,7 +39,7 @@ const legacyRows = [
 function rewindToVersion4(filename: string) {
   const db = new Sqlite(filename);
 
-  restoreVersion11(db);
+  restoreVersion12(db);
   db.exec(`DROP TABLE generation_usage;
     CREATE TABLE rephrase_usage (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, report TEXT NOT NULL);
     PRAGMA user_version = 4;`);
@@ -72,7 +72,7 @@ const exercise = (filename: string) =>
 
     const before = spending(
       {
-        threadUsage: [],
+        missionUsage: [],
         standalone: legacyRows.map(({ createdAt, report: usage }) => ({
           kind: "rephrase" as const,
           createdAt,
@@ -110,7 +110,7 @@ const exercise = (filename: string) =>
     const stored = inspect(filename);
 
     assert.deepEqual(stored.tables, ["generation_usage"]);
-    assert.equal(stored.version, 13);
+    assert.equal(stored.version, 14);
     assert.deepEqual(stored.rows.slice(0, 3), [
       { id: "legacy-1", kind: "rephrase" },
       { id: "legacy-2", kind: "rephrase" },

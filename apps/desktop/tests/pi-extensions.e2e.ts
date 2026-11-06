@@ -80,14 +80,14 @@ test("Settings > Extensions lists and toggles Pi extensions, and a conversation 
       location.hash = "/";
     });
 
-    await window.getByRole("link", { name: "New thread", exact: true }).click();
-    const form = window.getByRole("form", { name: "New thread", exact: true });
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
+    const form = window.getByRole("form", { name: "New mission", exact: true });
 
     await choosePi(window, form);
     await form.getByLabel("Prompt", { exact: true }).fill("/tally");
-    await form.getByRole("button", { name: "Start conversation", exact: true }).click();
+    await form.getByRole("button", { name: "Start thread", exact: true }).click();
 
-    await expect(window).toHaveURL(/#\/threads\//);
+    await expect(window).toHaveURL(/#\/missions\//);
 
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
     const question = approval.getByRole("group", { name: "Kitchen name?", exact: true });

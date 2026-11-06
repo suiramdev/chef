@@ -7,11 +7,11 @@ import { fileURLToPath } from "node:url";
 import {
   AgentAccountSettings,
   ApprovalRule,
-  ConversationEvent,
+  ThreadEvent,
   RephraseSettings,
   RunUsage,
   TerminalEvent,
-  ThreadLayout,
+  MissionLayout,
 } from "@chef/domain";
 import { Result, Schema } from "effect";
 
@@ -21,11 +21,11 @@ const golden = fileURLToPath(new URL("./golden/stored-json-roundtrip.json", impo
 const persistedSchemas: Record<string, Schema.Codec<unknown, unknown>> = {
   AgentAccountSettings,
   ApprovalRule,
-  ConversationEvent,
+  ThreadEvent,
   RephraseSettings,
   RunUsage,
   TerminalEvent,
-  ThreadLayout,
+  MissionLayout,
 };
 
 type Entry = { name: string; schema: string; stored: string; invalid?: true };

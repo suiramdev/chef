@@ -21,5 +21,5 @@ export const settingsSections = [
   { to: "/settings/mcp", label: "MCP", icon: IconPlugin1 },
   { to: "/settings/extensions", label: "Extensions", icon: IconPuzzle },
   { to: "/settings/forges", label: "Source Control", icon: IconBranch },
-  { to: "/settings/archived", label: "Archived threads", icon: IconArchive },
+  { to: "/settings/archived", label: "Archived missions", icon: IconArchive },
 ] as const;

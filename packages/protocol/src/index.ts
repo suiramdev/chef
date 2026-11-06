@@ -14,7 +14,8 @@ import {
   SkillName,
   SkillsSource,
   PiExtensionCatalog,
-  ConversationEvent,
+  ThreadEvent,
+  ThreadId,
   AgentAccount,
   AgentAccountLogin,
   AgentAccountProviders,
@@ -58,15 +59,16 @@ import {
   Session,
   TerminalEvent,
   TerminalSession,
+  Mission,
   Thread,
   UUID,
-  ThreadActivity,
-  ThreadId,
-  ThreadLayout,
+  MissionActivity,
+  MissionId,
+  MissionLayout,
   PullRequest,
   PullRequestMergeMethod,
   RephraseSettings,
-  ConversationSettings,
+  ThreadSettings,
   PromptDelivery,
   PromptQueue,
   WorkspacePullRequest,
@@ -87,17 +89,18 @@ export const Snapshot = Schema.Struct({
   machine: Machine,
   projects: Schema.Array(Project),
   agentAccounts: Schema.Array(SnapshotAgentAccount),
+  missions: Schema.Array(Mission),
   threads: Schema.Array(Thread),
   sessions: Schema.Array(Session),
   drafts: Schema.Array(Draft),
-  activity: Schema.Array(ThreadActivity),
+  activity: Schema.Array(MissionActivity),
   lastProjectId: Schema.NullOr(ProjectId),
-  lastThreadId: Schema.NullOr(ThreadId),
+  lastMissionId: Schema.NullOr(MissionId),
   projectsDirectory: Schema.String,
   disabledForgeHosts: Schema.Array(ForgeHost),
   agentAccountSettings: Schema.Array(AgentAccountSettings),
   rephraseSettings: RephraseSettings,
-  conversationSettings: ConversationSettings,
+  threadSettings: ThreadSettings,
   promptQueues: Schema.Array(PromptQueue),
   bots: Schema.Array(Bot),
   defaultBotId: Schema.NullOr(BotId),
@@ -241,35 +244,49 @@ export const SnapshotCommand = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("delete-project"), projectId: ProjectId }),
   Schema.Struct({ type: Schema.Literal("select-project"), projectId: Schema.NullOr(ProjectId) }),
-  Schema.Struct({ type: Schema.Literal("select-thread"), threadId: ThreadId }),
+  Schema.Struct({ type: Schema.Literal("select-mission"), missionId: MissionId }),
   Schema.Struct({
-    type: Schema.Literal("rename-thread"),
-    threadId: ThreadId,
-    name: Thread.fields.name,
+    type: Schema.Literal("rename-mission"),
+    missionId: MissionId,
+    name: Mission.fields.name,
   }),
   Schema.Struct({
-    type: Schema.Literal("set-thread-archived"),
-    threadId: ThreadId,
+    type: Schema.Literal("set-mission-archived"),
+    missionId: MissionId,
     archived: Schema.Boolean,
   }),
   Schema.Struct({
-    type: Schema.Literal("prune-archived-threads"),
+    type: Schema.Literal("prune-archived-missions"),
     olderThanHours: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0)),
   }),
-  Schema.Struct({ type: Schema.Literal("delete-thread"), threadId: ThreadId }),
+  Schema.Struct({ type: Schema.Literal("delete-mission"), missionId: MissionId }),
+  Schema.Struct({
+    type: Schema.Literal("restore-archived-missions"),
+    missionIds: Schema.NonEmptyArray(MissionId),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("delete-archived-missions"),
+    missionIds: Schema.NonEmptyArray(MissionId),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("set-mission-read"),
+    missionId: MissionId,
+    read: Schema.Boolean,
+  }),
   Schema.Struct({
     type: Schema.Literal("set-thread-read"),
+    missionId: MissionId,
     threadId: ThreadId,
     read: Schema.Boolean,
   }),
   Schema.Struct({
-    type: Schema.Literal("set-thread-layout"),
-    threadId: ThreadId,
-    layout: ThreadLayout,
+    type: Schema.Literal("set-mission-layout"),
+    missionId: MissionId,
+    layout: MissionLayout,
   }),
   Schema.Struct({
     type: Schema.Literal("open-diff"),
-    threadId: ThreadId,
+    missionId: MissionId,
     repositoryId: UUID,
   }),
   Schema.Struct({
@@ -295,8 +312,8 @@ export const SnapshotCommand = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("set-rephrase-settings"), settings: RephraseSettings }),
   Schema.Struct({
-    type: Schema.Literal("set-conversation-settings"),
-    settings: ConversationSettings,
+    type: Schema.Literal("set-thread-settings"),
+    settings: ThreadSettings,
   }),
   Schema.Struct({
     type: Schema.Literal("create-draft"),
@@ -326,7 +343,7 @@ export const CreateProjectCommand = Schema.Struct({
 
 export type CreateProjectCommand = typeof CreateProjectCommand.Type;
 
-const ConversationPrompt = Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(16384));
+const ThreadPrompt = Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(16384));
 
 export const PromptContext = Schema.Struct({
   mentions: MessageContext.fields.mentions,
@@ -337,15 +354,15 @@ export type PromptContext = typeof PromptContext.Type;
 
 export const requestPayloadLimit = Math.ceil((attachmentByteLimit * 4) / 3) + 64 * 1024;
 
-export const StartConversationCommand = Schema.Struct({
-  type: Schema.Literal("start-conversation"),
+export const StartMissionCommand = Schema.Struct({
+  type: Schema.Literal("start-mission"),
   projectId: ProjectId,
   agentAccountId: UUID,
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
   approvalMode: ApprovalMode,
   mode: Schema.Literals(["worktree", "checkout"]),
-  prompt: ConversationPrompt,
+  prompt: ThreadPrompt,
   context: PromptContext,
   draftId: Schema.optional(DraftId),
   baseBranches: Schema.optional(
@@ -353,12 +370,18 @@ export const StartConversationCommand = Schema.Struct({
   ),
 });
 
-export type StartConversationCommand = typeof StartConversationCommand.Type;
+export type StartMissionCommand = typeof StartMissionCommand.Type;
+
+// SAFETY: commands omitting threadId address the Mission's primary thread, whose id is the Mission id.
+const ThreadTarget = {
+  missionId: UUID,
+  threadId: Schema.optional(ThreadId),
+};
 
 export const SendMessageCommand = Schema.Struct({
   type: Schema.Literal("send-message"),
-  threadId: UUID,
-  prompt: ConversationPrompt,
+  ...ThreadTarget,
+  prompt: ThreadPrompt,
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
   approvalMode: ApprovalMode,
@@ -372,26 +395,37 @@ export const MessageDelivery = Schema.Literals(["started", "queued", "steered"])
 
 export type MessageDelivery = typeof MessageDelivery.Type;
 
-export const ConversationCommand = Schema.Union([
-  StartConversationCommand,
+export const ThreadCommand = Schema.Union([
+  StartMissionCommand,
   SendMessageCommand,
   Schema.Struct({
-    type: Schema.Literal("conversation"),
-    threadId: UUID,
+    type: Schema.Literal("thread"),
+    ...ThreadTarget,
     after: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   }),
-  Schema.Struct({ type: Schema.Literal("cancel-run"), threadId: UUID }),
+  Schema.Struct({ type: Schema.Literal("create-thread"), missionId: UUID }),
+  Schema.Struct({ type: Schema.Literal("cancel-run"), ...ThreadTarget }),
   Schema.Struct({
     type: Schema.Literal("remove-queued-prompt"),
-    threadId: UUID,
+    ...ThreadTarget,
     promptId: UUID,
   }),
-  Schema.Struct({ type: Schema.Literal("steer-queued-prompt"), threadId: UUID, promptId: UUID }),
-  Schema.Struct({ type: Schema.Literal("resume-queued-prompts"), threadId: UUID }),
-  Schema.Struct({ type: Schema.Literal("clear-queued-prompts"), threadId: UUID }),
+  Schema.Struct({
+    type: Schema.Literal("move-queued-prompt"),
+    ...ThreadTarget,
+    promptId: UUID,
+    toIndex: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("steer-queued-prompt"),
+    ...ThreadTarget,
+    promptId: UUID,
+  }),
+  Schema.Struct({ type: Schema.Literal("resume-queued-prompts"), ...ThreadTarget }),
+  Schema.Struct({ type: Schema.Literal("clear-queued-prompts"), ...ThreadTarget }),
   Schema.Struct({
     type: Schema.Literal("respond-approval"),
-    threadId: UUID,
+    ...ThreadTarget,
     approvalId: Schema.String,
     decision: Schema.Literals(["allow", "deny"]),
     answers: Schema.optional(Schema.Record(Schema.String, Schema.String)),
@@ -400,13 +434,13 @@ export const ConversationCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("agent-account-status"), agentAccountId: UUID }),
 ]);
 
-export type ConversationCommand = typeof ConversationCommand.Type;
+export type ThreadCommand = typeof ThreadCommand.Type;
 
 export const RephrasePromptCommand = Schema.Struct({
   type: Schema.Literal("rephrase-prompt"),
   rephraseId: UUID,
   agentAccountId: UUID,
-  prompt: ConversationPrompt,
+  prompt: ThreadPrompt,
   context: PromptContext,
 });
 
@@ -417,6 +451,7 @@ export const ImproveDraftCommand = Schema.Struct({
   requestId: UUID,
   projectId: ProjectId,
   agentAccountId: UUID,
+  title: Draft.fields.title,
   body: Draft.fields.body,
   selection: Schema.NullOr(Draft.fields.body),
   instruction: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(2000)),
@@ -427,7 +462,7 @@ export type ImproveDraftCommand = typeof ImproveDraftCommand.Type;
 export const GenerateCommitMessageCommand = Schema.Struct({
   type: Schema.Literal("generate-commit-message"),
   requestId: UUID,
-  threadId: UUID,
+  missionId: UUID,
   repositoryId: UUID,
   draft: Schema.String.check(Schema.isMaxLength(65_536)),
 });
@@ -515,7 +550,7 @@ const TerminalSize = {
 export const TerminalCommand = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("open-terminal"),
-    threadId: UUID,
+    missionId: UUID,
     repositoryId: Schema.optional(UUID),
     ...TerminalSize,
   }),
@@ -586,7 +621,7 @@ export const PiExtensionCommand = Schema.Union([
 
 export type PiExtensionCommand = typeof PiExtensionCommand.Type;
 
-export const protocolVersion = 1;
+export const protocolVersion = 2;
 
 export const CommandScope = Schema.Literals(["read", "operate", "git", "terminal", "admin"]);
 
@@ -807,21 +842,21 @@ export const Command = Schema.Union([
   CreateProjectCommand,
   BotCommand,
   McpServerCommand,
-  ConversationCommand,
+  ThreadCommand,
   AgentAccountLoginCommand,
   AgentAccountProvidersCommand,
-  Schema.Struct({ type: Schema.Literal("refresh-thread"), threadId: UUID }),
-  Schema.Struct({ type: Schema.Literal("thread-pull-requests"), threadId: UUID }),
+  Schema.Struct({ type: Schema.Literal("refresh-mission"), missionId: UUID }),
+  Schema.Struct({ type: Schema.Literal("mission-pull-requests"), missionId: UUID }),
   Schema.Struct({
     type: Schema.Literal("create-pull-request"),
-    threadId: UUID,
+    missionId: UUID,
     repositoryId: UUID,
     title: Schema.String,
     body: Schema.String,
   }),
   Schema.Struct({
     type: Schema.Literal("update-pull-request"),
-    threadId: UUID,
+    missionId: UUID,
     repositoryId: UUID,
     number: Schema.Int,
     title: Schema.String,
@@ -830,7 +865,7 @@ export const Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("merge-pull-request"),
-    threadId: UUID,
+    missionId: UUID,
     repositoryId: UUID,
     number: Schema.Int,
     headCommit: Schema.NonEmptyString,
@@ -838,18 +873,18 @@ export const Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("pull-request-branches"),
-    threadId: UUID,
+    missionId: UUID,
     repositoryId: UUID,
     number: Schema.Int,
   }),
   Schema.Struct({
     type: Schema.Literal("workspace-changes"),
-    threadId: UUID,
+    missionId: UUID,
     repositoryId: UUID,
   }),
   Schema.Struct({
     type: Schema.Literal("workspace-git"),
-    threadId: UUID,
+    missionId: UUID,
     repositoryId: UUID,
     action: WorkspaceGitAction,
   }),
@@ -860,7 +895,7 @@ export const Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("workspace-file-diff"),
-    threadId: UUID,
+    missionId: UUID,
     repositoryId: UUID,
     path: Schema.NonEmptyString,
     staged: Schema.Boolean,
@@ -874,13 +909,13 @@ export const Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("attachment-content"),
-    threadId: UUID,
+    missionId: UUID,
     attachmentId: UUID,
   }),
   Schema.Struct({
     type: Schema.Literal("search-files"),
     projectId: ProjectId,
-    threadId: Schema.NullOr(UUID),
+    missionId: Schema.NullOr(UUID),
     query: Schema.String.check(Schema.isMaxLength(256)),
   }),
   Schema.Struct({ type: Schema.Literal("list-skills") }),
@@ -912,11 +947,11 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "pairing-preview": "pairing",
   "pair-device": "pairing",
   snapshot: "read",
-  conversation: "read",
+  thread: "read",
   "agent-account-status": "read",
   "agent-account-models": "read",
   "agent-account-providers": "read",
-  "thread-pull-requests": "read",
+  "mission-pull-requests": "read",
   "pull-request-branches": "read",
   "workspace-changes": "read",
   "workspace-file-diff": "read",
@@ -935,24 +970,28 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   spending: "read",
   "list-bots": "read",
   "list-mcp-servers": "read",
-  "start-conversation": "operate",
+  "start-mission": "operate",
+  "create-thread": "operate",
   "send-message": "operate",
   "cancel-run": "operate",
   "remove-queued-prompt": "operate",
+  "move-queued-prompt": "operate",
   "steer-queued-prompt": "operate",
   "resume-queued-prompts": "operate",
   "clear-queued-prompts": "operate",
   "respond-approval": "operate",
   "stage-attachment": "operate",
-  "refresh-thread": "operate",
-  "rename-thread": "operate",
-  "set-thread-archived": "operate",
+  "refresh-mission": "operate",
+  "rename-mission": "operate",
+  "set-mission-archived": "operate",
+  "restore-archived-missions": "operate",
+  "set-mission-read": "operate",
   "set-thread-read": "operate",
-  "set-thread-layout": "operate",
+  "set-mission-layout": "operate",
   "open-diff": "operate",
   "select-diff-file": "operate",
   "select-project": "operate",
-  "select-thread": "operate",
+  "select-mission": "operate",
   "create-draft": "operate",
   "update-draft": "operate",
   "delete-draft": "operate",
@@ -995,14 +1034,15 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "sign-in-mcp-server": "admin",
   "cancel-mcp-server-sign-in": "admin",
   "sign-out-mcp-server": "admin",
-  "prune-archived-threads": "admin",
-  "delete-thread": "admin",
+  "prune-archived-missions": "admin",
+  "delete-mission": "admin",
+  "delete-archived-missions": "admin",
   "set-forge-host-enabled": "admin",
   "set-agent-account-models": "admin",
   "set-agent-account-default": "admin",
   "set-agent-account-title-model": "admin",
   "set-rephrase-settings": "admin",
-  "set-conversation-settings": "admin",
+  "set-thread-settings": "admin",
   "start-agent-account-login": "admin",
   "answer-agent-account-login-prompt": "admin",
   "cancel-agent-account-login": "admin",
@@ -1086,13 +1126,20 @@ export const Response = Schema.Union([
   }),
   Schema.Struct({
     id: Schema.String,
-    type: Schema.Literal("conversation-started"),
+    type: Schema.Literal("mission-started"),
     snapshot: Snapshot,
-    threadId: UUID,
+    missionId: UUID,
+    threadId: ThreadId,
   }),
   Schema.Struct({
     id: Schema.String,
-    type: Schema.Literal("conversation-ack"),
+    type: Schema.Literal("thread-created"),
+    missionId: UUID,
+    threadId: ThreadId,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("thread-ack"),
     delivery: Schema.optional(MessageDelivery),
   }),
   Schema.Struct({
@@ -1113,13 +1160,18 @@ export const Response = Schema.Union([
   }),
   Schema.Struct({
     id: Schema.String,
-    type: Schema.Literal("conversation-state"),
-    thread: Thread,
-    events: Schema.Array(ConversationEvent),
+    type: Schema.Literal("thread-state"),
+    mission: Mission,
+    threadId: ThreadId,
+    events: Schema.Array(ThreadEvent),
     cursor: Schema.Int,
     watermark: Schema.Int,
   }),
-  Schema.Struct({ type: Schema.Literal("conversation-event"), event: ConversationEvent }),
+  Schema.Struct({
+    type: Schema.Literal("thread-event"),
+    threadId: ThreadId,
+    event: ThreadEvent,
+  }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("tools"),
@@ -1134,8 +1186,8 @@ export const Response = Schema.Union([
   Schema.Struct({ id: Schema.String, type: Schema.Literal("forge-status"), status: ForgeStatus }),
   Schema.Struct({
     id: Schema.String,
-    type: Schema.Literal("thread-pull-requests"),
-    threadId: UUID,
+    type: Schema.Literal("mission-pull-requests"),
+    missionId: UUID,
     pullRequests: Schema.Array(WorkspacePullRequest),
   }),
   Schema.Struct({
@@ -1227,6 +1279,7 @@ export const Response = Schema.Union([
     id: Schema.String,
     type: Schema.Literal("draft-improved"),
     markdown: Draft.fields.body,
+    title: Schema.NullOr(Draft.fields.title),
   }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("draft-improvement-cancelled") }),
   Schema.Struct({
@@ -1319,7 +1372,7 @@ export type Reply = Exclude<
     type:
       | "snapshot-changed"
       | "terminal-event"
-      | "conversation-event"
+      | "thread-event"
       | "agent-account-login-changed"
       | "pairing-changed"
       | "devices-changed"
@@ -1331,7 +1384,7 @@ export type Push = Exclude<Response, Reply>;
 
 export const pushScopes: { readonly [Type in Push["type"]]: CommandScope } = {
   "snapshot-changed": "read",
-  "conversation-event": "read",
+  "thread-event": "read",
   "terminal-event": "terminal",
   "agent-account-login-changed": "admin",
   "pairing-changed": "admin",

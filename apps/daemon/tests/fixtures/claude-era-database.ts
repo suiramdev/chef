@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 
 import type Sqlite from "better-sqlite3";
 
-// SAFETY: version 12 dropped the Claude columns, the partial default-account index and the Claude default account that version 2 seeded, and version 13 dropped the account toggle, so a test that rewinds a freshly opened database puts them back as version 11 left them; Pi accounts were only ever added by the user.
-export function restoreVersion11(db: Sqlite.Database): string {
+// SAFETY: version 13 dropped the Claude columns, the partial default-account index and the Claude default account that version 2 seeded, and version 14 dropped the account toggle, so a test that rewinds a freshly opened database puts them back as version 12 left them; Pi accounts were only ever added by the user.
+export function restoreVersion12(db: Sqlite.Database): string {
   const claudeAccountId = randomUUID();
 
   db.exec(`DELETE FROM agent_account_settings WHERE agent_account_id IN (
@@ -21,10 +21,10 @@ export function restoreVersion11(db: Sqlite.Database): string {
     ALTER TABLE agent_account_settings ADD COLUMN binary_path TEXT;
     ALTER TABLE agent_account_settings ADD COLUMN launch_arguments TEXT NOT NULL DEFAULT '[]';
     ALTER TABLE agent_account_settings ADD COLUMN auto_compact_window INTEGER;
-    ALTER TABLE threads ADD COLUMN fast_mode INTEGER NOT NULL DEFAULT 0 CHECK (fast_mode IN (0, 1));
-    ALTER TABLE threads ADD COLUMN plan_mode INTEGER NOT NULL DEFAULT 0 CHECK (plan_mode IN (0, 1));
-    ALTER TABLE conversation_runs ADD COLUMN checkpoint TEXT;
-    PRAGMA user_version = 11;`);
+    ALTER TABLE missions ADD COLUMN fast_mode INTEGER NOT NULL DEFAULT 0 CHECK (fast_mode IN (0, 1));
+    ALTER TABLE missions ADD COLUMN plan_mode INTEGER NOT NULL DEFAULT 0 CHECK (plan_mode IN (0, 1));
+    ALTER TABLE thread_runs ADD COLUMN checkpoint TEXT;
+    PRAGMA user_version = 12;`);
 
   db.prepare(
     "INSERT INTO agent_accounts (id, harness_id, name, config_directory, enabled) VALUES (?, 'claude', 'Claude Code default', NULL, 1)",

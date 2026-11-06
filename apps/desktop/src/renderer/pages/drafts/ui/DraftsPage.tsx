@@ -396,19 +396,19 @@ export function DraftsPage() {
   }
 
   function actionsFor(draft: Draft): ReadonlyArray<DraftMenuAction> {
-    const threadId = draft.launchedThreadId;
-    const hasThread =
-      threadId !== null && snapshot?.threads.some((thread) => thread.id === threadId);
+    const missionId = draft.launchedMissionId;
+    const hasMission =
+      missionId !== null && snapshot?.missions.some((mission) => mission.id === missionId);
 
     return [
       { label: "Open", Icon: IconNoteText, onSelect: () => select(draft) },
       { label: "Launch", Icon: IconArrowUp, onSelect: () => launch(draft) },
-      ...(hasThread
+      ...(hasMission
         ? [
             {
-              label: "Open thread",
+              label: "Open mission",
               Icon: IconArrowUpRight,
-              onSelect: () => void navigate({ to: "/threads/$threadId", params: { threadId } }),
+              onSelect: () => void navigate({ to: "/missions/$missionId", params: { missionId } }),
             },
           ]
         : []),

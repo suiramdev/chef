@@ -6,7 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { openDatabase } from "@chef/database";
-import type { ConversationEvent } from "@chef/domain";
+import type { ThreadEvent } from "@chef/domain";
 import {
   fauxAssistantMessage,
   fauxProvider,
@@ -17,11 +17,11 @@ import {
 import { Effect, Schema } from "effect";
 
 import { AgentAccountManager } from "../../src/agent-accounts";
-import { ConversationManager } from "../../src/conversations";
 import { PiRuntime } from "../../src/engines/pi/PiRuntime";
 import { attempt, runPromise } from "../../src/errors";
 import { inspectRepository } from "../../src/projects";
 import { SecretStore } from "../../src/secrets";
+import { ThreadManager } from "../../src/threads";
 
 const execute = promisify(execFile);
 
@@ -148,10 +148,10 @@ await runPromise(
               ["faux/m1", "faux/m2"],
             );
 
-            const events: ConversationEvent[] = [];
+            const events: ThreadEvent[] = [];
             const failures: unknown[] = [];
             let wake: (() => void) | undefined;
-            const conversations = new ConversationManager(database, dataDirectory, accounts, {
+            const threads = new ThreadManager(database, dataDirectory, accounts, {
               publish: (event) => {
                 events.push(event);
                 wake?.();
@@ -162,7 +162,7 @@ await runPromise(
 
             const projectId = await database.createProject("Pantry", [repository]);
             const command = {
-              type: "start-conversation" as const,
+              type: "start-mission" as const,
               projectId,
               agentAccountId,
               model: "faux/m1",
@@ -178,7 +178,7 @@ await runPromise(
               context.messages.some(
                 (message) =>
                   message.role === "system" &&
-                  getSystemMessageText(message).includes("You name software conversations"),
+                  getSystemMessageText(message).includes("You name software threads"),
               )
                 ? fauxAssistantMessage(
                     [
@@ -193,13 +193,13 @@ await runPromise(
 
             faux.setResponses([reply, reply]);
 
-            const thread = await conversations.start(command);
+            const mission = await threads.start(command);
 
             for (;;) {
               const ended = events.find(
                 (event) =>
                   event.type === "run-status" &&
-                  event.threadId === thread.id &&
+                  event.missionId === mission.id &&
                   ["completed", "failed", "cancelled", "interrupted"].includes(event.status),
               );
 
@@ -217,7 +217,7 @@ await runPromise(
             assert.equal(
               events
                 .flatMap((event) =>
-                  event.type === "message-delta" && event.threadId === thread.id
+                  event.type === "message-delta" && event.missionId === mission.id
                     ? [event.text]
                     : [],
                 )
@@ -227,7 +227,7 @@ await runPromise(
 
             assert.deepEqual(failures, []);
             assert.equal(
-              (await database.snapshot()).threads.find((item) => item.id === thread.id)?.name,
+              (await database.snapshot()).missions.find((item) => item.id === mission.id)?.name,
               "Pantry greeting",
             );
 

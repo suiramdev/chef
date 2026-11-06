@@ -59,7 +59,7 @@ test(
 );
 
 test(
-  "a version 5 database rebuilds its accounts to the fresh shape and its Claude Thread resumes in Pi sessions",
+  "a version 5 database rebuilds its accounts to the fresh shape and its Claude Mission resumes in Pi sessions",
   () => runFixture("migrated"),
   70_000,
 );

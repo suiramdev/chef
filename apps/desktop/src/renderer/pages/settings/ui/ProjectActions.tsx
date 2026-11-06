@@ -29,6 +29,7 @@ import { useId, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { plural } from "../../../shared/lib/plural";
 
 export async function setProjectArchived(project: Project, archived: boolean): Promise<void> {
   try {
@@ -137,7 +138,7 @@ function ArchiveProjectDialog({
           </AlertDialogMedia>
           <AlertDialogTitle>Archive “{project.name}”?</AlertDialogTitle>
           <AlertDialogDescription>
-            The project and its threads will be hidden from the sidebar and from new threads.
+            The project and its missions will be hidden from the sidebar and from new missions.
             Nothing is deleted, and running agents keep working. Restore it anytime from Settings →
             Projects.
           </AlertDialogDescription>
@@ -170,20 +171,20 @@ function DeleteProjectDialog({
   const [error, setError] = useState<string>();
 
   if (view.status !== "ready") return null;
-  const threads = view.snapshot.threads.filter((thread) => thread.projectId === project.id);
-  const threadIds = new Set(threads.map((thread) => thread.id));
-  const worktrees = threads.reduce(
-    (count, thread) => count + (thread.mode === "worktree" ? thread.workspaces.length : 0),
+  const missions = view.snapshot.missions.filter((mission) => mission.projectId === project.id);
+  const missionIds = new Set(missions.map((mission) => mission.id));
+  const worktrees = missions.reduce(
+    (count, mission) => count + (mission.mode === "worktree" ? mission.workspaces.length : 0),
     0,
   );
 
   const running =
-    view.snapshot.activity.some((entry) => threadIds.has(entry.threadId)) ||
+    view.snapshot.activity.some((entry) => missionIds.has(entry.missionId)) ||
     view.snapshot.sessions.some(
       (session) =>
         session.kind === "terminal" &&
         session.status === "running" &&
-        threadIds.has(session.threadId),
+        missionIds.has(session.missionId),
     );
 
   const confirmed = confirmation.trim() === project.name;
@@ -209,8 +210,6 @@ function DeleteProjectDialog({
     await navigate({ to: "/settings/projects" });
   }
 
-  const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
-
   return (
     <AlertDialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
       <AlertDialogContent>
@@ -221,9 +220,9 @@ function DeleteProjectDialog({
             </AlertDialogMedia>
             <AlertDialogTitle>Delete “{project.name}”?</AlertDialogTitle>
             <AlertDialogDescription>
-              {threads.length === 0
+              {missions.length === 0
                 ? "This removes the project from Chef."
-                : `This removes the project and ${plural(threads.length, "thread")} from Chef, including their conversations.`}{" "}
+                : `This removes the project and ${plural(missions.length, "mission")} from Chef, including their threads.`}{" "}
               {worktrees > 0 &&
                 `Chef also deletes the ${plural(worktrees, "worktree")} it created for them, with any uncommitted changes. `}
               Branches and your repository checkouts stay on disk. This can’t be undone.

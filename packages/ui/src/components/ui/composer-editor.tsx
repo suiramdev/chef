@@ -299,6 +299,14 @@ function $writeValue(value: ComposerEditorValue): ParagraphNode {
   return paragraph
 }
 
+// `select()` reuses the live selection, so its `code`/`bold` toggle would
+// otherwise survive the rewrite and format the next typed character.
+function $selectEndPlain(paragraph: ParagraphNode) {
+  const selection = paragraph.selectEnd()
+  selection.setFormat(0)
+  selection.setStyle("")
+}
+
 type ActiveTrigger = {
   character: "@" | "/" | "#"
   query: string
@@ -309,7 +317,7 @@ type ActiveTrigger = {
 
 const mentionTrigger = /(?:^|[\s\p{P}])@([^\s@]*)$/u
 const skillTrigger = /(?:^|\s)\/([^\s/]*)$/u
-const threadTrigger = /(?:^|\s)#([^\s#]*)$/u
+const missionTrigger = /(?:^|\s)#([^\s#]*)$/u
 
 function $readTrigger(): ActiveTrigger | null {
   const selection = $getSelection()
@@ -330,7 +338,7 @@ function $readTrigger(): ActiveTrigger | null {
   for (const [character, pattern] of [
     ["@", mentionTrigger],
     ["/", skillTrigger],
-    ["#", threadTrigger],
+    ["#", missionTrigger],
   ] as const) {
     const match = pattern.exec(before)
     if (match === null) continue
@@ -420,11 +428,11 @@ function ComposerEditorBridge({
         focus: () => editor.focus(),
         clear: () =>
           editor.update(
-            () => $writeValue({ text: "", mentions: [] }).selectEnd(),
+            () => $selectEndPlain($writeValue({ text: "", mentions: [] })),
             { tag: isFocused(editor) ? undefined : SKIP_DOM_SELECTION_TAG }
           ),
         setValue: (value) =>
-          editor.update(() => $writeValue(value).selectEnd(), {
+          editor.update(() => $selectEndPlain($writeValue(value)), {
             tag: isFocused(editor) ? undefined : SKIP_DOM_SELECTION_TAG,
           }),
         insertMention: (mention) =>

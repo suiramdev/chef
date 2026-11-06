@@ -1,4 +1,4 @@
-import { ProjectId, ThreadId } from "@chef/domain";
+import { ProjectId, MissionId } from "@chef/domain";
 import {
   createHashHistory,
   createRootRoute,
@@ -23,12 +23,12 @@ const rootRoute = createRootRoute({
     const snapshot = await desktop.request({ type: "snapshot" }).catch(() => undefined);
 
     if (
-      snapshot?.lastThreadId &&
-      snapshot.threads.some((thread) => thread.id === snapshot.lastThreadId)
+      snapshot?.lastMissionId &&
+      snapshot.missions.some((mission) => mission.id === snapshot.lastMissionId)
     ) {
       throw redirect({
-        to: "/threads/$threadId",
-        params: { threadId: snapshot.lastThreadId },
+        to: "/missions/$missionId",
+        params: { missionId: snapshot.lastMissionId },
         replace: true,
       });
     }
@@ -123,11 +123,11 @@ const projectRoute = createRoute({
   },
 });
 
-const threadRoute = createRoute({
+const missionRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: "threads/$threadId",
+  path: "missions/$missionId",
   params: {
-    parse: (params) => ({ threadId: Schema.decodeUnknownSync(ThreadId)(params.threadId) }),
+    parse: (params) => ({ missionId: Schema.decodeUnknownSync(MissionId)(params.missionId) }),
   },
 });
 
@@ -148,7 +148,7 @@ const archivedRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   homeRoute,
-  threadRoute,
+  missionRoute,
   pullRequestsRoute,
   draftsRoute,
   analyticsRoute,

@@ -5,8 +5,8 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { useEffect, useRef, useState } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { ConversationSettings } from "./ConversationSettings";
 import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
+import { ThreadSettings } from "./ThreadSettings";
 
 export function GeneralSettings() {
   const { view } = useDesktopState();
@@ -68,7 +68,7 @@ export function GeneralSettings() {
     >
       <SettingsSection
         title="Machine"
-        description="Chef runs on this computer. Your projects and threads stay here."
+        description="Chef runs on this computer. Your projects and missions stay here."
       >
         <div className={settingsCard}>
           {editing ? (
@@ -151,7 +151,7 @@ export function GeneralSettings() {
           {announcement}
         </p>
       </SettingsSection>
-      <ConversationSettings settings={view.snapshot.conversationSettings} />
+      <ThreadSettings settings={view.snapshot.threadSettings} />
     </SettingsPage>
   );
 }

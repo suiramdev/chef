@@ -18,14 +18,14 @@ test("message actions copy, quote and time prompts and responses", async () => {
     );
 
     if (project.type !== "project-created") throw new Error("Expected a real Project");
-    await window.getByRole("link", { name: "New thread", exact: true }).click();
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
     const harness = window.getByRole("button", { name: /^Model: / });
 
     await expect(harness).toHaveAccessibleName(/^Model: Fixture Lab/);
 
     await choosePi(window);
     await window.getByLabel("Prompt", { exact: true }).fill("Where is the flour?");
-    await window.getByRole("button", { name: "Start conversation", exact: true }).click();
+    await window.getByRole("button", { name: "Start thread", exact: true }).click();
     const complete = window.getByRole("status").filter({ hasText: /^Response complete$/ });
 
     await expect(complete).toBeVisible();
