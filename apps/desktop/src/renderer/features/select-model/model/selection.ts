@@ -7,17 +7,30 @@ import { useEnvironmentStore } from "../../../shared/model";
 
 export interface ModelTraits {
   effort: EffortLevel | null;
+  // SAFETY: Auto defers the effort to a system one-model at run time. It is a selection state beside the real level, so an Auto thread stores no concrete EffortLevel; effort stays null while auto is true.
+  auto: boolean;
 }
+
+export const defaultTraits: ModelTraits = { effort: null, auto: false };
 
 export interface ModelChoice {
   agentAccountId: string;
   model: string | null;
 }
 
-export function supportedTraits(model: VisibleModel | undefined, traits: ModelTraits): ModelTraits {
+export function supportedTraits(
+  model: VisibleModel | undefined,
+  traits: ModelTraits,
+  autoAvailable = false,
+): ModelTraits {
+  const auto = traits.auto && autoAvailable && (model?.effortLevels.length ?? 0) > 0;
+
   return {
+    auto,
     effort:
-      traits.effort !== null && model?.effortLevels.includes(traits.effort) ? traits.effort : null,
+      !auto && traits.effort !== null && model?.effortLevels.includes(traits.effort)
+        ? traits.effort
+        : null,
   };
 }
 
@@ -52,5 +65,7 @@ export function useAccountModels(agentAccountId: string | null) {
     all,
     loaded: load?.models !== undefined && !load.loading,
     default: providerDefault(load?.models, settings, all),
+    // SAFETY: Auto effort is only offered when this account can reach a configured system one-model classifier, reported by the daemon alongside the model catalog.
+    systemOne: load?.models?.systemOne ?? false,
   };
 }

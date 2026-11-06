@@ -592,7 +592,7 @@ export function MissionThread({
   const [following, setFollowing] = useState(true);
   const [selection, setSelection] = useState<{ model: string | null; traits: ModelTraits }>({
     model: mission.model,
-    traits: { effort: mission.effort },
+    traits: { effort: mission.effort, auto: mission.effortAuto ?? false },
   });
 
   const [approvalMode, setApprovalMode] = useState(mission.approvalMode);
@@ -675,9 +675,9 @@ export function MissionThread({
   useEffect(() => {
     setSelection({
       model: mission.model,
-      traits: { effort: mission.effort },
+      traits: { effort: mission.effort, auto: mission.effortAuto ?? false },
     });
-  }, [mission.model, mission.effort]);
+  }, [mission.model, mission.effort, mission.effortAuto]);
 
   useEffect(() => {
     setApprovalMode(mission.approvalMode);
@@ -723,6 +723,7 @@ export function MissionThread({
             context: promptContext(prompt, attachments),
             model: selection.model,
             effort: selection.traits.effort,
+            effortAuto: selection.traits.auto && catalog.systemOne,
             approvalMode,
             delivery: promptDelivery(active, busyDelivery, canSteer),
           }),
@@ -851,7 +852,7 @@ export function MissionThread({
                     onValueChange={(choice, entry) =>
                       setSelection((current) => ({
                         model: choice.model,
-                        traits: supportedTraits(entry, current.traits),
+                        traits: supportedTraits(entry, current.traits, catalog.systemOne),
                       }))
                     }
                     lockedAccountId={mission.agentAccountId}
@@ -865,6 +866,7 @@ export function MissionThread({
                         model={selectedModel}
                         value={selection.traits}
                         defaultEffort={selection.model === null ? catalog.default.effort : null}
+                        autoAvailable={catalog.systemOne}
                         onValueChange={(traits) =>
                           setSelection((current) => ({ ...current, traits }))
                         }

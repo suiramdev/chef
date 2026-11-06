@@ -56,6 +56,7 @@ export function useMissionPrompt(
           context: { mentions, attachmentIds: [] },
           model: mission.model,
           effort: mission.effort,
+          effortAuto: mission.effortAuto ?? false,
           approvalMode: mission.approvalMode,
           delivery,
         });

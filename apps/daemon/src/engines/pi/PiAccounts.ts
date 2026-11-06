@@ -122,6 +122,6 @@ export const piAccounts: EngineAccounts = {
       return mapped ? [mapped] : [];
     });
 
-    return { models, defaultModel: null };
+    return { models, defaultModel: null, systemOne: await pi.hasSystemOneModel() };
   },
 };

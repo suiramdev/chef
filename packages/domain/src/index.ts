@@ -147,6 +147,13 @@ export const EffortLevel = Schema.Literals([
 
 export type EffortLevel = typeof EffortLevel.Type;
 
+// SAFETY: system one-models are small, fast classifiers (e.g. TypeSafe's Jev) that Chef calls for its own built-in operations such as Auto effort resolution; they are configured like any other provider but never offered as conversation models. They are recognized by provider id so the conversation picker and the internal resolver agree on which providers they are.
+export const systemOneModelProviders: ReadonlySet<string> = new Set(["typesafe"]);
+
+export function isSystemOneModelProvider(providerId: string): boolean {
+  return systemOneModelProviders.has(providerId);
+}
+
 export const ApprovalMode = Schema.Literals(["ask", "auto"]);
 
 export type ApprovalMode = typeof ApprovalMode.Type;
@@ -166,6 +173,8 @@ export const AgentAccountSettings = Schema.Struct({
   models: Schema.Array(ModelPreference).check(Schema.isMaxLength(256)),
   defaultModel: Schema.NullOr(ModelId),
   defaultEffort: Schema.NullOr(EffortLevel),
+  // SAFETY: Auto defers the default effort to a system one-model at run time; it sits beside defaultEffort so the stored level stays a real EffortLevel (or null) and the CHECK constraints never change. Absent decodes as false.
+  defaultEffortAuto: Schema.optional(Schema.Boolean),
   titleModel: Schema.NullOr(ModelId),
 });
 
@@ -220,6 +229,8 @@ export const AgentAccountModels = Schema.Struct({
   status: Schema.Literals(["available", "unavailable"]),
   models: Schema.Array(AgentModel),
   defaultModel: Schema.NullOr(ModelId),
+  // SAFETY: true when this account can reach a system one-model classifier, so the composer may offer Auto effort. Absent decodes as false.
+  systemOne: Schema.optional(Schema.Boolean),
   message: Schema.NullOr(Schema.String),
 });
 
@@ -439,6 +450,8 @@ export const Mission = Schema.Struct({
   agentAccountId: Schema.NullOr(UUID),
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
+  // SAFETY: Auto resolves to a concrete EffortLevel (or engine default) at run time via a system one-model; it sits beside effort so the stored level stays a real EffortLevel and the CHECK constraints never change. Absent decodes as false.
+  effortAuto: Schema.optional(Schema.Boolean),
   approvalMode: ApprovalMode,
   name: Schema.NonEmptyString,
   mode: Schema.Literals(["worktree", "checkout"]),

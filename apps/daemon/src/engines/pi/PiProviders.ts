@@ -1,4 +1,4 @@
-import type { AgentAccountProvider } from "@chef/domain";
+import { isSystemOneModelProvider, type AgentAccountProvider } from "@chef/domain";
 import type { CredentialInfo } from "@earendil-works/pi-ai";
 
 import type { PiAccountRuntime } from "./PiRuntime";
@@ -41,30 +41,38 @@ export async function piProviders(pi: PiAccountRuntime): Promise<AgentAccountPro
     (await runtime.listCredentials()).map(({ providerId, type }) => [providerId, type]),
   );
 
-  return runtime
-    .getProviders()
-    .filter((provider) => runtime.getModels(provider.id).length > 0)
-    .map((provider): AgentAccountProvider => {
-      const status = runtime.getProviderAuthStatus(provider.id);
-      const storedType = stored.get(provider.id);
-      const oauth = provider.auth.oauth;
+  return (
+    runtime
+      .getProviders()
+      // SAFETY: a provider is configurable here when it exposes chat models or, for a system one-model provider, classifier models; this lets Chef surface TypeSafe's Jev in Provider settings and configure it through the same credential flow, even though it has no chat models.
+      .filter(
+        (provider) =>
+          runtime.getModels(provider.id).length > 0 ||
+          (isSystemOneModelProvider(provider.id) &&
+            runtime.getModelsOfType("classifier", provider.id).length > 0),
+      )
+      .map((provider): AgentAccountProvider => {
+        const status = runtime.getProviderAuthStatus(provider.id);
+        const storedType = stored.get(provider.id);
+        const oauth = provider.auth.oauth;
 
-      return {
-        id: provider.id,
-        name: provider.name,
-        oauth: oauth !== undefined,
-        oauthLabel: oauth?.loginLabel ?? null,
-        apiKey: provider.auth.apiKey?.login !== undefined,
-        configured: status.configured,
-        authType:
-          storedType ??
-          (status.configured ? (runtime.isUsingOAuth(provider.id) ? "oauth" : "api_key") : null),
-        source: sourceLabel(status, storedType),
-        signedIn: storedType !== undefined,
-      };
-    })
-    .toSorted(
-      (left, right) =>
-        Number(right.configured) - Number(left.configured) || left.name.localeCompare(right.name),
-    );
+        return {
+          id: provider.id,
+          name: provider.name,
+          oauth: oauth !== undefined,
+          oauthLabel: oauth?.loginLabel ?? null,
+          apiKey: provider.auth.apiKey?.login !== undefined,
+          configured: status.configured,
+          authType:
+            storedType ??
+            (status.configured ? (runtime.isUsingOAuth(provider.id) ? "oauth" : "api_key") : null),
+          source: sourceLabel(status, storedType),
+          signedIn: storedType !== undefined,
+        };
+      })
+      .toSorted(
+        (left, right) =>
+          Number(right.configured) - Number(left.configured) || left.name.localeCompare(right.name),
+      )
+  );
 }

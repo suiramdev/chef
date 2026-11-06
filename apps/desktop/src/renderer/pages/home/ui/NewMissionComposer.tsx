@@ -19,6 +19,7 @@ import { toast } from "sonner";
 
 import { ApprovalModeControl } from "../../../features/select-approval-mode";
 import {
+  defaultTraits,
   ModelSelector,
   supportedTraits,
   TraitsControl,
@@ -71,7 +72,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
   const project = projects.find((item) => item.id === projectId);
   const { accountStatuses, loadAccounts, refreshAccounts } = useEnvironmentStore();
   const [model, setModel] = useState<string | null>(null);
-  const [traits, setTraits] = useState<ModelTraits>({ effort: null });
+  const [traits, setTraits] = useState<ModelTraits>(defaultTraits);
   const [approvalMode, setApprovalMode] = useState<ApprovalMode>("auto");
 
   const mentionedRepositoryIds = [
@@ -183,7 +184,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
   useEffect(() => {
     if (model !== null && catalog.loaded && !selectedModel?.enabled) {
       setModel(null);
-      setTraits({ effort: null });
+      setTraits(defaultTraits);
     }
   }, [model, catalog.loaded, selectedModel?.enabled]);
 
@@ -256,6 +257,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
         draftId: draftId ?? undefined,
         model,
         effort: traits.effort,
+        effortAuto: traits.auto && catalog.systemOne,
         approvalMode,
         baseBranches:
           mode === "worktree"
@@ -364,7 +366,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
                 onValueChange={(choice, entry) => {
                   setAgentAccountId(choice.agentAccountId);
                   setModel(choice.model);
-                  setTraits((current) => supportedTraits(entry, current));
+                  setTraits((current) => supportedTraits(entry, current, catalog.systemOne));
                   setError(undefined);
                 }}
                 placeholder={accountsLoading ? "Checking providers…" : "No available provider"}
@@ -380,6 +382,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
                 model={selectedModel}
                 value={traits}
                 defaultEffort={model === null ? catalog.default.effort : null}
+                autoAvailable={catalog.systemOne}
                 onValueChange={setTraits}
                 disabled={busy}
               />

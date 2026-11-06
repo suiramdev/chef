@@ -417,7 +417,7 @@ const migrated = (filename: string) =>
       );
 
     assert.deepEqual(inspect(filename, claudeAccountIds), {
-      version: 15,
+      version: 16,
       droppedColumns: [],
       claudeRows: { accounts: 0, settings: 0, models: 0, credentials: 0 },
       piCredentials: withPi ? 1 : 0,
@@ -445,6 +445,7 @@ const migrated = (filename: string) =>
         ],
         defaultModel: "anthropic/claude-sonnet-4-5",
         defaultEffort: "high",
+        defaultEffortAuto: false,
         titleModel: "anthropic/claude-haiku-4-5",
       });
 
@@ -548,7 +549,7 @@ const migrated = (filename: string) =>
 
     await reopened.close();
 
-    assert.equal(inspect(filename, claudeAccountIds).version, 15);
+    assert.equal(inspect(filename, claudeAccountIds).version, 16);
   });
 
 const fresh = (filename: string) =>
@@ -564,7 +565,7 @@ const fresh = (filename: string) =>
     );
 
     assert.deepEqual(inspect(filename, [randomUUID()]), {
-      version: 15,
+      version: 16,
       droppedColumns: [],
       claudeRows: { accounts: 0, settings: 0, models: 0, credentials: 0 },
       piCredentials: 0,

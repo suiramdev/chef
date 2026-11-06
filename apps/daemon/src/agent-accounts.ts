@@ -78,6 +78,7 @@ export interface ResolvedAgentAccount {
   environment: Readonly<Record<string, string | undefined>>;
   defaultModel: string | null;
   defaultEffort: EffortLevel | null;
+  defaultEffortAuto: boolean;
   titleModel: string | null;
 }
 
@@ -97,8 +98,13 @@ export class AgentAccountManager {
     }),
   ) {}
 
-  async setDefault(id: string, model: string | null, effort: EffortLevel | null): Promise<void> {
-    if (!(await this.database.setAgentAccountDefault(id, model, effort)))
+  async setDefault(
+    id: string,
+    model: string | null,
+    effort: EffortLevel | null,
+    effortAuto: boolean,
+  ): Promise<void> {
+    if (!(await this.database.setAgentAccountDefault(id, model, effort, effortAuto)))
       throw new AgentAccountError("This agent account no longer exists.");
   }
 
@@ -151,6 +157,7 @@ export class AgentAccountManager {
       environment: withoutGitEnvironment({ ...process.env }),
       defaultModel: settings.defaultModel,
       defaultEffort: settings.defaultEffort,
+      defaultEffortAuto: settings.defaultEffortAuto ?? false,
       titleModel: settings.titleModel,
     };
   }

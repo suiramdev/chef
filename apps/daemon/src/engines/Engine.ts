@@ -186,9 +186,11 @@ export interface EngineAccounts {
     detected: DetectedEngine,
     pi: PiAccountRuntime,
   ) => Promise<AgentAccountStatus>;
-  readonly models: (
-    input: EngineProbeInput,
-  ) => Promise<{ models: AgentModel[]; defaultModel: string | null } | null>;
+  readonly models: (input: EngineProbeInput) => Promise<{
+    models: AgentModel[];
+    defaultModel: string | null;
+    systemOne?: boolean;
+  } | null>;
 }
 
 export interface EngineDriver {

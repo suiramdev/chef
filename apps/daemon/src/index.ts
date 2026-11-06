@@ -1750,7 +1750,12 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             yield* attempt(() => store.setThreadSettings(command.settings));
           } else if (command.type === "set-agent-account-default") {
             yield* attempt(() =>
-              accounts.setDefault(command.agentAccountId, command.model, command.effort),
+              accounts.setDefault(
+                command.agentAccountId,
+                command.model,
+                command.effort,
+                command.effortAuto ?? false,
+              ),
             );
           } else if (command.type === "set-agent-account-title-model") {
             yield* attempt(() => accounts.setTitleModel(command.agentAccountId, command.model));

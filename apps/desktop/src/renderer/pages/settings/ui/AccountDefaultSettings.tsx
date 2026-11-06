@@ -8,7 +8,12 @@ import {
 } from "@chef/ui/components/select";
 import { useId, useRef, useState } from "react";
 
-import { effortLabels, providerDefault, visibleModels } from "../../../entities/agent-model";
+import {
+  autoEffortLabel,
+  effortLabels,
+  providerDefault,
+  visibleModels,
+} from "../../../entities/agent-model";
 import { desktop, userMessage } from "../../../shared/api";
 import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
 import { useEnvironmentStore } from "../../../shared/model";
@@ -16,6 +21,7 @@ import { SettingsSection, settingsCard } from "./SettingsLayout";
 
 const HARNESS = "harness";
 const CLI = "cli";
+const AUTO = "auto";
 const DEFAULT = "default";
 
 export function AccountDefaultSettings({
@@ -55,8 +61,11 @@ export function AccountDefaultSettings({
     ? (fallback.model?.effortLevels ?? [])
     : [];
 
+  // SAFETY: Auto defers the default effort to a system one-model at run time; it is only offered when this account can reach one, mirroring the composer.
+  const autoAvailable = catalog?.systemOne ?? false;
   const titles = engineSupports(account, "tools.structuredOutput");
   const effortItems = [
+    ...(autoAvailable ? [{ value: AUTO, label: autoEffortLabel }] : []),
     { value: CLI, label: `${harness} default` },
     ...levels.map((level) => ({ value: level, label: effortLabels[level] })),
   ];
@@ -74,14 +83,20 @@ export function AccountDefaultSettings({
       : []),
   ];
 
-  async function persist(model: string | null, effort: EffortLevel | null) {
+  async function persist(model: string | null, effort: EffortLevel | null, effortAuto: boolean) {
     if (savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
     setError(undefined);
 
     try {
-      await desktop.request({ type: "set-agent-account-default", agentAccountId, model, effort });
+      await desktop.request({
+        type: "set-agent-account-default",
+        agentAccountId,
+        model,
+        effort,
+        effortAuto,
+      });
     } catch (cause) {
       setError(userMessage(cause));
     } finally {
@@ -114,14 +129,22 @@ export function AccountDefaultSettings({
         ? settings.defaultEffort
         : null;
 
-    if (model !== settings.defaultModel || effort !== settings.defaultEffort)
-      void persist(model, effort);
+    const auto = (settings.defaultEffortAuto ?? false) && autoAvailable;
+
+    if (
+      model !== settings.defaultModel ||
+      effort !== settings.defaultEffort ||
+      auto !== (settings.defaultEffortAuto ?? false)
+    )
+      void persist(model, auto ? null : effort, auto);
   }
 
   function changeEffort(value: string | null) {
-    const effort = levels.find((level) => level === value) ?? null;
+    const auto = value === AUTO;
+    const effort = auto ? null : (levels.find((level) => level === value) ?? null);
 
-    if (effort !== settings.defaultEffort) void persist(settings.defaultModel, effort);
+    if (effort !== settings.defaultEffort || auto !== (settings.defaultEffortAuto ?? false))
+      void persist(settings.defaultModel, effort, auto);
   }
 
   function changeTitleModel(value: string | null) {
@@ -177,9 +200,11 @@ export function AccountDefaultSettings({
             <Select
               items={effortItems}
               value={
-                settings.defaultEffort && levels.includes(settings.defaultEffort)
-                  ? settings.defaultEffort
-                  : CLI
+                autoAvailable && settings.defaultEffortAuto
+                  ? AUTO
+                  : settings.defaultEffort && levels.includes(settings.defaultEffort)
+                    ? settings.defaultEffort
+                    : CLI
               }
               disabled={saving}
               onValueChange={changeEffort}

@@ -3,8 +3,11 @@ import { createRequire } from "node:module";
 import { basename, delimiter, join, relative, resolve, isAbsolute } from "node:path";
 
 import type { Database } from "@chef/database";
+import { isSystemOneModelProvider } from "@chef/domain";
 import type {
   Api,
+  ClassifierApi,
+  ClassifierModel,
   Credential,
   CredentialInfo,
   CredentialStore,
@@ -302,6 +305,18 @@ export class PiAccountRuntime {
     return (await this.availableModels()).find(
       (model) => model.provider === provider && model.id === id,
     );
+  }
+
+  // SAFETY: system one-models are classifiers (e.g. TypeSafe's Jev) Chef calls for its own built-in operations; this returns the available one whose provider Chef recognizes, used both to gate Auto effort and to resolve it. getAvailableOfType only lists classifiers whose provider has working credentials.
+  async systemOneClassifier(): Promise<ClassifierModel<ClassifierApi> | undefined> {
+    const runtime = await this.models();
+    const classifiers = await runtime.getAvailableOfType("classifier");
+
+    return classifiers.find((model) => isSystemOneModelProvider(model.provider));
+  }
+
+  async hasSystemOneModel(): Promise<boolean> {
+    return (await this.systemOneClassifier()) !== undefined;
   }
 
   async createSession(request: PiSessionRequest): Promise<PiSessionOpen> {

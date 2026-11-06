@@ -310,6 +310,7 @@ export const SnapshotCommand = Schema.Union([
     agentAccountId: UUID,
     model: AgentAccountSettings.fields.defaultModel,
     effort: AgentAccountSettings.fields.defaultEffort,
+    effortAuto: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({ type: Schema.Literal("set-rephrase-settings"), settings: RephraseSettings }),
   Schema.Struct({
@@ -361,6 +362,7 @@ export const StartMissionCommand = Schema.Struct({
   agentAccountId: UUID,
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
+  effortAuto: Schema.optional(Schema.Boolean),
   approvalMode: ApprovalMode,
   mode: Schema.Literals(["worktree", "checkout"]),
   prompt: ThreadPrompt,
@@ -385,6 +387,7 @@ export const SendMessageCommand = Schema.Struct({
   prompt: ThreadPrompt,
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
+  effortAuto: Schema.optional(Schema.Boolean),
   approvalMode: ApprovalMode,
   context: PromptContext,
   delivery: Schema.optional(PromptDelivery),

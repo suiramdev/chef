@@ -287,7 +287,7 @@ await runPromise(
         const migrated = await database.snapshot();
         const shape = inspect(filename);
 
-        assert.equal(shape.version, 15);
+        assert.equal(shape.version, 16);
         assert.ok(!shape.accountColumns.includes("engine_config"), "the custom ACP column is gone");
         assert.ok(!shape.accountColumns.includes("enabled"), "the account toggle column is gone");
         assert.doesNotMatch(shape.defaultIndex, /harness_id\s*<>/);
@@ -362,7 +362,7 @@ await runPromise(
         const reopened = await openDatabase(filename);
 
         assert.deepEqual(await reopened.snapshot(), migrated, "reopening changes nothing");
-        assert.equal(inspect(filename).version, 15);
+        assert.equal(inspect(filename).version, 16);
 
         const continued = await reopened.beginThreadRun(
           mission(codexMissionId)!,

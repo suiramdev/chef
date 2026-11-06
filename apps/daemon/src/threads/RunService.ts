@@ -31,6 +31,7 @@ import { ThreadError } from "../threads";
 import { ApprovalBroker, type ApprovalRun } from "./ApprovalBroker";
 import type { AttachmentService } from "./AttachmentService";
 import { DelegationService } from "./DelegationService";
+import { resolveAutoEffort } from "./EffortResolver";
 import {
   makeEventProjector,
   type Coalescing,
@@ -715,8 +716,38 @@ export class RunService {
         const context = `Project context supplied by Chef (authoritative registry; never invent repository paths):\n${JSON.stringify({ projectId: project.id, projectName: project.name, mode: run.mission.mode, workingDirectory: { path: workingDirectory, repositoryId: current?.repositoryId ?? null }, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, checkoutPath: repository.repositoryPath, workspacePath: run.mission.workspaces.find((workspace) => workspace.repositoryId === repository.id)?.workspacePath ?? null })), activeRepositoryIds: repositoryIds.length > 0 ? repositoryIds : run.mission.workspaces.map((workspace) => workspace.repositoryId) })}\nYour current working directory is ${current ? "the workspace of the Repository with id workingDirectory.repositoryId" : "a Chef thread directory, not a Repository"}; every other Repository is only at its listed workspacePath, so address it by that path. Only operate in the listed non-null workspace paths. In worktree mode never change a Repository's original checkout. Ask for normal tool approvals when required.`;
 
         const model = run.mission.model ?? agent.defaultModel;
-        const effort =
-          run.mission.effort ?? (run.mission.model === null ? agent.defaultEffort : null);
+
+        // SAFETY: effort selection is a tri-state per level: an explicit Auto flag, an explicit level, or Default. Auto on the Mission wins; otherwise an explicit Mission level applies; otherwise Default defers to the account, which may itself be Auto or a fixed default effort, but only when the Mission also uses the account's default model.
+        const planned = run.mission.effortAuto
+          ? { auto: true, level: null }
+          : run.mission.effort !== null
+            ? { auto: false, level: run.mission.effort }
+            : run.mission.model === null
+              ? agent.defaultEffortAuto
+                ? { auto: true, level: null }
+                : { auto: false, level: agent.defaultEffort }
+              : { auto: false, level: null };
+
+        let effort = planned.level;
+
+        // SAFETY: Auto is resolved per message against this prompt (Pi applies effort per run and allows changing it mid-thread). When the system one-model cannot decide, fall back to the provider's default effort, and only then to the engine default (null). The classifier's usage is recorded as run metadata so the applied level stays auditable, mirroring title generation.
+        if (planned.auto) {
+          const resolved = await resolveAutoEffort({
+            pi: agent.pi,
+            model,
+            prompt,
+            signal: run.controller.signal,
+          });
+
+          if (resolved.usage)
+            await this.emit(run, [
+              { type: "run-usage", phase: "metadata", sessionId: null, report: resolved.usage },
+            ]);
+
+          // SAFETY: the applicable provider default is the account default effort only when the Mission also uses the account default model, mirroring the non-Auto resolution; otherwise fall straight to the engine default (null).
+          const fallbackEffort = run.mission.model === null ? agent.defaultEffort : null;
+          effort = resolved.level ?? fallbackEffort;
+        }
 
         const approve = this.approvals.permission(run, {
           scope: approvalScope,
