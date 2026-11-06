@@ -65,7 +65,7 @@ const SoundSettings = Schema.Struct({
 export type SoundSettings = typeof SoundSettings.Type;
 
 export const defaultSoundSettings: SoundSettings = {
-  pack: "silent",
+  pack: "minimal",
   volume: 0.5,
   update: "chime",
 };
