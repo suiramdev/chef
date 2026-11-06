@@ -147,11 +147,16 @@ export const EffortLevel = Schema.Literals([
 
 export type EffortLevel = typeof EffortLevel.Type;
 
-// SAFETY: system one-models are small, fast classifiers (e.g. TypeSafe's Jev) that Chef calls for its own built-in operations such as Auto effort resolution; they are configured like any other provider but never offered as conversation models. They are recognized by provider id so the conversation picker and the internal resolver agree on which providers they are.
-export const systemOneModelProviders: ReadonlySet<string> = new Set(["typesafe"]);
+// SAFETY: system one-models are small, fast classifiers Chef calls for its own built-in operations such as Auto effort resolution; they are configured like any other provider but never offered as conversation models. They are recognized by their classifier/decision API family rather than a provider id, so Jev (TypeSafe), Clef (Cloudflare), GPT-6 Luna (OpenAI decisions), on-device classifiers, and the same models reached through gateways (OpenRouter, Vercel) all qualify, whatever provider routes them.
+export const systemOneModelApis: ReadonlySet<string> = new Set([
+  "typesafe-system-one",
+  "cloudflare-workers-ai-system-one",
+  "openai-decisions",
+  "llama-cpp-classify",
+]);
 
-export function isSystemOneModelProvider(providerId: string): boolean {
-  return systemOneModelProviders.has(providerId);
+export function isSystemOneModelApi(api: string): boolean {
+  return systemOneModelApis.has(api);
 }
 
 // SAFETY: EffortLevel is an ordered ladder from no reasoning to the most; the rank is its position, used to filter and clamp Auto resolution so it never offers or returns a level outside the allowed band.

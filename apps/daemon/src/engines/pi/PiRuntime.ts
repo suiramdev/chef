@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { basename, delimiter, join, relative, resolve, isAbsolute } from "node:path";
 
 import type { Database } from "@chef/database";
-import { type EffortLevel, isSystemOneModelProvider } from "@chef/domain";
+import { type EffortLevel, isSystemOneModelApi } from "@chef/domain";
 import type {
   Api,
   ClassifierApi,
@@ -307,12 +307,12 @@ export class PiAccountRuntime {
     );
   }
 
-  // SAFETY: system one-models are classifiers (e.g. TypeSafe's Jev) Chef calls for its own built-in operations; this returns the available one whose provider Chef recognizes, used both to gate Auto effort and to resolve it. getAvailableOfType only lists classifiers whose provider has working credentials.
+  // SAFETY: system one-models are classifiers Chef calls for its own built-in operations; this returns an available one, preferring a recognized system one-model API family (Jev, Clef, decisions) and otherwise any available classifier, since classify() answers the effort question regardless of provider. getAvailableOfType only lists classifiers whose provider has working credentials.
   async systemOneClassifier(): Promise<ClassifierModel<ClassifierApi> | undefined> {
     const runtime = await this.models();
     const classifiers = await runtime.getAvailableOfType("classifier");
 
-    return classifiers.find((model) => isSystemOneModelProvider(model.provider));
+    return classifiers.find((model) => isSystemOneModelApi(model.api)) ?? classifiers[0];
   }
 
   async hasSystemOneModel(): Promise<boolean> {
