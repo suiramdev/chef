@@ -40,7 +40,7 @@ export const cookAssistantRequests: GenerationRequestsConfig = {
 };
 
 export const cookAssistantDisabledMessage =
-  "The cook assistant needs Pi. Turn on Pi and add a model provider in Settings, or start from a blank cook.";
+  "The cook assistant needs a model provider. Add one in Settings, or start from a blank cook.";
 
 type CookAssistantSnapshot = {
   readonly agentAccounts: ReadonlyArray<AgentAccount>;
@@ -59,9 +59,7 @@ const generates = (harnessId: HarnessId) =>
 export function cookAssistantAccount(
   snapshot: Pick<CookAssistantSnapshot, "agentAccounts" | "bots" | "defaultBotId">,
 ): AgentAccount | null {
-  const accounts = snapshot.agentAccounts.filter(
-    (account) => account.enabled && generates(account.harnessId),
-  );
+  const accounts = snapshot.agentAccounts.filter((account) => generates(account.harnessId));
 
   const defaultBotId = resolveDefaultBotId(snapshot.defaultBotId, snapshot.bots);
   const bot = snapshot.bots.find((item) => item.id === defaultBotId);
@@ -190,7 +188,7 @@ export class CookAssistant {
       const harnessIds = [
         ...new Set(
           snapshot.agentAccounts
-            .filter((item) => item.enabled && Schema.is(AgentHarnessId)(item.harnessId))
+            .filter((item) => Schema.is(AgentHarnessId)(item.harnessId))
             .map((item) => item.harnessId),
         ),
       ];

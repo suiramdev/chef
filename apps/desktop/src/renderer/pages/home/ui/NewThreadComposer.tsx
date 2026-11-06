@@ -88,14 +88,13 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
       : (project?.repositories.map((repository) => repository.id) ?? []);
 
   const accountsLoading = agentAccounts.some(
-    (account) =>
-      account.enabled && (!accountStatuses[account.id] || accountStatuses[account.id]?.loading),
+    (account) => !accountStatuses[account.id] || accountStatuses[account.id]?.loading,
   );
 
   const available = agentAccounts.filter((account) => {
     const load = accountStatuses[account.id];
 
-    return account.enabled && !load?.loading && !load?.error && load?.status?.available;
+    return !load?.loading && !load?.error && load?.status?.available;
   });
 
   const selectedAccount = agentAccounts.find((account) => account.id === agentAccountId);
@@ -104,14 +103,8 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   const selectedLoading =
     agentAccountId === null ? accountsLoading : (selectedLoad?.loading ?? false);
 
-  const disabledAccountMessage =
-    selectedAccount && !selectedAccount.enabled
-      ? "This account is disabled in Chef. Enable it in Provider settings before starting."
-      : undefined;
-
   const prerequisite =
-    disabledAccountMessage ??
-    (error?.field === "account"
+    error?.field === "account"
       ? error.message
       : (selectedLoad?.error ??
         (selectedStatus && !selectedStatus.available
@@ -125,13 +118,11 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
                 "Sign-in is unverified. Check this account's connection before starting.")
               : !selectedAccount && !accountsLoading
                 ? "Choose an available provider. Connect a model provider in Provider settings, then refresh providers."
-                : undefined)));
+                : undefined));
 
   const catalog = useAccountModels(selectedAccount?.id ?? null);
   const selectedModel =
     model === null ? catalog.default.model : catalog.all.find((item) => item.id === model);
-
-  const startBlocked = disabledAccountMessage !== undefined;
 
   const current = useRef(true);
   const submitting = useRef(false);
@@ -230,7 +221,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
   async function submit() {
     if (submitting.current) return;
     if (!project) return fail("Choose a Project before starting a conversation.", "project");
-    if (disabledAccountMessage) return fail(disabledAccountMessage, "account");
+
     if (!selectedAccount || !selectedStatus?.available || selectedLoad?.error || selectedLoading)
       return fail(
         selectedLoad?.error ??
@@ -360,7 +351,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
           label="Prompt"
           placeholder="What would you like to work on? @ for repositories and files, / for skills"
           disabled={busy || view.status !== "ready"}
-          blocked={startBlocked || selectedLoading}
+          blocked={selectedLoading}
           error={error?.field === "prompt" ? error.message : undefined}
           autoFocus
           controls={
@@ -406,7 +397,7 @@ export function NewThreadComposer({ initialProjectId }: { initialProjectId?: str
               <PromptSubmit
                 label="Start conversation"
                 busy={busy || selectedLoading}
-                disabled={busy || selectedLoading || view.status !== "ready" || startBlocked}
+                disabled={busy || selectedLoading || view.status !== "ready"}
               />
             </>
           }

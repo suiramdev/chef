@@ -62,10 +62,6 @@ const Proof = Schema.Struct({
     reservations: Schema.Array(Settled),
     afterRejected: StoredSnapshot,
     unchangedHistory: Replay,
-    renames: Schema.Array(Schema.Boolean),
-    renamed: StoredSnapshot,
-    invalidRenames: Schema.Array(Settled),
-    afterInvalidRenames: StoredSnapshot,
     reopened: StoredSnapshot,
     reopenedSession: NativeSession,
     reopenedHistory: Replay,
@@ -198,26 +194,10 @@ describe("the Pi account", () => {
     expect(legacy.foreignKeyRejected).toBe(true);
   });
 
-  test("renaming trims the name and changes nothing else; unknown accounts report false and invalid names reject", () => {
-    const { afterRejected, renames, renamed, invalidRenames, afterInvalidRenames } = proof.legacy;
-
-    expect(renames).toEqual([true, true, false]);
-    expect(renamed).toEqual({
-      ...afterRejected,
-      agentAccounts: afterRejected.agentAccounts.map((account) => ({
-        ...account,
-        name: "Personal Pi",
-      })),
-    });
-
-    expect(invalidRenames).toEqual(["rejected", "rejected"]);
-    expect(afterInvalidRenames).toEqual(renamed);
-  });
-
   test("a second database open retains the account, Threads, history and terminal Sessions", () => {
     const legacy = proof.legacy;
 
-    expect(legacy.reopened).toEqual(legacy.afterInvalidRenames);
+    expect(legacy.reopened).toEqual(legacy.afterRejected);
     expect(legacy.reopenedSession).toBeNull();
     expect(legacy.reopenedHistory).toEqual(legacy.history);
     expect(legacy.reopenedTerminal).toEqual(legacy.terminal);

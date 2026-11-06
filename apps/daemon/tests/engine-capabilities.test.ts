@@ -24,7 +24,6 @@ describe("engine capabilities", () => {
       id: "6f1c5d8e-6d0b-4c1a-9a51-6d1f4c2b9e10",
       harnessId: "pi",
       name: "Pi",
-      enabled: true,
     });
 
     expect(Schema.is(SnapshotAgentAccount)(projected)).toBe(true);

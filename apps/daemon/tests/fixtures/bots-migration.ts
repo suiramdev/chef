@@ -80,7 +80,7 @@ await runPromise(
 
         const database = await openDatabase(filename);
         assert.deepEqual(inspect(filename), {
-          version: 12,
+          version: 13,
           tables: ["bots", "brigade_settings"],
           foreignKeyViolations: [],
         });
@@ -120,7 +120,7 @@ await runPromise(
 
         assert.deepEqual(after.bots, [bot], "bots survive reopening a migrated database");
         assert.equal(after.defaultBotId, bot.id);
-        assert.equal(inspect(filename).version, 12);
+        assert.equal(inspect(filename).version, 13);
       }),
     (directory) =>
       attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),

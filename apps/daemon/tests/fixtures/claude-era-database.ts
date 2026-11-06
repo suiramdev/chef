@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type Sqlite from "better-sqlite3";
 
-// SAFETY: version 12 dropped the Claude columns, the partial default-account index and the Claude default account that version 2 seeded, so a test that rewinds a freshly opened database puts them back as version 11 left them; Pi accounts were only ever added by the user.
+// SAFETY: version 12 dropped the Claude columns, the partial default-account index and the Claude default account that version 2 seeded, and version 13 dropped the account toggle, so a test that rewinds a freshly opened database puts them back as version 11 left them; Pi accounts were only ever added by the user.
 export function restoreVersion11(db: Sqlite.Database): string {
   const claudeAccountId = randomUUID();
 
@@ -15,6 +15,7 @@ export function restoreVersion11(db: Sqlite.Database): string {
     DELETE FROM agent_accounts WHERE harness_id = 'pi';
     DROP INDEX agent_accounts_default;
     ALTER TABLE agent_accounts ADD COLUMN config_directory TEXT;
+    ALTER TABLE agent_accounts ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1));
     CREATE UNIQUE INDEX agent_accounts_default ON agent_accounts(harness_id)
       WHERE config_directory IS NULL;
     ALTER TABLE agent_account_settings ADD COLUMN binary_path TEXT;

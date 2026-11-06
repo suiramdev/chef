@@ -206,16 +206,6 @@ const RepositorySources = Schema.Array(RepositorySource).check(Schema.isMaxLengt
 
 export const SnapshotCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("snapshot") }),
-  Schema.Struct({
-    type: Schema.Literal("rename-agent-account"),
-    agentAccountId: UUID,
-    name: AgentAccount.fields.name,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("set-agent-account-enabled"),
-    agentAccountId: UUID,
-    enabled: AgentAccount.fields.enabled,
-  }),
   Schema.Struct({ type: Schema.Literal("rename-machine"), name: MachineName }),
   Schema.Struct({
     type: Schema.Literal("rename-project"),
@@ -1008,8 +998,6 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "prune-archived-threads": "admin",
   "delete-thread": "admin",
   "set-forge-host-enabled": "admin",
-  "rename-agent-account": "admin",
-  "set-agent-account-enabled": "admin",
   "set-agent-account-models": "admin",
   "set-agent-account-default": "admin",
   "set-agent-account-title-model": "admin",

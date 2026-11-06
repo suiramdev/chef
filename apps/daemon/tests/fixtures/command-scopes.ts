@@ -139,9 +139,9 @@ await Effect.runPromise(
               }),
               yield* remote.request({ type: "create-project", name: "Nope", sources: [] }),
               yield* remote.request({
-                type: "rename-agent-account",
+                type: "set-agent-account-title-model",
                 agentAccountId: piAccount.id,
-                name: "Hijacked",
+                model: null,
               }),
               yield* remote.request({ type: "rename-machine", name: "Hijacked" }),
             ];

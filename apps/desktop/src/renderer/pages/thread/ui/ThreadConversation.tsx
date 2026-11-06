@@ -10,8 +10,6 @@ import { Button } from "@chef/ui/components/button";
 import { ComposerControlSeparator } from "@chef/ui/components/composer";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
-import { Spinner } from "@chef/ui/components/spinner";
-import { Link } from "@tanstack/react-router";
 import { Effect, Match } from "effect";
 import {
   memo,
@@ -586,14 +584,11 @@ export function ThreadConversation({
       ? view.snapshot.agentAccounts.find((item) => item.id === thread.agentAccountId)
       : undefined;
 
-  const accountDisabled = account?.enabled === false;
   const [prompt, setPrompt] = useState(emptyComposerValue);
   const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
-  const [enabling, setEnabling] = useState(false);
-  const [enableError, setEnableError] = useState<string>();
   const mounted = useRef(true);
   const submitting = useRef(false);
   const input = useRef<PromptComposerHandle>(null);
@@ -700,40 +695,8 @@ export function ThreadConversation({
     setNotice(undefined);
   }, [thread.id]);
 
-  async function enableAccount() {
-    if (enabling || !account) return;
-    setEnabling(true);
-    setEnableError(undefined);
-
-    await Effect.runPromise(
-      Effect.tryPromise({
-        try: () =>
-          desktop.request({
-            type: "set-agent-account-enabled",
-            agentAccountId: account.id,
-            enabled: true,
-          }),
-        catch: (cause) => cause,
-      }).pipe(
-        Effect.catch((cause) =>
-          Effect.sync(() => {
-            if (mounted.current) setEnableError(userMessage(cause));
-          }),
-        ),
-        Effect.ensuring(
-          Effect.sync(() => {
-            if (mounted.current) {
-              setEnabling(false);
-              input.current?.focus();
-            }
-          }),
-        ),
-      ),
-    );
-  }
-
   async function send() {
-    if (submitting.current || conversation.loading || conversation.error || accountDisabled) return;
+    if (submitting.current || conversation.loading || conversation.error) return;
 
     if (!prompt.text.trim()) {
       setError("Write a message before sending.");
@@ -837,32 +800,6 @@ export function ThreadConversation({
       </div>
       <div className="w-full shrink-0 px-10 pt-0.5 pb-3">
         <div className="mx-auto w-full max-w-3xl">
-          {accountDisabled && (
-            <div className="mb-2 space-y-2">
-              <p role="status" className="text-xs text-muted-foreground">
-                This account is disabled in Chef. Enable it to send another message.
-              </p>
-              <div className="flex flex-wrap items-center gap-3">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={enabling || connectionLost}
-                  onClick={() => void enableAccount()}
-                >
-                  {enabling && <Spinner />}Enable account
-                </Button>
-                <Link to="/settings/accounts" className="text-xs underline underline-offset-4">
-                  Provider settings
-                </Link>
-              </div>
-              {enableError && (
-                <p role="alert" className="text-sm text-destructive">
-                  {enableError}
-                </p>
-              )}
-            </div>
-          )}
           {stopError && !connectionLost && (
             <Alert variant="destructive" className="mb-2">
               <AlertTitle>Unable to stop the agent</AlertTitle>
@@ -882,7 +819,7 @@ export function ThreadConversation({
             queue={queue}
             active={active}
             canSteer={canSteer}
-            disabled={connectionLost || accountDisabled}
+            disabled={connectionLost}
           />
           <PromptComposer
             ref={input}
@@ -899,7 +836,7 @@ export function ThreadConversation({
             label="Message"
             placeholder="Ask a follow-up…"
             disabled={sending || !!conversation.error}
-            blocked={conversation.loading || accountDisabled}
+            blocked={conversation.loading}
             error={error}
             controls={
               <>
@@ -949,7 +886,7 @@ export function ThreadConversation({
                         busyDelivery === "steer" && canSteer ? "Steer message" : "Queue message"
                       }
                       busy={sending}
-                      disabled={sending || !!conversation.error || accountDisabled}
+                      disabled={sending || !!conversation.error}
                     />
                   )}
                   <PromptSubmit
@@ -970,9 +907,7 @@ export function ThreadConversation({
                 <PromptSubmit
                   label="Send message"
                   busy={sending || conversation.loading}
-                  disabled={
-                    sending || conversation.loading || !!conversation.error || accountDisabled
-                  }
+                  disabled={sending || conversation.loading || !!conversation.error}
                 />
               )
             }

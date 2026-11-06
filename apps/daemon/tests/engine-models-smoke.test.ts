@@ -41,7 +41,6 @@ describe.skipIf(!enabled)("real engine model lists (CHEF_MODELS_SMOKE=1)", () =>
         id: crypto.randomUUID(),
         harnessId: "pi",
         name: driver.displayName,
-        enabled: true,
       };
 
       const pi = runtime.account(account.id);

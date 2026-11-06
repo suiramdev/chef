@@ -129,13 +129,10 @@ export class PromptRephraser {
       if (!settings.enabled)
         throw new ConversationError("Rephrasing is turned off. Turn it on in Settings.", "prompt");
 
-      const custom = settings.agentAccountId !== null;
-      const agent = await this.accounts.resolve(settings.agentAccountId ?? command.agentAccountId);
+      const agent = await this.accounts.resolve(command.agentAccountId);
 
-      const model = (custom ? settings.model : null) ?? agent.defaultModel;
-      const effort = custom
-        ? (settings.effort ?? (settings.model === null ? agent.defaultEffort : null))
-        : agent.defaultEffort;
+      const model = settings.model ?? agent.defaultModel;
+      const effort = settings.effort ?? (settings.model === null ? agent.defaultEffort : null);
 
       const attached = await this.conversations.stagedAttachments(command.context.attachmentIds);
 

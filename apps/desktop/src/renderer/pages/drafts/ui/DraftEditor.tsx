@@ -93,9 +93,8 @@ export function DraftEditor({
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const snapshot = view.status === "ready" ? view.snapshot : undefined;
   const agentAccountId =
-    snapshot?.agentAccounts.find(
-      (account) => account.enabled && engineSupports(account, "tools.structuredOutput"),
-    )?.id ?? null;
+    snapshot?.agentAccounts.find((account) => engineSupports(account, "tools.structuredOutput"))
+      ?.id ?? null;
 
   const launchedThread = draft.launchedThreadId
     ? snapshot?.threads.find((thread) => thread.id === draft.launchedThreadId)

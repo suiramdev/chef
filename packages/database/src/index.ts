@@ -122,14 +122,6 @@ export type StoredPiExtension = {
   readonly enabled: boolean;
 };
 
-export class AgentAccountDisabledError extends Error {
-  readonly field = "account";
-
-  constructor() {
-    super("This agent account is disabled. Enable it in Provider settings to start a new run.");
-  }
-}
-
 export class BotNameTakenError extends Error {
   readonly field = "name";
 
@@ -181,8 +173,6 @@ export interface Database {
     agentAccountId: string,
     model: AgentAccountSettings["titleModel"],
   ): Promise<boolean>;
-  renameAgentAccount(id: string, name: string): Promise<boolean>;
-  setAgentAccountEnabled(id: string, enabled: boolean): Promise<boolean>;
   piCredential(agentAccountId: string, providerId: string): Promise<StoredPiCredential | null>;
   piCredentialTypes(
     agentAccountId: string,
@@ -1167,6 +1157,18 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`PRAGMA user_version = 12`;
             }
 
+            // SAFETY: Chef keeps exactly one always-on Pi account, so an account can no longer be turned off; stale rephrase JSON keys are ignored on decode.
+            if ((version?.user_version ?? 0) < 13) {
+              const accountColumnsNow = (yield* sql<{
+                name: string;
+              }>`PRAGMA table_info(agent_accounts)`).map((column) => column.name);
+
+              if (accountColumnsNow.includes("enabled"))
+                yield* sql`ALTER TABLE agent_accounts DROP COLUMN enabled`;
+
+              yield* sql`PRAGMA user_version = 13`;
+            }
+
             const harnessTables = (yield* sql<{ name: string }>`SELECT name FROM sqlite_master
               WHERE type = 'table' AND name IN ('harness_settings', 'harness_models')`).map(
               (table) => table.name,
@@ -1440,8 +1442,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             id: string;
             harnessId: string;
             name: string;
-            enabled: number;
-          }>`SELECT id, harness_id AS harnessId, name, enabled FROM agent_accounts ORDER BY name, id`;
+          }>`SELECT id, harness_id AS harnessId, name FROM agent_accounts ORDER BY name, id`;
 
           const threads = yield* sql<{
             id: string;
@@ -1517,9 +1518,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             defaultBotId: brigade?.defaultBotId ?? null,
             drafts: Schema.decodeUnknownSync(Schema.Array(Draft))(drafts),
             machine,
-            agentAccounts: Schema.decodeUnknownSync(Schema.Array(AgentAccount))(
-              agentAccounts.map((account) => ({ ...account, enabled: account.enabled === 1 })),
-            ),
+            agentAccounts: Schema.decodeUnknownSync(Schema.Array(AgentAccount))(agentAccounts),
             threads: Schema.decodeUnknownSync(Schema.Array(Thread))(
               threads.map(({ layout, ...thread }) => ({
                 ...thread,
@@ -1654,35 +1653,6 @@ export async function openDatabase(filename: string): Promise<Database> {
               return true;
             }),
           );
-        }),
-      ),
-    renameAgentAccount: (id, input) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const name = yield* Effect.try({
-            try: () => Schema.decodeUnknownSync(AgentAccount.fields.name)(input.trim()),
-            catch: () => new Error("Agent account name must be nonblank and at most 64 characters"),
-          });
-
-          const sql = yield* SqlClient.SqlClient;
-          const rows = yield* sql`UPDATE agent_accounts SET name = ${name}
-            WHERE id = ${id} AND NOT EXISTS (
-              SELECT 1 FROM agent_accounts AS other
-              WHERE other.harness_id = agent_accounts.harness_id AND other.name = ${name}
-                AND other.id <> ${id}
-            ) RETURNING id`;
-
-          return rows.length !== 0;
-        }),
-      ),
-    setAgentAccountEnabled: (id, enabled) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const rows = yield* sql`UPDATE agent_accounts SET enabled = ${enabled ? 1 : 0}
-            WHERE id = ${id} RETURNING id`;
-
-          return rows.length !== 0;
         }),
       ),
     piCredential: (agentAccountId, providerId) =>
@@ -2211,16 +2181,13 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             return yield* sql.withTransaction(
               Effect.gen(function* () {
-                const [account] = yield* sql<{ enabled: number }>`SELECT enabled FROM agent_accounts
+                const [account] = yield* sql<{ id: string }>`SELECT id FROM agent_accounts
               WHERE id = ${thread.agentAccountId} AND harness_id = ${thread.harnessId}`;
 
                 if (!account)
                   return yield* Effect.fail(
                     new Error("The Thread's account is missing or belongs to another harness"),
                   );
-
-                if (account.enabled !== 1)
-                  return yield* Effect.fail(new AgentAccountDisabledError());
 
                 if (create) {
                   yield* sql`INSERT INTO threads

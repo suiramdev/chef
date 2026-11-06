@@ -1,7 +1,7 @@
 import { lstat, readdir, realpath, rm, rmdir } from "node:fs/promises";
 import { join } from "node:path";
 
-import { AgentAccountDisabledError, type Database } from "@chef/database";
+import { type Database } from "@chef/database";
 import {
   UUID,
   type AgentAccount,
@@ -97,16 +97,6 @@ export class AgentAccountManager {
     }),
   ) {}
 
-  async rename(id: string, name: string): Promise<void> {
-    if (!(await this.database.renameAgentAccount(id, name.trim())))
-      throw new AgentAccountError("This account is missing or its name is already in use.");
-  }
-
-  async setEnabled(id: string, enabled: boolean): Promise<void> {
-    if (!(await this.database.setAgentAccountEnabled(id, enabled)))
-      throw new AgentAccountError("This agent account no longer exists.");
-  }
-
   async setDefault(id: string, model: string | null, effort: EffortLevel | null): Promise<void> {
     if (!(await this.database.setAgentAccountDefault(id, model, effort)))
       throw new AgentAccountError("This agent account no longer exists.");
@@ -148,8 +138,6 @@ export class AgentAccountManager {
 
   async resolve(id: string): Promise<ResolvedAgentAccount> {
     const account = await this.account(id);
-
-    if (!account.enabled) throw new AgentAccountDisabledError();
 
     const settings = await this.database.agentAccountSettings(account.id);
     const harness = await this.driver(account).accounts.detect();

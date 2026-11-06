@@ -146,7 +146,6 @@ export class CommitMessageWriter {
 
       const writers = snapshot.agentAccounts.filter(
         (account) =>
-          account.enabled &&
           EngineRegistry.find(account.harnessId)?.capabilities.tools.structuredOutput === true,
       );
 

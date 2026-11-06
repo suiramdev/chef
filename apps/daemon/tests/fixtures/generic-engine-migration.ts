@@ -95,14 +95,14 @@ function inspect(filename: string) {
   const engineAccount = randomUUID();
 
   db.prepare(
-    "INSERT INTO agent_accounts (id, harness_id, name, enabled) VALUES (?, 'next-engine', 'Next engine', 1)",
+    "INSERT INTO agent_accounts (id, harness_id, name) VALUES (?, 'next-engine', 'Next engine')",
   ).run(engineAccount);
 
   db.prepare("DELETE FROM agent_accounts WHERE id = ?").run(engineAccount);
   db.close();
 
   assert.doesNotMatch(accountsSql, /CHECK \(harness_id/);
-  assert.equal(shape.version, 12);
+  assert.equal(shape.version, 13);
   assert.ok(
     !Names(shape.accountColumns)
       .map(({ name }) => name)

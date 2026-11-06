@@ -344,9 +344,7 @@ function inspect(filename: string, claudeAccountIds: ReadonlyArray<string>) {
   assert.throws(
     () =>
       db
-        .prepare(
-          "INSERT INTO agent_accounts (id, harness_id, name, enabled) VALUES (?, 'pi', 'Second Pi', 1)",
-        )
+        .prepare("INSERT INTO agent_accounts (id, harness_id, name) VALUES (?, 'pi', 'Second Pi')")
         .run(randomUUID()),
     { code: "SQLITE_CONSTRAINT_UNIQUE" },
     "the database holds a single Pi account",
@@ -369,10 +367,7 @@ const migrated = (filename: string) =>
 
     assert.ok(pi, "a Pi account exists");
     assert.deepEqual(others, [], "exactly one account remains");
-    assert.deepEqual(
-      { harnessId: pi.harnessId, enabled: pi.enabled },
-      { harnessId: "pi", enabled: true },
-    );
+    assert.equal(pi.harnessId, "pi");
 
     if (withPi)
       assert.deepEqual(
@@ -382,7 +377,7 @@ const migrated = (filename: string) =>
       );
 
     assert.deepEqual(inspect(filename, claudeAccountIds), {
-      version: 12,
+      version: 13,
       droppedColumns: [],
       claudeRows: { accounts: 0, settings: 0, models: 0, credentials: 0 },
       piCredentials: withPi ? 1 : 0,
@@ -474,7 +469,6 @@ const migrated = (filename: string) =>
     assert.equal(snapshot.defaultBotId, claudeBot.id);
     assert.deepEqual(snapshot.rephraseSettings, {
       enabled: true,
-      agentAccountId: null,
       model: null,
       effort: null,
       includeImages: true,
@@ -514,7 +508,7 @@ const migrated = (filename: string) =>
 
     await reopened.close();
 
-    assert.equal(inspect(filename, claudeAccountIds).version, 12);
+    assert.equal(inspect(filename, claudeAccountIds).version, 13);
   });
 
 const fresh = (filename: string) =>
@@ -524,13 +518,13 @@ const fresh = (filename: string) =>
     await database.close();
 
     assert.deepEqual(
-      agentAccounts.map(({ harnessId, enabled }) => ({ harnessId, enabled })),
-      [{ harnessId: "pi", enabled: true }],
+      agentAccounts.map(({ harnessId }) => harnessId),
+      ["pi"],
       "a fresh database starts with one usable Pi account",
     );
 
     assert.deepEqual(inspect(filename, [randomUUID()]), {
-      version: 12,
+      version: 13,
       droppedColumns: [],
       claudeRows: { accounts: 0, settings: 0, models: 0, credentials: 0 },
       piCredentials: 0,

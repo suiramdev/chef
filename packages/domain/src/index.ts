@@ -98,7 +98,6 @@ export const AgentAccount = Schema.Struct({
   id: UUID,
   harnessId: AgentHarnessId,
   name: AgentAccountName,
-  enabled: Schema.Boolean,
 });
 
 export type AgentAccount = typeof AgentAccount.Type;
@@ -168,7 +167,6 @@ export const rephraseInstructionsLimit = 4000;
 
 export const RephraseSettings = Schema.Struct({
   enabled: Schema.Boolean,
-  agentAccountId: Schema.NullOr(UUID),
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
   includeImages: Schema.Boolean,
@@ -179,7 +177,6 @@ export type RephraseSettings = typeof RephraseSettings.Type;
 
 export const defaultRephraseSettings: RephraseSettings = {
   enabled: true,
-  agentAccountId: null,
   model: null,
   effort: null,
   includeImages: true,

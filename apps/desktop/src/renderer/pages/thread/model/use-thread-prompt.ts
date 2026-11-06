@@ -26,11 +26,9 @@ export function useThreadPrompt(thread: Thread, conversation: ConversationState)
       ? "Restoring the conversation…"
       : conversation.error
         ? "Restore the conversation to message the agent."
-        : account?.enabled === false
-          ? "Enable this Thread's account to message the agent."
-          : sending
-            ? "Sending to the agent…"
-            : undefined;
+        : sending
+          ? "Sending to the agent…"
+          : undefined;
 
   const delivery = promptDelivery(
     ["preparing", "running", "awaiting-approval"].includes(conversation.status),

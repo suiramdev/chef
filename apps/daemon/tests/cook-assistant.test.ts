@@ -60,11 +60,10 @@ const report: RunUsage = {
   models: [],
 };
 
-const account = (enabled = true): AgentAccount => ({
+const account = (): AgentAccount => ({
   id: randomUUID(),
   harnessId: "pi",
   name: "Pi",
-  enabled,
 });
 
 const bot = (fields: Pick<Bot, "harnessId" | "agentAccountId">): Bot => ({
@@ -327,21 +326,17 @@ describe("cook assistant turns", () => {
     );
   });
 
-  for (const [label, accounts] of [
-    ["only a disabled Pi account", [account(false)]],
-    ["no account at all", []],
-  ] as const)
-    test(`is disabled with ${label}`, async () => {
-      const { assistant, prompts, resolved } = setup(answering(null), { accounts: [...accounts] });
+  test("is disabled with no account at all", async () => {
+    const { assistant, prompts, resolved } = setup(answering(null), { accounts: [] });
 
-      expect(await assistant.turn(turn(opening))).toEqual({
-        type: "disabled",
-        message: cookAssistantDisabledMessage,
-      });
-
-      expect(prompts).toEqual([]);
-      expect(resolved).toEqual([]);
+    expect(await assistant.turn(turn(opening))).toEqual({
+      type: "disabled",
+      message: cookAssistantDisabledMessage,
     });
+
+    expect(prompts).toEqual([]);
+    expect(resolved).toEqual([]);
+  });
 });
 
 describe("cook assistant engine choice", () => {
@@ -355,12 +350,6 @@ describe("cook assistant engine choice", () => {
     expect(pick([pi])).toBe(pi.id);
     expect(pick([pi], [bot({ harnessId: "pi", agentAccountId: null })])).toBe(pi.id);
     expect(pick([pi], [bot({ harnessId: "pi", agentAccountId: randomUUID() })])).toBe(pi.id);
-  });
-
-  test("picks nothing while the Pi account is off, even for a bot on it", () => {
-    const off = account(false);
-
-    expect(pick([off], [bot({ harnessId: "pi", agentAccountId: off.id })])).toBeNull();
   });
 
   test("a turn runs through Pi on the fallback account and records its usage", async () => {

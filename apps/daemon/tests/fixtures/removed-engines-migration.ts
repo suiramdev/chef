@@ -266,8 +266,9 @@ await runPromise(
         const migrated = await database.snapshot();
         const shape = inspect(filename);
 
-        assert.equal(shape.version, 12);
+        assert.equal(shape.version, 13);
         assert.ok(!shape.accountColumns.includes("engine_config"), "the custom ACP column is gone");
+        assert.ok(!shape.accountColumns.includes("enabled"), "the account toggle column is gone");
         assert.doesNotMatch(shape.defaultIndex, /harness_id\s*<>/);
         assert.doesNotMatch(shape.defaultIndex, /WHERE/);
         assert.equal(shape.orphanedRows, 0, "removed accounts leave no settings or models");
@@ -329,7 +330,6 @@ await runPromise(
         assert.equal(migrated.defaultBotId, codexBot.id);
         assert.deepEqual(migrated.rephraseSettings, {
           enabled: true,
-          agentAccountId: null,
           model: null,
           effort: null,
           includeImages: false,
@@ -341,7 +341,7 @@ await runPromise(
         const reopened = await openDatabase(filename);
 
         assert.deepEqual(await reopened.snapshot(), migrated, "reopening changes nothing");
-        assert.equal(inspect(filename).version, 12);
+        assert.equal(inspect(filename).version, 13);
 
         const continued = await reopened.beginConversationRun(
           thread(codexThreadId)!,

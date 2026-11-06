@@ -1173,26 +1173,24 @@
     "decodes": true,
     "decoded": {
       "enabled": true,
-      "agentAccountId": null,
       "model": null,
       "effort": null,
       "includeImages": true,
       "instructions": ""
     },
-    "encoded": "{\"enabled\":true,\"agentAccountId\":null,\"model\":null,\"effort\":null,\"includeImages\":true,\"instructions\":\"\"}"
+    "encoded": "{\"enabled\":true,\"model\":null,\"effort\":null,\"includeImages\":true,\"instructions\":\"\"}"
   },
   {
     "name": "custom rephrase settings",
     "decodes": true,
     "decoded": {
       "enabled": false,
-      "agentAccountId": "00000000-0000-4000-8000-000000000920",
       "model": "claude-haiku-4-5",
       "effort": "low",
       "includeImages": false,
       "instructions": "Keep it short.\nNo emoji."
     },
-    "encoded": "{\"enabled\":false,\"agentAccountId\":\"00000000-0000-4000-8000-000000000920\",\"model\":\"claude-haiku-4-5\",\"effort\":\"low\",\"includeImages\":false,\"instructions\":\"Keep it short.\\nNo emoji.\"}"
+    "encoded": "{\"enabled\":false,\"model\":\"claude-haiku-4-5\",\"effort\":\"low\",\"includeImages\":false,\"instructions\":\"Keep it short.\\nNo emoji.\"}"
   },
   {
     "name": "rephrase settings with unknown effort",

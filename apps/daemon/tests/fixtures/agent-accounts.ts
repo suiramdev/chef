@@ -304,17 +304,6 @@ async function legacyProof(directory: string) {
 
     const afterRejected = await database.snapshot();
     const unchangedHistory = await database.conversationReplay(seeded.conversationThreadId, 0);
-    const renames = [
-      await database.renameAgentAccount(pi.id, "  Personal Pi  "),
-      await database.renameAgentAccount(pi.id, "Personal Pi"),
-      await database.renameAgentAccount(randomUUID(), "Unknown"),
-    ];
-
-    const renamed = await database.snapshot();
-    const invalidRenames = await Promise.allSettled([
-      database.renameAgentAccount(pi.id, "   "),
-      database.renameAgentAccount(pi.id, "x".repeat(65)),
-    ]);
 
     return {
       initial,
@@ -325,10 +314,6 @@ async function legacyProof(directory: string) {
       reservations: reservations.map((result) => result.status),
       afterRejected,
       unchangedHistory,
-      renames,
-      renamed,
-      invalidRenames: invalidRenames.map((result) => result.status),
-      afterInvalidRenames: await database.snapshot(),
     };
   });
 
@@ -419,7 +404,7 @@ async function activationProof() {
       await database.close();
       database = undefined;
 
-      // SAFETY: rewinds to the version 2 shape, before accounts had `enabled`; migrations 6 to 12 read `config_directory` and its partial index, so the rewind restores both.
+      // SAFETY: rewinds to the version 2 shape; migrations 6 to 12 read `config_directory` and its partial index, so the rewind restores both, and the schema setup adds `enabled` back until version 13 drops it again.
       Effect.runSync(
         Effect.acquireUseRelease(
           Effect.sync(() => new Sqlite(filename)),
@@ -430,7 +415,6 @@ async function activationProof() {
                 DROP INDEX agent_accounts_default;
                 CREATE UNIQUE INDEX agent_accounts_default ON agent_accounts(harness_id)
                   WHERE config_directory IS NULL;
-                ALTER TABLE agent_accounts DROP COLUMN enabled;
                 PRAGMA user_version = 2;
               `);
             }),
@@ -474,9 +458,6 @@ async function activationProof() {
         message: null,
       });
 
-      const accepted = await database.conversationReplay(thread.id, 0);
-      assert.equal(await database.setAgentAccountEnabled(pi.id, false), true);
-      assert.deepEqual(await database.conversationReplay(thread.id, 0), accepted);
       const childId = randomUUID();
       await database.beginChildRun(thread.id, runId, childId, "Accepted parent's child", []);
       await database.appendConversationEvent({
@@ -495,29 +476,9 @@ async function activationProof() {
         message: null,
       });
 
-      const disabled = await database.snapshot();
-      const completed = await database.conversationReplay(thread.id, 0);
+      const completed = await database.snapshot();
+      const completedHistory = await database.conversationReplay(thread.id, 0);
 
-      assert.equal(disabled.agentAccounts.find((account) => account.id === pi.id)?.enabled, false);
-
-      for (const create of [true, false]) {
-        await assert.rejects(
-          database.beginConversationRun(
-            create ? { ...thread, id: randomUUID() } : thread,
-            randomUUID(),
-            "Disabled account must not write a message",
-            create,
-            noContext,
-          ),
-          /disabled/i,
-        );
-
-        assert.deepEqual(await database.snapshot(), disabled);
-        assert.deepEqual(await database.conversationReplay(thread.id, 0), completed);
-      }
-
-      assert.equal(await database.setAgentAccountEnabled(randomUUID(), false), false);
-      assert.deepEqual(await database.snapshot(), disabled);
       assert.deepEqual(
         await database.conversationReplay(seeded.conversationThreadId, 0),
         legacyHistory,
@@ -526,18 +487,9 @@ async function activationProof() {
       assert.deepEqual(await database.terminalReplay(seeded.terminalSessionId, 0), legacyTerminal);
       await database.close();
       database = await openDatabase(filename);
-      assert.deepEqual(
-        await database.snapshot(),
-        disabled,
-        "disabled account survives database reopen",
-      );
+      assert.deepEqual(await database.snapshot(), completed, "account survives database reopen");
+      assert.deepEqual(await database.conversationReplay(thread.id, 0), completedHistory);
 
-      await assert.rejects(
-        database.beginConversationRun(thread, randomUUID(), "Still disabled", false, noContext),
-        /disabled/i,
-      );
-
-      await database.setAgentAccountEnabled(pi.id, true);
       const followup = await database.beginConversationRun(
         thread,
         randomUUID(),

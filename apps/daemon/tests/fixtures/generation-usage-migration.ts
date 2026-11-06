@@ -110,7 +110,7 @@ const exercise = (filename: string) =>
     const stored = inspect(filename);
 
     assert.deepEqual(stored.tables, ["generation_usage"]);
-    assert.equal(stored.version, 12);
+    assert.equal(stored.version, 13);
     assert.deepEqual(stored.rows.slice(0, 3), [
       { id: "legacy-1", kind: "rephrase" },
       { id: "legacy-2", kind: "rephrase" },

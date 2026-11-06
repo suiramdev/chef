@@ -234,12 +234,6 @@ await runPromise(
             // SAFETY: Pi keeps its sessions under Chef's data directory, never in the user's ~/.pi.
             await assert.rejects(access(path.join(directory, ".pi")), { code: "ENOENT" });
 
-            await accounts.setEnabled(agentAccountId, false);
-            const beforeDisabledStart = await database.snapshot();
-
-            await assert.rejects(conversations.start(command), /disabled/i);
-            assert.deepEqual(await database.snapshot(), beforeDisabledStart);
-
             console.log(
               JSON.stringify({
                 status: status.authentication,

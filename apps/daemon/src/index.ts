@@ -5,7 +5,7 @@ import { connect } from "node:net";
 import { join, resolve, sep } from "node:path";
 import type { Duplex } from "node:stream";
 
-import { AgentAccountDisabledError, openDatabase } from "@chef/database";
+import { openDatabase } from "@chef/database";
 import { projectFolderName, remoteKey, type ThreadWorkspace } from "@chef/domain";
 import {
   compatibleProtocol,
@@ -1366,11 +1366,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           let createdProjectId: string | undefined;
           let createdDraftId: string | undefined;
 
-          if (command.type === "rename-agent-account") {
-            yield* attempt(() => accounts.rename(command.agentAccountId, command.name));
-          } else if (command.type === "set-agent-account-enabled") {
-            yield* attempt(() => accounts.setEnabled(command.agentAccountId, command.enabled));
-          } else if (command.type === "create-project") {
+          if (command.type === "create-project") {
             const name = command.name;
 
             if (command.sources.length > 0)
@@ -1723,7 +1719,6 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                     cause instanceof ConversationError ||
                     cause instanceof EngineOptionUnsupported ||
                     cause instanceof AgentAccountError ||
-                    cause instanceof AgentAccountDisabledError ||
                     cause instanceof BotError ||
                     cause instanceof McpServerError ||
                     cause instanceof PiExtensionError ||
@@ -1743,7 +1738,6 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                     cause instanceof ConversationError ||
                     cause instanceof EngineOptionUnsupported ||
                     cause instanceof AgentAccountError ||
-                    cause instanceof AgentAccountDisabledError ||
                     cause instanceof BotError ||
                     cause instanceof McpServerError ||
                     cause instanceof PiExtensionError ||
@@ -1755,7 +1749,6 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
                     cause instanceof SkillError ||
                     cause instanceof ConversationError ||
                     cause instanceof AgentAccountError ||
-                    cause instanceof AgentAccountDisabledError ||
                     cause instanceof BotError ||
                     cause instanceof McpServerError ||
                     cause instanceof PiExtensionError
