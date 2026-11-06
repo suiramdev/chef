@@ -41,12 +41,12 @@ export function accountProviderEntries(
 }
 
 export function choiceEntryId(choice: ModelChoice, entries: ReadonlyArray<ProviderEntry>): string {
-  const own = entries.filter((entry) => entry.agentAccountId === choice.agentAccountId);
   const { agentAccountId, model } = choice;
-  const target =
-    model === null
-      ? undefined
-      : own.find((entry) => entry.id === providerEntryId(agentAccountId, modelProviderId(model)));
 
-  return (target ?? own.find((entry) => entry.carriesDefault))?.id ?? choice.agentAccountId;
+  if (model !== null) return providerEntryId(agentAccountId, modelProviderId(model));
+
+  return (
+    entries.find((entry) => entry.agentAccountId === agentAccountId && entry.carriesDefault)?.id ??
+    agentAccountId
+  );
 }

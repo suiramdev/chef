@@ -244,12 +244,17 @@ function ModelPickerPanel({
     [lockedProviderIds]
   )
 
-  const [view, setView] = React.useState<string>(() => {
-    const preferred = [value?.providerId, ...(lockedProviderIds ?? [])].find(
+  const defaultView = () =>
+    [value?.providerId, ...(lockedProviderIds ?? [])].find(
       (id) => id !== undefined && providerById.has(id) && !lockReason(id)
-    )
-    return preferred ?? providers[0]?.id ?? FAVORITES
-  })
+    ) ??
+    providers[0]?.id ??
+    FAVORITES
+
+  const [chosenView, setView] = React.useState<string>(defaultView)
+  // Providers can be replaced while the picker is open (e.g. once models load), so a view that vanished falls back.
+  const view =
+    chosenView === FAVORITES || providerById.has(chosenView) ? chosenView : defaultView()
 
   const providerDisabledReason = React.useCallback(
     (providerId: string) => {
