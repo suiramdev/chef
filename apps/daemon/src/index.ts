@@ -592,11 +592,16 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
     const commitMessages = new CommitMessageWriter(store, dataDir, accounts);
     const cookAssistant = new CookAssistant(store, dataDir, accounts);
 
+    let snapshotRevision = 0;
+
     async function readSnapshot(): Promise<Snapshot> {
+      // SAFETY: the revision is taken before reading, and queries share one connection, so a higher revision never holds older state. Starting from the clock keeps it rising across daemon restarts.
+      const revision = (snapshotRevision = Math.max(snapshotRevision + 1, Date.now()));
       const snapshot = await store.snapshot();
 
       return {
         ...snapshot,
+        revision,
         agentAccounts: snapshot.agentAccounts.map(snapshotAgentAccount),
         sessions: snapshot.sessions.map((session) =>
           session.kind === "terminal" ? terminals.projectSession(session) : session,
@@ -695,34 +700,19 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
     yield* Scope.addFinalizer(
       scope,
-      Effect.sync(() => rephraser.close()),
-    );
-
-    yield* Scope.addFinalizer(
-      scope,
-      Effect.sync(() => draftAssistant.close()),
-    );
-
-    yield* Scope.addFinalizer(
-      scope,
-      Effect.sync(() => commitMessages.close()),
-    );
-
-    yield* Scope.addFinalizer(
-      scope,
-      Effect.sync(() => cookAssistant.close()),
-    );
-
-    yield* Scope.addFinalizer(
-      scope,
       Effect.promise(() => logins.close()),
     );
 
+    // SAFETY: the drain below waits on every in-flight request, and a generation request lasts until its model answers; new messages are refused first, then every generation is aborted, so the requests it waits on can settle.
     yield* Scope.addFinalizer(
       scope,
-      Effect.sync(() =>
-        shutdownController.abort(new RepositoryError("The local service is shutting down.")),
-      ).pipe(
+      Effect.sync(() => {
+        shutdownController.abort(new RepositoryError("The local service is shutting down."));
+        rephraser.close();
+        draftAssistant.close();
+        commitMessages.close();
+        cookAssistant.close();
+      }).pipe(
         Effect.andThen(
           closeConnections.pipe(
             Effect.ensuring(Effect.promise(() => Promise.allSettled(requests))),

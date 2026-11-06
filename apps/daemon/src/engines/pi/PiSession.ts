@@ -81,6 +81,9 @@ const abortGrace = Duration.seconds(3);
 // SAFETY: closing a stdio MCP server escalates to SIGKILL of its process group within Pi's own timeouts; this only bounds a server that never answers.
 const shutdownGrace = Duration.seconds(10);
 
+// SAFETY: Pi answers a submit_result that breaks the schema with a tool error and lets the model try again, without limit; a model that keeps failing would otherwise send requests forever.
+const resultAttempts = 3;
+
 const decodeRecord = Schema.decodeUnknownOption(PiRecord);
 const decodeStats = Schema.decodeUnknownOption(PiSessionStats);
 
@@ -209,6 +212,7 @@ export const openPiSession = (
     let closed = false;
     let turn: Turn | undefined;
     let submitted: Option.Option<Schema.Json> = Option.none();
+    let rejected = 0;
 
     const ask = (request: AgentApprovalRequest) => {
       const requestId = String(++requests);
@@ -351,6 +355,20 @@ export const openPiSession = (
       }),
     );
 
+    // SAFETY: a structured run counts the submit_result calls Pi rejected this turn; reaching the cap ends Pi's run before it asks the model again, and the turn then fails for lack of a result.
+    if (input.schema !== undefined) {
+      const agent = session.agent;
+      const finishTurn = agent.finishTurn;
+
+      agent.finishTurn = (finished, signal) => {
+        rejected += finished.toolResults.filter(
+          (result) => result.toolName === resultToolName && result.isError,
+        ).length;
+
+        return rejected >= resultAttempts ? { action: "end" } : finishTurn?.(finished, signal);
+      };
+    }
+
     const resolved = session.model;
     // SAFETY: with no provider the SDK returns an "unknown/unknown" placeholder model, so the chosen model must be one Pi can actually reach.
     const reachable = resolved
@@ -391,7 +409,10 @@ export const openPiSession = (
         Option.isNone(submitted)
           ? PiTurnOutcome.Failed({
               error: new PiResultMissing({
-                message: `Pi finished without calling ${resultToolName}, so it returned no structured result.`,
+                message:
+                  rejected >= resultAttempts
+                    ? `The model's result didn't match the expected shape after ${resultAttempts} tries, so Pi returned no structured result.`
+                    : `Pi finished without calling ${resultToolName}, so it returned no structured result.`,
               }),
             })
           : reported;
@@ -542,6 +563,7 @@ export const openPiSession = (
           turn = owner;
           state = beginPiTurn(state);
           submitted = Option.none();
+          rejected = 0;
 
           offer([
             { type: "turn.started" },

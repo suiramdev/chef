@@ -4,7 +4,7 @@ import { createConnection } from "node:net";
 import path from "node:path";
 
 import { type Command, decodeResponse, type Response } from "@chef/protocol";
-import { Effect, Option, Schedule, Schema } from "effect";
+import { type Duration, Effect, Option, Schedule, Schema } from "effect";
 import WebSocket from "ws";
 
 export type Sent = Command | { readonly type: "hello"; readonly protocolVersion: number };
@@ -19,6 +19,8 @@ export type DaemonClient = {
 export type Daemon = {
   readonly unix: () => Effect.Effect<DaemonClient, Error>;
   readonly tcp: (address: string, token: string) => Effect.Effect<DaemonClient, Error>;
+  // SAFETY: a daemon still running after the grace is killed, so a hung shutdown fails its test without outliving it; true means it exited on its own.
+  readonly shutDown: (grace: Duration.Input) => Effect.Effect<boolean>;
 };
 
 const daemonEntry = process.argv[2]!;
@@ -28,6 +30,13 @@ async function stopDaemon(daemon: ChildProcess): Promise<void> {
   if (daemon.exitCode !== null || daemon.signalCode !== null) return;
   const exited = once(daemon, "exit");
   daemon.kill("SIGTERM");
+  await exited;
+}
+
+async function killDaemon(daemon: ChildProcess): Promise<void> {
+  if (daemon.exitCode !== null || daemon.signalCode !== null) return;
+  const exited = once(daemon, "exit");
+  daemon.kill("SIGKILL");
   await exited;
 }
 
@@ -132,6 +141,14 @@ export const withDaemon = <A, E>(
                   headers: { Authorization: `Bearer ${token}` },
                 }),
             ),
+          ),
+        shutDown: (grace) =>
+          Effect.promise(() => stopDaemon(daemon)).pipe(
+            Effect.as(true),
+            Effect.timeoutOrElse({
+              duration: grace,
+              orElse: () => Effect.promise(() => killDaemon(daemon)).pipe(Effect.as(false)),
+            }),
           ),
       }),
     (daemon) => Effect.promise(() => stopDaemon(daemon)),

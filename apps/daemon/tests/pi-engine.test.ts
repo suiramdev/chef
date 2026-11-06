@@ -1119,6 +1119,30 @@ describe("Pi driver", () => {
       expect(failure).toBeInstanceOf(EngineTurnFailed);
       expect(failure instanceof EngineTurnFailed && failure.cause).toBeInstanceOf(PiResultMissing);
     }));
+
+  test("generate fails after the model submits three results that break the schema", () =>
+    withPi(async (pi) => {
+      // SAFETY: more broken results than Chef accepts; without a cap Pi would ask for every one of them.
+      pi.faux.setResponses(
+        Array.from({ length: 10 }, () =>
+          answer(pi.calls, calling("submit_result", { name: "Basil" })),
+        ),
+      );
+
+      const failure = await runPromise(Effect.flip(piDriver.generate(generation(pi))));
+      const cause = failure instanceof EngineTurnFailed ? failure.cause : failure;
+
+      expect(cause).toBeInstanceOf(PiResultMissing);
+      expect(cause instanceof PiResultMissing && cause.message).toContain(
+        "didn't match the expected shape",
+      );
+
+      expect(pi.calls).toHaveLength(3);
+      expect(toolResults(pi.calls[2])).toEqual([
+        expect.stringContaining('Validation failed for tool "submit_result"'),
+        expect.stringContaining('Validation failed for tool "submit_result"'),
+      ]);
+    }));
 });
 
 describe("Pi approvals", () => {

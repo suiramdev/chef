@@ -245,7 +245,7 @@ describe("generation requests", () => {
       fakeEngines(() => Effect.never),
     )({ ...generation(signal), kind: "rephrase" });
 
-  test("cancel, close and the timeout reject with their own ThreadError", async () => {
+  test("cancel, close and the timeout reject with their own ThreadError, and close refuses later runs", async () => {
     const requests = new GenerationRequests({ timeout: 60_000, messages });
     const timed = new GenerationRequests({ timeout: 1, messages });
 
@@ -256,6 +256,18 @@ describe("generation requests", () => {
 
     expect(await cancelled).toEqual(new ThreadError("Stopped by you."));
     expect(await closed).toEqual(new ThreadError("The local service is shutting down."));
+
+    let late = false;
+
+    expect(
+      await requests
+        .run("late", async () => {
+          late = true;
+        })
+        .catch((cause) => cause),
+    ).toEqual(new ThreadError("The local service is shutting down."));
+
+    expect(late).toBe(false);
     expect(await timed.run("slow", hanging).catch((cause) => cause)).toEqual(
       new ThreadError("Took too long."),
     );
