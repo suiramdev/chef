@@ -154,6 +154,27 @@ export function isSystemOneModelProvider(providerId: string): boolean {
   return systemOneModelProviders.has(providerId);
 }
 
+// SAFETY: EffortLevel is an ordered ladder from no reasoning to the most; the rank is its position, used to filter and clamp Auto resolution so it never offers or returns a level outside the allowed band.
+export const effortLevelOrder: readonly EffortLevel[] = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+];
+
+export function effortRank(level: EffortLevel): number {
+  return effortLevelOrder.indexOf(level);
+}
+
+// SAFETY: Auto never bills the top tier by default; a provider's ceiling caps it at xhigh so only a manually chosen level reaches max, mirroring how a deliberate escalation is the only path to the most expensive reasoning.
+export const defaultAutoEffortCeiling: EffortLevel = "xhigh";
+
+// SAFETY: Auto never drops below light reasoning for a real task; off and minimal stay reachable only through a manual choice.
+export const autoEffortFloor: EffortLevel = "low";
+
 export const ApprovalMode = Schema.Literals(["ask", "auto"]);
 
 export type ApprovalMode = typeof ApprovalMode.Type;
@@ -175,6 +196,8 @@ export const AgentAccountSettings = Schema.Struct({
   defaultEffort: Schema.NullOr(EffortLevel),
   // SAFETY: Auto defers the default effort to a system one-model at run time; it sits beside defaultEffort so the stored level stays a real EffortLevel (or null) and the CHECK constraints never change. Absent decodes as false.
   defaultEffortAuto: Schema.optional(Schema.Boolean),
+  // SAFETY: the highest level Auto may resolve to for this provider; absent means defaultAutoEffortCeiling (xhigh), keeping Auto one tier below max unless a provider opts in.
+  autoEffortCeiling: Schema.optional(EffortLevel),
   titleModel: Schema.NullOr(ModelId),
 });
 

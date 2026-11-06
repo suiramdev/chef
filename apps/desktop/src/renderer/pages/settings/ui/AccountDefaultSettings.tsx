@@ -1,4 +1,9 @@
-import type { AgentAccount, AgentAccountSettings, EffortLevel } from "@chef/domain";
+import {
+  defaultAutoEffortCeiling,
+  type AgentAccount,
+  type AgentAccountSettings,
+  type EffortLevel,
+} from "@chef/domain";
 import {
   Select,
   SelectContent,
@@ -70,6 +75,11 @@ export function AccountDefaultSettings({
     ...levels.map((level) => ({ value: level, label: effortLabels[level] })),
   ];
 
+  // SAFETY: a ceiling caps Auto; only levels Auto could resolve to (low and up) are candidates, and the control shows only when a system one-model makes Auto usable.
+  const ceilingLevels = levels.filter((level) => level !== "off" && level !== "minimal");
+  const currentCeiling = settings.autoEffortCeiling ?? defaultAutoEffortCeiling;
+  const ceilingItems = ceilingLevels.map((level) => ({ value: level, label: effortLabels[level] }));
+
   const titleChoices = models.filter((model) => model.enabled || model.id === settings.titleModel);
 
   const titleItems = [
@@ -119,6 +129,32 @@ export function AccountDefaultSettings({
       savingRef.current = false;
       setSaving(false);
     }
+  }
+
+  async function persistCeiling(ceiling: EffortLevel) {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setError(undefined);
+
+    try {
+      await desktop.request({
+        type: "set-agent-account-auto-effort-ceiling",
+        agentAccountId,
+        ceiling,
+      });
+    } catch (cause) {
+      setError(userMessage(cause));
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  function changeCeiling(value: string | null) {
+    const ceiling = ceilingLevels.find((level) => level === value);
+
+    if (ceiling && ceiling !== currentCeiling) void persistCeiling(ceiling);
   }
 
   function changeModel(value: string | null) {
@@ -218,6 +254,39 @@ export function AccountDefaultSettings({
               </SelectTrigger>
               <SelectContent>
                 {effortItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+        {autoAvailable && ceilingItems.length > 0 && (
+          <div className="flex items-center gap-3 px-3 py-2.5">
+            <div className="min-w-0 flex-1">
+              <label htmlFor={`${id}-ceiling`} className="block text-sm">
+                Auto thinking ceiling
+              </label>
+              <div id={`${id}-ceiling-description`} className="text-xs text-muted-foreground">
+                Highest effort the Auto picker may resolve to.
+              </div>
+            </div>
+            <Select
+              items={ceilingItems}
+              value={currentCeiling}
+              disabled={saving}
+              onValueChange={changeCeiling}
+            >
+              <SelectTrigger
+                id={`${id}-ceiling`}
+                className="w-72 shrink-0"
+                aria-describedby={`${id}-ceiling-description`}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {ceilingItems.map((item) => (
                   <SelectItem key={item.value} value={item.value}>
                     {item.label}
                   </SelectItem>

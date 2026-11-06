@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { basename, delimiter, join, relative, resolve, isAbsolute } from "node:path";
 
 import type { Database } from "@chef/database";
-import { isSystemOneModelProvider } from "@chef/domain";
+import { type EffortLevel, isSystemOneModelProvider } from "@chef/domain";
 import type {
   Api,
   ClassifierApi,
@@ -317,6 +317,14 @@ export class PiAccountRuntime {
 
   async hasSystemOneModel(): Promise<boolean> {
     return (await this.systemOneClassifier()) !== undefined;
+  }
+
+  // SAFETY: the effort levels a chat model actually exposes, derived the same way the model catalog is, so Auto resolution offers exactly the tiers the engine can apply.
+  async modelEffortLevels(provider: string, id: string): Promise<readonly EffortLevel[]> {
+    const { piAgentModel } = await import("./PiAccounts");
+    const native = await this.availableModel(provider, id);
+
+    return native ? (piAgentModel(native)?.effortLevels ?? []) : [];
   }
 
   async createSession(request: PiSessionRequest): Promise<PiSessionOpen> {

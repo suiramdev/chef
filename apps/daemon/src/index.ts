@@ -1759,6 +1759,10 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
             );
           } else if (command.type === "set-agent-account-title-model") {
             yield* attempt(() => accounts.setTitleModel(command.agentAccountId, command.model));
+          } else if (command.type === "set-agent-account-auto-effort-ceiling") {
+            yield* attempt(() =>
+              accounts.setAutoEffortCeiling(command.agentAccountId, command.ceiling),
+            );
           }
 
           const snapshot = yield* attempt(readSnapshot);

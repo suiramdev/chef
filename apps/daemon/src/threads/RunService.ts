@@ -736,6 +736,7 @@ export class RunService {
             pi: agent.pi,
             model,
             prompt,
+            ceiling: agent.autoEffortCeiling,
             signal: run.controller.signal,
           });
 

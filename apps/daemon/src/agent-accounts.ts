@@ -9,6 +9,7 @@ import {
   type AgentAccountProviders,
   type AgentAccountSettings,
   type AgentAccountStatus,
+  defaultAutoEffortCeiling,
   type EffortLevel,
 } from "@chef/domain";
 import type { SnapshotAgentAccount } from "@chef/protocol";
@@ -79,6 +80,7 @@ export interface ResolvedAgentAccount {
   defaultModel: string | null;
   defaultEffort: EffortLevel | null;
   defaultEffortAuto: boolean;
+  autoEffortCeiling: EffortLevel;
   titleModel: string | null;
 }
 
@@ -110,6 +112,11 @@ export class AgentAccountManager {
 
   async setTitleModel(id: string, model: string | null): Promise<void> {
     if (!(await this.database.setAgentAccountTitleModel(id, model)))
+      throw new AgentAccountError("This agent account no longer exists.");
+  }
+
+  async setAutoEffortCeiling(id: string, ceiling: EffortLevel | null): Promise<void> {
+    if (!(await this.database.setAgentAccountAutoEffortCeiling(id, ceiling)))
       throw new AgentAccountError("This agent account no longer exists.");
   }
 
@@ -158,6 +165,7 @@ export class AgentAccountManager {
       defaultModel: settings.defaultModel,
       defaultEffort: settings.defaultEffort,
       defaultEffortAuto: settings.defaultEffortAuto ?? false,
+      autoEffortCeiling: settings.autoEffortCeiling ?? defaultAutoEffortCeiling,
       titleModel: settings.titleModel,
     };
   }

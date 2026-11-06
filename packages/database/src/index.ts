@@ -11,6 +11,7 @@ import {
   defaultMissionName,
   DiffSession,
   Draft,
+  type EffortLevel,
   ForgeHost,
   Machine,
   MessageAttachment,
@@ -278,6 +279,10 @@ export interface Database {
     agentAccountId: string,
     model: AgentAccountSettings["titleModel"],
   ): Promise<boolean>;
+  setAgentAccountAutoEffortCeiling(
+    agentAccountId: string,
+    ceiling: EffortLevel | null,
+  ): Promise<boolean>;
   piCredential(agentAccountId: string, providerId: string): Promise<StoredPiCredential | null>;
   piCredentialTypes(
     agentAccountId: string,
@@ -511,7 +516,7 @@ function storedDevice(row: DeviceRow): StoredDevice {
 }
 
 // SAFETY: the highest user_version this build's migrations write; bump it with every new versioned step.
-export const schemaVersion = 16;
+export const schemaVersion = 17;
 
 export class NewerDatabaseError extends Error {
   override readonly name = "NewerDatabaseError";
@@ -1486,6 +1491,19 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`PRAGMA user_version = 16`;
             }
 
+            // SAFETY: the Auto effort ceiling caps how high a system one-model may resolve Auto for a provider. It is additive, guarded by a column-existence check, and absent means the default ceiling (xhigh); the CHECK matches the EffortLevel ladder so no stored value is rejected.
+            if ((named?.user_version ?? 0) < 17) {
+              const settingsColumnsNow = (yield* sql<{
+                name: string;
+              }>`PRAGMA table_info(agent_account_settings)`).map((column) => column.name);
+
+              if (!settingsColumnsNow.includes("auto_effort_ceiling"))
+                yield* sql`ALTER TABLE agent_account_settings ADD COLUMN auto_effort_ceiling TEXT
+                CHECK (auto_effort_ceiling IN ('off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'))`;
+
+              yield* sql`PRAGMA user_version = 17`;
+            }
+
             yield* sql`INSERT OR IGNORE INTO machine (singleton, id) VALUES (1, ${randomUUID()})`;
             const violations = yield* sql`PRAGMA foreign_key_check`;
 
@@ -1631,10 +1649,11 @@ export async function openDatabase(filename: string): Promise<Database> {
         defaultModel: string | null;
         defaultEffort: string | null;
         defaultEffortAuto: number;
+        autoEffortCeiling: string | null;
         titleModel: string | null;
       }>`SELECT agent_account_id AS agentAccountId, default_model AS defaultModel,
           default_effort AS defaultEffort, default_effort_auto AS defaultEffortAuto,
-          title_model AS titleModel
+          auto_effort_ceiling AS autoEffortCeiling, title_model AS titleModel
         FROM agent_account_settings`;
 
       const models = yield* sql<{
@@ -1651,11 +1670,17 @@ export async function openDatabase(filename: string): Promise<Database> {
         agentAccountIds.map((agentAccountId) => {
           const row = runtimes.find((item) => item.agentAccountId === agentAccountId);
 
+          // SAFETY: the ceiling column is optional on AgentAccountSettings; spread it only when set so an absent value stays absent (decoding undefined would add a key that round-trip and equality checks do not expect).
+          const ceiling = row?.autoEffortCeiling
+            ? { autoEffortCeiling: row.autoEffortCeiling }
+            : undefined;
+
           return {
             agentAccountId,
             defaultModel: row?.defaultModel ?? null,
             defaultEffort: row?.defaultEffort ?? null,
             defaultEffortAuto: row?.defaultEffortAuto === 1,
+            ...ceiling,
             titleModel: row?.titleModel ?? null,
             models: models
               .filter((model) => model.agentAccountId === agentAccountId)
@@ -1949,6 +1974,19 @@ export async function openDatabase(filename: string): Promise<Database> {
           const rows = yield* sql`INSERT INTO agent_account_settings (agent_account_id, title_model)
             SELECT id, ${model} FROM agent_accounts WHERE id = ${agentAccountId}
             ON CONFLICT(agent_account_id) DO UPDATE SET title_model = excluded.title_model
+            RETURNING agent_account_id`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    setAgentAccountAutoEffortCeiling: (agentAccountId, ceiling) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows =
+            yield* sql`INSERT INTO agent_account_settings (agent_account_id, auto_effort_ceiling)
+            SELECT id, ${ceiling} FROM agent_accounts WHERE id = ${agentAccountId}
+            ON CONFLICT(agent_account_id) DO UPDATE SET auto_effort_ceiling = excluded.auto_effort_ceiling
             RETURNING agent_account_id`;
 
           return rows.length !== 0;
