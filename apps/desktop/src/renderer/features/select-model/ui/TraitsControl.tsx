@@ -26,6 +26,7 @@ export function TraitsControl({
   onValueChange,
   defaultEffort = null,
   autoAvailable = false,
+  allowAuto = true,
   disabled = false,
 }: {
   model: VisibleModel | undefined;
@@ -34,6 +35,8 @@ export function TraitsControl({
   defaultEffort?: EffortLevel | null;
   // SAFETY: Auto needs a classifier model; without one the entry shows disabled with a reason and any stored Auto selection reads as Default.
   autoAvailable?: boolean;
+  // SAFETY: a surface that cannot apply Auto (e.g. Ask AI drafts, which store no effortAuto) sets this false to drop the entry entirely rather than show it disabled.
+  allowAuto?: boolean;
   disabled?: boolean;
 }) {
   if (!hasTraits(model)) return null;
@@ -68,18 +71,20 @@ export function TraitsControl({
             value={selected}
             onValueChange={(next: EffortChoice) => change(next)}
           >
-            <DropdownMenuRadioItem value="auto" closeOnClick disabled={!autoAvailable}>
-              {autoAvailable ? (
-                autoEffortLabel
-              ) : (
-                <span className="flex flex-col">
-                  <span>{autoEffortLabel}</span>
-                  <span className="text-xs text-muted-foreground">
-                    Link a classifier model to enable
+            {allowAuto && (
+              <DropdownMenuRadioItem value="auto" closeOnClick disabled={!autoAvailable}>
+                {autoAvailable ? (
+                  autoEffortLabel
+                ) : (
+                  <span className="flex flex-col">
+                    <span>{autoEffortLabel}</span>
+                    <span className="text-xs text-muted-foreground">
+                      Link a classifier model to enable
+                    </span>
                   </span>
-                </span>
-              )}
-            </DropdownMenuRadioItem>
+                )}
+              </DropdownMenuRadioItem>
+            )}
             <DropdownMenuRadioItem value="default" closeOnClick>
               {fallback ? `Default (${effortLabels[fallback]})` : "Default"}
             </DropdownMenuRadioItem>

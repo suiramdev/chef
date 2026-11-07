@@ -226,6 +226,7 @@ export function AskAiBar({
                     ...choice,
                     effort: supportedTraits(entry, {
                       effort: assistant?.effort ?? null,
+                      auto: false,
                     }).effort,
                   })
                 }
@@ -236,8 +237,9 @@ export function AskAiBar({
               {hasTraits(selected) && <ComposerControlSeparator />}
               <TraitsControl
                 model={selected}
-                value={{ effort: assistant?.effort ?? null }}
+                value={{ effort: assistant?.effort ?? null, auto: false }}
                 defaultEffort={assistant?.model == null ? catalog.default.effort : null}
+                allowAuto={false}
                 onValueChange={(traits) =>
                   assistant && onAssistantChange({ ...assistant, effort: traits.effort })
                 }
