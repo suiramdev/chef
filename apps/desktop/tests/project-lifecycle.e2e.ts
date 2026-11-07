@@ -285,3 +285,83 @@ test("deleting a Project after typing its name removes its missions and Chef wor
     );
   });
 });
+
+test("opting out skips the project archive confirmation until Settings re-enables the prompt", async () => {
+  await withDesktop(async (desktop) => {
+    const repository = path.join(desktop.directory, "app");
+    await commitFixture(repository);
+
+    const window = await desktop.launch();
+    const created = await request(window, {
+      type: "create-project",
+      name: "Product",
+      sources: [{ type: "local", path: repository }],
+    });
+
+    if (created.type !== "project-created") throw new Error("Expected Project creation");
+    const projectId = created.projectId;
+    const project = async () =>
+      (await snapshot(window)).projects.find((item) => item.id === projectId)!;
+
+    await openProject(window, projectId);
+
+    const moreActions = window.getByRole("button", {
+      name: "More actions for Product",
+      exact: true,
+    });
+
+    const archiveItem = window.getByRole("menuitem", { name: "Archive project", exact: true });
+    const archivedBadge = window.getByText("Archived", { exact: true });
+    const undo = window.getByRole("button", { name: "Undo", exact: true });
+
+    await moreActions.click();
+    await archiveItem.click();
+
+    const confirm = window.getByRole("alertdialog", { name: "Archive “Product”?" });
+
+    await confirm.getByRole("checkbox", { name: "Don’t ask again", exact: true }).click();
+    await confirm.getByRole("button", { name: "Archive", exact: true }).click();
+
+    await expect(archivedBadge).toBeVisible();
+    await expect.poll(async () => (await project()).archivedAt).not.toBeNull();
+
+    await undo.click();
+
+    await expect(archivedBadge).toBeHidden();
+    await expect.poll(async () => (await project()).archivedAt).toBeNull();
+
+    await moreActions.click();
+    await archiveItem.click();
+
+    await expect(window.getByRole("alertdialog")).toHaveCount(0);
+    await expect(archivedBadge).toBeVisible();
+    await expect(window.getByText("Product archived", { exact: true })).toBeVisible();
+    await expect.poll(async () => (await project()).archivedAt).not.toBeNull();
+
+    await undo.click();
+
+    await expect(archivedBadge).toBeHidden();
+    await expect.poll(async () => (await project()).archivedAt).toBeNull();
+
+    await window.evaluate(() => {
+      location.hash = "/settings/general";
+    });
+
+    const toggle = window.getByRole("switch", {
+      name: "Confirm archiving a project",
+      exact: true,
+    });
+
+    await expect(toggle).not.toBeChecked();
+
+    await toggle.click();
+
+    await expect(toggle).toBeChecked();
+
+    await openProject(window, projectId);
+    await moreActions.click();
+    await archiveItem.click();
+
+    await expect(window.getByRole("alertdialog", { name: "Archive “Product”?" })).toBeVisible();
+  });
+});

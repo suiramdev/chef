@@ -1,3 +1,4 @@
+import { IconArchive } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArchive";
 import { IconBell } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBell";
 import { IconImac } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImac";
 import { Button } from "@chef/ui/components/button";
@@ -7,7 +8,7 @@ import { Switch } from "@chef/ui/components/switch";
 import { useEffect, useRef, useState } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { useNotificationSettings } from "../../../shared/model";
+import { useArchiveConfirmation, useNotificationSettings } from "../../../shared/model";
 import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
 import { ThreadSettings } from "./ThreadSettings";
 
@@ -29,6 +30,43 @@ function NotificationSettings() {
             checked={enabled}
             aria-label="Desktop notifications"
             onCheckedChange={setEnabled}
+          />
+        </SettingsRow>
+      </div>
+    </SettingsSection>
+  );
+}
+
+function ConfirmationSettings() {
+  const mission = useArchiveConfirmation("mission");
+  const project = useArchiveConfirmation("project");
+
+  return (
+    <SettingsSection
+      title="Confirmations"
+      description="Re-enable the confirmation dialogs you dismissed with “Don’t ask again”."
+    >
+      <div className={settingsCard}>
+        <SettingsRow
+          icon={<IconArchive />}
+          title="Confirm archiving a mission"
+          description="Ask before a mission is hidden from the sidebar."
+        >
+          <Switch
+            checked={mission.enabled}
+            aria-label="Confirm archiving a mission"
+            onCheckedChange={mission.setEnabled}
+          />
+        </SettingsRow>
+        <SettingsRow
+          icon={<IconArchive />}
+          title="Confirm archiving a project"
+          description="Ask before a project and its missions are hidden."
+        >
+          <Switch
+            checked={project.enabled}
+            aria-label="Confirm archiving a project"
+            onCheckedChange={project.setEnabled}
           />
         </SettingsRow>
       </div>
@@ -180,6 +218,7 @@ export function GeneralSettings() {
         </p>
       </SettingsSection>
       <NotificationSettings />
+      <ConfirmationSettings />
       <ThreadSettings settings={view.snapshot.threadSettings} />
     </SettingsPage>
   );

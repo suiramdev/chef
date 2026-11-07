@@ -11,12 +11,13 @@ import {
   AlertDialogMedia,
   AlertDialogTitle,
 } from "@chef/ui/components/alert-dialog";
+import { Checkbox } from "@chef/ui/components/checkbox";
 import { Spinner } from "@chef/ui/components/spinner";
-import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useState } from "react";
-import { toast } from "sonner";
+import { useId, useState } from "react";
 
-import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { useDesktopState } from "../../../shared/api";
+import { useArchiveConfirmation } from "../../../shared/model";
+import { useArchiveMission } from "../model/archive-mission";
 
 export function ArchiveMissionDialog({
   mission,
@@ -28,44 +29,23 @@ export function ArchiveMissionDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { view } = useDesktopState();
-  const router = useRouter();
-  const navigate = useNavigate();
+  const archiveMission = useArchiveMission();
+  const { setEnabled } = useArchiveConfirmation("mission");
+  const checkboxId = useId();
   const [pending, setPending] = useState(false);
+  const [dontAsk, setDontAsk] = useState(false);
   const active =
     view.status === "ready" &&
     view.snapshot.activity.some((activity) => activity.missionId === mission.id);
 
   async function archive() {
     setPending(true);
+    const done = await archiveMission(mission);
+    setPending(false);
 
-    try {
-      await desktop.request({
-        type: "set-mission-archived",
-        missionId: mission.id,
-        archived: true,
-      });
-    } catch (failure) {
-      toast.error(userMessage(failure));
-
-      return;
-    } finally {
-      setPending(false);
-    }
-
+    if (!done) return;
+    if (dontAsk) setEnabled(false);
     onOpenChange(false);
-    toast.success("Mission archived", {
-      action: {
-        label: "Undo",
-        onClick: () => {
-          desktop
-            .request({ type: "set-mission-archived", missionId: mission.id, archived: false })
-            .catch((failure: Error) => toast.error(userMessage(failure)));
-        },
-      },
-    });
-
-    if (router.matchRoute({ to: "/missions/$missionId", params: { missionId: mission.id } }))
-      await navigate({ to: "/" });
   }
 
   return (
@@ -87,11 +67,22 @@ export function ArchiveMissionDialog({
               " Its agent is still working and keeps running; archiving doesn't stop it or discard its state."}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-          <AlertDialogAction disabled={pending} onClick={() => void archive()}>
-            {pending && <Spinner />}Archive
-          </AlertDialogAction>
+        <AlertDialogFooter className="sm:items-center sm:justify-between">
+          <label htmlFor={checkboxId} className="flex items-center gap-2 text-sm">
+            <Checkbox
+              id={checkboxId}
+              checked={dontAsk}
+              disabled={pending}
+              onCheckedChange={setDontAsk}
+            />
+            Don’t ask again
+          </label>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction disabled={pending} onClick={() => void archive()}>
+              {pending && <Spinner />}Archive
+            </AlertDialogAction>
+          </div>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

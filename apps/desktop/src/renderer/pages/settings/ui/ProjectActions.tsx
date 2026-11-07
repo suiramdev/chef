@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
 } from "@chef/ui/components/alert-dialog";
 import { Button } from "@chef/ui/components/button";
+import { Checkbox } from "@chef/ui/components/checkbox";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -30,20 +31,21 @@ import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { plural } from "../../../shared/lib/plural";
+import { useArchiveConfirmation } from "../../../shared/model";
 
-export async function setProjectArchived(project: Project, archived: boolean): Promise<void> {
+export async function setProjectArchived(project: Project, archived: boolean): Promise<boolean> {
   try {
     await desktop.request({ type: "set-project-archived", projectId: project.id, archived });
   } catch (failure) {
     toast.error(userMessage(failure));
 
-    return;
+    return false;
   }
 
   if (!archived) {
     toast.success(`${project.name} restored`);
 
-    return;
+    return true;
   }
 
   toast.success(`${project.name} archived`, {
@@ -56,10 +58,13 @@ export async function setProjectArchived(project: Project, archived: boolean): P
       },
     },
   });
+
+  return true;
 }
 
 export function ProjectMenu({ project }: { project: Project }) {
   const [dialog, setDialog] = useState<"archive" | "delete" | null>(null);
+  const { enabled: confirmArchive } = useArchiveConfirmation("project");
   const archived = project.archivedAt !== null;
 
   return (
@@ -84,7 +89,11 @@ export function ProjectMenu({ project }: { project: Project }) {
               Restore project
             </DropdownMenuItem>
           ) : (
-            <DropdownMenuItem onClick={() => setDialog("archive")}>
+            <DropdownMenuItem
+              onClick={() =>
+                confirmArchive ? setDialog("archive") : void setProjectArchived(project, true)
+              }
+            >
               <IconArchive aria-hidden="true" />
               Archive project
             </DropdownMenuItem>
@@ -120,12 +129,18 @@ function ArchiveProjectDialog({
   open: boolean;
   onOpenChange(open: boolean): void;
 }) {
+  const { setEnabled } = useArchiveConfirmation("project");
+  const checkboxId = useId();
   const [pending, setPending] = useState(false);
+  const [dontAsk, setDontAsk] = useState(false);
 
   async function archive() {
     setPending(true);
-    await setProjectArchived(project, true);
+    const done = await setProjectArchived(project, true);
     setPending(false);
+
+    if (!done) return;
+    if (dontAsk) setEnabled(false);
     onOpenChange(false);
   }
 
@@ -143,11 +158,22 @@ function ArchiveProjectDialog({
             Projects.
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-          <Button type="button" disabled={pending} onClick={() => void archive()}>
-            {pending && <Spinner aria-hidden />}Archive
-          </Button>
+        <AlertDialogFooter className="sm:items-center sm:justify-between">
+          <label htmlFor={checkboxId} className="flex items-center gap-2 text-sm">
+            <Checkbox
+              id={checkboxId}
+              checked={dontAsk}
+              disabled={pending}
+              onCheckedChange={setDontAsk}
+            />
+            Don’t ask again
+          </label>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+            <Button type="button" disabled={pending} onClick={() => void archive()}>
+              {pending && <Spinner aria-hidden />}Archive
+            </Button>
+          </div>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

@@ -6102,6 +6102,91 @@ test("sidebar Missions show last activity and unread state, rename from the cont
   });
 });
 
+test("opting out skips the mission archive confirmation until Settings re-enables the prompt", async () => {
+  await withPiDesktop(async (desktop) => {
+    const window = await desktop.launch();
+    const empty = await project(window, []);
+    const viewedId = await start(window, empty, "Plan the menu", []);
+    const targetId = await start(window, empty, "Plan the dessert", []);
+
+    await finished(window, viewedId);
+    await finished(window, targetId);
+
+    const mission = async () =>
+      (await snapshot(window)).missions.find((item) => item.id === targetId)!;
+
+    await window.evaluate((id) => {
+      location.hash = `/missions/${id}`;
+    }, viewedId);
+
+    await request(window, { type: "rename-mission", missionId: targetId, name: "Dessert service" });
+
+    const sidebar = window.getByRole("navigation").first();
+    const row = sidebar.getByRole("link", { name: "Dessert service", exact: true });
+    const archiveButton = window.getByRole("button", {
+      name: "Archive Dessert service",
+      exact: true,
+    });
+
+    const undo = window.getByRole("button", { name: "Undo", exact: true });
+
+    await expect(row).toBeVisible();
+
+    await row.hover();
+    await archiveButton.click();
+
+    const confirm = window.getByRole("alertdialog", { name: "Archive “Dessert service”?" });
+
+    await confirm.getByRole("checkbox", { name: "Don’t ask again", exact: true }).click();
+    await confirm.getByRole("button", { name: "Archive", exact: true }).click();
+
+    await expect(confirm).toBeHidden();
+    await expect.poll(async () => (await mission()).archivedAt).not.toBeNull();
+
+    await undo.click();
+
+    await expect.poll(async () => (await mission()).archivedAt).toBeNull();
+    await expect(row).toBeVisible();
+
+    await row.hover();
+    await archiveButton.click();
+
+    await expect(window.getByRole("alertdialog")).toHaveCount(0);
+    await expect.poll(async () => (await mission()).archivedAt).not.toBeNull();
+    await expect(window.getByText("Mission archived", { exact: true })).toBeVisible();
+
+    await undo.click();
+
+    await expect.poll(async () => (await mission()).archivedAt).toBeNull();
+
+    await window.evaluate(() => {
+      location.hash = "/settings/general";
+    });
+
+    const toggle = window.getByRole("switch", {
+      name: "Confirm archiving a mission",
+      exact: true,
+    });
+
+    await expect(toggle).not.toBeChecked();
+
+    await toggle.click();
+
+    await expect(toggle).toBeChecked();
+
+    await window.evaluate((id) => {
+      location.hash = `/missions/${id}`;
+    }, viewedId);
+
+    await row.hover();
+    await archiveButton.click();
+
+    await expect(
+      window.getByRole("alertdialog", { name: "Archive “Dessert service”?" }),
+    ).toBeVisible();
+  });
+});
+
 test("controlled CLI: Prune deletes only missions archived longer ago than the chosen hours, with their worktrees", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
   await withPiDesktop(async (desktop) => {

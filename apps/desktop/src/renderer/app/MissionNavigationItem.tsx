@@ -39,7 +39,7 @@ import { Link } from "@tanstack/react-router";
 import { type ComponentType, Fragment, type ReactNode, useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 
-import { ArchiveMissionDialog } from "../features/archive-mission";
+import { ArchiveMissionDialog, useArchiveMission } from "../features/archive-mission";
 import { DeleteMissionDialog } from "../features/delete-mission";
 import { RenameMissionDialog } from "../features/rename-mission";
 import { desktop, useDesktopState } from "../shared/api";
@@ -49,7 +49,7 @@ import {
   formatFullDate,
   useMinuteClock,
 } from "../shared/lib/relative-time";
-import { usePullRequestStore, workspacesKey } from "../shared/model";
+import { useArchiveConfirmation, usePullRequestStore, workspacesKey } from "../shared/model";
 
 type ActivityStatus = MissionActivity["status"];
 
@@ -195,6 +195,13 @@ export function MissionNavigationItem({
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const { view } = useDesktopState();
+  const archiveMission = useArchiveMission();
+  const { enabled: confirmArchive } = useArchiveConfirmation("mission");
+  const requestArchive = () => {
+    if (confirmArchive) setDialog("archive");
+    else void archiveMission(mission);
+  };
+
   const unread = isMissionUnread(mission, view.status === "ready" ? view.snapshot.threads : []);
   const showUnread = unread && !current;
   const [workspace, ...otherWorkspaces] = mission.workspaces;
@@ -229,7 +236,7 @@ export function MissionNavigationItem({
             ),
           ),
     },
-    { label: "Archive", Icon: IconArchive, separated: true, onSelect: () => setDialog("archive") },
+    { label: "Archive", Icon: IconArchive, separated: true, onSelect: requestArchive },
     { label: "Delete", Icon: IconTrashCan, destructive: true, onSelect: () => setDialog("delete") },
   ];
 
@@ -313,7 +320,7 @@ export function MissionNavigationItem({
                 variant="ghost"
                 size="icon-xs"
                 aria-label={`Archive ${mission.name}`}
-                onClick={() => setDialog("archive")}
+                onClick={requestArchive}
               />
             }
           >
