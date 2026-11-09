@@ -524,7 +524,9 @@ export const openPiSession = (
       const current = session.model;
 
       return current
-        ? attempt(() => pi.midTurnEffort(current)).pipe(Effect.orElseSucceed(() => false))
+        ? attempt(() => pi.keepsCacheOnMidTurnEffort(current)).pipe(
+            Effect.orElseSucceed(() => false),
+          )
         : Effect.succeed(false);
     });
 

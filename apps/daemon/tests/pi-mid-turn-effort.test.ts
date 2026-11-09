@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { Effect, Exit, Option, Stream } from "effect";
+import { Effect, Exit, Option, Schema, Stream } from "effect";
 
 import type { EngineEvent } from "../src/engines/Engine";
 import { PiRuntime, type PiCredentialDatabase } from "../src/engines/pi/PiRuntime";
@@ -20,13 +20,21 @@ const noCredentials: PiCredentialDatabase = {
   deletePiCredential: async () => undefined,
 };
 
-interface ResponsesRequest {
-  readonly reasoning?: { readonly effort?: string };
-  readonly input: ReadonlyArray<{
-    readonly type?: string;
-    readonly reasoning?: { effort: string };
-  }>;
-}
+const ResponsesRequest = Schema.Struct({
+  reasoning: Schema.optional(Schema.Struct({ effort: Schema.optional(Schema.String) })),
+  input: Schema.Array(Schema.Unknown),
+});
+
+type ResponsesRequest = typeof ResponsesRequest.Type;
+
+const decodeResponsesRequest = Schema.decodeUnknownSync(ResponsesRequest);
+
+const decodeConfigurationUpdate = Schema.decodeUnknownOption(
+  Schema.Struct({
+    type: Schema.Literal("configuration_update"),
+    reasoning: Schema.Struct({ effort: Schema.String }),
+  }),
+);
 
 const sse = (events: readonly object[]) =>
   new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""), {
@@ -74,7 +82,10 @@ const textReply = (id: string) => {
 
 const configurationUpdates = (request: ResponsesRequest | undefined) =>
   (request?.input ?? []).flatMap((item) =>
-    item.type === "configuration_update" && item.reasoning ? [item.reasoning.effort] : [],
+    Option.match(decodeConfigurationUpdate(item), {
+      onNone: () => [],
+      onSome: (update) => [update.reasoning.effort],
+    }),
   );
 
 interface Wire {
@@ -98,8 +109,7 @@ async function openWire(
     port: 0,
     hostname: "127.0.0.1",
     fetch: async (request) => {
-      // SAFETY: Pi's openai-responses transport posts a Responses create body; the test reads only reasoning and input from it.
-      const body = (await request.json()) as ResponsesRequest;
+      const body = decodeResponsesRequest(await request.json());
 
       requests.push(body);
 

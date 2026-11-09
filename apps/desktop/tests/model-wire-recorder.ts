@@ -1,7 +1,6 @@
 import { once } from "node:events";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders } from "node:http";
-import type { AddressInfo } from "node:net";
 import path from "node:path";
 
 import { Option, Schema } from "effect";
@@ -20,7 +19,7 @@ export interface WireRequest {
 const Body = Schema.Struct({
   model: Schema.String,
   output_config: Schema.optional(Schema.Struct({ effort: Schema.String })),
-  messages: Schema.Array(Schema.Unknown),
+  messages: Schema.Array(Schema.Json),
 });
 
 const EffortMessage = Schema.Struct({
@@ -54,6 +53,13 @@ function forwardHeaders(headers: IncomingHttpHeaders): Headers {
 
   return forwarded;
 }
+
+const withoutMovingCacheBreakpoint = (message: Schema.Json) =>
+  JSON.stringify(message, (key: string, value: Schema.Json) =>
+    key === "cache_control" ? undefined : value,
+  );
+
+const decodeListenerPort = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Number }));
 
 const firstNumber = (text: string, field: string): number | null => {
   const found = new RegExp(`"${field}":\\s*(\\d+)`).exec(text)?.[1];
@@ -119,12 +125,7 @@ export async function recordModelWire(options: {
           onSome: (effortMessage) => [effortMessage.output_config.effort],
         }),
       ),
-      // SAFETY: Anthropic's cache_control breakpoint moves to the newest message on every request by design, so it is left out when comparing what an earlier request already sent.
-      messages: body.value.messages.map((message) =>
-        JSON.stringify(message, (key: string, value: Schema.Json) =>
-          key === "cache_control" ? undefined : value,
-        ),
-      ),
+      messages: body.value.messages.map(withoutMovingCacheBreakpoint),
       cacheReadTokens: firstNumber(text, "cache_read_input_tokens"),
       inputTokens: firstNumber(text, "input_tokens"),
     });
@@ -133,7 +134,7 @@ export async function recordModelWire(options: {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
 
-  const { port } = server.address() as AddressInfo; // SAFETY: a TCP listener bound to 127.0.0.1 always reports an AddressInfo.
+  const { port } = decodeListenerPort(server.address());
   const catalog = decodeCatalog(
     await readFile(
       path.join(

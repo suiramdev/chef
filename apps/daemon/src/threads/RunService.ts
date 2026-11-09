@@ -790,7 +790,7 @@ export class RunService {
           report,
         });
 
-        // SAFETY: Auto is resolved per message against this prompt (Pi applies effort per run and allows changing it mid-thread). When the classifier model cannot decide, fall back to the provider's default effort, and only then to the engine default (null). The classifier's usage is recorded as run metadata so the applied level stays auditable, mirroring title generation.
+        // SAFETY: Auto picks the first level of each message against this prompt; the turn's monitor may change it mid-turn. When the classifier model cannot decide, fall back to the provider's default effort, and only then to the engine default (null). The classifier's usage is recorded as run metadata so the applied level stays auditable, mirroring title generation.
         if (planned.auto) {
           const resolved = await judgeEffort(run.controller.signal);
 

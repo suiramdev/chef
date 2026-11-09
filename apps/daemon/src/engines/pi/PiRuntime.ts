@@ -278,10 +278,12 @@ const chefSettings: Parameters<typeof SettingsManager.inMemory>[0] = {
   enableAnalytics: false,
 };
 
-// SAFETY: the transports in this Pi release that read supportsMidConvoEffort; any other API ignores the flag.
-const midTurnEffortApis: ReadonlySet<string> = new Set(["openai-responses", "anthropic-messages"]);
+const perMessageEffortApis: ReadonlySet<string> = new Set([
+  "openai-responses",
+  "anthropic-messages",
+]);
 
-const keepsCacheOnEffortChange = Schema.is(
+const supportsMidConvoEffort = Schema.is(
   Schema.Struct({ supportsMidConvoEffort: Schema.Literal(true) }),
 );
 
@@ -334,11 +336,17 @@ export class PiAccountRuntime {
     return native ? (piAgentModel(native)?.effortLevels ?? []) : [];
   }
 
-  // SAFETY: Pi re-reads the session's thinking level before every model request, so a change made while a turn streams reaches that turn's next request. Only where the model's transport carries that change as a per-message control (supportsMidConvoEffort) does it keep the prompt cache: openai-responses sends a configuration_update input item under a fixed reasoning.effort, and anthropic-messages sends an effort-only system message. Everywhere else the request-level effort would change and the cache would be lost. Sign in with ChatGPT on the openai provider rejects configuration_update items, so Pi falls back to reasoning.effort there.
-  async midTurnEffort(model: PiModel): Promise<boolean> {
-    if (!midTurnEffortApis.has(model.api) || !keepsCacheOnEffortChange(model.compat)) return false;
+  // SAFETY: Pi sends an effort change as a per-message control only on these two APIs, and only for models flagged supportsMidConvoEffort; everywhere else it changes the request-level effort, which invalidates the prompt cache. Sign in with ChatGPT rejects that per-message control, so Pi falls back to the request-level effort there too.
+  async keepsCacheOnMidTurnEffort(model: PiModel): Promise<boolean> {
+    return (
+      perMessageEffortApis.has(model.api) &&
+      supportsMidConvoEffort(model.compat) &&
+      !(await this.rejectsConfigurationUpdates(model))
+    );
+  }
 
-    return !(
+  private async rejectsConfigurationUpdates(model: PiModel): Promise<boolean> {
+    return (
       model.api === "openai-responses" &&
       model.provider === "openai" &&
       (await this.models()).isUsingOAuth(model.provider)
