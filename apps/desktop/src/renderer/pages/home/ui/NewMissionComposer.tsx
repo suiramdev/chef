@@ -503,6 +503,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
         error={branchError}
         onOpenChange={setNaming}
         onSubmit={(name) => void submit(name)}
+        onEdit={() => setBranchError(undefined)}
       />
     </section>
   );

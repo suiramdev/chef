@@ -3550,6 +3550,11 @@ test("an empty prompt prepares the worktree and opens a clear workspace where a 
     ).toBeVisible();
 
     await naming.getByLabel("Branch name", { exact: true }).fill("feature/pantry-shelves");
+
+    await expect(
+      naming.getByText("Enter a valid new Git branch name.", { exact: true }),
+    ).toHaveCount(0);
+
     await naming.getByRole("button", { name: "Create workspace", exact: true }).click();
 
     await expect(naming).toBeHidden();

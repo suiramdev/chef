@@ -18,6 +18,7 @@ export interface BranchNameDialogProps {
   error: string | undefined;
   onOpenChange: (open: boolean) => void;
   onSubmit: (branch: string) => void;
+  onEdit: () => void;
 }
 
 export function BranchNameDialog({
@@ -26,6 +27,7 @@ export function BranchNameDialog({
   error,
   onOpenChange,
   onSubmit,
+  onEdit,
 }: BranchNameDialogProps): ReactElement {
   const inputId = useId();
   const errorId = useId();
@@ -70,7 +72,10 @@ export function BranchNameDialog({
               disabled={pending}
               aria-invalid={error ? true : undefined}
               aria-describedby={error ? errorId : undefined}
-              onChange={(event) => setBranch(event.target.value)}
+              onChange={(event) => {
+                setBranch(event.target.value);
+                onEdit();
+              }}
             />
             {error && <FieldError id={errorId}>{error}</FieldError>}
           </Field>
