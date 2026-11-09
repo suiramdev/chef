@@ -29,7 +29,6 @@ Add a library only for a real need.
 - One structured evlog event per operation. Never log tokens, secrets, private prompts, or raw sensitive output.
 - No SDK or secret in the renderer. Model-provider credentials, MCP secrets and MCP OAuth tokens are sealed in Chef's SQLite through `SecretStore`, never in `~/.pi`.
 - Embedded Pi loads no workspace or `~/.pi` extensions, settings, skills, prompts, themes, or `mcp.json`; Chef features reach it as inline extensions and custom tools, and Chef supplies its skills and MCP servers.
-- Never route a Claude subscription through Pi or ship extensions that impersonate another vendor's client; Pi's `anthropic` provider accepts only an API key.
 
 ## Runtime notes
 
