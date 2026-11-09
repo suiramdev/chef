@@ -255,6 +255,13 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
       const chat = window.getByRole("form", { name: "Send message", exact: true });
       const stopAgent = chat.getByRole("button", { name: "Stop agent", exact: true });
 
+      const filmTurnToEnd = () =>
+        filmUntil(
+          async () => (await stopAgent.count()) === 0,
+          300_000,
+          () => expandActivity(window),
+        );
+
       const startMission = async (prompt: string) => {
         await window.getByRole("link", { name: "New mission", exact: true }).click();
 
@@ -331,7 +338,9 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
         await capture();
         await window.waitForTimeout(holdOnResult);
 
-        await expect(stopAgent).toHaveCount(0, { timeout: 300_000 });
+        await filmTurnToEnd();
+
+        await expect(stopAgent).toHaveCount(0);
 
         await expandActivity(window);
         await steered.scrollIntoViewIfNeeded();
@@ -401,7 +410,9 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
 
         await capture();
 
-        await expect(stopAgent).toHaveCount(0, { timeout: 300_000 });
+        await filmTurnToEnd();
+
+        await expect(stopAgent).toHaveCount(0);
 
         await expandActivity(window);
         await capture();
@@ -425,7 +436,9 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
         await capture();
         await window.waitForTimeout(holdOnResult);
 
-        await expect(stopAgent).toHaveCount(0, { timeout: 300_000 });
+        await filmTurnToEnd();
+
+        await expect(stopAgent).toHaveCount(0);
 
         const audit = await auditEffort(window);
         const agent = audit.changes.find((change) => change.reason === "agent");
@@ -469,7 +482,9 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
           () => expandActivity(window),
         );
 
-        await expect(stopAgent).toHaveCount(0, { timeout: 300_000 });
+        await filmTurnToEnd();
+
+        await expect(stopAgent).toHaveCount(0);
 
         await expandActivity(window);
         await capture();
