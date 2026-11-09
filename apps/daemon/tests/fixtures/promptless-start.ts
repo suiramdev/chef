@@ -75,7 +75,7 @@ function scenario(mode: "worktree" | "checkout") {
                 const repository = repositories.find((item) => item.id === workspace.repositoryId)!;
 
                 if (mode === "worktree") {
-                  assert.match(workspace.branch ?? "", /^chef\/thread-[0-9a-f]{4}$/);
+                  assert.match(workspace.branch ?? "", /^chef\/mission-[0-9a-f]{4}$/);
                   assert.notEqual(workspace.workspacePath, repository.repositoryPath);
                   const { stdout } = await execute("git", [
                     "-C",

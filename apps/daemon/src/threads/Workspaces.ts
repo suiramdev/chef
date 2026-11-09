@@ -69,5 +69,5 @@ export function missionBranch(summary: string): string {
     slug = next;
   }
 
-  return `chef/${slug || "thread"}-${randomBytes(2).toString("hex")}`;
+  return `chef/${slug || "mission"}-${randomBytes(2).toString("hex")}`;
 }

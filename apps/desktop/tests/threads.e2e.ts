@@ -3560,7 +3560,7 @@ test("an empty prompt prepares the worktree and opens a clear workspace where a 
     expect(mission.agentAccountId).toBe(account.id);
     expect(mission.layout).toEqual({ rootId: null, panes: [], groups: [], splits: [] });
     expect(mission.workspaces).toHaveLength(1);
-    expect(workspace!.branch).toMatch(/^chef\/thread-[0-9a-f]{4}$/);
+    expect(workspace!.branch).toMatch(/^chef\/mission-[0-9a-f]{4}$/);
     expect(pi.server.conversationRequests()).toHaveLength(0);
 
     await window.getByRole("button", { name: "Create a pane", exact: true }).click();
