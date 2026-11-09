@@ -115,7 +115,9 @@ export const piAccounts: EngineAccounts = {
       ),
     );
   },
-  models: async ({ pi }) => {
+  models: async ({ pi, signal }) => {
+    await pi.discoverModels(signal);
+
     const models = (await pi.availableModels()).flatMap((model) => {
       const mapped = piAgentModel(model);
 

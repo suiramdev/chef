@@ -38,6 +38,7 @@ import {
   type McpScope,
   type PiMcpHost,
 } from "./PiMcp";
+import { PiModelDiscovery } from "./PiModelDiscovery";
 
 type PiSdk = typeof PiSdkModule;
 
@@ -280,13 +281,14 @@ const chefSettings: Parameters<typeof SettingsManager.inMemory>[0] = {
 
 export class PiAccountRuntime {
   private modelRuntime: Promise<ModelRuntime> | undefined;
+  private discovery: PiModelDiscovery | undefined;
 
   constructor(
     private readonly runtime: PiRuntime,
     readonly agentAccountId: string,
   ) {}
 
-  // SAFETY: catalogs come from Pi's bundled data and the optional models.json; allowModelNetwork stays off so opening the runtime never reaches a catalog service.
+  // SAFETY: catalogs come from Pi's bundled data, the optional models.json and Chef's discovered models; allowModelNetwork stays off so opening the runtime never reaches the network.
   models(): Promise<ModelRuntime> {
     this.modelRuntime ??= this.createModelRuntime().catch((cause: unknown) => {
       this.modelRuntime = undefined;
@@ -299,6 +301,13 @@ export class PiAccountRuntime {
 
   async availableModels(): Promise<readonly PiModel[]> {
     return (await this.models()).getAvailable();
+  }
+
+  // SAFETY: asks the provider itself which models the account can use, so a model released after this Pi build is listed; opening a session never waits on it.
+  async discoverModels(signal: AbortSignal): Promise<void> {
+    const runtime = await this.models();
+
+    await this.discovery?.refresh(runtime, signal);
   }
 
   async availableModel(provider: string, id: string): Promise<PiModel | undefined> {
@@ -455,21 +464,28 @@ export class PiAccountRuntime {
 
   private async createModelRuntime(): Promise<ModelRuntime> {
     const sdk = await loadPiSdk();
-    const { modelsPath } = this.runtime.paths;
+    const { modelsPath, discoveredModelsPath } = this.runtime.paths;
+    const discovery = new PiModelDiscovery(discoveredModelsPath);
 
     await mkdir(this.runtime.paths.root, { recursive: true, mode: 0o700 });
 
+    // SAFETY: the first refresh waits until discovery has seen the models Pi ships, before any discovered model is overlaid on them.
     const modelRuntime = await sdk.ModelRuntime.create({
       credentials: this.runtime.credentials(this.agentAccountId),
       modelsPath,
+      modelsStore: discovery,
       allowModelNetwork: false,
+      refreshOnCreate: false,
     });
+
+    discovery.capture(modelRuntime);
 
     for (const provider of this.runtime.nativeProviders)
       modelRuntime.registerNativeProvider(provider);
 
     // SAFETY: registration refreshes in the background; wait for it offline so the first availability read already sees these providers.
     await modelRuntime.refresh({ allowNetwork: false });
+    this.discovery = discovery;
 
     return modelRuntime;
   }
@@ -491,6 +507,7 @@ export class PiRuntime {
     readonly agentDir: string;
     readonly sessionDir: string;
     readonly modelsPath: string;
+    readonly discoveredModelsPath: string;
     readonly skillsDir: string;
   };
 
@@ -507,6 +524,7 @@ export class PiRuntime {
       agentDir,
       sessionDir: join(root, "sessions"),
       modelsPath: join(root, "models.json"),
+      discoveredModelsPath: join(root, "discovered-models.json"),
       skillsDir: skillLocation(options.dataDirectory).directory,
     };
 
