@@ -24,6 +24,18 @@ export interface DesktopFixture {
   stopDaemon(): Promise<void>;
 }
 
+export async function setApprovalMode(window: Page, approvalMode: "ask" | "auto") {
+  await window.evaluate(async (mode) => {
+    const reply = await globalThis.window.chef.request({ type: "snapshot" });
+
+    if (reply.type !== "snapshot") throw new Error("Expected snapshot");
+    await globalThis.window.chef.request({
+      type: "set-thread-settings",
+      settings: { ...reply.snapshot.threadSettings, approvalMode: mode },
+    });
+  }, approvalMode);
+}
+
 function isErrno(cause: unknown): cause is NodeJS.ErrnoException {
   return cause instanceof Error && Object.hasOwn(cause, "code");
 }

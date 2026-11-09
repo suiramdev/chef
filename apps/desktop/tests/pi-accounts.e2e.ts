@@ -2,7 +2,7 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
-import { withDesktop } from "./desktop-fixture";
+import { setApprovalMode, withDesktop } from "./desktop-fixture";
 import { lastUserText, messageText, startPiModelServer } from "./pi-model-server";
 
 async function request(window: Page, command: Command): Promise<Reply> {
@@ -77,13 +77,7 @@ test("Pi runs on its own providers and answers a Mission in auto", async () => {
 
     await expect(form.getByRole("button", { name: /^Model: Local Lab/ })).toBeVisible();
 
-    await form.getByRole("button", { name: /^Approval mode: / }).click();
-    await window.getByRole("menuitemradio", { name: "Auto-approve actions", exact: true }).click();
-
-    await expect(
-      form.getByRole("button", { name: "Approval mode: Auto", exact: true }),
-    ).toBeVisible();
-
+    await setApprovalMode(window, "auto");
     await form.getByLabel("Prompt", { exact: true }).fill("Say hello from Pi");
     await form.getByRole("button", { name: "Start thread", exact: true }).click();
 

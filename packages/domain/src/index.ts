@@ -234,13 +234,20 @@ export type PromptDelivery = typeof PromptDelivery.Type;
 
 export const ThreadSettings = Schema.Struct({
   busyDelivery: PromptDelivery,
+  // SAFETY: settings saved before this field existed decode without it; absent means "auto", the mode every new thread already started in.
+  approvalMode: Schema.optional(ApprovalMode),
 });
 
 export type ThreadSettings = typeof ThreadSettings.Type;
 
 export const defaultThreadSettings: ThreadSettings = {
   busyDelivery: "queue",
+  approvalMode: "auto",
 };
+
+export function threadApprovalMode(settings: ThreadSettings): ApprovalMode {
+  return settings.approvalMode ?? "auto";
+}
 
 export const AgentModel = Schema.Struct({
   id: ModelId,
@@ -1238,6 +1245,8 @@ export const ThreadEvent = Schema.Union([
     input: Schema.String,
     questions: Schema.optional(Schema.Array(ApprovalQuestion)),
     alwaysAllow: Schema.optional(Schema.Struct({ label: Schema.NonEmptyString })),
+    // SAFETY: why Chef held this action for the developer even in auto mode or under a remembered rule.
+    reason: Schema.optional(Schema.NonEmptyString),
   }),
   Schema.Struct({
     ...ThreadIdentity,

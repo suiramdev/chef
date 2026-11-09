@@ -357,3 +357,40 @@ test("a stopped run does not report its approvals as withdrawn", async () => {
 
   expect(emitted.some((event) => event.type === "approval-resolved")).toBe(false);
 });
+
+test("auto mode and remembered rules still ask, with a reason, before guarded commands", async () => {
+  const { root, broker, rules, emitted, requested } = harness("auto");
+  rules.set("repo", [{ kind: "command-prefix", words: ["git", "push"] }]);
+  const approve = broker.permission(root, policy());
+  const command = (text: string) =>
+    request({ input: text, action: { kind: "command", command: text } });
+
+  expect(await approve(command("rm -rf node_modules"))).toEqual({ decision: "allow" });
+  expect(await approve(command("git push origin main"))).toEqual({ decision: "allow" });
+  expect(emitted).toEqual([]);
+
+  const removal = approve(command("rm -rf ~"));
+  const force = approve(command("git push --force origin main"));
+  const ids = await requested(2);
+
+  expect(emitted).toContainEqual(
+    expect.objectContaining({
+      type: "approval-requested",
+      reason: "Removes a critical path: ~.",
+      alwaysAllow: undefined,
+    }),
+  );
+
+  expect(emitted).toContainEqual(
+    expect.objectContaining({
+      type: "approval-requested",
+      reason: "Force-pushes, which can overwrite the remote branch.",
+      alwaysAllow: undefined,
+    }),
+  );
+
+  for (const id of ids) await broker.respond(root.mission.id, id, "deny");
+
+  expect((await removal).decision).toBe("deny");
+  expect((await force).decision).toBe("deny");
+});

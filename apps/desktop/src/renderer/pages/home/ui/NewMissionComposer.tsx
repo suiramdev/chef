@@ -1,4 +1,4 @@
-import { type ApprovalMode, mentionedRepositoryId } from "@chef/domain";
+import { mentionedRepositoryId, threadApprovalMode } from "@chef/domain";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
@@ -17,7 +17,6 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { ApprovalModeControl } from "../../../features/select-approval-mode";
 import {
   defaultTraits,
   ModelSelector,
@@ -73,7 +72,6 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
   const { accountStatuses, loadAccounts, refreshAccounts } = useEnvironmentStore();
   const [model, setModel] = useState<string | null>(null);
   const [traits, setTraits] = useState<ModelTraits>(defaultTraits);
-  const [approvalMode, setApprovalMode] = useState<ApprovalMode>("auto");
 
   const mentionedRepositoryIds = [
     ...new Set(
@@ -258,7 +256,8 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
         model,
         effort: traits.effort,
         effortAuto: traits.auto && catalog.hasClassifier,
-        approvalMode,
+        approvalMode:
+          view.status === "ready" ? threadApprovalMode(view.snapshot.threadSettings) : "auto",
         baseBranches:
           mode === "worktree"
             ? Object.entries(baseBranches)
@@ -384,11 +383,6 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
                 defaultEffort={model === null ? catalog.default.effort : null}
                 autoAvailable={catalog.hasClassifier}
                 onValueChange={setTraits}
-                disabled={busy}
-              />
-              <ApprovalModeControl
-                value={approvalMode}
-                onValueChange={setApprovalMode}
                 disabled={busy}
               />
             </>

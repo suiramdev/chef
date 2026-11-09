@@ -2,6 +2,7 @@ import { IconAgent } from "@central-icons-react/round-outlined-radius-3-stroke-2
 import { IconBubbleQuestion } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleQuestion";
 import { IconChevronRightSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRightSmall";
 import { IconConsole } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconConsole";
+import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText";
 import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
 import { IconPencilLine } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencilLine";
@@ -200,6 +201,15 @@ export function ApprovalRequest({
           )}
         </div>
       </header>
+      {approval.reason && !questions.length && (
+        <p className="flex items-start gap-1.5 text-xs leading-5 text-destructive">
+          <IconExclamationTriangle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+          <span>
+            <span className="sr-only">Why Chef asks: </span>
+            {approval.reason}
+          </span>
+        </p>
+      )}
       {delegation ? (
         <p className="rounded-sm bg-muted px-2.5 py-2 text-sm leading-6 whitespace-pre-wrap break-words">
           {delegation.task}

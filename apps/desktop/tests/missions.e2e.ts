@@ -30,6 +30,7 @@ import type { Locator, Page } from "playwright";
 import {
   expectNoPaneScrollAbove,
   expectReachableWithoutScrolling,
+  setApprovalMode,
   withDesktop,
 } from "./desktop-fixture";
 import { runEffect } from "./effect-runner";
@@ -4879,6 +4880,7 @@ test("Mission header controls preparation, hidden approvals, real Git refresh an
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     const selected = await project(window, [repository, secondRepository]);
+    await setApprovalMode(window, "ask");
     await window.getByRole("link", { name: "New mission", exact: true }).click();
     const projectChoice = window.getByRole("combobox", {
       name: "Project",
@@ -4927,19 +4929,6 @@ test("Mission header controls preparation, hidden approvals, real Git refresh an
     await window.keyboard.press("Tab");
 
     await expect(traitsChoice).toBeFocused();
-
-    await window.keyboard.press("Tab");
-
-    await expect(
-      window.getByRole("button", { name: "Approval mode: Auto", exact: true }),
-    ).toBeFocused();
-
-    await window.keyboard.press("Enter");
-    await window.getByRole("menuitemradio", { name: "Ask before actions", exact: true }).click();
-
-    await expect(
-      window.getByRole("button", { name: "Approval mode: Ask", exact: true }),
-    ).toBeFocused();
 
     await window.keyboard.press("Tab");
 
@@ -5548,12 +5537,6 @@ test("New Mission onboarding and restored empty Mission offer real recovery dest
     await window.keyboard.press("Tab");
 
     await expect(traits).toBeFocused();
-
-    await window.keyboard.press("Tab");
-
-    await expect(
-      thread.getByRole("button", { name: "Approval mode: Ask", exact: true }),
-    ).toBeFocused();
 
     await window.keyboard.press("Tab");
 

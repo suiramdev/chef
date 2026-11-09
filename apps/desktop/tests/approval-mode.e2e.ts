@@ -32,7 +32,7 @@ async function events(window: Page, missionId: string): Promise<ThreadEvent[]> {
   }
 }
 
-test("auto-approve runs a Mission's commands without approval cards, survives restart, and switching back to ask restores approvals", async () => {
+test("the approval setting defaults to auto, runs commands without approval cards, survives restart, and switching to ask restores approvals", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     const prompt = "fixture:primary-approval";
@@ -65,17 +65,7 @@ test("auto-approve runs a Mission's commands without approval cards, survives re
 
     await choosePi(window, form);
 
-    const autoMode = form.getByRole("button", { name: "Approval mode: Auto", exact: true });
-
-    await expect(autoMode).toHaveText("Auto");
-
-    await autoMode.click();
-
-    await expect(
-      window.getByRole("menuitemradio", { name: "Auto-approve actions", exact: true }),
-    ).toBeChecked();
-
-    await window.keyboard.press("Escape");
+    await expect(form.getByRole("button", { name: /^Approval mode/ })).toHaveCount(0);
 
     await window.evaluate(() => {
       document.body.dataset.sawAwaitingApproval = "false";
@@ -140,22 +130,29 @@ test("auto-approve runs a Mission's commands without approval cards, survives re
     ({ approval, activity, messages } = locate(window));
 
     const chat = window.getByRole("form", { name: "Send message", exact: true });
-    const restoredMode = chat.getByRole("button", { name: "Approval mode: Auto", exact: true });
 
-    await expect(restoredMode).toBeVisible();
-    await expect(restoredMode).toHaveText("Auto");
+    await expect(chat.getByRole("button", { name: /^Approval mode/ })).toHaveCount(0);
 
-    await restoredMode.click();
+    await window.evaluate(() => {
+      location.hash = "/settings/general";
+    });
 
-    await expect(
-      window.getByRole("menuitemradio", { name: "Auto-approve actions", exact: true }),
-    ).toBeChecked();
+    const setting = window.getByRole("group", { name: "Approve agent actions", exact: true });
+    const autoOption = setting.getByRole("button", { name: "Auto", exact: true });
+    const askOption = setting.getByRole("button", { name: "Ask", exact: true });
 
-    await window.getByRole("menuitemradio", { name: "Ask before actions", exact: true }).click();
-    const askMode = chat.getByRole("button", { name: "Approval mode: Ask", exact: true });
+    await expect(autoOption).toHaveAttribute("aria-pressed", "true");
 
-    await expect(askMode).toBeVisible();
-    await expect(askMode).toHaveText("Ask");
+    await askOption.click();
+
+    await expect(askOption).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(async () => (await snapshot(window)).threadSettings.approvalMode).toBe("ask");
+
+    await window.evaluate((missionId) => {
+      location.hash = `/missions/${missionId}`;
+    }, mission.id);
+
+    await expect(window.getByRole("heading", { name: mission.name, exact: true })).toBeVisible();
 
     await chat.getByLabel("Message", { exact: true }).fill(prompt);
     await chat.getByRole("button", { name: "Send message", exact: true }).click();
@@ -186,10 +183,6 @@ test("auto-approve runs a Mission's commands without approval cards, survives re
     await expect(messages.last()).toContainText("The requested tool was allowed.");
     await expect(
       activity.last().getByRole("button", { name: "1 tool · 1 completed", exact: true }),
-    ).toBeVisible();
-
-    await expect(
-      chat.getByRole("button", { name: "Approval mode: Ask", exact: true }),
     ).toBeVisible();
   });
 });

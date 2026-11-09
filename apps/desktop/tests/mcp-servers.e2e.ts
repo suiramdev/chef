@@ -6,7 +6,7 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
-import { withDesktop } from "./desktop-fixture";
+import { setApprovalMode, withDesktop } from "./desktop-fixture";
 import { lastToolResult, lastUserText, startPiModelServer } from "./pi-model-server";
 
 async function request(window: Page, command: Command): Promise<Reply> {
@@ -101,12 +101,7 @@ test("Settings › MCP adds a stdio server whose tool a Pi Thread calls after ap
 
     await expect(thread.getByRole("button", { name: /^Model: Local Lab/ })).toBeVisible();
 
-    await thread.getByRole("button", { name: /^Approval mode: / }).click();
-    await window.getByRole("menuitemradio", { name: "Ask before actions", exact: true }).click();
-
-    await expect(
-      thread.getByRole("button", { name: "Approval mode: Ask", exact: true }),
-    ).toBeVisible();
+    await setApprovalMode(window, "ask");
 
     await thread.getByLabel("Prompt", { exact: true }).fill(prompt);
     await thread.getByRole("button", { name: "Start thread", exact: true }).click();

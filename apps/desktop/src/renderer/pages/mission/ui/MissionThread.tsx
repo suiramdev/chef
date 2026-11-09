@@ -1,6 +1,12 @@
 import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo";
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
-import { replyExcerptLimit, type MessageImage, type Project, type Mission } from "@chef/domain";
+import {
+  replyExcerptLimit,
+  threadApprovalMode,
+  type MessageImage,
+  type Project,
+  type Mission,
+} from "@chef/domain";
 import { AgentActivity, type AgentActivityItem } from "@chef/ui/agentui/agent-activity";
 import { MessageScroller } from "@chef/ui/agentui/message-scroller";
 import { StreamingResponse } from "@chef/ui/agentui/streaming-response";
@@ -22,7 +28,6 @@ import {
 } from "react";
 
 import { TeaserFruit } from "../../../features/fruit-easter-egg";
-import { ApprovalModeControl } from "../../../features/select-approval-mode";
 import {
   harnessName,
   hasTraits,
@@ -595,7 +600,8 @@ export function MissionThread({
     traits: { effort: mission.effort, auto: mission.effortAuto ?? false },
   });
 
-  const [approvalMode, setApprovalMode] = useState(mission.approvalMode);
+  const approvalMode =
+    view.status === "ready" ? threadApprovalMode(view.snapshot.threadSettings) : mission.approvalMode;
 
   const catalog = useAccountModels(mission.agentAccountId);
   const selectedModel =
@@ -678,10 +684,6 @@ export function MissionThread({
       traits: { effort: mission.effort, auto: mission.effortAuto ?? false },
     });
   }, [mission.model, mission.effort, mission.effortAuto]);
-
-  useEffect(() => {
-    setApprovalMode(mission.approvalMode);
-  }, [mission.approvalMode]);
 
   useEffect(() => {
     setPrompt(projectIndependentValue);
@@ -874,11 +876,6 @@ export function MissionThread({
                       />
                     </>
                   )}
-                  <ApprovalModeControl
-                    value={approvalMode}
-                    onValueChange={setApprovalMode}
-                    disabled={sending}
-                  />
                 </>
               }
               submit={

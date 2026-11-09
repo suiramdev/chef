@@ -5,7 +5,11 @@ import path from "node:path";
 import type { SnapshotAgentAccount } from "@chef/protocol";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { expectNoPaneScrollAbove, expectReachableWithoutScrolling } from "./desktop-fixture";
+import {
+  expectNoPaneScrollAbove,
+  expectReachableWithoutScrolling,
+  setApprovalMode,
+} from "./desktop-fixture";
 import {
   choosePi,
   fixtureGenerations,
@@ -121,12 +125,7 @@ function scriptApproval(
 }
 
 async function askBeforeActions(window: Page) {
-  await window.getByRole("button", { name: "Approval mode: Auto", exact: true }).click();
-  await window.getByRole("menuitemradio", { name: "Ask before actions", exact: true }).click();
-
-  await expect(
-    window.getByRole("button", { name: "Approval mode: Ask", exact: true }),
-  ).toBeVisible();
+  await setApprovalMode(window, "ask");
 }
 
 async function openLiveActivity(activity: Locator) {

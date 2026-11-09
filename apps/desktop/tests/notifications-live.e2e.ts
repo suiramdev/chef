@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
+import { setApprovalMode } from "./desktop-fixture";
 import { choosePi, withPiDesktop, type PiFixture } from "./pi-fixture";
 
 type RecordedNotification = { title?: string; body?: string };
@@ -77,8 +78,7 @@ async function startApprovalMission(window: Page, pi: PiFixture): Promise<void> 
   const form = window.getByRole("form", { name: "New mission", exact: true });
 
   await choosePi(window, form);
-  await form.getByRole("button", { name: "Approval mode: Auto", exact: true }).click();
-  await window.getByRole("menuitemradio", { name: "Ask before actions", exact: true }).click();
+  await setApprovalMode(window, "ask");
   await form.getByLabel("Prompt", { exact: true }).fill(prompt);
   await form.getByRole("button", { name: "Start thread", exact: true }).click();
 

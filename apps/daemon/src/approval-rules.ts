@@ -1,9 +1,12 @@
 import { realpath } from "node:fs/promises";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { dirname, relative, resolve, sep } from "node:path";
 
 import type { ApprovalRule } from "@chef/domain";
 
 import type { AgentApprovalAction } from "./agents";
+import { inside, sensitiveNames, sensitiveSegments } from "./approval-guards";
+
+export { inside };
 
 export interface ApprovalWorkspace {
   repositoryId: string;
@@ -74,19 +77,6 @@ const readers: ReadonlySet<string> = new Set([
   "wc",
   "which",
 ]);
-
-// SAFETY: editing hook, editor or agent configuration can run code later, so these paths always ask.
-const sensitiveSegments: ReadonlySet<string> = new Set([
-  ".claude",
-  ".codex",
-  ".devcontainer",
-  ".git",
-  ".husky",
-  ".idea",
-  ".vscode",
-]);
-
-const sensitiveNames: ReadonlySet<string> = new Set([".envrc", ".mcp.json"]);
 
 const plainCharacter = /[A-Za-z0-9_@%+=:,./*?-]/;
 const subcommand = /^[a-z][a-z0-9:-]*$/;
@@ -171,14 +161,6 @@ function commandApproval(
           stored.words.every((word, index) => word === words[index])
         : stored.kind === "command" && stored.command === trimmed,
   };
-}
-
-export function inside(root: string, path: string): boolean {
-  const offset = relative(root, path);
-
-  return (
-    offset === "" || (!isAbsolute(offset) && offset !== ".." && !offset.startsWith(`..${sep}`))
-  );
 }
 
 // SAFETY: resolve the deepest existing ancestor so a symlink cannot carry an edit outside the workspace.

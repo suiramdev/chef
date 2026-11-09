@@ -6,8 +6,8 @@ import type { ApprovalQuestion, Mission } from "@chef/domain";
 import { Effect } from "effect";
 
 import type { AgentApprovalDecision, AgentRequest } from "../agents";
+import { actionGuard } from "../approval-guards";
 import {
-  inside,
   rememberableApproval,
   type ApprovalScope,
   type RememberableApproval,
@@ -52,10 +52,16 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
     { scope, protectedDirectories }: ApprovalPolicy,
   ): AgentRequest["onApproval"] {
     return async ({ toolName, input, signal, callId, questions, action }) => {
-      const target = action?.kind === "file-edit" ? resolve(scope.cwd, action.path) : null;
-      const guarded =
-        target !== null &&
-        protectedDirectories.some((directory) => inside(resolve(directory), target));
+      const guard = actionGuard(
+        {
+          cwd: scope.cwd,
+          workspaces: scope.workspaces.map((workspace) => resolve(workspace.workspacePath)),
+          protectedDirectories,
+        },
+        action,
+      );
+
+      const guarded = guard !== null;
 
       const remembered = action && !guarded ? await rememberableApproval(scope, action) : null;
       const allowed =
@@ -68,7 +74,7 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
         return { decision: "deny", message: "This run has stopped.", interrupt: true };
 
       // SAFETY: auto mode approves actions, never the user's own decisions: questions always ask.
-      // SAFETY: a path inside a protected checkout always asks, even in auto mode or under a remembered rule.
+      // SAFETY: a guarded action (protected checkout, sensitive file, critical removal, force push, sudo, downloaded script…) always asks, even in auto mode or under a remembered rule.
       if (!guarded && !questions && (run.parent ?? run).mission.approvalMode === "auto")
         return { decision: "allow" };
 
@@ -119,6 +125,7 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
               input,
               questions,
               alwaysAllow: remembered ? { label: remembered.label } : undefined,
+              reason: guard ?? undefined,
             },
             {
               type: "run-status",

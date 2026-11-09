@@ -1,4 +1,10 @@
-import type { PromptMention, PullRequest, Repository, Mission } from "@chef/domain";
+import {
+  threadApprovalMode,
+  type PromptMention,
+  type PullRequest,
+  type Repository,
+  type Mission,
+} from "@chef/domain";
 import { useRef, useState } from "react";
 
 import { desktop, useDesktopState } from "../../../shared/api";
@@ -57,7 +63,10 @@ export function useMissionPrompt(
           model: mission.model,
           effort: mission.effort,
           effortAuto: mission.effortAuto ?? false,
-          approvalMode: mission.approvalMode,
+          approvalMode:
+            view.status === "ready"
+              ? threadApprovalMode(view.snapshot.threadSettings)
+              : mission.approvalMode,
           delivery,
         });
       } finally {

@@ -1,9 +1,17 @@
 import { IconArrowCornerDownRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowCornerDownRight";
 import { IconBubbleText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleText";
+import { IconHand5Finger } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconHand5Finger";
 import { IconListBullets } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconListBullets";
-import type { ThreadSettings as Settings, PromptDelivery } from "@chef/domain";
+import { IconShield } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShield";
+import { IconShieldCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShieldCheck";
+import {
+  threadApprovalMode,
+  type ApprovalMode,
+  type PromptDelivery,
+  type ThreadSettings as Settings,
+} from "@chef/domain";
 import { Toggle } from "@chef/ui/components/toggle";
-import { useRef, useState } from "react";
+import { type ComponentType, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
 import { SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
@@ -24,28 +32,73 @@ const deliveries = [
   },
 ] as const;
 
+const approvals = [
+  {
+    value: "auto",
+    label: "Auto",
+    icon: IconShieldCheck,
+    description: "Agents run commands and edit files without asking first.",
+  },
+  {
+    value: "ask",
+    label: "Ask",
+    icon: IconHand5Finger,
+    description: "Agents wait for your approval before running commands or editing files.",
+  },
+] as const;
+
+function ToggleGroup<Value extends string>({
+  label,
+  value,
+  options,
+  onChoose,
+}: {
+  label: string;
+  value: Value;
+  options: ReadonlyArray<{
+    value: Value;
+    label: string;
+    icon: ComponentType<{ "aria-hidden"?: boolean | "true" }>;
+  }>;
+  onChoose(next: Value): void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="flex shrink-0 gap-0.5 rounded-lg border bg-background p-0.5"
+    >
+      {options.map(({ value: option, label: text, icon: Icon }) => (
+        <Toggle
+          key={option}
+          size="sm"
+          pressed={value === option}
+          onPressedChange={() => onChoose(option)}
+        >
+          <Icon aria-hidden="true" />
+          {text}
+        </Toggle>
+      ))}
+    </div>
+  );
+}
+
 export function ThreadSettings({ settings }: { settings: Settings }) {
   const [error, setError] = useState<string>();
   const [announcement, setAnnouncement] = useState("");
   const saving = useRef(false);
-  const selected = deliveries.find((item) => item.value === settings.busyDelivery)!;
+  const approvalMode = threadApprovalMode(settings);
+  const delivery = deliveries.find((item) => item.value === settings.busyDelivery)!;
+  const approval = approvals.find((item) => item.value === approvalMode)!;
 
-  async function choose(busyDelivery: PromptDelivery) {
-    if (saving.current || busyDelivery === settings.busyDelivery) return;
+  async function save(next: Settings, message: string) {
+    if (saving.current) return;
     saving.current = true;
     setError(undefined);
 
     try {
-      await desktop.request({
-        type: "set-thread-settings",
-        settings: { ...settings, busyDelivery },
-      });
-
-      setAnnouncement(
-        busyDelivery === "queue"
-          ? "Messages sent while the agent works are queued."
-          : "Messages sent while the agent works steer it.",
-      );
+      await desktop.request({ type: "set-thread-settings", settings: next });
+      setAnnouncement(message);
     } catch (cause) {
       setError(userMessage(cause));
     } finally {
@@ -53,31 +106,54 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
     }
   }
 
+  function chooseDelivery(busyDelivery: PromptDelivery) {
+    if (busyDelivery === settings.busyDelivery) return;
+
+    void save(
+      { ...settings, busyDelivery },
+      busyDelivery === "queue"
+        ? "Messages sent while the agent works are queued."
+        : "Messages sent while the agent works steer it.",
+    );
+  }
+
+  function chooseApproval(next: ApprovalMode) {
+    if (next === approvalMode) return;
+
+    void save(
+      { ...settings, approvalMode: next },
+      next === "auto"
+        ? "Agents now act without asking for approval."
+        : "Agents now ask before acting.",
+    );
+  }
+
   return (
     <SettingsSection title="Thread">
       <div className={settingsCard}>
         <SettingsRow
+          icon={<IconShield />}
+          title="Approve agent actions"
+          description={approval.description}
+        >
+          <ToggleGroup
+            label="Approve agent actions"
+            value={approvalMode}
+            options={approvals}
+            onChoose={chooseApproval}
+          />
+        </SettingsRow>
+        <SettingsRow
           icon={<IconBubbleText />}
           title="While the agent is working"
-          description={selected.description}
+          description={delivery.description}
         >
-          <div
-            role="group"
-            aria-label="While the agent is working"
-            className="flex shrink-0 gap-0.5 rounded-lg border bg-background p-0.5"
-          >
-            {deliveries.map(({ value, label, icon: Icon }) => (
-              <Toggle
-                key={value}
-                size="sm"
-                pressed={settings.busyDelivery === value}
-                onPressedChange={() => void choose(value)}
-              >
-                <Icon aria-hidden="true" />
-                {label}
-              </Toggle>
-            ))}
-          </div>
+          <ToggleGroup
+            label="While the agent is working"
+            value={settings.busyDelivery}
+            options={deliveries}
+            onChoose={chooseDelivery}
+          />
         </SettingsRow>
       </div>
       {error && (

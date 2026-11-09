@@ -1,5 +1,6 @@
 import { RequestFailed } from "@chef/client-runtime/connection";
 import type { TranscriptItem } from "@chef/client-runtime/transcript";
+import { threadApprovalMode } from "@chef/domain";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import {
@@ -112,7 +113,9 @@ export default function MissionScreen() {
           prompt: prompt.trim(),
           model: mission.model,
           effort: mission.effort,
-          approvalMode: mission.approvalMode,
+          approvalMode: environment?.snapshot
+            ? threadApprovalMode(environment.snapshot.threadSettings)
+            : mission.approvalMode,
           context: { mentions: [], attachmentIds: [] },
         },
         "thread-ack",
