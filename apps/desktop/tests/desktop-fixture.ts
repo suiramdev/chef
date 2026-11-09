@@ -224,6 +224,9 @@ export async function withDesktop(
           args: [`--user-data-dir=${path.join(dataDirectory, "profile")}`, "--mute-audio"],
           cwd: packageDirectory,
           env,
+          recordVideo: process.env.CHEF_E2E_VIDEO_DIR
+            ? { dir: process.env.CHEF_E2E_VIDEO_DIR, size: { width: 1280, height: 840 } }
+            : undefined,
         });
 
         const window = await app.firstWindow();

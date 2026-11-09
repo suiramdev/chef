@@ -45,6 +45,7 @@ const route = OPENROUTER_API_KEY
 
 const secondsPerFrame = 1.25;
 const pollInterval = 1500;
+const holdOnResult = 3000;
 
 const steerText =
   "Change of plan: our scheduler's integration test only fails under load in CI and never locally. Work out which race could cause it before you answer.";
@@ -181,9 +182,11 @@ function steerProof(requests: readonly WireRequest[]) {
 }
 
 async function expandActivity(window: Page) {
-  const collapsed = window.locator(
-    'section:is([aria-label="Agent activity"], [aria-label="Delegated mission"]) button[aria-expanded="false"]',
-  );
+  const collapsed = window
+    .locator(
+      'section:is([aria-label="Agent activity"], [aria-label="Delegated mission"]) button[aria-expanded="false"]',
+    )
+    .filter({ visible: true });
 
   while ((await collapsed.count()) > 0) await collapsed.first().click();
 }
@@ -228,6 +231,8 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
       );
 
       await window.emulateMedia({ reducedMotion: "reduce" });
+
+      console.log(`MARK launched ${Date.now()}`);
 
       expect(
         (
@@ -289,6 +294,7 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
       };
 
       await test.step("a steer raises effort inside the running turn", async () => {
+        console.log(`MARK start a steer raises effort inside the running turn ${Date.now()}`);
         await startMission(
           "Run `sleep 60` in the shell, then list the files in the current directory. Keep your answer to one line.",
         );
@@ -323,11 +329,14 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
 
         await steered.scrollIntoViewIfNeeded();
         await capture();
+        await window.waitForTimeout(holdOnResult);
 
         await expect(stopAgent).toHaveCount(0, { timeout: 300_000 });
 
         await expandActivity(window);
+        await steered.scrollIntoViewIfNeeded();
         await capture();
+        await window.waitForTimeout(holdOnResult);
 
         const audit = await auditEffort(window);
         const proof = {
@@ -350,6 +359,10 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
       });
 
       await test.step("three failed reads make Auto re-judge the running turn", async () => {
+        console.log(
+          `MARK start three failed reads make Auto re-judge the running turn ${Date.now()}`,
+        );
+
         await startMission(
           "Verify the deploy health check. Use your read tool (not the shell) to read these three files, one read call each, in this order: ./health.ok, ./status/health.json, ./deploy/health.log. Then run `sleep 20` in the shell. Then report in one sentence what you found.",
         );
@@ -395,6 +408,7 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
       });
 
       await test.step("the agent raises its own effort with set_effort", async () => {
+        console.log(`MARK start the agent raises its own effort with set_effort ${Date.now()}`);
         const before = wire.requests.length;
 
         await startMission(
@@ -409,6 +423,7 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
 
         await raised.scrollIntoViewIfNeeded();
         await capture();
+        await window.waitForTimeout(holdOnResult);
 
         await expect(stopAgent).toHaveCount(0, { timeout: 300_000 });
 
@@ -439,6 +454,7 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
       });
 
       await test.step("a parent agent starts its child at a chosen effort", async () => {
+        console.log(`MARK start a parent agent starts its child at a chosen effort ${Date.now()}`);
         const before = wire.requests.length;
 
         await startMission(
@@ -457,6 +473,7 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
 
         await expandActivity(window);
         await capture();
+        await window.waitForTimeout(holdOnResult);
 
         const audit = await auditEffort(window);
         const childStart = audit.changes.find((change) => change.reason === "agent");
