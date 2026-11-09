@@ -10,7 +10,11 @@ import type {
   ClassifierResult,
 } from "@earendil-works/pi-ai";
 
-import { resolveAutoEffort, type ClassifierRuntime } from "../src/threads/EffortResolver";
+import {
+  resolveAutoEffort,
+  type ClassifierRuntime,
+  type TurnProgress,
+} from "../src/threads/EffortResolver";
 
 // SAFETY: the resolver reads only `provider` and `id` off the classifier model, so a two-field stand-in is enough for the tests.
 const classifier = { provider: "typesafe", id: "jev-latest" } as ClassifierModel<ClassifierApi>;
@@ -151,5 +155,49 @@ describe("resolveAutoEffort", () => {
 
     expect(resolved.level).toBeUndefined();
     expect(resolved.usage).not.toBeNull();
+  });
+
+  test("re-judging a running turn adds its progress after the first judgement's unchanged instructions", async () => {
+    const progress: TurnProgress = {
+      reason: "steer",
+      steer: "It only fails under load, in CI.",
+      toolCalls: 2,
+      consecutiveFailures: 0,
+      failedToolNames: [],
+      current: "low",
+    };
+
+    const { pi, contexts } = stub({});
+
+    await resolveAutoEffort({ ...base, pi });
+    await resolveAutoEffort({ ...base, pi, progress });
+
+    const [first, rejudged] = contexts.map((context) => context.questions.effort.instructions);
+
+    expect(first).not.toContain("already under way");
+    expect(rejudged?.startsWith(first!)).toBe(true);
+    expect(rejudged).toEndWith("Judge the problem as it now stands.");
+    expect(contexts[0]!.state.progress).toBeUndefined();
+    expect(contexts[1]!.state.progress).toMatchObject({ reason: "steer", currentEffort: "low" });
+  });
+
+  test("a running turn is re-judged even when its original prompt was an acknowledgement", async () => {
+    const { pi, calls } = stub({});
+
+    await resolveAutoEffort({
+      ...base,
+      pi,
+      prompt: "thanks!",
+      progress: {
+        reason: "tool-failures",
+        steer: null,
+        toolCalls: 3,
+        consecutiveFailures: 3,
+        failedToolNames: ["bash", "bash", "bash"],
+        current: "low",
+      },
+    });
+
+    expect(calls()).toBe(1);
   });
 });

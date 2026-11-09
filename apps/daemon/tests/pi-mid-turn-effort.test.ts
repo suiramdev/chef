@@ -13,7 +13,6 @@ import { openPiSession } from "../src/engines/pi/PiSession";
 import { attempt, runPromise } from "../src/errors";
 import { SecretStore } from "../src/secrets";
 
-// SAFETY: the wire provider authenticates with a literal models.json key, so sessions never read or write this store.
 const noCredentials: PiCredentialDatabase = {
   piCredential: async () => null,
   piCredentialTypes: async () => [],
@@ -36,13 +35,12 @@ const sse = (events: readonly object[]) =>
 
 const usage = { input_tokens: 10, output_tokens: 5, total_tokens: 15 };
 
-// SAFETY: one reply calls a tool the session doesn't have, so Pi answers it with a tool error and asks the model again in the same turn; the next reply ends the turn.
-const toolCallReply = (id: string) => {
+const unknownToolCallReply = (id: string) => {
   const item = {
     type: "function_call",
     id: "fc_1",
     call_id: "call_1",
-    name: "nope",
+    name: "missing_tool",
     arguments: "{}",
   };
 
@@ -81,21 +79,20 @@ const configurationUpdates = (request: ResponsesRequest | undefined) =>
 
 interface Wire {
   readonly requests: ResponsesRequest[];
-  readonly pending: Promise<void>;
-  readonly release: () => void;
+  readonly firstRequestArrived: Promise<void>;
+  readonly releaseFirstReply: () => void;
   readonly runtime: PiRuntime;
   readonly cwd: string;
 }
 
 const levels = { low: "low", medium: "medium", high: "high" };
 
-// SAFETY: a local Responses endpoint that records every request body and holds the turn's first reply until the test has changed effort, so the change provably lands while that turn is streaming.
 async function openWire(
   directory: string,
 ): Promise<Wire & { readonly close: () => Promise<void> }> {
   const requests: ResponsesRequest[] = [];
   const held = Promise.withResolvers<void>();
-  const pending = Promise.withResolvers<void>();
+  const firstRequestArrived = Promise.withResolvers<void>();
 
   const server = Bun.serve({
     port: 0,
@@ -107,10 +104,10 @@ async function openWire(
       requests.push(body);
 
       if (requests.length === 1) {
-        pending.resolve();
+        firstRequestArrived.resolve();
         await held.promise;
 
-        return toolCallReply("resp_1");
+        return unknownToolCallReply("resp_1");
       }
 
       return textReply(`resp_${requests.length}`);
@@ -158,8 +155,8 @@ async function openWire(
 
   return {
     requests,
-    pending: pending.promise,
-    release: held.resolve,
+    firstRequestArrived: firstRequestArrived.promise,
+    releaseFirstReply: held.resolve,
     runtime,
     cwd,
     close: async () => {
@@ -184,13 +181,12 @@ const withWire = (use: (wire: Wire) => Promise<void>) =>
     ),
   );
 
-// SAFETY: starts a turn, changes its effort once the turn's first model request is in flight and unanswered, then lets the turn finish and reports what the change returned and how the turn ended.
-const midTurnChange = (
+const changeEffortWhileFirstRequestHeld = (
   runtime: PiRuntime,
   cwd: string,
   model: string,
-  pending: Promise<void>,
-  release: () => void,
+  firstRequestArrived: Promise<void>,
+  releaseFirstReply: () => void,
 ) =>
   runPromise(
     Effect.scoped(
@@ -203,14 +199,15 @@ const midTurnChange = (
           resume: Option.none(),
         });
 
-        const supported = yield* session.turnEffort.supported;
+        const keepsPromptCache = yield* session.turnEffort.keepsPromptCache;
+        const appliedBeforeTurn = yield* session.turnEffort.applyToRunningTurn("high");
 
         yield* session.startTurn({ prompt: "Fix the flaky test." });
-        yield* Effect.promise(() => pending);
+        yield* Effect.promise(() => firstRequestArrived);
 
-        const applied = yield* session.turnEffort.apply("high");
+        const applied = yield* session.turnEffort.applyToRunningTurn("high");
 
-        release();
+        releaseFirstReply();
 
         const events: EngineEvent[] = [];
         const exit = yield* session.events.pipe(
@@ -218,21 +215,38 @@ const midTurnChange = (
           Effect.exit,
         );
 
-        return { supported, applied, completed: Exit.isSuccess(exit), events };
+        return {
+          keepsPromptCache,
+          appliedBeforeTurn,
+          applied,
+          completed: Exit.isSuccess(exit),
+          events,
+        };
       }),
     ),
   );
 
 describe("mid-turn effort", () => {
   test("a model with supportsMidConvoEffort takes the change in the running turn as a configuration_update item, keeping reasoning.effort and its cache", () =>
-    withWire(async ({ requests, pending, release, runtime, cwd }) => {
-      const result = await midTurnChange(runtime, cwd, "wire/luna", pending, release);
+    withWire(async ({ requests, firstRequestArrived, releaseFirstReply, runtime, cwd }) => {
+      const result = await changeEffortWhileFirstRequestHeld(
+        runtime,
+        cwd,
+        "wire/luna",
+        firstRequestArrived,
+        releaseFirstReply,
+      );
 
-      expect(result).toMatchObject({ supported: true, applied: true, completed: true });
+      expect(result).toMatchObject({
+        keepsPromptCache: true,
+        appliedBeforeTurn: false,
+        applied: true,
+        completed: true,
+      });
+
       expect(result.events.filter((event) => event.type === "turn.started")).toHaveLength(1);
       expect(requests).toHaveLength(2);
 
-      // SAFETY: one turn, two model requests; the request-level effort never moves, so the cached prefix survives, and the turn's second request ends with the new level.
       expect(requests.map((request) => request.reasoning?.effort)).toEqual(["medium", "medium"]);
       expect(configurationUpdates(requests[0])).toEqual(["low"]);
       expect(configurationUpdates(requests[1])).toEqual(["low", "high"]);
@@ -244,10 +258,22 @@ describe("mid-turn effort", () => {
     }));
 
   test("a model without it leaves the running turn untouched and finishes without an error", () =>
-    withWire(async ({ requests, pending, release, runtime, cwd }) => {
-      const result = await midTurnChange(runtime, cwd, "wire/plain", pending, release);
+    withWire(async ({ requests, firstRequestArrived, releaseFirstReply, runtime, cwd }) => {
+      const result = await changeEffortWhileFirstRequestHeld(
+        runtime,
+        cwd,
+        "wire/plain",
+        firstRequestArrived,
+        releaseFirstReply,
+      );
 
-      expect(result).toMatchObject({ supported: false, applied: false, completed: true });
+      expect(result).toMatchObject({
+        keepsPromptCache: false,
+        appliedBeforeTurn: false,
+        applied: false,
+        completed: true,
+      });
+
       expect(requests).toHaveLength(2);
       expect(requests.map((request) => request.reasoning?.effort)).toEqual(["low", "low"]);
       expect(requests.flatMap(configurationUpdates)).toEqual([]);

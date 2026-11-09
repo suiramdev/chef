@@ -131,11 +131,9 @@ export interface EngineRunOptions {
   readonly effort: AgentRequest["effort"];
 }
 
-// SAFETY: changes the effort of the turn already running, from its next model request, without restarting it. It is offered only where the change keeps the prompt cache (a per-message effort control on the wire); elsewhere `supported` is false and `apply` changes nothing, so the caller leaves the level to the next turn.
 export interface TurnEffortControl {
-  readonly supported: Effect.Effect<boolean>;
-  // SAFETY: true when the running turn takes the new level; false, with nothing changed, when no turn is running or the active model can't keep its cache.
-  readonly apply: (effort: EffortLevel) => Effect.Effect<boolean, EngineError>;
+  readonly keepsPromptCache: Effect.Effect<boolean>;
+  readonly applyToRunningTurn: (effort: EffortLevel) => Effect.Effect<boolean, EngineError>;
 }
 
 export interface EngineSession {

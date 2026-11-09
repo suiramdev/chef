@@ -520,8 +520,7 @@ export const openPiSession = (
         ),
       );
 
-    // SAFETY: asked of the session's current model, since setOptions may have switched it; a model Pi can't describe never takes a mid-turn change.
-    const midTurnEffort = Effect.suspend(() => {
+    const currentModelKeepsCache = Effect.suspend(() => {
       const current = session.model;
 
       return current
@@ -530,15 +529,15 @@ export const openPiSession = (
     });
 
     const running = () => turn !== undefined && !turn.finishing && !turn.interrupted;
+    const stillRunning = running;
 
     const turnEffort: TurnEffortControl = {
-      supported: midTurnEffort,
-      // SAFETY: Pi reads the thinking level again before the running turn's next model request, and its transport turns the change into a cache-preserving per-message control; the turn is never restarted. Without a running turn, or on a model that would lose its cache, nothing changes and the next turn applies its own level.
-      apply: (effort) =>
+      keepsPromptCache: currentModelKeepsCache,
+      applyToRunningTurn: (effort) =>
         Effect.gen(function* () {
           const level = yield* thinkingLevel(effort);
 
-          if (!running() || !(yield* midTurnEffort) || !running()) return false;
+          if (!running() || !(yield* currentModelKeepsCache) || !stillRunning()) return false;
 
           session.setThinkingLevel(level);
 

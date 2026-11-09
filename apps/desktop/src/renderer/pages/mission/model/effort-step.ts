@@ -5,7 +5,6 @@ import type { ActivityStep } from "./thread-projection";
 
 type EffortStep = Extract<ActivityStep, { kind: "effort" }>;
 
-// SAFETY: one whole sentence per case, so each reads on its own inside the agent activity, where it sits beside the turn's thinking and tool steps.
 export function effortStepText({ effort, previous, reason }: EffortStep): string {
   const level = effortLabels[effort];
 

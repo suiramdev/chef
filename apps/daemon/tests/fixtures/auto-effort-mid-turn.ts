@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase } from "@chef/database";
-import type { ThreadEvent } from "@chef/domain";
+import { EffortChangeReason, type EffortLevel, type ThreadEvent } from "@chef/domain";
 import {
   createFauxCore,
   createProvider,
@@ -19,11 +19,17 @@ import {
 } from "@earendil-works/pi-ai";
 import { Effect, Option, Schema } from "effect";
 
-import { AgentAccountManager } from "../../src/agent-accounts";
-import { PiRuntime } from "../../src/engines/pi/PiRuntime";
 import { attempt, runPromise } from "../../src/errors";
-import { SecretStore } from "../../src/secrets";
-import { act, bash, createPantry, isolate, reply, said, Threads } from "../controlled-pi";
+import {
+  act,
+  bash,
+  createPantry,
+  isolate,
+  piAccounts,
+  reply,
+  said,
+  Threads,
+} from "../controlled-pi";
 
 type EffortChanged = Extract<ThreadEvent, { type: "effort-changed" }>;
 
@@ -43,23 +49,21 @@ const usage = {
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.0001 },
 };
 
-// SAFETY: the judge answers from the trigger the classifier state names, so each test path reads a fixed decision: the first level, a failure streak, or a steer.
-const decisions: Record<string, string> = {
+const levelByTrigger: Record<EffortChangeReason, EffortLevel> = {
   initial: "medium",
   "tool-failures": "xhigh",
   steer: "high",
 };
 
-const decodeProgress = Schema.decodeUnknownOption(Schema.Struct({ reason: Schema.String }));
+const decodeProgress = Schema.decodeUnknownOption(Schema.Struct({ reason: EffortChangeReason }));
 
-const reasonOf = (context: ClassifierContext): string =>
+const reasonOf = (context: ClassifierContext): EffortChangeReason =>
   Option.match(decodeProgress(context.state.progress), {
     onNone: () => "initial",
     onSome: ({ reason }) => reason,
   });
 
-// SAFETY: one in-process provider stands in for a signed-in account: chat models on the openai-responses API, one advertising supportsMidConvoEffort and one without, plus a System One classifier model so Auto is available. The faux core streams replies without any network, and records the thinking level Pi asked each model request for.
-function autoProvider() {
+function fauxAccountWithClassifier() {
   const requests: ModelRequest[] = [];
   const judged: string[] = [];
   const steps: FauxResponseStep[] = [];
@@ -134,7 +138,7 @@ function autoProvider() {
             answers: {
               effort: {
                 type: "choice",
-                choice: decisions[reason] ?? "medium",
+                choice: levelByTrigger[reason],
                 probabilities: {},
                 confidence: 1,
               },
@@ -157,8 +161,7 @@ function autoProvider() {
   };
 }
 
-// SAFETY: the bash call holds the turn open until the gate file exists, so the test decides when Pi builds the turn's next model request; the text starts the assistant reply a steer waits for.
-const gated = (id: string, gate: string) =>
+const toolCallHeldUntil = (id: string, gate: string) =>
   fauxAssistantMessage(
     [
       fauxText("Checking the scheduler."),
@@ -183,27 +186,10 @@ await runPromise(
         await runPromise(
           attempt(async () => {
             const projectId = await database.createProject("Pantry", [repository]);
-            const pi = autoProvider();
-            const accounts = new AgentAccountManager(
-              database,
-              dataDirectory,
-              new PiRuntime({
-                dataDirectory,
-                database,
-                secrets: new SecretStore({
-                  directory: dataDirectory,
-                  backend: "file",
-                  hasSealedSecrets: () => database.hasSealedSecrets(),
-                }),
-                nativeProviders: [pi.provider],
-              }),
-            );
+            const pi = fauxAccountWithClassifier();
+            const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
 
-            const agentAccountId = (await database.snapshot()).agentAccounts.find(
-              (account) => account.harnessId === "pi",
-            )?.id;
-
-            assert.ok(agentAccountId, "Every database holds the default Pi account.");
+            await accounts.setDefault(agentAccountId, "faux/cached", null, false);
 
             const threads = new Threads(database, dataDirectory, accounts);
             const { manager } = threads;
@@ -262,7 +248,11 @@ await runPromise(
 
             const failuresGate = path.join(directory, "failures-gate");
 
-            pi.script(failing("flaky"), gated("wait", failuresGate), reply("Found the race."));
+            pi.script(
+              failing("flaky"),
+              toolCallHeldUntil("wait", failuresGate),
+              reply("Found the race."),
+            );
 
             const flaky = await start("faux/cached", "Fix the flaky scheduler test.");
 
@@ -296,7 +286,10 @@ await runPromise(
             const steerGate = path.join(directory, "steer-gate");
             const steering = "It only fails under load in CI, so find the race.";
 
-            pi.script(gated("hold", steerGate), reply("Looking at the scheduler lock."));
+            pi.script(
+              toolCallHeldUntil("hold", steerGate),
+              reply("Looking at the scheduler lock."),
+            );
 
             const steered = await start("faux/cached", "Make the scheduler test pass.");
 

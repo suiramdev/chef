@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -5,15 +6,12 @@ import path from "node:path";
 
 import { Option, Schema } from "effect";
 
-// SAFETY: one Anthropic Messages request as the model received it, reduced to what proves where an effort change landed. Auth headers are never kept.
 export interface WireRequest {
   readonly index: number;
   readonly at: number;
   readonly sessionId: string | null;
-  // SAFETY: the request-level effort; Pi keeps it fixed for models with supportsMidConvoEffort because it is part of the cached prompt.
   readonly requestEffort: string | null;
-  // SAFETY: the effort-only system messages in order; the last one is the level this request runs at.
-  readonly markers: readonly string[];
+  readonly effortMessages: readonly string[];
   readonly messages: readonly string[];
   readonly cacheReadTokens: number | null;
   readonly inputTokens: number | null;
@@ -25,22 +23,24 @@ const Body = Schema.Struct({
   messages: Schema.Array(Schema.Unknown),
 });
 
-const Marker = Schema.Struct({
+const EffortMessage = Schema.Struct({
   role: Schema.Literal("system"),
   output_config: Schema.Struct({ effort: Schema.String }),
 });
 
 const decodeBody = Schema.decodeUnknownOption(Schema.fromJsonString(Body));
-const decodeMarker = Schema.decodeUnknownOption(Marker);
+const decodeEffortMessage = Schema.decodeUnknownOption(EffortMessage);
 
 const CatalogEntry = Schema.Record(Schema.String, Schema.Unknown);
 const Catalog = Schema.Record(Schema.String, Schema.Record(Schema.String, CatalogEntry));
 const decodeCatalog = Schema.decodeUnknownSync(Schema.fromJsonString(Catalog));
+const decodeBaseUrl = Schema.decodeUnknownSync(Schema.Struct({ baseUrl: Schema.String }));
 
-const dropped = new Set([
+const hopByHop = new Set([
   "host",
   "connection",
   "content-length",
+  "content-encoding",
   "accept-encoding",
   "transfer-encoding",
 ]);
@@ -49,7 +49,7 @@ function forwardHeaders(headers: IncomingHttpHeaders): Headers {
   const forwarded = new Headers();
 
   for (const [name, value] of Object.entries(headers))
-    if (value !== undefined && !dropped.has(name))
+    if (value !== undefined && !hopByHop.has(name))
       forwarded.set(name, Array.isArray(value) ? value.join(", ") : value);
 
   return forwarded;
@@ -61,7 +61,6 @@ const firstNumber = (text: string, field: string): number | null => {
   return found === undefined ? null : Number(found);
 };
 
-// SAFETY: a local pass-through for one chat model: Pi sends that model's requests here (its catalog entry, copied unchanged except baseUrl), the proxy forwards them to the real endpoint and streams the answer back, recording each request body and the usage the provider reports.
 export async function recordModelWire(options: {
   readonly catalogFile: string;
   readonly api: string;
@@ -90,8 +89,7 @@ export async function recordModelWire(options: {
     const headers: Record<string, string> = {};
 
     answer.headers.forEach((value, name) => {
-      if (!["content-encoding", "content-length", "transfer-encoding"].includes(name))
-        headers[name] = value;
+      if (!hopByHop.has(name)) headers[name] = value;
     });
 
     outgoing.writeHead(answer.status, headers);
@@ -115,10 +113,10 @@ export async function recordModelWire(options: {
       at: Date.now(),
       sessionId: Array.isArray(header) ? (header[0] ?? null) : (header ?? null),
       requestEffort: body.value.output_config?.effort ?? null,
-      markers: body.value.messages.flatMap((message) =>
-        Option.match(decodeMarker(message), {
+      effortMessages: body.value.messages.flatMap((message) =>
+        Option.match(decodeEffortMessage(message), {
           onNone: () => [],
-          onSome: (marker) => [marker.output_config.effort],
+          onSome: (effortMessage) => [effortMessage.output_config.effort],
         }),
       ),
       // SAFETY: Anthropic's cache_control breakpoint moves to the newest message on every request by design, so it is left out when comparing what an earlier request already sent.
@@ -133,13 +131,14 @@ export async function recordModelWire(options: {
   });
 
   server.listen(0, "127.0.0.1");
-  await new Promise<void>((resolve) => server.once("listening", resolve));
+  await once(server, "listening");
 
   const { port } = server.address() as AddressInfo; // SAFETY: a TCP listener bound to 127.0.0.1 always reports an AddressInfo.
   const catalog = decodeCatalog(
     await readFile(
       path.join(
-        process.cwd(),
+        __dirname,
+        "..",
         "..",
         "..",
         "node_modules",
@@ -158,7 +157,7 @@ export async function recordModelWire(options: {
 
   if (!entry) throw new Error(`Pi's catalog has no ${options.modelId} on ${options.api}`);
 
-  const upstreamPath = new URL(String(entry.baseUrl)).pathname.replace(/\/$/, "");
+  const upstreamPath = new URL(decodeBaseUrl(entry).baseUrl).pathname.replace(/\/$/, "");
   const piDirectory = path.join(options.dataDirectory, "pi");
 
   await mkdir(piDirectory, { recursive: true, mode: 0o700 });

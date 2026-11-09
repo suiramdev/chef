@@ -13,6 +13,7 @@ import {
   type Mission,
   type MissionActivity,
   type MissionWorkspace,
+  type RunUsage,
 } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
 import { Effect, Schema, Stream } from "effect";
@@ -37,7 +38,7 @@ import { ApprovalBroker, type ApprovalRun } from "./ApprovalBroker";
 import type { AttachmentService } from "./AttachmentService";
 import { autoEffortMonitor, type AutoEffortMonitor } from "./AutoEffortMonitor";
 import { DelegationService } from "./DelegationService";
-import { resolveAutoEffort } from "./EffortResolver";
+import { resolveAutoEffort, type TurnProgress } from "./EffortResolver";
 import {
   makeEventProjector,
   type Coalescing,
@@ -103,9 +104,7 @@ export interface LiveRun extends ApprovalRun<LiveRun> {
   children: Map<string, LiveRun>;
   status: ThreadStatus;
   readonly threadId: string;
-  steering?: { session: EngineSession; projector: EventProjector };
-  // SAFETY: present only while an Auto turn runs; it re-judges the turn's effort on a steer or a streak of tool failures.
-  autoEffort?: AutoEffortMonitor;
+  steering?: { session: EngineSession; projector: EventProjector; autoEffort?: AutoEffortMonitor };
 }
 
 export interface ThreadCallbacks {
@@ -369,7 +368,7 @@ export class RunService {
           Effect.tap((accepted) =>
             accepted
               ? attempt(() => this.recordSteer(run, previous, prompt, requested)).pipe(
-                  Effect.tap(() => Effect.sync(() => run.autoEffort?.steered(prompt))),
+                  Effect.tap(() => Effect.sync(() => steering.autoEffort?.steered(prompt))),
                 )
               : Effect.void,
           ),
@@ -450,7 +449,6 @@ export class RunService {
         this.track(run, () => {
           run.ended = true;
           run.steering = undefined;
-          run.autoEffort = undefined;
 
           if (this.runs.get(threadId) === run) this.runs.delete(threadId);
         })
@@ -775,29 +773,46 @@ export class RunService {
 
         let effort = planned.level;
 
-        // SAFETY: Auto is resolved per message against this prompt (Pi applies effort per run and allows changing it mid-thread). When the classifier model cannot decide, fall back to the provider's default effort, and only then to the engine default (null). The classifier's usage is recorded as run metadata so the applied level stays auditable, mirroring title generation.
-        if (planned.auto) {
-          const resolved = await resolveAutoEffort({
+        const judgeEffort = (signal: AbortSignal, progress?: TurnProgress) =>
+          resolveAutoEffort({
             pi: agent.pi,
             model,
             prompt,
             ceiling: agent.autoEffortCeiling,
-            signal: run.controller.signal,
+            signal,
+            progress,
           });
 
-          if (resolved.usage)
-            await this.emit(run, [
-              { type: "run-usage", phase: "metadata", sessionId: null, report: resolved.usage },
-            ]);
+        const classifierUsage = (report: RunUsage): EventBody => ({
+          type: "run-usage",
+          phase: "metadata",
+          sessionId: null,
+          report,
+        });
+
+        // SAFETY: Auto is resolved per message against this prompt (Pi applies effort per run and allows changing it mid-thread). When the classifier model cannot decide, fall back to the provider's default effort, and only then to the engine default (null). The classifier's usage is recorded as run metadata so the applied level stays auditable, mirroring title generation.
+        if (planned.auto) {
+          const resolved = await judgeEffort(run.controller.signal);
 
           // SAFETY: the applicable provider default is the account default effort only when the Mission also uses the account default model, mirroring the non-Auto resolution; otherwise fall straight to the engine default (null).
           const fallbackEffort = run.mission.model === null ? agent.defaultEffort : null;
           effort = resolved.level ?? fallbackEffort;
 
-          if (resolved.level)
-            await this.emit(run, [
-              { type: "effort-changed", effort: resolved.level, previous: null, reason: "initial" },
-            ]);
+          const recorded: EventBody[] = [
+            ...(resolved.usage ? [classifierUsage(resolved.usage)] : []),
+            ...(resolved.level
+              ? [
+                  {
+                    type: "effort-changed" as const,
+                    effort: resolved.level,
+                    previous: null,
+                    reason: "initial" as const,
+                  },
+                ]
+              : []),
+          ];
+
+          if (recorded.length > 0) await this.emit(run, recorded);
         }
 
         const approve = this.approvals.permission(run, {
@@ -857,31 +872,23 @@ export class RunService {
             images: attached.images,
           },
           (session) => {
-            run.steering = { session, projector: projection };
+            if (!planned.auto) {
+              run.steering = { session, projector: projection };
 
-            if (!planned.auto) return projection.run(session);
+              return projection.run(session);
+            }
 
             const monitor = autoEffortMonitor({
               control: session.turnEffort,
               initial: effort,
-              resolve: (progress, signal) =>
-                resolveAutoEffort({
-                  pi: agent.pi,
-                  model,
-                  prompt,
-                  ceiling: agent.autoEffortCeiling,
-                  signal,
-                  progress,
-                }),
-              usage: (report) =>
-                this.emit(run, [{ type: "run-usage", phase: "metadata", sessionId: null, report }]),
+              resolve: (progress, signal) => judgeEffort(signal, progress),
+              usage: (report) => this.emit(run, [classifierUsage(report)]),
               changed: (change) => this.emit(run, [{ type: "effort-changed", ...change }]),
               signal: run.controller.signal,
             });
 
-            run.autoEffort = monitor;
+            run.steering = { session, projector: projection, autoEffort: monitor };
 
-            // SAFETY: the monitor reads the turn's tool activity as it streams; the projector still consumes every event unchanged.
             return projection
               .run({
                 ...session,
@@ -889,14 +896,7 @@ export class RunService {
                   Stream.tap((event) => Effect.sync(() => monitor.observe(event))),
                 ),
               })
-              .pipe(
-                Effect.ensuring(
-                  Effect.promise(async () => {
-                    if (run.autoEffort === monitor) run.autoEffort = undefined;
-                    await monitor.close();
-                  }),
-                ),
-              );
+              .pipe(Effect.ensuring(Effect.promise(() => monitor.close())));
           },
         );
 

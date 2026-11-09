@@ -180,6 +180,10 @@ export const defaultAutoEffortCeiling: EffortLevel = "xhigh";
 // SAFETY: Auto never drops below light reasoning for a real task; off and minimal stay reachable only through a manual choice.
 export const autoEffortFloor: EffortLevel = "low";
 
+export const EffortChangeReason = Schema.Literals(["initial", "steer", "tool-failures"]);
+
+export type EffortChangeReason = typeof EffortChangeReason.Type;
+
 export const ApprovalMode = Schema.Literals(["ask", "auto"]);
 
 export type ApprovalMode = typeof ApprovalMode.Type;
@@ -1230,13 +1234,12 @@ export const ThreadEvent = Schema.Union([
     status: ThreadStatus,
     message: Schema.NullOr(Schema.String),
   }),
-  // SAFETY: Auto's effort for a run: its first pick, then each change made while the turn runs. Structured, not prose, so the thread renders it as a step of the agent's activity beside its thinking.
   Schema.Struct({
     ...ThreadIdentity,
     type: Schema.Literal("effort-changed"),
     effort: EffortLevel,
     previous: Schema.NullOr(EffortLevel),
-    reason: Schema.Literals(["initial", "steer", "tool-failures"]),
+    reason: EffortChangeReason,
   }),
   Schema.Struct({
     ...ThreadIdentity,
