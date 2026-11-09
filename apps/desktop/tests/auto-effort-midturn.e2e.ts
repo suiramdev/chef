@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -7,6 +7,7 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { withDesktop } from "./desktop-fixture";
+import { recordModelWire, type WireRequest } from "./model-wire-recorder";
 
 // SAFETY: this showcase drives the real packaged app against live models: TypeSafe's Jev decides Auto effort and Claude Sonnet 5.5 (through OpenRouter or Anthropic), a model Pi marks supportsMidConvoEffort, runs the turns. It needs both API keys and network, so it is skipped unless both are set, keeping the default suite deterministic and offline. Run it after `bun run --cwd apps/desktop package` as `playwright test auto-effort-midturn.e2e.ts`; frames and the GIF land in AUTO_EFFORT_SHOT_DIR, or the test's output directory.
 const JEV_API_KEY = process.env.JEV_API_KEY;
@@ -19,12 +20,26 @@ const route = OPENROUTER_API_KEY
       providerName: "OpenRouter",
       modelName: "Anthropic: Claude Sonnet 5.5",
       environment: { OPENROUTER_API_KEY },
+      wire: {
+        catalogFile: "openrouter.json",
+        api: "anthropic-messages",
+        modelId: "anthropic/claude-sonnet-5.5",
+        provider: "openrouter",
+        upstream: "https://openrouter.ai",
+      },
     }
   : ANTHROPIC_API_KEY
     ? {
         providerName: "Anthropic",
         modelName: "Claude Sonnet 5.5",
         environment: { ANTHROPIC_API_KEY },
+        wire: {
+          catalogFile: "anthropic.json",
+          api: "anthropic-messages",
+          modelId: "claude-sonnet-5-5",
+          provider: "anthropic",
+          upstream: "https://api.anthropic.com",
+        },
       }
     : undefined;
 
@@ -81,9 +96,13 @@ async function assembleGif(frames: string, destination: string): Promise<void> {
 }
 
 // SAFETY: what the daemon recorded about Auto for the open Mission: one classifier usage report per decision and every effort event, so a run without a visible change still shows whether Auto re-judged the turn.
-async function auditEffort(
-  window: Page,
-): Promise<{ classifierCalls: string[]; decisions: number; efforts: string[] }> {
+async function auditEffort(window: Page): Promise<{
+  classifierCalls: string[];
+  decisions: number;
+  efforts: string[];
+  runs: number;
+  changes: Array<{ reason: string; previous: string | null; effort: string; at: string }>;
+}> {
   const missionId = /#\/missions\/([^/?]+)/.exec(window.url())?.[1];
 
   if (!missionId) throw new Error("Expected an open Mission");
@@ -113,6 +132,56 @@ async function auditEffort(
     classifierCalls: decisions,
     decisions: Math.max(0, ...counts.values()),
     efforts,
+    runs: new Set(
+      state.events.flatMap((event) => (event.type === "run-status" ? [event.runId] : [])),
+    ).size,
+    changes: state.events.flatMap((event) =>
+      event.type === "effort-changed"
+        ? [
+            {
+              reason: event.reason,
+              previous: event.previous,
+              effort: event.effort,
+              at: event.createdAt,
+            },
+          ]
+        : [],
+    ),
+  };
+}
+
+const lastMarker = (request: WireRequest | undefined) => request?.markers.at(-1) ?? null;
+
+// SAFETY: the wire-level proof that the steer's effort change reached the turn that was already running: the requests of one session (one Pi agent loop) before and after the steer, the level each ran at, the fixed request-level effort and whether the earlier request is an unchanged prefix of the later one.
+function steerProof(requests: readonly WireRequest[], steerText: string) {
+  const steered = requests.find((request) =>
+    request.messages.some((message) => message.includes(steerText)),
+  );
+
+  const session = steered
+    ? requests.filter((request) => request.sessionId === steered.sessionId)
+    : [];
+
+  const before = session.filter((request) => steered && request.index < steered.index);
+  const previous = before.at(-1);
+
+  return {
+    sessionRequests: session.map((request) => ({
+      request: request.index,
+      runsAt: lastMarker(request),
+      requestLevelEffort: request.requestEffort,
+      messages: request.messages.length,
+      carriesSteer: request === steered,
+      cacheReadTokens: request.cacheReadTokens,
+    })),
+    levelBeforeSteer: lastMarker(previous),
+    levelAfterSteer: lastMarker(steered),
+    requestLevelEffortFixed: new Set(session.map((request) => request.requestEffort)).size === 1,
+    earlierRequestIsPrefix:
+      previous !== undefined &&
+      steered !== undefined &&
+      previous.messages.every((message, index) => steered.messages[index] === message),
+    cacheReadTokensAfterSteer: steered?.cacheReadTokens ?? null,
   };
 }
 
@@ -145,8 +214,14 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
 
     const gif = path.join(output, "auto-effort-midturn.gif");
 
+    let closeWire = async () => {};
+
     // SAFETY: the GIF is assembled even when a live assertion fails, so a failed run still shows what the models did.
     try {
+      const wire = await recordModelWire({ ...route.wire, dataDirectory: desktop.dataDirectory });
+
+      closeWire = wire.close;
+
       const window = await desktop.launch({
         TYPESAFE_API_KEY: JEV_API_KEY,
         ...route.environment,
@@ -272,6 +347,26 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
       await expandActivity(window);
       await film.capture();
 
+      const steerAudit = await auditEffort(window);
+      const proof = {
+        runsInMission: steerAudit.runs,
+        effortEvents: steerAudit.changes,
+        wire: steerProof(wire.requests, "Change of plan: our scheduler"),
+      };
+
+      await writeFile(path.join(output, "midturn-proof.json"), JSON.stringify(proof, null, 2));
+      console.log(`Mid-turn proof: ${JSON.stringify(proof, null, 2)}`);
+
+      const initial = steerAudit.changes.find((change) => change.reason === "initial");
+      const steer = steerAudit.changes.find((change) => change.reason === "steer");
+
+      // SAFETY: one run, so the steer never started a new prompt send; within its single Pi session the request before the steer ran at the first pick and the request carrying the steer ran at the new level, with an unchanged earlier prefix and a fixed request-level effort.
+      expect(proof.runsInMission, "the steer stayed inside the running turn").toBe(1);
+      expect(proof.wire.levelBeforeSteer).toBe(initial?.effort);
+      expect(proof.wire.levelAfterSteer).toBe(steer?.effort);
+      expect(proof.wire.requestLevelEffortFixed).toBe(true);
+      expect(proof.wire.earlierRequestIsPrefix).toBe(true);
+
       // SAFETY: failure-streak scenario — reading three missing files fails three tool calls in a row (a shell command can be masked with `; echo $?`), which makes Auto re-judge the running turn; the sleep keeps the turn running while it decides.
       await startMission(
         "Verify the deploy health check. Use your read tool (not the shell) to read these three files, one read call each, in this order: ./health.ok, ./status/health.json, ./deploy/health.log. Then run `sleep 20` in the shell. Then report in one sentence what you found.",
@@ -322,6 +417,7 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
       await expandActivity(window);
       await film.capture();
     } finally {
+      await closeWire();
       await assembleGif(frames, gif);
       console.log(`Auto mid-turn effort GIF: ${gif}`);
     }
