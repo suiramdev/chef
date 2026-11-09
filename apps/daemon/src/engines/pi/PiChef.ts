@@ -303,7 +303,7 @@ export const delegateTool = (delegate: AgentDelegate): PiTool => ({
 export const effortTool = (control: AgentEffortControl): PiTool => ({
   name: effortToolName,
   label: "Set effort",
-  description: `Your reasoning effort for this turn starts at ${control.startsAt ?? "the model's default"}, chosen from the request before you saw the work. Raise it as soon as the work turns out more open than that (an unknown cause, a race, several viable designs); lower it when it turns out mechanical. It applies from your next step, at most three effort changes per turn.`,
+  description: `Your reasoning effort for this turn starts at ${control.startsAt ?? "the model's default"}, chosen from the request before you saw the work. Raise it as soon as the work turns out more open than that (an unknown cause, a race, several viable designs); lower it when it turns out mechanical. It applies from your next step.`,
   promptSnippet: "Raise or lower your reasoning effort for the rest of this turn.",
   parameters: {
     type: "object",

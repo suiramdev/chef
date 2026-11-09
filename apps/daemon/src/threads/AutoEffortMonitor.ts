@@ -8,10 +8,6 @@ import { isLowSignal, unresolved, type ResolvedEffort, type TurnProgress } from 
 
 const failureStreak = 3;
 
-const maxReevaluations = 3;
-
-const maxChanges = 3;
-
 type Trigger =
   | { readonly reason: "steer"; readonly steer: string; readonly failures: number }
   | { readonly reason: "tool-failures"; readonly failures: number };
@@ -48,7 +44,6 @@ export function autoEffortMonitor(options: AutoEffortMonitorOptions): AutoEffort
   const signal = AbortSignal.any([options.signal, closing.signal]);
 
   let current = options.initial;
-  let evaluations = 0;
   let changes = 0;
   let deferred = false;
   let streak = 0;
@@ -58,8 +53,7 @@ export function autoEffortMonitor(options: AutoEffortMonitorOptions): AutoEffort
   let busy = false;
   let work: Promise<void> = Promise.resolve();
 
-  const inert = () =>
-    deferred || signal.aborted || evaluations >= maxReevaluations || changes >= maxChanges;
+  const inert = () => deferred || signal.aborted;
 
   const apply = async (
     control: TurnEffortControl,
@@ -95,8 +89,6 @@ export function autoEffortMonitor(options: AutoEffortMonitorOptions): AutoEffort
       return;
     }
 
-    evaluations++;
-
     const changesBefore = changes;
     const progress: TurnProgress = {
       reason: trigger.reason,
@@ -114,10 +106,7 @@ export function autoEffortMonitor(options: AutoEffortMonitorOptions): AutoEffort
     const level = resolved.level;
     const overtaken = changes !== changesBefore;
 
-    const budgetSpent = changes >= maxChanges;
-
-    if (level === undefined || level === current || overtaken || budgetSpent || signal.aborted)
-      return;
+    if (level === undefined || level === current || overtaken || signal.aborted) return;
 
     await apply(control, level, trigger.reason);
   };
@@ -158,10 +147,6 @@ export function autoEffortMonitor(options: AutoEffortMonitorOptions): AutoEffort
 
     if (signal.aborted || !control) return refuse("This turn can't change its effort now.");
     if (level === current) return { text: `Effort is already ${level}.`, isError: false };
-    if (changes >= maxChanges)
-      return refuse(
-        `Effort has already changed ${maxChanges} times in this turn; it stays at ${current ?? "the default"}.`,
-      );
 
     return (await apply(control, level, "agent", reason))
       ? { text: `Effort is now ${level} from your next step.`, isError: false }
