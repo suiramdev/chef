@@ -238,7 +238,10 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
         "account",
       );
 
-    if (!prompt.text.trim()) return fail("Describe what you would like the agent to work on.");
+    // SAFETY: an empty prompt only prepares workspaces, so it needs repositories and carries no attachments.
+    if (!prompt.text.trim() && (project.repositories.length === 0 || attachments.length > 0))
+      return fail("Describe what you would like the agent to work on.");
+
     if (prompt.text.length > 16384)
       return fail("Shorten your prompt to 16,384 characters or fewer.");
 
@@ -397,7 +400,9 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
             <>
               {busy && (
                 <span role="status" className="text-xs">
-                  <ThinkingShimmer>Starting thread…</ThinkingShimmer>
+                  <ThinkingShimmer>
+                    {prompt.text.trim() ? "Starting thread…" : "Preparing workspace…"}
+                  </ThinkingShimmer>
                 </span>
               )}
               <PromptSubmit

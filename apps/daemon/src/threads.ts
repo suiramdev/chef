@@ -7,6 +7,7 @@ import type { Database } from "@chef/database";
 import {
   defaultMissionLayout,
   defaultMissionName,
+  emptyMissionLayout,
   type ThreadStatus,
   type MessageAttachment,
   type Project,
@@ -23,12 +24,14 @@ import { unsupportedEngineOption, type RequestedEngineOptions } from "./engines/
 import { EngineRegistry } from "./engines/EngineRegistry";
 import { attempt, runPromise } from "./errors";
 import { withoutGitEnvironment } from "./processes";
+import { RepositoryError } from "./projects";
 import { AttachmentService } from "./threads/AttachmentService";
 import type { Coalescing } from "./threads/EventProjector";
 import { makeGenerate } from "./threads/Generation";
 import { PromptAssembler } from "./threads/PromptAssembler";
 import { PromptQueue } from "./threads/PromptQueue";
 import { RunService, type ThreadCallbacks } from "./threads/RunService";
+import { acquireWorkspaces, missionBranch } from "./threads/Workspaces";
 
 export type { LiveRun } from "./threads/RunService";
 
@@ -142,7 +145,7 @@ export class ThreadManager {
 
   constructor(
     private readonly database: Database,
-    dataDirectory: string,
+    private readonly dataDirectory: string,
     private readonly accounts: AgentAccountManager,
     private readonly callbacks: ThreadCallbacks,
     coalescing?: Coalescing,
@@ -201,6 +204,8 @@ export class ThreadManager {
     )
       throw new ThreadError("Choose one base branch per Repository of this Project.", "repository");
 
+    if (!command.prompt.trim()) return this.prepare(mission, project, baseBranches);
+
     await this.runs.reserve(
       mission,
       project,
@@ -212,6 +217,43 @@ export class ThreadManager {
     );
 
     return mission;
+  }
+
+  // SAFETY: a Mission started without a prompt only prepares its workspaces; the Mission is saved inside the acquisition so a failure leaves no worktree, branch or Mission behind.
+  private async prepare(
+    mission: Mission,
+    project: Project,
+    baseBranches: ReadonlyMap<string, string>,
+  ): Promise<Mission> {
+    if (project.repositories.length === 0)
+      throw new ThreadError("Enter a prompt to start the thread.", "prompt");
+
+    let created = { ...mission, layout: emptyMissionLayout };
+
+    await acquireWorkspaces({
+      mission: created,
+      project,
+      repositoryIds: project.repositories.map((repository) => repository.id),
+      branch: mission.mode === "worktree" ? missionBranch("") : null,
+      baseBranches,
+      dataDirectory: this.dataDirectory,
+      signal: AbortSignal.timeout(10 * 60_000),
+      save: async (workspaces) => {
+        created = { ...created, workspaces };
+        await this.database.createMission(created);
+      },
+    }).catch((cause: unknown) => {
+      throw new ThreadError(
+        cause instanceof RepositoryError
+          ? cause.message
+          : "Chef couldn't prepare this thread's workspaces. Check the Repositories and try again.",
+        "repository",
+      );
+    });
+
+    await this.callbacks.snapshotChanged();
+
+    return created;
   }
 
   async send(command: SendMessageCommand): Promise<MessageDelivery> {

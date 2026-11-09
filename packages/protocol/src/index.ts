@@ -370,13 +370,21 @@ export const StartMissionCommand = Schema.Struct({
   effortAuto: Schema.optional(Schema.Boolean),
   approvalMode: ApprovalMode,
   mode: Schema.Literals(["worktree", "checkout"]),
-  prompt: ThreadPrompt,
+  // SAFETY: an empty prompt starts a Mission without a run, so it can carry no mentions or attachments.
+  prompt: Schema.String.check(Schema.isMaxLength(16384)),
   context: PromptContext,
   draftId: Schema.optional(DraftId),
   baseBranches: Schema.optional(
     Schema.Array(Schema.Struct({ repositoryId: UUID, branch: Schema.NonEmptyString })),
   ),
-});
+}).check(
+  Schema.makeFilter(
+    (command) =>
+      /\S/.test(command.prompt) ||
+      (command.context.mentions.length === 0 && command.context.attachmentIds.length === 0),
+    { message: "A Mission started without a prompt can't carry mentions or attachments" },
+  ),
+);
 
 export type StartMissionCommand = typeof StartMissionCommand.Type;
 

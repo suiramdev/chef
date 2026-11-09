@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -12,7 +12,6 @@ import {
   type Project,
   type Mission,
   type MissionActivity,
-  type MissionWorkspace,
 } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
 import { Effect, Schema } from "effect";
@@ -24,7 +23,7 @@ import type { EngineSession } from "../engines/Engine";
 import { EngineRegistry } from "../engines/EngineRegistry";
 import type { McpScope } from "../engines/pi/PiMcp";
 import { attempt, runPromise } from "../errors";
-import { inspectMissionCheckout, projectBaseBranch, withWorktree } from "../missions";
+import { inspectMissionCheckout } from "../missions";
 import { resolveSkill, type LocatedSkill } from "../prompt-context";
 import { skillLocation } from "../skills";
 import { ThreadError } from "../threads";
@@ -41,6 +40,7 @@ import {
 } from "./EventProjector";
 import type { Generate } from "./Generation";
 import type { PromptAssembler } from "./PromptAssembler";
+import { acquireWorkspaces, missionBranch } from "./Workspaces";
 
 const Title = Schema.Struct({
   title: Schema.NonEmptyString.check(Schema.isMaxLength(100)),
@@ -599,9 +599,8 @@ export class RunService {
                 ? project.repositories.map((repository) => repository.id)
                 : [];
 
-          const prepared: MissionWorkspace[] = [...run.mission.workspaces];
           const newRepositories = planned.filter(
-            (id) => !prepared.some((workspace) => workspace.repositoryId === id),
+            (id) => !run.mission.workspaces.some((workspace) => workspace.repositoryId === id),
           );
 
           const needsBranch = run.mission.mode === "worktree" && newRepositories.length > 0;
@@ -611,44 +610,20 @@ export class RunService {
 
           const branch = needsBranch ? missionBranch((await titling) || prompt) : null;
 
-          const acquire = async (index: number): Promise<void> => {
-            run.controller.signal.throwIfAborted();
-            const selected = newRepositories[index];
-
-            if (!selected) {
-              run.mission = { ...run.mission, workspaces: prepared };
+          await acquireWorkspaces({
+            mission: run.mission,
+            project,
+            repositoryIds: newRepositories,
+            branch,
+            baseBranches,
+            dataDirectory: this.dataDirectory,
+            signal: run.controller.signal,
+            save: async (workspaces) => {
+              run.mission = { ...run.mission, workspaces };
 
               await this.database.updateMission(run.mission);
-
-              return;
-            }
-
-            const repository = project.repositories.find((item) => item.id === selected)!;
-
-            if (run.mission.mode === "checkout") {
-              prepared.push({
-                repositoryId: repository.id,
-                ...(await inspectMissionCheckout(repository.repositoryPath, run.controller.signal)),
-              });
-
-              await acquire(index + 1);
-            } else {
-              await withWorktree(
-                repository,
-                branch!,
-                baseBranches.get(repository.id) ??
-                  (await projectBaseBranch(repository, run.controller.signal)),
-                join(this.dataDirectory, "worktrees", run.mission.id),
-                async (workspace) => {
-                  prepared.push(workspace);
-                  await acquire(index + 1);
-                },
-                run.controller.signal,
-              );
-            }
-          };
-
-          await acquire(0);
+            },
+          });
         });
 
         await this.callbacks.snapshotChanged();
@@ -848,24 +823,4 @@ export class RunService {
       ),
     );
   }
-}
-
-function missionBranch(summary: string): string {
-  const words =
-    summary
-      .normalize("NFKD")
-      .replace(/[̀-ͯ]/g, "")
-      .toLowerCase()
-      .match(/[a-z0-9]+/g) ?? [];
-
-  let slug = "";
-
-  for (const word of words.slice(0, 6)) {
-    const next = slug ? `${slug}-${word}` : word;
-
-    if (next.length > 30) break;
-    slug = next;
-  }
-
-  return `chef/${slug || "mission"}-${randomBytes(2).toString("hex")}`;
 }

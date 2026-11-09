@@ -343,6 +343,8 @@ export interface Database {
   updateDraft(draftId: string, draft: DraftContent): Promise<boolean>;
   deleteDraft(draftId: string): Promise<boolean>;
   markDraftLaunched(draftId: string, missionId: string): Promise<boolean>;
+  // SAFETY: creates a Mission and its primary thread without a run, for Missions started without a prompt.
+  createMission(mission: Mission): Promise<void>;
   // SAFETY: omitting threadId runs in the Mission's primary thread, whose id is the Mission id.
   beginThreadRun(
     mission: Mission,
@@ -1541,6 +1543,20 @@ export async function openDatabase(filename: string): Promise<Database> {
         VALUES (${mission.id}, ${mission.projectId}, ${workspace.repositoryId}, ${workspace.branch}, ${workspace.workspacePath})`;
     });
 
+  const insertMission = (mission: Mission) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO missions
+        (id, project_id, name, mode, harness_id, agent_account_id, model, effort, effort_auto, approval_mode, layout_json,
+          last_activity_at, last_read_at, archived_at)
+      VALUES (${mission.id}, ${mission.projectId}, ${mission.name}, ${mission.mode}, ${mission.harnessId},
+        ${mission.agentAccountId}, ${mission.model}, ${mission.effort}, ${mission.effortAuto ? 1 : 0}, ${mission.approvalMode},
+        ${JSON.stringify(mission.layout)}, ${mission.lastActivityAt}, ${mission.lastReadAt},
+        ${mission.archivedAt})`;
+
+      yield* saveWorkspaces(mission);
+    });
+
   const ensurePrimaryThread = (missionId: string) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -2590,6 +2606,28 @@ export async function openDatabase(filename: string): Promise<Database> {
           return rows.length !== 0;
         }),
       ),
+    createMission: (input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const mission = Schema.decodeUnknownSync(Mission)(input);
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const [account] = yield* sql<{ id: string }>`SELECT id FROM agent_accounts
+                WHERE id = ${mission.agentAccountId} AND harness_id = ${mission.harnessId}`;
+
+              if (!account)
+                return yield* Effect.fail(
+                  new Error("The Mission's account is missing or belongs to another harness"),
+                );
+
+              yield* insertMission(mission);
+              yield* ensurePrimaryThread(mission.id);
+            }),
+          );
+        }),
+      ),
     beginThreadRun: (input, runId, prompt, create, requested, threadId = input.id) =>
       runtime
         .runPromiseExit(
@@ -2608,15 +2646,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                   );
 
                 if (create) {
-                  yield* sql`INSERT INTO missions
-                (id, project_id, name, mode, harness_id, agent_account_id, model, effort, effort_auto, approval_mode, layout_json,
-                  last_activity_at, last_read_at, archived_at)
-              VALUES (${mission.id}, ${mission.projectId}, ${mission.name}, ${mission.mode}, ${mission.harnessId},
-                ${mission.agentAccountId}, ${mission.model}, ${mission.effort}, ${mission.effortAuto ? 1 : 0}, ${mission.approvalMode},
-                ${JSON.stringify(mission.layout)}, ${mission.lastActivityAt}, ${mission.lastReadAt},
-                ${mission.archivedAt})`;
-
-                  yield* saveWorkspaces(mission);
+                  yield* insertMission(mission);
                 } else {
                   const [existing] = yield* sql<{
                     projectId: string;

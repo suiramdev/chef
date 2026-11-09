@@ -3514,3 +3514,85 @@ test("the composer mentions a folder with @ and another Mission with #, and the 
     expect(recorded).not.toContain("Plan the menu");
   });
 });
+
+test("an empty prompt prepares the worktree and opens a clear workspace where a terminal and a first chat use it", async () => {
+  test.skip(process.platform === "win32", "Uses a real POSIX shell");
+  test.setTimeout(120_000);
+  await withPiDesktop(async (desktop, pi) => {
+    const repository = path.join(desktop.directory, "pantry");
+
+    await commitRepository(repository, { "README.txt": "Committed fixture\n" });
+
+    const { window, account } = await pi.launch({ SHELL: "/bin/sh", ENV: "/dev/null" });
+    const created = await window.evaluate(
+      (source) =>
+        globalThis.window.chef.request({
+          type: "create-project",
+          name: "Promptless",
+          sources: [{ type: "local", path: source }],
+        }),
+      repository,
+    );
+
+    if (created.type !== "project-created") throw new Error("Expected a real Project");
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
+    await choosePi(window, window, pi.modelName);
+    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+
+    await expect(window.getByText("Your workspace is clear.", { exact: true })).toBeVisible();
+    await expect(
+      window.getByText("Describe what you would like the agent to work on.", { exact: true }),
+    ).toHaveCount(0);
+
+    const missionOf = async () => {
+      const reply = await window.evaluate(() =>
+        globalThis.window.chef.request({ type: "snapshot" }),
+      );
+
+      if (reply.type !== "snapshot") throw new Error("Expected snapshot");
+      return reply.snapshot.missions.find((item) => item.projectId === created.projectId)!;
+    };
+
+    const mission = await missionOf();
+    const [workspace] = mission.workspaces;
+
+    expect(mission.name).toBe("New mission");
+    expect(mission.agentAccountId).toBe(account.id);
+    expect(mission.layout).toEqual({ rootId: null, panes: [], groups: [], splits: [] });
+    expect(mission.workspaces).toHaveLength(1);
+    expect(workspace!.branch).toMatch(/^chef\/thread-[0-9a-f]{4}$/);
+    expect(pi.server.conversationRequests()).toHaveLength(0);
+
+    await window.getByRole("button", { name: "Create a pane", exact: true }).click();
+    await window.getByRole("button", { name: "Add Terminal tab", exact: true }).click();
+    const terminal = window.getByRole("textbox", { name: "Terminal input", exact: true });
+
+    await expect(terminal).toBeEnabled();
+
+    await terminal.focus();
+    await terminal.pressSequentially("printf 'workspace:%s\\n' \"$PWD\"");
+    await terminal.press("Enter");
+
+    await expect(window.locator(".xterm-accessibility-tree")).toContainText(
+      `workspace:${workspace!.workspacePath}`,
+    );
+
+    await window.getByRole("button", { name: "Add pane", exact: true }).click();
+    await window.getByRole("button", { name: "Add Thread tab", exact: true }).click();
+    await window.getByLabel("Message", { exact: true }).fill("Work in the prepared worktree");
+    await window.getByRole("button", { name: "Send message", exact: true }).click();
+
+    await expect(
+      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+    ).toContainText("Fixture streamed reply.");
+
+    await expect(
+      window.getByRole("heading", { name: "Fixture conversation", exact: true }),
+    ).toBeVisible();
+
+    const continued = await missionOf();
+
+    expect(continued.name).toBe("Fixture conversation");
+    expect(continued.workspaces).toEqual(mission.workspaces);
+  });
+});

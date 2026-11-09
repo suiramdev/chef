@@ -394,7 +394,7 @@ export type MissionSplit = typeof MissionSplit.Type;
 
 export const MissionLayout = Schema.Struct({
   rootId: Schema.NullOr(Schema.NonEmptyString.check(Schema.isMaxLength(64))),
-  panes: Schema.Array(MissionPane).check(Schema.isMinLength(1), Schema.isMaxLength(32)),
+  panes: Schema.Array(MissionPane).check(Schema.isMaxLength(32)),
   groups: Schema.Array(MissionPaneGroup).check(Schema.isMaxLength(32)),
   splits: Schema.Array(MissionSplit).check(Schema.isMaxLength(31)),
 }).check(
@@ -468,6 +468,14 @@ export const defaultMissionLayout: MissionLayout = {
   rootId: "thread",
   panes: [{ id: "thread", kind: "thread", repositoryId: null, sessionId: null }],
   groups: [{ id: "thread", tabIds: ["thread"], activeTabId: "thread" }],
+  splits: [],
+};
+
+// SAFETY: Missions started without a prompt open on a clear workspace with no pane.
+export const emptyMissionLayout: MissionLayout = {
+  rootId: null,
+  panes: [],
+  groups: [],
   splits: [],
 };
 
