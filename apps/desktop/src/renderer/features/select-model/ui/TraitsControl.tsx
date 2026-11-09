@@ -1,5 +1,5 @@
 import { IconBrain } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBrain";
-import { effortLabels, type EffortLevel } from "@chef/domain";
+import type { EffortLevel } from "@chef/domain";
 import { ComposerControl } from "@chef/ui/components/composer";
 import {
   DropdownMenu,
@@ -11,7 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
 
-import { autoEffortLabel, type VisibleModel } from "../../../entities/agent-model";
+import { autoEffortLabel, effortLabels, type VisibleModel } from "../../../entities/agent-model";
 import type { ModelTraits } from "../model/selection";
 
 export function hasTraits(model: VisibleModel | undefined): model is VisibleModel {

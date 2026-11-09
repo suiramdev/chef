@@ -174,7 +174,9 @@ describe("thread Run outcome projection", () => {
               steps: entry.steps.map((step) =>
                 step.kind === "tool"
                   ? `${step.callId}:${entry.tools.find((item) => item.callId === step.callId)?.status}`
-                  : `${step.kind}:${step.text}`,
+                  : step.kind === "effort"
+                    ? `effort:${step.effort}`
+                    : `${step.kind}:${step.text}`,
               ),
             }
           : entry.kind === "message"
@@ -264,7 +266,9 @@ describe("thread Run outcome projection", () => {
     expect(
       projectThread(events).entries.map((entry) =>
         entry.kind === "activity"
-          ? entry.steps.map((step) => (step.kind === "tool" ? step.callId : step.text))
+          ? entry.steps.map((step) =>
+              step.kind === "tool" ? step.callId : step.kind === "effort" ? step.effort : step.text,
+            )
           : entry.kind === "message"
             ? `${entry.role}:${entry.text}`
             : entry.kind,

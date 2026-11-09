@@ -35,11 +35,7 @@ import { skillLocation } from "../skills";
 import { ThreadError } from "../threads";
 import { ApprovalBroker, type ApprovalRun } from "./ApprovalBroker";
 import type { AttachmentService } from "./AttachmentService";
-import {
-  autoEffortMonitor,
-  initialEffortNotice,
-  type AutoEffortMonitor,
-} from "./AutoEffortMonitor";
+import { autoEffortMonitor, type AutoEffortMonitor } from "./AutoEffortMonitor";
 import { DelegationService } from "./DelegationService";
 import { resolveAutoEffort } from "./EffortResolver";
 import {
@@ -800,7 +796,7 @@ export class RunService {
 
           if (resolved.level)
             await this.emit(run, [
-              { type: "notice", level: "info", text: initialEffortNotice(resolved.level) },
+              { type: "effort-changed", effort: resolved.level, previous: null, reason: "initial" },
             ]);
         }
 
@@ -879,7 +875,7 @@ export class RunService {
                 }),
               usage: (report) =>
                 this.emit(run, [{ type: "run-usage", phase: "metadata", sessionId: null, report }]),
-              notify: (text) => this.emit(run, [{ type: "notice", level: "info", text }]),
+              changed: (change) => this.emit(run, [{ type: "effort-changed", ...change }]),
               signal: run.controller.signal,
             });
 

@@ -174,17 +174,6 @@ export function effortRank(level: EffortLevel): number {
   return effortLevelOrder.indexOf(level);
 }
 
-// SAFETY: one display name per level, shared by the desktop's effort pickers and the daemon's Auto effort notices so both name a level the same way.
-export const effortLabels: Record<EffortLevel, string> = {
-  off: "Off",
-  minimal: "Minimal",
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-  xhigh: "Extra high",
-  max: "Max",
-};
-
 // SAFETY: Auto never bills the top tier by default; a provider's ceiling caps it at xhigh so only a manually chosen level reaches max, mirroring how a deliberate escalation is the only path to the most expensive reasoning.
 export const defaultAutoEffortCeiling: EffortLevel = "xhigh";
 
@@ -1240,6 +1229,14 @@ export const ThreadEvent = Schema.Union([
     type: Schema.Literal("run-status"),
     status: ThreadStatus,
     message: Schema.NullOr(Schema.String),
+  }),
+  // SAFETY: Auto's effort for a run: its first pick, then each change made while the turn runs. Structured, not prose, so the thread renders it as a step of the agent's activity beside its thinking.
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("effort-changed"),
+    effort: EffortLevel,
+    previous: Schema.NullOr(EffortLevel),
+    reason: Schema.Literals(["initial", "steer", "tool-failures"]),
   }),
   Schema.Struct({
     ...ThreadIdentity,

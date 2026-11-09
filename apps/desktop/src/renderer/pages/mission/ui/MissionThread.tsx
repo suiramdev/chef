@@ -52,6 +52,7 @@ import {
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { useCookingPhrase } from "../model/cooking-phrases";
+import { effortStepText } from "../model/effort-step";
 import { promptDelivery } from "../model/prompt-delivery";
 import type { ThreadMessage, Delegation, PrimaryActivity } from "../model/thread-projection";
 import type { ThreadState } from "../model/use-thread";
@@ -207,6 +208,20 @@ function PrimaryRunActivity({ activity }: { activity: PrimaryActivity }) {
             <div className="space-y-0.5">
               <p className="text-xs font-medium">Thinking</p>
               <p className="whitespace-pre-wrap break-words italic">{step.text}</p>
+            </div>
+          ),
+        },
+      ];
+
+    if (step.kind === "effort")
+      return [
+        {
+          id: step.id,
+          type: "text",
+          content: (
+            <div className="space-y-0.5">
+              <p className="text-xs font-medium">Effort</p>
+              <p className="break-words">{effortStepText(step)}</p>
             </div>
           ),
         },

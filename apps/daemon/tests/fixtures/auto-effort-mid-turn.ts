@@ -25,7 +25,7 @@ import { attempt, runPromise } from "../../src/errors";
 import { SecretStore } from "../../src/secrets";
 import { act, bash, createPantry, isolate, reply, said, Threads } from "../controlled-pi";
 
-type Notice = Extract<ThreadEvent, { type: "notice" }>;
+type EffortChanged = Extract<ThreadEvent, { type: "effort-changed" }>;
 
 type MessageStart = Extract<ThreadEvent, { type: "message-start" }>;
 
@@ -222,15 +222,19 @@ await runPromise(
                 context: { mentions: [], attachmentIds: [] },
               });
 
-            const notices = (missionId: string) =>
+            const efforts = (missionId: string) =>
               threads.events.flatMap((event) =>
-                event.type === "notice" && event.missionId === missionId ? [event.text] : [],
+                event.type === "effort-changed" && event.missionId === missionId
+                  ? [`${event.reason}:${event.previous ?? "none"}->${event.effort}`]
+                  : [],
               );
 
-            const noticed = (missionId: string, text: string) =>
+            const changed = (missionId: string, reason: EffortChanged["reason"]) =>
               threads.next(
-                (event): event is Notice =>
-                  event.type === "notice" && event.missionId === missionId && event.text === text,
+                (event): event is EffortChanged =>
+                  event.type === "effort-changed" &&
+                  event.missionId === missionId &&
+                  event.reason === reason,
               );
 
             const classifierCosts = (missionId: string) =>
@@ -262,17 +266,14 @@ await runPromise(
 
             const flaky = await start("faux/cached", "Fix the flaky scheduler test.");
 
-            await noticed(
-              flaky.id,
-              "Auto raised effort to Extra high after repeated tool failures.",
-            );
+            await changed(flaky.id, "tool-failures");
 
             await writeFile(failuresGate, "");
             await threads.completed(flaky);
 
-            assert.deepEqual(notices(flaky.id), [
-              "Auto chose Medium effort.",
-              "Auto raised effort to Extra high after repeated tool failures.",
+            assert.deepEqual(efforts(flaky.id), [
+              "initial:none->medium",
+              "tool-failures:medium->xhigh",
             ]);
 
             assert.deepEqual(
@@ -321,7 +322,7 @@ await runPromise(
               "steered",
             );
 
-            await noticed(steered.id, "Auto raised effort to High for your latest message.");
+            await changed(steered.id, "steer");
             await writeFile(steerGate, "");
             await threads.completed(steered);
 
@@ -331,6 +332,7 @@ await runPromise(
             );
 
             assert.deepEqual(pi.judged, ["initial", "steer"]);
+            assert.deepEqual(efforts(steered.id), ["initial:none->medium", "steer:medium->high"]);
             assert.equal(runs(steered.id), 1);
 
             pi.requests.length = 0;
@@ -342,7 +344,7 @@ await runPromise(
 
             await threads.completed(plain);
 
-            assert.deepEqual(notices(plain.id), ["Auto chose Medium effort."]);
+            assert.deepEqual(efforts(plain.id), ["initial:none->medium"]);
             assert.deepEqual(
               pi.requests.map(({ model, reasoning }) => [model, reasoning]),
               [

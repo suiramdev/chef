@@ -11,6 +11,7 @@ import {
   failureStreak,
   maxReevaluations,
   type AutoEffortMonitor,
+  type EffortChange,
 } from "../src/threads/AutoEffortMonitor";
 import type { ResolvedEffort, TurnProgress } from "../src/threads/EffortResolver";
 
@@ -31,11 +32,11 @@ interface Harness {
   readonly monitor: AutoEffortMonitor;
   readonly progress: TurnProgress[];
   readonly applied: EffortLevel[];
-  readonly notices: string[];
+  readonly changes: EffortChange[];
   readonly usage: RunUsage[];
   // SAFETY: resolves once the classifier has been asked `count` times, so a test waits on the decision it drives rather than on time.
   readonly asked: (count: number) => Promise<void>;
-  readonly noticed: (count: number) => Promise<void>;
+  readonly changed: (count: number) => Promise<void>;
 }
 
 interface HarnessOptions {
@@ -48,7 +49,7 @@ interface HarnessOptions {
 function harness(options: HarnessOptions = {}): Harness {
   const progress: TurnProgress[] = [];
   const applied: EffortLevel[] = [];
-  const notices: string[] = [];
+  const changes: EffortChange[] = [];
   const usage: RunUsage[] = [];
   const waiters: Array<() => void> = [];
   const wake = () => waiters.splice(0).forEach((resume) => resume());
@@ -82,8 +83,8 @@ function harness(options: HarnessOptions = {}): Harness {
     usage: async (recorded) => {
       usage.push(recorded);
     },
-    notify: async (text) => {
-      notices.push(text);
+    changed: async (change) => {
+      changes.push(change);
       wake();
     },
     signal: new AbortController().signal,
@@ -93,10 +94,10 @@ function harness(options: HarnessOptions = {}): Harness {
     monitor,
     progress,
     applied,
-    notices,
+    changes,
     usage,
     asked: (count) => until(() => progress.length >= count),
-    noticed: (count) => until(() => notices.length >= count),
+    changed: (count) => until(() => changes.length >= count),
   };
 }
 
@@ -112,7 +113,7 @@ describe("Auto effort monitor", () => {
     run.monitor.observe(tool("ok", "completed", "read"));
     run.monitor.observe(tool("a", "running"));
     fail(run.monitor, "a");
-    await run.noticed(1);
+    await run.changed(1);
     await run.monitor.close();
 
     expect(run.progress).toEqual([
@@ -128,7 +129,7 @@ describe("Auto effort monitor", () => {
 
     expect(run.applied).toEqual(["xhigh"]);
     expect(run.usage).toEqual([report]);
-    expect(run.notices).toEqual(["Auto raised effort to Extra high after repeated tool failures."]);
+    expect(run.changes).toEqual([{ effort: "xhigh", previous: "medium", reason: "tool-failures" }]);
   });
 
   test("a successful tool call breaks the streak, and a repeated update of one call counts once", async () => {
@@ -148,7 +149,7 @@ describe("Auto effort monitor", () => {
     const run = harness({ initial: "high", decide: async () => ({ level: "low", usage: null }) });
 
     run.monitor.steered("Never mind the redesign, just rename the variable.");
-    await run.noticed(1);
+    await run.changed(1);
     await run.monitor.close();
 
     expect(run.progress.map(({ reason, steer }) => ({ reason, steer }))).toEqual([
@@ -156,7 +157,7 @@ describe("Auto effort monitor", () => {
     ]);
 
     expect(run.applied).toEqual(["low"]);
-    expect(run.notices).toEqual(["Auto lowered effort to Low for your latest message."]);
+    expect(run.changes).toEqual([{ effort: "low", previous: "high", reason: "steer" }]);
   });
 
   test("an acknowledgement steer carries no task, so it never asks the classifier", async () => {
@@ -177,7 +178,7 @@ describe("Auto effort monitor", () => {
 
     expect(run.usage).toEqual([report]);
     expect(run.applied).toEqual([]);
-    expect(run.notices).toEqual([]);
+    expect(run.changes).toEqual([]);
   });
 
   test("a model that would lose its prompt cache defers to the next turn without spending a classifier call", async () => {
@@ -188,7 +189,7 @@ describe("Auto effort monitor", () => {
 
       expect(run.progress).toEqual([]);
       expect(run.applied).toEqual([]);
-      expect(run.notices).toEqual([]);
+      expect(run.changes).toEqual([]);
     }
   });
 
@@ -205,7 +206,7 @@ describe("Auto effort monitor", () => {
     run.monitor.steered("It only fails under load, in CI.");
     fail(run.monitor, "b");
     first.resolve({ level: "high", usage: null });
-    await run.noticed(2);
+    await run.changed(2);
     await run.monitor.close();
 
     expect(run.progress.map(({ reason, current }) => ({ reason, current }))).toEqual([
@@ -222,7 +223,7 @@ describe("Auto effort monitor", () => {
 
     for (let round = 0; round < maxReevaluations; round++) {
       run.monitor.steered(`Round ${round}: the fix broke another test.`);
-      await run.noticed(round + 1);
+      await run.changed(round + 1);
     }
 
     run.monitor.steered("One more change of plan.");
@@ -248,6 +249,6 @@ describe("Auto effort monitor", () => {
     await run.monitor.close();
 
     expect(run.applied).toEqual([]);
-    expect(run.notices).toEqual([]);
+    expect(run.changes).toEqual([]);
   });
 });

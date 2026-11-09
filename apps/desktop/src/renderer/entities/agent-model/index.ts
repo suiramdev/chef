@@ -1,5 +1,6 @@
 export {
   autoEffortLabel,
+  effortLabels,
   formatLaunchArguments,
   modelPreferences,
   parseLaunchArguments,

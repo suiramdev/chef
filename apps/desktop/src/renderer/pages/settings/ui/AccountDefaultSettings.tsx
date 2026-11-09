@@ -1,6 +1,5 @@
 import {
   defaultAutoEffortCeiling,
-  effortLabels,
   type AgentAccount,
   type AgentAccountSettings,
   type EffortLevel,
@@ -14,7 +13,12 @@ import {
 } from "@chef/ui/components/select";
 import { useId, useRef, useState } from "react";
 
-import { autoEffortLabel, providerDefault, visibleModels } from "../../../entities/agent-model";
+import {
+  autoEffortLabel,
+  effortLabels,
+  providerDefault,
+  visibleModels,
+} from "../../../entities/agent-model";
 import { desktop, userMessage } from "../../../shared/api";
 import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
 import { useEnvironmentStore } from "../../../shared/model";

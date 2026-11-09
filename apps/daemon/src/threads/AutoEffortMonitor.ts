@@ -1,4 +1,4 @@
-import { effortLabels, effortRank, type EffortLevel, type RunUsage } from "@chef/domain";
+import type { EffortLevel, RunUsage, ThreadEvent } from "@chef/domain";
 import { log } from "evlog";
 
 import type { EngineEvent, TurnEffortControl } from "../engines/Engine";
@@ -15,6 +15,12 @@ type Trigger =
   | { readonly reason: "steer"; readonly steer: string; readonly failures: number }
   | { readonly reason: "tool-failures"; readonly failures: number };
 
+// SAFETY: the thread event body Auto records for each level it applies; the renderer words it.
+export type EffortChange = Pick<
+  Extract<ThreadEvent, { type: "effort-changed" }>,
+  "effort" | "previous" | "reason"
+>;
+
 export interface AutoEffortMonitorOptions {
   // SAFETY: undefined when the engine offers no mid-turn effort; the monitor then never classifies and leaves the level to the next turn.
   readonly control: TurnEffortControl | undefined;
@@ -22,7 +28,7 @@ export interface AutoEffortMonitorOptions {
   readonly initial: EffortLevel | null;
   readonly resolve: (progress: TurnProgress, signal: AbortSignal) => Promise<ResolvedEffort>;
   readonly usage: (report: RunUsage) => Promise<void>;
-  readonly notify: (text: string) => Promise<void>;
+  readonly changed: (change: EffortChange) => Promise<void>;
   readonly signal: AbortSignal;
 }
 
@@ -31,23 +37,6 @@ export interface AutoEffortMonitor {
   readonly steered: (text: string) => void;
   // SAFETY: ends the monitor with its turn: an unfinished classification is aborted, since the next turn resolves its own level, and close settles once nothing more can be emitted for this run.
   readonly close: () => Promise<void>;
-}
-
-export function initialEffortNotice(level: EffortLevel): string {
-  return `Auto chose ${effortLabels[level]} effort.`;
-}
-
-export function changedEffortNotice(
-  previous: EffortLevel | null,
-  next: EffortLevel,
-  reason: TurnProgress["reason"],
-): string {
-  const label = effortLabels[next];
-  const cause = reason === "steer" ? "for your latest message" : "after repeated tool failures";
-
-  if (previous === null) return `Auto set effort to ${label} ${cause}.`;
-
-  return `Auto ${effortRank(next) > effortRank(previous) ? "raised" : "lowered"} effort to ${label} ${cause}.`;
 }
 
 const unresolved: ResolvedEffort = { level: undefined, usage: null };
@@ -117,7 +106,7 @@ export function autoEffortMonitor(options: AutoEffortMonitorOptions): AutoEffort
 
     const previous = current;
     current = level;
-    await options.notify(changedEffortNotice(previous, level, trigger.reason));
+    await options.changed({ effort: level, previous, reason: trigger.reason });
   };
 
   const drain = async () => {

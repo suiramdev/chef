@@ -39,10 +39,13 @@ export type Delegation = {
   latestTool: DelegatedTool | null;
 };
 
+type EffortChanged = Extract<ThreadEvent, { type: "effort-changed" }>;
+
 export type ActivityStep =
   | { kind: "tool"; callId: string }
   | { kind: "narration"; id: string; text: string }
-  | { kind: "thinking"; id: string; text: string };
+  | { kind: "thinking"; id: string; text: string }
+  | ({ kind: "effort"; id: string } & Pick<EffortChanged, "effort" | "previous" | "reason">);
 
 export type PrimaryActivity = {
   kind: "activity";
@@ -245,6 +248,20 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
             id: `${activity.id}:${activity.steps.length}`,
             text: event.text,
           });
+
+        break;
+      }
+      case "effort-changed": {
+        if (delegation) break;
+        const activity = activityFor(event.runId);
+
+        activity.steps.push({
+          kind: "effort",
+          id: `${activity.id}:${activity.steps.length}`,
+          effort: event.effort,
+          previous: event.previous,
+          reason: event.reason,
+        });
 
         break;
       }
