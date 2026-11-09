@@ -1,6 +1,10 @@
 import { IconImages1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImages1";
 import { IconMagicWand } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagicWand";
-import { rephraseInstructionsLimit, type RephraseSettings as Settings } from "@chef/domain";
+import {
+  effortLabels,
+  rephraseInstructionsLimit,
+  type RephraseSettings as Settings,
+} from "@chef/domain";
 import {
   Select,
   SelectContent,
@@ -12,7 +16,6 @@ import { Switch } from "@chef/ui/components/switch";
 import { Textarea } from "@chef/ui/components/textarea";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { effortLabels } from "../../../entities/agent-model";
 import { useAccountModels } from "../../../features/select-model";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";

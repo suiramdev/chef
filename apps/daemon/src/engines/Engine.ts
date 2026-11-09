@@ -3,6 +3,7 @@ import type {
   AgentAccountStatus,
   AgentModel,
   ApprovalMode,
+  EffortLevel,
   EngineCapabilities,
   RunUsage,
   ToolActivity,
@@ -130,11 +131,19 @@ export interface EngineRunOptions {
   readonly effort: AgentRequest["effort"];
 }
 
+// SAFETY: changes the effort of the turn already running, from its next model request, without restarting it. It is offered only where the change keeps the prompt cache (a per-message effort control on the wire); elsewhere `supported` is false and `apply` changes nothing, so the caller leaves the level to the next turn.
+export interface TurnEffortControl {
+  readonly supported: Effect.Effect<boolean>;
+  // SAFETY: true when the running turn takes the new level; false, with nothing changed, when no turn is running or the active model can't keep its cache.
+  readonly apply: (effort: EffortLevel) => Effect.Effect<boolean, EngineError>;
+}
+
 export interface EngineSession {
   readonly events: Stream.Stream<EngineEvent, EngineError>;
   readonly startTurn: (input: TurnInput) => Effect.Effect<void, EngineProtocolError>;
   readonly steer?: (input: TurnInput) => Effect.Effect<void, EngineError>;
   readonly setOptions?: (options: EngineRunOptions) => Effect.Effect<void, EngineError>;
+  readonly turnEffort?: TurnEffortControl;
   readonly interrupt: (reason?: AbortSignal["reason"]) => Effect.Effect<void>;
   readonly respond: (
     requestId: EngineRequestId,

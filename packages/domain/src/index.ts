@@ -174,6 +174,17 @@ export function effortRank(level: EffortLevel): number {
   return effortLevelOrder.indexOf(level);
 }
 
+// SAFETY: one display name per level, shared by the desktop's effort pickers and the daemon's Auto effort notices so both name a level the same way.
+export const effortLabels: Record<EffortLevel, string> = {
+  off: "Off",
+  minimal: "Minimal",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "Extra high",
+  max: "Max",
+};
+
 // SAFETY: Auto never bills the top tier by default; a provider's ceiling caps it at xhigh so only a manually chosen level reaches max, mirroring how a deliberate escalation is the only path to the most expensive reasoning.
 export const defaultAutoEffortCeiling: EffortLevel = "xhigh";
 

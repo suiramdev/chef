@@ -15,7 +15,7 @@ import {
   type MissionWorkspace,
 } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Stream } from "effect";
 
 import type { ResolvedAgentAccount } from "../agent-accounts";
 import type { runEngineTurn } from "../agents";
@@ -35,6 +35,11 @@ import { skillLocation } from "../skills";
 import { ThreadError } from "../threads";
 import { ApprovalBroker, type ApprovalRun } from "./ApprovalBroker";
 import type { AttachmentService } from "./AttachmentService";
+import {
+  autoEffortMonitor,
+  initialEffortNotice,
+  type AutoEffortMonitor,
+} from "./AutoEffortMonitor";
 import { DelegationService } from "./DelegationService";
 import { resolveAutoEffort } from "./EffortResolver";
 import {
@@ -103,6 +108,8 @@ export interface LiveRun extends ApprovalRun<LiveRun> {
   status: ThreadStatus;
   readonly threadId: string;
   steering?: { session: EngineSession; projector: EventProjector };
+  // SAFETY: present only while an Auto turn runs; it re-judges the turn's effort on a steer or a streak of tool failures.
+  autoEffort?: AutoEffortMonitor;
 }
 
 export interface ThreadCallbacks {
@@ -365,7 +372,9 @@ export class RunService {
           Effect.catch(() => Effect.succeed(false)),
           Effect.tap((accepted) =>
             accepted
-              ? attempt(() => this.recordSteer(run, previous, prompt, requested))
+              ? attempt(() => this.recordSteer(run, previous, prompt, requested)).pipe(
+                  Effect.tap(() => Effect.sync(() => run.autoEffort?.steered(prompt))),
+                )
               : Effect.void,
           ),
         ),
@@ -445,6 +454,7 @@ export class RunService {
         this.track(run, () => {
           run.ended = true;
           run.steering = undefined;
+          run.autoEffort = undefined;
 
           if (this.runs.get(threadId) === run) this.runs.delete(threadId);
         })
@@ -787,6 +797,11 @@ export class RunService {
           // SAFETY: the applicable provider default is the account default effort only when the Mission also uses the account default model, mirroring the non-Auto resolution; otherwise fall straight to the engine default (null).
           const fallbackEffort = run.mission.model === null ? agent.defaultEffort : null;
           effort = resolved.level ?? fallbackEffort;
+
+          if (resolved.level)
+            await this.emit(run, [
+              { type: "notice", level: "info", text: initialEffortNotice(resolved.level) },
+            ]);
         }
 
         const approve = this.approvals.permission(run, {
@@ -848,7 +863,44 @@ export class RunService {
           (session) => {
             run.steering = { session, projector: projection };
 
-            return projection.run(session);
+            if (!planned.auto) return projection.run(session);
+
+            const monitor = autoEffortMonitor({
+              control: session.turnEffort,
+              initial: effort,
+              resolve: (progress, signal) =>
+                resolveAutoEffort({
+                  pi: agent.pi,
+                  model,
+                  prompt,
+                  ceiling: agent.autoEffortCeiling,
+                  signal,
+                  progress,
+                }),
+              usage: (report) =>
+                this.emit(run, [{ type: "run-usage", phase: "metadata", sessionId: null, report }]),
+              notify: (text) => this.emit(run, [{ type: "notice", level: "info", text }]),
+              signal: run.controller.signal,
+            });
+
+            run.autoEffort = monitor;
+
+            // SAFETY: the monitor reads the turn's tool activity as it streams; the projector still consumes every event unchanged.
+            return projection
+              .run({
+                ...session,
+                events: session.events.pipe(
+                  Stream.tap((event) => Effect.sync(() => monitor.observe(event))),
+                ),
+              })
+              .pipe(
+                Effect.ensuring(
+                  Effect.promise(async () => {
+                    if (run.autoEffort === monitor) run.autoEffort = undefined;
+                    await monitor.close();
+                  }),
+                ),
+              );
           },
         );
 

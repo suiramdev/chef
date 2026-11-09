@@ -1,0 +1,253 @@
+/// <reference types="bun-types" />
+
+import { describe, expect, test } from "bun:test";
+
+import type { EffortLevel, RunUsage, ToolActivity } from "@chef/domain";
+import { Effect } from "effect";
+
+import type { EngineEvent, TurnEffortControl } from "../src/engines/Engine";
+import {
+  autoEffortMonitor,
+  failureStreak,
+  maxReevaluations,
+  type AutoEffortMonitor,
+} from "../src/threads/AutoEffortMonitor";
+import type { ResolvedEffort, TurnProgress } from "../src/threads/EffortResolver";
+
+const report: RunUsage = {
+  complete: true,
+  costUsd: 0.001,
+  durationMs: 0,
+  apiDurationMs: 0,
+  models: [],
+};
+
+const tool = (callId: string, status: ToolActivity["status"], toolName = "bash"): EngineEvent => ({
+  type: "tool.updated",
+  activity: { callId, toolName, status, operation: {} },
+});
+
+interface Harness {
+  readonly monitor: AutoEffortMonitor;
+  readonly progress: TurnProgress[];
+  readonly applied: EffortLevel[];
+  readonly notices: string[];
+  readonly usage: RunUsage[];
+  // SAFETY: resolves once the classifier has been asked `count` times, so a test waits on the decision it drives rather than on time.
+  readonly asked: (count: number) => Promise<void>;
+  readonly noticed: (count: number) => Promise<void>;
+}
+
+interface HarnessOptions {
+  readonly supported?: boolean;
+  readonly control?: false;
+  readonly initial?: EffortLevel | null;
+  readonly decide?: (progress: TurnProgress, signal: AbortSignal) => Promise<ResolvedEffort>;
+}
+
+function harness(options: HarnessOptions = {}): Harness {
+  const progress: TurnProgress[] = [];
+  const applied: EffortLevel[] = [];
+  const notices: string[] = [];
+  const usage: RunUsage[] = [];
+  const waiters: Array<() => void> = [];
+  const wake = () => waiters.splice(0).forEach((resume) => resume());
+
+  const until = (done: () => boolean) =>
+    new Promise<void>((resolve) => {
+      const check = () => (done() ? resolve() : waiters.push(check));
+
+      check();
+    });
+
+  const control: TurnEffortControl = {
+    supported: Effect.succeed(options.supported ?? true),
+    apply: (effort) =>
+      Effect.sync(() => {
+        applied.push(effort);
+
+        return true;
+      }),
+  };
+
+  const monitor = autoEffortMonitor({
+    control: options.control === false ? undefined : control,
+    initial: options.initial === undefined ? "medium" : options.initial,
+    resolve: async (asked, signal) => {
+      progress.push(asked);
+      wake();
+
+      return options.decide ? options.decide(asked, signal) : { level: "xhigh", usage: report };
+    },
+    usage: async (recorded) => {
+      usage.push(recorded);
+    },
+    notify: async (text) => {
+      notices.push(text);
+      wake();
+    },
+    signal: new AbortController().signal,
+  });
+
+  return {
+    monitor,
+    progress,
+    applied,
+    notices,
+    usage,
+    asked: (count) => until(() => progress.length >= count),
+    noticed: (count) => until(() => notices.length >= count),
+  };
+}
+
+const fail = (monitor: AutoEffortMonitor, prefix: string, count = failureStreak) => {
+  for (let index = 0; index < count; index++)
+    monitor.observe(tool(`${prefix}-${index}`, "failed", index % 2 ? "edit" : "bash"));
+};
+
+describe("Auto effort monitor", () => {
+  test("a streak of failed tool calls re-judges the running turn and raises its effort", async () => {
+    const run = harness();
+
+    run.monitor.observe(tool("ok", "completed", "read"));
+    run.monitor.observe(tool("a", "running"));
+    fail(run.monitor, "a");
+    await run.noticed(1);
+    await run.monitor.close();
+
+    expect(run.progress).toEqual([
+      {
+        reason: "tool-failures",
+        steer: null,
+        toolCalls: 1 + failureStreak,
+        consecutiveFailures: failureStreak,
+        failedTools: ["bash", "edit", "bash"],
+        current: "medium",
+      },
+    ]);
+
+    expect(run.applied).toEqual(["xhigh"]);
+    expect(run.usage).toEqual([report]);
+    expect(run.notices).toEqual(["Auto raised effort to Extra high after repeated tool failures."]);
+  });
+
+  test("a successful tool call breaks the streak, and a repeated update of one call counts once", async () => {
+    const run = harness();
+
+    fail(run.monitor, "a", failureStreak - 1);
+    run.monitor.observe(tool("a-0", "failed"));
+    run.monitor.observe(tool("ok", "completed"));
+    fail(run.monitor, "b", failureStreak - 1);
+    await run.monitor.close();
+
+    expect(run.progress).toEqual([]);
+    expect(run.applied).toEqual([]);
+  });
+
+  test("a steer re-judges the turn with the user's new message and can lower its effort", async () => {
+    const run = harness({ initial: "high", decide: async () => ({ level: "low", usage: null }) });
+
+    run.monitor.steered("Never mind the redesign, just rename the variable.");
+    await run.noticed(1);
+    await run.monitor.close();
+
+    expect(run.progress.map(({ reason, steer }) => ({ reason, steer }))).toEqual([
+      { reason: "steer", steer: "Never mind the redesign, just rename the variable." },
+    ]);
+
+    expect(run.applied).toEqual(["low"]);
+    expect(run.notices).toEqual(["Auto lowered effort to Low for your latest message."]);
+  });
+
+  test("an acknowledgement steer carries no task, so it never asks the classifier", async () => {
+    const run = harness();
+
+    run.monitor.steered("thanks!");
+    await run.monitor.close();
+
+    expect(run.progress).toEqual([]);
+  });
+
+  test("the same level, or no decision, leaves the running turn alone but still records the classifier's cost", async () => {
+    const run = harness({ decide: async () => ({ level: "medium", usage: report }) });
+
+    run.monitor.steered("Also cover the empty list case.");
+    await run.asked(1);
+    await run.monitor.close();
+
+    expect(run.usage).toEqual([report]);
+    expect(run.applied).toEqual([]);
+    expect(run.notices).toEqual([]);
+  });
+
+  test("a model that would lose its prompt cache defers to the next turn without spending a classifier call", async () => {
+    for (const run of [harness({ supported: false }), harness({ control: false })]) {
+      run.monitor.steered("Actually this is a race in the scheduler.");
+      fail(run.monitor, "a");
+      await run.monitor.close();
+
+      expect(run.progress).toEqual([]);
+      expect(run.applied).toEqual([]);
+      expect(run.notices).toEqual([]);
+    }
+  });
+
+  test("a steer waiting behind a running classification is not replaced by a later failure streak", async () => {
+    const first = Promise.withResolvers<ResolvedEffort>();
+    let calls = 0;
+
+    const run = harness({
+      decide: async () => (++calls === 1 ? first.promise : { level: "max", usage: null }),
+    });
+
+    fail(run.monitor, "a");
+    await run.asked(1);
+    run.monitor.steered("It only fails under load, in CI.");
+    fail(run.monitor, "b");
+    first.resolve({ level: "high", usage: null });
+    await run.noticed(2);
+    await run.monitor.close();
+
+    expect(run.progress.map(({ reason, current }) => ({ reason, current }))).toEqual([
+      { reason: "tool-failures", current: "medium" },
+      { reason: "steer", current: "high" },
+    ]);
+
+    expect(run.applied).toEqual(["high", "max"]);
+  });
+
+  test(`a turn re-judges itself at most ${maxReevaluations} times`, async () => {
+    const levels: EffortLevel[] = ["high", "xhigh", "max", "low"];
+    const run = harness({ decide: async () => ({ level: levels.shift(), usage: null }) });
+
+    for (let round = 0; round < maxReevaluations; round++) {
+      run.monitor.steered(`Round ${round}: the fix broke another test.`);
+      await run.noticed(round + 1);
+    }
+
+    run.monitor.steered("One more change of plan.");
+    fail(run.monitor, "late");
+    await run.monitor.close();
+
+    expect(run.progress).toHaveLength(maxReevaluations);
+    expect(run.applied).toEqual(["high", "xhigh", "max"]);
+  });
+
+  test("closing the monitor with its turn aborts a pending classification and changes nothing", async () => {
+    const run = harness({
+      decide: (_progress, signal) =>
+        new Promise((resolve) =>
+          signal.addEventListener("abort", () => resolve({ level: "max", usage: null }), {
+            once: true,
+          }),
+        ),
+    });
+
+    run.monitor.steered("Rewrite it to be lock-free.");
+    await run.asked(1);
+    await run.monitor.close();
+
+    expect(run.applied).toEqual([]);
+    expect(run.notices).toEqual([]);
+  });
+});

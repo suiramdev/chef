@@ -23,6 +23,7 @@ import {
   type EngineSession,
   type OpenSessionInput,
   type ResumeToken,
+  type TurnEffortControl,
   type TurnInput,
 } from "../Engine";
 import { EngineOptionUnsupported } from "../EngineOptions";
@@ -73,6 +74,7 @@ export interface PiSession extends EngineSession {
   readonly steer: (message: TurnInput) => Effect.Effect<void, EngineError>;
   readonly followUp: (message: TurnInput) => Effect.Effect<void, EngineError>;
   readonly setOptions: (options: PiRunOptions) => Effect.Effect<void, EngineError>;
+  readonly turnEffort: TurnEffortControl;
 }
 
 // SAFETY: Stop stays bounded; an abort that hasn't settled by then still ends the turn, and closing the session disposes Pi, which kills its tool processes.
@@ -518,6 +520,32 @@ export const openPiSession = (
         ),
       );
 
+    // SAFETY: asked of the session's current model, since setOptions may have switched it; a model Pi can't describe never takes a mid-turn change.
+    const midTurnEffort = Effect.suspend(() => {
+      const current = session.model;
+
+      return current
+        ? attempt(() => pi.midTurnEffort(current)).pipe(Effect.orElseSucceed(() => false))
+        : Effect.succeed(false);
+    });
+
+    const running = () => turn !== undefined && !turn.finishing && !turn.interrupted;
+
+    const turnEffort: TurnEffortControl = {
+      supported: midTurnEffort,
+      // SAFETY: Pi reads the thinking level again before the running turn's next model request, and its transport turns the change into a cache-preserving per-message control; the turn is never restarted. Without a running turn, or on a model that would lose its cache, nothing changes and the next turn applies its own level.
+      apply: (effort) =>
+        Effect.gen(function* () {
+          const level = yield* thinkingLevel(effort);
+
+          if (!running() || !(yield* midTurnEffort) || !running()) return false;
+
+          session.setThinkingLevel(level);
+
+          return true;
+        }),
+    };
+
     const queueMessage = (deliver: "steer" | "followUp") => (message: TurnInput) =>
       Effect.suspend(() => {
         if (!turn || turn.finishing)
@@ -635,6 +663,7 @@ export const openPiSession = (
 
           if (options.effort) session.setThinkingLevel(yield* thinkingLevel(options.effort));
         }),
+      turnEffort,
       resumeToken: Effect.succeed(resumeToken),
     } satisfies PiSession;
   });
