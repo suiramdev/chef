@@ -182,7 +182,7 @@ function steerProof(requests: readonly WireRequest[]) {
 
 async function expandActivity(window: Page) {
   const collapsed = window.locator(
-    'section[aria-label="Agent activity"] button[aria-expanded="false"]',
+    'section:is([aria-label="Agent activity"], [aria-label="Delegated mission"]) button[aria-expanded="false"]',
   );
 
   while ((await collapsed.count()) > 0) await collapsed.first().click();
@@ -392,6 +392,98 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
 
         await expandActivity(window);
         await capture();
+      });
+
+      await test.step("the agent raises its own effort with set_effort", async () => {
+        const before = wire.requests.length;
+
+        await startMission(
+          "First call your set_effort tool to raise your effort to high, with a one-sentence reason. Then run `sleep 15` in the shell. Then reply with one line saying you are done.",
+        );
+
+        const raised = window.getByText(/^The agent (raised|set) effort .+/).first();
+
+        await filmUntil(visible(raised), 240_000, () => expandActivity(window));
+
+        await expect(raised, "the agent's own effort change shows in its activity").toBeVisible();
+
+        await raised.scrollIntoViewIfNeeded();
+        await capture();
+
+        await expect(stopAgent).toHaveCount(0, { timeout: 300_000 });
+
+        const audit = await auditEffort(window);
+        const agent = audit.changes.find((change) => change.reason === "agent");
+        const mine = wire.requests.slice(before);
+        const proof = {
+          effortEvents: audit.changes,
+          requests: mine.map((request) => ({
+            request: request.index,
+            runsAt: effortInForce(request),
+            requestLevelEffort: request.requestEffort,
+            cacheReadTokens: request.cacheReadTokens,
+          })),
+        };
+
+        await writeFile(
+          path.join(output, "agent-effort-proof.json"),
+          JSON.stringify(proof, null, 2),
+        );
+
+        console.log(`Agent effort proof: ${JSON.stringify(proof)}`);
+
+        expect(audit.runs, "the agent's change stayed inside its running turn").toBe(1);
+        expect(agent?.effort).toBe("high");
+        expect(effortInForce(mine.at(-1)), "the turn's later request").toBe("high");
+        expect(new Set(mine.map((request) => request.requestEffort)).size).toBe(1);
+      });
+
+      await test.step("a parent agent starts its child at a chosen effort", async () => {
+        const before = wire.requests.length;
+
+        await startMission(
+          'Call your delegate tool exactly once with tools ["Read"] and effort "high", asking the child to list the files in the current directory. Then reply with the child\'s answer in one line.',
+        );
+
+        const childEffort = window.getByText(/^The agent set effort to High/).first();
+
+        await filmUntil(
+          async () => (await childEffort.isVisible()) || (await stopAgent.count()) === 0,
+          300_000,
+          () => expandActivity(window),
+        );
+
+        await expect(stopAgent).toHaveCount(0, { timeout: 300_000 });
+
+        await expandActivity(window);
+        await capture();
+
+        const audit = await auditEffort(window);
+        const childStart = audit.changes.find((change) => change.reason === "agent");
+        const mine = wire.requests.slice(before);
+        const proof = {
+          effortEvents: audit.changes,
+          runs: audit.runs,
+          requests: mine.map((request) => ({
+            request: request.index,
+            session: request.sessionId,
+            runsAt: effortInForce(request),
+          })),
+        };
+
+        await writeFile(
+          path.join(output, "delegation-effort-proof.json"),
+          JSON.stringify(proof, null, 2),
+        );
+
+        console.log(`Delegation effort proof: ${JSON.stringify(proof)}`);
+
+        expect(audit.runs, "the parent and its child").toBe(2);
+        expect(childStart).toMatchObject({ effort: "high", previous: null });
+        expect(
+          mine.some((request) => effortInForce(request) === "high"),
+          "the child's requests ran at the effort its parent chose",
+        ).toBe(true);
       });
     } finally {
       await closeWire();
