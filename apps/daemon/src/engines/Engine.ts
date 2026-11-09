@@ -14,6 +14,7 @@ import type {
   AgentApprovalDecision,
   AgentApprovalRequest,
   AgentDelegate,
+  AgentEffortControl,
   AgentImage,
   AgentRequest,
 } from "../agents";
@@ -113,6 +114,7 @@ export interface OpenSessionInput {
   };
   readonly resume: Option.Option<ResumeToken>;
   readonly delegate?: AgentDelegate;
+  readonly effortControl?: AgentEffortControl;
   readonly mcp?: McpScope;
   readonly systemPrompt?: string;
   readonly tools?: readonly string[];

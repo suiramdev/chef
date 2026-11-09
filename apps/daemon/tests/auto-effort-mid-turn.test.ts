@@ -12,7 +12,7 @@ import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/errors";
 
-test("Auto re-judges a running turn on a failure streak or a steer and pushes the new effort into it, only where the model keeps its prompt cache", async () => {
+test("Auto re-judges a running turn on a failure streak or a steer, the agent sets its own or a delegated run's effort, and the change reaches the running turn only where the model keeps its prompt cache", async () => {
   const execute = promisify(execFile);
 
   await runPromise(

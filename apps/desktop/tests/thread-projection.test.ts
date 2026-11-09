@@ -446,11 +446,66 @@ describe("Auto effort in the thread", () => {
       effortStepText({ ...step, effort: "high", previous: "medium", reason: "steer" }),
       effortStepText({ ...step, effort: "high", previous: null, reason: "steer" }),
       effortStepText({ ...step, effort: "low", previous: "xhigh", reason: "tool-failures" }),
+      effortStepText({
+        ...step,
+        effort: "high",
+        previous: "low",
+        reason: "agent",
+        note: "The race needs a deeper look.",
+      }),
+      effortStepText({ ...step, effort: "low", previous: "high", reason: "agent" }),
+      effortStepText({ ...step, effort: "high", previous: null, reason: "agent" }),
     ]).toEqual([
       "Auto lowered effort from High to Low for your latest message.",
       "Auto raised effort from Medium to High for your latest message.",
       "Auto set effort to High for your latest message.",
       "Auto lowered effort from Extra high to Low after repeated tool failures.",
+      "The agent raised effort from Low to High: The race needs a deeper look.",
+      "The agent lowered effort from High to Low.",
+      "The agent set effort to High.",
+    ]);
+  });
+
+  test("a delegated run lists its own effort changes and leaves the parent's activity untouched", () => {
+    const { events, append } = history();
+
+    append("parent", { type: "message-start", messageId: "user", role: "user" });
+    append("parent", {
+      type: "effort-changed",
+      effort: "medium",
+      previous: null,
+      reason: "initial",
+    });
+
+    append("child", {
+      type: "run-started",
+      parentRunId: "6f1c1f9e-2d7a-4c41-9a51-0d2b5f3c8e11",
+      mission: "Count the jars.",
+      tools: ["Read"],
+    });
+
+    append("child", { type: "effort-changed", effort: "high", previous: null, reason: "agent" });
+    append("child", {
+      type: "effort-changed",
+      effort: "xhigh",
+      previous: "high",
+      reason: "tool-failures",
+    });
+
+    const { entries } = projectThread(events);
+    const delegation = entries.find((entry) => entry.kind === "delegation");
+    const activity = entries.find((entry) => entry.kind === "activity");
+
+    expect(
+      delegation?.kind === "delegation" &&
+        delegation.efforts.map((change) => effortStepText(change)),
+    ).toEqual([
+      "The agent set effort to High.",
+      "Auto raised effort from High to Extra high after repeated tool failures.",
+    ]);
+
+    expect(activity?.kind === "activity" && activity.steps.map((step) => step.kind)).toEqual([
+      "effort",
     ]);
   });
 });

@@ -52,7 +52,7 @@ import {
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { useCookingPhrase } from "../model/cooking-phrases";
-import { effortStepText } from "../model/effort-step";
+import { effortStepText, type EffortChange } from "../model/effort-step";
 import { promptDelivery } from "../model/prompt-delivery";
 import type { ThreadMessage, Delegation, PrimaryActivity } from "../model/thread-projection";
 import type { ThreadState } from "../model/use-thread";
@@ -89,6 +89,19 @@ const delegationStatusLabels: Record<Delegation["status"], string> = {
 const isActive = (status: Delegation["status"] | "idle") =>
   ["preparing", "running", "awaiting-approval"].includes(status);
 
+function effortItem(id: string, change: EffortChange): AgentActivityItem {
+  return {
+    id,
+    type: "text",
+    content: (
+      <div className="space-y-0.5">
+        <p className="text-xs font-medium">Effort</p>
+        <p className="break-words">{effortStepText(change)}</p>
+      </div>
+    ),
+  };
+}
+
 function DelegatedRun({ delegation }: { delegation: Delegation }) {
   const active = isActive(delegation.status);
   const label = `Delegated mission · ${delegationStatusLabels[delegation.status]}`;
@@ -103,6 +116,9 @@ function DelegatedRun({ delegation }: { delegation: Delegation }) {
         </div>
       ),
     },
+    ...delegation.efforts.map((change, index) =>
+      effortItem(`${delegation.id}-effort-${index}`, change),
+    ),
   ];
 
   if (delegation.text)
@@ -213,19 +229,7 @@ function PrimaryRunActivity({ activity }: { activity: PrimaryActivity }) {
         },
       ];
 
-    if (step.kind === "effort")
-      return [
-        {
-          id: step.id,
-          type: "text",
-          content: (
-            <div className="space-y-0.5">
-              <p className="text-xs font-medium">Effort</p>
-              <p className="break-words">{effortStepText(step)}</p>
-            </div>
-          ),
-        },
-      ];
+    if (step.kind === "effort") return [effortItem(step.id, step)];
 
     const tool = tools.get(step.callId);
 

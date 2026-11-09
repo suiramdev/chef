@@ -3,15 +3,34 @@ import { effortRank } from "@chef/domain";
 import { effortLabels } from "../../../entities/agent-model";
 import type { ActivityStep } from "./thread-projection";
 
-type EffortStep = Extract<ActivityStep, { kind: "effort" }>;
+export type EffortChange = Pick<
+  Extract<ActivityStep, { kind: "effort" }>,
+  "effort" | "previous" | "reason" | "note"
+>;
 
-export function effortStepText({ effort, previous, reason }: EffortStep): string {
+function agentEffortText(level: string, from: string | null, raised: boolean, note?: string) {
+  if (from === null)
+    return note ? `The agent set effort to ${level}: ${note}` : `The agent set effort to ${level}.`;
+
+  if (raised)
+    return note
+      ? `The agent raised effort from ${from} to ${level}: ${note}`
+      : `The agent raised effort from ${from} to ${level}.`;
+
+  return note
+    ? `The agent lowered effort from ${from} to ${level}: ${note}`
+    : `The agent lowered effort from ${from} to ${level}.`;
+}
+
+export function effortStepText({ effort, previous, reason, note }: EffortChange): string {
   const level = effortLabels[effort];
 
   if (reason === "initial") return `Auto chose ${level} effort.`;
 
   const from = previous === null ? null : effortLabels[previous];
   const raised = previous === null || effortRank(effort) > effortRank(previous);
+
+  if (reason === "agent") return agentEffortText(level, from, raised, note);
 
   if (reason === "steer")
     return from === null

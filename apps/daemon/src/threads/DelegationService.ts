@@ -5,12 +5,14 @@ import type { ThreadEvent, EffortLevel } from "@chef/domain";
 import { Effect } from "effect";
 
 import type { ResolvedAgentAccount } from "../agent-accounts";
-import type { AgentRequest, runEngineTurn } from "../agents";
+import type { AgentEffortControl, AgentRequest, runEngineTurn } from "../agents";
 import type { ApprovalScope } from "../approval-rules";
 import type { McpScope } from "../engines/pi/PiMcp";
 import { attempt, runPromise } from "../errors";
 import { ThreadError } from "../threads";
 import type { ApprovalPolicy } from "./ApprovalBroker";
+import { autoEffortMonitor, watchTurn, type AutoEffortMonitor } from "./AutoEffortMonitor";
+import { resolveAutoEffort } from "./EffortResolver";
 import { makeEventProjector, type Coalescing, type EventBody } from "./EventProjector";
 import type { LiveRun } from "./RunService";
 
@@ -24,6 +26,11 @@ export interface ChildLaunch {
   approvalScope: ApprovalScope;
   context: string;
   mcp: McpScope;
+  auto?: {
+    readonly levels: readonly EffortLevel[];
+    readonly ceiling: EffortLevel;
+    readonly current: () => EffortLevel | null;
+  };
 }
 
 // SAFETY: keep a Set; object lookup would treat inherited keys like `constructor` as granted tools.
@@ -64,8 +71,10 @@ export class DelegationService {
   delegation(parent: LiveRun, launch: ChildLaunch): NonNullable<AgentRequest["delegate"]> {
     return {
       description: `Delegate a self-contained mission to a child run that Chef supervises; the user approves each delegation. The child works in the same workspaces with the same approvals. tools defaults to read-only (${readOnlyTools.join(", ")}) and may only list ${[...delegableTools].join(", ")}. At most ${maxActiveChildren} children run at once, and children cannot delegate. Returns the child's final answer.`,
-      run: (mission, tools, signal) =>
-        this.delegate(parent, launch, mission, tools ?? readOnlyTools, signal),
+      autoEffortLevels:
+        launch.auto && launch.auto.levels.length > 1 ? launch.auto.levels : undefined,
+      run: (mission, tools, signal, effort) =>
+        this.delegate(parent, launch, mission, tools ?? readOnlyTools, signal, effort),
     };
   }
 
@@ -75,8 +84,19 @@ export class DelegationService {
     mission: string,
     tools: readonly string[],
     signal: AbortSignal | undefined,
+    requestedEffort: EffortLevel | undefined,
   ): Promise<{ text: string; isError: boolean }> {
     const refuse = (text: string) => ({ text, isError: true });
+    const auto = launch.auto;
+
+    if (requestedEffort !== undefined && !auto?.levels.includes(requestedEffort))
+      return refuse(
+        auto && auto.levels.length > 1
+          ? `Pick the child's effort from: ${auto.levels.join(", ")}.`
+          : "This delegation runs at your effort; leave effort out.",
+      );
+
+    const effort = requestedEffort ?? auto?.current() ?? launch.effort;
 
     if (parent.ended || parent.controller.signal.aborted)
       return refuse("The delegating run has stopped.");
@@ -148,13 +168,37 @@ export class DelegationService {
           for (const event of events) this.host.publish(event, child.threadId);
         });
 
+        if (auto && effort)
+          await this.host.emit(child, [
+            {
+              type: "effort-changed",
+              effort,
+              previous: null,
+              reason: requestedEffort ? "agent" : "initial",
+            },
+          ]);
+
+        let monitor: AutoEffortMonitor | undefined;
+
+        const effortControl: AgentEffortControl | undefined =
+          auto && auto.levels.length > 1
+            ? {
+                levels: auto.levels,
+                set: (level, reason) =>
+                  monitor
+                    ? monitor.requested(level, reason)
+                    : Promise.resolve({ text: "This run hasn't started yet.", isError: true }),
+              }
+            : undefined;
+
         await this.host.runTurn(
           {
             harnessId: parent.mission.harnessId!,
             pi: launch.pi,
             environment: launch.environment,
             model: launch.model,
-            effort: launch.effort,
+            effort,
+            effortControl,
             cwd: launch.cwd,
             protectedDirectories: launch.protectedDirectories,
             mcp: launch.mcp,
@@ -163,7 +207,33 @@ export class DelegationService {
             tools,
             prompt: `${launch.context}\nYou are a child run delegated by Chef. Complete only this mission and reply with your result.\n\nDelegated mission:\n${mission}`,
           },
-          projector.run,
+          (session) => {
+            if (!auto) return projector.run(session);
+
+            const childMonitor = autoEffortMonitor({
+              control: session.turnEffort,
+              initial: effort,
+              resolve: (progress, judging) =>
+                resolveAutoEffort({
+                  pi: launch.pi,
+                  model: launch.model,
+                  prompt: mission,
+                  ceiling: auto.ceiling,
+                  signal: judging,
+                  progress,
+                }),
+              usage: (report) =>
+                this.host.emit(child, [
+                  { type: "run-usage", phase: "metadata", sessionId: null, report },
+                ]),
+              changed: (change) => this.host.emit(child, [{ type: "effort-changed", ...change }]),
+              signal: child.controller.signal,
+            });
+
+            monitor = childMonitor;
+
+            return watchTurn(childMonitor, session, projector.run);
+          },
         );
 
         const reply = projector.reply();

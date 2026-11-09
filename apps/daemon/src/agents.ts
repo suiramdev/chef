@@ -50,11 +50,18 @@ export interface AgentResult {
 
 export interface AgentDelegate {
   description: string;
+  autoEffortLevels?: readonly EffortLevel[];
   run(
     mission: string,
     tools: readonly string[] | undefined,
     signal: AbortSignal | undefined,
+    effort?: EffortLevel,
   ): Promise<{ text: string; isError: boolean }>;
+}
+
+export interface AgentEffortControl {
+  readonly levels: readonly EffortLevel[];
+  set(effort: EffortLevel, reason: string): Promise<{ text: string; isError: boolean }>;
 }
 
 export const agentImageMediaTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
@@ -89,6 +96,7 @@ export interface AgentRequest {
   onApproval(request: AgentApprovalRequest): Promise<AgentApprovalDecision>;
   tools?: readonly string[];
   delegate?: AgentDelegate;
+  effortControl?: AgentEffortControl;
   mcp?: McpScope;
 }
 
@@ -187,6 +195,7 @@ export function runEngineTurn<A, E>(
             ),
             // SAFETY: an engine without Chef's delegate tool runs without delegation.
             delegate: driver.capabilities.tools.delegation ? request.delegate : undefined,
+            effortControl: request.effortControl,
             systemPrompt: request.systemPrompt,
             tools: request.tools,
             schema: request.schema,

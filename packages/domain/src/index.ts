@@ -180,7 +180,9 @@ export const defaultAutoEffortCeiling: EffortLevel = "xhigh";
 // SAFETY: Auto never drops below light reasoning for a real task; off and minimal stay reachable only through a manual choice.
 export const autoEffortFloor: EffortLevel = "low";
 
-export const EffortChangeReason = Schema.Literals(["initial", "steer", "tool-failures"]);
+export const EffortChangeReason = Schema.Literals(["initial", "steer", "tool-failures", "agent"]);
+
+export const effortNoteLimit = 280;
 
 export type EffortChangeReason = typeof EffortChangeReason.Type;
 
@@ -1240,6 +1242,7 @@ export const ThreadEvent = Schema.Union([
     effort: EffortLevel,
     previous: Schema.NullOr(EffortLevel),
     reason: EffortChangeReason,
+    note: Schema.optional(Schema.String.check(Schema.isMaxLength(effortNoteLimit))),
   }),
   Schema.Struct({
     ...ThreadIdentity,

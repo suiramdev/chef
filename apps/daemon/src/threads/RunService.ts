@@ -16,10 +16,10 @@ import {
   type RunUsage,
 } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Schema } from "effect";
 
 import type { ResolvedAgentAccount } from "../agent-accounts";
-import type { runEngineTurn } from "../agents";
+import type { AgentEffortControl, runEngineTurn } from "../agents";
 import type { ApprovalScope } from "../approval-rules";
 import type { EngineSession } from "../engines/Engine";
 import { EngineRegistry } from "../engines/EngineRegistry";
@@ -36,9 +36,9 @@ import { skillLocation } from "../skills";
 import { ThreadError } from "../threads";
 import { ApprovalBroker, type ApprovalRun } from "./ApprovalBroker";
 import type { AttachmentService } from "./AttachmentService";
-import { autoEffortMonitor, type AutoEffortMonitor } from "./AutoEffortMonitor";
+import { autoEffortMonitor, watchTurn, type AutoEffortMonitor } from "./AutoEffortMonitor";
 import { DelegationService } from "./DelegationService";
-import { resolveAutoEffort, type TurnProgress } from "./EffortResolver";
+import { autoEffortBand, resolveAutoEffort, type TurnProgress } from "./EffortResolver";
 import {
   makeEventProjector,
   type Coalescing,
@@ -815,6 +815,23 @@ export class RunService {
           if (recorded.length > 0) await this.emit(run, recorded);
         }
 
+        const autoBand = planned.auto
+          ? await autoEffortBand({ pi: agent.pi, model, ceiling: agent.autoEffortCeiling })
+          : [];
+
+        let monitor: AutoEffortMonitor | undefined;
+
+        const effortControl: AgentEffortControl | undefined =
+          autoBand.length > 1
+            ? {
+                levels: autoBand,
+                set: (level, reason) =>
+                  monitor
+                    ? monitor.requested(level, reason)
+                    : Promise.resolve({ text: "This turn hasn't started yet.", isError: true }),
+              }
+            : undefined;
+
         const approve = this.approvals.permission(run, {
           scope: approvalScope,
           protectedDirectories,
@@ -854,6 +871,7 @@ export class RunService {
             signal: run.controller.signal,
             protectedDirectories,
             mcp,
+            effortControl,
             delegate: delegable
               ? this.delegations.delegation(run, {
                   pi: agent.pi,
@@ -865,6 +883,13 @@ export class RunService {
                   protectedDirectories,
                   mcp,
                   context,
+                  auto: planned.auto
+                    ? {
+                        levels: autoBand,
+                        ceiling: agent.autoEffortCeiling,
+                        current: () => monitor?.current() ?? effort,
+                      }
+                    : undefined,
                 })
               : undefined,
             prompt: `${context}\n${delegable ? "To hand a self-contained mission to a supervised child run, use only Chef's delegate tool.\n" : ""}To show the user a local image, such as a screenshot you captured, embed it in your reply as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${attached.section}\n\nUser prompt:\n${prompt}`,
@@ -878,7 +903,7 @@ export class RunService {
               return projection.run(session);
             }
 
-            const monitor = autoEffortMonitor({
+            const turnMonitor = autoEffortMonitor({
               control: session.turnEffort,
               initial: effort,
               resolve: (progress, signal) => judgeEffort(signal, progress),
@@ -887,16 +912,10 @@ export class RunService {
               signal: run.controller.signal,
             });
 
-            run.steering = { session, projector: projection, autoEffort: monitor };
+            monitor = turnMonitor;
+            run.steering = { session, projector: projection, autoEffort: turnMonitor };
 
-            return projection
-              .run({
-                ...session,
-                events: session.events.pipe(
-                  Stream.tap((event) => Effect.sync(() => monitor.observe(event))),
-                ),
-              })
-              .pipe(Effect.ensuring(Effect.promise(() => monitor.close())));
+            return watchTurn(turnMonitor, session, projection.run);
           },
         );
 

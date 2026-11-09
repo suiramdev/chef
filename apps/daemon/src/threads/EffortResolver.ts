@@ -37,7 +37,7 @@ const progressInstructions =
   " The task is already under way: progress reports how it is going. A steer is the user's latest message to the running task and may narrow or widen the problem. Repeated tool failures mean the cause or design is more open than it first looked. Judge the problem as it now stands.";
 
 export interface TurnProgress {
-  readonly reason: Exclude<EffortChangeReason, "initial">;
+  readonly reason: Exclude<EffortChangeReason, "initial" | "agent">;
   readonly steer: string | null;
   readonly toolCalls: number;
   readonly consecutiveFailures: number;
@@ -110,6 +110,22 @@ function clampToOffered(offered: readonly EffortLevel[], chosen: EffortLevel): E
   return pick;
 }
 
+export async function autoEffortBand(options: {
+  pi: Pick<ClassifierRuntime, "modelEffortLevels">;
+  model: string | null;
+  ceiling: EffortLevel;
+}): Promise<EffortLevel[]> {
+  const parts = options.model === null ? null : splitModel(options.model);
+
+  if (!parts) return [];
+
+  const advertised = (await options.pi.modelEffortLevels(parts.provider, parts.model)).filter(
+    isEffortLevel,
+  );
+
+  return offeredLevels(advertised, options.ceiling);
+}
+
 function toRunUsage(model: string, usage: Usage | undefined): RunUsage | null {
   if (!usage) return null;
 
@@ -147,11 +163,7 @@ export async function resolveAutoEffort(options: {
 
   if (!parts) return unresolved;
 
-  const advertised = (await pi.modelEffortLevels(parts.provider, parts.model)).filter(
-    isEffortLevel,
-  );
-
-  const offered = offeredLevels(advertised, ceiling);
+  const offered = await autoEffortBand({ pi, model, ceiling });
 
   if (offered.length === 0) return unresolved;
   if (offered.length === 1) return { level: offered[0], usage: null };

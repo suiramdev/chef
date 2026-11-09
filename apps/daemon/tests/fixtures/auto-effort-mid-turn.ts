@@ -347,13 +347,76 @@ await runPromise(
             );
 
             assert.deepEqual(pi.judged, ["initial"]);
+
+            pi.requests.length = 0;
+            pi.judged.length = 0;
+
+            pi.script(
+              act(
+                fauxToolCall("set_effort", {
+                  effort: "high",
+                  reason: "The race needs a deeper look.",
+                }),
+              ),
+              reply("Found the race."),
+            );
+
+            const raising = await start("faux/cached", "Fix the flaky scheduler test.");
+
+            await threads.completed(raising);
+
+            assert.deepEqual(efforts(raising.id), ["initial:none->medium", "agent:medium->high"]);
+            assert.equal(
+              threads.events.findLast(
+                (event): event is EffortChanged =>
+                  event.type === "effort-changed" && event.missionId === raising.id,
+              )?.note,
+              "The race needs a deeper look.",
+            );
+
+            assert.deepEqual(
+              pi.requests.map(({ reasoning }) => reasoning),
+              ["medium", "high"],
+              "The agent's own set_effort call changed its running turn's next request.",
+            );
+
+            assert.deepEqual(pi.judged, ["initial"]);
+
+            pi.requests.length = 0;
+            pi.judged.length = 0;
+
+            pi.script(
+              act(
+                fauxToolCall("delegate", {
+                  task: "Count the jars in the pantry.",
+                  tools: ["Read"],
+                  effort: "high",
+                }),
+              ),
+              reply("Three jars."),
+              reply("The child counted three jars."),
+            );
+
+            const delegating = await start("faux/cached", "Take stock of the pantry.");
+
+            await threads.until(() => threads.outcomes(delegating.id).length === 2);
+
+            assert.deepEqual(threads.outcomes(delegating.id), ["completed", "completed"]);
+
+            assert.deepEqual(efforts(delegating.id), ["initial:none->medium", "agent:none->high"]);
+            assert.deepEqual(
+              pi.requests.map(({ reasoning }) => reasoning),
+              ["medium", "high", "medium"],
+              "The child run started at the level its parent chose; the parent kept its own.",
+            );
+
             assert.equal(pi.unanswered(), 0);
             assert.deepEqual(threads.failures, []);
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 
         process.stdout.write(
-          "Auto re-judged running turns on a failure streak and a steer, and left a cache-losing model's turn alone.\n",
+          "Auto re-judged running turns on a failure streak and a steer, left a cache-losing model's turn alone, and let the agent set its own and its child's effort.\n",
         );
       }),
     (directory) =>

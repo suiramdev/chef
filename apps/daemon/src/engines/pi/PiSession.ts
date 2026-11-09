@@ -31,6 +31,7 @@ import {
   chefExtension,
   chefTools,
   delegateTool,
+  effortTool,
   questionTool,
   resultInstruction,
   resultTool,
@@ -208,6 +209,13 @@ export const openPiSession = (
     const queue = yield* Queue.unbounded<Envelope>();
     const tools = input.tools === undefined ? undefined : yield* piToolNames(input.tools);
     const model = input.options.model ? yield* findModel(pi, input.options.model) : undefined;
+    const offersEffortTool =
+      input.effortControl !== undefined && model !== undefined
+        ? yield* attempt(() => pi.keepsCacheOnMidTurnEffort(model)).pipe(
+            Effect.orElseSucceed(() => false),
+          )
+        : false;
+
     const level = input.options.effort ? yield* thinkingLevel(input.options.effort) : undefined;
     const approvals = new Map<string, Deferred.Deferred<AgentApprovalDecision, unknown>>();
     let requests = 0;
@@ -289,6 +297,7 @@ export const openPiSession = (
     const customTools = [
       ...(input.tools === undefined ? [questionTool(bridge)] : []),
       ...(input.delegate ? [delegateTool(input.delegate)] : []),
+      ...(input.effortControl && offersEffortTool ? [effortTool(input.effortControl)] : []),
       ...(input.schema
         ? [
             resultTool(input.schema, (value) => {
