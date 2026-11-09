@@ -317,7 +317,7 @@ function requestKind(messages: readonly PiChatMessage[]): PiRequestKind {
 }
 
 const generationDefaults: Record<PiGenerationKind, (request: PiModelRequest) => PiTurn> = {
-  title: () => submit({ title: "Pi conversation", branch: "pi-conversation" }),
+  title: () => submit({ title: "Pi conversation", type: "feat", branch: "pi-conversation" }),
   "commit-message": () => submit({ subject: "Pi commit", body: "" }),
   draft: (request) => submit({ markdown: tagged(request, "draft") || "Pi draft" }),
   rephrase: (request) => submit({ prompt: tagged(request, "prompt") || "Pi prompt" }),

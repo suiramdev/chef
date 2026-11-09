@@ -76,7 +76,7 @@ const Title = Schema.Struct({
 const titleSchema = {
   type: "object",
   additionalProperties: false,
-  required: ["title", "type", "branch"],
+  required: ["title", "branch"],
   properties: {
     title: { type: "string", minLength: 1, maxLength: 100 },
     type: {

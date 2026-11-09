@@ -207,7 +207,13 @@ await runPromise(
               )
             )
               return fauxAssistantMessage(
-                [fauxToolCall("submit_result", { title: "Kitchen echo", branch: "kitchen-echo" })],
+                [
+                  fauxToolCall("submit_result", {
+                    title: "Kitchen echo",
+                    type: "feat",
+                    branch: "kitchen-echo",
+                  }),
+                ],
                 { stopReason: "toolUse" },
               );
 
