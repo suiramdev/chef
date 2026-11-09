@@ -620,7 +620,9 @@ export function MissionThread({
   });
 
   const approvalMode =
-    view.status === "ready" ? threadApprovalMode(view.snapshot.threadSettings) : mission.approvalMode;
+    view.status === "ready"
+      ? threadApprovalMode(view.snapshot.threadSettings)
+      : mission.approvalMode;
 
   const catalog = useAccountModels(mission.agentAccountId);
   const selectedModel =
