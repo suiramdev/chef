@@ -1,10 +1,16 @@
-import type { EffortLevel, RunUsage, ThreadEvent } from "@chef/domain";
+import { effortRank, type EffortLevel, type RunUsage, type ThreadEvent } from "@chef/domain";
 import { Effect, Stream } from "effect";
 import { log } from "evlog";
 
 import type { EngineEvent, EngineSession, TurnEffortControl } from "../engines/Engine";
 import { runPromise } from "../errors";
-import { isLowSignal, unresolved, type ResolvedEffort, type TurnProgress } from "./EffortResolver";
+import {
+  isLowSignal,
+  unresolved,
+  type EffortDirection,
+  type ResolvedEffort,
+  type TurnProgress,
+} from "./EffortResolver";
 
 const failureStreak = 3;
 
@@ -34,26 +40,55 @@ export interface AgentEffortReply {
 export interface AutoEffortMonitor {
   readonly observe: (event: EngineEvent) => void;
   readonly steered: (text: string) => void;
-  readonly requested: (level: EffortLevel, reason: string) => Promise<AgentEffortReply>;
+  readonly requested: (direction: EffortDirection, reason: string) => Promise<AgentEffortReply>;
   readonly current: () => EffortLevel | null;
   readonly close: () => Promise<void>;
 }
+
+const movesToward = (direction: EffortDirection, from: EffortLevel | null, to: EffortLevel) =>
+  from === null ||
+  (direction === "raise" ? effortRank(to) > effortRank(from) : effortRank(to) < effortRank(from));
 
 export function autoEffortMonitor(options: AutoEffortMonitorOptions): AutoEffortMonitor {
   const closing = new AbortController();
   const signal = AbortSignal.any([options.signal, closing.signal]);
 
   let current = options.initial;
-  let changes = 0;
   let deferred = false;
   let streak = 0;
   const failedToolNames: string[] = [];
   const finished = new Set<string>();
   let next: Trigger | undefined;
   let busy = false;
-  let work: Promise<void> = Promise.resolve();
+  let decisions: Promise<unknown> = Promise.resolve();
 
   const inert = () => deferred || signal.aborted;
+
+  const oneAtATime = <T>(decide: () => Promise<T>): Promise<T> => {
+    const decision = decisions.then(decide, decide);
+
+    decisions = decision.catch(() => undefined);
+
+    return decision;
+  };
+
+  const keepsPromptCache = async (control: TurnEffortControl | undefined) =>
+    control !== undefined && (await runPromise(control.keepsPromptCache).catch(() => false));
+
+  const judge = async (
+    progress: Omit<TurnProgress, "toolCalls" | "failedToolNames" | "current">,
+  ) => {
+    const resolved = await options
+      .resolve(
+        { ...progress, toolCalls: finished.size, failedToolNames: [...failedToolNames], current },
+        signal,
+      )
+      .catch(() => unresolved);
+
+    if (resolved.usage) await options.usage(resolved.usage);
+
+    return resolved.level;
+  };
 
   const apply = async (
     control: TurnEffortControl,
@@ -69,7 +104,6 @@ export function autoEffortMonitor(options: AutoEffortMonitorOptions): AutoEffort
 
     const previous = current;
     current = level;
-    changes++;
     await options.changed(
       note === undefined
         ? { effort: level, previous, reason }
@@ -82,31 +116,21 @@ export function autoEffortMonitor(options: AutoEffortMonitorOptions): AutoEffort
   const evaluate = async (trigger: Trigger) => {
     const control = options.control;
 
-    if (!control || !(await runPromise(control.keepsPromptCache).catch(() => false))) {
+    if (!control || !(await keepsPromptCache(control))) {
       deferred = true;
       log.info({ action: "auto_effort_deferred", reason: trigger.reason, effort: current });
 
       return;
     }
 
-    const changesBefore = changes;
-    const progress: TurnProgress = {
+    const level = await judge({
       reason: trigger.reason,
       steer: trigger.reason === "steer" ? trigger.steer : null,
-      toolCalls: finished.size,
+      agentRequest: null,
       consecutiveFailures: trigger.failures,
-      failedToolNames: [...failedToolNames],
-      current,
-    };
+    });
 
-    const resolved = await options.resolve(progress, signal).catch(() => unresolved);
-
-    if (resolved.usage) await options.usage(resolved.usage);
-
-    const level = resolved.level;
-    const overtaken = changes !== changesBefore;
-
-    if (level === undefined || level === current || overtaken || signal.aborted) return;
+    if (level === undefined || level === current || signal.aborted) return;
 
     await apply(control, level, trigger.reason);
   };
@@ -118,7 +142,7 @@ export function autoEffortMonitor(options: AutoEffortMonitorOptions): AutoEffort
       const trigger = next;
       next = undefined;
 
-      await evaluate(trigger).catch((cause: unknown) =>
+      await oneAtATime(() => evaluate(trigger)).catch((cause: unknown) =>
         log.warn({
           action: "auto_effort_reevaluation_failed",
           reason: trigger.reason,
@@ -138,22 +162,37 @@ export function autoEffortMonitor(options: AutoEffortMonitorOptions): AutoEffort
 
     next = pendingSteer ? next : incoming;
 
-    if (!busy) work = drain();
+    if (!busy) void drain();
   };
 
-  const requested = async (level: EffortLevel, reason: string): Promise<AgentEffortReply> => {
-    const refuse = (text: string) => ({ text, isError: true });
-    const control = options.control;
+  const requested = (direction: EffortDirection, reason: string): Promise<AgentEffortReply> =>
+    oneAtATime(async () => {
+      const control = options.control;
+      const stays = `effort stays at ${current ?? "the default"}`;
 
-    if (signal.aborted || !control) return refuse("This turn can't change its effort now.");
-    if (level === current) return { text: `Effort is already ${level}.`, isError: false };
+      if (signal.aborted || !control || !(await keepsPromptCache(control)))
+        return { text: `This turn can't change its effort now; ${stays}.`, isError: true };
 
-    return (await apply(control, level, "agent", reason))
-      ? { text: `Effort is now ${level} from your next step.`, isError: false }
-      : refuse(
-          `Chef couldn't change effort for this turn; it stays at ${current ?? "the default"}.`,
-        );
-  };
+      const level = await judge({
+        reason: "agent",
+        steer: null,
+        agentRequest: { direction, reason },
+        consecutiveFailures: streak,
+      });
+
+      if (level === undefined)
+        return { text: `Auto couldn't re-judge the work right now; ${stays}.`, isError: false };
+
+      if (signal.aborted || !movesToward(direction, current, level))
+        return {
+          text: `Auto re-judged the work with your reason and kept it: ${stays}.`,
+          isError: false,
+        };
+
+      return (await apply(control, level, "agent", reason))
+        ? { text: `Auto set effort to ${level} from your next step.`, isError: false }
+        : { text: `Chef couldn't change effort for this turn; ${stays}.`, isError: true };
+    }).catch(() => ({ text: "Auto couldn't re-judge the work right now.", isError: true }));
 
   return {
     observe: (event) => {
@@ -189,7 +228,7 @@ export function autoEffortMonitor(options: AutoEffortMonitorOptions): AutoEffort
     current: () => current,
     close: async () => {
       closing.abort();
-      await work;
+      await decisions;
     },
   };
 }

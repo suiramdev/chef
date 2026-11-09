@@ -460,8 +460,8 @@ describe("Auto effort in the thread", () => {
       "Auto raised effort from Medium to High for your latest message.",
       "Auto set effort to High for your latest message.",
       "Auto lowered effort from Extra high to Low after repeated tool failures.",
-      "The agent raised effort from Low to High: The race needs a deeper look.",
-      "The agent lowered effort from High to Low.",
+      "Auto raised effort from Low to High at the agent's request: The race needs a deeper look.",
+      "Auto lowered effort from High to Low at the agent's request.",
       "The agent set effort to High.",
     ]);
   });

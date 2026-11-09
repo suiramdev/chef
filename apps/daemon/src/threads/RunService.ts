@@ -824,11 +824,10 @@ export class RunService {
         const effortControl: AgentEffortControl | undefined =
           autoBand.length > 1
             ? {
-                levels: autoBand,
                 startsAt: effort,
-                set: (level, reason) =>
+                request: (direction, reason) =>
                   monitor
-                    ? monitor.requested(level, reason)
+                    ? monitor.requested(direction, reason)
                     : Promise.resolve({ text: "This turn hasn't started yet.", isError: true }),
               }
             : undefined;

@@ -183,11 +183,10 @@ export class DelegationService {
         const effortControl: AgentEffortControl | undefined =
           auto && auto.levels.length > 1
             ? {
-                levels: auto.levels,
                 startsAt: effort,
-                set: (level, reason) =>
+                request: (direction, reason) =>
                   monitor
-                    ? monitor.requested(level, reason)
+                    ? monitor.requested(direction, reason)
                     : Promise.resolve({ text: "This run hasn't started yet.", isError: true }),
               }
             : undefined;

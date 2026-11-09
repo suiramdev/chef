@@ -553,7 +553,7 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
 
         await startMission("Read TASK.md and do what it says.");
 
-        const agentChange = window.getByText(/^The agent (raised|lowered|set) effort .+/).first();
+        const agentChange = window.getByText(/at the agent's request/).first();
 
         await filmUntil(
           async () => (await agentChange.isVisible()) || (await stopAgent.count()) === 0,
@@ -594,8 +594,8 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
 
         console.log(
           agent
-            ? `The agent chose ${agent.effort} on its own: ${agent.note ?? ""}`
-            : `The agent kept ${initial?.effort ?? "the default"} on its own.`,
+            ? `The agent asked on its own, and Auto set ${agent.effort}: ${agent.note ?? ""}`
+            : `The agent did not ask; effort stayed at ${initial?.effort ?? "the default"}.`,
         );
 
         expect(audit.runs, "one running turn").toBe(1);

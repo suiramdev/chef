@@ -53,6 +53,7 @@ const levelByTrigger: Record<EffortChangeReason, EffortLevel> = {
   initial: "medium",
   "tool-failures": "xhigh",
   steer: "high",
+  agent: "high",
 };
 
 const decodeProgress = Schema.decodeUnknownOption(Schema.Struct({ reason: EffortChangeReason }));
@@ -354,7 +355,7 @@ await runPromise(
             pi.script(
               act(
                 fauxToolCall("set_effort", {
-                  effort: "high",
+                  direction: "raise",
                   reason: "The race needs a deeper look.",
                 }),
               ),
@@ -377,10 +378,10 @@ await runPromise(
             assert.deepEqual(
               pi.requests.map(({ reasoning }) => reasoning),
               ["medium", "high"],
-              "The agent's own set_effort call changed its running turn's next request.",
+              "The agent asked Auto to raise its effort, and the running turn's next request took the new level.",
             );
 
-            assert.deepEqual(pi.judged, ["initial"]);
+            assert.deepEqual(pi.judged, ["initial", "agent"]);
 
             pi.requests.length = 0;
             pi.judged.length = 0;

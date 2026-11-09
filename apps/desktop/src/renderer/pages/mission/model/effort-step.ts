@@ -14,12 +14,12 @@ function agentEffortText(level: string, from: string | null, raised: boolean, no
 
   if (raised)
     return note
-      ? `The agent raised effort from ${from} to ${level}: ${note}`
-      : `The agent raised effort from ${from} to ${level}.`;
+      ? `Auto raised effort from ${from} to ${level} at the agent's request: ${note}`
+      : `Auto raised effort from ${from} to ${level} at the agent's request.`;
 
   return note
-    ? `The agent lowered effort from ${from} to ${level}: ${note}`
-    : `The agent lowered effort from ${from} to ${level}.`;
+    ? `Auto lowered effort from ${from} to ${level} at the agent's request: ${note}`
+    : `Auto lowered effort from ${from} to ${level} at the agent's request.`;
 }
 
 export function effortStepText({ effort, previous, reason, note }: EffortChange): string {

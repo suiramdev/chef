@@ -34,11 +34,14 @@ const instructions =
   "The state is a user's request to a coding assistant. Judge how open-ended the problem is — whether the fix or design is already given, or which causes or designs are still open — not how large or hard it sounds. The volume of work never raises the level (converting many files by a known rule is still low). Judge the task on its own words. If you are torn between two levels, choose the lower one. Answer with one of the offered levels.";
 
 const progressInstructions =
-  " The task is already under way: progress reports how it is going. A steer is the user's latest message to the running task and may narrow or widen the problem. Repeated tool failures mean the cause or design is more open than it first looked. Judge the problem as it now stands.";
+  " The task is already under way: progress reports how it is going. A steer is the user's latest message to the running task and may narrow or widen the problem. Repeated tool failures mean the cause or design is more open than it first looked. An agent request is the working agent's own judgement after seeing the work, with its reason: weigh it, but judge the problem itself. Judge the problem as it now stands.";
+
+export type EffortDirection = "raise" | "lower";
 
 export interface TurnProgress {
-  readonly reason: Exclude<EffortChangeReason, "initial" | "agent">;
+  readonly reason: Exclude<EffortChangeReason, "initial">;
   readonly steer: string | null;
+  readonly agentRequest: { readonly direction: EffortDirection; readonly reason: string } | null;
   readonly toolCalls: number;
   readonly consecutiveFailures: number;
   readonly failedToolNames: readonly string[];
@@ -183,6 +186,10 @@ export async function resolveAutoEffort(options: {
     state.progress = {
       reason: progress.reason,
       steer: progress.steer?.slice(0, 2000) ?? null,
+      agentRequest: progress.agentRequest && {
+        direction: progress.agentRequest.direction,
+        reason: progress.agentRequest.reason.slice(0, 2000),
+      },
       toolCalls: progress.toolCalls,
       consecutiveFailures: progress.consecutiveFailures,
       failedTools: progress.failedToolNames,

@@ -75,7 +75,7 @@ const Delegation = Schema.Struct({
 });
 
 const EffortRequest = Schema.Struct({
-  effort: EffortLevel,
+  direction: Schema.Literals(["raise", "lower"]),
   reason: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(effortNoteLimit)),
 });
 
@@ -303,28 +303,26 @@ export const delegateTool = (delegate: AgentDelegate): PiTool => ({
 export const effortTool = (control: AgentEffortControl): PiTool => ({
   name: effortToolName,
   label: "Set effort",
-  description: `Your reasoning effort for this turn starts at ${control.startsAt ?? "the model's default"}, chosen from the request before you saw the work. Raise it as soon as the work turns out more open than that (an unknown cause, a race, several viable designs); lower it when it turns out mechanical. It applies from your next step.`,
-  promptSnippet: "Raise or lower your reasoning effort for the rest of this turn.",
+  description: `Your reasoning effort for this turn starts at ${control.startsAt ?? "the model's default"}, chosen from the request before you saw the work. When the work turns out more open than that (an unknown cause, a race, several viable designs), ask to raise it; when it turns out mechanical, ask to lower it. Chef's Auto effort re-judges the work with your reason and picks the new level, which applies from your next step.`,
+  promptSnippet: "Ask Auto to raise or lower your reasoning effort for the rest of this turn.",
   parameters: {
     type: "object",
     additionalProperties: false,
-    required: ["effort", "reason"],
+    required: ["direction", "reason"],
     properties: {
-      effort: { type: "string", enum: [...control.levels] },
+      direction: { type: "string", enum: ["raise", "lower"] },
       reason: {
         type: "string",
         maxLength: effortNoteLimit,
-        description: "One short sentence on why this level fits the work now.",
+        description: "One short sentence on what about the work calls for more or less effort.",
       },
     },
   },
   execute: (_toolCallId, params) =>
     runPromise(
       Effect.gen(function* () {
-        const { effort, reason } = yield* decodeEffortRequest(params);
-        const result = control.levels.includes(effort)
-          ? yield* Effect.promise(() => control.set(effort, reason.trim()))
-          : { text: `Choose one of: ${control.levels.join(", ")}.`, isError: true };
+        const { direction, reason } = yield* decodeEffortRequest(params);
+        const result = yield* Effect.promise(() => control.request(direction, reason.trim()));
 
         return { content: text(result.text), details: undefined, isError: result.isError };
       }),

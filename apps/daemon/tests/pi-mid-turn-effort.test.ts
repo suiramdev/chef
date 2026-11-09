@@ -217,9 +217,8 @@ const changeEffortWhileFirstRequestHeld = (
           options: { model, effort: "low" },
           resume: Option.none(),
           effortControl: {
-            levels: ["low", "high"],
             startsAt: "low",
-            set: async () => refusedByTest,
+            request: async () => refusedByTest,
           },
         });
 
@@ -308,7 +307,7 @@ describe("mid-turn effort", () => {
   test("the agent's set_effort call changes the effort of its own running turn", () =>
     withWire(
       async ({ requests, releaseFirstReply, runtime, cwd }) => {
-        const asked: Array<{ level: string; reason: string }> = [];
+        const asked: Array<{ direction: string; reason: string }> = [];
         let open: PiSession | undefined;
 
         const completed = await runPromise(
@@ -321,15 +320,14 @@ describe("mid-turn effort", () => {
                 options: { model: "wire/luna", effort: "low" },
                 resume: Option.none(),
                 effortControl: {
-                  levels: ["low", "medium", "high"],
                   startsAt: "low",
-                  set: async (level, reason) => {
-                    asked.push({ level, reason });
+                  request: async (direction, reason) => {
+                    asked.push({ direction, reason });
 
-                    const applied = await runPromise(open!.turnEffort.applyToRunningTurn(level));
+                    const applied = await runPromise(open!.turnEffort.applyToRunningTurn("high"));
 
                     return {
-                      text: applied ? `Effort is now ${level}.` : "Refused.",
+                      text: applied ? "Effort is now high." : "Refused.",
                       isError: !applied,
                     };
                   },
@@ -346,7 +344,7 @@ describe("mid-turn effort", () => {
         );
 
         expect(completed).toBe(true);
-        expect(asked).toEqual([{ level: "high", reason: "The race needs a deeper look." }]);
+        expect(asked).toEqual([{ direction: "raise", reason: "The race needs a deeper look." }]);
         expect(requests).toHaveLength(2);
         expect(configurationUpdates(requests[0])).toEqual(["low"]);
         expect(configurationUpdates(requests[1])).toEqual(["low", "high"]);
@@ -354,7 +352,7 @@ describe("mid-turn effort", () => {
       },
       () =>
         toolCallReply("resp_1", "set_effort", {
-          effort: "high",
+          direction: "raise",
           reason: "The race needs a deeper look.",
         }),
     ));

@@ -60,9 +60,11 @@ export interface AgentDelegate {
 }
 
 export interface AgentEffortControl {
-  readonly levels: readonly EffortLevel[];
   readonly startsAt: EffortLevel | null;
-  set(effort: EffortLevel, reason: string): Promise<{ text: string; isError: boolean }>;
+  request(
+    direction: "raise" | "lower",
+    reason: string,
+  ): Promise<{ text: string; isError: boolean }>;
 }
 
 export const agentImageMediaTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;

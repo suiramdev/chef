@@ -117,6 +117,7 @@ describe("Auto effort monitor", () => {
       {
         reason: "tool-failures",
         steer: null,
+        agentRequest: null,
         toolCalls: 4,
         consecutiveFailures: 3,
         failedToolNames: ["bash", "edit", "bash"],
@@ -253,26 +254,33 @@ describe("Auto effort monitor", () => {
     expect(run.changes).toEqual([]);
   });
 
-  test("the agent changes its own effort through the monitor, with its reason recorded", async () => {
+  test("an agent request has Auto re-judge the work with the agent's reason, and its decision is applied", async () => {
     const run = harness();
 
-    expect(await run.monitor.requested("high", "The race needs a deeper look.")).toEqual({
-      text: "Effort is now high from your next step.",
-      isError: false,
-    });
-
-    expect(await run.monitor.requested("high", "Still open.")).toEqual({
-      text: "Effort is already high.",
+    expect(await run.monitor.requested("raise", "The race needs a deeper look.")).toEqual({
+      text: "Auto set effort to xhigh from your next step.",
       isError: false,
     });
 
     await run.monitor.close();
 
-    expect(run.applied).toEqual(["high"]);
-    expect(run.monitor.current()).toBe("high");
+    expect(run.progress).toEqual([
+      {
+        reason: "agent",
+        steer: null,
+        agentRequest: { direction: "raise", reason: "The race needs a deeper look." },
+        toolCalls: 0,
+        consecutiveFailures: 0,
+        failedToolNames: [],
+        current: "medium",
+      },
+    ]);
+
+    expect(run.applied).toEqual(["xhigh"]);
+    expect(run.usage).toEqual([report]);
     expect(run.changes).toEqual([
       {
-        effort: "high",
+        effort: "xhigh",
         previous: "medium",
         reason: "agent",
         note: "The race needs a deeper look.",
@@ -280,35 +288,61 @@ describe("Auto effort monitor", () => {
     ]);
   });
 
-  test("an agent change made while Auto is still deciding wins over Auto's stale decision", async () => {
+  test.each([
+    ["Auto judges the same level", "medium", "raise"],
+    ["Auto judges the opposite direction", "low", "raise"],
+    ["Auto cannot decide", undefined, "lower"],
+  ] as const)("the level stays when %s", async (_case, level, direction) => {
+    const run = harness({ decide: async () => ({ level, usage: null }) });
+    const reply = await run.monitor.requested(direction, "It looks different now.");
+
+    await run.monitor.close();
+
+    expect(reply.isError).toBe(false);
+    expect(reply.text).toEndWith("effort stays at medium.");
+    expect(run.applied).toEqual([]);
+    expect(run.changes).toEqual([]);
+  });
+
+  test("an agent request waits for Auto's pending decision and is judged from the level Auto set", async () => {
     const decision = Promise.withResolvers<ResolvedEffort>();
-    const run = harness({ decide: () => decision.promise });
+    let calls = 0;
+    const run = harness({
+      decide: async () => (++calls === 1 ? decision.promise : { level: "low", usage: null }),
+    });
 
     run.monitor.steered("It only fails under load.");
     await run.untilAsked(1);
-    await run.monitor.requested("low", "It is a one-line fix after all.");
+
+    const reply = run.monitor.requested("lower", "It is a one-line fix after all.");
+
     decision.resolve({ level: "xhigh", usage: null });
+    await reply;
     await run.monitor.close();
 
-    expect(run.applied).toEqual(["low"]);
-    expect(run.changes.map(({ reason }) => reason)).toEqual(["agent"]);
+    expect(run.progress.map(({ reason, current }) => ({ reason, current }))).toEqual([
+      { reason: "steer", current: "medium" },
+      { reason: "agent", current: "xhigh" },
+    ]);
+
+    expect(run.applied).toEqual(["xhigh", "low"]);
   });
 
-  test("a turn that has ended refuses the agent's change", async () => {
+  test("a turn that has ended refuses the agent's request without asking Auto", async () => {
     const run = harness();
 
     await run.monitor.close();
 
-    expect(await run.monitor.requested("high", "Too late.")).toEqual({
-      text: "This turn can't change its effort now.",
+    expect(await run.monitor.requested("raise", "Too late.")).toEqual({
+      text: "This turn can't change its effort now; effort stays at medium.",
       isError: true,
     });
 
-    expect(run.applied).toEqual([]);
+    expect(run.progress).toEqual([]);
   });
 
   test("effort keeps changing for as long as the turn runs, with no per-turn limit", async () => {
-    const levels: EffortLevel[] = ["high", "xhigh", "max", "low", "medium"];
+    const levels: EffortLevel[] = ["high", "xhigh", "max", "low", "medium", "high", "low"];
     const run = harness({ decide: async () => ({ level: levels.shift(), usage: null }) });
 
     for (let round = 0; round < 5; round++) {
@@ -316,12 +350,12 @@ describe("Auto effort monitor", () => {
       await run.untilChanged(round + 1);
     }
 
-    expect((await run.monitor.requested("high", "One more change of plan.")).isError).toBe(false);
-    expect((await run.monitor.requested("low", "And back.")).isError).toBe(false);
+    expect((await run.monitor.requested("raise", "One more change of plan.")).isError).toBe(false);
+    expect((await run.monitor.requested("lower", "And back.")).isError).toBe(false);
 
     await run.monitor.close();
 
-    expect(run.progress).toHaveLength(5);
+    expect(run.progress).toHaveLength(7);
     expect(run.applied).toEqual(["high", "xhigh", "max", "low", "medium", "high", "low"]);
   });
 });
