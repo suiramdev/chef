@@ -90,7 +90,9 @@ export function scriptedPi(tokenSize = 100_000): ScriptedPi {
     faux.appendResponses([route]);
 
     if (context.messages.some((message) => said(message).includes("CHEF_TITLE_REQUEST")))
-      return act(fauxToolCall("submit_result", { title: "Pantry run", branch: "pantry-run" }));
+      return act(
+        fauxToolCall("submit_result", { title: "Pantry run", type: "feat", branch: "pantry-run" }),
+      );
 
     const step = steps.shift();
 

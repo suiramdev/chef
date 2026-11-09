@@ -33,7 +33,7 @@ export const piFixtureModel: PiModelDefinition = {
 export const piFixtureModelId = `${piFixtureProvider}/${piFixtureModel.id}`;
 
 export const fixtureGenerations: Record<PiGenerationKind, (request: PiModelRequest) => PiReply> = {
-  title: () => submit({ title: "Fixture conversation", branch: "fixture-change" }),
+  title: () => submit({ title: "Fixture conversation", type: "fix", branch: "fixture-change" }),
   "commit-message": (request) => {
     const [status = "", ...file] = tagged(request, "files").split("\n")[0]!.split(" ");
     const draft = tagged(request, "draft");

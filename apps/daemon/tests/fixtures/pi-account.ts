@@ -184,6 +184,7 @@ await runPromise(
                     [
                       fauxToolCall("submit_result", {
                         title: "Pantry greeting",
+                        type: "feat",
                         branch: "pantry-greeting",
                       }),
                     ],

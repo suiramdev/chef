@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -24,7 +24,12 @@ import type { EngineSession } from "../engines/Engine";
 import { EngineRegistry } from "../engines/EngineRegistry";
 import type { McpScope } from "../engines/pi/PiMcp";
 import { attempt, runPromise } from "../errors";
-import { inspectMissionCheckout, projectBaseBranch, withWorktree } from "../missions";
+import {
+  freeMissionBranch,
+  inspectMissionCheckout,
+  projectBaseBranch,
+  withWorktree,
+} from "../missions";
 import { resolveSkill, type LocatedSkill } from "../prompt-context";
 import { skillLocation } from "../skills";
 import { ThreadError } from "../threads";
@@ -42,17 +47,43 @@ import {
 import type { Generate } from "./Generation";
 import type { PromptAssembler } from "./PromptAssembler";
 
+const conventionalCommitTypes = [
+  "feat",
+  "fix",
+  "refactor",
+  "perf",
+  "docs",
+  "test",
+  "build",
+  "ci",
+  "style",
+  "chore",
+] as const;
+
+type BranchType = (typeof conventionalCommitTypes)[number];
+
+interface BranchName {
+  type: BranchType;
+  slug: string;
+}
+
 const Title = Schema.Struct({
   title: Schema.NonEmptyString.check(Schema.isMaxLength(100)),
+  type: Schema.optional(Schema.String),
   branch: Schema.String.check(Schema.isMaxLength(100)),
 });
 
 const titleSchema = {
   type: "object",
   additionalProperties: false,
-  required: ["title", "branch"],
+  required: ["title", "type", "branch"],
   properties: {
     title: { type: "string", minLength: 1, maxLength: 100 },
+    type: {
+      type: "string",
+      enum: conventionalCommitTypes,
+      description: "Conventional Commits type of the code change.",
+    },
     branch: {
       type: "string",
       maxLength: 100,
@@ -512,7 +543,7 @@ export class RunService {
     cwd: string,
     prompt: string,
     rename: boolean,
-  ): Promise<string | null> {
+  ): Promise<BranchName | null> {
     return runPromise(
       attempt(async () => {
         const result = await this.generate({
@@ -533,12 +564,12 @@ export class RunService {
           signal: run.controller.signal,
           schema: titleSchema,
           systemPrompt:
-            "You name software threads. Reply with two independent names. title: a concise title of at most six words describing the user's request, in the user's language. branch: a short Git branch slug of two to four lowercase English words in kebab-case naming the code change itself, at most 30 characters, without prefix. The branch is not the title rewritten: pick the few words a developer would use for the change (for example, title \"Utiliser le modèle des titres pour les branches\" gives branch ai-branch-names).",
+            "You name software threads. Reply with a title, a change type and a branch name. title: a concise title of at most six words describing the user's request, in the user's language. type: the Conventional Commits type of the change (feat for new behavior, fix for a bug, refactor for restructuring without behavior change, perf, docs, test, build, ci, style, or chore for maintenance). branch: a short Git branch slug of two to four lowercase English words in kebab-case naming the code change itself, at most 30 characters, without prefix. The branch is not the title rewritten: pick the few words a developer would use for the change (for example, title \"Utiliser le modèle des titres pour les branches\" gives branch ai-branch-names).",
           toolDenial: { message: "Title generation cannot use tools." },
           prompt: `Name this thread from the user's first message. Return only the structured result.\nCHEF_TITLE_REQUEST\n${JSON.stringify({ prompt: prompt.slice(0, 4000) })}`,
         });
 
-        const { title, branch } = Schema.decodeUnknownSync(Title)(result.structuredOutput);
+        const { title, type, branch } = Schema.decodeUnknownSync(Title)(result.structuredOutput);
         const name = title.trim();
 
         if (rename && name && (await this.database.nameMission(run.mission.id, name))) {
@@ -546,7 +577,7 @@ export class RunService {
           await this.callbacks.snapshotChanged();
         }
 
-        return branch;
+        return { type: branchType(type), slug: branch };
       }).pipe(
         Effect.catch((cause) =>
           Effect.sync(() => {
@@ -574,7 +605,7 @@ export class RunService {
 
     const messageId = randomUUID();
     let projector: EventProjector | undefined;
-    let titling: Promise<string | null> = Promise.resolve(null);
+    let titling: Promise<BranchName | null> = Promise.resolve(null);
 
     return runPromise(
       attempt(async () => {
@@ -609,7 +640,15 @@ export class RunService {
 
           if (rename || needsBranch) titling = this.titleAndBranch(run, agent, cwd, prompt, rename);
 
-          const branch = needsBranch ? missionBranch((await titling) || prompt) : null;
+          const branch = needsBranch
+            ? await freeMissionBranch(
+                newRepositories.map(
+                  (id) => project.repositories.find((item) => item.id === id)!.repositoryPath,
+                ),
+                missionBranch(await titling, prompt),
+                run.controller.signal,
+              )
+            : null;
 
           const acquire = async (index: number): Promise<void> => {
             run.controller.signal.throwIfAborted();
@@ -850,13 +889,19 @@ export class RunService {
   }
 }
 
-function missionBranch(summary: string): string {
+function branchType(type: string | undefined): BranchType {
+  return conventionalCommitTypes.find((item) => item === type?.trim().toLowerCase()) ?? "chore";
+}
+
+function missionBranch(name: BranchName | null, prompt: string): string {
+  const type = name?.type ?? "chore";
   const words =
-    summary
+    (name?.slug.trim() || prompt)
       .normalize("NFKD")
       .replace(/[̀-ͯ]/g, "")
       .toLowerCase()
-      .match(/[a-z0-9]+/g) ?? [];
+      .match(/[a-z0-9]+/g)
+      ?.filter((word, index) => index > 0 || word !== type) ?? [];
 
   let slug = "";
 
@@ -867,5 +912,5 @@ function missionBranch(summary: string): string {
     slug = next;
   }
 
-  return `chef/${slug || "mission"}-${randomBytes(2).toString("hex")}`;
+  return `${type}/${slug || "mission"}`;
 }

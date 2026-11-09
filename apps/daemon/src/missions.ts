@@ -215,6 +215,50 @@ export function projectBaseBranch(
   );
 }
 
+export function freeMissionBranch(
+  repositoryPaths: readonly string[],
+  branch: string,
+  signal: AbortSignal,
+): Promise<string> {
+  return runPromise(
+    Effect.gen(function* () {
+      const taken = new Set<string>();
+
+      for (const repositoryPath of repositoryPaths) {
+        const listed = yield* attempt(() =>
+          git(
+            repositoryPath,
+            ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"],
+            signal,
+          ),
+        ).pipe(Effect.orElseSucceed(() => ""));
+
+        for (const ref of listed.split("\n")) {
+          const name = ref.replace(/^refs\/heads\//, "").replace(/^refs\/remotes\/[^/]+\//, "");
+
+          if (name && !name.startsWith("refs/")) taken.add(name);
+        }
+      }
+
+      const clashes = (candidate: string) =>
+        [...taken].some(
+          (name) =>
+            name === candidate ||
+            name.startsWith(`${candidate}/`) ||
+            candidate.startsWith(`${name}/`),
+        );
+
+      for (let suffix = 1; suffix <= 100; suffix++) {
+        const candidate = suffix === 1 ? branch : `${branch}-${suffix}`;
+
+        if (!clashes(candidate)) return candidate;
+      }
+
+      return branch;
+    }),
+  );
+}
+
 // SAFETY: exclusive reservation; never reuse or remove a folder Chef did not just create.
 const reserveWorktree = (missionDirectory: string, folder: string) =>
   Effect.gen(function* () {
