@@ -209,12 +209,13 @@ export const openPiSession = (
     const queue = yield* Queue.unbounded<Envelope>();
     const tools = input.tools === undefined ? undefined : yield* piToolNames(input.tools);
     const model = input.options.model ? yield* findModel(pi, input.options.model) : undefined;
-    const offersEffortTool =
-      input.effortControl !== undefined && model !== undefined
-        ? yield* attempt(() => pi.keepsCacheOnMidTurnEffort(model)).pipe(
-            Effect.orElseSucceed(() => false),
-          )
-        : false;
+    const keepsCache = (candidate: PiModel) =>
+      attempt(() => pi.keepsCacheOnMidTurnEffort(candidate)).pipe(
+        Effect.orElseSucceed(() => false),
+      );
+
+    const effortControl =
+      input.effortControl && model && (yield* keepsCache(model)) ? input.effortControl : undefined;
 
     const level = input.options.effort ? yield* thinkingLevel(input.options.effort) : undefined;
     const approvals = new Map<string, Deferred.Deferred<AgentApprovalDecision, unknown>>();
@@ -297,7 +298,7 @@ export const openPiSession = (
     const customTools = [
       ...(input.tools === undefined ? [questionTool(bridge)] : []),
       ...(input.delegate ? [delegateTool(input.delegate)] : []),
-      ...(input.effortControl && offersEffortTool ? [effortTool(input.effortControl)] : []),
+      ...(effortControl ? [effortTool(effortControl)] : []),
       ...(input.schema
         ? [
             resultTool(input.schema, (value) => {
@@ -529,18 +530,11 @@ export const openPiSession = (
         ),
       );
 
-    const currentModelKeepsCache = Effect.suspend(() => {
-      const current = session.model;
-
-      return current
-        ? attempt(() => pi.keepsCacheOnMidTurnEffort(current)).pipe(
-            Effect.orElseSucceed(() => false),
-          )
-        : Effect.succeed(false);
-    });
+    const currentModelKeepsCache = Effect.suspend(() =>
+      session.model ? keepsCache(session.model) : Effect.succeed(false),
+    );
 
     const running = () => turn !== undefined && !turn.finishing && !turn.interrupted;
-    const stillRunning = running;
 
     const turnEffort: TurnEffortControl = {
       keepsPromptCache: currentModelKeepsCache,
@@ -548,7 +542,7 @@ export const openPiSession = (
         Effect.gen(function* () {
           const level = yield* thinkingLevel(effort);
 
-          if (!running() || !(yield* currentModelKeepsCache) || !stillRunning()) return false;
+          if (!running() || !(yield* currentModelKeepsCache) || !running()) return false;
 
           session.setThinkingLevel(level);
 

@@ -1,16 +1,18 @@
-import { effortRank, type EffortLevel, type RunUsage, type ThreadEvent } from "@chef/domain";
+import {
+  effortRank,
+  type EffortDirection,
+  type EffortLevel,
+  type RunUsage,
+  type ThreadEvent,
+} from "@chef/domain";
 import { Effect, Stream } from "effect";
 import { log } from "evlog";
 
+import type { AgentEffortControl } from "../agents";
 import type { EngineEvent, EngineSession, TurnEffortControl } from "../engines/Engine";
 import { runPromise } from "../errors";
-import {
-  isLowSignal,
-  unresolved,
-  type EffortDirection,
-  type ResolvedEffort,
-  type TurnProgress,
-} from "./EffortResolver";
+import { isLowSignal, unresolved, type ResolvedEffort, type TurnProgress } from "./EffortResolver";
+import type { EventBody } from "./EventProjector";
 
 const failureStreak = 3;
 
@@ -32,15 +34,10 @@ export interface AutoEffortMonitorOptions {
   readonly signal: AbortSignal;
 }
 
-export interface AgentEffortReply {
-  readonly text: string;
-  readonly isError: boolean;
-}
-
 export interface AutoEffortMonitor {
   readonly observe: (event: EngineEvent) => void;
   readonly steered: (text: string) => void;
-  readonly requested: (direction: EffortDirection, reason: string) => Promise<AgentEffortReply>;
+  readonly requested: AgentEffortControl["request"];
   readonly current: () => EffortLevel | null;
   readonly close: () => Promise<void>;
 }
@@ -165,7 +162,7 @@ export function autoEffortMonitor(options: AutoEffortMonitorOptions): AutoEffort
     if (!busy) void drain();
   };
 
-  const requested = (direction: EffortDirection, reason: string): Promise<AgentEffortReply> =>
+  const requested: AgentEffortControl["request"] = (direction, reason) =>
     oneAtATime(async () => {
       const control = options.control;
       const stays = `effort stays at ${current ?? "the default"}`;
@@ -242,3 +239,52 @@ export const watchTurn = <A, E, R>(
     ...session,
     events: session.events.pipe(Stream.tap((event) => Effect.sync(() => monitor.observe(event)))),
   }).pipe(Effect.ensuring(Effect.promise(() => monitor.close())));
+
+export const classifierUsage = (report: RunUsage): EventBody => ({
+  type: "run-usage",
+  phase: "metadata",
+  sessionId: null,
+  report,
+});
+
+export interface AutoEffortTurn {
+  readonly control: AgentEffortControl | undefined;
+  readonly current: () => EffortLevel | null;
+  readonly start: (session: EngineSession) => AutoEffortMonitor;
+}
+
+export function autoEffortTurn(options: {
+  readonly offersControl: boolean;
+  readonly startsAt: EffortLevel | null;
+  readonly notStarted: string;
+  readonly resolve: AutoEffortMonitorOptions["resolve"];
+  readonly emit: (events: readonly EventBody[]) => Promise<void>;
+  readonly signal: AbortSignal;
+}): AutoEffortTurn {
+  let monitor: AutoEffortMonitor | undefined;
+
+  return {
+    control: options.offersControl
+      ? {
+          startsAt: options.startsAt,
+          request: (direction, reason) =>
+            monitor
+              ? monitor.requested(direction, reason)
+              : Promise.resolve({ text: options.notStarted, isError: true }),
+        }
+      : undefined,
+    current: () => monitor?.current() ?? options.startsAt,
+    start: (session) => {
+      monitor = autoEffortMonitor({
+        control: session.turnEffort,
+        initial: options.startsAt,
+        resolve: options.resolve,
+        usage: (report) => options.emit([classifierUsage(report)]),
+        changed: (change) => options.emit([{ type: "effort-changed", ...change }]),
+        signal: options.signal,
+      });
+
+      return monitor;
+    },
+  };
+}

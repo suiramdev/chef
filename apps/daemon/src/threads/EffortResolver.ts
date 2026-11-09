@@ -3,6 +3,7 @@ import {
   EffortLevel,
   effortRank,
   type EffortChangeReason,
+  type EffortDirection,
   type RunUsage,
 } from "@chef/domain";
 import type {
@@ -35,8 +36,6 @@ const instructions =
 
 const progressInstructions =
   " The task is already under way: progress reports how it is going. A steer is the user's latest message to the running task and may narrow or widen the problem. Repeated tool failures mean the cause or design is more open than it first looked. An agent request is the working agent's own judgement after seeing the work, with its reason: weigh it, but judge the problem itself. Judge the problem as it now stands.";
-
-export type EffortDirection = "raise" | "lower";
 
 export interface TurnProgress {
   readonly reason: Exclude<EffortChangeReason, "initial">;
@@ -158,6 +157,7 @@ export async function resolveAutoEffort(options: {
   ceiling: EffortLevel;
   signal: AbortSignal;
   progress?: TurnProgress;
+  offered?: readonly EffortLevel[];
 }): Promise<ResolvedEffort> {
   const { pi, model, prompt, ceiling, signal, progress } = options;
 
@@ -166,7 +166,7 @@ export async function resolveAutoEffort(options: {
 
   if (!parts) return unresolved;
 
-  const offered = await autoEffortBand({ pi, model, ceiling });
+  const offered = options.offered ?? (await autoEffortBand({ pi, model, ceiling }));
 
   if (offered.length === 0) return unresolved;
   if (offered.length === 1) return { level: offered[0], usage: null };

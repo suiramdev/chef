@@ -14,7 +14,6 @@ import {
   type ClassifierContext,
   type ClassifierModel,
   type ClassifierResult,
-  type FauxResponseStep,
   type Model,
 } from "@earendil-works/pi-ai";
 import { Effect, Option, Schema } from "effect";
@@ -27,7 +26,7 @@ import {
   isolate,
   piAccounts,
   reply,
-  said,
+  routeScriptedSteps,
   Threads,
 } from "../controlled-pi";
 
@@ -67,7 +66,6 @@ const reasonOf = (context: ClassifierContext): EffortChangeReason =>
 function fauxAccountWithClassifier() {
   const requests: ModelRequest[] = [];
   const judged: string[] = [];
-  const steps: FauxResponseStep[] = [];
 
   const core = createFauxCore({
     api: "openai-responses",
@@ -103,22 +101,9 @@ function fauxAccountWithClassifier() {
     contextWindow: 8192,
   };
 
-  const route: FauxResponseStep = (context, options, state, model) => {
-    core.appendResponses([route]);
-
-    if (context.messages.some((message) => said(message).includes("CHEF_TITLE_REQUEST")))
-      return act(fauxToolCall("submit_result", { title: "Scheduler", branch: "scheduler" }));
-
-    requests.push({ model: model.id, reasoning: options?.reasoning });
-
-    const step = steps.shift();
-
-    if (!step) throw new Error("Pi asked for a response the test never scripted.");
-
-    return step instanceof Function ? step(context, options, state, model) : step;
-  };
-
-  core.setResponses(Array.from({ length: 4 }, () => route));
+  const { script, unanswered } = routeScriptedSteps(core, (_context, options, _state, model) =>
+    requests.push({ model: model.id, reasoning: options?.reasoning }),
+  );
 
   const provider = createProvider({
     id: "faux",
@@ -157,8 +142,8 @@ function fauxAccountWithClassifier() {
     provider,
     requests,
     judged,
-    script: (...added: FauxResponseStep[]) => steps.push(...added),
-    unanswered: () => steps.length,
+    script,
+    unanswered,
   };
 }
 

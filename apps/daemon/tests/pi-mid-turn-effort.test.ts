@@ -9,7 +9,7 @@ import { Effect, Exit, Option, Schema, Stream } from "effect";
 
 import type { EngineEvent } from "../src/engines/Engine";
 import { PiRuntime, type PiCredentialDatabase } from "../src/engines/pi/PiRuntime";
-import { openPiSession, type PiSession } from "../src/engines/pi/PiSession";
+import { openPiSession } from "../src/engines/pi/PiSession";
 import { attempt, runPromise } from "../src/errors";
 import { SecretStore } from "../src/secrets";
 
@@ -47,13 +47,13 @@ const sse = (events: readonly object[]) =>
 
 const usage = { input_tokens: 10, output_tokens: 5, total_tokens: 15 };
 
-const toolCallReply = (id: string, name: string, args: Readonly<Record<string, string>>) => {
+const unknownToolCall = (id: string) => {
   const item = {
     type: "function_call",
     id: "fc_1",
     call_id: "call_1",
-    name,
-    arguments: JSON.stringify(args),
+    name: "missing_tool",
+    arguments: "{}",
   };
 
   return sse([
@@ -102,11 +102,8 @@ interface Wire {
 
 const levels = { low: "low", medium: "medium", high: "high" };
 
-const unknownToolCall = () => toolCallReply("resp_1", "missing_tool", {});
-
 async function openWire(
   directory: string,
-  firstReply: () => Response,
 ): Promise<Wire & { readonly close: () => Promise<void> }> {
   const requests: ResponsesRequest[] = [];
   const held = Promise.withResolvers<void>();
@@ -124,7 +121,7 @@ async function openWire(
         firstRequestArrived.resolve();
         await held.promise;
 
-        return firstReply();
+        return unknownToolCall("resp_1");
       }
 
       return textReply(`resp_${requests.length}`);
@@ -183,13 +180,13 @@ async function openWire(
   };
 }
 
-const withWire = (use: (wire: Wire) => Promise<void>, firstReply = unknownToolCall) =>
+const withWire = (use: (wire: Wire) => Promise<void>) =>
   runPromise(
     Effect.acquireUseRelease(
       attempt(async () => realpath(await mkdtemp(path.join(tmpdir(), "chef-mid-turn-effort-")))),
       (directory) =>
         Effect.acquireUseRelease(
-          attempt(() => openWire(directory, firstReply)),
+          attempt(() => openWire(directory)),
           (wire) => attempt(() => use(wire)),
           (wire) => attempt(() => wire.close()).pipe(Effect.orDie),
         ),
@@ -303,57 +300,4 @@ describe("mid-turn effort", () => {
       expect(requests.map((request) => request.reasoning?.effort)).toEqual(["low", "low"]);
       expect(requests.flatMap(configurationUpdates)).toEqual([]);
     }));
-
-  test("the agent's set_effort call changes the effort of its own running turn", () =>
-    withWire(
-      async ({ requests, releaseFirstReply, runtime, cwd }) => {
-        const asked: Array<{ direction: string; reason: string }> = [];
-        let open: PiSession | undefined;
-
-        const completed = await runPromise(
-          Effect.scoped(
-            Effect.gen(function* () {
-              const session = yield* openPiSession({
-                pi: runtime.account("5b0d3c1e-8f7a-4e2b-9c6d-1a2b3c4d5e6f"),
-                environment: process.env,
-                workspace: { cwd },
-                options: { model: "wire/luna", effort: "low" },
-                resume: Option.none(),
-                effortControl: {
-                  startsAt: "low",
-                  request: async (direction, reason) => {
-                    asked.push({ direction, reason });
-
-                    const applied = await runPromise(open!.turnEffort.applyToRunningTurn("high"));
-
-                    return {
-                      text: applied ? "Effort is now high." : "Refused.",
-                      isError: !applied,
-                    };
-                  },
-                },
-              });
-
-              open = session;
-              releaseFirstReply();
-              yield* session.startTurn({ prompt: "Fix the flaky test." });
-
-              return Exit.isSuccess(yield* Effect.exit(Stream.runDrain(session.events)));
-            }),
-          ),
-        );
-
-        expect(completed).toBe(true);
-        expect(asked).toEqual([{ direction: "raise", reason: "The race needs a deeper look." }]);
-        expect(requests).toHaveLength(2);
-        expect(configurationUpdates(requests[0])).toEqual(["low"]);
-        expect(configurationUpdates(requests[1])).toEqual(["low", "high"]);
-        expect(requests.map((request) => request.reasoning?.effort)).toEqual(["medium", "medium"]);
-      },
-      () =>
-        toolCallReply("resp_1", "set_effort", {
-          direction: "raise",
-          reason: "The race needs a deeper look.",
-        }),
-    ));
 });

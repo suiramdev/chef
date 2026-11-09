@@ -37,19 +37,19 @@ export type Delegation = {
   startedAt: string;
   toolCalls: number;
   latestTool: DelegatedTool | null;
-  efforts: Array<Pick<EffortChanged, "effort" | "previous" | "reason" | "note">>;
+  efforts: EffortChange[];
 };
 
-type EffortChanged = Extract<ThreadEvent, { type: "effort-changed" }>;
+export type EffortChange = Pick<
+  Extract<ThreadEvent, { type: "effort-changed" }>,
+  "effort" | "previous" | "reason" | "note"
+>;
 
 export type ActivityStep =
   | { kind: "tool"; callId: string }
   | { kind: "narration"; id: string; text: string }
   | { kind: "thinking"; id: string; text: string }
-  | ({ kind: "effort"; id: string } & Pick<
-      EffortChanged,
-      "effort" | "previous" | "reason" | "note"
-    >);
+  | ({ kind: "effort"; id: string } & EffortChange);
 
 export type PrimaryActivity = {
   kind: "activity";
@@ -256,13 +256,15 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         break;
       }
       case "effort-changed": {
+        const change: EffortChange = {
+          effort: event.effort,
+          previous: event.previous,
+          reason: event.reason,
+          note: event.note,
+        };
+
         if (delegation) {
-          delegation.efforts.push({
-            effort: event.effort,
-            previous: event.previous,
-            reason: event.reason,
-            note: event.note,
-          });
+          delegation.efforts.push(change);
 
           break;
         }
@@ -272,10 +274,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         activity.steps.push({
           kind: "effort",
           id: `${activity.id}:${activity.steps.length}`,
-          effort: event.effort,
-          previous: event.previous,
-          reason: event.reason,
-          note: event.note,
+          ...change,
         });
 
         break;

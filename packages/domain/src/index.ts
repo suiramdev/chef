@@ -186,6 +186,10 @@ export const effortNoteLimit = 280;
 
 export type EffortChangeReason = typeof EffortChangeReason.Type;
 
+export const EffortDirection = Schema.Literals(["raise", "lower"]);
+
+export type EffortDirection = typeof EffortDirection.Type;
+
 export const ApprovalMode = Schema.Literals(["ask", "auto"]);
 
 export type ApprovalMode = typeof ApprovalMode.Type;

@@ -52,9 +52,14 @@ import {
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { useCookingPhrase } from "../model/cooking-phrases";
-import { effortStepText, type EffortChange } from "../model/effort-step";
+import { effortStepText } from "../model/effort-step";
 import { promptDelivery } from "../model/prompt-delivery";
-import type { ThreadMessage, Delegation, PrimaryActivity } from "../model/thread-projection";
+import type {
+  ThreadMessage,
+  Delegation,
+  EffortChange,
+  PrimaryActivity,
+} from "../model/thread-projection";
 import type { ThreadState } from "../model/use-thread";
 import { ApprovalRequest } from "./ApprovalRequest";
 import { CookingPan } from "./CookingPan";

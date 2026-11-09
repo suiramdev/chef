@@ -1,6 +1,7 @@
 import type {
   ApprovalMode,
   ApprovalQuestion,
+  EffortDirection,
   EffortLevel,
   HarnessId,
   RunUsage,
@@ -48,6 +49,11 @@ export interface AgentResult {
   structuredOutput?: unknown;
 }
 
+export interface AgentToolReply {
+  readonly text: string;
+  readonly isError: boolean;
+}
+
 export interface AgentDelegate {
   description: string;
   autoEffortLevels?: readonly EffortLevel[];
@@ -56,15 +62,12 @@ export interface AgentDelegate {
     tools: readonly string[] | undefined,
     signal: AbortSignal | undefined,
     effort?: EffortLevel,
-  ): Promise<{ text: string; isError: boolean }>;
+  ): Promise<AgentToolReply>;
 }
 
 export interface AgentEffortControl {
   readonly startsAt: EffortLevel | null;
-  request(
-    direction: "raise" | "lower",
-    reason: string,
-  ): Promise<{ text: string; isError: boolean }>;
+  request(direction: EffortDirection, reason: string): Promise<AgentToolReply>;
 }
 
 export const agentImageMediaTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;

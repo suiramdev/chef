@@ -260,6 +260,13 @@ async function auditEffort(window: Page) {
     ).length,
     runs: new Set(events.flatMap((event) => (event.type === "run-status" ? [event.runId] : [])))
       .size,
+    completedAt: new Map(
+      events.flatMap((event) =>
+        event.type === "run-status" && event.status === "completed"
+          ? [[event.runId, event.createdAt] as const]
+          : [],
+      ),
+    ),
     changes: events.flatMap((event) =>
       event.type === "effort-changed"
         ? [
@@ -268,6 +275,7 @@ async function auditEffort(window: Page) {
               previous: event.previous,
               effort: event.effort,
               note: event.note,
+              runId: event.runId,
               at: event.createdAt,
             },
           ]
@@ -360,8 +368,6 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
 
       await window.emulateMedia({ reducedMotion: "reduce" });
 
-      console.log(`MARK launched ${Date.now()}`);
-
       expect(
         (
           await request(window, {
@@ -430,7 +436,6 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
       };
 
       await test.step("a steer raises effort inside the running turn", async () => {
-        console.log(`MARK start a steer raises effort inside the running turn ${Date.now()}`);
         await startMission(
           "Run `sleep 60` in the shell, then list the files in the current directory. Keep your answer to one line.",
         );
@@ -497,10 +502,6 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
       });
 
       await test.step("three failed reads make Auto re-judge the running turn", async () => {
-        console.log(
-          `MARK start three failed reads make Auto re-judge the running turn ${Date.now()}`,
-        );
-
         await startMission(
           "Verify the deploy health check. Use your read tool (not the shell) to read these three files, one read call each, in this order: ./health.ok, ./status/health.json, ./deploy/health.log. Then run `sleep 20` in the shell. Then report in one sentence what you found.",
         );
@@ -548,7 +549,6 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
       });
 
       await test.step("the agent raises its own effort when the task turns out open", async () => {
-        console.log(`MARK start the agent raises its own effort ${Date.now()}`);
         const before = wire.requests.length;
 
         await startMission("Read TASK.md and do what it says.");
@@ -607,7 +607,6 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
       });
 
       await test.step("the agent chooses its child's effort when it delegates", async () => {
-        console.log(`MARK start the agent chooses its child's effort ${Date.now()}`);
         const before = wire.requests.length;
 
         await startMission(
@@ -654,9 +653,16 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
             : `The child inherited ${childStart?.effort ?? "the default"}.`,
         );
 
+        const childStartedAt = Date.parse(childStart?.at ?? "");
+        const childCompletedAt = Date.parse(audit.completedAt.get(childStart?.runId ?? "") ?? "");
+
+        const childRequests = mine.filter(
+          (request) => request.at >= childStartedAt && request.at <= childCompletedAt,
+        );
+
         expect(audit.runs, "the parent and its child").toBe(2);
         expect(
-          mine.some((request) => effortInForce(request) === childStart?.effort),
+          childRequests.some((request) => effortInForce(request) === childStart?.effort),
           "the child's requests ran at the level it started at",
         ).toBe(true);
       });

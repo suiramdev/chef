@@ -5,13 +5,13 @@ import type { ThreadEvent, EffortLevel } from "@chef/domain";
 import { Effect } from "effect";
 
 import type { ResolvedAgentAccount } from "../agent-accounts";
-import type { AgentEffortControl, AgentRequest, runEngineTurn } from "../agents";
+import type { AgentRequest, AgentToolReply, runEngineTurn } from "../agents";
 import type { ApprovalScope } from "../approval-rules";
 import type { McpScope } from "../engines/pi/PiMcp";
 import { attempt, runPromise } from "../errors";
 import { ThreadError } from "../threads";
 import type { ApprovalPolicy } from "./ApprovalBroker";
-import { autoEffortMonitor, watchTurn, type AutoEffortMonitor } from "./AutoEffortMonitor";
+import { autoEffortTurn, watchTurn } from "./AutoEffortMonitor";
 import { resolveAutoEffort } from "./EffortResolver";
 import { makeEventProjector, type Coalescing, type EventBody } from "./EventProjector";
 import type { LiveRun } from "./RunService";
@@ -85,7 +85,7 @@ export class DelegationService {
     tools: readonly string[],
     signal: AbortSignal | undefined,
     requestedEffort: EffortLevel | undefined,
-  ): Promise<{ text: string; isError: boolean }> {
+  ): Promise<AgentToolReply> {
     const refuse = (text: string) => ({ text, isError: true });
     const auto = launch.auto;
 
@@ -178,41 +178,11 @@ export class DelegationService {
             },
           ]);
 
-        let monitor: AutoEffortMonitor | undefined;
-
-        const effortControl: AgentEffortControl | undefined =
-          auto && auto.levels.length > 1
-            ? {
-                startsAt: effort,
-                request: (direction, reason) =>
-                  monitor
-                    ? monitor.requested(direction, reason)
-                    : Promise.resolve({ text: "This run hasn't started yet.", isError: true }),
-              }
-            : undefined;
-
-        await this.host.runTurn(
-          {
-            harnessId: parent.mission.harnessId!,
-            pi: launch.pi,
-            environment: launch.environment,
-            model: launch.model,
-            effort,
-            effortControl,
-            cwd: launch.cwd,
-            protectedDirectories: launch.protectedDirectories,
-            mcp: launch.mcp,
-            resume: null,
-            signal: child.controller.signal,
-            tools,
-            prompt: `${launch.context}\nYou are a child run delegated by Chef. Complete only this mission and reply with your result.\n\nDelegated mission:\n${mission}`,
-          },
-          (session) => {
-            if (!auto) return projector.run(session);
-
-            const childMonitor = autoEffortMonitor({
-              control: session.turnEffort,
-              initial: effort,
+        const autoTurn = auto
+          ? autoEffortTurn({
+              offersControl: auto.levels.length > 1,
+              startsAt: effort,
+              notStarted: "This run hasn't started yet.",
               resolve: (progress, judging) =>
                 resolveAutoEffort({
                   pi: launch.pi,
@@ -222,18 +192,31 @@ export class DelegationService {
                   signal: judging,
                   progress,
                 }),
-              usage: (report) =>
-                this.host.emit(child, [
-                  { type: "run-usage", phase: "metadata", sessionId: null, report },
-                ]),
-              changed: (change) => this.host.emit(child, [{ type: "effort-changed", ...change }]),
+              emit: (events) => this.host.emit(child, events),
               signal: child.controller.signal,
-            });
+            })
+          : undefined;
 
-            monitor = childMonitor;
-
-            return watchTurn(childMonitor, session, projector.run);
+        await this.host.runTurn(
+          {
+            harnessId: parent.mission.harnessId!,
+            pi: launch.pi,
+            environment: launch.environment,
+            model: launch.model,
+            effort,
+            effortControl: autoTurn?.control,
+            cwd: launch.cwd,
+            protectedDirectories: launch.protectedDirectories,
+            mcp: launch.mcp,
+            resume: null,
+            signal: child.controller.signal,
+            tools,
+            prompt: `${launch.context}\nYou are a child run delegated by Chef. Complete only this mission and reply with your result.\n\nDelegated mission:\n${mission}`,
           },
+          (session) =>
+            autoTurn
+              ? watchTurn(autoTurn.start(session), session, projector.run)
+              : projector.run(session),
         );
 
         const reply = projector.reply();

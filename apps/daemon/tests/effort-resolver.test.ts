@@ -159,8 +159,9 @@ describe("resolveAutoEffort", () => {
 
   test("re-judging a running turn adds its progress after the first judgement's unchanged instructions", async () => {
     const progress: TurnProgress = {
-      reason: "steer",
-      steer: "It only fails under load, in CI.",
+      reason: "agent",
+      steer: null,
+      agentRequest: { direction: "raise", reason: "It only fails under load, in CI." },
       toolCalls: 2,
       consecutiveFailures: 0,
       failedToolNames: [],
@@ -178,7 +179,11 @@ describe("resolveAutoEffort", () => {
     expect(rejudged?.startsWith(first!)).toBe(true);
     expect(rejudged).toEndWith("Judge the problem as it now stands.");
     expect(contexts[0]!.state.progress).toBeUndefined();
-    expect(contexts[1]!.state.progress).toMatchObject({ reason: "steer", currentEffort: "low" });
+    expect(contexts[1]!.state.progress).toMatchObject({
+      reason: "agent",
+      agentRequest: { direction: "raise", reason: "It only fails under load, in CI." },
+      currentEffort: "low",
+    });
   });
 
   test("a running turn is re-judged even when its original prompt was an acknowledgement", async () => {
@@ -191,6 +196,7 @@ describe("resolveAutoEffort", () => {
       progress: {
         reason: "tool-failures",
         steer: null,
+        agentRequest: null,
         toolCalls: 3,
         consecutiveFailures: 3,
         failedToolNames: ["bash", "bash", "bash"],

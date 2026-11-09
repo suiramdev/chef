@@ -13,13 +13,12 @@ import {
   type Mission,
   type MissionActivity,
   type MissionWorkspace,
-  type RunUsage,
 } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
 import { Effect, Schema } from "effect";
 
 import type { ResolvedAgentAccount } from "../agent-accounts";
-import type { AgentEffortControl, runEngineTurn } from "../agents";
+import type { runEngineTurn } from "../agents";
 import type { ApprovalScope } from "../approval-rules";
 import type { EngineSession } from "../engines/Engine";
 import { EngineRegistry } from "../engines/EngineRegistry";
@@ -36,9 +35,14 @@ import { skillLocation } from "../skills";
 import { ThreadError } from "../threads";
 import { ApprovalBroker, type ApprovalRun } from "./ApprovalBroker";
 import type { AttachmentService } from "./AttachmentService";
-import { autoEffortMonitor, watchTurn, type AutoEffortMonitor } from "./AutoEffortMonitor";
+import {
+  autoEffortTurn,
+  classifierUsage,
+  watchTurn,
+  type AutoEffortMonitor,
+} from "./AutoEffortMonitor";
 import { DelegationService } from "./DelegationService";
-import { autoEffortBand, resolveAutoEffort, type TurnProgress } from "./EffortResolver";
+import { autoEffortBand, resolveAutoEffort } from "./EffortResolver";
 import {
   makeEventProjector,
   type Coalescing,
@@ -773,26 +777,16 @@ export class RunService {
 
         let effort = planned.level;
 
-        const judgeEffort = (signal: AbortSignal, progress?: TurnProgress) =>
-          resolveAutoEffort({
-            pi: agent.pi,
-            model,
-            prompt,
-            ceiling: agent.autoEffortCeiling,
-            signal,
-            progress,
-          });
+        const judging = { pi: agent.pi, model, prompt, ceiling: agent.autoEffortCeiling };
 
-        const classifierUsage = (report: RunUsage): EventBody => ({
-          type: "run-usage",
-          phase: "metadata",
-          sessionId: null,
-          report,
-        });
+        const autoBand = planned.auto ? await autoEffortBand(judging) : [];
 
-        // SAFETY: Auto picks the first level of each message against this prompt; the turn's monitor may change it mid-turn. When the classifier model cannot decide, fall back to the provider's default effort, and only then to the engine default (null). The classifier's usage is recorded as run metadata so the applied level stays auditable, mirroring title generation.
         if (planned.auto) {
-          const resolved = await judgeEffort(run.controller.signal);
+          const resolved = await resolveAutoEffort({
+            ...judging,
+            signal: run.controller.signal,
+            offered: autoBand,
+          });
 
           // SAFETY: the applicable provider default is the account default effort only when the Mission also uses the account default model, mirroring the non-Auto resolution; otherwise fall straight to the engine default (null).
           const fallbackEffort = run.mission.model === null ? agent.defaultEffort : null;
@@ -815,22 +809,16 @@ export class RunService {
           if (recorded.length > 0) await this.emit(run, recorded);
         }
 
-        const autoBand = planned.auto
-          ? await autoEffortBand({ pi: agent.pi, model, ceiling: agent.autoEffortCeiling })
-          : [];
-
-        let monitor: AutoEffortMonitor | undefined;
-
-        const effortControl: AgentEffortControl | undefined =
-          autoBand.length > 1
-            ? {
-                startsAt: effort,
-                request: (direction, reason) =>
-                  monitor
-                    ? monitor.requested(direction, reason)
-                    : Promise.resolve({ text: "This turn hasn't started yet.", isError: true }),
-              }
-            : undefined;
+        const autoTurn = planned.auto
+          ? autoEffortTurn({
+              offersControl: autoBand.length > 1,
+              startsAt: effort,
+              notStarted: "This turn hasn't started yet.",
+              resolve: (progress, signal) => resolveAutoEffort({ ...judging, signal, progress }),
+              emit: (events) => this.emit(run, events),
+              signal: run.controller.signal,
+            })
+          : undefined;
 
         const approve = this.approvals.permission(run, {
           scope: approvalScope,
@@ -871,7 +859,7 @@ export class RunService {
             signal: run.controller.signal,
             protectedDirectories,
             mcp,
-            effortControl,
+            effortControl: autoTurn?.control,
             delegate: delegable
               ? this.delegations.delegation(run, {
                   pi: agent.pi,
@@ -883,11 +871,11 @@ export class RunService {
                   protectedDirectories,
                   mcp,
                   context,
-                  auto: planned.auto
+                  auto: autoTurn
                     ? {
                         levels: autoBand,
                         ceiling: agent.autoEffortCeiling,
-                        current: () => monitor?.current() ?? effort,
+                        current: autoTurn.current,
                       }
                     : undefined,
                 })
@@ -897,22 +885,14 @@ export class RunService {
             images: attached.images,
           },
           (session) => {
-            if (!planned.auto) {
+            if (!autoTurn) {
               run.steering = { session, projector: projection };
 
               return projection.run(session);
             }
 
-            const turnMonitor = autoEffortMonitor({
-              control: session.turnEffort,
-              initial: effort,
-              resolve: (progress, signal) => judgeEffort(signal, progress),
-              usage: (report) => this.emit(run, [classifierUsage(report)]),
-              changed: (change) => this.emit(run, [{ type: "effort-changed", ...change }]),
-              signal: run.controller.signal,
-            });
+            const turnMonitor = autoTurn.start(session);
 
-            monitor = turnMonitor;
             run.steering = { session, projector: projection, autoEffort: turnMonitor };
 
             return watchTurn(turnMonitor, session, projection.run);

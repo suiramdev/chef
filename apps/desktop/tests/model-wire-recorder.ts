@@ -13,7 +13,6 @@ export interface WireRequest {
   readonly effortMessages: readonly string[];
   readonly messages: readonly string[];
   readonly cacheReadTokens: number | null;
-  readonly inputTokens: number | null;
 }
 
 const Body = Schema.Struct({
@@ -127,7 +126,6 @@ export async function recordModelWire(options: {
       ),
       messages: body.value.messages.map(withoutMovingCacheBreakpoint),
       cacheReadTokens: firstNumber(text, "cache_read_input_tokens"),
-      inputTokens: firstNumber(text, "input_tokens"),
     });
   });
 

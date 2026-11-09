@@ -13,6 +13,7 @@ import {
   fauxToolCall,
   type AssistantMessage,
   type FauxProviderHandle,
+  type FauxResponseFactory,
   type FauxResponseStep,
   type Message,
   type ToolCall,
@@ -70,20 +71,20 @@ export async function createPantry(directory: string) {
 export const said = (message: Message | undefined): string =>
   message?.role === "user" ? contentText(message.content) : "";
 
-export interface ScriptedPi {
-  readonly provider: FauxProviderHandle["provider"];
+export interface ScriptedSteps {
   script(...steps: FauxResponseStep[]): void;
   readonly unanswered: () => number;
 }
 
-// SAFETY: Chef names a new Mission with a concurrent Pi call; it is answered on the side, so scripted steps reach only the turns a test drives, whatever the arrival order.
-export function scriptedPi(tokenSize = 100_000): ScriptedPi {
-  const faux = fauxProvider({
-    provider: "faux",
-    models: [{ id: "m1" }],
-    tokenSize: { min: tokenSize, max: tokenSize },
-  });
+export interface ScriptedPi extends ScriptedSteps {
+  readonly provider: FauxProviderHandle["provider"];
+}
 
+// SAFETY: Chef names a new Mission with a concurrent Pi call; it is answered on the side, so scripted steps reach only the turns a test drives, whatever the arrival order.
+export function routeScriptedSteps(
+  faux: Pick<FauxProviderHandle, "appendResponses" | "setResponses">,
+  onRequest: (...request: Parameters<FauxResponseFactory>) => void = () => undefined,
+): ScriptedSteps {
   const steps: FauxResponseStep[] = [];
 
   const route: FauxResponseStep = (context, options, state, model) => {
@@ -93,6 +94,8 @@ export function scriptedPi(tokenSize = 100_000): ScriptedPi {
       return act(
         fauxToolCall("submit_result", { title: "Pantry run", type: "feat", branch: "pantry-run" }),
       );
+
+    onRequest(context, options, state, model);
 
     const step = steps.shift();
 
@@ -105,12 +108,21 @@ export function scriptedPi(tokenSize = 100_000): ScriptedPi {
   faux.setResponses(Array.from({ length: 4 }, () => route));
 
   return {
-    provider: faux.provider,
     script: (...added) => {
       steps.push(...added);
     },
     unanswered: () => steps.length,
   };
+}
+
+export function scriptedPi(tokenSize = 100_000): ScriptedPi {
+  const faux = fauxProvider({
+    provider: "faux",
+    models: [{ id: "m1" }],
+    tokenSize: { min: tokenSize, max: tokenSize },
+  });
+
+  return { provider: faux.provider, ...routeScriptedSteps(faux) };
 }
 
 export const reply = (text: string) => fauxAssistantMessage(text);

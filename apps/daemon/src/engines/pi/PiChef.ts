@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { ApprovalQuestion, EffortLevel, effortNoteLimit } from "@chef/domain";
+import { ApprovalQuestion, EffortDirection, EffortLevel, effortNoteLimit } from "@chef/domain";
 import { Effect, Option, Schema } from "effect";
 
 import type {
@@ -75,7 +75,7 @@ const Delegation = Schema.Struct({
 });
 
 const EffortRequest = Schema.Struct({
-  direction: Schema.Literals(["raise", "lower"]),
+  direction: EffortDirection,
   reason: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(effortNoteLimit)),
 });
 
@@ -310,7 +310,7 @@ export const effortTool = (control: AgentEffortControl): PiTool => ({
     additionalProperties: false,
     required: ["direction", "reason"],
     properties: {
-      direction: { type: "string", enum: ["raise", "lower"] },
+      direction: { type: "string", enum: [...EffortDirection.literals] },
       reason: {
         type: "string",
         maxLength: effortNoteLimit,
