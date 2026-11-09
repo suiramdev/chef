@@ -3538,7 +3538,21 @@ test("an empty prompt prepares the worktree and opens a clear workspace where a 
     await window.getByRole("link", { name: "New mission", exact: true }).click();
     await choosePi(window, window, pi.modelName);
     await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    const naming = window.getByRole("dialog", { name: "Name your workspace", exact: true });
 
+    await expect(naming).toBeVisible();
+
+    await naming.getByLabel("Branch name", { exact: true }).fill("-bad");
+    await naming.getByRole("button", { name: "Create workspace", exact: true }).click();
+
+    await expect(
+      naming.getByText("Enter a valid new Git branch name.", { exact: true }),
+    ).toBeVisible();
+
+    await naming.getByLabel("Branch name", { exact: true }).fill("feature/pantry-shelves");
+    await naming.getByRole("button", { name: "Create workspace", exact: true }).click();
+
+    await expect(naming).toBeHidden();
     await expect(window.getByText("Your workspace is clear.", { exact: true })).toBeVisible();
     await expect(
       window.getByText("Describe what you would like the agent to work on.", { exact: true }),
@@ -3560,7 +3574,7 @@ test("an empty prompt prepares the worktree and opens a clear workspace where a 
     expect(mission.agentAccountId).toBe(account.id);
     expect(mission.layout).toEqual({ rootId: null, panes: [], groups: [], splits: [] });
     expect(mission.workspaces).toHaveLength(1);
-    expect(workspace!.branch).toMatch(/^chef\/mission-[0-9a-f]{4}$/);
+    expect(workspace!.branch).toBe("feature/pantry-shelves");
     expect(pi.server.conversationRequests()).toHaveLength(0);
 
     await window.getByRole("button", { name: "Create a pane", exact: true }).click();

@@ -31,7 +31,7 @@ import { makeGenerate } from "./threads/Generation";
 import { PromptAssembler } from "./threads/PromptAssembler";
 import { PromptQueue } from "./threads/PromptQueue";
 import { RunService, type ThreadCallbacks } from "./threads/RunService";
-import { acquireWorkspaces, missionBranch } from "./threads/Workspaces";
+import { acquireWorkspaces } from "./threads/Workspaces";
 
 export type { LiveRun } from "./threads/RunService";
 
@@ -132,7 +132,14 @@ function assertEngineOptions(
 export class ThreadError extends Error {
   constructor(
     message: string,
-    readonly field?: "prompt" | "account" | "project" | "repository" | "context" | "attachment",
+    readonly field?:
+      | "prompt"
+      | "account"
+      | "project"
+      | "repository"
+      | "branch"
+      | "context"
+      | "attachment",
   ) {
     super(message);
   }
@@ -204,7 +211,8 @@ export class ThreadManager {
     )
       throw new ThreadError("Choose one base branch per Repository of this Project.", "repository");
 
-    if (!command.prompt.trim()) return this.prepare(mission, project, baseBranches);
+    if (!command.prompt.trim())
+      return this.prepare(mission, project, baseBranches, command.branch?.trim());
 
     await this.runs.reserve(
       mission,
@@ -224,9 +232,13 @@ export class ThreadManager {
     mission: Mission,
     project: Project,
     baseBranches: ReadonlyMap<string, string>,
+    branch: string | undefined,
   ): Promise<Mission> {
     if (project.repositories.length === 0)
       throw new ThreadError("Enter a prompt to start the thread.", "prompt");
+
+    if (mission.mode === "worktree" && !branch)
+      throw new ThreadError("Name the branch for this Mission's worktrees.", "branch");
 
     let created = { ...mission, layout: emptyMissionLayout };
 
@@ -234,7 +246,7 @@ export class ThreadManager {
       mission: created,
       project,
       repositoryIds: project.repositories.map((repository) => repository.id),
-      branch: mission.mode === "worktree" ? missionBranch("") : null,
+      branch: mission.mode === "worktree" ? branch! : null,
       baseBranches,
       dataDirectory: this.dataDirectory,
       signal: AbortSignal.timeout(10 * 60_000),
@@ -243,12 +255,12 @@ export class ThreadManager {
         await this.database.createMission(created);
       },
     }).catch((cause: unknown) => {
-      throw new ThreadError(
-        cause instanceof RepositoryError
-          ? cause.message
-          : "Chef couldn't prepare this thread's workspaces. Check the Repositories and try again.",
-        "repository",
-      );
+      throw cause instanceof RepositoryError
+        ? new ThreadError(cause.message, cause.field === "branch" ? "branch" : "repository")
+        : new ThreadError(
+            "Chef couldn't prepare this thread's workspaces. Check the Repositories and try again.",
+            "repository",
+          );
     });
 
     await this.callbacks.snapshotChanged();

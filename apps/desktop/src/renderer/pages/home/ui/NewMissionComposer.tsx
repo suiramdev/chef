@@ -37,6 +37,7 @@ import {
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
+import { BranchNameDialog } from "./BranchNameDialog";
 import { WorkspaceOptions, type WorkspaceMode } from "./WorkspaceOptions";
 
 const seededVisits = new Set<string>();
@@ -68,6 +69,8 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
   const [mode, setMode] = useState<WorkspaceMode>("worktree");
   const [baseBranches, setBaseBranches] = useState<Readonly<Record<string, string>>>({});
   const [busy, setBusy] = useState(false);
+  const [naming, setNaming] = useState(false);
+  const [branchError, setBranchError] = useState<string>();
   const [error, setError] = useState<{ message: string; field: string }>();
   const project = projects.find((item) => item.id === projectId);
   const { accountStatuses, loadAccounts, refreshAccounts } = useEnvironmentStore();
@@ -219,7 +222,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
     else focusField(input);
   }
 
-  async function submit() {
+  async function submit(branch?: string) {
     if (submitting.current) return;
     if (!project) return fail("Choose a Project before starting a thread.", "project");
 
@@ -245,6 +248,16 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
     if (prompt.text.length > 16384)
       return fail("Shorten your prompt to 16,384 characters or fewer.");
 
+    const promptless = !prompt.text.trim();
+
+    // SAFETY: a worktree needs a branch, and without a prompt there is no title to name it from, so the user names it.
+    if (promptless && mode === "worktree" && branch === undefined) {
+      setBranchError(undefined);
+      setNaming(true);
+
+      return;
+    }
+
     submitting.current = true;
     setBusy(true);
     setError(undefined);
@@ -257,6 +270,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
         mode,
         prompt: prompt.text,
         context: promptContext(prompt, attachments),
+        branch: promptless && mode === "worktree" ? branch : undefined,
         draftId: draftId ?? undefined,
         model,
         effort: traits.effort,
@@ -291,8 +305,16 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
           },
         });
       }
+
+      setNaming(false);
     } catch (failure) {
-      fail(userMessage(failure), failure instanceof RequestError ? failure.field : undefined);
+      const field = failure instanceof RequestError ? failure.field : undefined;
+
+      if (branch !== undefined && field === "branch") setBranchError(userMessage(failure));
+      else {
+        setNaming(false);
+        fail(userMessage(failure), field);
+      }
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -475,6 +497,13 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
           )}
         </div>
       )}
+      <BranchNameDialog
+        open={naming}
+        pending={busy}
+        error={branchError}
+        onOpenChange={setNaming}
+        onSubmit={(name) => void submit(name)}
+      />
     </section>
   );
 }

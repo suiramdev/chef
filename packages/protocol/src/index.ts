@@ -373,6 +373,8 @@ export const StartMissionCommand = Schema.Struct({
   // SAFETY: an empty prompt starts a Mission without a run, so it can carry no mentions or attachments.
   prompt: Schema.String.check(Schema.isMaxLength(16384)),
   context: PromptContext,
+  // SAFETY: the user names the worktree branch only when starting without a prompt; prompted starts name it from the title.
+  branch: Schema.optional(Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(255))),
   draftId: Schema.optional(DraftId),
   baseBranches: Schema.optional(
     Schema.Array(Schema.Struct({ repositoryId: UUID, branch: Schema.NonEmptyString })),
@@ -380,9 +382,13 @@ export const StartMissionCommand = Schema.Struct({
 }).check(
   Schema.makeFilter(
     (command) =>
-      /\S/.test(command.prompt) ||
-      (command.context.mentions.length === 0 && command.context.attachmentIds.length === 0),
-    { message: "A Mission started without a prompt can't carry mentions or attachments" },
+      /\S/.test(command.prompt)
+        ? command.branch === undefined
+        : command.context.mentions.length === 0 && command.context.attachmentIds.length === 0,
+    {
+      message:
+        "A Mission started without a prompt can't carry mentions or attachments, and only it names its branch",
+    },
   ),
 );
 
