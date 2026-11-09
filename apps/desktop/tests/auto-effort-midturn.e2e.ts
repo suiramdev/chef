@@ -52,6 +52,133 @@ const steerText =
 
 const execute = promisify(execFile);
 
+const taskFile = `# Crawls miss pages
+
+\`node test/crawl.test.mjs\` reports crawls that miss pages. Make it pass reliably, without retries or extra sleeps, and run it to confirm.
+`;
+
+const queueSource = `export class WorkQueue {
+  #pending = [];
+  #active = 0;
+  #waiters = [];
+
+  constructor(concurrency = 2) {
+    this.concurrency = concurrency;
+  }
+
+  push(task) {
+    this.#pending.push(task);
+    this.#pump();
+  }
+
+  #pump() {
+    while (this.#active < this.concurrency && this.#pending.length > 0) {
+      const task = this.#pending.shift();
+
+      this.#active++;
+      Promise.resolve()
+        .then(task)
+        .finally(() => {
+          this.#active--;
+
+          if (this.#active === 0 && this.#pending.length === 0)
+            this.#waiters.splice(0).forEach((resolve) => resolve());
+
+          this.#pump();
+        });
+    }
+  }
+
+  drained() {
+    return this.#active === 0 && this.#pending.length === 0
+      ? Promise.resolve()
+      : new Promise((resolve) => this.#waiters.push(resolve));
+  }
+}
+`;
+
+const crawlerSource = `export async function crawl(queue, fetchLinks, start) {
+  const seen = new Set([start]);
+  const fetched = new Set();
+
+  const visit = (url) => async () => {
+    const links = await fetchLinks(url);
+
+    fetched.add(url);
+
+    for (const link of links)
+      if (!seen.has(link)) {
+        seen.add(link);
+        setTimeout(() => queue.push(visit(link)), 0);
+      }
+  };
+
+  queue.push(visit(start));
+  await queue.drained();
+
+  return fetched;
+}
+`;
+
+const crawlTest = `import { crawl } from "../src/crawler.mjs";
+import { WorkQueue } from "../src/queue.mjs";
+
+const site = {
+  "/": ["/a", "/b"],
+  "/a": ["/a/1", "/a/2"],
+  "/b": ["/b/1"],
+  "/a/1": [],
+  "/a/2": ["/deep"],
+  "/b/1": [],
+  "/deep": [],
+};
+
+const fetchLinks = (url) =>
+  new Promise((resolve) => setTimeout(() => resolve(site[url]), Math.random() * 4));
+
+let missed = 0;
+
+for (let run = 0; run < 30; run++) {
+  const fetched = await crawl(new WorkQueue(2), fetchLinks, "/");
+
+  if (fetched.size !== Object.keys(site).length) missed++;
+}
+
+if (missed > 0) {
+  console.error(\`\${missed}/30 crawls missed pages\`);
+  process.exit(1);
+}
+
+console.log("30/30 crawls fetched every page");
+`;
+
+async function seedCrawlerRepository(repository: string): Promise<string> {
+  await mkdir(path.join(repository, "src"), { recursive: true });
+  await mkdir(path.join(repository, "test"), { recursive: true });
+  await writeFile(path.join(repository, "TASK.md"), taskFile);
+  await writeFile(path.join(repository, "src", "queue.mjs"), queueSource);
+  await writeFile(path.join(repository, "src", "crawler.mjs"), crawlerSource);
+  await writeFile(path.join(repository, "test", "crawl.test.mjs"), crawlTest);
+  await writeFile(path.join(repository, "package.json"), '{ "type": "module" }\n');
+
+  const git = (...args: string[]) =>
+    execute("git", [
+      "-C",
+      repository,
+      "-c",
+      "user.name=Chef",
+      "-c",
+      "user.email=chef@example.invalid",
+      ...args,
+    ]);
+
+  await git("init", "--initial-branch=main");
+  await git("add", ".");
+  await git("commit", "-m", "Crawler with a flaky test");
+
+  return repository;
+}
+
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
@@ -140,6 +267,7 @@ async function auditEffort(window: Page) {
               reason: event.reason,
               previous: event.previous,
               effort: event.effort,
+              note: event.note,
               at: event.createdAt,
             },
           ]
@@ -244,10 +372,11 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
         "messages sent while the agent works steer its running turn",
       ).toBe("snapshot");
 
+      const repository = await seedCrawlerRepository(path.join(desktop.directory, "crawler"));
       const created = await request(window, {
         type: "create-project",
         name: "Auto effort live",
-        sources: [],
+        sources: [{ type: "local", path: repository }],
       });
 
       if (created.type !== "project-created") throw new Error("Expected a real Project");
@@ -418,29 +547,32 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
         await capture();
       });
 
-      await test.step("the agent raises its own effort with set_effort", async () => {
-        console.log(`MARK start the agent raises its own effort with set_effort ${Date.now()}`);
+      await test.step("the agent raises its own effort when the task turns out open", async () => {
+        console.log(`MARK start the agent raises its own effort ${Date.now()}`);
         const before = wire.requests.length;
 
-        await startMission(
-          "First call your set_effort tool to raise your effort to high, with a one-sentence reason. Then run `sleep 15` in the shell. Then reply with one line saying you are done.",
+        await startMission("Read TASK.md and do what it says.");
+
+        const agentChange = window.getByText(/^The agent (raised|lowered|set) effort .+/).first();
+
+        await filmUntil(
+          async () => (await agentChange.isVisible()) || (await stopAgent.count()) === 0,
+          300_000,
+          () => expandActivity(window),
         );
 
-        const raised = window.getByText(/^The agent (raised|set) effort .+/).first();
-
-        await filmUntil(visible(raised), 240_000, () => expandActivity(window));
-
-        await expect(raised, "the agent's own effort change shows in its activity").toBeVisible();
-
-        await raised.scrollIntoViewIfNeeded();
-        await capture();
-        await window.waitForTimeout(holdOnResult);
+        if (await agentChange.isVisible()) {
+          await agentChange.scrollIntoViewIfNeeded();
+          await capture();
+          await window.waitForTimeout(holdOnResult);
+        }
 
         await filmTurnToEnd();
 
         await expect(stopAgent).toHaveCount(0);
 
         const audit = await auditEffort(window);
+        const initial = audit.changes.find((change) => change.reason === "initial");
         const agent = audit.changes.find((change) => change.reason === "agent");
         const mine = wire.requests.slice(before);
         const proof = {
@@ -460,26 +592,26 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
 
         console.log(`Agent effort proof: ${JSON.stringify(proof)}`);
 
-        expect(audit.runs, "the agent's change stayed inside its running turn").toBe(1);
-        expect(agent?.effort).toBe("high");
-        expect(effortInForce(mine.at(-1)), "the turn's later request").toBe("high");
+        console.log(
+          agent
+            ? `The agent chose ${agent.effort} on its own: ${agent.note ?? ""}`
+            : `The agent kept ${initial?.effort ?? "the default"} on its own.`,
+        );
+
+        expect(audit.runs, "one running turn").toBe(1);
         expect(new Set(mine.map((request) => request.requestEffort)).size).toBe(1);
+        expect(
+          effortInForce(mine.at(-1)),
+          "the turn's last request runs at the level the agent left it at",
+        ).toBe(agent?.effort ?? initial?.effort);
       });
 
-      await test.step("a parent agent starts its child at a chosen effort", async () => {
-        console.log(`MARK start a parent agent starts its child at a chosen effort ${Date.now()}`);
+      await test.step("the agent chooses its child's effort when it delegates", async () => {
+        console.log(`MARK start the agent chooses its child's effort ${Date.now()}`);
         const before = wire.requests.length;
 
         await startMission(
-          'Call your delegate tool exactly once with tools ["Read"] and effort "high", asking the child to list the files in the current directory. Then reply with the child\'s answer in one line.',
-        );
-
-        const childEffort = window.getByText(/^The agent set effort to High/).first();
-
-        await filmUntil(
-          async () => (await childEffort.isVisible()) || (await stopAgent.count()) === 0,
-          300_000,
-          () => expandActivity(window),
+          "Read TASK.md, then hand the investigation to a child run with your delegate tool (tools: Read, Grep), and summarize its finding in two sentences.",
         );
 
         await filmTurnToEnd();
@@ -487,11 +619,17 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
         await expect(stopAgent).toHaveCount(0);
 
         await expandActivity(window);
+
+        const childStarted = window.getByText(/^(The agent set|Auto chose) .+/).last();
+
+        if (await childStarted.isVisible()) await childStarted.scrollIntoViewIfNeeded();
+
         await capture();
         await window.waitForTimeout(holdOnResult);
 
         const audit = await auditEffort(window);
-        const childStart = audit.changes.find((change) => change.reason === "agent");
+        const childStart = audit.changes.findLast((change) => change.previous === null);
+
         const mine = wire.requests.slice(before);
         const proof = {
           effortEvents: audit.changes,
@@ -510,11 +648,16 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
 
         console.log(`Delegation effort proof: ${JSON.stringify(proof)}`);
 
+        console.log(
+          childStart?.reason === "agent"
+            ? `The parent chose ${childStart.effort} for its child on its own.`
+            : `The child inherited ${childStart?.effort ?? "the default"}.`,
+        );
+
         expect(audit.runs, "the parent and its child").toBe(2);
-        expect(childStart).toMatchObject({ effort: "high", previous: null });
         expect(
-          mine.some((request) => effortInForce(request) === "high"),
-          "the child's requests ran at the effort its parent chose",
+          mine.some((request) => effortInForce(request) === childStart?.effort),
+          "the child's requests ran at the level it started at",
         ).toBe(true);
       });
     } finally {

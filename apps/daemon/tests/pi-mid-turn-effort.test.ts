@@ -216,7 +216,11 @@ const changeEffortWhileFirstRequestHeld = (
           workspace: { cwd },
           options: { model, effort: "low" },
           resume: Option.none(),
-          effortControl: { levels: ["low", "high"], set: async () => refusedByTest },
+          effortControl: {
+            levels: ["low", "high"],
+            startsAt: "low",
+            set: async () => refusedByTest,
+          },
         });
 
         const keepsPromptCache = yield* session.turnEffort.keepsPromptCache;
@@ -318,6 +322,7 @@ describe("mid-turn effort", () => {
                 resume: Option.none(),
                 effortControl: {
                   levels: ["low", "medium", "high"],
+                  startsAt: "low",
                   set: async (level, reason) => {
                     asked.push({ level, reason });
 

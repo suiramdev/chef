@@ -825,6 +825,7 @@ export class RunService {
           autoBand.length > 1
             ? {
                 levels: autoBand,
+                startsAt: effort,
                 set: (level, reason) =>
                   monitor
                     ? monitor.requested(level, reason)

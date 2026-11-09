@@ -61,6 +61,7 @@ export interface AgentDelegate {
 
 export interface AgentEffortControl {
   readonly levels: readonly EffortLevel[];
+  readonly startsAt: EffortLevel | null;
   set(effort: EffortLevel, reason: string): Promise<{ text: string; isError: boolean }>;
 }
 

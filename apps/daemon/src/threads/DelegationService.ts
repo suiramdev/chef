@@ -184,6 +184,7 @@ export class DelegationService {
           auto && auto.levels.length > 1
             ? {
                 levels: auto.levels,
+                startsAt: effort,
                 set: (level, reason) =>
                   monitor
                     ? monitor.requested(level, reason)
