@@ -81,6 +81,7 @@ import {
   updateSkill,
   updateSkills,
 } from "./skills";
+import { SnapshotFeed } from "./snapshot-feed";
 import { spending } from "./spending";
 import { TerminalError, TerminalManager } from "./terminals";
 import { ThreadError, ThreadManager } from "./threads";
@@ -299,6 +300,51 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
         ? `~${projectsDir.slice(home.length)}`
         : projectsDir;
 
+    const snapshotDelivery = new WeakMap<
+      WebSocket,
+      {
+        sending: boolean;
+        revision: number;
+        pending: { revision: number; message: string } | undefined;
+      }
+    >();
+
+    const snapshotDeliveryOf = (client: WebSocket) => {
+      const known = snapshotDelivery.get(client);
+
+      if (known) return known;
+      const created = { sending: false, revision: 0, pending: undefined };
+
+      snapshotDelivery.set(client, created);
+
+      return created;
+    };
+
+    // SAFETY: only the newest snapshot matters, so a client that reads slowly keeps one snapshot in flight and the latest one waiting instead of a queue that outgrows the buffer limit and disconnects it. A waiting snapshot older than what the client already received is dropped.
+    const sendSnapshot = (client: WebSocket, revision: number, message: string) => {
+      const delivery = snapshotDeliveryOf(client);
+
+      if (revision < delivery.revision) return;
+
+      if (delivery.sending) {
+        delivery.pending = { revision, message };
+
+        return;
+      }
+
+      delivery.sending = true;
+      delivery.revision = revision;
+      client.send(message, () => {
+        const pending = delivery.pending;
+
+        delivery.sending = false;
+        delivery.pending = undefined;
+
+        if (pending && client.readyState === client.OPEN)
+          sendSnapshot(client, pending.revision, pending.message);
+      });
+    };
+
     const broadcast = (push: Push) => {
       const message = JSON.stringify(Schema.encodeSync(Response)(push));
 
@@ -307,10 +353,17 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
         if (client.readyState !== client.OPEN) continue;
         if (!connection || !pushAllowed(connection, push)) continue;
-        if (client.bufferedAmount > 8 * 1024 * 1024) client.terminate();
+        if (push.type === "snapshot-changed") sendSnapshot(client, push.snapshot.revision, message);
+        else if (client.bufferedAmount > 8 * 1024 * 1024) client.terminate();
         else client.send(message);
       }
     };
+
+    const snapshots = new SnapshotFeed({
+      read: () => readSnapshot(),
+      publish: (snapshot: Snapshot) => broadcast({ type: "snapshot-changed", snapshot }),
+      interval: 50,
+    });
 
     const publishDevices = () =>
       registry.devices().then(
@@ -544,9 +597,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
     const terminals = new TerminalManager(store, {
       publish: (event) => broadcast({ type: "terminal-event", event }),
-      snapshotChanged: async () => {
-        broadcast({ type: "snapshot-changed", snapshot: await readSnapshot() });
-      },
+      snapshotChanged: () => snapshots.changed(),
       reportError: (cause) => reportError("terminal_failed", cause),
     });
 
@@ -563,10 +614,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
       secrets,
       dataDirectory: dataDir,
       changed: () =>
-        void readSnapshot().then(
-          (snapshot) => broadcast({ type: "snapshot-changed", snapshot }),
-          (cause: unknown) => reportError("mcp_failed", cause),
-        ),
+        void snapshots.changed().catch((cause: unknown) => reportError("mcp_failed", cause)),
     });
 
     const accounts = new AgentAccountManager(
@@ -589,8 +637,7 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
     const threads = new ThreadManager(store, dataDir, accounts, {
       publish: (event, threadId) => broadcast({ type: "thread-event", threadId, event }),
-      snapshotChanged: async () =>
-        broadcast({ type: "snapshot-changed", snapshot: await readSnapshot() }),
+      snapshotChanged: () => snapshots.changed(),
       reportError: (cause) => reportError("thread_failed", cause),
     });
 
@@ -711,6 +758,12 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
       Effect.promise(() => logins.close()),
     );
 
+    // SAFETY: finalizers run last-in first-out, so this lifts the throttle before Runs and terminals stop and wait for their last snapshots.
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.sync(() => snapshots.close()),
+    );
+
     // SAFETY: the drain below waits on every in-flight request, and a generation request lasts until its model answers; new messages are refused first, then every generation is aborted, so the requests it waits on can settle.
     yield* Scope.addFinalizer(
       scope,
@@ -740,8 +793,20 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
       };
 
       const send = (response: Response) => {
-        if (socket.readyState === socket.OPEN)
-          socket.send(JSON.stringify(Schema.encodeSync(Response)(response)));
+        if (socket.readyState !== socket.OPEN) return;
+
+        if (
+          response.type === "snapshot" ||
+          response.type === "project-created" ||
+          response.type === "draft-created" ||
+          response.type === "mission-started"
+        ) {
+          const delivery = snapshotDeliveryOf(socket);
+
+          delivery.revision = Math.max(delivery.revision, response.snapshot.revision);
+        }
+
+        socket.send(JSON.stringify(Schema.encodeSync(Response)(response)));
       };
 
       const handleRequest = (data: RawData, binary: boolean): Promise<void> => {
