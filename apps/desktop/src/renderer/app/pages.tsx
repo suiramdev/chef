@@ -21,6 +21,7 @@ import {
   ExtensionsSettings,
   ForgeSettings,
   GeneralSettings,
+  KeybindsSettings,
   McpSettings,
   ModelConnectionsSettings,
   ModelDefaultsSettings,
@@ -57,6 +58,8 @@ export function renderPage(match: PageMatch) {
       return <GeneralSettings />;
     case "/settings/appearance":
       return <AppearanceSettings />;
+    case "/settings/keybinds":
+      return <KeybindsSettings />;
     case "/settings/notifications":
       return <NotificationsSettings />;
     case "/settings/devices":

@@ -5,6 +5,7 @@ import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-
 import { IconCircleHalfFill } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleHalfFill";
 import { IconDevices } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDevices";
 import { IconFolders } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolders";
+import { IconKeyboard } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconKeyboard";
 import { IconMagicWand } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagicWand";
 import { IconPlugin1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlugin1";
 import { IconPuzzle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPuzzle";
@@ -34,6 +35,12 @@ export const settingsGroups = [
       { to: "/settings/general", label: "General", icon: IconSettingsGear2, submenu: null },
       { to: "/settings/appearance", label: "Appearance", icon: IconCircleHalfFill, submenu: null },
       { to: "/settings/notifications", label: "Notifications", icon: IconBell, submenu: null },
+      {
+        to: "/settings/keybinds",
+        label: "Keyboard shortcuts",
+        icon: IconKeyboard,
+        submenu: null,
+      },
       { to: "/settings/devices", label: "Devices", icon: IconDevices, submenu: null },
     ],
   },

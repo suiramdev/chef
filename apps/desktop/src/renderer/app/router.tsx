@@ -104,6 +104,7 @@ const legacyArchivedRoute = createRoute({
 
 const generalRoute = settingsPage("general");
 const appearanceRoute = settingsPage("appearance");
+const keybindsRoute = settingsPage("keybinds");
 const notificationsRoute = settingsPage("notifications");
 const devicesRoute = settingsPage("devices");
 const behaviorRoute = settingsPage("behavior");
@@ -154,6 +155,7 @@ const routeTree = rootRoute.addChildren([
     settingsIndexRoute,
     generalRoute,
     appearanceRoute,
+    keybindsRoute,
     notificationsRoute,
     devicesRoute,
     behaviorRoute,

@@ -7,14 +7,28 @@ import { projectThread, type ThreadProjection } from "./thread-projection";
 
 const noEvents: ReadonlyArray<ThreadEvent> = [];
 const emptyProjection = projectThread(noEvents);
+const rememberedThreadLimit = 12;
+const rememberedThreads = new Map<string, RememberedThread>();
+
+// SAFETY: thread events are append-only while Chef runs, so a reopened thread renders the history it last showed and reads only the events after its cursor; least recently shown threads are dropped past the limit.
+function rememberThread(key: string, thread: RememberedThread) {
+  rememberedThreads.delete(key);
+  rememberedThreads.set(key, thread);
+
+  for (const oldest of rememberedThreads.keys()) {
+    if (rememberedThreads.size <= rememberedThreadLimit) break;
+    rememberedThreads.delete(oldest);
+  }
+}
 
 export function useThread(missionId: string, threadId: string): ThreadState {
+  const key = `${missionId}:${threadId}`;
   const [history, setHistory] = useState<{
     events: ReadonlyArray<ThreadEvent>;
     projection: ThreadProjection;
-  }>({ events: noEvents, projection: emptyProjection });
+  }>(() => rememberedThreads.get(key) ?? { events: noEvents, projection: emptyProjection });
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !rememberedThreads.has(key));
   const [error, setError] = useState<string>();
   const [generation, setGeneration] = useState(0);
   const retry = useCallback(() => setGeneration((value) => value + 1), []);
@@ -26,22 +40,28 @@ export function useThread(missionId: string, threadId: string): ThreadState {
     let readAgain = false;
     const pending = new Map<number, ThreadEvent>();
     const kept = historySurvivingHiddenTab.current;
+    const remembered = kept?.threadId === threadId ? undefined : rememberedThreads.get(key);
     const state: History =
       kept?.threadId === threadId && kept.generation === generation
         ? kept
         : {
             threadId,
             generation,
-            cursor: 0,
-            committed: [],
-            projection: emptyProjection,
+            cursor: remembered?.cursor ?? 0,
+            committed: remembered ? [...remembered.events] : [],
+            projection: remembered?.projection ?? emptyProjection,
             unpublished: false,
           };
 
     if (state !== kept) {
       historySurvivingHiddenTab.current = state;
-      setHistory({ events: noEvents, projection: emptyProjection });
-      setLoading(true);
+      setHistory(
+        remembered
+          ? { events: remembered.events, projection: remembered.projection }
+          : { events: noEvents, projection: emptyProjection },
+      );
+
+      setLoading(remembered === undefined);
       setError(undefined);
     }
 
@@ -69,6 +89,7 @@ export function useThread(missionId: string, threadId: string): ThreadState {
 
       state.projection = reuseEqual(state.projection, projectThread(events));
       setHistory({ events, projection: state.projection });
+      rememberThread(key, { cursor: state.cursor, events, projection: state.projection });
     }
 
     async function replay() {
@@ -115,6 +136,7 @@ export function useThread(missionId: string, threadId: string): ThreadState {
         }
       } catch (failure) {
         publish();
+        rememberedThreads.delete(key);
 
         if (active) {
           setLoading(false);
@@ -154,13 +176,19 @@ export function useThread(missionId: string, threadId: string): ThreadState {
       unsubscribe();
       disconnect();
     };
-  }, [missionId, threadId, generation]);
+  }, [key, missionId, threadId, generation]);
 
   return useMemo(
     () => ({ ...history.projection, events: history.events, loading, error, retry }),
     [history, loading, error, retry],
   );
 }
+
+type RememberedThread = {
+  cursor: number;
+  events: ReadonlyArray<ThreadEvent>;
+  projection: ThreadProjection;
+};
 
 type History = {
   threadId: string;

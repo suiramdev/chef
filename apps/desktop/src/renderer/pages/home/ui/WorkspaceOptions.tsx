@@ -20,9 +20,9 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
-import { useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
 
-import { desktop, userMessage } from "../../../shared/api";
+import { useRepositoryBranchesStore } from "../../../shared/model";
 
 export type WorkspaceMode = "worktree" | "checkout";
 
@@ -30,15 +30,6 @@ const workspaceModes: Record<WorkspaceMode, string> = {
   worktree: "New worktree",
   checkout: "Existing checkout",
 };
-
-type Branches =
-  | {
-      status: "ready";
-      current: string | null;
-      defaultBranch: string | null;
-      branches: ReadonlyArray<string>;
-    }
-  | { status: "error"; message: string };
 
 export function WorkspaceOptions({
   project,
@@ -57,47 +48,44 @@ export function WorkspaceOptions({
   onBaseBranchChange(repositoryId: string, branch: string): void;
   disabled: boolean;
 }) {
-  const [branches, setBranches] = useState<Readonly<Record<string, Branches>>>({});
+  const repositories = useRepositoryBranchesStore((state) => state.repositories);
+  const load = useRepositoryBranchesStore((state) => state.load);
+  const appliedBase = useRef(new Map<string, string>());
   const projectId = project.id;
   const repositoryKey = project.repositories
-    .map((repository) => `${repository.id}:${repository.baseBranch ?? ""}`)
+    .map((repository) => `${repository.id}:${repository.repositoryPath}`)
     .join(",");
 
   useEffect(() => {
-    let current = true;
-    setBranches({});
-
-    for (const repository of project.repositories) {
-      const repositoryId = repository.id;
-
-      void desktop.repositoryBranches(projectId, repositoryId).then(
-        (listed) => {
-          if (!current) return;
-          setBranches((previous) => ({
-            ...previous,
-            [repositoryId]: { status: "ready", ...listed },
-          }));
-
-          const base = [repository.baseBranch, listed.defaultBranch].find(
-            (branch) => branch !== null && listed.branches.includes(branch),
-          );
-
-          if (base) onBaseBranchChange(repositoryId, base);
-        },
-        (cause) => {
-          if (current)
-            setBranches((previous) => ({
-              ...previous,
-              [repositoryId]: { status: "error", message: userMessage(cause) },
-            }));
-        },
-      );
-    }
-
-    return () => {
-      current = false;
-    };
+    for (const repository of project.repositories) load(projectId, repository);
   }, [projectId, repositoryKey]);
+
+  // SAFETY: a revalidated listing keeps the base the user picked; the default is reapplied only when none is chosen, the choice left the listing, or the Project's base branch changed.
+  useEffect(() => {
+    for (const repository of project.repositories) {
+      const listed = repositories[repository.id]?.listed;
+
+      if (!listed) continue;
+      const configured = repository.baseBranch ?? "";
+      const chosen = baseBranches[repository.id];
+
+      if (
+        appliedBase.current.get(repository.id) === configured &&
+        chosen !== undefined &&
+        listed.branches.includes(chosen)
+      )
+        continue;
+
+      const base = [repository.baseBranch, listed.defaultBranch].find(
+        (branch) => branch !== null && listed.branches.includes(branch),
+      );
+
+      if (!base) continue;
+      appliedBase.current.set(repository.id, configured);
+
+      if (base !== chosen) onBaseBranchChange(repository.id, base);
+    }
+  }, [repositories, project.repositories, baseBranches]);
 
   const targets = project.repositories.filter((repository) =>
     repositoryIds.includes(repository.id),
@@ -135,38 +123,32 @@ export function WorkspaceOptions({
       {mode === "worktree" && targets.length > 0 && <ComposerControlSeparator />}
       {mode === "worktree" &&
         targets.map((repository) => {
-          const listed = branches[repository.id];
-          const selected =
-            baseBranches[repository.id] ??
-            (listed?.status === "ready" ? listed.current : null) ??
-            "detached HEAD";
-
-          const label =
-            listed === undefined
-              ? "loading branches…"
-              : listed.status === "error"
-                ? "branches unavailable"
-                : selected;
+          const entry = repositories[repository.id];
+          const listed = entry?.listed;
+          const selected = baseBranches[repository.id] ?? listed?.current ?? "detached HEAD";
+          const label = listed
+            ? selected
+            : entry?.error !== undefined
+              ? "branches unavailable"
+              : "loading branches…";
 
           return (
             <Combobox
               key={repository.id}
-              items={listed?.status === "ready" ? listed.branches : []}
+              items={listed?.branches ?? []}
               value={baseBranches[repository.id] ?? null}
-              disabled={disabled || listed?.status !== "ready"}
+              disabled={disabled || !listed}
               onValueChange={(value: string | null) => {
                 if (value) onBaseBranchChange(repository.id, value);
               }}
             >
               <ComposerControl
                 render={<ComboboxTrigger />}
-                disabled={disabled || listed?.status !== "ready"}
+                disabled={disabled || !listed}
                 aria-label={`Base branch for ${repository.name}: ${label}`}
-                title={listed?.status === "error" ? listed.message : undefined}
+                title={listed ? undefined : entry?.error}
               >
-                {targets.length > 1 || listed?.status !== "ready"
-                  ? `${repository.name}: ${label}`
-                  : label}
+                {targets.length > 1 || !listed ? `${repository.name}: ${label}` : label}
               </ComposerControl>
               <ComboboxContent side="bottom" align="start" sideOffset={8} className="w-64">
                 <ComboboxInput

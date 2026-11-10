@@ -11,9 +11,7 @@ import {
   AlertDialogTitle,
 } from "@chef/ui/components/alert-dialog";
 import { Button } from "@chef/ui/components/button";
-import { Spinner } from "@chef/ui/components/spinner";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, useBusyMissionIds, userMessage } from "../../../shared/api";
@@ -30,32 +28,23 @@ export function DeleteMissionDialog({
 }) {
   const router = useRouter();
   const navigate = useNavigate();
-  const [pending, setPending] = useState(false);
   const worktrees = mission.mode === "worktree" ? mission.workspaces.length : 0;
   const running = useBusyMissionIds().has(mission.id);
 
-  async function remove() {
-    setPending(true);
-
-    try {
-      await desktop.request({ type: "delete-mission", missionId: mission.id });
-    } catch (failure) {
-      toast.error(userMessage(failure));
-
-      return;
-    } finally {
-      setPending(false);
-    }
-
+  function remove() {
     onOpenChange(false);
-    toast.success(`“${mission.name}” deleted`);
 
     if (router.matchRoute({ to: "/missions/$missionId", params: { missionId: mission.id } }))
-      await navigate({ to: "/" });
+      void navigate({ to: "/" });
+
+    desktop.request({ type: "delete-mission", missionId: mission.id }).then(
+      () => toast.success(`“${mission.name}” deleted`),
+      (failure) => toast.error(userMessage(failure)),
+    );
   }
 
   return (
-    <AlertDialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogMedia>
@@ -71,14 +60,9 @@ export function DeleteMissionDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={pending || running}
-            onClick={() => void remove()}
-          >
-            {pending && <Spinner aria-hidden />}Delete permanently
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <Button type="button" variant="destructive" disabled={running} onClick={remove}>
+            Delete permanently
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

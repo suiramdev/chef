@@ -907,6 +907,7 @@ export const Command = Schema.Union([
     type: Schema.Literal("repository-branches"),
     projectId: ProjectId,
     repositoryId: UUID,
+    local: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
     type: Schema.Literal("workspace-file-diff"),
