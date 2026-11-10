@@ -1069,7 +1069,9 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
               );
 
             const listed = yield* attempt(() =>
-              repositoryBranches(repository.repositoryPath, shutdownController.signal),
+              repositoryBranches(repository.repositoryPath, shutdownController.signal, {
+                local: command.local,
+              }),
             );
 
             send({ id, type: "repository-branches", repositoryId: repository.id, ...listed });

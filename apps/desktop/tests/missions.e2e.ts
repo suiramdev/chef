@@ -847,6 +847,68 @@ test("a Mission holds independent threads that run, stop and survive closing, re
   });
 });
 
+test("reopening a closed Mission tab shows the Thread history it already read without restoring it again", async () => {
+  await withPiDesktop(async (desktop) => {
+    const window = await desktop.launch();
+    const selected = await project(window, []);
+    const first = await start(window, selected, "First mission marker", []);
+
+    await finished(window, first);
+
+    const second = await start(window, selected, "Second mission marker", []);
+
+    await finished(window, second);
+
+    const open = (missionId: string) =>
+      window.evaluate((id) => {
+        location.hash = `/missions/${id}`;
+      }, missionId);
+
+    const transcript = window
+      .getByRole("region", { name: "Thread pane", exact: true })
+      .getByRole("region", { name: "Thread transcript", exact: true });
+
+    await open(first);
+
+    await expect(transcript).toContainText("First mission marker");
+
+    await open(second);
+
+    await expect(transcript).toContainText("Second mission marker");
+
+    const pageTabs = window.getByRole("tablist", { name: "Open pages", exact: true });
+
+    await pageTabs.getByRole("tab", { selected: true }).click({ button: "right" });
+    await window.getByRole("menuitem", { name: "Close other tabs", exact: true }).click();
+
+    await expect(pageTabs.getByRole("tab")).toHaveCount(1);
+
+    await window.evaluate(() => {
+      new MutationObserver(() => {
+        if (document.body.textContent?.includes("Restoring thread…"))
+          document.body.dataset.restoringShown = "true";
+      }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    });
+
+    await open(first);
+
+    await expect(transcript).toContainText("First mission marker");
+    expect(await window.evaluate(() => document.body.dataset.restoringShown)).toBeUndefined();
+
+    await expect(transcript).not.toContainText("Second mission marker");
+    await expect(transcript.getByText("First mission marker", { exact: true })).toHaveCount(1);
+
+    const pane = window.getByRole("region", { name: "Thread pane", exact: true });
+
+    await pane.getByLabel("Message", { exact: true }).fill("Follow-up marker");
+    await pane.getByRole("button", { name: "Send message", exact: true }).click();
+    await finished(window, first);
+
+    await expect(transcript.getByText("Follow-up marker", { exact: true })).toHaveCount(1);
+    await expect(transcript.getByText("First mission marker", { exact: true })).toHaveCount(1);
+  });
+});
+
 test("Mission changes read external edits from the selected workspace and never retain another Mission's diff", async () => {
   await withPiDesktop(async (desktop) => {
     const repositories = ["frontend", "backend"].map((name) => path.join(desktop.directory, name));
@@ -3312,6 +3374,42 @@ test("controlled CLI: branch pickers list origin's branches that were never chec
 
     expect(git(mission.workspaces[0]!.workspacePath, "rev-parse", "HEAD")).toBe(remoteHead);
     expect(git(repository, "branch", "--list", "remote-only")).toBe("");
+  });
+});
+
+test("controlled CLI: branch pickers answer from local refs while origin is still fetching", async () => {
+  test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
+  await withPiDesktop(async (desktop) => {
+    const repository = path.join(desktop.directory, "engine");
+    const remote = path.join(desktop.directory, "engine-remote.git");
+    const slowUploadPack = path.join(desktop.directory, "slow-upload-pack");
+
+    await commitFixture(repository);
+    git(desktop.directory, "init", "--bare", "--initial-branch=main", remote);
+    git(repository, "remote", "add", "origin", remote);
+    git(repository, "push", "--quiet", "origin", "main");
+    git(repository, "branch", "release");
+    await writeFile(slowUploadPack, '#!/bin/sh\nsleep 60\nexec git upload-pack "$@"\n', {
+      mode: 0o755,
+    });
+
+    git(repository, "config", "remote.origin.uploadpack", slowUploadPack);
+
+    const window = await desktop.launch();
+
+    await project(window, [repository]);
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
+
+    const base = window.getByRole("combobox", {
+      name: "Base branch for engine: main",
+      exact: true,
+    });
+
+    await expect(base).toBeEnabled({ timeout: 5000 });
+
+    await base.click();
+
+    await expect(window.getByRole("option", { name: "release", exact: true })).toBeVisible();
   });
 });
 
