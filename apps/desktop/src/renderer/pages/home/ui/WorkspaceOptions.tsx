@@ -1,4 +1,5 @@
 import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
+import { IconBranchSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranchSimple";
 import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
 import type { Project } from "@chef/domain";
 import {
@@ -20,15 +21,22 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
 
-export type WorkspaceMode = "worktree" | "checkout";
+export type WorkspaceMode = "worktree" | "branch" | "checkout";
 
 const workspaceModes: Record<WorkspaceMode, string> = {
   worktree: "New worktree",
+  branch: "Existing branch",
   checkout: "Existing checkout",
+};
+
+const workspaceIcons: Record<WorkspaceMode, ReactNode> = {
+  worktree: <IconBranch />,
+  branch: <IconBranchSimple />,
+  checkout: <IconFolder1 />,
 };
 
 type Branches =
@@ -47,6 +55,8 @@ export function WorkspaceOptions({
   onModeChange,
   baseBranches,
   onBaseBranchChange,
+  existingBranches,
+  onExistingBranchChange,
   disabled,
 }: {
   project: Project;
@@ -55,6 +65,8 @@ export function WorkspaceOptions({
   onModeChange(mode: WorkspaceMode): void;
   baseBranches: Readonly<Record<string, string>>;
   onBaseBranchChange(repositoryId: string, branch: string): void;
+  existingBranches: Readonly<Record<string, string>>;
+  onExistingBranchChange(repositoryId: string, branch: string): void;
   disabled: boolean;
 }) {
   const [branches, setBranches] = useState<Readonly<Record<string, Branches>>>({});
@@ -108,7 +120,7 @@ export function WorkspaceOptions({
       <DropdownMenu>
         <ComposerControl
           render={<DropdownMenuTrigger />}
-          icon={mode === "worktree" ? <IconBranch /> : <IconFolder1 />}
+          icon={workspaceIcons[mode]}
           chevron
           disabled={disabled}
           aria-label={`Workspace: ${workspaceModes[mode]}`}
@@ -125,6 +137,9 @@ export function WorkspaceOptions({
               <DropdownMenuRadioItem value="worktree" closeOnClick>
                 {workspaceModes.worktree}
               </DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="branch" closeOnClick>
+                {workspaceModes.branch}
+              </DropdownMenuRadioItem>
               <DropdownMenuRadioItem value="checkout" closeOnClick>
                 {workspaceModes.checkout}
               </DropdownMenuRadioItem>
@@ -132,14 +147,17 @@ export function WorkspaceOptions({
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      {mode === "worktree" && targets.length > 0 && <ComposerControlSeparator />}
-      {mode === "worktree" &&
+      {mode !== "checkout" && targets.length > 0 && <ComposerControlSeparator />}
+      {mode !== "checkout" &&
         targets.map((repository) => {
           const listed = branches[repository.id];
+          const existing = mode === "branch";
+          const chosen = (existing ? existingBranches : baseBranches)[repository.id] ?? null;
           const selected =
-            baseBranches[repository.id] ??
-            (listed?.status === "ready" ? listed.current : null) ??
-            "detached HEAD";
+            chosen ??
+            (existing
+              ? "choose a branch"
+              : ((listed?.status === "ready" ? listed.current : null) ?? "detached HEAD"));
 
           const label =
             listed === undefined
@@ -148,20 +166,24 @@ export function WorkspaceOptions({
                 ? "branches unavailable"
                 : selected;
 
+          const kind = existing ? "Branch" : "Base branch";
+
           return (
             <Combobox
-              key={repository.id}
+              key={`${mode}:${repository.id}`}
               items={listed?.status === "ready" ? listed.branches : []}
-              value={baseBranches[repository.id] ?? null}
+              value={chosen}
               disabled={disabled || listed?.status !== "ready"}
               onValueChange={(value: string | null) => {
-                if (value) onBaseBranchChange(repository.id, value);
+                if (!value) return;
+                if (existing) onExistingBranchChange(repository.id, value);
+                else onBaseBranchChange(repository.id, value);
               }}
             >
               <ComposerControl
                 render={<ComboboxTrigger />}
                 disabled={disabled || listed?.status !== "ready"}
-                aria-label={`Base branch for ${repository.name}: ${label}`}
+                aria-label={`${kind} for ${repository.name}: ${label}`}
                 title={listed?.status === "error" ? listed.message : undefined}
               >
                 {targets.length > 1 || listed?.status !== "ready"
@@ -172,7 +194,7 @@ export function WorkspaceOptions({
                 <ComboboxInput
                   showTrigger={false}
                   placeholder="Search branches"
-                  aria-label={`Search base branches for ${repository.name}`}
+                  aria-label={`Search ${existing ? "branches" : "base branches"} for ${repository.name}`}
                 />
                 <ComboboxEmpty>No branches match.</ComboboxEmpty>
                 <ComboboxList>

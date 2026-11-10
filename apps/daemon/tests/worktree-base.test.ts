@@ -74,8 +74,7 @@ function checkoutWithLocalMainBehindOrigin() {
 function create(repository: Repository, root: string, branch: string) {
   return withWorktree(
     repository,
-    branch,
-    "main",
+    { kind: "new", branch, base: "main" },
     join(root, "worktrees", branch),
     async () => {},
     new AbortController().signal,
@@ -110,4 +109,76 @@ test("new worktree falls back to the local base when the remote is unreachable",
   const workspace = await create(repository, root, "feature");
 
   expect(git(workspace.workspacePath, "rev-parse", "HEAD")).toBe(stale);
+});
+
+function open(repository: Repository, root: string, branch: string) {
+  return withWorktree(
+    repository,
+    { kind: "existing", branch },
+    join(root, "worktrees", `existing-${branch}`),
+    async () => {},
+    new AbortController().signal,
+  );
+}
+
+test("existing branch opens in a worktree with its own commits and survives cleanup", async () => {
+  const { root, checkout, repository } = checkoutWithLocalMainBehindOrigin();
+  git(checkout, "checkout", "-q", "-b", "failing");
+  const tip = commit(checkout, "broken");
+  git(checkout, "checkout", "-q", "main");
+
+  const workspace = await open(repository, root, "failing");
+
+  expect(workspace.branch).toBe("failing");
+  expect(git(workspace.workspacePath, "rev-parse", "HEAD")).toBe(tip);
+  expect(git(workspace.workspacePath, "branch", "--show-current")).toBe("failing");
+
+  git(checkout, "worktree", "remove", "--force", workspace.workspacePath);
+
+  expect(git(checkout, "rev-parse", "refs/heads/failing")).toBe(tip);
+});
+
+test("existing branch only on origin becomes a local tracking branch", async () => {
+  const { root, checkout, repository } = checkoutWithLocalMainBehindOrigin();
+  const teammate = join(root, "teammate");
+  git(root, "clone", "-q", join(root, "origin.git"), teammate);
+  git(teammate, "checkout", "-q", "-b", "review-me");
+  const tip = commit(teammate, "please review");
+  git(teammate, "push", "-q", "origin", "review-me");
+
+  const workspace = await open(repository, root, "review-me");
+
+  expect(git(workspace.workspacePath, "rev-parse", "HEAD")).toBe(tip);
+  expect(git(checkout, "rev-parse", "--abbrev-ref", "review-me@{upstream}")).toBe(
+    "origin/review-me",
+  );
+});
+
+test("existing local branch fast-forwards to origin but keeps diverged local work", async () => {
+  const { root, checkout, repository } = checkoutWithLocalMainBehindOrigin();
+  git(checkout, "pull", "-q", "--ff-only");
+  git(checkout, "branch", "-q", "behind");
+  git(checkout, "branch", "-q", "diverged");
+  const upstream = join(root, "upstream");
+  git(upstream, "pull", "-q", "--ff-only");
+  git(upstream, "checkout", "-q", "-b", "behind");
+  const ahead = commit(upstream, "remote progress");
+  git(upstream, "push", "-q", "origin", "behind", `${ahead}:refs/heads/diverged`);
+  git(checkout, "checkout", "-q", "diverged");
+  const local = commit(checkout, "local only");
+  git(checkout, "checkout", "-q", "main");
+
+  const forwarded = await open(repository, root, "behind");
+  const kept = await open(repository, root, "diverged");
+
+  expect(git(forwarded.workspacePath, "rev-parse", "HEAD")).toBe(ahead);
+  expect(git(kept.workspacePath, "rev-parse", "HEAD")).toBe(local);
+});
+
+test("existing branch already checked out elsewhere is refused without side effects", async () => {
+  const { root, checkout, repository } = checkoutWithLocalMainBehindOrigin();
+
+  await expect(open(repository, root, "main")).rejects.toThrow(/already checked out at/);
+  expect(git(checkout, "branch", "--show-current")).toBe("main");
+  expect(git(checkout, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
 });

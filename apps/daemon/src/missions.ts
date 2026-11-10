@@ -319,10 +319,112 @@ function latestBase(repositoryPath: string, base: string, signal: AbortSignal) {
   });
 }
 
+export type BranchChoice = { kind: "base" | "existing"; branch: string };
+
+export type WorktreeSource =
+  | { kind: "new"; branch: string; base: string | null }
+  | { kind: "existing"; branch: string };
+
+function checkedOutAt(repositoryPath: string, branch: string, signal: AbortSignal) {
+  return attempt(() => git(repositoryPath, ["worktree", "list", "--porcelain", "-z"], signal)).pipe(
+    Effect.map((listed) => {
+      let path: string | null = null;
+
+      for (const line of listed.split("\0")) {
+        if (line.startsWith("worktree ")) path = line.slice("worktree ".length);
+        else if (line === `branch refs/heads/${branch}`) return path;
+      }
+
+      return null;
+    }),
+  );
+}
+
+function checkedOutMessage(branch: string, owner: string) {
+  return `Branch "${branch}" is already checked out at ${owner}. Start the thread with "Existing checkout" there, or switch that checkout to another branch.`;
+}
+
+export function assertBranchAvailable(
+  repositoryPath: string,
+  branch: string,
+  signal: AbortSignal,
+): Promise<void> {
+  return runPromise(
+    checkedOutAt(repositoryPath, branch, signal).pipe(
+      Effect.orElseSucceed(() => null),
+      Effect.flatMap((owner) =>
+        owner === null
+          ? Effect.void
+          : Effect.fail(new RepositoryError(checkedOutMessage(branch, owner), "branch")),
+      ),
+    ),
+  );
+}
+
+// SAFETY: only fast-forwards, compared under Git's ref lock, so local commits are never dropped.
+function existingHead(repositoryPath: string, branch: string, signal: AbortSignal) {
+  const resolve = (ref: string) =>
+    attempt(() =>
+      git(repositoryPath, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], signal),
+    ).pipe(Effect.option);
+
+  const tracking = `refs/remotes/origin/${branch}`;
+
+  return Effect.gen(function* () {
+    yield* attempt(() =>
+      git(
+        repositoryPath,
+        ["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${branch}:${tracking}`],
+        signal,
+      ),
+    ).pipe(Effect.ignore);
+
+    const local = yield* resolve(`refs/heads/${branch}`);
+    const upstream = yield* resolve(tracking);
+
+    if (Option.isNone(local))
+      return Option.isSome(upstream)
+        ? { head: upstream.value, local: false, upstream: true }
+        : null;
+
+    if (Option.isNone(upstream) || upstream.value === local.value)
+      return { head: local.value, local: true, upstream: Option.isSome(upstream) };
+
+    const behind = yield* attempt(() =>
+      git(repositoryPath, ["merge-base", "--is-ancestor", local.value, upstream.value], signal),
+    ).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+
+    if (!behind) return { head: local.value, local: true, upstream: true };
+
+    const forwarded = yield* attempt(() =>
+      git(
+        repositoryPath,
+        [
+          "update-ref",
+          "--no-deref",
+          "-m",
+          "chef: fast-forward to origin",
+          `refs/heads/${branch}`,
+          upstream.value,
+          local.value,
+        ],
+        signal,
+      ),
+    ).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+
+    return { head: forwarded ? upstream.value : local.value, local: true, upstream: true };
+  });
+}
+
 export function withWorktree(
   repository: Repository,
-  branch: string,
-  base: string | null,
+  source: WorktreeSource,
   missionDirectory: string,
   save: (workspace: MissionWorkspace) => Promise<void>,
   signal: AbortSignal,
@@ -332,10 +434,14 @@ export function withWorktree(
   return runPromise(
     Effect.gen(function* () {
       yield* active;
+      const { branch } = source;
 
       if (!branch || branch.startsWith("-") || branch === "HEAD")
         return yield* Effect.fail(
-          new RepositoryError("Enter a valid new Git branch name.", "branch"),
+          new RepositoryError(
+            source.kind === "new" ? "Enter a valid new Git branch name." : "Choose a Git branch.",
+            "branch",
+          ),
         );
 
       const inside = yield* attempt(() =>
@@ -363,19 +469,48 @@ export function withWorktree(
           git(repository.repositoryPath, ["rev-parse", "--verify", `${ref}^{commit}`], signal),
         );
 
-      const head = yield* (
-        base === null ? resolve("HEAD") : latestBase(repository.repositoryPath, base, signal)
-      ).pipe(
-        Effect.mapError(
-          () =>
-            new RepositoryError(
-              base === null
-                ? "This Repository needs an accessible checkout and an initial commit before creating a Mission."
-                : `Branch "${base}" no longer exists in ${repository.name}. Choose another base branch.`,
-              "repository",
-            ),
-        ),
-      );
+      if (source.kind === "existing") {
+        const owner = yield* checkedOutAt(repository.repositoryPath, branch, signal).pipe(
+          Effect.orElseSucceed(() => null),
+        );
+
+        if (owner !== null)
+          return yield* Effect.fail(
+            new RepositoryError(checkedOutMessage(branch, owner), "branch"),
+          );
+      }
+
+      const existing =
+        source.kind === "existing"
+          ? yield* existingHead(repository.repositoryPath, branch, signal).pipe(
+              Effect.orElseSucceed(() => null),
+            )
+          : null;
+
+      if (source.kind === "existing" && existing === null)
+        return yield* Effect.fail(
+          new RepositoryError(
+            `Branch "${branch}" no longer exists in ${repository.name}. Choose another branch.`,
+            "branch",
+          ),
+        );
+
+      const base = source.kind === "new" ? source.base : null;
+      const head =
+        existing?.head ??
+        (yield* (
+          base === null ? resolve("HEAD") : latestBase(repository.repositoryPath, base, signal)
+        ).pipe(
+          Effect.mapError(
+            () =>
+              new RepositoryError(
+                base === null
+                  ? "This Repository needs an accessible checkout and an initial commit before creating a Mission."
+                  : `Branch "${base}" no longer exists in ${repository.name}. Choose another base branch.`,
+                "repository",
+              ),
+          ),
+        ));
 
       yield* attempt(() =>
         git(repository.repositoryPath, ["check-ref-format", `refs/heads/${branch}`], signal),
@@ -466,21 +601,26 @@ export function withWorktree(
 
       return yield* Effect.gen(function* () {
         yield* active;
-        const acquired = yield* attempt(() =>
-          git(
-            repository.repositoryPath,
-            [
-              "update-ref",
-              "--no-deref",
-              "--create-reflog",
-              "-m",
-              acquisitionReason,
-              `refs/heads/${branch}`,
-              head,
-              "0".repeat(head.length),
-            ],
-            signal,
-          ),
+        const reuse = existing?.local === true;
+        const acquired = yield* (
+          reuse
+            ? Effect.void
+            : attempt(() =>
+                git(
+                  repository.repositoryPath,
+                  [
+                    "update-ref",
+                    "--no-deref",
+                    "--create-reflog",
+                    "-m",
+                    acquisitionReason,
+                    `refs/heads/${branch}`,
+                    head,
+                    "0".repeat(head.length),
+                  ],
+                  signal,
+                ),
+              )
         ).pipe(Effect.result);
 
         if (Result.isFailure(acquired)) {
@@ -514,7 +654,7 @@ export function withWorktree(
           );
         }
 
-        branchOwned = true;
+        branchOwned = !reuse;
         yield* active;
         worktreeAttempted = true;
         yield* attempt(() =>
@@ -540,6 +680,15 @@ export function withWorktree(
               "branch",
             ),
           );
+
+        if (existing?.upstream && !existing.local)
+          yield* attempt(() =>
+            git(
+              repository.repositoryPath,
+              ["branch", "--set-upstream-to", `origin/${branch}`, branch],
+              signal,
+            ),
+          ).pipe(Effect.ignore);
 
         yield* active;
         yield* attempt(() => save(workspace));

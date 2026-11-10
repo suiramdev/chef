@@ -66,6 +66,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
   const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
   const [mode, setMode] = useState<WorkspaceMode>("worktree");
   const [baseBranches, setBaseBranches] = useState<Readonly<Record<string, string>>>({});
+  const [existingBranches, setExistingBranches] = useState<Readonly<Record<string, string>>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; field: string }>();
   const project = projects.find((item) => item.id === projectId);
@@ -193,6 +194,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
     setProjectId(value);
     setDraftId(null);
     setBaseBranches({});
+    setExistingBranches({});
     setError(undefined);
   }
 
@@ -241,6 +243,21 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
     if (prompt.text.length > 16384)
       return fail("Shorten your prompt to 16,384 characters or fewer.");
 
+    const unchosen =
+      mode === "branch"
+        ? project.repositories.find(
+            (repository) =>
+              preparedRepositoryIds.includes(repository.id) && !existingBranches[repository.id],
+          )
+        : undefined;
+
+    if (unchosen) return fail(`Choose the branch to open for ${unchosen.name}.`);
+
+    const chosen = (branches: Readonly<Record<string, string>>) =>
+      Object.entries(branches)
+        .filter(([repositoryId]) => preparedRepositoryIds.includes(repositoryId))
+        .map(([repositoryId, branch]) => ({ repositoryId, branch }));
+
     submitting.current = true;
     setBusy(true);
     setError(undefined);
@@ -250,7 +267,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
         type: "start-mission",
         projectId: project.id,
         agentAccountId: selectedAccount.id,
-        mode,
+        mode: mode === "checkout" ? "checkout" : "worktree",
         prompt: prompt.text,
         context: promptContext(prompt, attachments),
         draftId: draftId ?? undefined,
@@ -259,12 +276,8 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
         effortAuto: traits.auto && catalog.hasClassifier,
         approvalMode:
           view.status === "ready" ? threadApprovalMode(view.snapshot.threadSettings) : "auto",
-        baseBranches:
-          mode === "worktree"
-            ? Object.entries(baseBranches)
-                .filter(([repositoryId]) => preparedRepositoryIds.includes(repositoryId))
-                .map(([repositoryId, branch]) => ({ repositoryId, branch }))
-            : [],
+        baseBranches: mode === "worktree" ? chosen(baseBranches) : [],
+        existingBranches: mode === "branch" ? chosen(existingBranches) : [],
       });
 
       if (current.current)
@@ -416,6 +429,11 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
             onBaseBranchChange={(repositoryId, branch) =>
               setBaseBranches((current) => ({ ...current, [repositoryId]: branch }))
             }
+            existingBranches={existingBranches}
+            onExistingBranchChange={(repositoryId, branch) => {
+              setExistingBranches((current) => ({ ...current, [repositoryId]: branch }));
+              setError((current) => (current?.field === "prompt" ? undefined : current));
+            }}
             disabled={busy}
           />
         </div>

@@ -29,6 +29,7 @@ import {
   inspectMissionCheckout,
   projectBaseBranch,
   withWorktree,
+  type BranchChoice,
 } from "../missions";
 import { resolveSkill, type LocatedSkill } from "../prompt-context";
 import { skillLocation } from "../skills";
@@ -410,7 +411,7 @@ export class RunService {
     prompt: string,
     requested: PromptContext,
     create: boolean,
-    baseBranches: ReadonlyMap<string, string>,
+    branches: ReadonlyMap<string, BranchChoice>,
     threadId = mission.id,
   ): Promise<void> {
     if (this.stopping) throw new ThreadError("The local service is shutting down.");
@@ -447,7 +448,7 @@ export class RunService {
     };
 
     for (const event of events) this.callbacks.publish(event, threadId);
-    void this.execute(run, project, agent, prompt, context, located, baseBranches)
+    void this.execute(run, project, agent, prompt, context, located, branches)
       .then(reservation.resolve, reservation.reject)
       .finally(() =>
         this.track(run, () => {
@@ -605,7 +606,7 @@ export class RunService {
     prompt: string,
     request: MessageContext,
     skills: readonly LocatedSkill[],
-    baseBranches: ReadonlyMap<string, string>,
+    branches: ReadonlyMap<string, BranchChoice>,
   ): Promise<void> {
     const repositoryIds = [
       ...new Set(request.mentions.flatMap(({ target }) => mentionedRepositoryId(target) ?? [])),
@@ -643,14 +644,16 @@ export class RunService {
             (id) => !prepared.some((workspace) => workspace.repositoryId === id),
           );
 
-          const needsBranch = run.mission.mode === "worktree" && newRepositories.length > 0;
+          const generated = newRepositories.filter((id) => branches.get(id)?.kind !== "existing");
+
+          const needsBranch = run.mission.mode === "worktree" && generated.length > 0;
           const rename = run.mission.name === defaultMissionName;
 
           if (rename || needsBranch) titling = this.titleAndBranch(run, agent, cwd, prompt, rename);
 
           const branch = needsBranch
             ? await freeMissionBranch(
-                newRepositories.map(
+                generated.map(
                   (id) => project.repositories.find((item) => item.id === id)!.repositoryPath,
                 ),
                 missionBranch(await titling, prompt),
@@ -680,11 +683,19 @@ export class RunService {
 
               await acquire(index + 1);
             } else {
+              const choice = branches.get(repository.id);
+
               await withWorktree(
                 repository,
-                branch!,
-                baseBranches.get(repository.id) ??
-                  (await projectBaseBranch(repository, run.controller.signal)),
+                choice?.kind === "existing"
+                  ? { kind: "existing", branch: choice.branch }
+                  : {
+                      kind: "new",
+                      branch: branch!,
+                      base:
+                        choice?.branch ??
+                        (await projectBaseBranch(repository, run.controller.signal)),
+                    },
                 join(this.dataDirectory, "worktrees", run.mission.id),
                 async (workspace) => {
                   prepared.push(workspace);

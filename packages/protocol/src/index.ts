@@ -378,6 +378,9 @@ export const StartMissionCommand = Schema.Struct({
   baseBranches: Schema.optional(
     Schema.Array(Schema.Struct({ repositoryId: UUID, branch: Schema.NonEmptyString })),
   ),
+  existingBranches: Schema.optional(
+    Schema.Array(Schema.Struct({ repositoryId: UUID, branch: Schema.NonEmptyString })),
+  ),
 });
 
 export type StartMissionCommand = typeof StartMissionCommand.Type;

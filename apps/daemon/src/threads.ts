@@ -22,6 +22,7 @@ import { runEngineTurn, type AgentImage } from "./agents";
 import { unsupportedEngineOption, type RequestedEngineOptions } from "./engines/EngineOptions";
 import { EngineRegistry } from "./engines/EngineRegistry";
 import { attempt, runPromise } from "./errors";
+import { assertBranchAvailable, type BranchChoice } from "./missions";
 import { withoutGitEnvironment } from "./processes";
 import { AttachmentService } from "./threads/AttachmentService";
 import type { Coalescing } from "./threads/EventProjector";
@@ -189,17 +190,32 @@ export class ThreadManager {
       archivedAt: null,
     };
 
-    const baseBranches = new Map(
-      (command.baseBranches ?? []).map((item) => [item.repositoryId, item.branch] as const),
+    const requested = [
+      ...(command.baseBranches ?? []).map((item) => ({ ...item, kind: "base" as const })),
+      ...(command.existingBranches ?? []).map((item) => ({ ...item, kind: "existing" as const })),
+    ];
+
+    const branches = new Map<string, BranchChoice>(
+      requested.map(({ repositoryId, kind, branch }) => [repositoryId, { kind, branch }] as const),
     );
 
     if (
-      baseBranches.size !== (command.baseBranches ?? []).length ||
-      [...baseBranches.keys()].some(
+      branches.size !== requested.length ||
+      [...branches.keys()].some(
         (repositoryId) => !project.repositories.some((item) => item.id === repositoryId),
       )
     )
-      throw new ThreadError("Choose one base branch per Repository of this Project.", "repository");
+      throw new ThreadError("Choose one branch per Repository of this Project.", "repository");
+
+    if (command.mode !== "worktree" && (command.existingBranches ?? []).length > 0)
+      throw new ThreadError("Existing branches open in a new worktree.", "repository");
+
+    for (const { repositoryId, branch } of command.existingBranches ?? [])
+      await assertBranchAvailable(
+        project.repositories.find((item) => item.id === repositoryId)!.repositoryPath,
+        branch,
+        AbortSignal.timeout(10000),
+      );
 
     await this.runs.reserve(
       mission,
@@ -208,7 +224,7 @@ export class ThreadManager {
       command.prompt,
       command.context,
       true,
-      baseBranches,
+      branches,
     );
 
     return mission;

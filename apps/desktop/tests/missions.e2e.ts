@@ -3254,6 +3254,63 @@ test("controlled CLI: a new worktree starts from the base branch chosen under th
   });
 });
 
+test("controlled CLI: a thread opens an existing branch in its own worktree", async () => {
+  test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
+  await withPiDesktop(async (desktop) => {
+    const repository = path.join(desktop.directory, "engine");
+
+    await commitFixture(repository);
+    git(repository, "checkout", "-b", "failing-ci");
+    await writeFile(path.join(repository, "BROKEN.txt"), "Broken work\n");
+    git(repository, "add", "BROKEN.txt");
+    commit(repository, "Broken work");
+    const failingHead = git(repository, "rev-parse", "HEAD");
+    git(repository, "checkout", "main");
+    const heads = () => git(repository, "for-each-ref", "--format=%(refname:short)", "refs/heads");
+    const branchesBefore = heads();
+
+    const window = await desktop.launch();
+
+    await project(window, [repository]);
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
+    await window.getByRole("button", { name: "Workspace: New worktree", exact: true }).click();
+    await window.getByRole("menuitemradio", { name: "Existing branch", exact: true }).click();
+    await window.getByRole("combobox", { name: "Prompt", exact: true }).fill("Fix the build");
+    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+
+    await expect(window.getByText("Choose the branch to open for engine.")).toBeVisible();
+
+    await window
+      .getByRole("combobox", { name: "Branch for engine: choose a branch", exact: true })
+      .click();
+
+    await window.getByRole("option", { name: "main", exact: true }).click();
+    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+
+    await expect(window.getByText(/Branch "main" is already checked out at/)).toBeVisible();
+
+    await window.getByRole("combobox", { name: "Branch for engine: main", exact: true }).click();
+    await window
+      .getByRole("combobox", { name: "Search branches for engine", exact: true })
+      .fill("fail");
+
+    await window.getByRole("option", { name: "failing-ci", exact: true }).click();
+    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+
+    await expect(window).toHaveURL(/#\/missions\/[0-9a-f-]+$/);
+
+    const missionId = new URL(window.url()).hash.split("/").at(-1)!;
+    const mission = await finished(window, missionId);
+    const workspace = mission.workspaces[0]!;
+
+    expect(workspace.branch).toBe("failing-ci");
+    expect(git(workspace.workspacePath, "rev-parse", "HEAD")).toBe(failingHead);
+    expect(git(workspace.workspacePath, "branch", "--show-current")).toBe("failing-ci");
+    expect(git(repository, "branch", "--show-current")).toBe("main");
+    expect(heads()).toBe(branchesBefore);
+  });
+});
+
 test("controlled CLI: branch pickers list origin's branches that were never checked out", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
   await withPiDesktop(async (desktop) => {
