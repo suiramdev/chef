@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 
 import { Effect, Schema } from "effect";
 
-import { attempt, runPromise } from "../src/errors";
+import { attempt, runPromise } from "../src/shared/errors";
 
 const Proof = Schema.Struct({
   failure: Schema.NullOr(Schema.String),

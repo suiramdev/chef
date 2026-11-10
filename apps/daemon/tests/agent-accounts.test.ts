@@ -13,8 +13,8 @@ import { AgentAccount, ThreadEvent, TerminalSession, MissionLayout, UUID } from 
 import { Snapshot } from "@chef/protocol";
 import { Effect, Schema, Struct } from "effect";
 
-import { removeClaudeProfileDirectories } from "../src/agent-accounts";
-import { attempt, runPromise } from "../src/errors";
+import { removeClaudeProfileDirectories } from "../src/agents/accounts";
+import { attempt, runPromise } from "../src/shared/errors";
 import { runNodeDaemonFixture } from "./node-daemon";
 
 const StoredSnapshot = Snapshot.mapFields(

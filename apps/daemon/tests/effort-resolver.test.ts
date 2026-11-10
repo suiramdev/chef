@@ -14,7 +14,7 @@ import {
   resolveAutoEffort,
   type ClassifierRuntime,
   type TurnProgress,
-} from "../src/threads/EffortResolver";
+} from "../src/threads/effort-resolver";
 
 // SAFETY: the resolver reads only `provider` and `id` off the classifier model, so a two-field stand-in is enough for the tests.
 const classifier = { provider: "typesafe", id: "jev-latest" } as ClassifierModel<ClassifierApi>;

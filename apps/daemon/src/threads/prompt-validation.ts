@@ -1,0 +1,95 @@
+import type { Database } from "@chef/database";
+import { mentionedRepositoryId, type Mission, type Project } from "@chef/domain";
+import type { PromptContext } from "@chef/protocol";
+
+import { skillLocation } from "../skills/catalog";
+import { resolveSkill, type LocatedSkill } from "../skills/locate";
+import { ThreadError } from "./errors";
+
+export async function validatePrompt(
+  database: Pick<Database, "snapshot">,
+  dataDirectory: string,
+  mission: Mission,
+  project: Project,
+  prompt: string,
+  requested: PromptContext,
+): Promise<LocatedSkill[]> {
+  if (!prompt.trim()) throw new ThreadError("Enter a prompt to start the thread.", "prompt");
+
+  const { mentions, attachmentIds } = requested;
+  const projectRepositoryIds = new Set(project.repositories.map((repository) => repository.id));
+  let previousEnd = 0;
+
+  for (const { start, end, target } of mentions) {
+    if (start < previousEnd || end <= start || end > prompt.length)
+      throw new ThreadError(
+        "Place each mention inside the prompt without overlapping another.",
+        "context",
+      );
+
+    previousEnd = end;
+    const repositoryId = mentionedRepositoryId(target);
+
+    if (repositoryId !== null && !projectRepositoryIds.has(repositoryId))
+      throw new ThreadError(
+        "Mention Repositories, folders and files belonging to this Project.",
+        "context",
+      );
+
+    if (
+      (target.type === "file" || target.type === "folder") &&
+      target.path
+        .split("/")
+        .some((segment) => ["", ".", ".."].includes(segment) || segment.includes("\0"))
+    )
+      throw new ThreadError(
+        "Mention folders and files by their path inside a Repository.",
+        "context",
+      );
+  }
+
+  const missionIds = new Set(
+    mentions.flatMap(({ target }) => (target.type === "mission" ? [target.missionId] : [])),
+  );
+
+  if (missionIds.size > 0) {
+    const { missions } = await database.snapshot();
+
+    for (const missionId of missionIds)
+      if (
+        missionId === mission.id ||
+        !missions.some((item) => item.id === missionId && item.projectId === project.id)
+      )
+        throw new ThreadError(
+          "Mention other Missions that still belong to this Project.",
+          "context",
+        );
+  }
+
+  if (new Set(attachmentIds).size !== attachmentIds.length)
+    throw new ThreadError("Attach each file once.", "attachment");
+
+  if (
+    mentions.some(
+      ({ target }) => target.type === "attachment" && !attachmentIds.includes(target.attachmentId),
+    )
+  )
+    throw new ThreadError("Mention only files attached to this message.", "attachment");
+
+  const skillNames = [
+    ...new Set(mentions.flatMap(({ target }) => (target.type === "skill" ? [target.name] : []))),
+  ];
+
+  const skillsDirectory = skillLocation(dataDirectory).directory;
+  const located: LocatedSkill[] = [];
+
+  for (const name of skillNames) {
+    const skill = await resolveSkill(skillsDirectory, name);
+
+    if (!skill) throw new ThreadError(`The skill "${name}" is no longer available.`, "context");
+
+    located.push(skill);
+  }
+
+  return located;
+}

@@ -7,9 +7,10 @@ import path from "node:path";
 
 import type { AgentAccount } from "@chef/domain";
 
-import { EngineRegistry } from "../src/engines/EngineRegistry";
-import { PiRuntime, type PiCredentialDatabase } from "../src/engines/pi/PiRuntime";
-import { SecretStore } from "../src/secrets";
+import type { PiCredentialDatabase } from "../src/engines/pi/credential-store";
+import { PiRuntime } from "../src/engines/pi/runtime";
+import { EngineRegistry } from "../src/engines/registry";
+import { SecretStore } from "../src/shared/secrets";
 
 // SAFETY: opt-in with CHEF_MODELS_SMOKE=1 and a provider API key in the environment (e.g. OPENAI_API_KEY). Pi runs on a temp Chef data directory, so it never reads or writes ~/.pi; only model listing is exercised and no prompt is sent.
 const enabled = process.env.CHEF_MODELS_SMOKE === "1";

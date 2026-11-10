@@ -1,0 +1,92 @@
+import { Effect, Match } from "effect";
+
+import { attempt } from "../../shared/errors";
+import { skillCatalog, skillLocation } from "../../skills/catalog";
+import { installSkills, removeSkill, updateSkills } from "../../skills/cli";
+import { createSkill, deleteSkill, readSkillDocument, updateSkill } from "../../skills/documents";
+import { listSkills } from "../../skills/locate";
+import { commandsOf, sent, type CommandOf, type Handler } from "../exchange";
+
+const types = [
+  "skill-catalog",
+  "read-skill",
+  "create-skill",
+  "update-skill",
+  "delete-skill",
+  "install-skill",
+  "update-skills",
+  "remove-skill",
+  "pi-extension-catalog",
+  "set-pi-extension-enabled",
+  "list-skills",
+] as const;
+
+export const isSkillCommand = commandsOf(types);
+
+export const skillCommand: Handler<CommandOf<(typeof types)[number]>> = (
+  { dataDir, piExtensions, shutdown },
+  { id, send },
+  command,
+) =>
+  Effect.gen(function* () {
+    if (
+      command.type === "skill-catalog" ||
+      command.type === "read-skill" ||
+      command.type === "create-skill" ||
+      command.type === "update-skill" ||
+      command.type === "delete-skill" ||
+      command.type === "install-skill" ||
+      command.type === "update-skills" ||
+      command.type === "remove-skill"
+    ) {
+      const location = skillLocation(dataDir);
+      const signal = shutdown;
+
+      if (command.type === "read-skill") {
+        const document = yield* attempt(() => readSkillDocument(location, command.name));
+        send({ id, type: "skill-document", document });
+
+        return sent;
+      }
+
+      if (command.type !== "skill-catalog")
+        yield* attempt(() =>
+          Match.value(command).pipe(
+            Match.when({ type: "create-skill" }, (input) => createSkill(location, input)),
+            Match.when({ type: "update-skill" }, (input) => updateSkill(location, input)),
+            Match.when({ type: "delete-skill" }, ({ name }) => deleteSkill(location, name)),
+            Match.when({ type: "install-skill" }, ({ source }) =>
+              installSkills(location, source, signal),
+            ),
+            Match.when({ type: "update-skills" }, ({ names }) =>
+              updateSkills(location, names, signal),
+            ),
+            Match.when({ type: "remove-skill" }, ({ name }) => removeSkill(location, name, signal)),
+            Match.exhaustive,
+          ),
+        );
+
+      const catalog = yield* attempt(() => skillCatalog(location));
+
+      send({ id, type: "skill-catalog", catalog });
+
+      return sent;
+    }
+
+    if (command.type === "pi-extension-catalog" || command.type === "set-pi-extension-enabled") {
+      const catalog = yield* attempt(() =>
+        command.type === "pi-extension-catalog"
+          ? piExtensions.catalog()
+          : piExtensions.setEnabled(command.path, command.enabled),
+      );
+
+      send({ id, type: "pi-extension-catalog", catalog });
+
+      return sent;
+    }
+
+    const skills = yield* attempt(() => listSkills(skillLocation(dataDir).directory));
+    send({ id, type: "skills", skills });
+
+    return sent;
+  });

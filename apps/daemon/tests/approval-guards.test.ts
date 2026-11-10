@@ -2,7 +2,8 @@
 
 import { expect, test } from "bun:test";
 
-import { actionGuard, commandGuard, type GuardContext } from "../src/approval-guards";
+import { actionGuard, commandGuard } from "../src/threads/approvals/command-guards";
+import type { GuardContext } from "../src/threads/approvals/path-guards";
 
 const home = "/Users/cook";
 const workspace = "/Users/cook/.chef/worktrees/mission/pantry";

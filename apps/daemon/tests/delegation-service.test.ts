@@ -16,18 +16,19 @@ import {
   type Message,
 } from "@earendil-works/pi-ai";
 
-import { runEngineTurn } from "../src/agents";
-import { PiRuntime, type PiCredentialDatabase } from "../src/engines/pi/PiRuntime";
-import { SecretStore } from "../src/secrets";
-import type { LiveRun } from "../src/threads";
+import { runEngineTurn } from "../src/agents/run";
+import type { PiCredentialDatabase } from "../src/engines/pi/credential-store";
+import { PiRuntime } from "../src/engines/pi/runtime";
+import { SecretStore } from "../src/shared/secrets";
 import {
   type ChildLaunch,
   delegationResultLimit,
   delegationMissionLimit,
   DelegationService,
   maxActiveChildren,
-} from "../src/threads/DelegationService";
-import type { EventBody } from "../src/threads/EventProjector";
+} from "../src/threads/delegation-service";
+import type { EventBody } from "../src/threads/event-projector";
+import type { LiveRun } from "../src/threads/live-run";
 
 // SAFETY: the faux provider needs no credentials, so the child sessions never read or write this store.
 const noCredentials: PiCredentialDatabase = {

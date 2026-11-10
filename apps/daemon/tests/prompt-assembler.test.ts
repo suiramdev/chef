@@ -14,8 +14,8 @@ import {
   type Mission,
 } from "@chef/domain";
 
-import type { LocatedSkill } from "../src/prompt-context";
-import { PromptAssembler, type PromptDatabase } from "../src/threads/PromptAssembler";
+import type { LocatedSkill } from "../src/skills/locate";
+import { PromptAssembler, type PromptDatabase } from "../src/threads/prompt-assembler";
 
 const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
 

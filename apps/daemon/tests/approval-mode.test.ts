@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 
 import { Effect } from "effect";
 
-import { attempt, runPromise } from "../src/errors";
+import { attempt, runPromise } from "../src/shared/errors";
 
 test("auto approval mode allows actions without asking while questions and ask mode still ask", async () => {
   const execute = promisify(execFile);

@@ -1,0 +1,86 @@
+import { join, relative, resolve, isAbsolute } from "node:path";
+
+import type { CredentialStore, Provider } from "@earendil-works/pi-ai";
+
+import type { SecretStore } from "../../shared/secrets";
+import { skillLocation } from "../../skills/catalog";
+import { PiAccountRuntime } from "./account-runtime";
+import { type PiCredentialDatabase, ChefCredentialStore } from "./credential-store";
+import type { PiMcpHost } from "./mcp";
+import { openPiDirectory, PiUnavailableError } from "./sdk";
+
+export interface PiRuntimeOptions {
+  readonly dataDirectory: string;
+  readonly database: PiCredentialDatabase;
+  readonly secrets: SecretStore;
+  readonly nativeProviders?: ReadonlyArray<Provider>;
+  readonly mcp?: PiMcpHost;
+  readonly extensions?: PiExtensionsHost;
+}
+
+// SAFETY: structural host (satisfied by the daemon's PiExtensions service) so the runtime never imports the service that imports it.
+export interface PiExtensionsHost {
+  readonly disabledPatterns: () => Promise<readonly string[]>;
+}
+
+export class PiRuntime {
+  readonly paths: {
+    readonly root: string;
+    readonly agentDir: string;
+    readonly sessionDir: string;
+    readonly modelsPath: string;
+    readonly discoveredModelsPath: string;
+    readonly skillsDir: string;
+  };
+
+  readonly nativeProviders: ReadonlyArray<Provider>;
+  readonly mcp: PiMcpHost | undefined;
+  readonly extensions: PiExtensionsHost | undefined;
+  private readonly accounts = new Map<string, PiAccountRuntime>();
+
+  constructor(private readonly options: PiRuntimeOptions) {
+    const { root, agentDir } = openPiDirectory(options.dataDirectory);
+
+    this.paths = {
+      root,
+      agentDir,
+      sessionDir: join(root, "sessions"),
+      modelsPath: join(root, "models.json"),
+      discoveredModelsPath: join(root, "discovered-models.json"),
+      skillsDir: skillLocation(options.dataDirectory).directory,
+    };
+
+    this.nativeProviders = options.nativeProviders ?? [];
+    this.mcp = options.mcp;
+    this.extensions = options.extensions;
+  }
+
+  // SAFETY: Pi keeps one account, so the daemon holds one model runtime; it is created on first use and kept for the daemon's life.
+  account(agentAccountId: string): PiAccountRuntime {
+    let account = this.accounts.get(agentAccountId);
+
+    if (!account) {
+      account = new PiAccountRuntime(this, agentAccountId);
+      this.accounts.set(agentAccountId, account);
+    }
+
+    return account;
+  }
+
+  credentials(agentAccountId: string): CredentialStore {
+    return new ChefCredentialStore(this.options.database, this.options.secrets, agentAccountId);
+  }
+
+  // SAFETY: a resume token is a session file in Chef's own session directory; anything else (a Pi CLI session in ~/.pi) is refused, never opened.
+  sessionFile(token: string): string {
+    const file = resolve(this.paths.sessionDir, token);
+    const inside = relative(this.paths.sessionDir, file);
+
+    if (!inside || inside.startsWith("..") || isAbsolute(inside))
+      throw new PiUnavailableError(
+        "This Pi conversation was saved outside Chef, so Chef can't continue it. Start a new Thread.",
+      );
+
+    return file;
+  }
+}

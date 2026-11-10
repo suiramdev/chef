@@ -8,7 +8,7 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
 import * as SqliteClient from "../../../../packages/database/src/sqlite-client";
-import { attempt, runPromise } from "../../src/errors";
+import { attempt, runPromise } from "../../src/shared/errors";
 
 const memory = new Sqlite(":memory:");
 const bundledVersion = String(memory.prepare("SELECT sqlite_version()").pluck().get());

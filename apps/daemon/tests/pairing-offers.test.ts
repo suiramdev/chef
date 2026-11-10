@@ -5,8 +5,8 @@ import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import type { StoredDevice } from "@chef/database";
 import type { PairingChange } from "@chef/protocol";
 
-import { DeviceRegistry, type DeviceStore, RemoteAccessError } from "../src/devices";
-import type { ConnectionAccess } from "../src/remote";
+import type { ConnectionAccess } from "../src/remote/access";
+import { DeviceRegistry, type DeviceStore, RemoteAccessError } from "../src/remote/devices";
 
 function memoryStore(): DeviceStore {
   const rows = new Map<string, { device: StoredDevice; tokenHash: string }>();

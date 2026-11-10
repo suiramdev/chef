@@ -6,8 +6,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { inspectRepository, withRepositories } from "../src/projects";
-import { execute } from "../src/tools";
+import { execute } from "../src/forge/cli-tools";
+import { withRepositories } from "../src/projects/clone";
+import { inspectRepository } from "../src/projects/repositories";
 
 const saved = {
   GLAB_CONFIG_DIR: process.env.GLAB_CONFIG_DIR,

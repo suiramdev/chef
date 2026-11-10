@@ -17,7 +17,7 @@ import {
   SecretStore,
   type SecretStoreOptions,
   SecretUnreadableError,
-} from "../src/secrets";
+} from "../src/shared/secrets";
 
 const isSealed = Schema.is(SealedSecret);
 

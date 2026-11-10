@@ -18,7 +18,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { Effect, Option, Schema } from "effect";
 
-import { attempt, runPromise } from "../../src/errors";
+import { attempt, runPromise } from "../../src/shared/errors";
 import {
   act,
   bash,

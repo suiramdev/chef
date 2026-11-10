@@ -10,7 +10,7 @@ import {
   parseForgeRemote,
   parseGitHubRemote,
   pullRequestForge,
-} from "../src/forge-remote";
+} from "../src/forge/remote";
 
 const remotes = [
   ["git@github.com:ada/engine.git", { hostname: "github.com", owner: "ada", name: "engine" }],

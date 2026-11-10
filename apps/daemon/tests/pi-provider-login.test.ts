@@ -18,7 +18,7 @@ import {
 } from "@chef/domain";
 import { Effect, Schema } from "effect";
 
-import { attempt, runPromise } from "../src/errors";
+import { attempt, runPromise } from "../src/shared/errors";
 
 const Refusal = Schema.NullOr(
   Schema.Struct({

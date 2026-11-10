@@ -8,11 +8,11 @@ import { envApiKeyAuth, fauxProvider, type Provider } from "@earendil-works/pi-a
 import { Effect } from "effect";
 import { initLogger } from "evlog";
 
-import { AgentAccountLogins } from "../../src/agent-account-login";
-import { AgentAccountError, AgentAccountManager } from "../../src/agent-accounts";
-import { PiRuntime } from "../../src/engines/pi/PiRuntime";
-import { attempt, runPromise } from "../../src/errors";
-import { SecretStore } from "../../src/secrets";
+import { AgentAccountLogins } from "../../src/agents/account-logins";
+import { AgentAccountError, AgentAccountManager } from "../../src/agents/accounts";
+import { PiRuntime } from "../../src/engines/pi/runtime";
+import { attempt, runPromise } from "../../src/shared/errors";
+import { SecretStore } from "../../src/shared/secrets";
 
 const [secret = "", echoedSecret = ""] = process.argv.slice(2);
 

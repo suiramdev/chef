@@ -5,13 +5,13 @@ import { describe, expect, test } from "bun:test";
 import type { EffortLevel, RunUsage, ToolActivity } from "@chef/domain";
 import { Effect } from "effect";
 
-import type { EngineEvent, TurnEffortControl } from "../src/engines/Engine";
+import type { EngineEvent, TurnEffortControl } from "../src/engines/engine";
 import {
   autoEffortMonitor,
   type AutoEffortMonitor,
   type EffortChange,
-} from "../src/threads/AutoEffortMonitor";
-import type { ResolvedEffort, TurnProgress } from "../src/threads/EffortResolver";
+} from "../src/threads/auto-effort-monitor";
+import type { ResolvedEffort, TurnProgress } from "../src/threads/effort-resolver";
 
 const report: RunUsage = {
   complete: true,

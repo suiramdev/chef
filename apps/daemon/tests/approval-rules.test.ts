@@ -10,8 +10,8 @@ import { promisify } from "node:util";
 
 import { Effect } from "effect";
 
-import { rememberableApproval } from "../src/approval-rules";
-import { attempt, runPromise } from "../src/errors";
+import { attempt, runPromise } from "../src/shared/errors";
+import { rememberableApproval } from "../src/threads/approvals/rules";
 
 test("always-allowed requests stay remembered per Repository while unsafe or unmatched requests still ask", async () => {
   const execute = promisify(execFile);

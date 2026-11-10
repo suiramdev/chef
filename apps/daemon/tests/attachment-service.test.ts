@@ -8,8 +8,8 @@ import path from "node:path";
 
 import type { MessageAttachment } from "@chef/domain";
 
-import { ThreadError } from "../src/threads";
-import { AttachmentService, type AttachmentDatabase } from "../src/threads/AttachmentService";
+import { AttachmentService, type AttachmentDatabase } from "../src/threads/attachment-service";
+import { ThreadError } from "../src/threads/errors";
 
 const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
 

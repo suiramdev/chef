@@ -12,7 +12,7 @@ import { ThreadEvent, Mission, type ToolActivity, UUID } from "@chef/domain";
 import { decodeResponse } from "@chef/protocol";
 import { Effect, Schema } from "effect";
 
-import { attempt, runPromise } from "../src/errors";
+import { attempt, runPromise } from "../src/shared/errors";
 
 const ReplayProof = Schema.Struct({
   mission: Mission,

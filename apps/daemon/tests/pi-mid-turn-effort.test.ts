@@ -7,11 +7,12 @@ import path from "node:path";
 
 import { Effect, Exit, Option, Schema, Stream } from "effect";
 
-import type { EngineEvent } from "../src/engines/Engine";
-import { PiRuntime, type PiCredentialDatabase } from "../src/engines/pi/PiRuntime";
-import { openPiSession } from "../src/engines/pi/PiSession";
-import { attempt, runPromise } from "../src/errors";
-import { SecretStore } from "../src/secrets";
+import type { EngineEvent } from "../src/engines/engine";
+import type { PiCredentialDatabase } from "../src/engines/pi/credential-store";
+import { PiRuntime } from "../src/engines/pi/runtime";
+import { openPiSession } from "../src/engines/pi/session";
+import { attempt, runPromise } from "../src/shared/errors";
+import { SecretStore } from "../src/shared/secrets";
 
 const noCredentials: PiCredentialDatabase = {
   piCredential: async () => null,

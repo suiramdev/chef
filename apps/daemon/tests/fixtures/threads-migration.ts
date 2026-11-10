@@ -9,7 +9,7 @@ import { defaultMissionLayout, type ThreadEvent, type Mission } from "@chef/doma
 import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
 
-import { attempt, runPromise } from "../../src/errors";
+import { attempt, runPromise } from "../../src/shared/errors";
 import { rewindToLegacyNames } from "./legacy-names";
 
 const projectId = randomUUID();

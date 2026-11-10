@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 
 import { Effect } from "effect";
 
-import { attempt, runPromise } from "../src/errors";
+import { attempt, runPromise } from "../src/shared/errors";
 
 const execute = promisify(execFile);
 

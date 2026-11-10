@@ -19,12 +19,12 @@ import {
   type ToolCall,
 } from "@earendil-works/pi-ai";
 
-import { AgentAccountManager } from "../src/agent-accounts";
-import { PiRuntime, type PiExtensionsHost } from "../src/engines/pi/PiRuntime";
-import { inspectRepository } from "../src/projects";
-import { SecretStore } from "../src/secrets";
-import { ThreadManager } from "../src/threads";
-import type { Coalescing } from "../src/threads/EventProjector";
+import { AgentAccountManager } from "../src/agents/accounts";
+import { PiRuntime, type PiExtensionsHost } from "../src/engines/pi/runtime";
+import { inspectRepository } from "../src/projects/repositories";
+import { SecretStore } from "../src/shared/secrets";
+import type { Coalescing } from "../src/threads/event-projector";
+import { ThreadManager } from "../src/threads/thread-manager";
 
 const execute = promisify(execFile);
 

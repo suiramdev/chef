@@ -7,7 +7,7 @@ import { NewerDatabaseError, openDatabase, schemaVersion } from "@chef/database"
 import Sqlite from "better-sqlite3";
 import { Effect } from "effect";
 
-import { attempt, runPromise } from "../../src/errors";
+import { attempt, runPromise } from "../../src/shared/errors";
 
 function shape(filename: string) {
   const db = new Sqlite(filename, { readonly: true });

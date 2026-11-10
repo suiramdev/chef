@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 
-import { SnapshotFeed } from "../src/snapshot-feed";
+import { SnapshotFeed } from "../src/server/snapshot-feed";
 
 function controlledFeed(interval = 0) {
   const reads: PromiseWithResolvers<number>[] = [];

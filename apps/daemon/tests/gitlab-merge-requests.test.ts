@@ -19,14 +19,14 @@ import { fileURLToPath } from "node:url";
 import { defaultMissionLayout, type Project, type Repository, type Mission } from "@chef/domain";
 import { Schema } from "effect";
 
-import { forgeItems } from "../src/forge-items";
+import { forgeItems } from "../src/forge/items";
 import {
   createPullRequest,
   mergePullRequest,
   pullRequestBranches,
-  missionPullRequests,
   updatePullRequest,
-} from "../src/pull-requests";
+} from "../src/forge/pull-request-actions";
+import { missionPullRequests } from "../src/forge/pull-requests";
 
 const fixture = fileURLToPath(new URL("./fixtures/fake-glab.mjs", import.meta.url));
 const saved = { ...process.env };

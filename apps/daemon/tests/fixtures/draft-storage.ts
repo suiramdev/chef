@@ -7,7 +7,7 @@ import path from "node:path";
 import { openDatabase, type Database } from "@chef/database";
 import { Effect } from "effect";
 
-import { attempt, runPromise } from "../../src/errors";
+import { attempt, runPromise } from "../../src/shared/errors";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 

@@ -1,0 +1,40 @@
+import type { Database } from "@chef/database";
+import type { Push, Snapshot } from "@chef/protocol";
+
+import type { AgentAccountLogins } from "../agents/account-logins";
+import type { AgentAccountManager } from "../agents/accounts";
+import type { Bots } from "../agents/bots";
+import type { PiExtensions } from "../engines/pi/extensions";
+import type { CommitMessageWriter } from "../generation/commit-message";
+import type { CookAssistant } from "../generation/cook-assistant";
+import type { DraftAssistant } from "../generation/draft-assistant";
+import type { PromptRephraser } from "../generation/rephrase";
+import type { McpServers } from "../mcp/servers";
+import type { MissionDeletion } from "../missions/deletion";
+import type { MissionRefresher } from "../missions/refresh";
+import type { TerminalManager } from "../terminals/terminal-manager";
+import type { ThreadManager } from "../threads/thread-manager";
+import type { RemoteEndpoint } from "./remote-endpoint";
+
+export interface Services {
+  readonly dataDir: string;
+  readonly projectsDir: string;
+  readonly store: Database;
+  readonly shutdown: AbortSignal;
+  readonly accounts: AgentAccountManager;
+  readonly logins: AgentAccountLogins;
+  readonly bots: Bots;
+  readonly threads: ThreadManager;
+  readonly terminals: TerminalManager;
+  readonly mcpServers: McpServers;
+  readonly piExtensions: PiExtensions;
+  readonly rephraser: PromptRephraser;
+  readonly draftAssistant: DraftAssistant;
+  readonly commitMessages: CommitMessageWriter;
+  readonly cookAssistant: CookAssistant;
+  readonly remote: RemoteEndpoint;
+  readonly deletion: MissionDeletion;
+  readonly refreshMission: MissionRefresher;
+  readonly broadcast: (push: Push) => void;
+  readonly readSnapshot: () => Promise<Snapshot>;
+}

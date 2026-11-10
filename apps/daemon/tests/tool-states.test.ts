@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { ToolActivity } from "@chef/domain";
 
-import { advanceTool, type ToolUpdate } from "../src/engines/ToolStates";
+import { advanceTool, type ToolUpdate } from "../src/engines/tool-states";
 
 const activity = (status: ToolActivity["status"], command?: string): ToolActivity => ({
   callId: "call",

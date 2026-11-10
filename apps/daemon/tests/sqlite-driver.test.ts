@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 
 import { Effect } from "effect";
 
-import { attempt, runPromise } from "../src/errors";
+import { attempt, runPromise } from "../src/shared/errors";
 
 test("the daemon stores data through better-sqlite3 and never imports node:sqlite", async () => {
   const execute = promisify(execFile);

@@ -9,8 +9,8 @@ import {
 } from "@earendil-works/pi-ai";
 import { Option } from "effect";
 
-import type { EngineEvent } from "../src/engines/Engine";
-import { piAgentModel } from "../src/engines/pi/PiAccounts";
+import type { EngineEvent } from "../src/engines/engine";
+import { piAgentModel } from "../src/engines/pi/accounts";
 import {
   beginPiTurn,
   idlePiState,
@@ -22,9 +22,9 @@ import {
   PiTurnOutcome,
   type PiRecord,
   type PiTurnState,
-} from "../src/engines/pi/PiMessages";
-import type { PiModel } from "../src/engines/pi/PiRuntime";
-import { piModelSelection } from "../src/engines/pi/PiSession";
+} from "../src/engines/pi/messages";
+import type { PiModel } from "../src/engines/pi/sdk";
+import { piModelSelection } from "../src/engines/pi/session-models";
 
 // SAFETY: these builders follow the shapes of the SDK's AgentSessionEvent, which Chef subscribes to.
 const assistantStart = (): PiRecord => ({

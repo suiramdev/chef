@@ -6,9 +6,9 @@ import type { EffortLevel } from "@chef/domain";
 import { SnapshotAgentAccount } from "@chef/protocol";
 import { Schema } from "effect";
 
-import { snapshotAgentAccount } from "../src/agent-accounts";
-import { EngineOptionUnsupported, unsupportedEngineOption } from "../src/engines/EngineOptions";
-import { piDriver } from "../src/engines/pi/PiDriver";
+import { snapshotAgentAccount } from "../src/agents/accounts";
+import { EngineOptionUnsupported, unsupportedEngineOption } from "../src/engines/options";
+import { piDriver } from "../src/engines/pi/driver";
 
 const withoutEffort = {
   displayName: "Fake Engine",

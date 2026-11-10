@@ -38,12 +38,8 @@ import {
 } from "@earendil-works/pi-ai";
 import { Cause, Effect, Exit, Option, Schema, Stream } from "effect";
 
-import {
-  runAgent,
-  runEngineTurn,
-  type AgentApprovalRequest,
-  type AgentRequest,
-} from "../src/agents";
+import type { AgentApprovalRequest, AgentRequest } from "../src/agents/request";
+import { runAgent, runEngineTurn } from "../src/agents/run";
 import {
   EngineProtocolError,
   EngineTurnFailed,
@@ -51,22 +47,20 @@ import {
   type EngineEvent,
   type OpenSessionInput,
   type GenerateInput,
-} from "../src/engines/Engine";
-import { EngineOptionUnsupported } from "../src/engines/EngineOptions";
-import { piDriver } from "../src/engines/pi/PiDriver";
-import {
-  PiRuntime,
-  type PiAccountRuntime,
-  type PiCredentialDatabase,
-} from "../src/engines/pi/PiRuntime";
-import { openPiSession, PiResultMissing, type PiSession } from "../src/engines/pi/PiSession";
-import { attempt, runPromise } from "../src/errors";
-import { withoutGitEnvironment } from "../src/processes";
-import { SecretStore } from "../src/secrets";
-import type { LiveRun } from "../src/threads";
-import { ApprovalBroker, type ApprovalRun } from "../src/threads/ApprovalBroker";
-import { DelegationService } from "../src/threads/DelegationService";
-import type { EventBody } from "../src/threads/EventProjector";
+} from "../src/engines/engine";
+import { EngineOptionUnsupported } from "../src/engines/options";
+import type { PiAccountRuntime } from "../src/engines/pi/account-runtime";
+import type { PiCredentialDatabase } from "../src/engines/pi/credential-store";
+import { piDriver } from "../src/engines/pi/driver";
+import { PiRuntime } from "../src/engines/pi/runtime";
+import { openPiSession, PiResultMissing, type PiSession } from "../src/engines/pi/session";
+import { attempt, runPromise } from "../src/shared/errors";
+import { withoutGitEnvironment } from "../src/shared/processes";
+import { SecretStore } from "../src/shared/secrets";
+import { ApprovalBroker, type ApprovalRun } from "../src/threads/approvals/approval-broker";
+import { DelegationService } from "../src/threads/delegation-service";
+import type { EventBody } from "../src/threads/event-projector";
+import type { LiveRun } from "../src/threads/live-run";
 
 interface ModelCall {
   readonly messages: readonly Message[];

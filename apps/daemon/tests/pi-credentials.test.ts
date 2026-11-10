@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 
 import { Effect } from "effect";
 
-import { attempt, runPromise } from "../src/errors";
+import { attempt, runPromise } from "../src/shared/errors";
 
 test("Pi credentials are sealed in SQLite, serialized per provider, and configure Pi's providers", async () => {
   const execute = promisify(execFile);

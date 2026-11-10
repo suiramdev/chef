@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 
 import { Effect } from "effect";
 
-import { attempt, runPromise } from "../src/errors";
+import { attempt, runPromise } from "../src/shared/errors";
 
 const runFixture = async (mode: "pi" | "claude-only" | "fresh") => {
   const execute = promisify(execFile);

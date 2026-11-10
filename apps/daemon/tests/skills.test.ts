@@ -15,19 +15,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { listSkills } from "../src/prompt-context";
-import {
-  createSkill,
-  deleteSkill,
-  installSkills,
-  readSkillDocument,
-  removeSkill,
-  SkillError,
-  skillCatalog,
-  skillLocation,
-  updateSkill,
-  updateSkills,
-} from "../src/skills";
+import { SkillError, skillCatalog, skillLocation } from "../src/skills/catalog";
+import { installSkills, removeSkill, updateSkills } from "../src/skills/cli";
+import { createSkill, deleteSkill, readSkillDocument, updateSkill } from "../src/skills/documents";
+import { listSkills } from "../src/skills/locate";
 
 const fixture = fileURLToPath(new URL("./fixtures/skills-cli.mjs", import.meta.url));
 const saved = { ...process.env };

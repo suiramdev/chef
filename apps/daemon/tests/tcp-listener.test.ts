@@ -5,8 +5,9 @@ import { createServer, type Server } from "node:net";
 
 import type { StoredRemoteListener } from "@chef/database";
 
-import { RemoteAccessError } from "../src/devices";
-import { type InterfaceTable, TcpListener } from "../src/listener";
+import { RemoteAccessError } from "../src/remote/devices";
+import { TcpListener } from "../src/remote/listener";
+import type { InterfaceTable } from "../src/remote/network";
 
 const loopback: InterfaceTable = { lo: [{ address: "127.0.0.1", family: "IPv4" }] };
 const owned: Array<{ close: () => void }> = [];

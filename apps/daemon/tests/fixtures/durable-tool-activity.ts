@@ -8,9 +8,9 @@ import { defaultMissionLayout, type ThreadEvent, type Mission } from "@chef/doma
 import { decodeResponse } from "@chef/protocol";
 import { Effect, Schema } from "effect";
 
-import type { ResolvedAgentAccount } from "../../src/agent-accounts";
-import { runAgent } from "../../src/agents";
-import { attempt, runPromise } from "../../src/errors";
+import type { ResolvedAgentAccount } from "../../src/agents/accounts";
+import { runAgent } from "../../src/agents/run";
+import { attempt, runPromise } from "../../src/shared/errors";
 import {
   act,
   bash,

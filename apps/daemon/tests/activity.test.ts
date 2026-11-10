@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 
 import type { ActivityEvents } from "@chef/database";
 
-import { activityDays } from "../src/activity";
+import { activityDays } from "../src/insights/activity";
 
 const missionId = "8f8c1bde-8e0b-4c0f-9a3e-0f1c2b3a4d5e";
 const firstRun = "0d6f1c6a-31f1-4c1e-8b55-6f2a4c8e9b10";

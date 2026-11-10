@@ -8,13 +8,13 @@ import { openDatabase, type Database } from "@chef/database";
 import { defaultMissionLayout, type ThreadEvent, type Mission } from "@chef/domain";
 import { Effect } from "effect";
 
-import { runEngineTurn } from "../../src/agents";
-import { attempt, runPromise } from "../../src/errors";
-import { ThreadError } from "../../src/threads";
-import { AttachmentService } from "../../src/threads/AttachmentService";
-import { makeGenerate } from "../../src/threads/Generation";
-import { PromptAssembler } from "../../src/threads/PromptAssembler";
-import { RunService } from "../../src/threads/RunService";
+import { runEngineTurn } from "../../src/agents/run";
+import { makeGenerate } from "../../src/generation/generation";
+import { attempt, runPromise } from "../../src/shared/errors";
+import { AttachmentService } from "../../src/threads/attachment-service";
+import { ThreadError } from "../../src/threads/errors";
+import { PromptAssembler } from "../../src/threads/prompt-assembler";
+import { RunService } from "../../src/threads/run-service";
 import { createPantry, held, isolate, piAccounts, reply, scriptedPi } from "../controlled-pi";
 
 type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;

@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 
 import { Effect } from "effect";
 
-import { attempt, runPromise } from "../src/errors";
+import { attempt, runPromise } from "../src/shared/errors";
 
 test("Pi lists a model its provider reports before Pi ships it, with its family's capabilities", async () => {
   const execute = promisify(execFile);

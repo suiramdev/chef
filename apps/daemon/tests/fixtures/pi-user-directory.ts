@@ -11,10 +11,11 @@ import {
 } from "@earendil-works/pi-ai";
 import { Cause, Effect, Exit, Option, Stream } from "effect";
 
-import { PiRuntime, type PiCredentialDatabase } from "../../src/engines/pi/PiRuntime";
-import { openPiSession } from "../../src/engines/pi/PiSession";
-import { runPromise } from "../../src/errors";
-import { SecretStore } from "../../src/secrets";
+import type { PiCredentialDatabase } from "../../src/engines/pi/credential-store";
+import { PiRuntime } from "../../src/engines/pi/runtime";
+import { openPiSession } from "../../src/engines/pi/session";
+import { runPromise } from "../../src/shared/errors";
+import { SecretStore } from "../../src/shared/secrets";
 
 // SAFETY: the test runs this on Node with a temp HOME, so Pi's own ~/.pi resolves inside it; the faux provider needs no credentials.
 const noCredentials: PiCredentialDatabase = {

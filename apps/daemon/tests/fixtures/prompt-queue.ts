@@ -21,8 +21,8 @@ import {
 } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
-import { attempt, runPromise } from "../../src/errors";
-import { ThreadError } from "../../src/threads";
+import { attempt, runPromise } from "../../src/shared/errors";
+import { ThreadError } from "../../src/threads/errors";
 import {
   act,
   bash,

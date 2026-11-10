@@ -7,7 +7,7 @@ import { openDatabase } from "@chef/database";
 import { fauxToolCall } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
-import { attempt, runPromise } from "../../src/errors";
+import { attempt, runPromise } from "../../src/shared/errors";
 import {
   act,
   bash,

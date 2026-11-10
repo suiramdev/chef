@@ -1,0 +1,247 @@
+import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
+
+import type { Database } from "@chef/database";
+import type { ApprovalQuestion, Mission } from "@chef/domain";
+import { Effect } from "effect";
+
+import type { AgentApprovalDecision, AgentRequest } from "../../agents/request";
+import { EngineRegistry } from "../../engines/registry";
+import { attempt, runPromise } from "../../shared/errors";
+import { ThreadError } from "../errors";
+import type { EventBody } from "../event-projector";
+import { actionGuard } from "./command-guards";
+import { rememberableApproval, type ApprovalScope, type RememberableApproval } from "./rules";
+
+export interface PendingApproval {
+  questions?: readonly ApprovalQuestion[];
+  remembered?: RememberableApproval;
+  resolve(result: AgentApprovalDecision): void;
+}
+
+export interface ApprovalRun<Run> {
+  readonly id: string;
+  mission: Mission;
+  readonly controller: AbortController;
+  readonly approvals: Map<string, PendingApproval>;
+  readonly parent?: Run;
+  readonly children: ReadonlyMap<string, Run>;
+  ended: boolean;
+}
+
+export interface ApprovalPolicy {
+  readonly scope: ApprovalScope;
+  readonly protectedDirectories: readonly string[];
+}
+
+export interface ApprovalHost<Run> {
+  readonly database: Pick<Database, "approvalRules" | "addApprovalRule">;
+  run(threadId: string): Run | undefined;
+  emit(run: Run, events: readonly EventBody[]): Promise<void>;
+}
+
+export class ApprovalBroker<Run extends ApprovalRun<Run>> {
+  constructor(private readonly host: ApprovalHost<Run>) {}
+
+  permission(
+    run: Run,
+    { scope, protectedDirectories }: ApprovalPolicy,
+  ): AgentRequest["onApproval"] {
+    return async ({ toolName, input, signal, callId, questions, action }) => {
+      const mode = (run.parent ?? run).mission.approvalMode;
+
+      if (run.controller.signal.aborted || signal.aborted)
+        return { decision: "deny", message: "This run has stopped.", interrupt: true };
+
+      // SAFETY: YOLO is the developer's explicit choice to skip every permission, guards included, like --dangerously-skip-permissions; questions are the developer's own decisions, so they still ask.
+      if (mode === "yolo" && !questions) return { decision: "allow" };
+
+      const guard = actionGuard(
+        {
+          cwd: scope.cwd,
+          workspaces: scope.workspaces.map((workspace) => resolve(workspace.workspacePath)),
+          protectedDirectories,
+        },
+        action,
+      );
+
+      const guarded = guard !== null;
+
+      const remembered = action && !guarded ? await rememberableApproval(scope, action) : null;
+      const allowed =
+        remembered !== null &&
+        (await this.host.database.approvalRules(remembered.repositoryId)).some(
+          remembered.allowedBy,
+        );
+
+      if (run.controller.signal.aborted || signal.aborted)
+        return { decision: "deny", message: "This run has stopped.", interrupt: true };
+
+      // SAFETY: auto mode approves actions, never the user's own decisions: questions always ask.
+      // SAFETY: a guarded action (protected checkout, sensitive file, critical removal, force push, sudo, downloaded script…) always asks, even in auto mode or under a remembered rule.
+      if (!guarded && !questions && mode === "auto") return { decision: "allow" };
+
+      if (allowed) return { decision: "allow" };
+
+      const approvalId = `${run.id}:${randomUUID()}`;
+      const pending = Promise.withResolvers<AgentApprovalDecision>();
+
+      const approval: PendingApproval = {
+        questions,
+        remembered: remembered ?? undefined,
+        resolve: pending.resolve,
+      };
+
+      run.approvals.set(approvalId, approval);
+      const engine = run.mission.harnessId
+        ? EngineRegistry.displayName(run.mission.harnessId)
+        : "The agent";
+
+      const abort = () =>
+        pending.resolve({
+          decision: "deny",
+          message: "This request was interrupted.",
+          interrupt: true,
+        });
+
+      let withdrawn = false;
+      const withdraw = () => {
+        withdrawn =
+          run.approvals.get(approvalId) === approval &&
+          !run.ended &&
+          !run.controller.signal.aborted;
+
+        abort();
+      };
+
+      signal.addEventListener("abort", withdraw, { once: true });
+      run.controller.signal.addEventListener("abort", abort, { once: true });
+
+      return runPromise(
+        attempt(async () => {
+          await this.host.emit(run, [
+            {
+              type: "approval-requested",
+              approvalId,
+              toolName,
+              callId: callId && callId.length <= 256 ? callId : undefined,
+              input,
+              questions,
+              alwaysAllow: remembered ? { label: remembered.label } : undefined,
+              reason: guard ?? undefined,
+            },
+            {
+              type: "run-status",
+              status: "awaiting-approval",
+              message: `${engine} needs your decision before continuing.`,
+            },
+          ]);
+
+          const decision = await pending.promise;
+
+          if (withdrawn && run.approvals.delete(approvalId) && !run.controller.signal.aborted)
+            await this.host.emit(run, [
+              { type: "approval-resolved", approvalId, decision: "withdrawn" },
+              {
+                type: "run-status",
+                status: run.approvals.size ? "awaiting-approval" : "running",
+                message: null,
+              },
+            ]);
+
+          return decision;
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              signal.removeEventListener("abort", withdraw);
+              run.controller.signal.removeEventListener("abort", abort);
+              run.approvals.delete(approvalId);
+            }),
+          ),
+        ),
+      );
+    };
+  }
+
+  async respond(
+    threadId: string,
+    approvalId: string,
+    decision: "allow" | "deny",
+    answers?: Readonly<Record<string, string>>,
+    scope: "once" | "always" = "once",
+  ): Promise<void> {
+    const root = this.host.run(threadId);
+    const run =
+      root &&
+      [root, ...root.children.values()].find((item) => approvalId.startsWith(`${item.id}:`));
+
+    const approval = run?.approvals.get(approvalId);
+
+    if (!run || run.ended || run.controller.signal.aborted || !approval)
+      throw new ThreadError(
+        "This approval belongs to a stopped or completed run and can no longer be answered.",
+      );
+
+    if (
+      decision === "allow" &&
+      approval.questions?.some((question) => !answers?.[question.question]?.trim())
+    )
+      throw new ThreadError("Answer each question before continuing.");
+
+    if (scope === "always" && decision !== "allow")
+      throw new ThreadError("Only an allowed request can be remembered.");
+
+    const remembered = scope === "always" ? approval.remembered : undefined;
+
+    if (scope === "always" && !remembered)
+      throw new ThreadError("Chef can't remember this request. Allow it once instead.");
+
+    run.approvals.delete(approvalId);
+
+    await runPromise(
+      attempt(async () => {
+        if (remembered)
+          await this.host.database.addApprovalRule(remembered.repositoryId, remembered.rule);
+
+        await this.host.emit(run, [
+          { type: "approval-resolved", approvalId, decision },
+          {
+            type: "run-status",
+            status: run.approvals.size ? "awaiting-approval" : "running",
+            message: null,
+          },
+        ]);
+
+        approval.resolve(
+          decision === "allow"
+            ? { decision: "allow", answers }
+            : { decision: "deny", message: "The user denied this request." },
+        );
+      }).pipe(
+        Effect.tapError((cause) =>
+          Effect.sync(() => {
+            approval.resolve({
+              decision: "deny",
+              message: "Chef could not save this approval.",
+              interrupt: true,
+            });
+
+            run.controller.abort(cause);
+          }),
+        ),
+      ),
+    );
+
+    if (!remembered || !root) return;
+
+    for (const item of [root, ...root.children.values()])
+      for (const [id, pending] of item.approvals)
+        if (
+          !item.ended &&
+          !item.controller.signal.aborted &&
+          pending.remembered?.repositoryId === remembered.repositoryId &&
+          pending.remembered.allowedBy(remembered.rule)
+        )
+          await this.respond(threadId, id, "allow");
+  }
+}

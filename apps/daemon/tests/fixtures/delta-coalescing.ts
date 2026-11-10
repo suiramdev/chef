@@ -7,8 +7,8 @@ import { openDatabase, type Database } from "@chef/database";
 import type { ThreadEvent } from "@chef/domain";
 import { Effect } from "effect";
 
-import { attempt, runPromise } from "../../src/errors";
-import type { Coalescing } from "../../src/threads/EventProjector";
+import { attempt, runPromise } from "../../src/shared/errors";
+import type { Coalescing } from "../../src/threads/event-projector";
 import {
   Threads,
   createPantry,

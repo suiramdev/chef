@@ -5,14 +5,14 @@ import { describe, expect, test } from "bun:test";
 import { Cause, Effect, Exit, Fiber, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
-import type { EngineEvent } from "../src/engines/Engine";
+import type { EngineEvent } from "../src/engines/engine";
 import {
   deltaTextLimit,
   makeEventProjector,
   type Coalescing,
   type EventBody,
   type ProjectorOptions,
-} from "../src/threads/EventProjector";
+} from "../src/threads/event-projector";
 
 const messageId = "00000000-0000-4000-8000-000000000001";
 

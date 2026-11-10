@@ -21,16 +21,17 @@ import {
 import Sqlite from "better-sqlite3";
 import { Cause, Effect, Exit, Option, Schema, Stream } from "effect";
 
-import { AgentAccountManager } from "../../src/agent-accounts";
-import type { EngineEvent, OpenSessionInput } from "../../src/engines/Engine";
-import type { McpScope } from "../../src/engines/pi/PiMcp";
-import { PiRuntime, type PiAccountRuntime } from "../../src/engines/pi/PiRuntime";
-import { openPiSession } from "../../src/engines/pi/PiSession";
-import { attempt, runPromise } from "../../src/errors";
-import { McpServers } from "../../src/mcp-servers";
-import { inspectRepository } from "../../src/projects";
-import { SecretStore } from "../../src/secrets";
-import { ThreadManager } from "../../src/threads";
+import { AgentAccountManager } from "../../src/agents/accounts";
+import type { EngineEvent, OpenSessionInput } from "../../src/engines/engine";
+import type { PiAccountRuntime } from "../../src/engines/pi/account-runtime";
+import type { McpScope } from "../../src/engines/pi/mcp";
+import { PiRuntime } from "../../src/engines/pi/runtime";
+import { openPiSession } from "../../src/engines/pi/session";
+import { McpServers } from "../../src/mcp/servers";
+import { inspectRepository } from "../../src/projects/repositories";
+import { attempt, runPromise } from "../../src/shared/errors";
+import { SecretStore } from "../../src/shared/secrets";
+import { ThreadManager } from "../../src/threads/thread-manager";
 
 const execute = promisify(execFile);
 

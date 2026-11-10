@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 
 import { Effect } from "effect";
 
-import { attempt, runPromise } from "../src/errors";
+import { attempt, runPromise } from "../src/shared/errors";
 
 test("Pi extensions from Chef's folder run their tools, dialogs, notifications and commands; disabled and broken ones never run", async () => {
   const execute = promisify(execFile);

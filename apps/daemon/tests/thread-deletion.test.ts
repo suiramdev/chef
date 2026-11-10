@@ -7,8 +7,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
-import { DeletionGate } from "../src/deletion-gate";
-import { Trash } from "../src/trash";
+import { DeletionGate } from "../src/threads/deletion-gate";
+import { Trash } from "../src/threads/trash";
 
 const execute = promisify(execFile);
 

@@ -8,13 +8,13 @@ import path from "node:path";
 
 import { type ApprovalRule, defaultMissionLayout, type Mission } from "@chef/domain";
 
-import type { AgentApprovalRequest } from "../src/agents";
+import type { AgentApprovalRequest } from "../src/agents/request";
 import {
   ApprovalBroker,
   type ApprovalPolicy,
   type ApprovalRun,
-} from "../src/threads/ApprovalBroker";
-import type { EventBody } from "../src/threads/EventProjector";
+} from "../src/threads/approvals/approval-broker";
+import type { EventBody } from "../src/threads/event-projector";
 
 interface TestRun extends ApprovalRun<TestRun> {
   children: Map<string, TestRun>;

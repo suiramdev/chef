@@ -9,7 +9,7 @@ import { defaultMissionLayout, type ThreadEvent } from "@chef/domain";
 import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
 
-import { attempt, runPromise } from "../../src/errors";
+import { attempt, runPromise } from "../../src/shared/errors";
 import { restoreVersion12 } from "./claude-era-database";
 
 const mode = process.argv[2];

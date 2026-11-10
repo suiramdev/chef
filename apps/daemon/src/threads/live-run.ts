@@ -1,0 +1,43 @@
+import type { Database } from "@chef/database";
+import type { ThreadEvent, ThreadStatus } from "@chef/domain";
+
+import type { runEngineTurn } from "../agents/run";
+import type { EngineSession } from "../engines/engine";
+import type { Generate } from "../generation/generation";
+import type { ApprovalBroker, ApprovalRun } from "./approvals/approval-broker";
+import type { AutoEffortMonitor } from "./auto-effort-monitor";
+import type { DelegationService } from "./delegation-service";
+import type { Coalescing, EventBody, EventProjector } from "./event-projector";
+import type { PromptAssembler } from "./prompt-assembler";
+
+export interface LiveRun extends ApprovalRun<LiveRun> {
+  finished: Promise<void>;
+  events: Promise<void>;
+  parent?: LiveRun;
+  children: Map<string, LiveRun>;
+  status: ThreadStatus;
+  readonly threadId: string;
+  steering?: { session: EngineSession; projector: EventProjector; autoEffort?: AutoEffortMonitor };
+}
+
+export interface ThreadCallbacks {
+  publish(event: ThreadEvent, threadId: string): void;
+  snapshotChanged(): Promise<void>;
+  reportError(cause: unknown): void;
+}
+
+export interface RunHost {
+  readonly database: Database;
+  readonly dataDirectory: string;
+  readonly callbacks: ThreadCallbacks;
+  readonly generate: Generate;
+  readonly prompts: PromptAssembler;
+  readonly runTurn: typeof runEngineTurn;
+  readonly coalescing?: Coalescing;
+  readonly approvals: ApprovalBroker<LiveRun>;
+  readonly delegations: DelegationService;
+  closing(): boolean;
+  emit(run: LiveRun, events: readonly EventBody[]): Promise<void>;
+  endResponse(run: LiveRun, messageId: string, text: string): Promise<EventBody>;
+  exclusively<T>(missionId: string, work: () => Promise<T>): Promise<T>;
+}

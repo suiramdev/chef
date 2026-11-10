@@ -1,0 +1,62 @@
+import { sep } from "node:path";
+
+import type { Database } from "@chef/database";
+import type { Snapshot } from "@chef/protocol";
+
+import { snapshotAgentAccount } from "../agents/accounts";
+import { resolveDefaultBotId } from "../agents/bots";
+import type { DraftAssistant } from "../generation/draft-assistant";
+import type { McpServers } from "../mcp/servers";
+import type { TerminalManager } from "../terminals/terminal-manager";
+import type { ThreadManager } from "../threads/thread-manager";
+
+export function displayedProjectsDirectory(projectsDir: string): string {
+  const home = process.env.HOME;
+
+  return home && (projectsDir === home || projectsDir.startsWith(home + sep))
+    ? `~${projectsDir.slice(home.length)}`
+    : projectsDir;
+}
+
+export interface SnapshotSources {
+  readonly store: Pick<Database, "snapshot">;
+  readonly terminals: Pick<TerminalManager, "projectSession">;
+  readonly threads: Pick<ThreadManager, "activity" | "queues">;
+  readonly draftAssistant: Pick<DraftAssistant, "assists">;
+  readonly mcpServers: Pick<McpServers, "list">;
+  readonly projectsDirectory: string;
+}
+
+export function snapshotReader({
+  store,
+  terminals,
+  threads,
+  draftAssistant,
+  mcpServers,
+  projectsDirectory,
+}: SnapshotSources) {
+  let snapshotRevision = 0;
+
+  return async function readSnapshot(): Promise<Snapshot> {
+    // SAFETY: the revision is taken before reading, and queries share one connection, so a higher revision never holds older state. Starting from the clock keeps it rising across daemon restarts.
+    const revision = (snapshotRevision = Math.max(snapshotRevision + 1, Date.now()));
+    const snapshot = await store.snapshot();
+
+    return {
+      ...snapshot,
+      revision,
+      agentAccounts: snapshot.agentAccounts.map(snapshotAgentAccount),
+      sessions: snapshot.sessions.map((session) =>
+        session.kind === "terminal" ? terminals.projectSession(session) : session,
+      ),
+      activity: threads.activity(),
+      promptQueues: threads.queues(),
+      draftAssists: draftAssistant
+        .assists()
+        .filter((assist) => snapshot.drafts.some((draft) => draft.id === assist.draftId)),
+      projectsDirectory,
+      defaultBotId: resolveDefaultBotId(snapshot.defaultBotId, snapshot.bots),
+      mcpServers: await mcpServers.list(),
+    };
+  };
+}

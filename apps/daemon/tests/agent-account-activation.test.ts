@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 
 import { Effect } from "effect";
 
-import { attempt, runPromise } from "../src/errors";
+import { attempt, runPromise } from "../src/shared/errors";
 
 test("v2 migration and durable activation keep the Pi account while guarding parent reservations, not accepted children", async () => {
   const execute = promisify(execFile);

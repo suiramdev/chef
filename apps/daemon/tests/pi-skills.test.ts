@@ -14,11 +14,13 @@ import {
 } from "@earendil-works/pi-ai";
 import { Effect, Exit, Option, Stream } from "effect";
 
-import { PiRuntime, type PiCredentialDatabase } from "../src/engines/pi/PiRuntime";
-import { openPiSession } from "../src/engines/pi/PiSession";
-import { attempt, runPromise } from "../src/errors";
-import { SecretStore } from "../src/secrets";
-import { createSkill, skillLocation } from "../src/skills";
+import type { PiCredentialDatabase } from "../src/engines/pi/credential-store";
+import { PiRuntime } from "../src/engines/pi/runtime";
+import { openPiSession } from "../src/engines/pi/session";
+import { attempt, runPromise } from "../src/shared/errors";
+import { SecretStore } from "../src/shared/secrets";
+import { skillLocation } from "../src/skills/catalog";
+import { createSkill } from "../src/skills/documents";
 
 // SAFETY: the faux provider needs no credentials, so sessions never read or write this store.
 const noCredentials: PiCredentialDatabase = {

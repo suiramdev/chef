@@ -12,12 +12,12 @@ import type { McpServer } from "@chef/domain";
 import { fauxAssistantMessage, fauxProvider, type Message } from "@earendil-works/pi-ai";
 import { Cause, Effect, Exit, Match, Option, Schema, Stream } from "effect";
 
-import type { EngineEvent } from "../../src/engines/Engine";
-import { PiRuntime } from "../../src/engines/pi/PiRuntime";
-import { openPiSession } from "../../src/engines/pi/PiSession";
-import { attempt, runPromise } from "../../src/errors";
-import { McpServers } from "../../src/mcp-servers";
-import { SecretStore } from "../../src/secrets";
+import type { EngineEvent } from "../../src/engines/engine";
+import { PiRuntime } from "../../src/engines/pi/runtime";
+import { openPiSession } from "../../src/engines/pi/session";
+import { McpServers } from "../../src/mcp/servers";
+import { attempt, runPromise } from "../../src/shared/errors";
+import { SecretStore } from "../../src/shared/secrets";
 
 const JsonRpcRequest = Schema.Struct({
   id: Schema.optional(Schema.Union([Schema.String, Schema.Number])),

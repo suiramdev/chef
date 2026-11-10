@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 
 import { Effect } from "effect";
 
-import { attempt, runPromise } from "../src/errors";
+import { attempt, runPromise } from "../src/shared/errors";
 
 test("RunService completes a run in order, rejects a second reserve on a busy Mission and cancels a run", async () => {
   const execute = promisify(execFile);

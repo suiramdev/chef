@@ -8,8 +8,8 @@ import type { ThreadEvent } from "@chef/domain";
 import { fauxToolCall } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
-import { attempt, runPromise } from "../../src/errors";
-import { PiExtensions } from "../../src/pi-extensions";
+import { PiExtensions } from "../../src/engines/pi/extensions";
+import { attempt, runPromise } from "../../src/shared/errors";
 import {
   act,
   Threads,

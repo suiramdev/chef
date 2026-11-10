@@ -8,7 +8,7 @@ import { openDatabase } from "@chef/database";
 import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
 
-import { attempt, runPromise } from "../../src/errors";
+import { attempt, runPromise } from "../../src/shared/errors";
 import { restoreVersion12 } from "./claude-era-database";
 
 const projectId = randomUUID();

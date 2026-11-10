@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 
 import { Effect } from "effect";
 
-import { attempt, runPromise } from "../src/errors";
+import { attempt, runPromise } from "../src/shared/errors";
 
 test("prompts sent during a run queue in order, pause on stop or failure, and steer into Pi's running turn", async () => {
   const execute = promisify(execFile);

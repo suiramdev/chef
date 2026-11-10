@@ -16,12 +16,12 @@ import {
 } from "@earendil-works/pi-ai";
 import { Effect, Schema } from "effect";
 
-import { AgentAccountManager } from "../../src/agent-accounts";
-import { PiRuntime } from "../../src/engines/pi/PiRuntime";
-import { attempt, runPromise } from "../../src/errors";
-import { inspectRepository } from "../../src/projects";
-import { SecretStore } from "../../src/secrets";
-import { ThreadManager } from "../../src/threads";
+import { AgentAccountManager } from "../../src/agents/accounts";
+import { PiRuntime } from "../../src/engines/pi/runtime";
+import { inspectRepository } from "../../src/projects/repositories";
+import { attempt, runPromise } from "../../src/shared/errors";
+import { SecretStore } from "../../src/shared/secrets";
+import { ThreadManager } from "../../src/threads/thread-manager";
 
 const execute = promisify(execFile);
 

@@ -10,7 +10,7 @@ import { defaultMissionLayout, type ThreadEvent, type Mission } from "@chef/doma
 import Sqlite from "better-sqlite3";
 import { Effect } from "effect";
 
-import { attempt, runPromise } from "../../src/errors";
+import { attempt, runPromise } from "../../src/shared/errors";
 
 type EventBody<T = ThreadEvent> = T extends unknown
   ? Omit<T, "missionId" | "runId" | "sequence" | "createdAt">

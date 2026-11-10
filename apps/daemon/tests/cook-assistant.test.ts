@@ -16,18 +16,18 @@ import {
 } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
+import { EngineTurnFailed, type EngineDriver, type GenerateInput } from "../src/engines/engine";
+import { piDriver } from "../src/engines/pi/driver";
+import { PiRuntime } from "../src/engines/pi/runtime";
 import {
   CookAssistant,
   cookAssistantAccount,
   cookAssistantDisabledMessage,
   cookAssistantRequests,
-} from "../src/cook-assistant";
-import { EngineTurnFailed, type EngineDriver, type GenerateInput } from "../src/engines/Engine";
-import { piDriver } from "../src/engines/pi/PiDriver";
-import { PiRuntime } from "../src/engines/pi/PiRuntime";
-import { SecretStore } from "../src/secrets";
-import { ThreadError } from "../src/threads";
-import { makeGenerate, type Generate } from "../src/threads/Generation";
+} from "../src/generation/cook-assistant";
+import { makeGenerate, type Generate } from "../src/generation/generation";
+import { SecretStore } from "../src/shared/secrets";
+import { ThreadError } from "../src/threads/errors";
 
 const dataDirectory = await mkdtemp(join(tmpdir(), "chef-cook-assistant-"));
 

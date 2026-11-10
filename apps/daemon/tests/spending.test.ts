@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import type { GenerationUsage } from "@chef/database";
 import type { RunUsage } from "@chef/domain";
 
-import { spending } from "../src/spending";
+import { spending } from "../src/insights/spending";
 
 const firstMission = "8f8c1bde-8e0b-4c0f-9a3e-0f1c2b3a4d5e";
 const secondMission = "2a7d0c4e-61b3-4f8a-9d2e-5c1b0a9f8e7d";

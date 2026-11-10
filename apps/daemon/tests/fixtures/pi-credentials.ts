@@ -8,9 +8,9 @@ import { setImmediate } from "node:timers/promises";
 import { openDatabase, type Database } from "@chef/database";
 import { Effect } from "effect";
 
-import { PiRuntime } from "../../src/engines/pi/PiRuntime";
-import { attempt, runPromise } from "../../src/errors";
-import { SecretStore } from "../../src/secrets";
+import { PiRuntime } from "../../src/engines/pi/runtime";
+import { attempt, runPromise } from "../../src/shared/errors";
+import { SecretStore } from "../../src/shared/secrets";
 
 const runtimeFor = (database: Database, dataDirectory: string) =>
   new PiRuntime({

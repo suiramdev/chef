@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 import type { Repository } from "@chef/domain";
 
-import { withWorktree } from "../src/missions";
+import { withWorktree } from "../src/missions/worktrees";
 
 const directories: string[] = [];
 

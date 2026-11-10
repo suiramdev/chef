@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 
 import type { PromptMention } from "@chef/domain";
 
-import { maskMentions, unmaskMentions } from "../src/rephrase";
+import { maskMentions, unmaskMentions } from "../src/generation/rephrase";
 
 const prompt = "fix @main.tsx with /better-ui please";
 

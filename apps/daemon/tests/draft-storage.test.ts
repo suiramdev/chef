@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 
 import { Effect } from "effect";
 
-import { attempt, runPromise } from "../src/errors";
+import { attempt, runPromise } from "../src/shared/errors";
 
 test("saving a draft with unchanged content keeps its edit time and still succeeds", async () => {
   const execute = promisify(execFile);

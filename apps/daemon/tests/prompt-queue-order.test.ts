@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import type { SendMessageCommand } from "@chef/protocol";
 
-import { PromptQueue } from "../src/threads/PromptQueue";
+import { PromptQueue } from "../src/threads/prompt-queue";
 
 const missionId = "8f3ce2fe-453e-4143-b597-df43d67cc958";
 

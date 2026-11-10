@@ -10,26 +10,23 @@ import type { GenerationUsageKind } from "@chef/database";
 import type { RunUsage } from "@chef/domain";
 import { Effect } from "effect";
 
-import { commitMessageRequests } from "../src/commit-message";
-import { cookAssistantRequests } from "../src/cook-assistant";
-import { draftRequests } from "../src/draft-assistant";
 import {
   EngineTurnFailed,
   EngineUnavailable,
   type EngineDriver,
   type GenerateInput,
   type GenerationProgress,
-} from "../src/engines/Engine";
-import { piDriver } from "../src/engines/pi/PiDriver";
-import { PiRuntime } from "../src/engines/pi/PiRuntime";
-import { rephraseRequests } from "../src/rephrase";
-import { SecretStore } from "../src/secrets";
-import { ThreadError } from "../src/threads";
-import { makeGenerate, type Generation } from "../src/threads/Generation";
-import {
-  GenerationRequests,
-  type GenerationRequestsConfig,
-} from "../src/threads/GenerationRequests";
+} from "../src/engines/engine";
+import { piDriver } from "../src/engines/pi/driver";
+import { PiRuntime } from "../src/engines/pi/runtime";
+import { commitMessageRequests } from "../src/generation/commit-message";
+import { cookAssistantRequests } from "../src/generation/cook-assistant";
+import { draftRequests } from "../src/generation/draft-assistant";
+import { makeGenerate, type Generation } from "../src/generation/generation";
+import { rephraseRequests } from "../src/generation/rephrase";
+import { GenerationRequests, type GenerationRequestsConfig } from "../src/generation/requests";
+import { SecretStore } from "../src/shared/secrets";
+import { ThreadError } from "../src/threads/errors";
 
 const dataDirectory = await realpath(await mkdtemp(path.join(tmpdir(), "chef-generation-")));
 

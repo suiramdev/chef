@@ -4,14 +4,14 @@ import { expect, test } from "bun:test";
 
 import { Result } from "effect";
 
-import { RemoteAccessError } from "../src/devices";
+import { RemoteAccessError } from "../src/remote/devices";
 import {
   assertSafeAdvertisedUrl,
   isLoopbackHost,
   isOverlayAddress,
   listenerCandidates,
   pairingNetwork,
-} from "../src/listener";
+} from "../src/remote/network";
 
 test("only overlay addresses and loopback are offered as listen addresses", () => {
   const candidates = listenerCandidates({

@@ -8,8 +8,8 @@ import type { RunUsage } from "@chef/domain";
 import Sqlite from "better-sqlite3";
 import { Effect } from "effect";
 
-import { attempt, runPromise } from "../../src/errors";
-import { spending } from "../../src/spending";
+import { spending } from "../../src/insights/spending";
+import { attempt, runPromise } from "../../src/shared/errors";
 import { restoreVersion12 } from "./claude-era-database";
 
 function report(costUsd: number, outputTokens: number): RunUsage {

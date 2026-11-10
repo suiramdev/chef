@@ -1,0 +1,95 @@
+import type {
+  ApprovalMode,
+  ApprovalQuestion,
+  EffortDirection,
+  EffortLevel,
+  HarnessId,
+  RunUsage,
+  ToolActivity,
+} from "@chef/domain";
+
+import type { PiAccountRuntime } from "../engines/pi/account-runtime";
+import type { McpScope } from "../engines/pi/mcp";
+
+type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };
+
+export type AgentApprovalAction =
+  | { kind: "command"; command: string }
+  | { kind: "file-edit"; path: string };
+
+export interface AgentApprovalRequest {
+  toolName: string;
+  input: string;
+  callId?: string;
+  questions?: readonly ApprovalQuestion[];
+  action?: AgentApprovalAction;
+  signal: AbortSignal;
+}
+
+export interface AgentApprovalDecision {
+  decision: "allow" | "deny";
+  answers?: Readonly<Record<string, string>>;
+  message?: string;
+  interrupt?: boolean;
+}
+
+export interface AgentResult {
+  structuredOutput?: unknown;
+}
+
+export interface AgentToolReply {
+  readonly text: string;
+  readonly isError: boolean;
+}
+
+export interface AgentDelegate {
+  description: string;
+  autoEffortLevels?: readonly EffortLevel[];
+  run(
+    mission: string,
+    tools: readonly string[] | undefined,
+    signal: AbortSignal | undefined,
+    effort?: EffortLevel,
+  ): Promise<AgentToolReply>;
+}
+
+export interface AgentEffortControl {
+  readonly startsAt: EffortLevel | null;
+  request(direction: EffortDirection, reason: string): Promise<AgentToolReply>;
+}
+
+export const agentImageMediaTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
+
+export interface AgentImage {
+  mediaType: (typeof agentImageMediaTypes)[number];
+  base64: string;
+}
+
+export interface AgentRequest {
+  harnessId: HarnessId;
+  pi: PiAccountRuntime;
+  environment: Readonly<Record<string, string | undefined>>;
+  model: string | null;
+  effort: EffortLevel | null;
+  approvalMode?: ApprovalMode;
+  prompt: string;
+  // SAFETY: the user's own text, before Chef wraps it with context; an engine reads it only to recognize its own commands (a Pi extension's /name), never as the turn's prompt.
+  userPrompt?: string;
+  images?: ReadonlyArray<AgentImage>;
+  cwd: string;
+  protectedDirectories?: readonly string[];
+  resume: string | null;
+  signal: AbortSignal;
+  schema?: { readonly [key: string]: Json };
+  systemPrompt?: string;
+  onSession?(sessionId: string): Promise<void>;
+  onText?(text: string): Promise<void>;
+  onThinking?(text: string): Promise<void>;
+  onToolActivity?(activity: ToolActivity): Promise<void>;
+  onUsage?(report: RunUsage | null, sessionId: string | null): Promise<void>;
+  onApproval(request: AgentApprovalRequest): Promise<AgentApprovalDecision>;
+  tools?: readonly string[];
+  delegate?: AgentDelegate;
+  effortControl?: AgentEffortControl;
+  mcp?: McpScope;
+}
