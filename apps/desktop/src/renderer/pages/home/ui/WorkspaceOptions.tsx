@@ -175,7 +175,16 @@ export function WorkspaceOptions({
           return (
             <Combobox
               key={`${mode}:${repository.id}`}
-              items={listed?.status === "ready" ? listed.branches : []}
+              items={
+                listed?.status !== "ready"
+                  ? []
+                  : existing
+                    ? [
+                        ...listed.branches.filter((item) => listed.checkedOut.includes(item)),
+                        ...listed.branches.filter((item) => !listed.checkedOut.includes(item)),
+                      ]
+                    : listed.branches
+              }
               value={chosen}
               disabled={disabled || listed?.status !== "ready"}
               onValueChange={(value: string | null) => {

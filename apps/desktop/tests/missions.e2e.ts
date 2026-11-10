@@ -3286,6 +3286,7 @@ test("controlled CLI: a thread opens an existing branch in its own worktree", as
 
     const checkedOut = window.getByRole("option", { name: /^main/ });
 
+    await expect(window.getByRole("option")).toHaveText([/^main/, "failing-ci"]);
     await expect(checkedOut).toHaveAttribute("aria-disabled", "true");
     await expect(checkedOut).toContainText("checked out");
 
