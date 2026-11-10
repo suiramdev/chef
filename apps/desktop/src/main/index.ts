@@ -14,6 +14,7 @@ import {
   protocolVersion,
   type Reply,
   type Request,
+  type Snapshot,
 } from "@chef/protocol";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, shell } from "electron";
 import WebSocket from "ws";
@@ -70,8 +71,22 @@ function publishConnectionState(): void {
   }
 }
 
+let forwardedRevision = 0;
+
+// SAFETY: a mutating command's snapshot arrives twice, as its reply and as the daemon's broadcast, and a delayed broadcast can trail a newer reply; the renderer gets each revision once and never an older one.
+function forwardSnapshot(snapshot: Snapshot): void {
+  if (snapshot.revision <= forwardedRevision) return;
+  forwardedRevision = snapshot.revision;
+
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.webContents.isDestroyed())
+      window.webContents.send("chef:snapshot-changed", snapshot);
+  }
+}
+
 function disconnect(reason: Error): void {
   socket = undefined;
+  forwardedRevision = 0;
 
   for (const [id, request] of pending) {
     clearTimeout(request.timer);
@@ -122,6 +137,7 @@ function connectOnce(): Promise<WebSocket> {
     environment = outcome.environment;
     incompatible = null;
     socket = client;
+    forwardedRevision = 0;
 
     if (connectionState().daemonOutdated)
       console.warn(
@@ -166,10 +182,7 @@ function connectOnce(): Promise<WebSocket> {
       const response = decodeResponse(message);
 
       if (response.type === "snapshot-changed") {
-        for (const window of BrowserWindow.getAllWindows()) {
-          if (!window.webContents.isDestroyed())
-            window.webContents.send("chef:snapshot-changed", response.snapshot);
-        }
+        forwardSnapshot(response.snapshot);
 
         return;
       }
@@ -216,12 +229,8 @@ function connectOnce(): Promise<WebSocket> {
         response.type === "snapshot" ||
         response.type === "project-created" ||
         response.type === "mission-started"
-      ) {
-        for (const window of BrowserWindow.getAllWindows()) {
-          if (!window.webContents.isDestroyed())
-            window.webContents.send("chef:snapshot-changed", response.snapshot);
-        }
-      }
+      )
+        forwardSnapshot(response.snapshot);
 
       const request = pending.get(response.id);
 
