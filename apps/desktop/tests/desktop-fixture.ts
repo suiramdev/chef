@@ -254,15 +254,19 @@ export async function withDesktop(
                 content,
                 zoom: browserWindow.webContents.getZoomFactor(),
                 bounds: browserWindow.getBounds(),
+                offscreen: browserWindow.webContents.isOffscreen(),
               };
             },
             { width, height, zoomFactor },
           );
 
-          const scale = await app.evaluate(
-            ({ screen }, bounds) => screen.getDisplayMatching(bounds).scaleFactor,
-            target.bounds,
-          );
+          // SAFETY: a hidden window renders offscreen at a device scale of 1 whatever the display's scale, so on a HiDPI display the page never reaches the display's ratio.
+          const scale = target.offscreen
+            ? 1
+            : await app.evaluate(
+                ({ screen }, bounds) => screen.getDisplayMatching(bounds).scaleFactor,
+                target.bounds,
+              );
 
           await page.waitForFunction(
             (viewport) =>
