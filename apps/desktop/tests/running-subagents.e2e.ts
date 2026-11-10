@@ -57,7 +57,15 @@ test("the Mission lists its running subagents above the composer, links each to 
     await expect(row).toHaveCount(1);
     await expect(row).toContainText(mission);
     await expect(row).toContainText(/Running · No tool calls yet · \d+s/);
+
+    // SAFETY: a running delegated mission is a collapsed disclosure; its output is shown only once the reader opens it.
+    await delegated.getByRole("button", { expanded: false }).click();
+
     await expect(delegated.getByText("before-close", { exact: true })).toBeVisible();
+
+    await delegated.getByRole("button", { expanded: true }).click();
+
+    await expect(delegated.getByRole("button", { expanded: false })).toBeVisible();
 
     await desktop.screenshot(test.info().outputPath("running-subagents.png"));
 

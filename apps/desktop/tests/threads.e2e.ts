@@ -140,6 +140,12 @@ async function openLiveActivity(activity: Locator) {
   await expect(activity.getByRole("button", { expanded: true })).toBeVisible();
 }
 
+async function closeLiveActivity(activity: Locator) {
+  await activity.getByRole("button", { expanded: true }).click();
+
+  await expect(activity.getByRole("button", { expanded: false })).toBeVisible();
+}
+
 // SAFETY: fill("") rewrites the DOM under Lexical, which can restore its own state afterwards; deleting through the keyboard goes through the editor and is confirmed before typing again.
 async function clearPrompt(prompt: Locator) {
   await prompt.press("ControlOrMeta+a");
@@ -1998,6 +2004,10 @@ test("real Chef delegated activity exposes working, completed and stopped output
       activity.getByRole("status").filter({ hasText: /^Delegated mission · Running$/ }),
     ).toBeVisible();
 
+    await expect(activity.getByRole("listitem")).toHaveCount(0);
+
+    await openLiveActivity(activity);
+
     await expect(activity.getByText("before-close", { exact: true })).toBeVisible();
     await expect(activity.getByText(task, { exact: true })).toBeVisible();
     await expect(activity.getByText("Tools: Read", { exact: true })).toBeVisible();
@@ -2046,6 +2056,10 @@ test("real Chef delegated activity exposes working, completed and stopped output
         );
       }
     }
+
+    await closeLiveActivity(activity);
+
+    await expect(activity.getByRole("listitem")).toHaveCount(0);
 
     pi.server.release("closed");
     pi.server.release("reopened");
@@ -2122,9 +2136,13 @@ test("real Chef delegated activity exposes working, completed and stopped output
       stoppedActivity.getByRole("status").filter({ hasText: /^Delegated mission · Running$/ }),
     ).toBeVisible();
 
+    await openLiveActivity(stoppedActivity);
+
     await expect(
       stoppedActivity.getByText("Child partial answer before failure.", { exact: true }),
     ).toBeVisible();
+
+    await closeLiveActivity(stoppedActivity);
 
     await desktop.resize(1280, 900, 2);
     const stop = window.getByRole("button", { name: "Stop agent", exact: true });
@@ -2203,10 +2221,13 @@ test("a failed delegated response keeps its partial output and exact error after
       activity.getByRole("status").filter({ hasText: /^Delegated mission · Running$/ }),
     ).toBeVisible();
 
+    await openLiveActivity(activity);
+
     await expect(
       activity.getByText("Child partial answer before failure.", { exact: true }),
     ).toBeVisible();
 
+    await closeLiveActivity(activity);
     pi.server.release("child-error");
 
     const failed = activity.getByRole("button", {

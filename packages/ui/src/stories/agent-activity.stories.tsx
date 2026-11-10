@@ -68,6 +68,10 @@ export const WorkingToComplete: Story = {
       canvas.queryByRole("link", { name: "Read the review result" }),
     ).not.toBeInTheDocument();
 
+    await waitFor(() =>
+      expect(canvas.queryByText("Allowed tools: Read, Grep, Glob.")).not.toBeInTheDocument(),
+    );
+
     await userEvent.click(trigger);
     await userEvent.keyboard("{Enter}");
     await userEvent.keyboard("{Enter}");
@@ -110,7 +114,7 @@ export const CollapsedWhileWorking: Story = {
     await expect(canvas.getByRole("status")).toHaveTextContent("Reviewing component exports");
     const live = canvas.getByRole("button", { name: "Reviewing component exports" });
     await expect(live).toHaveAttribute("aria-expanded", "false");
-    await expect(canvas.queryByText("Allowed tools: Read, Grep, Glob.")).not.toBeVisible();
+    await expect(canvas.queryByText("Allowed tools: Read, Grep, Glob.")).not.toBeInTheDocument();
 
     await userEvent.click(live);
     await expect(live).toHaveAttribute("aria-expanded", "true");
@@ -132,6 +136,10 @@ export const Completed: Story = {
 
     await userEvent.keyboard("{Enter}");
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await waitFor(() =>
+      expect(canvas.queryByText("Allowed tools: Read, Grep, Glob.")).not.toBeInTheDocument(),
+    );
+
     await userEvent.keyboard("{Enter}");
     await waitFor(() =>
       expect(canvas.getByRole("link", { name: "Read the review result" })).toBeVisible(),

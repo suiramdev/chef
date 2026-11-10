@@ -238,6 +238,17 @@ function delegateScript(
   );
 }
 
+// SAFETY: a running delegated mission is a collapsed disclosure; its output is shown only once the reader opens it, and it is closed again so later steps find it as a reader would.
+async function expectLiveDelegatedOutput(region: Locator, text: string) {
+  await region.getByRole("button", { expanded: false }).click();
+
+  await expect(region.getByText(text, { exact: true })).toBeVisible();
+
+  await region.getByRole("button", { expanded: true }).click();
+
+  await expect(region.getByRole("button", { expanded: false })).toBeVisible();
+}
+
 async function start(
   window: Page,
   selected: Project,
@@ -4055,12 +4066,8 @@ ${task}`,
       delegated.getByRole("status").filter({ hasText: /^Delegated mission · Running$/ }),
     ).toHaveCount(2);
 
-    await expect(delegated.getByText("Child working until stopped.", { exact: true })).toHaveCount(
-      2,
-    );
-
     for (const region of await delegated.all())
-      await expect(region.getByText("Child working until stopped.", { exact: true })).toBeVisible();
+      await expectLiveDelegatedOutput(region, "Child working until stopped.");
 
     await window.getByRole("button", { name: "Stop agent", exact: true }).click();
 
@@ -4401,7 +4408,7 @@ ${task}`,
         .filter({ hasText: /^Delegated mission · Running$/ }),
     ).toBeVisible();
 
-    await expect(delegated().getByText("before-close", { exact: true })).toBeVisible();
+    await expectLiveDelegatedOutput(delegated(), "before-close");
 
     await pi.server.waiting("closed");
     const [childTurn] = gated.requests;
@@ -4439,12 +4446,13 @@ ${task}`,
       location.hash = `/missions/${id}`;
     }, missionId);
 
-    await expect(delegated().getByText("before-close while-closed", { exact: true })).toBeVisible();
     await expect(
       delegated()
         .getByRole("status")
         .filter({ hasText: /^Delegated mission · Running$/ }),
     ).toBeVisible();
+
+    await expectLiveDelegatedOutput(delegated(), "before-close while-closed");
 
     expect(childTurn!.aborted).toBe(false);
 

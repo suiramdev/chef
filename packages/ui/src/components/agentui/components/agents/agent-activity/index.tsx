@@ -147,6 +147,12 @@ export function AgentActivity({
   const viewportHeight = pinned ? Math.max(0, maxHeight) : cappedHeight;
   const capped = contentHeight > maxHeight;
   const streamOffset = working ? Math.min(0, viewportHeight - contentHeight) : 0;
+  // SAFETY: rows exist only while the disclosure is open or still closing; a collapsed activity keeps no row DOM, effects or layout animations.
+  const [rowsMounted, setRowsMounted] = useState(expanded);
+  const firstRender = useRef(true);
+  const latestExpanded = useRef(expanded);
+
+  if (expanded && !rowsMounted) setRowsMounted(true);
 
   useLayoutEffect(() => {
     const node = contentRef.current;
@@ -160,6 +166,16 @@ export function AgentActivity({
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
+
+  useLayoutEffect(() => {
+    latestExpanded.current = expanded;
+  }, [expanded]);
+
+  useLayoutEffect(() => {
+    // SAFETY: rows that mount on expand are measured before paint, so the disclosure opens at its final height.
+    if (firstRender.current) firstRender.current = false;
+    else if (contentRef.current) setContentHeight(contentRef.current.offsetHeight);
+  }, [rowsMounted]);
 
   useEffect(() => {
     if (previousStatus.current === "working" && status === "complete" && expandWhileWorking) {
@@ -242,6 +258,9 @@ export function AgentActivity({
         aria-labelledby={triggerId}
         open={expanded}
         openHeight={viewportHeight}
+        onAnimationComplete={() => {
+          if (!latestExpanded.current) setRowsMounted(false);
+        }}
       >
         <div
           ref={viewportRef}
@@ -260,29 +279,31 @@ export function AgentActivity({
             transition={reduce ? { duration: 0 } : SPRING_LAYOUT}
             className={cn("space-y-0.5 py-2", contentClassName)}
           >
-            <AnimatePresence mode="popLayout">
-              {items.map((item) => (
-                <motion.div
-                  layout="position"
-                  key={item.id}
-                  role="listitem"
-                  initial={reduce ? { opacity: 1 } : { opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={reduce ? { opacity: 0 } : { opacity: 0, y: -3 }}
-                  transition={
-                    reduce
-                      ? { duration: 0 }
-                      : {
-                          opacity: { duration: 0.18, ease: EASE_OUT },
-                          y: SPRING_LAYOUT,
-                          layout: SPRING_LAYOUT,
-                        }
-                  }
-                >
-                  <ActivityRow item={item} />
-                </motion.div>
-              ))}
-            </AnimatePresence>
+            {rowsMounted ? (
+              <AnimatePresence mode="popLayout" initial={firstRender.current}>
+                {items.map((item) => (
+                  <motion.div
+                    layout="position"
+                    key={item.id}
+                    role="listitem"
+                    initial={reduce ? { opacity: 1 } : { opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={reduce ? { opacity: 0 } : { opacity: 0, y: -3 }}
+                    transition={
+                      reduce
+                        ? { duration: 0 }
+                        : {
+                            opacity: { duration: 0.18, ease: EASE_OUT },
+                            y: SPRING_LAYOUT,
+                            layout: SPRING_LAYOUT,
+                          }
+                    }
+                  >
+                    <ActivityRow item={item} />
+                  </motion.div>
+                ))}
+              </AnimatePresence>
+            ) : null}
           </motion.div>
         </div>
       </AgentDisclosure>
