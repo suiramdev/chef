@@ -3284,12 +3284,30 @@ test("controlled CLI: a thread opens an existing branch in its own worktree", as
       .getByRole("combobox", { name: "Branch for engine: choose a branch", exact: true })
       .click();
 
-    await window.getByRole("option", { name: "main", exact: true }).click();
-    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    const checkedOut = window.getByRole("option", { name: /^main/ });
 
-    await expect(window.getByText(/Branch "main" is already checked out at/)).toBeVisible();
+    await expect(checkedOut).toHaveAttribute("aria-disabled", "true");
+    await expect(checkedOut).toContainText("checked out");
 
-    await window.getByRole("combobox", { name: "Branch for engine: main", exact: true }).click();
+    const option = (await checkedOut.boundingBox())!;
+
+    await window.mouse.move(option.x + 8, option.y - 20);
+    await window.mouse.move(option.x + 24, option.y + option.height / 2, { steps: 5 });
+
+    await expect(
+      window.getByText(/Already checked out at .*engine\. Use “Existing checkout”/),
+    ).toBeVisible();
+
+    await window
+      .getByRole("combobox", { name: "Search branches for engine", exact: true })
+      .fill("main");
+
+    await window.keyboard.press("Enter");
+
+    await expect(
+      window.getByRole("combobox", { name: "Branch for engine: choose a branch", exact: true }),
+    ).toBeVisible();
+
     await window
       .getByRole("combobox", { name: "Search branches for engine", exact: true })
       .fill("fail");

@@ -335,6 +335,7 @@ export const desktop = {
     current: string | null;
     defaultBranch: string | null;
     branches: ReadonlyArray<string>;
+    checkedOut: ReadonlyArray<{ branch: string; path: string }>;
   }> => {
     const response = await send({ type: "repository-branches", projectId, repositoryId });
 
@@ -345,6 +346,7 @@ export const desktop = {
       current: response.current,
       defaultBranch: response.defaultBranch,
       branches: response.branches,
+      checkedOut: response.checkedOut,
     };
   },
   workspaceChanges: async (missionId: string, repositoryId: string): Promise<WorkspaceChanges> => {

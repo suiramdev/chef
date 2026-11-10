@@ -179,15 +179,23 @@ function listBranches(repositoryPath: string, signal: AbortSignal, fetch = false
     ].sort();
 
     const defaultBranch = yield* gitDefaultBranch(repositoryPath, branches, signal);
+    const checkedOut = yield* worktreeBranches(repositoryPath, signal).pipe(
+      Effect.orElseSucceed(() => []),
+    );
 
-    return { current: current || null, defaultBranch, branches };
+    return { current: current || null, defaultBranch, branches, checkedOut };
   });
 }
 
 export function repositoryBranches(
   repositoryPath: string,
   signal: AbortSignal,
-): Promise<{ current: string | null; defaultBranch: string | null; branches: string[] }> {
+): Promise<{
+  current: string | null;
+  defaultBranch: string | null;
+  branches: string[];
+  checkedOut: { branch: string; path: string }[];
+}> {
   return runPromise(
     listBranches(repositoryPath, signal, true).pipe(
       Effect.mapError(
@@ -325,18 +333,26 @@ export type WorktreeSource =
   | { kind: "new"; branch: string; base: string | null }
   | { kind: "existing"; branch: string };
 
-function checkedOutAt(repositoryPath: string, branch: string, signal: AbortSignal) {
+function worktreeBranches(repositoryPath: string, signal: AbortSignal) {
   return attempt(() => git(repositoryPath, ["worktree", "list", "--porcelain", "-z"], signal)).pipe(
     Effect.map((listed) => {
+      const owners: { branch: string; path: string }[] = [];
       let path: string | null = null;
 
       for (const line of listed.split("\0")) {
         if (line.startsWith("worktree ")) path = line.slice("worktree ".length);
-        else if (line === `branch refs/heads/${branch}`) return path;
+        else if (line.startsWith("branch refs/heads/") && path !== null)
+          owners.push({ branch: line.slice("branch refs/heads/".length), path });
       }
 
-      return null;
+      return owners;
     }),
+  );
+}
+
+function checkedOutAt(repositoryPath: string, branch: string, signal: AbortSignal) {
+  return worktreeBranches(repositoryPath, signal).pipe(
+    Effect.map((owners) => owners.find((owner) => owner.branch === branch)?.path ?? null),
   );
 }
 
