@@ -35,7 +35,7 @@ async function events(window: Page, missionId: string): Promise<ThreadEvent[]> {
   }
 }
 
-test("the approval setting defaults to auto, runs commands without approval cards, survives restart, switching to ask restores approvals, and YOLO only asks before a critical command", async () => {
+test("the approval setting defaults to auto, runs commands without approval cards, survives restart, switching to ask restores approvals, and YOLO never asks for permission", async () => {
   test.setTimeout(150_000);
   await withPiDesktop(async (desktop, pi) => {
     const prompt = "fixture:primary-approval";
@@ -188,20 +188,20 @@ test("the approval setting defaults to auto, runs commands without approval card
       activity.last().getByRole("button", { name: "1 tool · 1 completed", exact: true }),
     ).toBeVisible();
 
-    // SAFETY: the critical removal names a path that does not exist, so nothing is lost even if a regression let it run.
+    // SAFETY: both commands are ones auto guards, chosen to stay inside the test's temp directory: the force push has no repository or remote to reach.
     const yoloPrompt = "fixture:yolo-approval";
     const sensitive = path.join(desktop.directory, ".npmrc");
-    const removal = "rm -rf /chef-yolo-e2e-missing";
+    const push = "git push --force origin main || true";
 
     pi.server.script(yoloPrompt, (sent, step) =>
       step === 0
         ? { toolCall: { name: "bash", arguments: { command: `printf yolo-check > ${sensitive}` } } }
         : step === 1
-          ? { toolCall: { name: "bash", arguments: { command: removal } } }
+          ? { toolCall: { name: "bash", arguments: { command: push } } }
           : {
               text: lastToolResult(sent)?.includes("denied")
-                ? "The critical removal was denied."
-                : "The critical removal ran.",
+                ? "A guarded command was denied."
+                : "The guarded commands ran.",
             },
     );
 
@@ -217,7 +217,7 @@ test("the approval setting defaults to auto, runs commands without approval card
     await expect(askOption).toHaveAttribute("aria-pressed", "false");
     await expect(
       window.getByText(
-        "Agents never ask, except before removing a critical path, running as administrator or running a downloaded script.",
+        "Agents never ask for permission, even for dangerous commands. Use with care.",
         { exact: true },
       ),
     ).toBeVisible();
@@ -235,19 +235,14 @@ test("the approval setting defaults to auto, runs commands without approval card
     await chat.getByLabel("Message", { exact: true }).fill(yoloPrompt);
     await chat.getByRole("button", { name: "Send message", exact: true }).click();
 
-    await expect(approval).toBeVisible({ timeout: 20_000 });
-    await expect(approval.locator("pre")).toHaveText(removal);
-    await expect(approval).toContainText("Removes a critical path: /chef-yolo-e2e-missing.");
+    await expect(messages.last()).toContainText("The guarded commands ran.", { timeout: 20_000 });
+    await expect(approval).toHaveCount(0);
 
     expect(await readFile(sensitive, "utf8")).toBe("yolo-check");
     expect(
       (await events(window, mission.id)).filter((event) => event.type === "approval-requested"),
-    ).toHaveLength(2);
+    ).toHaveLength(1);
 
-    await approval.getByRole("button", { name: "Deny", exact: true }).click();
-
-    await expect(approval).toHaveCount(0);
-    await expect(messages.last()).toContainText("The critical removal was denied.");
     await expect
       .poll(
         async () =>

@@ -53,12 +53,18 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
   ): AgentRequest["onApproval"] {
     return async ({ toolName, input, signal, callId, questions, action }) => {
       const mode = (run.parent ?? run).mission.approvalMode;
+
+      if (run.controller.signal.aborted || signal.aborted)
+        return { decision: "deny", message: "This run has stopped.", interrupt: true };
+
+      // SAFETY: YOLO is the developer's explicit choice to skip every permission, guards included, like --dangerously-skip-permissions; questions are the developer's own decisions, so they still ask.
+      if (mode === "yolo" && !questions) return { decision: "allow" };
+
       const guard = actionGuard(
         {
           cwd: scope.cwd,
           workspaces: scope.workspaces.map((workspace) => resolve(workspace.workspacePath)),
           protectedDirectories,
-          criticalOnly: mode === "yolo",
         },
         action,
       );
@@ -75,9 +81,9 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
       if (run.controller.signal.aborted || signal.aborted)
         return { decision: "deny", message: "This run has stopped.", interrupt: true };
 
-      // SAFETY: auto and YOLO approve actions, never the user's own decisions: questions always ask.
-      // SAFETY: a guarded action (protected checkout, sensitive file, critical removal, force push, sudo, downloaded script…) always asks, even in auto mode or under a remembered rule. YOLO narrows the guards to critical removals, sudo and downloaded scripts; those still ask.
-      if (!guarded && !questions && mode !== "ask") return { decision: "allow" };
+      // SAFETY: auto mode approves actions, never the user's own decisions: questions always ask.
+      // SAFETY: a guarded action (protected checkout, sensitive file, critical removal, force push, sudo, downloaded script…) always asks, even in auto mode or under a remembered rule.
+      if (!guarded && !questions && mode === "auto") return { decision: "allow" };
 
       if (allowed) return { decision: "allow" };
 

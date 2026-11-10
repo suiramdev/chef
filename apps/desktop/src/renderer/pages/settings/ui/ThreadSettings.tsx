@@ -52,9 +52,8 @@ const approvals = [
     value: "yolo",
     label: "YOLO",
     icon: IconZap,
-    description:
-      "Agents never ask, except before removing a critical path, running as administrator or running a downloaded script.",
-    announcement: "Agents now act without asking, except for the most dangerous commands.",
+    description: "Agents never ask for permission, even for dangerous commands. Use with care.",
+    announcement: "Agents now act without ever asking for permission.",
   },
 ] as const;
 

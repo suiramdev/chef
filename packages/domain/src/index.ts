@@ -190,7 +190,7 @@ export const EffortDirection = Schema.Literals(["raise", "lower"]);
 
 export type EffortDirection = typeof EffortDirection.Type;
 
-// SAFETY: "yolo" is auto with only the critical guards left (critical removals, administrator privileges, downloaded scripts); every other action runs without asking.
+// SAFETY: "yolo" skips every permission, guards included, like --dangerously-skip-permissions; only the agent's questions still ask.
 export const ApprovalMode = Schema.Literals(["ask", "auto", "yolo"]);
 
 export type ApprovalMode = typeof ApprovalMode.Type;

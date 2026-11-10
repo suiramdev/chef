@@ -10,8 +10,6 @@ export interface GuardContext {
   workspaces: readonly string[];
   protectedDirectories: readonly string[];
   home?: string;
-  // SAFETY: YOLO keeps only the guards against removing a critical path, administrator privileges and running a downloaded script; the original checkout, sensitive files and destructive git stop asking.
-  criticalOnly?: boolean;
 }
 
 export function inside(root: string, path: string): boolean {
@@ -699,17 +697,15 @@ function analyzeCommand(shell: Shell, script: Script, command: Command): string 
     if (reason) return reason;
   }
 
-  const { criticalOnly = false } = shell.context;
-
   // SAFETY: a command may read or name the original checkout freely, like any path on disk; only a redirect that writes into it asks. Edit and Write tools into the checkout still ask through fileEditGuard.
-  for (const output of criticalOnly ? [] : command.outputs) {
+  for (const output of command.outputs) {
     const path = located(shell, evaluate(shell, output));
 
     if (path !== null && checkoutPath(shell.context, path))
       return "Writes to the Repository's original checkout.";
   }
 
-  for (const output of criticalOnly ? [] : command.outputs) {
+  for (const output of command.outputs) {
     const path = located(shell, evaluate(shell, output));
 
     if (path !== null && sensitivePath(path, shell.context.workspaces, shell.home))
@@ -812,7 +808,7 @@ function analyzeCommand(shell: Shell, script: Script, command: Command): string 
   }
 
   if (program === "rmdir") return removalGuard(shell, args, false);
-  if (program === "git") return criticalOnly ? null : gitGuard(shell, args);
+  if (program === "git") return gitGuard(shell, args);
 
   if (program === "cd") {
     const target = args[0];
@@ -882,5 +878,5 @@ export function actionGuard(
   if (!action) return null;
   if (action.kind === "command") return commandGuard(context, action.command);
 
-  return context.criticalOnly ? null : fileEditGuard(context, action.path);
+  return fileEditGuard(context, action.path);
 }

@@ -44,7 +44,7 @@ await runPromise(
             const pi = scriptedPi();
             const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
             const threads = new Threads(database, dataDirectory, accounts, {
-              answered: new Set(["auto-question", "ask-bash", "yolo-removal"]),
+              answered: new Set(["auto-question", "ask-bash"]),
             });
 
             await mkdir(build);
@@ -119,30 +119,22 @@ await runPromise(
             assert.deepEqual(threads.requestedCallIds(ask.id), ["ask-bash"]);
             await assert.rejects(access(build), { code: "ENOENT" });
 
-            // SAFETY: the critical removal names a path that does not exist, so nothing is lost even if a regression let it run.
+            // SAFETY: each YOLO action is one auto would guard, chosen so it stays inside the temp pantry: the force push has no remote to reach.
             const npmrc = path.join(workspace, ".npmrc");
-            const removal = "rm -rf /chef-yolo-fixture-missing";
 
             await access(notes);
             pi.script(
               act(bash("yolo-reset", "git add -A && git reset --hard")),
               act(write("yolo-write", npmrc, "save-exact=true")),
-              act(bash("yolo-removal", removal)),
+              act(bash("yolo-push", "git push --force origin main || true")),
               reply("Reset."),
             );
 
             const yolo = await threads.start(projectId, agentAccountId, "yolo", "Reset it all.");
 
             assert.equal(yolo.approvalMode, "yolo");
-
-            const critical = await threads.approval("yolo-removal");
-
-            assert.equal(critical.reason, "Removes a critical path: /chef-yolo-fixture-missing.");
-            assert.equal(critical.alwaysAllow, undefined);
-            await threads.manager.respond(yolo.id, critical.approvalId, "deny");
-
             await threads.completed(yolo);
-            assert.deepEqual(threads.requestedCallIds(yolo.id), ["yolo-removal"]);
+            assert.deepEqual(threads.requestedCallIds(yolo.id), []);
             await assert.rejects(access(notes), { code: "ENOENT" });
             assert.equal(await readFile(npmrc, "utf8"), "save-exact=true");
 
@@ -160,7 +152,7 @@ await runPromise(
         );
 
         process.stdout.write(
-          "Auto mode ran Pi's bash and write without approval; ask mode and questions still asked; YOLO ran a hard reset and a sensitive edit and only asked before a critical removal.\n",
+          "Auto mode ran Pi's bash and write without approval; ask mode and questions still asked; YOLO ran a hard reset, a sensitive edit and a force push without asking.\n",
         );
       }),
     (directory) =>
