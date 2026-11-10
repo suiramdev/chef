@@ -41,7 +41,7 @@ test("Settings › MCP adds a stdio server whose tool a Pi Thread calls after ap
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await window.getByRole("link", { name: "Settings", exact: true }).click();
-    await window.getByRole("link", { name: "MCP", exact: true }).click();
+    await window.getByRole("link", { name: "MCP servers", exact: true }).click();
 
     await expect(window.getByRole("heading", { name: "MCP servers", level: 1 })).toBeVisible();
 

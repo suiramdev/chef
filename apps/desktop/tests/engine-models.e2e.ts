@@ -21,7 +21,7 @@ const engines = [
   },
 ] as const;
 
-test("Every self-managed engine lists its own models in Provider settings and the picker, and runs on the chosen one", async () => {
+test("Every self-managed engine lists its own models in Model settings and the picker, and runs on the chosen one", async () => {
   test.setTimeout(240_000);
   const server = await startPiModelServer();
 
@@ -40,11 +40,14 @@ test("Every self-managed engine lists its own models in Provider settings and th
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await window.evaluate(() => {
-      location.hash = "/settings/accounts";
+      location.hash = "/settings/models/connections";
     });
 
     for (const engine of engines) {
-      await expect(window.getByRole("heading", { level: 1, name: "Provider" })).toBeVisible();
+      await expect(
+        window.getByRole("heading", { level: 1, name: "API keys & sign-ins" }),
+      ).toBeVisible();
+
       await expect(window.getByText(engine.version)).toBeVisible({
         timeout: 20_000,
       });
@@ -58,27 +61,29 @@ test("Every self-managed engine lists its own models in Provider settings and th
         providers.getByRole("list", { name: "Model providers", exact: true }).getByRole("listitem"),
       ).not.toHaveCount(0, { timeout: 20_000 });
 
+      await window.getByRole("link", { name: "Defaults", exact: true }).click();
+
       const defaults = window.getByRole("region", {
         name: "Default model",
         exact: true,
       });
+
+      await expect(defaults.getByLabel("Title model", { exact: true })).toBeVisible({
+        timeout: 20_000,
+      });
+
+      await window.getByRole("link", { name: "Available models", exact: true }).click();
 
       const catalog = window.getByRole("region", {
         name: "Models",
         exact: true,
       });
 
-      await expect(defaults).toBeVisible();
-      await expect(catalog).toBeVisible();
-
       for (const model of engine.models)
         await expect(
           catalog.getByRole("switch", { name: `Show ${model}`, exact: true }),
         ).toBeVisible({ timeout: 20_000 });
 
-      await expect(defaults.getByLabel("Title model", { exact: true })).toBeVisible();
-
-      await catalog.scrollIntoViewIfNeeded();
       await desktop.screenshot(
         test.info().outputPath(`settings-${engine.name.replace(/\W+/g, "-").toLowerCase()}.png`),
       );

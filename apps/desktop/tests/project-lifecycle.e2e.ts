@@ -181,6 +181,10 @@ test("Project keeps its missions while its repository moves to another checkout,
 
     await expect(window.getByRole("list", { name: "Projects", exact: true })).toHaveCount(0);
 
+    await window.getByRole("link", { name: /^1 archived project/ }).click();
+
+    await expect(window.getByRole("heading", { name: "Archive", level: 1 })).toBeVisible();
+
     await window
       .getByRole("list", { name: "Archived projects", exact: true })
       .getByRole("link", { name: "Product", exact: true })

@@ -57,6 +57,7 @@ function ExtensionsCatalog() {
 
   return (
     <SettingsPage
+      eyebrow="Capabilities"
       title="Extensions"
       description="Pi extensions add tools, commands and hooks to every new conversation. Changes apply to the next message."
       actions={

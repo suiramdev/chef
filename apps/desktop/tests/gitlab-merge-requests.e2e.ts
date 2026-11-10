@@ -514,7 +514,7 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
           ]);
 
           await window.evaluate(() => {
-            location.hash = "/settings/forges";
+            location.hash = "/settings/source-control/gitlab";
           });
 
           const picker = window.getByRole("switch", {

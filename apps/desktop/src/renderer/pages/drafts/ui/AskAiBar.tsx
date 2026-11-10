@@ -159,7 +159,7 @@ export function AskAiBar({
           blocked={assistant === null}
           error={
             assistant === null
-              ? "Enable a provider in Provider settings to use AI on drafts."
+              ? "Connect a model provider in Settings → Models to use AI on drafts."
               : phase.kind === "compose" && phase.error
                 ? phase.error
                 : undefined

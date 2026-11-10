@@ -137,7 +137,7 @@ export function ModelSelector({
         ? {
             name: fallback.model?.name ?? fallback.id,
             description: fallback.configured
-              ? "Default set in Provider settings"
+              ? "Default set in Model settings"
               : `Use ${harnessName(account.harnessId)}'s default model`,
           }
         : undefined,
@@ -236,13 +236,13 @@ export function ModelSelector({
       }
       onAddProvider={
         lockedAccountId === undefined
-          ? () => void navigate({ to: "/settings/accounts" })
+          ? () => void navigate({ to: "/settings/models/connections" })
           : undefined
       }
       footer={
         <>
-          <Button variant="ghost" size="sm" render={<Link to="/settings/accounts" />}>
-            Provider settings
+          <Button variant="ghost" size="sm" render={<Link to="/settings/models" />}>
+            Model settings
           </Button>
           {lockedAccountId === undefined && (
             <Button

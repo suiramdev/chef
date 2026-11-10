@@ -35,10 +35,13 @@ test("Pi runs on its own providers and answers a Mission in auto", async () => {
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await window.evaluate(() => {
-      location.hash = "/settings/accounts";
+      location.hash = "/settings/models/connections";
     });
 
-    await expect(window.getByRole("heading", { level: 1, name: "Provider" })).toBeVisible();
+    await expect(
+      window.getByRole("heading", { level: 1, name: "API keys & sign-ins" }),
+    ).toBeVisible();
+
     await expect(window.getByText(/Pi v/)).toBeVisible({ timeout: 20_000 });
 
     const section = window.getByRole("region", {

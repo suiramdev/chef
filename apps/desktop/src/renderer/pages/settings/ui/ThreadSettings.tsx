@@ -137,41 +137,53 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
   }
 
   return (
-    <SettingsSection title="Thread">
-      <div className={settingsCard}>
-        <SettingsRow
-          icon={<IconShield />}
-          title="Approve agent actions"
-          description={approval.description}
-        >
-          <ToggleGroup
-            label="Approve agent actions"
-            value={approvalMode}
-            options={approvals}
-            onChoose={chooseApproval}
-          />
-        </SettingsRow>
-        <SettingsRow
-          icon={<IconBubbleText />}
-          title="While the agent is working"
-          description={delivery.description}
-        >
-          <ToggleGroup
-            label="While the agent is working"
-            value={settings.busyDelivery}
-            options={deliveries}
-            onChoose={chooseDelivery}
-          />
-        </SettingsRow>
-      </div>
+    <>
+      <SettingsSection
+        title="Permissions"
+        description="How much agents can do without asking you first."
+      >
+        <div className={settingsCard}>
+          <SettingsRow
+            icon={<IconShield />}
+            title="Approve agent actions"
+            description={approval.description}
+          >
+            <ToggleGroup
+              label="Approve agent actions"
+              value={approvalMode}
+              options={approvals}
+              onChoose={chooseApproval}
+            />
+          </SettingsRow>
+        </div>
+      </SettingsSection>
+      <SettingsSection
+        title="Messages"
+        description="What happens when you send a message before the agent is done."
+      >
+        <div className={settingsCard}>
+          <SettingsRow
+            icon={<IconBubbleText />}
+            title="While the agent is working"
+            description={delivery.description}
+          >
+            <ToggleGroup
+              label="While the agent is working"
+              value={settings.busyDelivery}
+              options={deliveries}
+              onChoose={chooseDelivery}
+            />
+          </SettingsRow>
+        </div>
+      </SettingsSection>
       {error && (
-        <p role="alert" className="mt-2 text-sm text-destructive">
+        <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
       )}
       <p role="status" className="sr-only">
         {announcement}
       </p>
-    </SettingsSection>
+    </>
   );
 }

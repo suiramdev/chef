@@ -49,9 +49,20 @@ function sent(server: PiModelServer, ...prompts: string[]) {
     .map((item) => ({ model: item.model, effort: item.reasoningEffort }));
 }
 
-async function openPiAccount(window: Page) {
-  await expect(window.getByRole("heading", { level: 1, name: "Provider" })).toBeVisible();
-  await expect(window.getByRole("region", { name: "Default model", exact: true })).toBeVisible({
+const modelPages = {
+  defaults: { hash: "/settings/models", heading: "Defaults", region: "Default model" },
+  available: { hash: "/settings/models/available", heading: "Available models", region: "Models" },
+} as const;
+
+async function openModelSettings(window: Page, page: keyof typeof modelPages) {
+  const { hash, heading, region } = modelPages[page];
+
+  await window.evaluate((value) => {
+    location.hash = value;
+  }, hash);
+
+  await expect(window.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+  await expect(window.getByRole("region", { name: region, exact: true })).toBeVisible({
     timeout: 20_000,
   });
 }
@@ -63,11 +74,7 @@ test("Provider model settings reach the next Run and survive restart", async () 
       let { window } = await pi.launch();
 
       await window.emulateMedia({ reducedMotion: "reduce" });
-      await window.evaluate(() => {
-        location.hash = "/settings/accounts";
-      });
-
-      await openPiAccount(window);
+      await openModelSettings(window, "available");
 
       const settings = window.getByRole("region", {
         name: "Models",
@@ -80,7 +87,7 @@ test("Provider model settings reach the next Run and survive restart", async () 
 
       await expect(settings.getByText("Reasoning", { exact: true })).toBeVisible();
 
-      await desktop.resize(1100, 600);
+      await desktop.resize(1100, 420);
 
       await expect
         .poll(() =>
@@ -135,11 +142,7 @@ test("Provider model settings reach the next Run and survive restart", async () 
       await desktop.close();
       await desktop.stopDaemon();
       window = await desktop.launch();
-      await window.evaluate(() => {
-        location.hash = "/settings/accounts";
-      });
-
-      await openPiAccount(window);
+      await openModelSettings(window, "available");
 
       await expect(
         window
@@ -217,11 +220,7 @@ test("The provider default model and effort drive runs that keep Default", async
         };
       };
 
-      await window.evaluate(() => {
-        location.hash = "/settings/accounts";
-      });
-
-      await openPiAccount(window);
+      await openModelSettings(window, "defaults");
       const defaults = window.getByRole("region", {
         name: "Default model",
         exact: true,
@@ -291,11 +290,7 @@ test("The provider default model and effort drive runs that keep Default", async
         { model: "fixture-opus", effort: "high" },
       ]);
 
-      await window.evaluate(() => {
-        location.hash = "/settings/accounts";
-      });
-
-      await openPiAccount(window);
+      await openModelSettings(window, "defaults");
       await model.click();
       await window.getByRole("option", { name: "Fixture Haiku", exact: true }).click();
 
@@ -345,11 +340,7 @@ test("The title model setting names new Missions with its own model", async () =
 
       if (project.type !== "project-created") throw new Error("Expected a real empty Project");
 
-      await window.evaluate(() => {
-        location.hash = "/settings/accounts";
-      });
-
-      await openPiAccount(window);
+      await openModelSettings(window, "defaults");
       const defaults = window.getByRole("region", {
         name: "Default model",
         exact: true,
@@ -514,11 +505,7 @@ test("A Pi reasoning model's minimal and off effort persist and reach each Run",
         return { model: settings?.defaultModel, effort: settings?.defaultEffort };
       };
 
-      await window.evaluate(() => {
-        location.hash = "/settings/accounts";
-      });
-
-      await openPiAccount(window);
+      await openModelSettings(window, "defaults");
       const defaults = window.getByRole("region", { name: "Default model", exact: true });
       const model = defaults.getByRole("combobox", { name: "Model", exact: true });
 

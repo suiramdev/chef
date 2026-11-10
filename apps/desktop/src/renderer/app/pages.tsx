@@ -13,18 +13,23 @@ import { HomePage, NotFoundPage } from "../pages/home";
 import { MissionPage } from "../pages/mission";
 import { PullRequestsPage } from "../pages/pull-requests";
 import {
-  AgentAccountsSettings,
   AppearanceSettings,
-  ArchivedMissionsSettings,
+  ArchiveSettings,
+  AvailableModelsSettings,
+  BehaviorSettings,
   DevicesSettings,
   ExtensionsSettings,
-  ForgesSettings,
+  ForgeSettings,
   GeneralSettings,
   McpSettings,
+  ModelConnectionsSettings,
+  ModelDefaultsSettings,
+  NotificationsSettings,
   ProjectSettings,
   ProjectsSettings,
   RephraseSettings,
   SkillsSettings,
+  SourceControlSettings,
 } from "../pages/settings";
 import type { DesktopView } from "../shared/api";
 import type { PageMatch } from "./router";
@@ -50,10 +55,20 @@ export function renderPage(match: PageMatch) {
       return <AnalyticsPage />;
     case "/settings/general":
       return <GeneralSettings />;
-    case "/settings/devices":
-      return <DevicesSettings />;
     case "/settings/appearance":
       return <AppearanceSettings />;
+    case "/settings/notifications":
+      return <NotificationsSettings />;
+    case "/settings/devices":
+      return <DevicesSettings />;
+    case "/settings/behavior":
+      return <BehaviorSettings />;
+    case "/settings/models":
+      return <ModelDefaultsSettings />;
+    case "/settings/models/available":
+      return <AvailableModelsSettings />;
+    case "/settings/models/connections":
+      return <ModelConnectionsSettings />;
     case "/settings/rephrase":
       return <RephraseSettings />;
     case "/settings/skills":
@@ -66,12 +81,12 @@ export function renderPage(match: PageMatch) {
       return <ProjectsSettings />;
     case "/settings/projects/$projectId":
       return <ProjectSettings projectId={match.paramsError ? "" : match.params.projectId} />;
-    case "/settings/accounts":
-      return <AgentAccountsSettings />;
-    case "/settings/forges":
-      return <ForgesSettings />;
-    case "/settings/archived":
-      return <ArchivedMissionsSettings />;
+    case "/settings/source-control":
+      return <SourceControlSettings />;
+    case "/settings/source-control/$forge":
+      return <ForgeSettings forge={match.paramsError ? undefined : match.params.forge} />;
+    case "/settings/archive":
+      return <ArchiveSettings />;
     default:
       return <NotFoundPage />;
   }

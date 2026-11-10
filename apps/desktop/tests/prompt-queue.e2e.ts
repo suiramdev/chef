@@ -208,7 +208,7 @@ test("Messages sent while the agent works queue above the composer, survive a re
     ).toContainText(/Second follow-up[\s\S]*Queued follow-up/);
 
     await window.evaluate(() => {
-      location.hash = "/settings/general";
+      location.hash = "/settings/behavior";
     });
 
     const delivery = window.getByRole("group", { name: "While the agent is working" });
@@ -226,7 +226,7 @@ test("Messages sent while the agent works queue above the composer, survive a re
     await desktop.stopDaemon();
     ({ window } = await pi.launch());
     await window.evaluate(() => {
-      location.hash = "/settings/general";
+      location.hash = "/settings/behavior";
     });
 
     await expect(

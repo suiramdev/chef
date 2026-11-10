@@ -27,6 +27,7 @@ export function RephraseSettings() {
 
   return (
     <SettingsPage
+      eyebrow="Agents"
       title="Rephrase"
       description="Rewrite a prompt with AI before you send it, using its mentions and attached images as context."
     >

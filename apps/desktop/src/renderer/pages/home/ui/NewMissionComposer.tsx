@@ -111,12 +111,12 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
             "This provider is unavailable. Refresh providers to try again.")
           : selectedStatus?.authentication === "required"
             ? (selectedStatus.message ??
-              "Sign in to a model provider in Provider settings, then refresh providers.")
+              "Sign in to a model provider in Settings → Models → API keys & sign-ins, then refresh providers.")
             : selectedStatus?.authentication === "unknown"
               ? (selectedStatus.message ??
                 "Sign-in is unverified. Check this account's connection before starting.")
               : !selectedAccount && !accountsLoading
-                ? "Choose an available provider. Connect a model provider in Provider settings, then refresh providers."
+                ? "Choose an available provider. Connect one in Settings → Models → API keys & sign-ins, then refresh providers."
                 : undefined));
 
   const catalog = useAccountModels(selectedAccount?.id ?? null);
@@ -226,14 +226,14 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
       return fail(
         selectedLoad?.error ??
           selectedStatus?.message ??
-          "Choose an available provider. Refresh providers or open Provider settings.",
+          "Choose an available provider. Refresh providers or open Model settings.",
         "account",
       );
 
     if (selectedStatus.authentication === "required")
       return fail(
         selectedStatus.message ??
-          "Sign in to a model provider in Provider settings, then refresh providers.",
+          "Sign in to a model provider in Settings → Models → API keys & sign-ins, then refresh providers.",
         "account",
       );
 
@@ -451,8 +451,12 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
                   >
                     Refresh providers
                   </Button>
-                  <Button variant="outline" size="sm" render={<Link to="/settings/accounts" />}>
-                    Open Provider settings
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    render={<Link to="/settings/models/connections" />}
+                  >
+                    Open Model settings
                   </Button>
                 </div>
               </AlertDescription>

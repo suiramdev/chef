@@ -33,7 +33,7 @@ export function DevicesSettings() {
 
   if (load.status !== "ready")
     return (
-      <SettingsPage title="Devices" description={description}>
+      <SettingsPage eyebrow="Preferences" title="Devices" description={description}>
         {load.status === "loading" ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
             <Spinner aria-hidden />
@@ -49,7 +49,7 @@ export function DevicesSettings() {
   const listening = access.listener.state === "listening";
 
   return (
-    <SettingsPage title="Devices" description={description}>
+    <SettingsPage eyebrow="Preferences" title="Devices" description={description}>
       <SettingsSection
         title="Paired devices"
         description="Each device has its own token and its own access."

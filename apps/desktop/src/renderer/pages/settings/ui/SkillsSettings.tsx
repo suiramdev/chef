@@ -92,6 +92,7 @@ function SkillsCatalog() {
 
   return (
     <SettingsPage
+      eyebrow="Capabilities"
       title="Skills"
       description="Instructions Pi loads when a task needs them. Mention one with / in the composer."
       actions={

@@ -39,6 +39,19 @@ async function executablePath(binary: string): Promise<string> {
   throw new Error(`The desktop test requires a real ${binary} executable`);
 }
 
+async function openSourceControl(window: Page, service?: string) {
+  await window.getByRole("link", { name: "Settings", exact: true }).click();
+  await window.getByRole("link", { name: "Source control", exact: true }).click();
+
+  if (service) await window.getByRole("link", { name: service, exact: true }).click();
+}
+
+const hostingService = (window: Page, title: string) =>
+  window
+    .getByRole("list", { name: "Hosting services", exact: true })
+    .getByRole("listitem")
+    .filter({ has: window.getByRole("link", { name: new RegExp(`^${title}`) }) });
+
 const e2eTools = path.resolve(__dirname, "..", "..", "..", ".e2e", "tools", "bin");
 
 async function e2eToolPath(binary: "tea" | "fj"): Promise<string | null> {
@@ -507,8 +520,7 @@ test("Settings probes genuine available and missing tools without depending on u
       CHEF_NODE_EXECUTABLE: process.execPath,
     });
 
-    await window.getByRole("link", { name: "Settings", exact: true }).click();
-    await window.getByRole("link", { name: "Source Control", exact: true }).click();
+    await openSourceControl(window);
 
     await expect(
       window
@@ -532,14 +544,21 @@ test("Settings probes genuine available and missing tools without depending on u
         status: { cli: "missing", signIns: [] },
       });
 
-      const region = window.getByRole("region", { name: title, exact: true });
+      const service = hostingService(window, title);
 
-      await expect(region).toContainText(/isn.t installed/);
-      await expect(region).toContainText("Not installed");
+      await expect(service).toContainText(/isn.t installed/);
+      await expect(service).toContainText("Not installed");
     }
 
-    await window.getByRole("link", { name: "Provider", exact: true }).click();
-    await window.getByRole("link", { name: "Source Control", exact: true }).click();
+    await window.getByRole("link", { name: "GitHub", exact: true }).click();
+
+    await expect(window.getByRole("heading", { name: "GitHub", level: 1 })).toBeVisible();
+    await expect(window.getByRole("region", { name: "Hosts", exact: true })).toContainText(
+      /gh isn.t installed/,
+    );
+
+    await window.getByRole("link", { name: "Models", exact: true }).click();
+    await window.getByRole("link", { name: "Source control", exact: true }).click();
 
     await expect(window.getByRole("article", { name: "git", exact: true })).toBeVisible();
     await expect(window.getByText("Looking for installed tools…", { exact: true })).toHaveCount(0);
@@ -622,15 +641,25 @@ test("Source Control lists CLI sign-ins and keeps disabled hosts out of the pick
           );
 
           let window = await desktop.launch();
-          await window.getByRole("link", { name: "Settings", exact: true }).click();
-          await window.getByRole("link", { name: "Source Control", exact: true }).click();
+          await openSourceControl(window);
+
+          await expect(hostingService(window, "GitLab")).toContainText(
+            "Signed in to gitlab.fixture.test as ada",
+          );
+
+          await expect(hostingService(window, "GitHub")).toContainText("ghe.invalid");
 
           const hosts = (forge: string) =>
             window.getByRole("list", { name: `${forge} hosts`, exact: true }).getByRole("listitem");
 
+          await window.getByRole("link", { name: "GitLab", exact: true }).click();
+
           await expect(hosts("GitLab")).toHaveCount(1);
           await expect(hosts("GitLab")).toContainText("gitlab.fixture.test");
           await expect(hosts("GitLab")).toContainText("ada");
+
+          await window.getByRole("link", { name: "GitHub", exact: true }).click();
+
           await expect(hosts("GitHub")).toHaveCount(1);
           await expect(hosts("GitHub")).toContainText("ghe.invalid");
 
@@ -653,8 +682,7 @@ test("Source Control lists CLI sign-ins and keeps disabled hosts out of the pick
           ).toBeVisible();
 
           await drawer.getByRole("button", { name: "Close", exact: true }).click();
-          await window.getByRole("link", { name: "Settings", exact: true }).click();
-          await window.getByRole("link", { name: "Source Control", exact: true }).click();
+          await openSourceControl(window, "GitLab");
           const browse = window.getByRole("switch", {
             name: "Show gitlab.fixture.test in the repository picker",
           });
@@ -666,8 +694,7 @@ test("Source Control lists CLI sign-ins and keeps disabled hosts out of the pick
           await desktop.close();
           await desktop.stopDaemon();
           window = await desktop.launch();
-          await window.getByRole("link", { name: "Settings", exact: true }).click();
-          await window.getByRole("link", { name: "Source Control", exact: true }).click();
+          await openSourceControl(window, "GitLab");
 
           await expect(
             window.getByRole("switch", {
@@ -1222,8 +1249,11 @@ for (const cli of ["tea", "fj"] as const) {
 
             repositoryReply = "valid";
 
-            await window.getByRole("link", { name: "Settings", exact: true }).click();
-            await window.getByRole("link", { name: "Source Control", exact: true }).click();
+            await openSourceControl(window);
+
+            await expect(hostingService(window, otherTitle)).toContainText(/isn.t installed/);
+
+            await window.getByRole("link", { name: title, exact: true }).click();
             const hosts = window
               .getByRole("list", { name: `${title} hosts`, exact: true })
               .getByRole("listitem");
@@ -1231,9 +1261,6 @@ for (const cli of ["tea", "fj"] as const) {
             await expect(hosts).toHaveCount(2);
             await expect(hosts.filter({ hasText: "127.0.0.1" })).toContainText("ada");
             await expect(hosts.filter({ hasText: "localhost" })).toContainText("grace");
-            await expect(
-              window.getByRole("region", { name: otherTitle, exact: true }),
-            ).toContainText(/isn.t installed/);
 
             await hosts
               .getByRole("switch", { name: "Show 127.0.0.1 in the repository picker", exact: true })
@@ -1271,13 +1298,21 @@ for (const cli of ["tea", "fj"] as const) {
                 exact: true,
               });
 
+              await window.getByRole("link", { name: "Gitea / Codeberg", exact: true }).click();
+
               await expect(teaHost).toContainText("grace");
               await expect(teaBrowse).not.toBeChecked();
+
+              await window.getByRole("link", { name: "Forgejo", exact: true }).click();
+
               await expect(fjBrowse).not.toBeChecked();
 
               await fjBrowse.click();
 
               await expect(fjBrowse).toBeChecked();
+
+              await window.getByRole("link", { name: "Gitea / Codeberg", exact: true }).click();
+
               await expect(teaBrowse).not.toBeChecked();
             }
 
@@ -1286,13 +1321,13 @@ for (const cli of ["tea", "fj"] as const) {
             window = await desktop.launch(environment);
 
             if (cli === "fj") {
-              await window.getByRole("link", { name: "Settings", exact: true }).click();
-              await window.getByRole("link", { name: "Source Control", exact: true }).click();
+              await openSourceControl(window);
 
               for (const [forge, enabled] of [
                 ["Gitea / Codeberg", false],
                 ["Forgejo", true],
               ] as const) {
+                await window.getByRole("link", { name: forge, exact: true }).click();
                 const browse = window
                   .getByRole("list", { name: `${forge} hosts`, exact: true })
                   .getByRole("switch", {

@@ -1,7 +1,16 @@
+import { IconArchive } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArchive";
 import { IconFolders } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolders";
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
-import type { Project } from "@chef/domain";
+import type { Mission, Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@chef/ui/components/empty";
 import { Input } from "@chef/ui/components/input";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -10,33 +19,39 @@ import { ProjectIcon } from "../../../entities/project";
 import { RepositoryIcon } from "../../../entities/repository";
 import { ProjectDrawer } from "../../../features/manage-project";
 import { useDesktopState } from "../../../shared/api";
+import { plural } from "../../../shared/lib/plural";
 import { repositorySummary } from "../lib/repositories";
-import { SettingsPage } from "./SettingsLayout";
+import {
+  SettingsPage,
+  SettingsRow,
+  SettingsRowChevron,
+  settingsCard,
+  settingsLinkRow,
+} from "./SettingsLayout";
 
 export function ProjectsSettings() {
   const { view } = useDesktopState();
   const [query, setQuery] = useState("");
 
   if (view.status !== "ready") return null;
-  const projects = view.snapshot.projects;
+  const { projects, missions } = view.snapshot;
+  const active = projects.filter((project) => project.archivedAt === null);
+  const archivedCount = projects.length - active.length;
   const needle = query.trim().toLocaleLowerCase();
   const visible = needle
-    ? projects.filter(
+    ? active.filter(
         (project) =>
           project.name.toLocaleLowerCase().includes(needle) ||
           project.repositories.some((repository) =>
             repository.name.toLocaleLowerCase().includes(needle),
           ),
       )
-    : projects;
-
-  const active = visible.filter((project) => project.archivedAt === null);
-  const archived = visible.filter((project) => project.archivedAt !== null);
+    : active;
 
   const newProject = (
     <ProjectDrawer
       trigger={
-        <Button type="button" variant="outline" size="sm">
+        <Button type="button" size="sm">
           <IconPlusMedium aria-hidden="true" />
           New project
         </Button>
@@ -46,26 +61,29 @@ export function ProjectsSettings() {
 
   return (
     <SettingsPage
+      eyebrow="Workspace"
       title="Projects"
       description="Group the repositories behind each product. Add local checkouts or clone them from Git."
+      actions={active.length > 0 && newProject}
     >
-      {projects.length === 0 ? (
-        <div className="flex flex-col items-center rounded-lg border border-dashed px-6 py-12 text-center">
-          <span
-            aria-hidden="true"
-            className="grid size-10 place-items-center rounded-lg border bg-card text-muted-foreground"
-          >
-            <IconFolders className="size-5" />
-          </span>
-          <h2 className="mt-4 text-sm font-semibold">No projects yet</h2>
-          <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-            Start from a local repository, a Git remote, or an empty group.
-          </p>
-          <div className="mt-5">{newProject}</div>
+      {active.length === 0 ? (
+        <div className="rounded-lg border border-dashed">
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <IconFolders />
+              </EmptyMedia>
+              <EmptyTitle>No projects yet</EmptyTitle>
+              <EmptyDescription>
+                Start from a local repository, a Git remote, or an empty group.
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>{newProject}</EmptyContent>
+          </Empty>
         </div>
       ) : (
-        <div>
-          <div className="flex items-center justify-between gap-3">
+        <div className="space-y-3">
+          {active.length > 5 && (
             <Input
               type="search"
               aria-label="Search projects"
@@ -74,46 +92,49 @@ export function ProjectsSettings() {
               onChange={(event) => setQuery(event.target.value)}
               className="max-w-xs"
             />
-            {newProject}
-          </div>
-          <div
-            aria-hidden="true"
-            className="mt-5 grid grid-cols-2 gap-4 px-3 pb-2 text-xs text-muted-foreground"
-          >
-            <span>Project</span>
-            <span>Repositories</span>
-          </div>
+          )}
           {visible.length === 0 ? (
-            <p role="status" className="border-t px-3 py-6 text-sm text-muted-foreground">
+            <p role="status" className="px-1 py-4 text-sm text-muted-foreground">
               No projects match “{query.trim()}”.
             </p>
           ) : (
-            <>
-              {active.length > 0 && <ProjectList label="Projects" projects={active} />}
-              {archived.length > 0 && (
-                <section aria-labelledby="archived-projects" className="mt-8">
-                  <h2
-                    id="archived-projects"
-                    className="px-3 pb-2 text-xs font-medium text-muted-foreground"
-                  >
-                    Archived
-                  </h2>
-                  <ProjectList label="Archived projects" projects={archived} />
-                </section>
-              )}
-            </>
+            <ProjectList label="Projects" projects={visible} missions={missions} />
           )}
+        </div>
+      )}
+      {archivedCount > 0 && (
+        <div className={settingsCard}>
+          <Link to="/settings/archive" className={settingsLinkRow}>
+            <SettingsRow
+              icon={<IconArchive />}
+              title={plural(archivedCount, "archived project")}
+              description="Hidden from the sidebar. Restore or delete them from the Archive."
+            >
+              <SettingsRowChevron />
+            </SettingsRow>
+          </Link>
         </div>
       )}
     </SettingsPage>
   );
 }
 
-function ProjectList({ label, projects }: { label: string; projects: ReadonlyArray<Project> }) {
+export function ProjectList({
+  label,
+  projects,
+  missions,
+}: {
+  label: string;
+  projects: ReadonlyArray<Project>;
+  missions: ReadonlyArray<Mission>;
+}) {
   return (
-    <ul aria-label={label} className="space-y-0.5 border-t pt-1.5">
+    <ul aria-label={label} className={settingsCard}>
       {projects.map((project) => {
-        const summaryId = `project-${project.id}-repositories`;
+        const summaryId = `project-${project.id}-summary`;
+        const count = missions.filter(
+          (mission) => mission.projectId === project.id && mission.archivedAt === null,
+        ).length;
 
         return (
           <li key={project.id}>
@@ -122,13 +143,10 @@ function ProjectList({ label, projects }: { label: string; projects: ReadonlyArr
               params={{ projectId: project.id }}
               aria-label={project.name}
               aria-describedby={summaryId}
-              className="grid min-h-11 grid-cols-2 items-center gap-4 rounded-md px-3 py-1.5 transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring"
+              className={settingsLinkRow}
             >
-              <span className="flex min-w-0 items-center gap-3">
-                <span
-                  aria-hidden="true"
-                  className="grid size-7 shrink-0 place-items-center rounded-md border bg-muted/40 [&_img]:size-4"
-                >
+              <SettingsRow
+                icon={
                   <ProjectIcon project={project}>
                     <RepositoryIcon
                       repository={
@@ -136,12 +154,16 @@ function ProjectList({ label, projects }: { label: string; projects: ReadonlyArr
                       }
                     />
                   </ProjectIcon>
-                </span>
-                <span className="truncate text-sm font-medium">{project.name}</span>
-              </span>
-              <span id={summaryId} className="truncate text-sm text-muted-foreground">
-                {repositorySummary(project)}
-              </span>
+                }
+                title={project.name}
+                description={
+                  <span id={summaryId}>
+                    {repositorySummary(project)} · {plural(count, "mission")}
+                  </span>
+                }
+              >
+                <SettingsRowChevron />
+              </SettingsRow>
             </Link>
           </li>
         );

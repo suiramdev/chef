@@ -1,4 +1,3 @@
-import { IconArrowLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowLeft";
 import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
 import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
 import { IconEditSmall1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEditSmall1";
@@ -53,7 +52,7 @@ import chefLogo from "../../../assets/chef.svg";
 import { ProjectIcon } from "../entities/project";
 import { RepositoryIcon } from "../entities/repository";
 import { ProjectDrawer } from "../features/manage-project";
-import { settingsSections } from "../pages/settings";
+import { SettingsNavigation } from "../pages/settings";
 import type { DesktopView } from "../shared/api";
 import { usePullRequestStore } from "../shared/model";
 import { MissionNavigationItem } from "./MissionNavigationItem";
@@ -371,58 +370,6 @@ function MainNavigation({
           </SidebarGroupContent>
         </SidebarGroup>
       </nav>
-    </SidebarContent>
-  );
-}
-
-function SettingsNavigation({ pathname }: { pathname: string }) {
-  const { setOpenMobile } = useSidebar();
-
-  return (
-    <SidebarContent>
-      <SidebarGroup>
-        <SidebarMenu className="mb-2">
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              size="sm"
-              tooltip="Exit settings"
-              render={
-                <Link to="/" aria-label="Exit settings" onClick={() => setOpenMobile(false)} />
-              }
-            >
-              <IconArrowLeft aria-hidden="true" />
-              <span>Settings</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-        <nav aria-label="Settings">
-          <SidebarMenu>
-            {settingsSections.map(({ to, label, icon: Icon }) => {
-              const active = pathname === to || pathname.startsWith(`${to}/`);
-
-              return (
-                <SidebarMenuItem key={to}>
-                  <SidebarMenuButton
-                    size="sm"
-                    isActive={active}
-                    tooltip={label}
-                    render={
-                      <Link
-                        to={to}
-                        aria-current={active ? "page" : undefined}
-                        onClick={() => setOpenMobile(false)}
-                      />
-                    }
-                  >
-                    <Icon aria-hidden="true" />
-                    <span>{label}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              );
-            })}
-          </SidebarMenu>
-        </nav>
-      </SidebarGroup>
     </SidebarContent>
   );
 }

@@ -30,7 +30,7 @@ test("the notifications opt-in toggles in General settings", async () => {
     };
 
     await window.getByRole("link", { name: "Settings", exact: true }).click();
-    await window.getByRole("link", { name: "General", exact: true }).click();
+    await window.getByRole("link", { name: "Notifications", exact: true }).click();
 
     const section = window.getByRole("region", { name: "Notifications", exact: true });
     const toggle = section.getByRole("switch", { name: "Desktop notifications" });

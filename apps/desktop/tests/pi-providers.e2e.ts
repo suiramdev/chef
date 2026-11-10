@@ -27,7 +27,7 @@ test("Pi model providers are set up, used and signed out entirely from Chef Sett
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await window.evaluate(() => {
-      location.hash = "/settings/accounts";
+      location.hash = "/settings/models/connections";
     });
 
     const card = window.getByRole("region", {
@@ -35,7 +35,10 @@ test("Pi model providers are set up, used and signed out entirely from Chef Sett
       exact: true,
     });
 
-    await expect(window.getByRole("heading", { level: 1, name: "Provider" })).toBeVisible();
+    await expect(
+      window.getByRole("heading", { level: 1, name: "API keys & sign-ins" }),
+    ).toBeVisible();
+
     await expect(card).toContainText("Pi has no model provider yet", {
       timeout: 20_000,
     });
@@ -189,7 +192,7 @@ test("Pi model providers are set up, used and signed out entirely from Chef Sett
     await desktop.screenshot(test.info().outputPath("pi-thread.png"));
 
     await window.evaluate(() => {
-      location.hash = "/settings/accounts";
+      location.hash = "/settings/models/connections";
     });
 
     await expect(card).toBeVisible();

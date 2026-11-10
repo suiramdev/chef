@@ -13,6 +13,7 @@ import { Label } from "@chef/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Spinner } from "@chef/ui/components/spinner";
+import { Toggle } from "@chef/ui/components/toggle";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { useEnvironmentStore, type AgentAccountLoginLoad } from "../../../shared/model";
@@ -31,6 +32,7 @@ export function PiModelProviders({
   const loadAccountProviders = useEnvironmentStore((state) => state.loadAccountProviders);
   const refreshAccountProviders = useEnvironmentStore((state) => state.refreshAccountProviders);
   const [search, setSearch] = useState("");
+  const [connectedOnly, setConnectedOnly] = useState(false);
 
   useEffect(() => {
     loadAccountProviders(agentAccountId);
@@ -42,13 +44,18 @@ export function PiModelProviders({
   const query = search.trim().toLowerCase();
   const shown = providers.filter(
     (provider) =>
-      !query ||
       provider.id === waitingFor ||
-      provider.name.toLowerCase().includes(query) ||
-      provider.id.toLowerCase().includes(query),
+      ((!connectedOnly || provider.configured) &&
+        (!query ||
+          provider.name.toLowerCase().includes(query) ||
+          provider.id.toLowerCase().includes(query))),
   );
 
   const configured = providers.filter((provider) => provider.configured).length;
+  const filters = [
+    { connected: false, label: "All" },
+    { connected: true, label: `Connected (${configured})` },
+  ];
 
   return (
     <SettingsSection
@@ -63,16 +70,34 @@ export function PiModelProviders({
       }
     >
       <div className="space-y-2">
-        <Input
-          type="search"
-          aria-label="Search providers"
-          placeholder="Search providers"
-          className="max-w-64"
-          autoComplete="off"
-          spellCheck={false}
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            type="search"
+            aria-label="Search providers"
+            placeholder="Search providers"
+            className="max-w-64"
+            autoComplete="off"
+            spellCheck={false}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          <div
+            role="group"
+            aria-label="Show providers"
+            className="flex shrink-0 gap-0.5 rounded-lg border bg-background p-0.5"
+          >
+            {filters.map((filter) => (
+              <Toggle
+                key={filter.label}
+                size="sm"
+                pressed={connectedOnly === filter.connected}
+                onPressedChange={() => setConnectedOnly(filter.connected)}
+              >
+                {filter.label}
+              </Toggle>
+            ))}
+          </div>
+        </div>
         <div className={settingsCard}>
           {!load?.providers && (!load || load.loading) ? (
             <div role="status" className="flex items-center px-3 py-2.5 text-sm">
@@ -96,10 +121,28 @@ export function PiModelProviders({
           )}
           {providers.length > 0 && shown.length === 0 && (
             <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 text-sm text-muted-foreground">
-              <span className="min-w-0 flex-1">No providers match “{search.trim()}”.</span>
-              <Button type="button" variant="ghost" size="sm" onClick={() => setSearch("")}>
-                Clear search
-              </Button>
+              {query ? (
+                <>
+                  <span className="min-w-0 flex-1">No providers match “{search.trim()}”.</span>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setSearch("")}>
+                    Clear search
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <span className="min-w-0 flex-1">
+                    No provider connected yet. Sign in or add an API key below.
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setConnectedOnly(false)}
+                  >
+                    Show all providers
+                  </Button>
+                </>
+              )}
             </div>
           )}
           {load?.providers && providers.length === 0 && !load.error && (

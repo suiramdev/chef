@@ -5,7 +5,7 @@ import { withPiDesktop } from "./pi-fixture";
 // SAFETY: showcases the provider-settings UI with a configured classifier model (TypeSafe's Jev), so it needs a real key and network. Skipped unless JEV_API_KEY is set, keeping the default suite offline.
 const JEV_API_KEY = process.env.JEV_API_KEY;
 
-test("Provider settings expose the Auto effort option and the Auto thinking ceiling", async () => {
+test("Model settings expose the Auto effort option and the Auto thinking ceiling", async () => {
   test.skip(!JEV_API_KEY, "Set JEV_API_KEY to run the settings showcase.");
   test.setTimeout(180_000);
 
@@ -14,7 +14,7 @@ test("Provider settings expose the Auto effort option and the Auto thinking ceil
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await window.evaluate(() => {
-      location.hash = "/settings/accounts";
+      location.hash = "/settings/models/connections";
     });
 
     const shotDir = process.env.AUTO_EFFORT_SHOT_DIR;
@@ -27,6 +27,7 @@ test("Provider settings expose the Auto effort option and the Auto thinking ceil
 
     await typesafe.scrollIntoViewIfNeeded();
     await shot("settings-00-provider-list.png");
+    await window.getByRole("link", { name: "Defaults", exact: true }).click();
 
     const ceilingRow = window.getByText("Auto thinking ceiling", { exact: true });
 

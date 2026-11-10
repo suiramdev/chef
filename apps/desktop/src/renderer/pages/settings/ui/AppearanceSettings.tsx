@@ -6,7 +6,6 @@ import { Toggle } from "@chef/ui/components/toggle";
 import { useTheme } from "next-themes";
 
 import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
-import { SoundSettings } from "./SoundSettings";
 import { WallpaperSettings } from "./WallpaperSettings";
 
 const themes = [
@@ -19,7 +18,11 @@ export function AppearanceSettings() {
   const { theme, setTheme } = useTheme();
 
   return (
-    <SettingsPage title="Appearance" description="How Chef looks and sounds on this computer.">
+    <SettingsPage
+      eyebrow="Preferences"
+      title="Appearance"
+      description="How Chef looks on this computer."
+    >
       <SettingsSection title="Theme">
         <div className={settingsCard}>
           <SettingsRow
@@ -50,11 +53,6 @@ export function AppearanceSettings() {
       <SettingsSection title="Wallpaper">
         <div className={settingsCard}>
           <WallpaperSettings />
-        </div>
-      </SettingsSection>
-      <SettingsSection title="Sounds">
-        <div className={settingsCard}>
-          <SoundSettings />
         </div>
       </SettingsSection>
     </SettingsPage>

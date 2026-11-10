@@ -18,7 +18,7 @@ import { desktop, useBusyMissionIds, useDesktopState, userMessage } from "../../
 import { plural } from "../../../shared/lib/plural";
 import { DeleteArchivedMissions } from "./DeleteArchivedMissions";
 import { PruneArchivedMissions } from "./PruneArchivedMissions";
-import { SettingsPage, settingsCard, SettingsRow } from "./SettingsLayout";
+import { settingsCard, SettingsRow, SettingsSection } from "./SettingsLayout";
 
 const absoluteDate = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
@@ -43,7 +43,7 @@ function relative(date: Date) {
   return relativeTime.format(Math.round(elapsed / size), unit);
 }
 
-export function ArchivedMissionsSettings() {
+export function ArchivedMissionsSection() {
   const { view } = useDesktopState();
   const [selection, setSelection] = useState<ReadonlySet<Mission["id"]>>(new Set());
   const [pending, setPending] = useState(false);
@@ -91,10 +91,10 @@ export function ArchivedMissionsSettings() {
   }
 
   return (
-    <SettingsPage
-      title="Archived missions"
-      description="Archived missions are hidden from the sidebar. Restore one to bring it back."
-      actions={
+    <SettingsSection
+      title="Missions"
+      description="Restore a mission to bring it back to the sidebar, or prune the old ones."
+      action={
         archived.length > 0 && (
           <PruneArchivedMissions missions={archived.map(({ mission }) => mission)} />
         )
@@ -142,7 +142,7 @@ export function ArchivedMissionsSettings() {
           </ul>
         </div>
       )}
-    </SettingsPage>
+    </SettingsSection>
   );
 }
 

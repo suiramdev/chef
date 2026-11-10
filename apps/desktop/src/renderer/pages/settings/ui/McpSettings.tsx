@@ -77,6 +77,7 @@ function McpServers({ servers, offline }: { servers: ReadonlyArray<McpServer>; o
 
   return (
     <SettingsPage
+      eyebrow="Capabilities"
       title="MCP servers"
       description="Give Pi tools from Model Context Protocol servers. Secrets stay on this computer."
       actions={

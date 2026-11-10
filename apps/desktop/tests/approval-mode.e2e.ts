@@ -137,7 +137,7 @@ test("the approval setting defaults to auto, runs commands without approval card
     await expect(chat.getByRole("button", { name: /^Approval mode/ })).toHaveCount(0);
 
     await window.evaluate(() => {
-      location.hash = "/settings/general";
+      location.hash = "/settings/behavior";
     });
 
     const setting = window.getByRole("group", { name: "Approve agent actions", exact: true });
@@ -206,7 +206,7 @@ test("the approval setting defaults to auto, runs commands without approval card
     );
 
     await window.evaluate(() => {
-      location.hash = "/settings/general";
+      location.hash = "/settings/behavior";
     });
 
     const yoloOption = setting.getByRole("button", { name: "YOLO", exact: true });

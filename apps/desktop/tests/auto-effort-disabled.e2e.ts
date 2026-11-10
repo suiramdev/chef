@@ -52,7 +52,7 @@ test("Without a classifier model, Auto is shown disabled in the composer and pro
     await window.keyboard.press("Escape");
 
     await window.evaluate(() => {
-      location.hash = "/settings/accounts";
+      location.hash = "/settings/models";
     });
 
     const settings = window.getByRole("tabpanel", { name: "Settings" });

@@ -1,6 +1,8 @@
+import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
 import { useId, type ReactNode } from "react";
 
 export function SettingsPage({
+  eyebrow,
   title,
   description,
   icon,
@@ -8,6 +10,7 @@ export function SettingsPage({
   back,
   children,
 }: {
+  eyebrow?: ReactNode;
   title: ReactNode;
   description?: ReactNode;
   icon?: ReactNode;
@@ -22,6 +25,7 @@ export function SettingsPage({
         <header className="flex flex-wrap items-start gap-3">
           {icon}
           <div className="min-w-0 flex-1">
+            {eyebrow && <p className="mb-1 text-xs font-medium text-muted-foreground">{eyebrow}</p>}
             <h1 className="text-xl font-semibold tracking-tight break-words">{title}</h1>
             {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
           </div>
@@ -92,4 +96,11 @@ export function SettingsRow({
       {children}
     </div>
   );
+}
+
+export const settingsLinkRow =
+  "block transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
+
+export function SettingsRowChevron() {
+  return <IconChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />;
 }

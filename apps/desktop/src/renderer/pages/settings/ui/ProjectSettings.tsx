@@ -66,6 +66,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
   return (
     <SettingsPage
       back={back}
+      eyebrow={project.archivedAt === null ? "Projects" : "Archive"}
       title={
         project.archivedAt === null ? (
           project.name

@@ -1,4 +1,4 @@
-import { ProjectId, MissionId } from "@chef/domain";
+import { ForgeProvider, MissionId, ProjectId } from "@chef/domain";
 import {
   createHashHistory,
   createRootRoute,
@@ -75,45 +75,46 @@ const settingsIndexRoute = createRoute({
   },
 });
 
-const generalRoute = createRoute({
+const settingsPage = <const Path extends string>(path: Path) =>
+  createRoute({ getParentRoute: () => settingsRoute, path });
+
+const legacyAccountsRoute = createRoute({
   getParentRoute: () => settingsRoute,
-  path: "general",
+  path: "accounts",
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/models/connections", replace: true });
+  },
 });
 
-const devicesRoute = createRoute({
+const legacyForgesRoute = createRoute({
   getParentRoute: () => settingsRoute,
-  path: "devices",
+  path: "forges",
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/source-control", replace: true });
+  },
 });
 
-const appearanceRoute = createRoute({
+const legacyArchivedRoute = createRoute({
   getParentRoute: () => settingsRoute,
-  path: "appearance",
+  path: "archived",
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/archive", replace: true });
+  },
 });
 
-const rephraseRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "rephrase",
-});
-
-const skillsRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "skills",
-});
-
-const mcpRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "mcp",
-});
-
-const extensionsRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "extensions",
-});
-
-const projectsRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "projects",
-});
+const generalRoute = settingsPage("general");
+const appearanceRoute = settingsPage("appearance");
+const notificationsRoute = settingsPage("notifications");
+const devicesRoute = settingsPage("devices");
+const behaviorRoute = settingsPage("behavior");
+const modelsRoute = settingsPage("models");
+const availableModelsRoute = settingsPage("models/available");
+const modelConnectionsRoute = settingsPage("models/connections");
+const rephraseRoute = settingsPage("rephrase");
+const skillsRoute = settingsPage("skills");
+const mcpRoute = settingsPage("mcp");
+const extensionsRoute = settingsPage("extensions");
+const projectsRoute = settingsPage("projects");
 
 const projectRoute = createRoute({
   getParentRoute: () => settingsRoute,
@@ -123,27 +124,24 @@ const projectRoute = createRoute({
   },
 });
 
+const sourceControlRoute = settingsPage("source-control");
+
+const forgeRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "source-control/$forge",
+  params: {
+    parse: (params) => ({ forge: Schema.decodeUnknownSync(ForgeProvider)(params.forge) }),
+  },
+});
+
+const archiveRoute = settingsPage("archive");
+
 const missionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "missions/$missionId",
   params: {
     parse: (params) => ({ missionId: Schema.decodeUnknownSync(MissionId)(params.missionId) }),
   },
-});
-
-const forgesRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "forges",
-});
-
-const accountsRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "accounts",
-});
-
-const archivedRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "archived",
 });
 
 const routeTree = rootRoute.addChildren([
@@ -155,17 +153,25 @@ const routeTree = rootRoute.addChildren([
   settingsRoute.addChildren([
     settingsIndexRoute,
     generalRoute,
-    devicesRoute,
     appearanceRoute,
+    notificationsRoute,
+    devicesRoute,
+    behaviorRoute,
+    modelsRoute,
+    availableModelsRoute,
+    modelConnectionsRoute,
     rephraseRoute,
     skillsRoute,
     mcpRoute,
     extensionsRoute,
     projectsRoute,
     projectRoute,
-    accountsRoute,
-    forgesRoute,
-    archivedRoute,
+    sourceControlRoute,
+    forgeRoute,
+    archiveRoute,
+    legacyAccountsRoute,
+    legacyForgesRoute,
+    legacyArchivedRoute,
   ]),
 ]);
 

@@ -34,7 +34,7 @@ test("An Auto account default effort shows as Auto on the New mission composer",
     if (created.type !== "project-created") throw new Error("Expected a real Project");
 
     await window.evaluate(() => {
-      location.hash = "/settings/accounts";
+      location.hash = "/settings/models";
     });
 
     const settings = window.getByRole("tabpanel", { name: "Settings" });

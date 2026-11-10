@@ -6073,7 +6073,7 @@ test("sidebar Missions show last activity and unread state, rename from the cont
     expect((await mission(otherId)).archivedAt).not.toBeNull();
 
     await window.evaluate(() => {
-      location.hash = "/settings/archived";
+      location.hash = "/settings/archive";
     });
 
     const archived = window.getByRole("list", { name: "Archived missions", exact: true });
@@ -6135,7 +6135,7 @@ test("controlled CLI: Prune deletes only missions archived longer ago than the c
 
     window = await desktop.launch();
     await window.evaluate(() => {
-      location.hash = "/settings/archived";
+      location.hash = "/settings/archive";
     });
 
     await window.getByRole("button", { name: "Prune", exact: true }).click();
@@ -6205,7 +6205,7 @@ test("Archived missions: select several missions and restore them together", asy
     const [starter, main, dessert] = ids.map((id) => before.find((mission) => mission.id === id)!);
 
     await window.evaluate(() => {
-      location.hash = "/settings/archived";
+      location.hash = "/settings/archive";
     });
 
     const archived = window.getByRole("list", { name: "Archived missions", exact: true });
@@ -6279,7 +6279,7 @@ test("controlled CLI: Archived missions deletes the selected missions with their
       });
 
     await window.evaluate(() => {
-      location.hash = "/settings/archived";
+      location.hash = "/settings/archive";
     });
 
     const archived = window.getByRole("list", { name: "Archived missions", exact: true });
@@ -6509,7 +6509,7 @@ test("an archived Mission is deleted permanently from Settings after confirmatio
       await request(window, { type: "set-mission-archived", missionId, archived: true });
 
     await window.evaluate(() => {
-      location.hash = "/settings/archived";
+      location.hash = "/settings/archive";
     });
 
     const archived = window.getByRole("list", { name: "Archived missions", exact: true });
