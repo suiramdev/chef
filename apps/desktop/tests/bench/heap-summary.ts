@@ -119,7 +119,7 @@ export function summarize(heap: HeapSnapshot, top = 25): string {
 
   const threadEvents = "Thread events kept by useThread (committed + events state)";
   const projections = "Thread projection entries (projectThread)";
-  const markdown = "Markdown syntax trees kept by react-markdown";
+  const markdown = "Markdown syntax trees kept by Streamdown";
   const react = "React fibers, hooks, effects and elements";
   const terminal = "xterm.js buffers";
   const dom = "DOM and Blink native objects";

@@ -18,7 +18,7 @@ export function Message({
       data-slot="message"
       data-from={from}
       aria-label={`${label} message`}
-      className={`group/message flex w-full flex-col gap-1.5 ${from === "user" ? "items-end" : "items-start"}`}
+      className={`group/message flex w-full flex-col gap-1.5 offscreen-entry ${from === "user" ? "items-end" : "items-start"}`}
     >
       {context}
       <div

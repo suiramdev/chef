@@ -162,7 +162,7 @@ const DelegatedRun = memo(function DelegatedRun({ delegation }: { delegation: De
       id={delegationEntryId(delegation.id)}
       tabIndex={-1}
       aria-label="Delegated mission"
-      className="min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      className="offscreen-entry min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
       <AgentActivity
         items={items}
@@ -248,7 +248,7 @@ const PrimaryRunActivity = memo(function PrimaryRunActivity({
   const items = opened ? primaryActivityItems(activity, active) : noActivityItems;
 
   return (
-    <section aria-label="Agent activity" className="min-w-0">
+    <section aria-label="Agent activity" className="offscreen-entry min-w-0">
       <AgentActivity
         items={items}
         contentType={primaryActivityContent(activity)}

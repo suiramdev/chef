@@ -1,5 +1,36 @@
 @import "@chef/ui/styles.css";
+@import "streamdown/styles.css";
 @source "../";
+@source "../../../../../node_modules/streamdown/dist/*.js";
+
+/* AgentUI's response styles frame every `pre`; Streamdown's code block body already draws that frame. */
+[data-streamdown="code-block-body"] > pre {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* Off-screen content skips layout and paint but keeps its last rendered height. The clip margin keeps focus rings at the edges visible. */
+@utility offscreen-entry {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 10rem;
+  overflow-clip-margin: --spacing(2);
+}
+
+@utility offscreen-block {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 3rem;
+  overflow-clip-margin: --spacing(2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-sd-animate],
+  [data-sd-animate-marker]::marker {
+    animation: none;
+  }
+}
 
 @custom-variant mac (&:where([data-platform="darwin"] *));
 

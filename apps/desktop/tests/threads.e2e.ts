@@ -1497,7 +1497,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
     const code = reply.locator("pre code");
 
     await expect(code).toHaveCount(1);
-    await expect(code).toHaveText('const release = "safe";\n');
+    await expect(code).toHaveText('const release = "safe";', { useInnerText: true });
     await expect(window.getByRole("button", { name: "Stop agent", exact: true })).toBeEnabled();
 
     await desktop.screenshot(test.info().outputPath("thread-markdown-partial-fence.png"));
@@ -1511,8 +1511,25 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
 
     await expect(code).toHaveCount(1);
     await expect(code).toHaveText(
-      'const release = "safe";\nreturn release;\n// ' + "long-code-boundary-".repeat(24) + "\n",
+      'const release = "safe";\nreturn release;\n// ' + "long-code-boundary-".repeat(24),
+      { useInnerText: true },
     );
+
+    await expect
+      .poll(() =>
+        code.evaluate(
+          (element) =>
+            new Set(
+              Array.from(
+                element.querySelectorAll("span span"),
+                (token) => getComputedStyle(token).color,
+              ),
+            ).size,
+        ),
+      )
+      .toBeGreaterThan(1);
+
+    await expect(reply.getByRole("button", { name: "Copy code", exact: true })).toHaveCount(1);
 
     const table = reply.getByRole("table");
 
@@ -1532,7 +1549,12 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
       await expect(reply.getByRole("link", { name, exact: true })).toHaveCount(0);
     }
 
-    await expect(reply.locator("img, script, button:not([role=toolbar] button)")).toHaveCount(0);
+    await expect(
+      reply.locator(
+        "img, script, button:not([role=toolbar] button):not([data-streamdown=code-block-copy-button])",
+      ),
+    ).toHaveCount(0);
+
     await expect(reply).not.toContainText("Injected HTML control");
     await expect(reply).not.toContainText("chefMarkdownInjected");
     expect(externalRequests).toEqual([]);
@@ -1660,8 +1682,11 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
       restored.getByRole("heading", { name: "Release checklist", exact: true }),
     ).toHaveCount(1);
 
+    await restored.locator("pre code").scrollIntoViewIfNeeded();
+
     await expect(restored.locator("pre code")).toHaveText(
-      'const release = "safe";\nreturn release;\n// ' + "long-code-boundary-".repeat(24) + "\n",
+      'const release = "safe";\nreturn release;\n// ' + "long-code-boundary-".repeat(24),
+      { useInnerText: true },
     );
 
     await expect(restored.getByRole("table").getByRole("cell")).toHaveText([
@@ -2459,7 +2484,10 @@ for (const scenario of [
         "Entities & escapes *literal* and café \u{1f469}\u{1f3fd}\u200d\u{1f4bb} remain intact.",
       );
 
-      await expect(reply.locator("pre code")).toHaveText('const answer = "ready";\n');
+      await expect(reply.locator("pre code")).toHaveText('const answer = "ready";', {
+        useInnerText: true,
+      });
+
       await expect(stop).toBeEnabled();
       await expect(guide).toBeFocused();
       expect(await window.evaluate(() => globalThis.window.getSelection()?.toString())).toBe(
@@ -2494,8 +2522,8 @@ for (const scenario of [
         "The final received sentence must remain readable.",
       );
 
-      expect(await reply.locator("pre code").textContent()).toBe(
-        'const answer = "ready";\nreturn answer;\n',
+      expect(await reply.locator("pre code").innerText()).toBe(
+        'const answer = "ready";\nreturn answer;',
       );
 
       await expect(stop).toHaveCount(0);
@@ -2512,8 +2540,8 @@ for (const scenario of [
         "The final received sentence must remain readable.",
       );
 
-      expect(await reply.locator("pre code").textContent()).toBe(
-        'const answer = "ready";\nreturn answer;\n',
+      expect(await reply.locator("pre code").innerText()).toBe(
+        'const answer = "ready";\nreturn answer;',
       );
     });
   });

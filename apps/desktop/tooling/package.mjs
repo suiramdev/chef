@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { release, tmpdir } from "node:os";
@@ -46,6 +47,26 @@ try {
     fileURLToPath(new URL("../LICENSE.md", import.meta.resolve("@pierre/theming"))),
     path.join(licensesDir, "pierre-theming.txt"),
   );
+
+  const streamdownEntry = fileURLToPath(import.meta.resolve("streamdown"));
+
+  const remendDir = createRequire(streamdownEntry)
+    .resolve.paths("remend")
+    ?.map((modules) => path.join(modules, "remend"))
+    .find((directory) => existsSync(path.join(directory, "LICENSE")));
+
+  if (!remendDir) throw new Error("Streamdown's remend dependency is not installed.");
+
+  for (const [name, source] of [
+    ["streamdown", path.resolve(path.dirname(streamdownEntry), "../LICENSE")],
+    [
+      "streamdown-code",
+      fileURLToPath(new URL("../LICENSE", import.meta.resolve("@streamdown/code"))),
+    ],
+    ["remend", path.join(remendDir, "LICENSE")],
+  ]) {
+    await cp(source, path.join(licensesDir, `${name}.txt`));
+  }
 
   await cp(path.join(uiDir, "AGENTUI-NOTICE"), path.join(licensesDir, "agentui.txt"));
   const motionRequire = createRequire(uiRequire.resolve("motion/package.json"));
