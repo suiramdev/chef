@@ -172,3 +172,54 @@ export const LongContent: Story = {
     ],
   },
 };
+
+function ScrollWhileWorkingExample() {
+  const [count, setCount] = useState(14);
+
+  return (
+    <div className="grid w-full max-w-xl gap-4">
+      <AgentActivity
+        items={Array.from({ length: count }, (_, index): AgentActivityItem => ({
+          id: `live-${index}`,
+          type: "text",
+          content: <p>Live note {index + 1}: streaming thought while the agent works.</p>,
+        }))}
+        status="working"
+        expandWhileWorking={false}
+        defaultOpen
+        activeLabel="Thinking through the run"
+      />
+      <Button onClick={() => setCount((value) => value + 1)}>Add step</Button>
+    </div>
+  );
+}
+
+export const ScrollWhileWorking: Story = {
+  render: () => <ScrollWhileWorkingExample />,
+  play: async ({ canvas }) => {
+    const viewport = canvas
+      .getByRole("region", { name: "Thinking through the run" })
+      .querySelector<HTMLElement>("[tabindex='0']");
+
+    if (!viewport) throw new Error("Scrollable viewport missing");
+    const node = viewport;
+
+    const atBottom = () => node.scrollHeight - node.clientHeight - node.scrollTop <= 4;
+    await waitFor(() => expect(atBottom()).toBe(true));
+
+    await userEvent.click(canvas.getByRole("button", { name: "Add step" }));
+    await waitFor(() => expect(atBottom()).toBe(true));
+
+    node.scrollTop = 0;
+    node.dispatchEvent(new Event("scroll"));
+    await userEvent.click(canvas.getByRole("button", { name: "Add step" }));
+    await waitFor(() => expect(canvas.getByText(/Live note 16:/)).toBeInTheDocument());
+    await expect(node.scrollTop).toBe(0);
+
+    node.scrollTop = node.scrollHeight;
+    node.dispatchEvent(new Event("scroll"));
+    await userEvent.click(canvas.getByRole("button", { name: "Add step" }));
+    await waitFor(() => expect(canvas.getByText(/Live note 17:/)).toBeInTheDocument());
+    await waitFor(() => expect(atBottom()).toBe(true));
+  },
+};

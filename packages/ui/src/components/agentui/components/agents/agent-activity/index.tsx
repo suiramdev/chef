@@ -146,13 +146,45 @@ export function AgentActivity({
   const cappedHeight = Math.min(contentHeight, Math.max(0, maxHeight));
   const viewportHeight = pinned ? Math.max(0, maxHeight) : cappedHeight;
   const capped = contentHeight > maxHeight;
-  const streamOffset = working ? Math.min(0, viewportHeight - contentHeight) : 0;
   // SAFETY: rows exist only while the disclosure is open or still closing; a collapsed activity keeps no row DOM, effects or layout animations.
   const [rowsMounted, setRowsMounted] = useState(expanded);
   const firstRender = useRef(true);
   const latestExpanded = useRef(expanded);
 
   if (expanded && !rowsMounted) setRowsMounted(true);
+  const scrollable = capped && expanded;
+  const followRef = useRef(true);
+  const [edges, setEdges] = useState({ top: false, bottom: false });
+
+  const updateEdges = useCallback(() => {
+    const node = viewportRef.current;
+    if (!node) return;
+    const top = node.scrollTop > 1;
+    const bottom = node.scrollHeight - node.clientHeight - node.scrollTop > 1;
+    setEdges((prev) => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }));
+  }, []);
+
+  const handleScroll = () => {
+    const node = viewportRef.current;
+    if (!node) return;
+    if (working) {
+      followRef.current = node.scrollHeight - node.clientHeight - node.scrollTop <= 4;
+    }
+    updateEdges();
+  };
+
+  useLayoutEffect(() => {
+    const node = viewportRef.current;
+    if (!node) return;
+    if (working && followRef.current) {
+      node.scrollTop = node.scrollHeight;
+    }
+    updateEdges();
+  }, [contentHeight, viewportHeight, working, expanded, items.length, rowsMounted, updateEdges]);
+
+  useEffect(() => {
+    if (working) followRef.current = true;
+  }, [working]);
 
   useLayoutEffect(() => {
     const node = contentRef.current;
@@ -187,7 +219,15 @@ export function AgentActivity({
   const toggle = () => {
     const next = !currentOpen;
     setOpen(next);
-    if (next) requestAnimationFrame(() => viewportRef.current?.scrollTo({ top: 0 }));
+    if (next) {
+      followRef.current = working;
+      requestAnimationFrame(() => {
+        const node = viewportRef.current;
+        if (!node) return;
+        node.scrollTo({ top: working ? node.scrollHeight : 0 });
+        updateEdges();
+      });
+    }
   };
 
   const liveLabel = activeLabel ?? getActiveLabel(contentType);
@@ -197,11 +237,10 @@ export function AgentActivity({
   ) : (
     <ThinkingShimmer>{liveLabel}</ThinkingShimmer>
   );
-  const maskImage = capped
-    ? working
-      ? "linear-gradient(to bottom, transparent, black 12px)"
-      : "linear-gradient(to bottom, transparent, black 12px, black calc(100% - 12px), transparent)"
-    : undefined;
+  const maskImage =
+    capped && (edges.top || edges.bottom)
+      ? `linear-gradient(to bottom, ${edges.top ? "transparent, black 12px" : "black, black"}, ${edges.bottom ? "black calc(100% - 12px), transparent" : "black"})`
+      : undefined;
 
   return (
     <div
@@ -264,21 +303,15 @@ export function AgentActivity({
       >
         <div
           ref={viewportRef}
-          tabIndex={capped && expanded && !working ? 0 : undefined}
+          tabIndex={scrollable ? 0 : undefined}
+          onScroll={handleScroll}
           className={cn(
             "scrollbar-hide pr-1",
-            capped && expanded && !working ? "overflow-y-auto" : "overflow-y-hidden",
+            scrollable ? "overflow-y-auto" : "overflow-y-hidden",
           )}
           style={{ height: viewportHeight, maskImage, WebkitMaskImage: maskImage }}
         >
-          <motion.div
-            ref={contentRef}
-            role="list"
-            initial={false}
-            animate={{ y: streamOffset }}
-            transition={reduce ? { duration: 0 } : SPRING_LAYOUT}
-            className={cn("space-y-0.5 py-2", contentClassName)}
-          >
+          <div ref={contentRef} role="list" className={cn("space-y-0.5 py-2", contentClassName)}>
             {rowsMounted ? (
               <AnimatePresence mode="popLayout" initial={firstRender.current}>
                 {items.map((item) => (
@@ -304,7 +337,7 @@ export function AgentActivity({
                 ))}
               </AnimatePresence>
             ) : null}
-          </motion.div>
+          </div>
         </div>
       </AgentDisclosure>
     </div>
