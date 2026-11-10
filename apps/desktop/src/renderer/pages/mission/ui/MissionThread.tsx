@@ -7,7 +7,11 @@ import {
   type Project,
   type Mission,
 } from "@chef/domain";
-import { AgentActivity, type AgentActivityItem } from "@chef/ui/agentui/agent-activity";
+import {
+  AgentActivity,
+  type AgentActivityContentType,
+  type AgentActivityItem,
+} from "@chef/ui/agentui/agent-activity";
 import { MessageScroller } from "@chef/ui/agentui/message-scroller";
 import { StreamingResponse } from "@chef/ui/agentui/streaming-response";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
@@ -56,6 +60,7 @@ import { effortStepText } from "../model/effort-step";
 import { promptDelivery } from "../model/prompt-delivery";
 import type {
   ThreadMessage,
+  ThreadNotice,
   Delegation,
   EffortChange,
   PrimaryActivity,
@@ -107,9 +112,19 @@ function effortItem(id: string, change: EffortChange): AgentActivityItem {
   };
 }
 
-function DelegatedRun({ delegation }: { delegation: Delegation }) {
-  const active = isActive(delegation.status);
-  const label = `Delegated mission · ${delegationStatusLabels[delegation.status]}`;
+const noActivityItems: AgentActivityItem[] = [];
+
+// SAFETY: a collapsed activity renders no rows, so its items are built only once it has been opened.
+function useOpenedOnce() {
+  const [opened, setOpened] = useState(false);
+  const onOpenChange = useCallback((open: boolean) => {
+    if (open) setOpened(true);
+  }, []);
+
+  return [opened, onOpenChange] as const;
+}
+
+function delegationItems(delegation: Delegation): AgentActivityItem[] {
   const items: AgentActivityItem[] = [
     {
       id: `${delegation.id}-mission`,
@@ -133,6 +148,15 @@ function DelegatedRun({ delegation }: { delegation: Delegation }) {
       content: <ResponseMarkdown text={delegation.text} />,
     });
 
+  return items;
+}
+
+const DelegatedRun = memo(function DelegatedRun({ delegation }: { delegation: Delegation }) {
+  const active = isActive(delegation.status);
+  const label = `Delegated mission · ${delegationStatusLabels[delegation.status]}`;
+  const [opened, onOpenChange] = useOpenedOnce();
+  const items = opened ? delegationItems(delegation) : noActivityItems;
+
   return (
     <section
       id={delegationEntryId(delegation.id)}
@@ -142,8 +166,10 @@ function DelegatedRun({ delegation }: { delegation: Delegation }) {
     >
       <AgentActivity
         items={items}
+        contentType="text"
         status={active ? "working" : "complete"}
         expandWhileWorking={false}
+        onOpenChange={onOpenChange}
         activeLabel={label}
         summary={label}
       />
@@ -185,9 +211,13 @@ function DelegatedRun({ delegation }: { delegation: Delegation }) {
         ))}
     </section>
   );
-}
+});
 
-function PrimaryRunActivity({ activity }: { activity: PrimaryActivity }) {
+const PrimaryRunActivity = memo(function PrimaryRunActivity({
+  activity,
+}: {
+  activity: PrimaryActivity;
+}) {
   const active =
     !activity.settled && ["preparing", "running", "awaiting-approval"].includes(activity.status);
 
@@ -214,9 +244,55 @@ function PrimaryRunActivity({ activity }: { activity: PrimaryActivity }) {
             : []),
         ].join(" · ");
 
+  const [opened, onOpenChange] = useOpenedOnce();
+  const items = opened ? primaryActivityItems(activity, active) : noActivityItems;
+
+  return (
+    <section aria-label="Agent activity" className="min-w-0">
+      <AgentActivity
+        items={items}
+        contentType={primaryActivityContent(activity)}
+        status={active ? "working" : "complete"}
+        expandWhileWorking={false}
+        onOpenChange={onOpenChange}
+        maxHeight={208}
+        activeLabel={statusLabels["awaiting-approval"]}
+        renderWorkingStatus={
+          activity.status === "awaiting-approval"
+            ? undefined
+            : () => (
+                <span className="inline-flex items-center gap-1.5">
+                  <CookingPan className="text-muted-foreground" />
+                  <span
+                    key={phrase}
+                    aria-hidden="true"
+                    className="inline-flex transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity"
+                  >
+                    <ThinkingShimmer>{phrase}</ThinkingShimmer>
+                  </span>
+                  <span className="sr-only">Agent working</span>
+                  {activity.tools.length > 0 && (
+                    <ThinkingShimmer className="tabular-nums">· {count}</ThinkingShimmer>
+                  )}
+                </span>
+              )
+        }
+        summary={summary}
+      />
+    </section>
+  );
+});
+
+function primaryActivityContent(activity: PrimaryActivity): AgentActivityContentType {
+  const tools = activity.steps.filter((step) => step.kind === "tool").length;
+
+  return tools === activity.steps.length ? "step" : tools === 0 ? "text" : "mixed";
+}
+
+function primaryActivityItems(activity: PrimaryActivity, active: boolean): AgentActivityItem[] {
   const tools = new Map(activity.tools.map((tool) => [tool.callId, tool]));
 
-  const items = activity.steps.flatMap((step): AgentActivityItem[] => {
+  return activity.steps.flatMap((step): AgentActivityItem[] => {
     if (step.kind === "narration")
       return [{ id: step.id, type: "text", content: <ResponseMarkdown text={step.text} /> }];
 
@@ -293,39 +369,6 @@ function PrimaryRunActivity({ activity }: { activity: PrimaryActivity }) {
       },
     ];
   });
-
-  return (
-    <section aria-label="Agent activity" className="min-w-0">
-      <AgentActivity
-        items={items}
-        status={active ? "working" : "complete"}
-        expandWhileWorking={false}
-        maxHeight={208}
-        activeLabel={statusLabels["awaiting-approval"]}
-        renderWorkingStatus={
-          activity.status === "awaiting-approval"
-            ? undefined
-            : () => (
-                <span className="inline-flex items-center gap-1.5">
-                  <CookingPan className="text-muted-foreground" />
-                  <span
-                    key={phrase}
-                    aria-hidden="true"
-                    className="inline-flex transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity"
-                  >
-                    <ThinkingShimmer>{phrase}</ThinkingShimmer>
-                  </span>
-                  <span className="sr-only">Agent working</span>
-                  {activity.tools.length > 0 && (
-                    <ThinkingShimmer className="tabular-nums">· {count}</ThinkingShimmer>
-                  )}
-                </span>
-              )
-        }
-        summary={summary}
-      />
-    </section>
-  );
 }
 
 function AssistantMarkdown({
@@ -343,6 +386,97 @@ function AssistantMarkdown({
 
   return <ResponseMarkdown text={text} streaming={streaming} renderImage={renderImage} />;
 }
+
+const TranscriptNotice = memo(function TranscriptNotice({ notice }: { notice: ThreadNotice }) {
+  return (
+    <Alert variant={notice.level === "error" ? "destructive" : "default"}>
+      {notice.level === "info" ? (
+        <IconCircleInfo aria-hidden="true" />
+      ) : (
+        <IconExclamationTriangle aria-hidden="true" />
+      )}
+      <AlertDescription>
+        <p className="whitespace-pre-wrap break-words">{notice.text}</p>
+      </AlertDescription>
+    </Alert>
+  );
+});
+
+// SAFETY: props stay identical for a settled message, so a streaming thread re-renders only the message that is still growing.
+const TranscriptMessage = memo(function TranscriptMessage({
+  message,
+  missionId,
+  label,
+  live,
+  streaming,
+  repositories,
+  onReply,
+}: {
+  message: ThreadMessage;
+  missionId: string;
+  label: string;
+  live: boolean;
+  streaming: boolean;
+  repositories: Project["repositories"];
+  onReply(message: ThreadMessage): void;
+}) {
+  return (
+    <Message
+      from={message.role}
+      label={label}
+      context={
+        message.context && (
+          <MessageAttachments
+            missionId={missionId}
+            attachments={unmentionedAttachments(message.context)}
+          />
+        )
+      }
+      actions={
+        message.role === "assistant" && live ? null : (
+          <MessageActions
+            text={message.text}
+            createdAt={message.createdAt}
+            align={message.role === "user" ? "end" : "start"}
+            onReply={message.text.trim() ? () => onReply(message) : undefined}
+          />
+        )
+      }
+    >
+      {message.role === "assistant" ? (
+        <StreamingResponse
+          status={message.responseError ? "error" : live ? "streaming" : "complete"}
+          announce={false}
+          showActions={false}
+        >
+          <AssistantMarkdown
+            missionId={missionId}
+            images={message.images}
+            text={message.text}
+            streaming={streaming}
+          />
+          {!message.text && (
+            <p className="text-muted-foreground">
+              {live ? (
+                <ThinkingShimmer>Waiting for the agent…</ThinkingShimmer>
+              ) : (
+                "No response text was returned."
+              )}
+            </p>
+          )}
+        </StreamingResponse>
+      ) : (
+        <UserMessageText
+          missionId={missionId}
+          attachments={message.context?.attachments ?? []}
+          text={message.text}
+          mentions={message.context?.mentions ?? []}
+          repositories={repositories}
+        />
+      )}
+    </Message>
+  );
+});
 
 const ThreadTranscript = memo(function ThreadTranscript({
   mission,
@@ -367,6 +501,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
   onFollowChange(following: boolean): void;
   viewportRef: RefObject<HTMLElement | null>;
 }) {
+  const agentLabel = mission.harnessId ? harnessName(mission.harnessId) : "Agent";
   const responseIssue = Match.value(thread.status).pipe(
     Match.when("failed", () => "Response failed"),
     Match.when("interrupted", () => "Response interrupted"),
@@ -405,97 +540,23 @@ const ThreadTranscript = memo(function ThreadTranscript({
             delegation: (delegation) => (
               <DelegatedRun key={delegation.id} delegation={delegation} />
             ),
-            notice: (notice) => (
-              <Alert key={notice.id} variant={notice.level === "error" ? "destructive" : "default"}>
-                {notice.level === "info" ? (
-                  <IconCircleInfo aria-hidden="true" />
-                ) : (
-                  <IconExclamationTriangle aria-hidden="true" />
-                )}
-                <AlertDescription>
-                  <p className="whitespace-pre-wrap break-words">{notice.text}</p>
-                </AlertDescription>
-              </Alert>
-            ),
-            message: (message) =>
-              message.role === "assistant" &&
-              !message.text &&
-              active &&
-              !message.complete ? null : (
-                <Message
+            notice: (notice) => <TranscriptNotice key={notice.id} notice={notice} />,
+            message: (message) => {
+              const live = active && !message.complete;
+
+              return message.role === "assistant" && !message.text && live ? null : (
+                <TranscriptMessage
                   key={message.id}
-                  from={message.role}
-                  label={
-                    message.role === "user"
-                      ? "You"
-                      : mission.harnessId
-                        ? harnessName(mission.harnessId)
-                        : "Agent"
-                  }
-                  context={
-                    message.context && (
-                      <MessageAttachments
-                        missionId={mission.id}
-                        attachments={unmentionedAttachments(message.context)}
-                      />
-                    )
-                  }
-                  actions={
-                    message.role === "assistant" && active && !message.complete ? null : (
-                      <MessageActions
-                        text={message.text}
-                        createdAt={message.createdAt}
-                        align={message.role === "user" ? "end" : "start"}
-                        onReply={message.text.trim() ? () => onReply(message) : undefined}
-                      />
-                    )
-                  }
-                >
-                  {message.role === "assistant" ? (
-                    <StreamingResponse
-                      status={
-                        message.responseError
-                          ? "error"
-                          : active && !message.complete
-                            ? "streaming"
-                            : "complete"
-                      }
-                      announce={false}
-                      showActions={false}
-                    >
-                      <AssistantMarkdown
-                        missionId={mission.id}
-                        images={message.images}
-                        text={message.text}
-                        streaming={
-                          active &&
-                          !message.complete &&
-                          !message.responseError &&
-                          !thread.loading &&
-                          !thread.error
-                        }
-                      />
-                      {!message.text && (
-                        <p className="text-muted-foreground">
-                          {active && !message.complete ? (
-                            <ThinkingShimmer>Waiting for the agent…</ThinkingShimmer>
-                          ) : (
-                            "No response text was returned."
-                          )}
-                        </p>
-                      )}
-                    </StreamingResponse>
-                  ) : (
-                    <UserMessageText
-                      missionId={mission.id}
-                      attachments={message.context?.attachments ?? []}
-                      text={message.text}
-                      mentions={message.context?.mentions ?? []}
-                      repositories={project.repositories}
-                    />
-                  )}
-                </Message>
-              ),
+                  message={message}
+                  missionId={mission.id}
+                  label={message.role === "user" ? "You" : agentLabel}
+                  live={live}
+                  streaming={live && !message.responseError && !thread.loading && !thread.error}
+                  repositories={project.repositories}
+                  onReply={onReply}
+                />
+              );
+            },
           }),
         ),
       )}
