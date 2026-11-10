@@ -1,7 +1,18 @@
 import { Schema } from "effect";
-import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  memo,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import Markdown, { type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
+
+import { markdownChunkStarts } from "../lib/markdown-chunks";
 
 const markdownPlugins = [remarkGfm];
 
@@ -97,12 +108,12 @@ type MarkdownNode = {
   position?: { start: { offset?: number }; end: { offset?: number } };
 };
 
-function fragmentProse(node: MarkdownNode, text: string, boundaries: number[]) {
+function fragmentProse(node: MarkdownNode, text: string, boundaries: number[], base: number) {
   if (!node.children || node.tagName === "code" || node.tagName === "pre") return;
 
   node.children = node.children.flatMap((child) => {
     if (child.type !== "text") {
-      fragmentProse(child, text, boundaries);
+      fragmentProse(child, text, boundaries, base);
 
       return [child];
     }
@@ -125,11 +136,68 @@ function fragmentProse(node: MarkdownNode, text: string, boundaries: number[]) {
     return offsets.slice(0, -1).map((offset, index) => ({
       type: "element",
       tagName: "span",
-      properties: { "data-stream-fragment": offset },
+      properties: { "data-stream-fragment": base + offset },
       children: [{ type: "text", value: text.slice(offset, offsets[index + 1]) }],
     }));
   });
 }
+
+// SAFETY: a chunk re-parses only when its own source or stream boundaries change, so a streamed reply parses its growing last chunk instead of the whole text on every delta.
+const MarkdownChunk = memo(function MarkdownChunk({
+  source,
+  base,
+  cuts,
+  fragmented,
+  components,
+}: {
+  source: string;
+  base: number;
+  cuts: string;
+  fragmented: boolean;
+  components: Components;
+}) {
+  const plugins = useMemo(() => {
+    const boundaries = cuts === "" ? [] : cuts.split(",").map(Number);
+
+    return [
+      () => (tree: MarkdownNode) => {
+        if (fragmented) fragmentProse(tree, source, boundaries, base);
+      },
+    ];
+  }, [source, base, cuts, fragmented]);
+
+  return (
+    <Markdown
+      remarkPlugins={markdownPlugins}
+      rehypePlugins={plugins}
+      skipHtml
+      urlTransform={safeLink}
+      components={components}
+    >
+      {source}
+    </Markdown>
+  );
+});
+
+function chunkCuts(starts: ReadonlyArray<number>, end: number, boundaries: ReadonlyArray<number>) {
+  const cuts: string[] = [];
+  let next = 0;
+
+  for (const [index, start] of starts.entries()) {
+    const limit = starts[index + 1] ?? end;
+    const own: number[] = [];
+
+    while (next < boundaries.length && boundaries[next]! <= start) next++;
+    for (; next < boundaries.length && boundaries[next]! < limit; next++)
+      own.push(boundaries[next]! - start);
+
+    cuts.push(own.join(","));
+  }
+
+  return cuts;
+}
+
+const wholeText = [0];
 
 export const ResponseMarkdown = memo(function ResponseMarkdown({
   text,
@@ -145,6 +213,10 @@ export const ResponseMarkdown = memo(function ResponseMarkdown({
     streaming,
     boundaries: [],
   });
+
+  const [streamed, setStreamed] = useState(streaming);
+
+  if (streaming && !streamed) setStreamed(true);
 
   const container = useRef<HTMLDivElement>(null);
   const committed = useRef({ text, streaming });
@@ -168,14 +240,18 @@ export const ResponseMarkdown = memo(function ResponseMarkdown({
   }
 
   const boundaries = current.boundaries;
-  const plugins = useMemo(
-    () => [
-      () => (tree: MarkdownNode) => {
-        if (streaming || boundaries.length > 0) fragmentProse(tree, text, boundaries);
-      },
-    ],
-    [text, boundaries, streaming],
+  // SAFETY: only a reply that streamed in this session is chunked; restored history keeps the single whole-text parse.
+  const starts = useMemo(
+    () => (streamed ? markdownChunkStarts(text) : wholeText),
+    [streamed, text],
   );
+
+  const cuts = useMemo(
+    () => chunkCuts(starts, text.length, boundaries),
+    [starts, text, boundaries],
+  );
+
+  const fragmented = streaming || boundaries.length > 0;
 
   const components = useMemo<Components>(
     () =>
@@ -242,15 +318,18 @@ export const ResponseMarkdown = memo(function ResponseMarkdown({
 
   return (
     <div ref={container}>
-      <Markdown
-        remarkPlugins={markdownPlugins}
-        rehypePlugins={plugins}
-        skipHtml
-        urlTransform={safeLink}
-        components={components}
-      >
-        {text}
-      </Markdown>
+      {starts.map((start, index) => (
+        <Fragment key={start}>
+          {index > 0 && "\n"}
+          <MarkdownChunk
+            source={text.slice(start, starts[index + 1] ?? text.length)}
+            base={start}
+            cuts={cuts[index] ?? ""}
+            fragmented={fragmented}
+            components={components}
+          />
+        </Fragment>
+      ))}
     </div>
   );
 });
