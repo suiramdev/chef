@@ -1,3 +1,4 @@
+import type { Snapshot } from "@chef/protocol";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
@@ -12,6 +13,7 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from "@chef/ui/componen
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { desktop, DesktopStateContext, type DesktopView } from "../shared/api";
+import { reuseEqual } from "../shared/lib/reuse-equal";
 import { useEnvironmentStore } from "../shared/model";
 import { Navigation } from "./Navigation";
 import { Notifications } from "./Notifications";
@@ -24,6 +26,24 @@ export function Layout() {
   const hadConnected = useRef(false);
   const disconnected = useRef(false);
   const generation = useRef(0);
+  const shownRevision = useRef(0);
+  // SAFETY: a snapshot no newer than the one shown is a duplicate or arrived out of order; applying it would redo the whole render or roll the view back. Unchanged entities keep their identity so only what changed re-renders.
+  const show = useCallback((snapshot: Snapshot) => {
+    hadConnected.current = true;
+    setConnectionLost(false);
+
+    if (snapshot.revision <= shownRevision.current) return;
+    shownRevision.current = snapshot.revision;
+    useEnvironmentStore
+      .getState()
+      .syncAccounts(snapshot.agentAccounts.map((account) => account.id));
+
+    setView((current) => ({
+      status: "ready",
+      snapshot: current.status === "ready" ? reuseEqual(current.snapshot, snapshot) : snapshot,
+    }));
+  }, []);
+
   const refresh = useCallback(async () => {
     const request = ++generation.current;
     setView((current) => (current.status === "ready" ? current : { status: "loading" }));
@@ -31,32 +51,19 @@ export function Layout() {
     try {
       const snapshot = await desktop.request({ type: "snapshot" });
 
-      if (request !== generation.current) return;
-      hadConnected.current = true;
-      setConnectionLost(false);
-      useEnvironmentStore
-        .getState()
-        .syncAccounts(snapshot.agentAccounts.map((account) => account.id));
-
-      setView({ status: "ready", snapshot });
+      if (request === generation.current) show(snapshot);
     } catch {
       if (request === generation.current) {
         setConnectionLost(true);
         setView((current) => (current.status === "ready" ? current : { status: "error" }));
       }
     }
-  }, []);
+  }, [show]);
 
   useEffect(() => {
     const unsubscribeSnapshot = desktop.onSnapshotChange((snapshot) => {
       generation.current++;
-      hadConnected.current = true;
-      setConnectionLost(false);
-      useEnvironmentStore
-        .getState()
-        .syncAccounts(snapshot.agentAccounts.map((account) => account.id));
-
-      setView({ status: "ready", snapshot });
+      show(snapshot);
     });
 
     const unsubscribeConnection = desktop.onConnectionChange(({ connected }) => {
@@ -66,6 +73,7 @@ export function Layout() {
         }
 
         generation.current++;
+        shownRevision.current = 0;
         setConnectionLost(true);
         setView((current) => (current.status === "ready" ? current : { status: "error" }));
       } else if (disconnected.current) {
@@ -87,7 +95,7 @@ export function Layout() {
       unsubscribeConnection();
       unsubscribeLogin();
     };
-  }, [refresh]);
+  }, [refresh, show]);
 
   usePageTabsSync(view);
 

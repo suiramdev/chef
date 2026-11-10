@@ -47,9 +47,10 @@ function RephraseForm({ settings }: { settings: Settings }) {
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
 
+  // SAFETY: every snapshot re-checks a stale model list; an unchanged account keeps its identity, so the snapshot itself is the trigger.
   useEffect(() => {
     if (account) loadAccountModels(account.id);
-  }, [account, loadAccountModels]);
+  }, [view, account, loadAccountModels]);
 
   useEffect(() => {
     if (!editing) setInstructions(settings.instructions);

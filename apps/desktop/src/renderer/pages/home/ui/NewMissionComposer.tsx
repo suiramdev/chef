@@ -158,9 +158,10 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
     if (!document.activeElement?.closest('[role="tablist"]')) composer.current?.focus();
   }, [visit]);
 
+  // SAFETY: every snapshot re-checks stale account statuses; unchanged accounts keep their identity, so the snapshot itself is the trigger.
   useEffect(() => {
     loadAccounts();
-  }, [agentAccounts, loadAccounts]);
+  }, [view, loadAccounts]);
 
   useEffect(() => {
     if (agentAccountId !== null) return;

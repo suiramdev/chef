@@ -29,9 +29,10 @@ export function AgentAccountsSettings() {
   const load = account ? accountStatuses[account.id] : undefined;
   const checking = !load || load.loading;
 
+  // SAFETY: every snapshot re-checks stale account statuses; unchanged accounts keep their identity, so the snapshot itself is the trigger.
   useEffect(() => {
     loadAccounts();
-  }, [accounts, loadAccounts]);
+  }, [view, loadAccounts]);
 
   if (view.status !== "ready") return null;
 
