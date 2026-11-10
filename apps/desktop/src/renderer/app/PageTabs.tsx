@@ -2,9 +2,17 @@ import { IconCrossSmall } from "@central-icons-react/round-outlined-radius-3-str
 import { Button } from "@chef/ui/components/button";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { useRouter, useRouterState } from "@tanstack/react-router";
-import { Activity, useEffect, useLayoutEffect } from "react";
+import {
+  Activity,
+  memo,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type ReactNode,
+} from "react";
 
-import type { DesktopView } from "../shared/api";
+import { DesktopStateContext, type DesktopView } from "../shared/api";
 import { PageTabContext, useTabReorder } from "../shared/model";
 import { TabContextMenu } from "../shared/ui/tab-context-menu";
 import { TabReorderStatus } from "../shared/ui/tab-reorder-status";
@@ -150,12 +158,23 @@ export function PageTabBar({ view }: { view: DesktopView }) {
   );
 }
 
-export function PageTabPanels() {
-  const tabs = usePageTabsStore((state) => state.tabs);
-  const activeId = usePageTabsStore((state) => state.activeId);
+// SAFETY: a hidden tab keeps the workspace state it had when it was last shown, so a snapshot re-renders only the visible page instead of every open tab; the tab catches up in the render that shows it.
+function TabDesktopState({ active, children }: { active: boolean; children: ReactNode }) {
+  const latest = useContext(DesktopStateContext);
+  const [shown, setShown] = useState(latest);
 
-  return tabs.map((tab) => (
-    <Activity key={tab.id} mode={tab.id === activeId ? "visible" : "hidden"}>
+  if (active && shown !== latest) setShown(latest);
+
+  return (
+    <DesktopStateContext.Provider value={active ? latest : shown}>
+      {children}
+    </DesktopStateContext.Provider>
+  );
+}
+
+const TabPanel = memo(function TabPanel({ tab, active }: { tab: PageTab; active: boolean }) {
+  return (
+    <Activity mode={active ? "visible" : "hidden"}>
       <ScrollArea
         role="tabpanel"
         id={`page-panel-${tab.id}`}
@@ -163,9 +182,20 @@ export function PageTabPanels() {
         className="min-h-0 flex-1"
       >
         <div className="flex h-full flex-col">
-          <PageTabContext.Provider value={tab.id}>{renderPage(tab.match)}</PageTabContext.Provider>
+          <TabDesktopState active={active}>
+            <PageTabContext.Provider value={tab.id}>
+              {renderPage(tab.match)}
+            </PageTabContext.Provider>
+          </TabDesktopState>
         </div>
       </ScrollArea>
     </Activity>
-  ));
+  );
+});
+
+export function PageTabPanels() {
+  const tabs = usePageTabsStore((state) => state.tabs);
+  const activeId = usePageTabsStore((state) => state.activeId);
+
+  return tabs.map((tab) => <TabPanel key={tab.id} tab={tab} active={tab.id === activeId} />);
 }
