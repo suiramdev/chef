@@ -44,7 +44,7 @@ await runPromise(
             const pi = scriptedPi();
             const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
             const threads = new Threads(database, dataDirectory, accounts, {
-              answered: new Set(["auto-question", "ask-bash"]),
+              answered: new Set(["auto-question", "ask-bash", "yolo-removal"]),
             });
 
             await mkdir(build);
@@ -118,12 +118,49 @@ await runPromise(
             await threads.completed(ask);
             assert.deepEqual(threads.requestedCallIds(ask.id), ["ask-bash"]);
             await assert.rejects(access(build), { code: "ENOENT" });
+
+            // SAFETY: the critical removal names a path that does not exist, so nothing is lost even if a regression let it run.
+            const npmrc = path.join(workspace, ".npmrc");
+            const removal = "rm -rf /chef-yolo-fixture-missing";
+
+            await access(notes);
+            pi.script(
+              act(bash("yolo-reset", "git add -A && git reset --hard")),
+              act(write("yolo-write", npmrc, "save-exact=true")),
+              act(bash("yolo-removal", removal)),
+              reply("Reset."),
+            );
+
+            const yolo = await threads.start(projectId, agentAccountId, "yolo", "Reset it all.");
+
+            assert.equal(yolo.approvalMode, "yolo");
+
+            const critical = await threads.approval("yolo-removal");
+
+            assert.equal(critical.reason, "Removes a critical path: /chef-yolo-fixture-missing.");
+            assert.equal(critical.alwaysAllow, undefined);
+            await threads.manager.respond(yolo.id, critical.approvalId, "deny");
+
+            await threads.completed(yolo);
+            assert.deepEqual(threads.requestedCallIds(yolo.id), ["yolo-removal"]);
+            await assert.rejects(access(notes), { code: "ENOENT" });
+            assert.equal(await readFile(npmrc, "utf8"), "save-exact=true");
+
+            const stored = (await database.snapshot()).missions;
+
+            assert.deepEqual(
+              [auto, ask, yolo].map(
+                ({ id }) => stored.find((mission) => mission.id === id)?.approvalMode,
+              ),
+              ["auto", "ask", "yolo"],
+            );
+
             assert.equal(pi.unanswered(), 0);
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 
         process.stdout.write(
-          "Auto mode ran Pi's bash and write without approval; ask mode and questions still asked.\n",
+          "Auto mode ran Pi's bash and write without approval; ask mode and questions still asked; YOLO ran a hard reset and a sensitive edit and only asked before a critical removal.\n",
         );
       }),
     (directory) =>

@@ -5,7 +5,6 @@ import type { Database } from "@chef/database";
 import {
   type AgentAccount,
   AgentHarnessId,
-  ApprovalMode,
   type Bot,
   botDescriptionLimit,
   botInstructionsLimit,
@@ -76,7 +75,7 @@ const ProposedSheet = Schema.Struct({
   description: CookSheet.fields.description,
   instructions: CookSheet.fields.instructions,
   harnessId: AgentHarnessId,
-  approvalMode: ApprovalMode,
+  approvalMode: CookSheet.fields.approvalMode,
   availability: Schema.Struct({
     type: Schema.Literals(["everywhere", "outside-projects", "selected-projects"]),
     projectIds: Schema.Array(Schema.String),

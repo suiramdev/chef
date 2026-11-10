@@ -1504,6 +1504,15 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`PRAGMA user_version = 17`;
             }
 
+            // SAFETY: YOLO is stored beside approval_mode as a boolean, with approval_mode kept at 'auto', so the column's CHECK (ask, auto) stays as it is and a build without YOLO reads the mission as auto. Idempotent and outside user_version, so it never competes for a version number with another branch.
+            const approvalColumns = (yield* sql<{
+              name: string;
+            }>`PRAGMA table_info(missions)`).map((column) => column.name);
+
+            if (!approvalColumns.includes("approval_yolo"))
+              yield* sql`ALTER TABLE missions ADD COLUMN approval_yolo INTEGER NOT NULL DEFAULT 0
+                CHECK (approval_yolo IN (0, 1))`;
+
             yield* sql`INSERT OR IGNORE INTO machine (singleton, id) VALUES (1, ${randomUUID()})`;
             const violations = yield* sql`PRAGMA foreign_key_check`;
 
@@ -1806,6 +1815,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             effort: string | null;
             effortAuto: number;
             approvalMode: string;
+            approvalYolo: number;
             layout: string;
             lastActivityAt: string;
             lastReadAt: string | null;
@@ -1813,7 +1823,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           }>`
             SELECT id, project_id AS projectId, name, mode, harness_id AS harnessId,
               agent_account_id AS agentAccountId, model, effort, effort_auto AS effortAuto,
-              approval_mode AS approvalMode,
+              approval_mode AS approvalMode, approval_yolo AS approvalYolo,
               layout_json AS layout, last_activity_at AS lastActivityAt,
               last_read_at AS lastReadAt, archived_at AS archivedAt
             FROM missions ORDER BY name, id`;
@@ -1877,9 +1887,11 @@ export async function openDatabase(filename: string): Promise<Database> {
             machine,
             agentAccounts: Schema.decodeUnknownSync(Schema.Array(AgentAccount))(agentAccounts),
             missions: Schema.decodeUnknownSync(Schema.Array(Mission))(
-              missions.map(({ layout, effortAuto, ...mission }) => ({
+              missions.map(({ layout, effortAuto, approvalMode, approvalYolo, ...mission }) => ({
                 ...mission,
                 effortAuto: effortAuto === 1,
+                // SAFETY: the flag only widens a mission stored as auto; a build without YOLO that set it back to ask stays ask.
+                approvalMode: approvalYolo === 1 && approvalMode === "auto" ? "yolo" : approvalMode,
                 workspaces: byMission.get(mission.id) ?? [],
                 layout: Schema.decodeUnknownSync(Schema.fromJsonString(MissionLayout))(layout),
               })),
@@ -2595,6 +2607,7 @@ export async function openDatabase(filename: string): Promise<Database> {
         .runPromiseExit(
           Effect.gen(function* () {
             const mission = Schema.decodeUnknownSync(Mission)(input);
+            const yolo = mission.approvalMode === "yolo";
             const sql = yield* SqlClient.SqlClient;
 
             return yield* sql.withTransaction(
@@ -2609,10 +2622,11 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                 if (create) {
                   yield* sql`INSERT INTO missions
-                (id, project_id, name, mode, harness_id, agent_account_id, model, effort, effort_auto, approval_mode, layout_json,
-                  last_activity_at, last_read_at, archived_at)
+                (id, project_id, name, mode, harness_id, agent_account_id, model, effort, effort_auto, approval_mode,
+                  approval_yolo, layout_json, last_activity_at, last_read_at, archived_at)
               VALUES (${mission.id}, ${mission.projectId}, ${mission.name}, ${mission.mode}, ${mission.harnessId},
-                ${mission.agentAccountId}, ${mission.model}, ${mission.effort}, ${mission.effortAuto ? 1 : 0}, ${mission.approvalMode},
+                ${mission.agentAccountId}, ${mission.model}, ${mission.effort}, ${mission.effortAuto ? 1 : 0},
+                ${yolo ? "auto" : mission.approvalMode}, ${yolo ? 1 : 0},
                 ${JSON.stringify(mission.layout)}, ${mission.lastActivityAt}, ${mission.lastReadAt},
                 ${mission.archivedAt})`;
 
@@ -2639,7 +2653,8 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                   yield* sql`UPDATE missions SET model = ${mission.model}, effort = ${mission.effort},
                     effort_auto = ${mission.effortAuto ? 1 : 0},
-                    approval_mode = ${mission.approvalMode},
+                    approval_mode = ${yolo ? "auto" : mission.approvalMode},
+                    approval_yolo = ${yolo ? 1 : 0},
                     last_activity_at = ${now}, last_read_at = ${now}
                     WHERE id = ${mission.id}`;
                 }

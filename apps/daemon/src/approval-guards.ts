@@ -10,6 +10,8 @@ export interface GuardContext {
   workspaces: readonly string[];
   protectedDirectories: readonly string[];
   home?: string;
+  // SAFETY: YOLO keeps only the guards against removing a critical path, administrator privileges and running a downloaded script; the original checkout, sensitive files and destructive git stop asking.
+  criticalOnly?: boolean;
 }
 
 export function inside(root: string, path: string): boolean {
@@ -434,6 +436,25 @@ const interpreters: ReadonlySet<string> = new Set([
 ]);
 
 const downloaders: ReadonlySet<string> = new Set(["curl", "wget"]);
+
+// SAFETY: these options name the program inline, as a module or as a file, which leaves piped input as plain data. Each pattern only accepts value-less flags before the letter, so an option's value never reads as one.
+const inlineProgram: Readonly<Record<string, RegExp>> = {
+  node: /^(-e|-p|-pe|--eval|--print)(=|$)/,
+  perl: /^-[0-9acflnpsStTuUwWX]*[eE]/,
+  php: /^-[BEFRfr]$/,
+  python: /^-[bBdEiIOPqRsSuvx]*[cm]/,
+  python3: /^-[bBdEiIOPqRsSuvx]*[cm]/,
+  ruby: /^-[0-9adlnpsSvwWy]*e/,
+};
+
+const stdinOperands: ReadonlySet<string> = new Set([
+  "-",
+  "--",
+  "/dev/fd/0",
+  "/dev/stdin",
+  "/proc/self/fd/0",
+]);
+
 const elevators: ReadonlySet<string> = new Set(["doas", "su", "sudo"]);
 
 const keywords: ReadonlySet<string> = new Set([
@@ -498,7 +519,8 @@ function critical(shell: Shell, path: string): boolean {
     inside(path, home) ||
     inside(path, context.cwd) ||
     (shell.cwd !== null && inside(path, shell.cwd)) ||
-    context.workspaces.some((workspace) => inside(path, workspace))
+    context.workspaces.some((workspace) => inside(path, workspace)) ||
+    checkoutPath(context, path)
   );
 }
 
@@ -609,6 +631,32 @@ const wrappers: ReadonlySet<string> = new Set([
   "xargs",
 ]);
 
+// SAFETY: an interpreter runs its piped input unless inline code or a script file names the program. A word right after an option may be that option's value, so it never counts as the script; when in doubt the input counts as the program.
+function runsPipedInput(shell: Shell, program: string, args: readonly Word[]): boolean {
+  const shellProgram = shells.has(program);
+  const inline = shellProgram ? /^-[a-zA-Z]*c/ : inlineProgram[program];
+  let optionValue = false;
+
+  for (const word of args) {
+    const value = evaluate(shell, word);
+
+    if (stdinOperands.has(value)) return true;
+
+    if (/^[-+]/.test(value)) {
+      if (inline?.test(value)) return false;
+      if (shellProgram && /^-[a-zA-Z]*s/.test(value)) return true;
+
+      optionValue = true;
+    } else if (value !== "") {
+      if (!optionValue) return false;
+
+      optionValue = false;
+    }
+  }
+
+  return true;
+}
+
 function scriptsIn(words: readonly Word[]): Script[] {
   return words.flatMap((word) =>
     word.parts.flatMap((part) => (part.kind === "subst" ? [part.script] : [])),
@@ -651,18 +699,17 @@ function analyzeCommand(shell: Shell, script: Script, command: Command): string 
     if (reason) return reason;
   }
 
-  for (const word of [...command.words, ...command.outputs]) {
-    const value = evaluate(shell, word);
+  const { criticalOnly = false } = shell.context;
 
-    if (!value.includes("/") && !value.startsWith("~") && value !== "." && value !== "..") continue;
-
-    const path = located(shell, value.replace(/^--?[\w-]+=/, ""));
+  // SAFETY: a command may read or name the original checkout freely, like any path on disk; only a redirect that writes into it asks. Edit and Write tools into the checkout still ask through fileEditGuard.
+  for (const output of criticalOnly ? [] : command.outputs) {
+    const path = located(shell, evaluate(shell, output));
 
     if (path !== null && checkoutPath(shell.context, path))
-      return "Touches the Repository's original checkout.";
+      return "Writes to the Repository's original checkout.";
   }
 
-  for (const output of command.outputs) {
+  for (const output of criticalOnly ? [] : command.outputs) {
     const path = located(shell, evaluate(shell, output));
 
     if (path !== null && sensitivePath(path, shell.context.workspaces, shell.home))
@@ -711,6 +758,7 @@ function analyzeCommand(shell: Shell, script: Script, command: Command): string 
   }
 
   let elevated = false;
+  let spreadsInput = false;
 
   for (;;) {
     const first = words[0];
@@ -720,6 +768,7 @@ function analyzeCommand(shell: Shell, script: Script, command: Command): string 
 
     if (!wrappers.has(program)) break;
     if (elevators.has(program)) elevated = true;
+    if (program === "xargs") spreadsInput = true;
     const takesArgument = optionArguments[program] ?? new Set<string>();
     let index = 1;
 
@@ -763,7 +812,7 @@ function analyzeCommand(shell: Shell, script: Script, command: Command): string 
   }
 
   if (program === "rmdir") return removalGuard(shell, args, false);
-  if (program === "git") return gitGuard(shell, args);
+  if (program === "git") return criticalOnly ? null : gitGuard(shell, args);
 
   if (program === "cd") {
     const target = args[0];
@@ -781,9 +830,11 @@ function analyzeCommand(shell: Shell, script: Script, command: Command): string 
   }
 
   if (interpreters.has(program)) {
-    const stage = script.commands.filter(
-      (item) => item.pipeline === command.pipeline && item !== command,
-    );
+    // SAFETY: `xargs` turns piped input into arguments, any of which can be the program.
+    const stage =
+      spreadsInput || runsPipedInput(shell, program, args)
+        ? script.commands.filter((item) => item.pipeline === command.pipeline && item !== command)
+        : [];
 
     const feeds = [
       ...stage.flatMap((item) => names({ commands: [item] })),
@@ -829,8 +880,7 @@ export function actionGuard(
   action: AgentApprovalAction | undefined,
 ): string | null {
   if (!action) return null;
+  if (action.kind === "command") return commandGuard(context, action.command);
 
-  return action.kind === "file-edit"
-    ? fileEditGuard(context, action.path)
-    : commandGuard(context, action.command);
+  return context.criticalOnly ? null : fileEditGuard(context, action.path);
 }

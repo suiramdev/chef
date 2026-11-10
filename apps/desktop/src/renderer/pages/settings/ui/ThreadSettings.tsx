@@ -4,6 +4,7 @@ import { IconHand5Finger } from "@central-icons-react/round-outlined-radius-3-st
 import { IconListBullets } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconListBullets";
 import { IconShield } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShield";
 import { IconShieldCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShieldCheck";
+import { IconZap } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconZap";
 import {
   threadApprovalMode,
   type ApprovalMode,
@@ -34,16 +35,26 @@ const deliveries = [
 
 const approvals = [
   {
-    value: "auto",
-    label: "Auto",
-    icon: IconShieldCheck,
-    description: "Agents run commands and edit files without asking first.",
-  },
-  {
     value: "ask",
     label: "Ask",
     icon: IconHand5Finger,
     description: "Agents wait for your approval before running commands or editing files.",
+    announcement: "Agents now ask before acting.",
+  },
+  {
+    value: "auto",
+    label: "Auto",
+    icon: IconShieldCheck,
+    description: "Agents run commands and edit files without asking, except for risky actions.",
+    announcement: "Agents now act without asking for approval.",
+  },
+  {
+    value: "yolo",
+    label: "YOLO",
+    icon: IconZap,
+    description:
+      "Agents never ask, except before removing a critical path, running as administrator or running a downloaded script.",
+    announcement: "Agents now act without asking, except for the most dangerous commands.",
   },
 ] as const;
 
@@ -122,9 +133,7 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
 
     void save(
       { ...settings, approvalMode: next },
-      next === "auto"
-        ? "Agents now act without asking for approval."
-        : "Agents now ask before acting.",
+      approvals.find((item) => item.value === next)!.announcement,
     );
   }
 

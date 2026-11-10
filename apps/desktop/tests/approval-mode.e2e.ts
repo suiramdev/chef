@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+
 import type { ThreadEvent } from "@chef/domain";
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
@@ -32,8 +35,8 @@ async function events(window: Page, missionId: string): Promise<ThreadEvent[]> {
   }
 }
 
-test("the approval setting defaults to auto, runs commands without approval cards, survives restart, and switching to ask restores approvals", async () => {
-  test.setTimeout(120_000);
+test("the approval setting defaults to auto, runs commands without approval cards, survives restart, switching to ask restores approvals, and YOLO only asks before a critical command", async () => {
+  test.setTimeout(150_000);
   await withPiDesktop(async (desktop, pi) => {
     const prompt = "fixture:primary-approval";
 
@@ -184,5 +187,72 @@ test("the approval setting defaults to auto, runs commands without approval card
     await expect(
       activity.last().getByRole("button", { name: "1 tool · 1 completed", exact: true }),
     ).toBeVisible();
+
+    // SAFETY: the critical removal names a path that does not exist, so nothing is lost even if a regression let it run.
+    const yoloPrompt = "fixture:yolo-approval";
+    const sensitive = path.join(desktop.directory, ".npmrc");
+    const removal = "rm -rf /chef-yolo-e2e-missing";
+
+    pi.server.script(yoloPrompt, (sent, step) =>
+      step === 0
+        ? { toolCall: { name: "bash", arguments: { command: `printf yolo-check > ${sensitive}` } } }
+        : step === 1
+          ? { toolCall: { name: "bash", arguments: { command: removal } } }
+          : {
+              text: lastToolResult(sent)?.includes("denied")
+                ? "The critical removal was denied."
+                : "The critical removal ran.",
+            },
+    );
+
+    await window.evaluate(() => {
+      location.hash = "/settings/general";
+    });
+
+    const yoloOption = setting.getByRole("button", { name: "YOLO", exact: true });
+
+    await yoloOption.click();
+
+    await expect(yoloOption).toHaveAttribute("aria-pressed", "true");
+    await expect(askOption).toHaveAttribute("aria-pressed", "false");
+    await expect(
+      window.getByText(
+        "Agents never ask, except before removing a critical path, running as administrator or running a downloaded script.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    await expect
+      .poll(async () => (await snapshot(window)).threadSettings.approvalMode)
+      .toBe("yolo");
+
+    await window.evaluate((missionId) => {
+      location.hash = `/missions/${missionId}`;
+    }, mission.id);
+
+    await expect(window.getByRole("heading", { name: mission.name, exact: true })).toBeVisible();
+
+    await chat.getByLabel("Message", { exact: true }).fill(yoloPrompt);
+    await chat.getByRole("button", { name: "Send message", exact: true }).click();
+
+    await expect(approval).toBeVisible({ timeout: 20_000 });
+    await expect(approval.locator("pre")).toHaveText(removal);
+    await expect(approval).toContainText("Removes a critical path: /chef-yolo-e2e-missing.");
+
+    expect(await readFile(sensitive, "utf8")).toBe("yolo-check");
+    expect(
+      (await events(window, mission.id)).filter((event) => event.type === "approval-requested"),
+    ).toHaveLength(2);
+
+    await approval.getByRole("button", { name: "Deny", exact: true }).click();
+
+    await expect(approval).toHaveCount(0);
+    await expect(messages.last()).toContainText("The critical removal was denied.");
+    await expect
+      .poll(
+        async () =>
+          (await snapshot(window)).missions.find((item) => item.id === mission.id)?.approvalMode,
+      )
+      .toBe("yolo");
   });
 });

@@ -190,9 +190,15 @@ export const EffortDirection = Schema.Literals(["raise", "lower"]);
 
 export type EffortDirection = typeof EffortDirection.Type;
 
-export const ApprovalMode = Schema.Literals(["ask", "auto"]);
+// SAFETY: "yolo" is auto with only the critical guards left (critical removals, administrator privileges, downloaded scripts); every other action runs without asking.
+export const ApprovalMode = Schema.Literals(["ask", "auto", "yolo"]);
 
 export type ApprovalMode = typeof ApprovalMode.Type;
+
+// SAFETY: YOLO is only ever the developer's own choice in Settings; a cook sheet, which an assistant model can draft, carries ask or auto.
+export const BotApprovalMode = Schema.Literals(["ask", "auto"]);
+
+export type BotApprovalMode = typeof BotApprovalMode.Type;
 
 export const ModelPreference = Schema.Struct({
   id: ModelId,
@@ -1159,7 +1165,7 @@ export const Bot = Schema.Struct({
   agentAccountId: Schema.NullOr(UUID),
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
-  approvalMode: ApprovalMode,
+  approvalMode: BotApprovalMode,
   skills: Schema.Array(SkillName),
   mcpServers: Schema.Array(McpServerName),
   availability: BotAvailability,
