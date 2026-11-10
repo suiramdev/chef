@@ -9,7 +9,8 @@
     "package": "bun run --cwd ../daemon build && bun run build && node tooling/package.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test:e2e": "bun run package && playwright test --config playwright.config.ts",
-    "test:terminals": "bun run package && playwright test --config playwright.config.ts terminals.e2e.ts"
+    "test:terminals": "bun run package && playwright test --config playwright.config.ts terminals.e2e.ts",
+    "bench:memory": "bun run package && playwright test --config playwright.bench.config.ts"
   },
   "dependencies": {
     "@central-icons-react/round-filled-radius-3-stroke-2": "^1.2.1",
