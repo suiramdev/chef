@@ -1446,6 +1446,15 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
           "| Markdown | Passed |",
           "| Replay | Durable |",
           "",
+          "```mermaid",
+          "graph LR",
+          "  Draft --> Review",
+          "```",
+          "",
+          "$$",
+          "E = mc^2",
+          "$$",
+          "",
           "[HTTPS guide](https://chef-markdown.invalid/guide)",
           "[HTTP guide](http://chef-markdown.invalid/guide)",
           "[Email reviewer](mailto:reviewer@example.invalid)",
@@ -1529,7 +1538,10 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
       )
       .toBeGreaterThan(1);
 
-    await expect(reply.getByRole("button", { name: "Copy code", exact: true })).toHaveCount(1);
+    await expect(reply.getByRole("button", { name: "Copy code", exact: true })).toHaveCount(2);
+
+    await expect(reply.locator('[data-streamdown="mermaid-block"] svg').first()).toBeVisible();
+    await expect(reply.locator(".katex-display")).toBeVisible();
 
     const table = reply.getByRole("table");
 
@@ -1550,9 +1562,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
     }
 
     await expect(
-      reply.locator(
-        "img, script, button:not([role=toolbar] button):not([data-streamdown=code-block-copy-button])",
-      ),
+      reply.locator("img, script, button:not([role=toolbar] button):not([data-streamdown] button)"),
     ).toHaveCount(0);
 
     await expect(reply).not.toContainText("Injected HTML control");

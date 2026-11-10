@@ -64,6 +64,10 @@ try {
       fileURLToPath(new URL("../LICENSE", import.meta.resolve("@streamdown/code"))),
     ],
     ["remend", path.join(remendDir, "LICENSE")],
+    ...["math", "mermaid"].map((plugin) => [
+      `streamdown-${plugin}`,
+      fileURLToPath(new URL("../LICENSE", import.meta.resolve(`@streamdown/${plugin}`))),
+    ]),
   ]) {
     await cp(source, path.join(licensesDir, `${name}.txt`));
   }

@@ -1,5 +1,6 @@
 @import "@chef/ui/styles.css";
 @import "streamdown/styles.css";
+@import "katex/dist/katex.min.css";
 @source "../";
 @source "../../../../../node_modules/streamdown/dist/*.js";
 

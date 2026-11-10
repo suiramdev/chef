@@ -1,6 +1,8 @@
 import pierreDark from "@pierre/theme/pierre-dark";
 import pierreLight from "@pierre/theme/pierre-light";
 import { createCodePlugin } from "@streamdown/code";
+import { createMathPlugin } from "@streamdown/math";
+import { createMermaidPlugin } from "@streamdown/mermaid";
 import { Schema } from "effect";
 import { createContext, memo, type ReactNode, useContext, useState } from "react";
 import {
@@ -49,12 +51,15 @@ const codeTheme = (theme: typeof pierreLight) => ({
 // SAFETY: code blocks use the diff viewer's Pierre themes; both are tokenized at once and the `dark` class picks one, so switching themes never re-highlights.
 const plugins: PluginConfig = {
   code: createCodePlugin({ themes: [codeTheme(pierreLight), codeTheme(pierreDark)] }),
+  // SAFETY: diagrams render with Mermaid's strict security level, so agent-written labels cannot inject HTML or scripts.
+  mermaid: createMermaidPlugin({ config: { securityLevel: "strict", theme: "neutral" } }),
+  math: createMathPlugin(),
 };
 
 const controls: ControlsConfig = {
   code: { copy: true, download: false },
   table: false,
-  mermaid: false,
+  mermaid: { copy: true, download: false, fullscreen: false, panZoom: true },
   image: false,
 };
 
