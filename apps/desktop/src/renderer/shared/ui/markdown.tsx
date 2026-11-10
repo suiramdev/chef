@@ -3,6 +3,8 @@ import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useS
 import Markdown, { type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { HighlightedCode } from "./highlighted-code";
+
 const markdownPlugins = [remarkGfm];
 
 export type MarkdownImageRenderer = (source: string, alt: string) => ReactNode;
@@ -14,6 +16,25 @@ const safeLink: UrlTransform = (url, key, node) =>
     : undefined;
 
 const isImageSource = Schema.is(Schema.NonEmptyString);
+
+const isCodeProperties = Schema.is(
+  Schema.Struct({ className: Schema.optional(Schema.Array(Schema.String)) }),
+);
+
+function hastText(node: MarkdownNode): string {
+  return node.type === "text" ? (node.value ?? "") : (node.children ?? []).map(hastText).join("");
+}
+
+function fencedCode(pre: MarkdownNode | undefined) {
+  const code = pre?.children?.find((child) => child.tagName === "code");
+
+  if (!code) return null;
+
+  const classes = isCodeProperties(code.properties) ? (code.properties.className ?? []) : [];
+  const language = classes.find((name) => name.startsWith("language-"))?.slice("language-".length);
+
+  return { code: hastText(code), language: language ?? "" };
+}
 
 function ImagePlaceholder({ alt }: { alt?: string }) {
   return <span className="text-muted-foreground">{alt ? `[Image: ${alt}]` : "[Image]"}</span>;
@@ -45,14 +66,18 @@ const markdownComponents: Components = {
       {children}
     </blockquote>
   ),
-  pre: ({ children }) => (
-    <pre
-      tabIndex={0}
-      className="my-4 max-w-full overflow-x-auto rounded-xl border border-border bg-muted p-4 text-xs leading-6 focus-visible:outline-2 focus-visible:outline-ring [&_code]:rounded-none [&_code]:bg-transparent [&_code]:p-0"
-    >
-      {children}
-    </pre>
-  ),
+  pre: ({ children, node }) => {
+    const fenced = fencedCode(node);
+
+    return (
+      <pre
+        tabIndex={0}
+        className="my-4 max-w-full overflow-x-auto rounded-xl border border-border bg-muted p-4 font-mono text-xs leading-6 focus-visible:outline-2 focus-visible:outline-ring [&_code]:rounded-none [&_code]:bg-transparent [&_code]:p-0"
+      >
+        {fenced ? <HighlightedCode code={fenced.code} language={fenced.language} /> : children}
+      </pre>
+    );
+  },
   code: ({ children }) => (
     <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">{children}</code>
   ),

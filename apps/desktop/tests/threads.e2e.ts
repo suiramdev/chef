@@ -1508,6 +1508,13 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
       'const release = "safe";\nreturn release;\n// ' + "long-code-boundary-".repeat(24) + "\n",
     );
 
+    const keyword = code.locator("span", { hasText: /^const$/ }).first();
+    const plainColor = await code.evaluate((element) => getComputedStyle(element).color);
+
+    await expect
+      .poll(() => keyword.evaluate((element) => getComputedStyle(element).color))
+      .not.toBe(plainColor);
+
     const table = reply.getByRole("table");
 
     await expect(table.getByRole("columnheader")).toHaveText(["Check", "Result"]);
