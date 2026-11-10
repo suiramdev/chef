@@ -25,6 +25,7 @@ export function TraitsControl({
   value,
   onValueChange,
   defaultEffort = null,
+  defaultAuto = false,
   autoAvailable = false,
   allowAuto = true,
   disabled = false,
@@ -33,6 +34,8 @@ export function TraitsControl({
   value: ModelTraits;
   onValueChange(traits: ModelTraits): void;
   defaultEffort?: EffortLevel | null;
+  // SAFETY: true when Default resolves to the account's Auto effort at run time; it only shows as Auto where Auto can actually apply.
+  defaultAuto?: boolean;
   // SAFETY: Auto needs a classifier model; without one the entry shows disabled with a reason and any stored Auto selection reads as Default.
   autoAvailable?: boolean;
   // SAFETY: a surface that cannot apply Auto (e.g. Ask AI drafts, which store no effortAuto) sets this false to drop the entry entirely rather than show it disabled.
@@ -43,8 +46,15 @@ export function TraitsControl({
   const levels = model.effortLevels;
   const fallback = defaultEffort && levels.includes(defaultEffort) ? defaultEffort : null;
   const auto = value.auto && autoAvailable;
+  const fallbackAuto = defaultAuto && allowAuto && autoAvailable;
   const chosen = value.effort ?? fallback;
-  const effort = auto ? autoEffortLabel : chosen ? effortLabels[chosen] : "Default";
+  const effort =
+    auto || (value.effort === null && fallbackAuto)
+      ? autoEffortLabel
+      : chosen
+        ? effortLabels[chosen]
+        : "Default";
+
   const selected: EffortChoice = auto ? "auto" : (value.effort ?? "default");
 
   const change = (next: EffortChoice) =>
@@ -86,7 +96,11 @@ export function TraitsControl({
               </DropdownMenuRadioItem>
             )}
             <DropdownMenuRadioItem value="default" closeOnClick>
-              {fallback ? `Default (${effortLabels[fallback]})` : "Default"}
+              {fallbackAuto
+                ? `Default (${autoEffortLabel})`
+                : fallback
+                  ? `Default (${effortLabels[fallback]})`
+                  : "Default"}
             </DropdownMenuRadioItem>
             {levels.map((level) => (
               <DropdownMenuRadioItem key={level} value={level} closeOnClick>

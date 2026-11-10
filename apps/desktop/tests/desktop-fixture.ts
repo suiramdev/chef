@@ -219,12 +219,21 @@ export async function withDesktop(
         delete env.ELECTRON_RUN_AS_NODE;
         delete env.NODE_PATH;
         delete env.NODE_OPTIONS;
-        app = await electron.launch({
+        const options: Parameters<typeof electron.launch>[0] = {
           executablePath: path.join(packageDirectory, executable),
           args: [`--user-data-dir=${path.join(dataDirectory, "profile")}`, "--mute-audio"],
           cwd: packageDirectory,
           env,
-        });
+        };
+
+        // SAFETY: opt-in showcase recording; normal runs never record.
+        if (process.env.CHEF_E2E_VIDEO_DIR)
+          options.recordVideo = {
+            dir: process.env.CHEF_E2E_VIDEO_DIR,
+            size: { width: 1280, height: 800 },
+          };
+
+        app = await electron.launch(options);
 
         const window = await app.firstWindow();
 

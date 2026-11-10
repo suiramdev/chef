@@ -381,6 +381,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
                 model={selectedModel}
                 value={traits}
                 defaultEffort={model === null ? catalog.default.effort : null}
+                defaultAuto={model === null && catalog.default.effortAuto}
                 autoAvailable={catalog.hasClassifier}
                 onValueChange={setTraits}
                 disabled={busy}

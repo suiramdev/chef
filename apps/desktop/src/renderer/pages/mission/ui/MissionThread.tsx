@@ -894,6 +894,7 @@ export function MissionThread({
                         model={selectedModel}
                         value={selection.traits}
                         defaultEffort={selection.model === null ? catalog.default.effort : null}
+                        defaultAuto={selection.model === null && catalog.default.effortAuto}
                         autoAvailable={catalog.hasClassifier}
                         onValueChange={(traits) =>
                           setSelection((current) => ({ ...current, traits }))

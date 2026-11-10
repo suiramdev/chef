@@ -66,6 +66,8 @@ export interface ProviderDefault {
   id: string | null;
   model: VisibleModel | undefined;
   effort: EffortLevel | null;
+  // SAFETY: the account default may be Auto; the stored level stays beside it as the fallback when the classifier cannot decide.
+  effortAuto: boolean;
   configured: boolean;
 }
 
@@ -81,6 +83,7 @@ export function providerDefault(
     id,
     model: models.find((model) => model.id === id),
     effort: settings?.defaultEffort ?? null,
+    effortAuto: settings?.defaultEffortAuto ?? false,
     configured,
   };
 }
