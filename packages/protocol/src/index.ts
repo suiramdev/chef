@@ -1245,7 +1245,7 @@ export const Response = Schema.Union([
     current: Schema.NullOr(Schema.String),
     defaultBranch: Schema.NullOr(Schema.String),
     branches: Schema.Array(Schema.String),
-    checkedOut: Schema.Array(Schema.Struct({ branch: Schema.String, path: Schema.String })),
+    checkedOut: Schema.Array(Schema.String),
   }),
   Schema.Struct({
     id: Schema.String,

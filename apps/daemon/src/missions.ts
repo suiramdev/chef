@@ -180,6 +180,7 @@ function listBranches(repositoryPath: string, signal: AbortSignal, fetch = false
 
     const defaultBranch = yield* gitDefaultBranch(repositoryPath, branches, signal);
     const checkedOut = yield* worktreeBranches(repositoryPath, signal).pipe(
+      Effect.map((owners) => owners.map((owner) => owner.branch)),
       Effect.orElseSucceed(() => []),
     );
 
@@ -194,7 +195,7 @@ export function repositoryBranches(
   current: string | null;
   defaultBranch: string | null;
   branches: string[];
-  checkedOut: { branch: string; path: string }[];
+  checkedOut: string[];
 }> {
   return runPromise(
     listBranches(repositoryPath, signal, true).pipe(

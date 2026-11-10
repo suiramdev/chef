@@ -3295,7 +3295,7 @@ test("controlled CLI: a thread opens an existing branch in its own worktree", as
     await window.mouse.move(option.x + 24, option.y + option.height / 2, { steps: 5 });
 
     await expect(
-      window.getByText(/Already checked out at .*engine\. Use “Existing checkout”/),
+      window.getByText("Already checked out elsewhere. Use Existing checkout instead."),
     ).toBeVisible();
 
     await window

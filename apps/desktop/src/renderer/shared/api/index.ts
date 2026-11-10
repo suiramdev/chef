@@ -335,7 +335,7 @@ export const desktop = {
     current: string | null;
     defaultBranch: string | null;
     branches: ReadonlyArray<string>;
-    checkedOut: ReadonlyArray<{ branch: string; path: string }>;
+    checkedOut: ReadonlyArray<string>;
   }> => {
     const response = await send({ type: "repository-branches", projectId, repositoryId });
 

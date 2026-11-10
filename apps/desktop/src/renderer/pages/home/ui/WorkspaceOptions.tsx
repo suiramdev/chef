@@ -40,13 +40,15 @@ const workspaceIcons: Record<WorkspaceMode, ReactNode> = {
   checkout: <IconFolder1 />,
 };
 
+const checkedOutReason = "Already checked out elsewhere. Use Existing checkout instead.";
+
 type Branches =
   | {
       status: "ready";
       current: string | null;
       defaultBranch: string | null;
       branches: ReadonlyArray<string>;
-      checkedOut: ReadonlyArray<{ branch: string; path: string }>;
+      checkedOut: ReadonlyArray<string>;
     }
   | { status: "error"; message: string };
 
@@ -201,36 +203,25 @@ export function WorkspaceOptions({
                 <ComboboxEmpty>No branches match.</ComboboxEmpty>
                 <ComboboxList>
                   {(branch: string) => {
-                    const owner = existing
-                      ? listed?.status === "ready"
-                        ? listed.checkedOut.find((item) => item.branch === branch)
-                        : undefined
-                      : undefined;
+                    const checkedOut =
+                      existing && listed?.status === "ready" && listed.checkedOut.includes(branch);
 
-                    if (!owner)
+                    if (!checkedOut)
                       return (
                         <ComboboxItem key={branch} value={branch}>
                           <span className="truncate font-mono text-xs">{branch}</span>
                         </ComboboxItem>
                       );
 
-                    const reason = `Already checked out at ${owner.path}. Use “Existing checkout” to work on it there.`;
-
                     return (
                       <Tooltip key={branch}>
                         <TooltipTrigger render={<div />}>
-                          <ComboboxItem value={branch} disabled aria-description={reason}>
+                          <ComboboxItem value={branch} disabled aria-description={checkedOutReason}>
                             <span className="truncate font-mono text-xs">{branch}</span>
                             <span className="ml-auto shrink-0 text-xs">checked out</span>
                           </ComboboxItem>
                         </TooltipTrigger>
-                        <TooltipContent side="right">
-                          <span>
-                            Already checked out at{" "}
-                            <span className="font-mono break-all">{owner.path}</span>. Use “Existing
-                            checkout” to work on it there.
-                          </span>
-                        </TooltipContent>
+                        <TooltipContent side="right">{checkedOutReason}</TooltipContent>
                       </Tooltip>
                     );
                   }}
