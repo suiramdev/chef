@@ -596,7 +596,11 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
     yield* attempt(() => threads.sweepAttachments());
     const rephraser = new PromptRephraser(store, dataDir, accounts, threads);
-    const draftAssistant = new DraftAssistant(store, dataDir, accounts, threads);
+    const draftAssistant = new DraftAssistant(store, dataDir, accounts, threads, {
+      changed: async () => broadcast({ type: "snapshot-changed", snapshot: await readSnapshot() }),
+      reportError: (cause) => reportError("draft_assist_failed", cause),
+    });
+
     const commitMessages = new CommitMessageWriter(store, dataDir, accounts);
     const cookAssistant = new CookAssistant(store, dataDir, accounts);
 
@@ -616,6 +620,9 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
         ),
         activity: threads.activity(),
         promptQueues: threads.queues(),
+        draftAssists: draftAssistant
+          .assists()
+          .filter((assist) => snapshot.drafts.some((draft) => draft.id === assist.draftId)),
         projectsDirectory,
         defaultBotId: resolveDefaultBotId(snapshot.defaultBotId, snapshot.bots),
         mcpServers: await mcpServers.list(),
@@ -717,13 +724,15 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
       Effect.sync(() => {
         shutdownController.abort(new RepositoryError("The local service is shutting down."));
         rephraser.close();
-        draftAssistant.close();
+        const draftJobs = draftAssistant.close();
         commitMessages.close();
         cookAssistant.close();
+
+        return draftJobs;
       }).pipe(
-        Effect.andThen(
+        Effect.flatMap((draftJobs) =>
           closeConnections.pipe(
-            Effect.ensuring(Effect.promise(() => Promise.allSettled(requests))),
+            Effect.ensuring(Effect.promise(() => Promise.allSettled([...requests, draftJobs]))),
           ),
         ),
       ),
@@ -1183,15 +1192,20 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
           }
 
           if (command.type === "improve-draft") {
-            const improved = yield* attempt(() => draftAssistant.improve(command));
-            send({ id, type: "draft-improved", ...improved });
+            yield* attempt(() => draftAssistant.start(command));
+            const snapshot = yield* attempt(readSnapshot);
+            send({ id, type: "snapshot", snapshot });
+            broadcast({ type: "snapshot-changed", snapshot });
 
             return;
           }
 
           if (command.type === "cancel-draft-improvement") {
-            draftAssistant.cancel(command.requestId);
+            const changed = draftAssistant.cancel(command.requestId);
             send({ id, type: "draft-improvement-cancelled" });
+
+            if (changed)
+              broadcast({ type: "snapshot-changed", snapshot: yield* attempt(readSnapshot) });
 
             return;
           }
@@ -1734,6 +1748,8 @@ const serve = (scope: Scope.Closeable, dataDir: string, socketPath: string, proj
 
             if (!updated)
               return yield* Effect.fail(new RepositoryError("This draft no longer exists."));
+
+            if (command.type === "delete-draft") draftAssistant.forget(command.draftId);
           } else if (command.type === "set-mission-layout") {
             yield* attempt(() => store.setMissionLayout(command.missionId, command.layout));
           } else if (command.type === "open-diff") {

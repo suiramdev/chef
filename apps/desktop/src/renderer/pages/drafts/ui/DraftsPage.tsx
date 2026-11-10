@@ -1,6 +1,7 @@
 import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp";
 import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
 import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
+import { IconLoader } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLoader";
 import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
 import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
 import { IconPlusSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusSmall";
@@ -33,6 +34,7 @@ import {
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@chef/ui/components/input-group";
 import { Kbd } from "@chef/ui/components/kbd";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
+import { Spinner } from "@chef/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -82,6 +84,7 @@ function DraftRow({
   draft,
   now,
   selected,
+  improving,
   focusable,
   actions,
   onSelect,
@@ -89,6 +92,7 @@ function DraftRow({
   draft: Draft;
   now: number;
   selected: boolean;
+  improving: boolean;
   focusable: boolean;
   actions: ReadonlyArray<DraftMenuAction>;
   onSelect(): void;
@@ -109,6 +113,15 @@ function DraftRow({
         >
           <span className="flex items-baseline gap-2">
             <span className="min-w-0 flex-1 truncate text-sm font-medium">{draft.title}</span>
+            {improving && (
+              <span className="flex shrink-0 self-center text-muted-foreground">
+                <span className="sr-only">AI working</span>
+                <span aria-hidden="true" className="flex motion-reduce:hidden">
+                  <Spinner className="size-3.5" />
+                </span>
+                <IconLoader aria-hidden="true" className="hidden size-3.5 motion-reduce:block" />
+              </span>
+            )}
             <time
               dateTime={draft.updatedAt}
               className="shrink-0 text-xs text-muted-foreground tabular-nums"
@@ -140,6 +153,7 @@ function DraftGroups({
   groups,
   now,
   selectedId,
+  improving,
   actionsFor,
   onSelect,
   onEscape,
@@ -147,6 +161,7 @@ function DraftGroups({
   groups: ReadonlyArray<DraftGroup>;
   now: number;
   selectedId: string | null;
+  improving: ReadonlySet<string>;
   actionsFor(draft: Draft): ReadonlyArray<DraftMenuAction>;
   onSelect(draft: Draft): void;
   onEscape(): void;
@@ -205,6 +220,7 @@ function DraftGroups({
             draft={draft}
             now={now}
             selected={draft.id === selectedId}
+            improving={improving.has(draft.id)}
             focusable={draft.id === focusId}
             actions={actionsFor(draft)}
             onSelect={() => onSelect(draft)}
@@ -338,6 +354,13 @@ export function DraftsPage() {
   const snapshot = view.status === "ready" ? view.snapshot : undefined;
   const projects = snapshot?.projects.filter((project) => project.archivedAt === null) ?? [];
   const drafts = snapshot?.drafts ?? [];
+
+  const improving = new Set(
+    snapshot?.draftAssists.flatMap((assist) =>
+      assist.status === "working" ? [assist.draftId] : [],
+    ),
+  );
+
   const visible = query.trim() ? drafts.filter((draft) => matches(draft, query.trim())) : drafts;
   const groups = groupDrafts(visible, projects);
   const selected = drafts.find((draft) => draft.id === selectedId);
@@ -501,6 +524,7 @@ export function DraftsPage() {
                 groups={groups}
                 now={now}
                 selectedId={open ? selectedId : null}
+                improving={improving}
                 actionsFor={actionsFor}
                 onSelect={select}
                 onEscape={close}

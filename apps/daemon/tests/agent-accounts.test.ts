@@ -18,7 +18,14 @@ import { attempt, runPromise } from "../src/errors";
 import { runNodeDaemonFixture } from "./node-daemon";
 
 const StoredSnapshot = Snapshot.mapFields(
-  Struct.omit(["projectsDirectory", "activity", "promptQueues", "mcpServers", "revision"]),
+  Struct.omit([
+    "projectsDirectory",
+    "activity",
+    "promptQueues",
+    "draftAssists",
+    "mcpServers",
+    "revision",
+  ]),
 );
 
 const Replay = Schema.Struct({

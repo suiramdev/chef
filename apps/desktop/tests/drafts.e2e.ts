@@ -8,7 +8,7 @@ import type { Page } from "playwright";
 
 import { withDesktop } from "./desktop-fixture";
 import { choosePi, fixtureGenerations, piFixtureModel, withPiDesktop } from "./pi-fixture";
-import { images, lastToolResult, messageText, stepOf, tagged } from "./pi-model-server";
+import { images, lastToolResult, messageText, stepOf, submit, tagged } from "./pi-model-server";
 
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -451,6 +451,262 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     await request(window, { type: "delete-project", projectId: created.projectId });
 
     expect((await snapshotOf(window)).drafts).toEqual([]);
+  });
+});
+
+test("Ask AI keeps running when you leave its draft and lands the result in the stored draft", async () => {
+  test.setTimeout(150_000);
+  await withPiDesktop(async (desktop, pi) => {
+    const repository = path.join(desktop.directory, "projects", "kitchen");
+
+    await mkdir(repository, { recursive: true });
+    execFileSync("git", ["-C", repository, "init", "--initial-branch=main"], {
+      env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+    });
+
+    const overflow =
+      "The AI's version is longer than 16,384 characters. Ask for something shorter.";
+
+    pi.server.generate("draft", (sent) => {
+      const instruction = tagged(sent, "instruction");
+
+      if (stepOf(sent) !== 0 || !instruction.startsWith("Gate "))
+        return fixtureGenerations.draft(sent);
+
+      return {
+        ...(instruction === "Gate overflow"
+          ? submit({ markdown: "x".repeat(16_385), title: null })
+          : fixtureGenerations.draft(sent)),
+        chunks: [{ hold: `draft.${instruction}` }],
+      };
+    });
+
+    let { window } = await pi.launch();
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    const created = await request(window, {
+      type: "create-project",
+      name: "Kitchen",
+      sources: [{ type: "local", path: repository }],
+    });
+
+    if (created.type !== "project-created") throw new Error("Expected a Project");
+    const createDraft = async (title: string, body: string) => {
+      const reply = await request(window, {
+        type: "create-draft",
+        projectId: created.projectId,
+        title,
+        body,
+      });
+
+      if (reply.type !== "draft-created") throw new Error("Expected a draft");
+      return reply.draftId;
+    };
+
+    const spicesId = await createDraft("Spices", "Sort the spices.");
+    const platingId = await createDraft("Plating", "Plate the dish nicely.");
+    const stored = async (draftId: string) => {
+      const snapshot = await snapshotOf(window);
+
+      return {
+        body: snapshot.drafts.find((item) => item.id === draftId)?.body,
+        assist: snapshot.draftAssists.find((item) => item.draftId === draftId)?.status ?? null,
+      };
+    };
+
+    const list = () => window.getByRole("region", { name: /^Kitchen/ });
+    const row = (name: string) => list().getByRole("button", { name: new RegExp(`^${name}`) });
+    const editor = () => window.getByRole("region", { name: "Draft editor", exact: true });
+    const title = () => editor().getByRole("textbox", { name: "Title", exact: true });
+    const body = () => editor().getByRole("textbox", { name: "Draft", exact: true });
+    const glow = () => editor().locator('[data-slot="markdown-document"]');
+    const launch = () => editor().getByRole("button", { name: "Launch", exact: true });
+    const ask = () => editor().getByRole("region", { name: "Ask AI", exact: true });
+    const instruction = () => ask().getByRole("combobox", { name: "Instruction", exact: true });
+    const askAi = async (text: string) => {
+      await editor().getByRole("button", { name: "Ask AI", exact: true }).click();
+      await instruction().fill(text);
+      await instruction().press("Enter");
+
+      await expect(glow()).toHaveAttribute("data-assist", "working");
+    };
+
+    const expectWorking = async (text: string) => {
+      await expect(glow()).toHaveAttribute("data-assist", "working");
+      await expect(body()).toHaveAttribute("aria-busy", "true");
+      await expect(body()).toHaveAttribute("contenteditable", "false");
+      await expect(launch()).toBeDisabled();
+      await expect(instruction()).toHaveText(text);
+      await expect(ask().getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+    };
+
+    await window.getByRole("link", { name: "Drafts", exact: true }).click();
+    await row("Spices").click();
+    await askAi("Gate switch");
+    await pi.server.waiting("draft.Gate switch");
+
+    await row("Plating").click();
+
+    await expect(title()).toHaveValue("Plating");
+    await expect(ask()).toHaveCount(0);
+    await expect(row("Spices")).toContainText("AI working");
+    await expect(row("Plating")).not.toContainText("AI working");
+
+    await askAi("Gate parallel");
+    await pi.server.waiting("draft.Gate parallel");
+
+    await expect(row("Plating")).toContainText("AI working");
+
+    await window.keyboard.press("Escape");
+
+    await expect(glow()).not.toHaveAttribute("data-assist", /./);
+    await expect(ask().getByRole("button", { name: "Ask AI", exact: true })).toBeVisible();
+    await expect
+      .poll(() => stored(platingId))
+      .toEqual({ body: "Plate the dish nicely.", assist: null });
+
+    await expect(row("Plating")).not.toContainText("AI working");
+    await expect(row("Spices")).toContainText("AI working");
+
+    await ask().getByRole("button", { name: "Close", exact: true }).click();
+    pi.server.release("draft.Gate switch");
+
+    const switched = "Sort the spices.\n\n## Acceptance criteria\n\n- [ ] Gate switch";
+
+    await expect.poll(() => stored(spicesId)).toEqual({ body: switched, assist: "applied" });
+    await expect(row("Spices")).not.toContainText("AI working");
+    await expect(title()).toHaveValue("Plating");
+    await expect(body()).toHaveText("Plate the dish nicely.");
+
+    await row("Spices").click();
+
+    await expect(ask().getByRole("status")).toHaveText("Applied “Gate switch” to the whole draft");
+    await expect(body().getByRole("checkbox", { name: "Gate switch" })).toBeVisible();
+
+    await ask().getByRole("button", { name: "Undo", exact: true }).click();
+
+    await expect(ask()).toHaveCount(0);
+    await expect(body()).toHaveText("Sort the spices.");
+    await expect.poll(() => stored(spicesId)).toEqual({ body: "Sort the spices.", assist: null });
+
+    await askAi("Gate away");
+    await pi.server.waiting("draft.Gate away");
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
+
+    await expect(window.getByRole("form", { name: "New mission", exact: true })).toBeVisible();
+    await expect(editor()).toHaveCount(0);
+    expect((await stored(spicesId)).assist).toBe("working");
+
+    await window.getByRole("link", { name: "Drafts", exact: true }).click();
+    await row("Spices").click();
+    await expectWorking("Gate away");
+
+    pi.server.release("draft.Gate away");
+
+    await expect(ask().getByRole("status")).toHaveText("Applied “Gate away” to the whole draft");
+    await expect(body().getByRole("checkbox", { name: "Gate away" })).toBeVisible();
+    await expect(ask().getByRole("button", { name: "Done", exact: false })).toBeFocused();
+    await expect
+      .poll(() => stored(spicesId))
+      .toEqual({
+        body: "Sort the spices.\n\n## Acceptance criteria\n\n- [ ] Gate away",
+        assist: "applied",
+      });
+
+    await ask().getByRole("button", { name: /^Done/ }).click();
+
+    await expect(ask()).toHaveCount(0);
+    await expect.poll(async () => (await stored(spicesId)).assist).toBeNull();
+    await expect(editor().getByText("Saved", { exact: true })).toBeVisible();
+
+    const away = (await stored(spicesId)).body;
+
+    await askAi("Gate overflow");
+    await pi.server.waiting("draft.Gate overflow");
+    await row("Plating").click();
+    pi.server.release("draft.Gate overflow");
+
+    await expect.poll(async () => (await stored(spicesId)).assist).toBe("failed");
+
+    await row("Spices").click();
+
+    await expect(ask().getByRole("alert")).toHaveText(overflow);
+    await expect(instruction()).toHaveText("Gate overflow");
+    await expect(launch()).toBeEnabled();
+    expect((await stored(spicesId)).body).toBe(away);
+
+    await ask().getByRole("button", { name: "Close", exact: true }).click();
+
+    await expect(ask()).toHaveCount(0);
+    await expect.poll(async () => (await stored(spicesId)).assist).toBeNull();
+
+    await body().getByText("Sort the spices.").click({ clickCount: 3 });
+    await window.keyboard.press("ControlOrMeta+j");
+
+    await expect(ask()).toContainText("the selection");
+
+    await instruction().fill("Gate selection");
+    await instruction().press("Enter");
+    await pi.server.waiting("draft.Gate selection");
+
+    const elsewhere = "Sort the herbs.\n\n## Acceptance criteria\n\n- [ ] Gate away";
+
+    await request(window, {
+      type: "update-draft",
+      draftId: spicesId,
+      title: "Spices",
+      body: elsewhere,
+    });
+
+    await expect(body()).toContainText("Sort the herbs.");
+
+    pi.server.release("draft.Gate selection");
+
+    await expect(ask().getByRole("alert")).toHaveText(
+      "The selected text changed while the AI was working, so nothing was applied. Select it again and retry.",
+    );
+
+    await expect(body()).toContainText("Sort the herbs.");
+    await expect(body()).not.toContainText("SORT THE SPICES");
+    expect((await stored(spicesId)).body).toBe(elsewhere);
+
+    await ask().getByRole("button", { name: "Close", exact: true }).click();
+
+    await row("Plating").click();
+    await askAi("Gate delete");
+    await pi.server.waiting("draft.Gate delete");
+
+    const deleting = pi.server.requests.findLast((sent) => sent.kind === "draft");
+
+    await editor().getByRole("button", { name: "Delete draft Plating", exact: true }).click();
+    await window
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Delete", exact: true })
+      .click();
+
+    await expect(row("Plating")).toHaveCount(0);
+    await expect.poll(() => deleting?.aborted).toBe(true);
+    expect((await snapshotOf(window)).draftAssists).toEqual([]);
+
+    await row("Spices").click();
+    await askAi("Gate restart");
+    await pi.server.waiting("draft.Gate restart");
+
+    await desktop.close();
+    await desktop.stopDaemon();
+    ({ window } = await pi.launch());
+    await window.emulateMedia({ reducedMotion: "reduce" });
+
+    expect((await snapshotOf(window)).draftAssists).toEqual([]);
+
+    await window.getByRole("link", { name: "Drafts", exact: true }).click();
+    await row("Spices").click();
+
+    await expect(body()).toContainText("Sort the herbs.");
+    await expect(ask()).toHaveCount(0);
+    await expect(glow()).not.toHaveAttribute("data-assist", /./);
+    await expect(launch()).toBeEnabled();
+    await expect(row("Spices")).not.toContainText("AI working");
   });
 });
 

@@ -3,6 +3,7 @@ import { IconCheckmark1 } from "@central-icons-react/round-outlined-radius-3-str
 import { IconCrossMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossMedium";
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import type { Project } from "@chef/domain";
+import type { ImproveDraftCommand } from "@chef/protocol";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
 import { Composer, ComposerControl, ComposerControlSeparator } from "@chef/ui/components/composer";
@@ -16,7 +17,6 @@ import {
   TraitsControl,
   useAccountModels,
 } from "../../../features/select-model";
-import { desktop, userMessage } from "../../../shared/api";
 import {
   emptyComposerValue,
   promptContext,
@@ -27,42 +27,45 @@ import {
 } from "../../../shared/ui/prompt-composer";
 import { assistsDrafts, type AssistantChoice } from "../model/drafts";
 
-type Phase =
+export type AskAiPhase =
   | { kind: "compose"; error: string | null }
   | { kind: "working"; instruction: string }
   | { kind: "applied"; instruction: string; retitled: boolean };
 
-export type AskAiResult = { markdown: string; title: string | null };
+export type AskAiRequest = { instruction: string; context: ImproveDraftCommand["context"] };
 
 export function AskAiBar({
+  phase,
+  instruction: initialInstruction,
   selection,
-  title,
-  body,
   project,
   assistant,
   onAssistantChange,
-  onWorkingChange,
-  onApply,
+  onRun,
+  onStop,
+  onDismissError,
   onUndo,
   onClose,
 }: {
+  phase: AskAiPhase;
+  instruction: string;
   selection: string | null;
-  title: string;
-  body: string;
   project: Project;
   assistant: AssistantChoice | null;
   onAssistantChange(next: AssistantChoice): void;
-  onWorkingChange(working: boolean): void;
-  onApply(result: AskAiResult): void;
+  onRun(request: AskAiRequest): void;
+  onStop(): void;
+  onDismissError(): void;
   onUndo(): void;
   onClose(): void;
 }) {
   const composer = useRef<PromptComposerHandle>(null);
   const done = useRef<HTMLButtonElement>(null);
-  const active = useRef<string | null>(null);
-  const [instruction, setInstruction] = useState(emptyComposerValue);
+  const [instruction, setInstruction] = useState(() =>
+    initialInstruction ? { text: initialInstruction, mentions: [] } : emptyComposerValue,
+  );
+
   const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
-  const [phase, setPhase] = useState<Phase>({ kind: "compose", error: null });
   const target = selection === null ? "the whole draft" : "the selection";
   const catalog = useAccountModels(assistant?.agentAccountId ?? null);
   const selected =
@@ -70,67 +73,23 @@ export function AskAiBar({
       ? catalog.default.model
       : catalog.all.find((item) => item.id === assistant.model);
 
-  useEffect(() => {
-    onWorkingChange(phase.kind === "working");
-
-    return () => onWorkingChange(false);
-  }, [phase.kind, onWorkingChange]);
-
-  useEffect(
-    () => () => {
-      const requestId = active.current;
-      active.current = null;
-
-      if (requestId) void desktop.cancelDraftImprovement(requestId).catch(() => undefined);
-    },
-    [],
-  );
-
-  async function run() {
-    const request = instruction.text;
-
-    if (!request.trim() || assistant === null || active.current) return;
-    const requestId = crypto.randomUUID();
-    active.current = requestId;
-    setPhase({ kind: "working", instruction: request });
-
-    try {
-      const result = await desktop.improveDraft({
-        requestId,
-        projectId: project.id,
-        agentAccountId: assistant.agentAccountId,
-        model: assistant.model,
-        effort: assistant.effort,
-        title,
-        body,
-        selection,
-        instruction: request,
-        context: promptContext(instruction, attachments),
-      });
-
-      if (active.current !== requestId) return;
-      active.current = null;
-      onApply(result);
-      setPhase({ kind: "applied", instruction: request, retitled: result.title !== null });
-      requestAnimationFrame(() => done.current?.focus());
-    } catch (failure) {
-      if (active.current !== requestId) return;
-      active.current = null;
-      setPhase({ kind: "compose", error: userMessage(failure) });
-      requestAnimationFrame(() => composer.current?.focus());
-    }
-  }
-
-  function stop() {
-    const requestId = active.current;
-    active.current = null;
-    setPhase({ kind: "compose", error: null });
-
-    if (requestId) void desktop.cancelDraftImprovement(requestId).catch(() => undefined);
-    requestAnimationFrame(() => composer.current?.focus());
-  }
-
   const working = phase.kind === "working";
+  const previous = useRef(phase.kind);
+
+  useEffect(() => {
+    const from = previous.current;
+    previous.current = phase.kind;
+
+    if (from !== "working" || phase.kind === "working") return;
+    requestAnimationFrame(() =>
+      (phase.kind === "applied" ? done.current : composer.current)?.focus(),
+    );
+  }, [phase.kind]);
+
+  function run() {
+    if (!instruction.text.trim() || assistant === null || working) return;
+    onRun({ instruction: instruction.text, context: promptContext(instruction, attachments) });
+  }
 
   useEffect(() => {
     if (!working) return;
@@ -138,14 +97,13 @@ export function AskAiBar({
     function escape(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       event.preventDefault();
-      stop();
+      onStop();
     }
 
     window.addEventListener("keydown", escape);
 
     return () => window.removeEventListener("keydown", escape);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [working]);
+  }, [working, onStop]);
 
   return (
     <section
@@ -155,7 +113,7 @@ export function AskAiBar({
         if (event.key !== "Escape" || event.defaultPrevented) return;
         event.preventDefault();
 
-        if (working) stop();
+        if (working) onStop();
         else onClose();
       }}
     >
@@ -185,7 +143,7 @@ export function AskAiBar({
           onValueChange={(next) => {
             setInstruction(next);
 
-            if (phase.kind === "compose" && phase.error) setPhase({ kind: "compose", error: null });
+            if (phase.kind === "compose" && phase.error) onDismissError();
           }}
           attachments={attachments}
           onAttachmentsChange={setAttachments}
@@ -193,7 +151,7 @@ export function AskAiBar({
           missionId={null}
           agentAccountId={assistant?.agentAccountId ?? null}
           repositories={project.repositories}
-          onSubmit={() => void run()}
+          onSubmit={run}
           formLabel="Ask AI about the draft"
           label="Instruction"
           placeholder="What should change? @ for files, for example: cover the edge cases"
@@ -253,7 +211,7 @@ export function AskAiBar({
               <PromptSubmit
                 mode={working ? "stop" : "send"}
                 label={working ? "Stop" : "Ask AI"}
-                onStop={stop}
+                onStop={onStop}
                 disabled={!working && (!instruction.text.trim() || assistant === null)}
               />
             </>

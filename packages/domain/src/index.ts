@@ -1057,6 +1057,26 @@ export const Draft = Schema.Struct({
 
 export type Draft = typeof Draft.Type;
 
+const DraftAssistJob = {
+  draftId: DraftId,
+  requestId: UUID,
+  instruction: Schema.String,
+  selection: Schema.NullOr(Draft.fields.body),
+};
+
+export const DraftAssist = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("working"), ...DraftAssistJob }),
+  Schema.Struct({
+    status: Schema.Literal("applied"),
+    ...DraftAssistJob,
+    previous: Schema.Struct({ title: Draft.fields.title, body: Draft.fields.body }),
+    retitled: Schema.Boolean,
+  }),
+  Schema.Struct({ status: Schema.Literal("failed"), ...DraftAssistJob, message: Schema.String }),
+]);
+
+export type DraftAssist = typeof DraftAssist.Type;
+
 export const defaultDraftTitle = "Untitled draft";
 
 export const BotId = UUID;

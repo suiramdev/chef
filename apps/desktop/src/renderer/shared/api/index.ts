@@ -503,15 +503,12 @@ export const desktop = {
 
     return response;
   },
-  improveDraft: async (
-    command: Omit<ImproveDraftCommand, "type">,
-  ): Promise<{ markdown: string; title: string | null }> => {
+  improveDraft: async (command: Omit<ImproveDraftCommand, "type">): Promise<Snapshot> => {
     const response = await send({ type: "improve-draft", ...command });
 
-    if (response.type !== "draft-improved")
-      throw new Error("Unexpected response from the local service");
+    if (response.type !== "snapshot") throw new Error("Unexpected response from the local service");
 
-    return { markdown: response.markdown, title: response.title };
+    return response.snapshot;
   },
   cancelDraftImprovement: async (requestId: string): Promise<void> => {
     const response = await send({ type: "cancel-draft-improvement", requestId });

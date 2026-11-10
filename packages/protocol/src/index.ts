@@ -55,6 +55,7 @@ import {
   ProjectName,
   DiffSession,
   Draft,
+  DraftAssist,
   DraftId,
   Session,
   TerminalEvent,
@@ -94,6 +95,7 @@ export const Snapshot = Schema.Struct({
   threads: Schema.Array(Thread),
   sessions: Schema.Array(Session),
   drafts: Schema.Array(Draft),
+  draftAssists: Schema.Array(DraftAssist),
   activity: Schema.Array(MissionActivity),
   lastProjectId: Schema.NullOr(ProjectId),
   lastMissionId: Schema.NullOr(MissionId),
@@ -458,6 +460,7 @@ export type RephrasePromptCommand = typeof RephrasePromptCommand.Type;
 export const ImproveDraftCommand = Schema.Struct({
   type: Schema.Literal("improve-draft"),
   requestId: UUID,
+  draftId: DraftId,
   projectId: ProjectId,
   agentAccountId: UUID,
   title: Draft.fields.title,
@@ -1288,12 +1291,6 @@ export const Response = Schema.Union([
     mentions: Schema.Array(RephrasedMention),
   }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("rephrase-cancelled") }),
-  Schema.Struct({
-    id: Schema.String,
-    type: Schema.Literal("draft-improved"),
-    markdown: Draft.fields.body,
-    title: Schema.NullOr(Draft.fields.title),
-  }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("draft-improvement-cancelled") }),
   Schema.Struct({
     id: Schema.String,

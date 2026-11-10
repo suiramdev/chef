@@ -106,20 +106,33 @@ await Effect.runPromise(
 
             assert.ok(created.type === "project-created", JSON.stringify(created));
 
-            // SAFETY: the reply never comes; the daemon closes this connection when it stops.
-            yield* Effect.forkDetach(
-              Effect.ignore(
-                client.request({
-                  type: "improve-draft",
-                  requestId: randomUUID(),
-                  projectId: created.projectId,
-                  agentAccountId: account.id,
-                  title: "Salt",
-                  body: "Use less salt.",
-                  selection: null,
-                  instruction: "Tighten the draft.",
-                }),
-              ),
+            const draft = yield* client.request({
+              type: "create-draft",
+              projectId: created.projectId,
+              title: "Salt",
+              body: "Use less salt.",
+            });
+
+            assert.ok(draft.type === "draft-created", JSON.stringify(draft));
+
+            const improving = yield* client.request({
+              type: "improve-draft",
+              requestId: randomUUID(),
+              draftId: draft.draftId,
+              projectId: created.projectId,
+              agentAccountId: account.id,
+              title: "Salt",
+              body: "Use less salt.",
+              selection: null,
+              instruction: "Tighten the draft.",
+            });
+
+            assert.ok(improving.type === "snapshot", JSON.stringify(improving));
+            assert.equal(
+              improving.snapshot.draftAssists.find((assist) => assist.draftId === draft.draftId)
+                ?.status,
+              "working",
+              "the daemon answers at once and keeps the job running",
             );
 
             yield* Effect.promise(() => reached.promise);
