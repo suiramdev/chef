@@ -5,6 +5,8 @@ import { desktop } from "../../../shared/api";
 export type TerminalConnection = "replaying" | "connected" | "disconnected" | "error";
 
 const livePageSize = 256;
+// SAFETY: xterm parses one write in a single task, so a batch stays small enough to keep the page responsive.
+const writeLimit = 65_536;
 
 export function connectTerminal(
   initialSession: TerminalSession,
@@ -26,25 +28,60 @@ export function connectTerminal(
   let connectionVersion = 0;
   const live = new Map<number, TerminalEvent>();
 
-  async function display(event: TerminalEvent): Promise<void> {
-    if (disposed || event.sequence <= cursor) return;
-    if (
-      event.sessionId !== session.id ||
-      event.executionId !== session.executionId ||
-      event.sequence !== cursor + 1
-    ) {
-      throw new Error("Terminal history is out of order. Reconnect to resume it.");
-    }
+  // SAFETY: consecutive output is written to the terminal in one call; awaiting each event separately makes a long history replay take seconds.
+  async function display(events: ReadonlyArray<TerminalEvent>): Promise<void> {
+    let through = cursor;
+    let data = "";
 
-    if (event.type === "data") await consumer.write(event.data);
-    if (disposed) return;
-    cursor = event.sequence;
-    live.delete(cursor);
+    const write = async () => {
+      if (data) await consumer.write(data);
+      data = "";
 
-    if (event.type === "exit") {
+      if (disposed) return;
+      for (let sequence = cursor + 1; sequence <= through; sequence++) live.delete(sequence);
+      cursor = through;
+    };
+
+    for (const event of events) {
+      if (disposed) return;
+      if (event.sequence <= through) continue;
+      if (
+        event.sessionId !== session.id ||
+        event.executionId !== session.executionId ||
+        event.sequence !== through + 1
+      ) {
+        await write();
+
+        throw new Error("Terminal history is out of order. Reconnect to resume it.");
+      }
+
+      through = event.sequence;
+
+      if (event.type === "data") {
+        data += event.data;
+
+        if (data.length >= writeLimit) await write();
+
+        continue;
+      }
+
+      await write();
+
+      if (disposed) return;
       session = { ...session, status: event.status, exitCode: event.exitCode };
       consumer.session(session);
     }
+
+    await write();
+  }
+
+  function buffered(): TerminalEvent[] {
+    const events: TerminalEvent[] = [];
+
+    for (let event = live.get(cursor + 1); event; event = live.get(event.sequence + 1))
+      events.push(event);
+
+    return events;
   }
 
   async function pump(): Promise<void> {
@@ -81,7 +118,8 @@ export function connectTerminal(
             through = replay.watermark;
             const previous = cursor;
 
-            for (const event of replay.events) await display(event);
+            await display(replay.events);
+
             if (disposed) return;
             if (cursor !== replay.cursor || (cursor < through && cursor === previous)) {
               throw new Error("Terminal history could not be resumed. Reconnect to try again.");
@@ -95,10 +133,10 @@ export function connectTerminal(
           continue;
         }
 
-        const event = live.get(cursor + 1);
+        const events = buffered();
 
-        if (!event) break;
-        await display(event);
+        if (events.length === 0) break;
+        await display(events);
       }
 
       if (!disposed && online && version === connectionVersion) consumer.state("connected");
