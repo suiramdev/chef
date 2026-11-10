@@ -2,10 +2,18 @@ import type { ThreadEvent } from "@chef/domain";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
+import { reuseEqual } from "../../../shared/lib/reuse-equal";
 import { projectThread, type ThreadProjection } from "./thread-projection";
 
+const noEvents: ReadonlyArray<ThreadEvent> = [];
+const emptyProjection = projectThread(noEvents);
+
 export function useThread(missionId: string, threadId: string): ThreadState {
-  const [events, setEvents] = useState<ReadonlyArray<ThreadEvent>>([]);
+  const [history, setHistory] = useState<{
+    events: ReadonlyArray<ThreadEvent>;
+    projection: ThreadProjection;
+  }>({ events: noEvents, projection: emptyProjection });
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [generation, setGeneration] = useState(0);
@@ -21,11 +29,18 @@ export function useThread(missionId: string, threadId: string): ThreadState {
     const state: History =
       kept?.threadId === threadId && kept.generation === generation
         ? kept
-        : { threadId, generation, cursor: 0, committed: [] };
+        : {
+            threadId,
+            generation,
+            cursor: 0,
+            committed: [],
+            projection: emptyProjection,
+            unpublished: false,
+          };
 
     if (state !== kept) {
       historySurvivingHiddenTab.current = state;
-      setEvents([]);
+      setHistory({ events: noEvents, projection: emptyProjection });
       setLoading(true);
       setError(undefined);
     }
@@ -33,21 +48,27 @@ export function useThread(missionId: string, threadId: string): ThreadState {
     const committed = state.committed;
     let cursor = state.cursor;
 
-    function flush() {
-      let changed = false;
-
+    function commit() {
       while (pending.has(cursor + 1)) {
         cursor++;
         const event = pending.get(cursor);
 
         if (event) committed.push(event);
         pending.delete(cursor);
-        changed = true;
+        state.unpublished = true;
       }
 
       state.cursor = cursor;
+    }
 
-      if (active && changed) setEvents([...committed]);
+    // SAFETY: entries equal to the previous projection keep their identity, so a new event re-renders only the transcript rows it changes.
+    function publish() {
+      if (!active || !state.unpublished) return;
+      state.unpublished = false;
+      const events = [...committed];
+
+      state.projection = reuseEqual(state.projection, projectThread(events));
+      setHistory({ events, projection: state.projection });
     }
 
     async function replay() {
@@ -76,7 +97,7 @@ export function useThread(missionId: string, threadId: string): ThreadState {
 
             watermark = page.watermark;
             const previous = cursor;
-            flush();
+            commit();
 
             if (cursor < watermark && cursor === previous)
               throw new Error(
@@ -85,11 +106,16 @@ export function useThread(missionId: string, threadId: string): ThreadState {
           } while (cursor < watermark);
         } while (readAgain && active);
 
+        // SAFETY: history pages render once when the replay reaches the watermark, not once per page.
+        publish();
+
         if (active) {
           setLoading(false);
           setError(undefined);
         }
       } catch (failure) {
+        publish();
+
         if (active) {
           setLoading(false);
           setError(userMessage(failure));
@@ -103,18 +129,24 @@ export function useThread(missionId: string, threadId: string): ThreadState {
       if (!active || id !== threadId || event.sequence <= cursor) return;
       pending.set(event.sequence, event);
 
-      if (!reading) flush();
+      if (!reading) {
+        commit();
+        publish();
+      }
+
       if (pending.size > 0) void replay();
     });
 
-    const disconnect = desktop.onConnectionChange((state) => {
-      if (state.connected) void replay();
+    const disconnect = desktop.onConnectionChange((connection) => {
+      if (connection.connected) void replay();
       else if (active)
         setError(
           "Connection lost. The agent may still be running; reconnect to restore its transcript.",
         );
     });
 
+    // SAFETY: a tab hidden in the middle of a replay keeps committed events it never rendered; they are published when it is shown again.
+    publish();
     void replay();
 
     return () => {
@@ -124,9 +156,10 @@ export function useThread(missionId: string, threadId: string): ThreadState {
     };
   }, [missionId, threadId, generation]);
 
-  const projection = useMemo(() => projectThread(events), [events]);
-
-  return { ...projection, events, loading, error, retry };
+  return useMemo(
+    () => ({ ...history.projection, events: history.events, loading, error, retry }),
+    [history, loading, error, retry],
+  );
 }
 
 type History = {
@@ -134,6 +167,8 @@ type History = {
   generation: number;
   cursor: number;
   committed: ThreadEvent[];
+  projection: ThreadProjection;
+  unpublished: boolean;
 };
 
 export type ThreadState = ThreadProjection & {
