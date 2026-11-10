@@ -147,18 +147,34 @@ function gitDefaultBranch(
   );
 }
 
+const originFetchFreshFor = 60_000;
+const originFetches = new Map<string, { readonly at: number; readonly pending?: Promise<void> }>();
+
+// SAFETY: branch pickers open often, so origin is fetched at most once a minute per Repository and concurrent pickers share the fetch in flight; a failed or offline fetch also counts, so an unreachable origin never blocks every listing.
+function fetchOrigin(repositoryPath: string, signal: AbortSignal): Promise<void> {
+  const previous = originFetches.get(repositoryPath);
+
+  if (previous?.pending) return previous.pending;
+  if (previous && Date.now() - previous.at < originFetchFreshFor) return Promise.resolve();
+
+  const pending = git(
+    repositoryPath,
+    ["fetch", "--quiet", "--prune", "origin"],
+    AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+  ).then(
+    () => undefined,
+    () => undefined,
+  );
+
+  originFetches.set(repositoryPath, { at: previous?.at ?? 0, pending });
+  void pending.then(() => originFetches.set(repositoryPath, { at: Date.now() }));
+
+  return pending;
+}
+
 function listBranches(repositoryPath: string, signal: AbortSignal, fetch = false) {
   return Effect.gen(function* () {
-    if (fetch)
-      yield* Effect.ignore(
-        attempt(() =>
-          git(
-            repositoryPath,
-            ["fetch", "--quiet", "--prune", "origin"],
-            AbortSignal.any([signal, AbortSignal.timeout(15000)]),
-          ),
-        ),
-      );
+    if (fetch) yield* Effect.promise(() => fetchOrigin(repositoryPath, signal));
 
     const listed = yield* attempt(() =>
       git(
@@ -191,6 +207,7 @@ function listBranches(repositoryPath: string, signal: AbortSignal, fetch = false
 export function repositoryBranches(
   repositoryPath: string,
   signal: AbortSignal,
+  { local = false }: { local?: boolean } = {},
 ): Promise<{
   current: string | null;
   defaultBranch: string | null;
@@ -198,7 +215,7 @@ export function repositoryBranches(
   checkedOut: string[];
 }> {
   return runPromise(
-    listBranches(repositoryPath, signal, true).pipe(
+    listBranches(repositoryPath, signal, !local).pipe(
       Effect.mapError(
         () =>
           new RepositoryError(

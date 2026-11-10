@@ -7,10 +7,30 @@ export {
 } from "./environment";
 export { usePullRequestStore, workspacesKey } from "./pull-requests";
 export {
+  useRepositoryBranchesStore,
+  type RepositoryBranches,
+  type RepositoryBranchesLoad,
+} from "./repository-branches";
+export {
   parseNotificationsEnabled,
   readNotificationsEnabled,
   useNotificationSettings,
 } from "./notifications";
+export {
+  clickShortcutLabel,
+  defaultKeybinds,
+  heldModifiers,
+  matchesClickShortcut,
+  normalizeShortcut,
+  parseKeybinds,
+  readKeybinds,
+  sameShortcut,
+  useKeybinds,
+  type ClickModifier,
+  type ClickShortcut,
+  type KeybindAction,
+  type Keybinds,
+} from "./keybinds";
 export { PageTabContext, usePageTab } from "./page-tab";
 export {
   builtInUpdateSounds,

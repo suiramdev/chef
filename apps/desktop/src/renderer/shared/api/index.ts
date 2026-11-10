@@ -331,13 +331,14 @@ export const desktop = {
   repositoryBranches: async (
     projectId: string,
     repositoryId: string,
+    { local = false }: { local?: boolean } = {},
   ): Promise<{
     current: string | null;
     defaultBranch: string | null;
     branches: ReadonlyArray<string>;
     checkedOut: ReadonlyArray<string>;
   }> => {
-    const response = await send({ type: "repository-branches", projectId, repositoryId });
+    const response = await send({ type: "repository-branches", projectId, repositoryId, local });
 
     if (response.type !== "repository-branches")
       throw new Error("Unexpected response from the local service");

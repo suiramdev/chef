@@ -22,9 +22,9 @@ import {
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
-import { desktop, userMessage } from "../../../shared/api";
+import { useRepositoryBranchesStore } from "../../../shared/model";
 
 export type WorkspaceMode = "worktree" | "branch" | "checkout";
 
@@ -41,16 +41,6 @@ const workspaceIcons: Record<WorkspaceMode, ReactNode> = {
 };
 
 const checkedOutReason = "Already checked out elsewhere. Use Existing checkout instead.";
-
-type Branches =
-  | {
-      status: "ready";
-      current: string | null;
-      defaultBranch: string | null;
-      branches: ReadonlyArray<string>;
-      checkedOut: ReadonlyArray<string>;
-    }
-  | { status: "error"; message: string };
 
 export function WorkspaceOptions({
   project,
@@ -73,47 +63,44 @@ export function WorkspaceOptions({
   onExistingBranchChange(repositoryId: string, branch: string): void;
   disabled: boolean;
 }) {
-  const [branches, setBranches] = useState<Readonly<Record<string, Branches>>>({});
+  const repositories = useRepositoryBranchesStore((state) => state.repositories);
+  const load = useRepositoryBranchesStore((state) => state.load);
+  const appliedBase = useRef(new Map<string, string>());
   const projectId = project.id;
   const repositoryKey = project.repositories
-    .map((repository) => `${repository.id}:${repository.baseBranch ?? ""}`)
+    .map((repository) => `${repository.id}:${repository.repositoryPath}`)
     .join(",");
 
   useEffect(() => {
-    let current = true;
-    setBranches({});
-
-    for (const repository of project.repositories) {
-      const repositoryId = repository.id;
-
-      void desktop.repositoryBranches(projectId, repositoryId).then(
-        (listed) => {
-          if (!current) return;
-          setBranches((previous) => ({
-            ...previous,
-            [repositoryId]: { status: "ready", ...listed },
-          }));
-
-          const base = [repository.baseBranch, listed.defaultBranch].find(
-            (branch) => branch !== null && listed.branches.includes(branch),
-          );
-
-          if (base) onBaseBranchChange(repositoryId, base);
-        },
-        (cause) => {
-          if (current)
-            setBranches((previous) => ({
-              ...previous,
-              [repositoryId]: { status: "error", message: userMessage(cause) },
-            }));
-        },
-      );
-    }
-
-    return () => {
-      current = false;
-    };
+    for (const repository of project.repositories) load(projectId, repository);
   }, [projectId, repositoryKey]);
+
+  // SAFETY: a revalidated listing keeps the base the user picked; the default is reapplied only when none is chosen, the choice left the listing, or the Project's base branch changed.
+  useEffect(() => {
+    for (const repository of project.repositories) {
+      const listed = repositories[repository.id]?.listed;
+
+      if (!listed) continue;
+      const configured = repository.baseBranch ?? "";
+      const chosen = baseBranches[repository.id];
+
+      if (
+        appliedBase.current.get(repository.id) === configured &&
+        chosen !== undefined &&
+        listed.branches.includes(chosen)
+      )
+        continue;
+
+      const base = [repository.baseBranch, listed.defaultBranch].find(
+        (branch) => branch !== null && listed.branches.includes(branch),
+      );
+
+      if (!base) continue;
+      appliedBase.current.set(repository.id, configured);
+
+      if (base !== chosen) onBaseBranchChange(repository.id, base);
+    }
+  }, [repositories, project.repositories, baseBranches]);
 
   const targets = project.repositories.filter((repository) =>
     repositoryIds.includes(repository.id),
@@ -154,39 +141,35 @@ export function WorkspaceOptions({
       {mode !== "checkout" && targets.length > 0 && <ComposerControlSeparator />}
       {mode !== "checkout" &&
         targets.map((repository) => {
-          const listed = branches[repository.id];
+          const entry = repositories[repository.id];
+          const listed = entry?.listed;
           const existing = mode === "branch";
           const chosen = (existing ? existingBranches : baseBranches)[repository.id] ?? null;
           const selected =
-            chosen ??
-            (existing
-              ? "choose a branch"
-              : ((listed?.status === "ready" ? listed.current : null) ?? "detached HEAD"));
+            chosen ?? (existing ? "choose a branch" : (listed?.current ?? "detached HEAD"));
 
-          const label =
-            listed === undefined
-              ? "loading branches…"
-              : listed.status === "error"
-                ? "branches unavailable"
-                : selected;
+          const label = listed
+            ? selected
+            : entry?.error !== undefined
+              ? "branches unavailable"
+              : "loading branches…";
 
           const kind = existing ? "Branch" : "Base branch";
+          const checkedOut = existing ? (listed?.checkedOut ?? []) : [];
 
           return (
             <Combobox
               key={`${mode}:${repository.id}`}
               items={
-                listed?.status !== "ready"
-                  ? []
-                  : existing
-                    ? [
-                        ...listed.branches.filter((item) => listed.checkedOut.includes(item)),
-                        ...listed.branches.filter((item) => !listed.checkedOut.includes(item)),
-                      ]
-                    : listed.branches
+                listed
+                  ? [
+                      ...listed.branches.filter((item) => checkedOut.includes(item)),
+                      ...listed.branches.filter((item) => !checkedOut.includes(item)),
+                    ]
+                  : []
               }
               value={chosen}
-              disabled={disabled || listed?.status !== "ready"}
+              disabled={disabled || !listed}
               onValueChange={(value: string | null) => {
                 if (!value) return;
                 if (existing) onExistingBranchChange(repository.id, value);
@@ -195,13 +178,11 @@ export function WorkspaceOptions({
             >
               <ComposerControl
                 render={<ComboboxTrigger />}
-                disabled={disabled || listed?.status !== "ready"}
+                disabled={disabled || !listed}
                 aria-label={`${kind} for ${repository.name}: ${label}`}
-                title={listed?.status === "error" ? listed.message : undefined}
+                title={listed ? undefined : entry?.error}
               >
-                {targets.length > 1 || listed?.status !== "ready"
-                  ? `${repository.name}: ${label}`
-                  : label}
+                {targets.length > 1 || !listed ? `${repository.name}: ${label}` : label}
               </ComposerControl>
               <ComboboxContent side="bottom" align="start" sideOffset={8} className="w-64">
                 <ComboboxInput
@@ -211,18 +192,8 @@ export function WorkspaceOptions({
                 />
                 <ComboboxEmpty>No branches match.</ComboboxEmpty>
                 <ComboboxList>
-                  {(branch: string) => {
-                    const checkedOut =
-                      existing && listed?.status === "ready" && listed.checkedOut.includes(branch);
-
-                    if (!checkedOut)
-                      return (
-                        <ComboboxItem key={branch} value={branch}>
-                          <span className="truncate font-mono text-xs">{branch}</span>
-                        </ComboboxItem>
-                      );
-
-                    return (
+                  {(branch: string) =>
+                    checkedOut.includes(branch) ? (
                       <Tooltip key={branch}>
                         <TooltipTrigger render={<div />}>
                           <ComboboxItem value={branch} disabled aria-description={checkedOutReason}>
@@ -232,8 +203,12 @@ export function WorkspaceOptions({
                         </TooltipTrigger>
                         <TooltipContent side="right">{checkedOutReason}</TooltipContent>
                       </Tooltip>
-                    );
-                  }}
+                    ) : (
+                      <ComboboxItem key={branch} value={branch}>
+                        <span className="truncate font-mono text-xs">{branch}</span>
+                      </ComboboxItem>
+                    )
+                  }
                 </ComboboxList>
               </ComboboxContent>
             </Combobox>

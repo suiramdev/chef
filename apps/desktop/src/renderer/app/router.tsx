@@ -90,6 +90,11 @@ const appearanceRoute = createRoute({
   path: "appearance",
 });
 
+const keybindsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "keybinds",
+});
+
 const rephraseRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "rephrase",
@@ -157,6 +162,7 @@ const routeTree = rootRoute.addChildren([
     generalRoute,
     devicesRoute,
     appearanceRoute,
+    keybindsRoute,
     rephraseRoute,
     skillsRoute,
     mcpRoute,

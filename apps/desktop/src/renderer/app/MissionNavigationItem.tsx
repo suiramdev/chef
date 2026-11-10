@@ -32,14 +32,23 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
+import { Kbd } from "@chef/ui/components/kbd";
 import { SidebarMenuSubButton, SidebarMenuSubItem, useSidebar } from "@chef/ui/components/sidebar";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { Link } from "@tanstack/react-router";
-import { type ComponentType, Fragment, type ReactNode, useEffect, useId, useState } from "react";
+import {
+  type ComponentType,
+  Fragment,
+  type MouseEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
-import { ArchiveMissionDialog } from "../features/archive-mission";
+import { ArchiveMissionDialog, useArchiveMission } from "../features/archive-mission";
 import { DeleteMissionDialog } from "../features/delete-mission";
 import { RenameMissionDialog } from "../features/rename-mission";
 import { desktop, useDesktopState } from "../shared/api";
@@ -49,7 +58,14 @@ import {
   formatFullDate,
   useMinuteClock,
 } from "../shared/lib/relative-time";
-import { usePullRequestStore, workspacesKey } from "../shared/model";
+import {
+  clickShortcutLabel,
+  matchesClickShortcut,
+  useKeybinds,
+  usePullRequestStore,
+  workspacesKey,
+  type ClickShortcut,
+} from "../shared/model";
 
 type ActivityStatus = MissionActivity["status"];
 
@@ -151,8 +167,23 @@ type MissionMenuAction = {
   Icon: typeof IconArchive;
   separated?: boolean;
   destructive?: boolean;
-  onSelect(): void;
+  onSelect(event: MouseEvent): void;
+  onContextMenu?(event: MouseEvent): void;
 };
+
+function modifierClick(shortcut: ClickShortcut, normal: () => void, quick: () => void) {
+  return {
+    onClick: (event: MouseEvent) => (matchesClickShortcut(event, shortcut) ? quick() : normal()),
+    onContextMenu: (event: MouseEvent) => {
+      const macControlClick =
+        shortcut.includes("ctrl") && event.button === 0 && matchesClickShortcut(event, shortcut);
+
+      if (!macControlClick) return;
+      event.preventDefault();
+      quick();
+    },
+  };
+}
 
 function MissionMenuItems({
   actions,
@@ -162,15 +193,20 @@ function MissionMenuItems({
   actions: ReadonlyArray<MissionMenuAction>;
   Item: ComponentType<{
     variant?: "default" | "destructive";
-    onClick?: () => void;
+    onClick?: (event: MouseEvent) => void;
+    onContextMenu?: (event: MouseEvent) => void;
     children?: ReactNode;
   }>;
   Separator: ComponentType;
 }) {
-  return actions.map(({ label, Icon, separated, destructive, onSelect }) => (
+  return actions.map(({ label, Icon, separated, destructive, onSelect, onContextMenu }) => (
     <Fragment key={label}>
       {separated && <Separator />}
-      <Item variant={destructive ? "destructive" : "default"} onClick={onSelect}>
+      <Item
+        variant={destructive ? "destructive" : "default"}
+        onClick={onSelect}
+        onContextMenu={onContextMenu}
+      >
         <Icon aria-hidden="true" />
         {label}
       </Item>
@@ -195,6 +231,14 @@ export function MissionNavigationItem({
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const { view } = useDesktopState();
+  const { keybinds } = useKeybinds();
+  const { archive } = useArchiveMission(mission);
+  const archiveClick = modifierClick(
+    keybinds.quickArchive,
+    () => setDialog("archive"),
+    () => void archive(),
+  );
+
   const unread = isMissionUnread(mission, view.status === "ready" ? view.snapshot.threads : []);
   const showUnread = unread && !current;
   const [workspace, ...otherWorkspaces] = mission.workspaces;
@@ -229,7 +273,13 @@ export function MissionNavigationItem({
             ),
           ),
     },
-    { label: "Archive", Icon: IconArchive, separated: true, onSelect: () => setDialog("archive") },
+    {
+      label: "Archive",
+      Icon: IconArchive,
+      separated: true,
+      onSelect: archiveClick.onClick,
+      onContextMenu: archiveClick.onContextMenu,
+    },
     { label: "Delete", Icon: IconTrashCan, destructive: true, onSelect: () => setDialog("delete") },
   ];
 
@@ -313,13 +363,15 @@ export function MissionNavigationItem({
                 variant="ghost"
                 size="icon-xs"
                 aria-label={`Archive ${mission.name}`}
-                onClick={() => setDialog("archive")}
+                {...archiveClick}
               />
             }
           >
             <IconArchive aria-hidden="true" />
           </TooltipTrigger>
-          <TooltipContent>Archive</TooltipContent>
+          <TooltipContent>
+            Archive · <Kbd>{clickShortcutLabel(keybinds.quickArchive)}</Kbd> skips confirmation
+          </TooltipContent>
         </Tooltip>
         <DropdownMenu onOpenChange={setDropdownOpen}>
           <Tooltip>

@@ -20,6 +20,7 @@ import {
   ExtensionsSettings,
   ForgesSettings,
   GeneralSettings,
+  KeybindsSettings,
   McpSettings,
   ProjectSettings,
   ProjectsSettings,
@@ -54,6 +55,8 @@ export function renderPage(match: PageMatch) {
       return <DevicesSettings />;
     case "/settings/appearance":
       return <AppearanceSettings />;
+    case "/settings/keybinds":
+      return <KeybindsSettings />;
     case "/settings/rephrase":
       return <RephraseSettings />;
     case "/settings/skills":

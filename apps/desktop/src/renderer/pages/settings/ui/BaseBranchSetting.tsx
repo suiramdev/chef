@@ -14,13 +14,9 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, userMessage } from "../../../shared/api";
+import { useRepositoryBranchesStore } from "../../../shared/model";
 
 const GIT_DEFAULT = "git-default";
-
-type Branches =
-  | { status: "loading" }
-  | { status: "ready"; defaultBranch: string | null; branches: ReadonlyArray<string> }
-  | { status: "error"; message: string };
 
 export function BaseBranchSetting({
   projectId,
@@ -29,30 +25,18 @@ export function BaseBranchSetting({
   projectId: string;
   repository: Repository;
 }) {
-  const [branches, setBranches] = useState<Branches>({ status: "loading" });
+  const entry = useRepositoryBranchesStore((state) => state.repositories[repository.id]);
+  const load = useRepositoryBranchesStore((state) => state.load);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
 
   useEffect(() => {
-    let current = true;
-    setBranches({ status: "loading" });
-
-    void desktop.repositoryBranches(projectId, repository.id).then(
-      (listed) => {
-        if (current) setBranches({ status: "ready", ...listed });
-      },
-      (cause) => {
-        if (current) setBranches({ status: "error", message: userMessage(cause) });
-      },
-    );
-
-    return () => {
-      current = false;
-    };
+    load(projectId, repository);
   }, [projectId, repository.id, repository.repositoryPath]);
 
-  const listed = branches.status === "ready" ? branches.branches : [];
-  const gitDefault = branches.status === "ready" ? branches.defaultBranch : null;
+  const listed = entry?.listed?.branches ?? [];
+  const gitDefault = entry?.listed?.defaultBranch ?? null;
+  const unavailable = !entry?.listed && entry?.error !== undefined;
   const items = [
     { value: GIT_DEFAULT, label: gitDefault ? `${gitDefault} (default)` : "Git default" },
     ...listed
@@ -95,7 +79,7 @@ export function BaseBranchSetting({
       items={items.map((item) => item.value)}
       itemToStringLabel={(item: string) => labels.get(item) ?? item}
       value={value}
-      disabled={saving || branches.status !== "ready"}
+      disabled={saving || !entry?.listed}
       onValueChange={(value: string | null) => {
         if (value) void change(value);
       }}
@@ -103,11 +87,11 @@ export function BaseBranchSetting({
       <ComboboxTrigger
         render={<Button variant="outline" size="sm" className="w-44 shrink-0" />}
         aria-label={`Base branch of ${repository.name}`}
-        title={branches.status === "error" ? branches.message : undefined}
+        title={unavailable ? entry.error : undefined}
       >
         <IconBranchSimple aria-hidden="true" className="text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate text-left">
-          {branches.status === "error" ? (
+          {unavailable ? (
             <span className="text-muted-foreground">Branches unavailable</span>
           ) : (
             (labels.get(value) ?? value)

@@ -6,6 +6,7 @@ export { DevicesSettings } from "./ui/DevicesSettings";
 export { ExtensionsSettings } from "./ui/ExtensionsSettings";
 export { ForgesSettings } from "./ui/ForgesSettings";
 export { GeneralSettings } from "./ui/GeneralSettings";
+export { KeybindsSettings } from "./ui/KeybindsSettings";
 export { McpSettings } from "./ui/McpSettings";
 export { ProjectSettings } from "./ui/ProjectSettings";
 export { ProjectsSettings } from "./ui/ProjectsSettings";
