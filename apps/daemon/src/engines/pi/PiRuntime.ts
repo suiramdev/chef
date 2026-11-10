@@ -33,7 +33,7 @@ import { skillLocation } from "../../skills";
 import { piExtensionUiContext, type PiDialogHandler } from "./PiExtensionUi";
 import {
   chefMcpNotice,
-  mcpToolPatterns,
+  mcpRunTools,
   piMcpExtensions,
   type McpScope,
   type PiMcpHost,
@@ -443,14 +443,14 @@ export class PiAccountRuntime {
       settingsManager,
       sessionManager,
       customTools: [...request.customTools, bash],
-      // SAFETY: an explicit allowlist also filters custom tools, so Chef's own tools are named alongside the built-ins it keeps; bash stays only when the allowlist names it. A restricted run keeps the MCP tools of its scope, whose every call still passes Chef's approval gate.
+      // SAFETY: an explicit allowlist also filters custom tools, so Chef's own tools are named alongside the built-ins it keeps; bash stays only when the allowlist names it. A restricted run keeps the MCP tools of its scope, whose every call still passes Chef's approval gate, plus codemode and tool_search, the only way to reach a server whose exposure is not direct; they reach no built-in the allowlist drops, since Pi never registers those.
       tools:
         request.tools === undefined
           ? undefined
           : [
               ...request.tools,
               ...request.customTools.map((tool) => tool.name),
-              ...(mcpExtensions.length > 0 ? mcpToolPatterns : []),
+              ...(mcpExtensions.length > 0 ? mcpRunTools : []),
             ],
     });
 

@@ -63,7 +63,7 @@ const runFixture = (fixture: string, args: readonly string[] = []) =>
     ),
   );
 
-test("a Chef-managed stdio MCP server reaches Pi threads through approvals, bot scopes and sealed secrets, and stops with each session", async () => {
+test("a Chef-managed stdio MCP server reaches Pi threads through approvals, bot scopes, restricted runs and sealed secrets, and stops with each session", async () => {
   expect(
     await runFixture("pi-mcp.ts", [
       fileURLToPath(new URL("./fixtures/mcp-echo-server.mjs", import.meta.url)),
@@ -74,6 +74,7 @@ test("a Chef-managed stdio MCP server reaches Pi threads through approvals, bot 
     kitchenCalls: 2,
     botTools: ["mcp__kitchen__echo"],
     reopened: true,
+    restricted: true,
   });
 }, 150_000);
 

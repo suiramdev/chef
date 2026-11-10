@@ -216,11 +216,13 @@ export const signInWithPi = async ({
   return signal.aborted ? undefined : failures.at(-1);
 };
 
-export const mcpToolPatterns = [
+export const mcpRunTools = [
   "mcp__*",
   "list_mcp_resources",
   "list_mcp_resource_templates",
   "read_mcp_resource",
+  "codemode",
+  "tool_search",
 ] as const;
 
 // SAFETY: Pi's notices point at its /mcp command, which Chef never dispatches; Settings › MCP is where Chef users fix a server.

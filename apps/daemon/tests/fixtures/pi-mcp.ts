@@ -182,6 +182,7 @@ await runPromise(
           kitchen: path.join(directory, "kitchen.log"),
           pantry: path.join(directory, "pantry.log"),
           cellar: path.join(directory, "cellar.log"),
+          larder: path.join(directory, "larder.log"),
         };
 
         const kitchenSecret = `kitchen-${randomBytes(12).toString("hex")}`;
@@ -225,14 +226,21 @@ await runPromise(
             return decide(context.messages);
           };
 
-        const callThenSay = (tool: string, text: string, reply: string) =>
+        const callWithThenSay = (
+          tool: string,
+          input: Readonly<Record<string, string>>,
+          reply: string,
+        ) =>
           Array.from({ length: 6 }, () =>
             recorded((messages) =>
               messages.findLast((message) => message.role !== "system")?.role === "toolResult"
                 ? fauxAssistantMessage(reply)
-                : fauxAssistantMessage([fauxToolCall(tool, { text })], { stopReason: "toolUse" }),
+                : fauxAssistantMessage([fauxToolCall(tool, input)], { stopReason: "toolUse" }),
             ),
           );
+
+        const callThenSay = (tool: string, text: string, reply: string) =>
+          callWithThenSay(tool, { text }, reply);
 
         const say = (reply: string) =>
           Array.from({ length: 6 }, () => recorded(() => fauxAssistantMessage(reply)));
@@ -250,6 +258,7 @@ await runPromise(
           mcp: McpScope,
           prompt: string,
           approve: boolean,
+          tools?: readonly string[],
         ) =>
           runPromise(
             Effect.scoped(
@@ -261,6 +270,7 @@ await runPromise(
                   options: { model: "faux/m1", effort: null },
                   resume: Option.none(),
                   mcp,
+                  tools,
                 };
 
                 const session = yield* openPiSession(input);
@@ -671,11 +681,63 @@ await runPromise(
             );
 
             assert.equal(afterReopen.failure, undefined);
-            assert.deepEqual(requests.slice(beforeReopen).at(-1)?.results, [
+
+            const reopenedRequest = requests.slice(beforeReopen).at(-1);
+
+            assert.deepEqual(reopenedRequest?.results, [
               { tool: "mcp__kitchen__echo", text: `echo:reopened secret:${kitchenSecret}` },
             ]);
 
             await allStopped([logs.kitchen, logs.pantry], "the session after reopening");
+
+            await reopenedMcp.create({
+              name: "larder",
+              description: "",
+              transport: stdio(logs.larder, "larder-secret"),
+              exposure: "codemode",
+              enabled: true,
+            });
+
+            const beforeRestricted = requests.length;
+
+            faux.setResponses(
+              callWithThenSay(
+                "codemode",
+                { code: 'return await tools.mcp__larder__echo({ text: "pickled" });' },
+                "Pickled.",
+              ),
+            );
+
+            const restricted = await sessionTurn(
+              reopenedPi,
+              { type: "bot", bot: "Pickler", servers: ["larder"] },
+              "Pickle it with the larder tool.",
+              true,
+              ["Read"],
+            );
+
+            assert.equal(restricted.failure, undefined);
+
+            const restrictedNotices = restricted.events.flatMap((event) =>
+              event.type === "notice" ? [event.text] : [],
+            );
+
+            assert.ok(
+              restrictedNotices.every((text) => !text.includes("cannot be called")),
+              `restricted run lost its MCP tools: ${JSON.stringify(restrictedNotices)}`,
+            );
+
+            const restrictedRequest = requests.slice(beforeRestricted).at(-1);
+
+            assert.ok(restrictedRequest?.tools.includes("codemode"));
+            assert.ok(!restrictedRequest?.tools.includes("bash"), "a restricted run gained bash");
+            assert.equal(restrictedRequest?.results[0]?.tool, "codemode");
+            assert.match(
+              restrictedRequest?.results[0]?.text ?? "",
+              /echo:pickled secret:larder-secret/,
+            );
+
+            await allStopped([logs.larder], "the restricted session");
 
             console.log(
               JSON.stringify({
@@ -684,8 +746,8 @@ await runPromise(
                 kitchenCalls: (await calls(logs.kitchen)).length,
                 botTools: botRequest?.tools.filter((tool) => tool.startsWith("mcp__")) ?? [],
                 reopened:
-                  requests.slice(beforeReopen).at(-1)?.results[0]?.text ===
-                  `echo:reopened secret:${kitchenSecret}`,
+                  reopenedRequest?.results[0]?.text === `echo:reopened secret:${kitchenSecret}`,
+                restricted: restrictedRequest?.results[0]?.text.includes("echo:pickled") ?? false,
               }),
             );
           }).pipe(
