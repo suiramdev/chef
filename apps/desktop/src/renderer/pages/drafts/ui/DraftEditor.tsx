@@ -55,12 +55,24 @@ function sameContent(a: Content | null, b: Content) {
   return a !== null && a.title === b.title && a.body === b.body;
 }
 
-function phaseOf(assist: DraftAssist): AskAiPhase {
-  return assist.status === "working"
-    ? { kind: "working", instruction: assist.instruction }
-    : assist.status === "applied"
-      ? { kind: "applied", instruction: assist.instruction, retitled: assist.retitled }
-      : { kind: "compose", error: assist.message };
+function phaseOf(job: DraftAssist | undefined, askError: string | null): AskAiPhase {
+  switch (job?.status) {
+    case "working":
+      return { kind: "working", instruction: job.instruction };
+    case "applied":
+      return { kind: "applied", instruction: job.instruction, retitled: job.retitled };
+    case "failed":
+      return { kind: "compose", error: job.message };
+    case undefined:
+      return { kind: "compose", error: askError };
+  }
+}
+
+function assistOf(working: boolean, landed: boolean): Assist {
+  if (working) return "working";
+  if (landed) return "landed";
+
+  return "idle";
 }
 
 function ago(timestamp: string, now: number) {
@@ -135,13 +147,11 @@ export function DraftEditor({
 
   const phase: AskAiPhase = starts
     ? { kind: "working", instruction: starting.instruction }
-    : job
-      ? phaseOf(job)
-      : { kind: "compose", error: askError };
+    : phaseOf(job, askError);
 
   const working = phase.kind === "working";
   const shownAsk = ask ?? (job ? { selection: job.selection } : null);
-  const assist: Assist = working ? "working" : landed ? "landed" : "idle";
+  const assist = assistOf(working, landed);
   const seenAssist = useRef(stored);
   const seenContent = useRef<Content>({ title: draft.title, body: draft.body });
 
@@ -321,13 +331,12 @@ export function DraftEditor({
   }
 
   function stopAi() {
-    const requestId = starts
-      ? starting.requestId
-      : job?.status === "working"
-        ? job.requestId
-        : null;
+    let requestId: string;
 
-    if (requestId === null) return;
+    if (starts) requestId = starting.requestId;
+    else if (job?.status === "working") requestId = job.requestId;
+    else return;
+
     setAsk(shownAsk);
     startingId.current = null;
     setStarting(null);
@@ -383,12 +392,11 @@ export function DraftEditor({
   useImperativeHandle(ref, () => ({ launch: () => void launch(), discard }));
 
   const shownTitle = title.trim() || defaultDraftTitle;
+  const retitled = stored?.status === "applied" && stored.retitled;
   const titleAssist: Assist =
-    assist === "working" && shownAsk?.selection === null
-      ? "working"
-      : assist === "landed" && stored?.status === "applied" && stored.retitled
-        ? "landed"
-        : "idle";
+    (assist === "working" && shownAsk?.selection === null) || (assist === "landed" && retitled)
+      ? assist
+      : "idle";
 
   return (
     <div
