@@ -9,8 +9,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@chef/ui/components/alert-dialog";
-import { Spinner } from "@chef/ui/components/spinner";
-import { useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, userMessage } from "../../../shared/api";
@@ -30,29 +28,18 @@ export function DeleteDraftDialog({
   onDeleting?: () => void;
   onDeleted?: () => void;
 }) {
-  const [pending, setPending] = useState(false);
-
-  async function remove() {
-    setPending(true);
+  function remove() {
     onDeleting?.();
-
-    try {
-      await desktop.request({ type: "delete-draft", draftId: draft.id });
-    } catch (failure) {
-      toast.error(`Couldn't delete the draft: ${userMessage(failure)}`);
-      onOpenChange(false);
-
-      return;
-    } finally {
-      setPending(false);
-    }
-
     onOpenChange(false);
-    onDeleted?.();
+
+    desktop.request({ type: "delete-draft", draftId: draft.id }).then(
+      () => onDeleted?.(),
+      (failure) => toast.error(`Couldn't delete the draft: ${userMessage(failure)}`),
+    );
   }
 
   return (
-    <AlertDialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Delete “{title}”?</AlertDialogTitle>
@@ -61,9 +48,9 @@ export function DeleteDraftDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" disabled={pending} onClick={() => void remove()}>
-            {pending && <Spinner />}Delete
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" onClick={remove}>
+            Delete
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

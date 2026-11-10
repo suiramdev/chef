@@ -6533,6 +6533,7 @@ test("an archived Mission is deleted permanently from Settings after confirmatio
     await remove.click();
     await confirm.getByRole("button", { name: "Delete permanently", exact: true }).click();
 
+    await expect(confirm).toBeHidden();
     await expect(window.getByText("“Dessert service” deleted", { exact: true })).toBeVisible();
     await expect(archived).not.toContainText("Dessert service");
     await expect(archived).toContainText("Menu planning");
@@ -6573,6 +6574,7 @@ test("a sidebar Mission is deleted permanently from its context menu and leaves 
 
     await confirm.getByRole("button", { name: "Delete permanently", exact: true }).click();
 
+    await expect(confirm).toBeHidden();
     await expect(window.getByText("“Dessert service” deleted", { exact: true })).toBeVisible();
     await expect(row).toBeHidden();
     await expect(sidebar.getByRole("link", { name: "Menu planning", exact: true })).toBeVisible();
