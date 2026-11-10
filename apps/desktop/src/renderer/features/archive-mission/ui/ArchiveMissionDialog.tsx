@@ -12,11 +12,9 @@ import {
   AlertDialogTitle,
 } from "@chef/ui/components/alert-dialog";
 import { Spinner } from "@chef/ui/components/spinner";
-import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useState } from "react";
-import { toast } from "sonner";
 
-import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { useDesktopState } from "../../../shared/api";
+import { useArchiveMission } from "../model/use-archive-mission";
 
 export function ArchiveMissionDialog({
   mission,
@@ -28,45 +26,10 @@ export function ArchiveMissionDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { view } = useDesktopState();
-  const router = useRouter();
-  const navigate = useNavigate();
-  const [pending, setPending] = useState(false);
+  const { archive, pending } = useArchiveMission(mission, () => onOpenChange(false));
   const active =
     view.status === "ready" &&
     view.snapshot.activity.some((activity) => activity.missionId === mission.id);
-
-  async function archive() {
-    setPending(true);
-
-    try {
-      await desktop.request({
-        type: "set-mission-archived",
-        missionId: mission.id,
-        archived: true,
-      });
-    } catch (failure) {
-      toast.error(userMessage(failure));
-
-      return;
-    } finally {
-      setPending(false);
-    }
-
-    onOpenChange(false);
-    toast.success("Mission archived", {
-      action: {
-        label: "Undo",
-        onClick: () => {
-          desktop
-            .request({ type: "set-mission-archived", missionId: mission.id, archived: false })
-            .catch((failure: Error) => toast.error(userMessage(failure)));
-        },
-      },
-    });
-
-    if (router.matchRoute({ to: "/missions/$missionId", params: { missionId: mission.id } }))
-      await navigate({ to: "/" });
-  }
 
   return (
     <AlertDialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>

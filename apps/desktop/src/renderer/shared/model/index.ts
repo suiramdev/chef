@@ -11,6 +11,21 @@ export {
   readNotificationsEnabled,
   useNotificationSettings,
 } from "./notifications";
+export {
+  clickShortcutLabel,
+  defaultKeybinds,
+  heldModifiers,
+  matchesClickShortcut,
+  normalizeShortcut,
+  parseKeybinds,
+  readKeybinds,
+  sameShortcut,
+  useKeybinds,
+  type ClickModifier,
+  type ClickShortcut,
+  type KeybindAction,
+  type Keybinds,
+} from "./keybinds";
 export { PageTabContext, usePageTab } from "./page-tab";
 export {
   builtInUpdateSounds,

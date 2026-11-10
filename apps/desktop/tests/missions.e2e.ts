@@ -6093,6 +6093,123 @@ test("sidebar Missions show last activity and unread state, rename from the cont
   });
 });
 
+test("the configured modifier+click archives without confirmation while a plain click still asks", async () => {
+  await withPiDesktop(async (desktop) => {
+    const window = await desktop.launch();
+    const mac = process.platform === "darwin";
+
+    const empty = await project(window, []);
+    const firstId = await start(window, empty, "Plan the starters", []);
+    const secondId = await start(window, empty, "Plan the mains", []);
+    const thirdId = await start(window, empty, "Plan the sides", []);
+    const first = { id: firstId, name: "Starters" };
+    const second = { id: secondId, name: "Mains" };
+    const third = { id: thirdId, name: "Sides" };
+
+    for (const { id, name } of [first, second, third]) {
+      await finished(window, id);
+      await request(window, { type: "rename-mission", missionId: id, name });
+    }
+
+    await window.evaluate((id) => {
+      location.hash = `/missions/${id}`;
+    }, thirdId);
+
+    const archivedAt = async (id: string) =>
+      (await snapshot(window)).missions.find((item) => item.id === id)!.archivedAt;
+
+    const sidebar = window.getByRole("navigation").first();
+    const archiveButton = (name: string) =>
+      window.getByRole("button", { name: `Archive ${name}`, exact: true });
+
+    const confirm = (name: string) =>
+      window.getByRole("alertdialog", { name: `Archive “${name}”?` });
+
+    await sidebar.getByRole("link", { name: first.name, exact: true }).hover();
+    await archiveButton(first.name).click({ modifiers: ["Control"] });
+
+    await expect(sidebar.getByRole("link", { name: first.name, exact: true })).toBeHidden();
+    await expect(confirm(first.name)).toBeHidden();
+    await expect(window.getByText("Mission archived", { exact: true })).toBeVisible();
+    expect(await archivedAt(firstId)).not.toBeNull();
+
+    await window.evaluate(() => {
+      location.hash = "/settings/keybinds";
+    });
+
+    const shortcuts = window.getByRole("table", { name: "Keyboard shortcuts", exact: true });
+    const recorder = shortcuts.getByRole("button", {
+      name: /^Archive without confirmation shortcut: /,
+    });
+
+    await expect(recorder).toHaveAccessibleName(
+      `Archive without confirmation shortcut: ${mac ? "⌃ Control" : "Ctrl"} + Click. Change`,
+    );
+
+    await recorder.click();
+    await window.keyboard.press("Escape");
+
+    await expect(recorder).toBeVisible();
+
+    await recorder.click();
+    await window.keyboard.press("KeyA");
+
+    await expect(shortcuts.getByText(/^Use Ctrl, Alt, Shift/)).toBeVisible();
+
+    await window.keyboard.down("Alt");
+    await window.keyboard.up("Alt");
+
+    await expect(recorder).toHaveAccessibleName(
+      `Archive without confirmation shortcut: ${mac ? "⌥ Option" : "Alt"} + Click. Change`,
+    );
+
+    await expect(
+      shortcuts.getByRole("button", {
+        name: "Reset Archive without confirmation shortcut",
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    await window.evaluate((id) => {
+      location.hash = `/missions/${id}`;
+    }, thirdId);
+
+    const secondRow = sidebar.getByRole("link", { name: second.name, exact: true });
+
+    await secondRow.hover();
+    await archiveButton(second.name).click({ modifiers: ["Control"] });
+    await archiveButton(second.name).click();
+
+    await expect(confirm(second.name)).toBeVisible();
+
+    await confirm(second.name).getByRole("button", { name: "Cancel", exact: true }).click();
+
+    await expect(confirm(second.name)).toBeHidden();
+    expect(await archivedAt(secondId)).toBeNull();
+
+    await secondRow.hover();
+    await window
+      .getByRole("button", { name: `More actions for ${second.name}`, exact: true })
+      .click();
+
+    await window
+      .getByRole("menuitem", { name: "Archive", exact: true })
+      .click({ modifiers: ["Alt"] });
+
+    await expect(secondRow).toBeHidden();
+    await expect(confirm(second.name)).toBeHidden();
+    expect(await archivedAt(secondId)).not.toBeNull();
+
+    const thirdRow = sidebar.getByRole("link", { name: third.name, exact: true });
+
+    await thirdRow.hover();
+    await archiveButton(third.name).click();
+
+    await expect(confirm(third.name)).toBeVisible();
+    expect(await archivedAt(thirdId)).toBeNull();
+  });
+});
+
 test("controlled CLI: Prune deletes only missions archived longer ago than the chosen hours, with their worktrees", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
   await withPiDesktop(async (desktop) => {
