@@ -162,6 +162,27 @@ await Effect.runPromise(
               "only the deleted mission leaves the snapshot",
             );
 
+            yield* eventually("the trash to discard the deleted mission's folders", () =>
+              Effect.promise(async () => {
+                const left = await Promise.all(
+                  [
+                    path.dirname(doomed.workspacePath),
+                    doomed.thread,
+                    path.join(dataDir, "worktrees", ".trash", doomed.missionId),
+                    path.join(dataDir, "conversations", ".trash", doomed.missionId),
+                  ].map(exists),
+                );
+
+                return left.every((present) => !present);
+              }),
+            );
+
+            assert.doesNotMatch(
+              git("-C", repository, "worktree", "list", "--porcelain"),
+              new RegExp(doomed.missionId),
+              "Git forgets the deleted worktree",
+            );
+
             yield* admin.request({ type: "terminate-terminal", sessionId: opened.session.id });
             yield* eventually("the terminal to stop", () =>
               snapshotOf(admin).pipe(

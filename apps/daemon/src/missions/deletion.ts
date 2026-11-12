@@ -1,12 +1,12 @@
-import { realpath, rm, rmdir } from "node:fs/promises";
-import { join, sep } from "node:path";
+import { join } from "node:path";
 
 import type { Database } from "@chef/database";
 import type { Snapshot } from "@chef/protocol";
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 
-import { attempt, noneOnErrorCode } from "../shared/errors";
-import { removeMissionWorktree } from "./worktrees";
+import { RepositoryError } from "../projects/repositories";
+import { attempt } from "../shared/errors";
+import { Trash, type TrashedEntry } from "./trash";
 
 export const busyMissionIds = (snapshot: Snapshot) =>
   new Set([
@@ -16,46 +16,92 @@ export const busyMissionIds = (snapshot: Snapshot) =>
     ),
   ]);
 
+type Deleted = { missionIds: ReadonlyArray<string>; attachmentIds: ReadonlyArray<string> };
+
 export function missionDeletion(
   store: Pick<Database, "deleteMissions">,
   dataDir: string,
   shutdown: AbortSignal,
+  reportError: (action: string, cause: unknown) => void,
 ) {
-  const removeMissionWorktrees = (missions: ReadonlyArray<Snapshot["missions"][number]>) =>
+  const trash = new Trash(
+    ["worktrees", "conversations", "attachments"].map((folder) => join(dataDir, folder)),
+    shutdown,
+    (cause) => reportError("trash_cleanup_failed", cause),
+  );
+
+  trash.empty();
+
+  const restore = (entries: ReadonlyArray<TrashedEntry>) =>
+    Effect.forEach(
+      entries,
+      (entry) =>
+        attempt(() => trash.restore(entry)).pipe(
+          Effect.catch((cause) => Effect.sync(() => reportError("worktree_restore_failed", cause))),
+        ),
+      { discard: true },
+    );
+
+  // SAFETY: worktrees are renamed aside before the rows commit and restored if the commit keeps their Mission; the trash discards them after the reply.
+  const deleteMissions = <D extends Deleted>(
+    missionIds: ReadonlyArray<string>,
+    commit: () => Promise<D>,
+  ) =>
     Effect.gen(function* () {
-      const worktreesRoot = yield* attempt(() => realpath(join(dataDir, "worktrees"))).pipe(
-        noneOnErrorCode("ENOENT"),
+      const worktrees: Array<TrashedEntry & { missionId: string }> = [];
+
+      const deleted = yield* Effect.forEach(
+        missionIds,
+        (missionId) => {
+          const directory = join(dataDir, "worktrees", missionId);
+
+          return attempt(() => trash.move(directory)).pipe(
+            Effect.tap((moved) =>
+              Effect.sync(() => {
+                if (moved) worktrees.push({ ...moved, missionId });
+              }),
+            ),
+            Effect.mapError(
+              () =>
+                new RepositoryError(
+                  `Couldn't remove the worktrees at ${directory}. Close programs using them, then try again.`,
+                ),
+            ),
+          );
+        },
+        { concurrency: "unbounded", discard: true },
+      ).pipe(
+        Effect.andThen(attempt(commit)),
+        Effect.tapError(() => restore(worktrees)),
       );
 
-      if (Option.isSome(worktreesRoot))
-        for (const mission of missions)
-          for (const workspace of mission.mode === "worktree" ? mission.workspaces : [])
-            if (workspace.workspacePath.startsWith(worktreesRoot.value + sep))
-              yield* attempt(() => removeMissionWorktree(workspace.workspacePath, shutdown));
-    });
+      const removed = new Set(deleted.missionIds);
+      yield* restore(worktrees.filter((entry) => !removed.has(entry.missionId)));
 
-  const removeMissionData = (deleted: {
-    missionIds: ReadonlyArray<string>;
-    attachmentIds: ReadonlyArray<string>;
-  }) =>
-    Effect.gen(function* () {
-      yield* Effect.forEach(
+      const data = yield* Effect.forEach(
         [
           ...deleted.attachmentIds.map((attachmentId) =>
             join(dataDir, "attachments", attachmentId),
           ),
           ...deleted.missionIds.map((missionId) => join(dataDir, "conversations", missionId)),
         ],
-        (directory) =>
-          Effect.ignore(attempt(() => rm(directory, { recursive: true, force: true }))),
-        { discard: true },
+        (path) =>
+          attempt(() => trash.move(path)).pipe(
+            Effect.catch((cause) =>
+              Effect.sync(() => {
+                reportError("mission_data_trash_failed", cause);
+              }),
+            ),
+          ),
+        { concurrency: "unbounded" },
       );
 
-      yield* Effect.forEach(
-        deleted.missionIds,
-        (missionId) => Effect.ignore(attempt(() => rmdir(join(dataDir, "worktrees", missionId)))),
-        { discard: true },
-      );
+      trash.release([
+        ...worktrees.filter((entry) => removed.has(entry.missionId)),
+        ...data.flatMap((entry) => (entry ? [entry] : [])),
+      ]);
+
+      return deleted;
     });
 
   const deleteIdleArchivedMissions = (
@@ -64,23 +110,17 @@ export function missionDeletion(
   ) =>
     Effect.gen(function* () {
       const busyMissions = busyMissionIds(snapshot);
-      const missions = snapshot.missions.filter(
-        (mission) =>
-          mission.archivedAt !== null && !busyMissions.has(mission.id) && include(mission),
-      );
+      const missionIds = snapshot.missions
+        .filter(
+          (mission) =>
+            mission.archivedAt !== null && !busyMissions.has(mission.id) && include(mission),
+        )
+        .map((mission) => mission.id);
 
-      yield* removeMissionWorktrees(missions);
-      yield* removeMissionData(
-        yield* attempt(() =>
-          store.deleteMissions(
-            missions.map((mission) => mission.id),
-            "archived",
-          ),
-        ),
-      );
+      yield* deleteMissions(missionIds, () => store.deleteMissions(missionIds, "archived"));
     });
 
-  return { removeMissionWorktrees, removeMissionData, deleteIdleArchivedMissions };
+  return { deleteMissions, deleteIdleArchivedMissions };
 }
 
 export type MissionDeletion = ReturnType<typeof missionDeletion>;

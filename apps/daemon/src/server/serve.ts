@@ -164,7 +164,7 @@ export const serve = (
       commitMessages,
       cookAssistant,
       remote,
-      deletion: missionDeletion(store, dataDir, shutdownController.signal),
+      deletion: missionDeletion(store, dataDir, shutdownController.signal, reportError),
       refreshMission: missionRefresher(store, shutdownController.signal),
       broadcast,
       readSnapshot,

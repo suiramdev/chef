@@ -38,8 +38,6 @@ export const projectCommand: Handler<CommandOf<(typeof types)[number]>> = (
   command,
 ) =>
   Effect.gen(function* () {
-    const { removeMissionWorktrees, removeMissionData } = deletion;
-
     if (command.type === "repository-branches") {
       const repository = (yield* attempt(() => store.snapshot())).projects
         .find((item) => item.id === command.projectId)
@@ -179,15 +177,21 @@ export const projectCommand: Handler<CommandOf<(typeof types)[number]>> = (
 
       if (missions.some((mission) => busyMissions.has(mission.id))) return yield* Effect.fail(busy);
 
-      yield* removeMissionWorktrees(missions);
-      const deleted = yield* attempt(() => store.deleteProject(project.id));
+      const deleted = yield* deletion.deleteMissions(
+        missions.map((mission) => mission.id),
+        async () => {
+          const deleted = await store.deleteProject(project.id);
+
+          return deleted.status === "deleted"
+            ? deleted
+            : { ...deleted, missionIds: [], attachmentIds: [] };
+        },
+      );
 
       if (deleted.status !== "deleted")
         return yield* Effect.fail(
           deleted.status === "busy" ? busy : new RepositoryError("This project no longer exists."),
         );
-
-      yield* removeMissionData(deleted);
     } else {
       yield* attempt(() => store.selectProject(command.projectId));
     }

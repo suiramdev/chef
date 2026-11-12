@@ -27,7 +27,7 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
   command,
 ) =>
   Effect.gen(function* () {
-    const { removeMissionWorktrees, removeMissionData, deleteIdleArchivedMissions } = deletion;
+    const { deleteMissions, deleteIdleArchivedMissions } = deletion;
 
     if (command.type === "refresh-mission") {
       yield* refreshMission(command.missionId);
@@ -52,12 +52,11 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
 
       if (busyMissionIds(snapshot).has(mission.id)) return yield* Effect.fail(busy);
 
-      yield* removeMissionWorktrees([mission]);
-      const deleted = yield* attempt(() => store.deleteMissions([mission.id], "any"));
+      const deleted = yield* deleteMissions([mission.id], () =>
+        store.deleteMissions([mission.id], "any"),
+      );
 
       if (deleted.missionIds.length === 0) return yield* Effect.fail(busy);
-
-      yield* removeMissionData(deleted);
     } else if (command.type === "delete-archived-missions") {
       const snapshot = yield* attempt(readSnapshot);
       const requested = new Set<string>(command.missionIds);
