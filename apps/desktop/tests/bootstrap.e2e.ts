@@ -167,6 +167,11 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
     ).toBeVisible();
 
     await createDrawer.getByLabel("Project name").fill("sample-project");
+    await window.keyboard.press("Meta+b");
+
+    await expect(window.getByText("chef.")).toBeVisible();
+    await expect(createDrawer.getByLabel("Project name")).toBeFocused();
+
     await createDrawer.getByRole("button", { name: "Create project", exact: true }).click();
 
     await expect(createDrawer).toBeHidden();

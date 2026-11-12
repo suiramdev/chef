@@ -31,6 +31,28 @@ const SIDEBAR_WIDTH = "16rem"
 const SIDEBAR_WIDTH_MOBILE = "18rem"
 const SIDEBAR_WIDTH_ICON = "3rem"
 const SIDEBAR_KEYBOARD_SHORTCUT = "b"
+const NON_TEXT_INPUT_TYPES = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "file",
+  "hidden",
+  "image",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+])
+
+function isEditableTarget(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.isContentEditable || target instanceof HTMLTextAreaElement)
+    return true
+  return (
+    target instanceof HTMLInputElement &&
+    !NON_TEXT_INPUT_TYPES.has(target.type)
+  )
+}
 
 type SidebarContextProps = {
   state: "expanded" | "collapsed"
@@ -99,11 +121,8 @@ function SidebarProvider({
       if (
         event.key === SIDEBAR_KEYBOARD_SHORTCUT &&
         (event.metaKey || event.ctrlKey) &&
-        // Leave the shortcut to the compose input while it has focus.
-        !(
-          event.target instanceof Element &&
-          event.target.closest('[data-slot="composer-input"]')
-        )
+        // Leave the shortcut to text fields and editors while they have focus.
+        !isEditableTarget(event.target)
       ) {
         event.preventDefault()
         toggleSidebar()
