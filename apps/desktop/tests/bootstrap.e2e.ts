@@ -247,7 +247,25 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
     await window.getByRole("combobox", { name: "Project", exact: true }).click();
     await window.getByRole("option", { name: "sample-project", exact: true }).click();
 
-    await expect(missionForm.getByLabel("Prompt", { exact: true })).toBeVisible();
+    const prompt = missionForm.getByLabel("Prompt", { exact: true });
+
+    await expect(prompt).toBeVisible();
+    await expect(window.getByText("chef.")).toBeVisible();
+
+    await prompt.click();
+    await window.keyboard.press("Meta+b");
+
+    await expect(window.getByText("chef.")).toBeVisible();
+    await expect(prompt).toBeFocused();
+
+    await prompt.blur();
+    await window.keyboard.press("Meta+b");
+
+    await expect(window.getByText("chef.")).toBeHidden();
+
+    await window.keyboard.press("Meta+b");
+
+    await expect(window.getByText("chef.")).toBeVisible();
     await expect(missionForm.getByRole("button", { name: /^Model: / })).toBeVisible();
 
     await expect(

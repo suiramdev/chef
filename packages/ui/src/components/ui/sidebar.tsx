@@ -98,7 +98,12 @@ function SidebarProvider({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
         event.key === SIDEBAR_KEYBOARD_SHORTCUT &&
-        (event.metaKey || event.ctrlKey)
+        (event.metaKey || event.ctrlKey) &&
+        // Leave the shortcut to the compose input while it has focus.
+        !(
+          event.target instanceof Element &&
+          event.target.closest('[data-slot="composer-input"]')
+        )
       ) {
         event.preventDefault()
         toggleSidebar()
