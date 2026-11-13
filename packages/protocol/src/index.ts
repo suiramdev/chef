@@ -419,6 +419,7 @@ export const ThreadCommand = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("create-thread"), missionId: UUID }),
   Schema.Struct({ type: Schema.Literal("cancel-run"), ...ThreadTarget }),
+  Schema.Struct({ type: Schema.Literal("rewind-thread"), ...ThreadTarget, messageId: UUID }),
   Schema.Struct({
     type: Schema.Literal("remove-queued-prompt"),
     ...ThreadTarget,
@@ -639,7 +640,7 @@ export const PiExtensionCommand = Schema.Union([
 
 export type PiExtensionCommand = typeof PiExtensionCommand.Type;
 
-export const protocolVersion = 3;
+export const protocolVersion = 4;
 
 export const CommandScope = Schema.Literals(["read", "operate", "git", "terminal", "admin"]);
 
@@ -993,6 +994,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "create-thread": "operate",
   "send-message": "operate",
   "cancel-run": "operate",
+  "rewind-thread": "operate",
   "remove-queued-prompt": "operate",
   "move-queued-prompt": "operate",
   "steer-queued-prompt": "operate",

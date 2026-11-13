@@ -2,7 +2,13 @@ import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import type { Database } from "@chef/database";
-import type { MessageContext, Mission, Project, ThreadEvent } from "@chef/domain";
+import {
+  type MessageContext,
+  type Mission,
+  type Project,
+  type ThreadEvent,
+  withoutRewoundRuns,
+} from "@chef/domain";
 
 import type { AgentImage } from "../agents/request";
 import type { LocatedSkill } from "../skills/locate";
@@ -33,14 +39,18 @@ export class PromptAssembler {
     const events: ThreadEvent[] = [];
 
     for (const threadId of await this.database.missionThreads(mission.id)) {
+      const thread: ThreadEvent[] = [];
+
       for (let cursor = 0; ;) {
         const replay = await this.database.threadReplay(threadId, cursor);
 
-        events.push(...replay.events);
+        thread.push(...replay.events);
 
         if (replay.cursor >= replay.watermark || replay.events.length === 0) break;
         cursor = replay.cursor;
       }
+
+      events.push(...withoutRewoundRuns(thread));
     }
 
     for (const event of events) {

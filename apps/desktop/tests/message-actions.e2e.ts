@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
 
 import { choosePi, withPiDesktop } from "./pi-fixture";
-import { lastUserText } from "./pi-model-server";
+import { lastUserText, messageText } from "./pi-model-server";
 
-test("message actions copy, quote and time prompts and responses", async () => {
+test("message actions copy, quote, time and rewind prompts and responses", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     const { window } = await pi.launch();
@@ -67,6 +67,44 @@ test("message actions copy, quote and time prompts and responses", async () => {
     await composer.fill("");
 
     await expect(chips).toHaveCount(0);
+
+    const latestRewind = responses
+      .last()
+      .getByRole("button", { name: /^Rewind to here\. Nothing follows this response/ });
+
+    await expect(latestRewind).toHaveAttribute("aria-disabled", "true");
+
+    await prompts.last().getByRole("button", { name: "Rewind to here", exact: true }).click();
+
+    const confirm = window.getByRole("alertdialog", { name: "Rewind the thread?" });
+
+    await expect(confirm).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("rewind-confirm.png"));
+    await confirm.getByRole("button", { name: "Rewind", exact: true }).click();
+
+    await expect(confirm).toBeHidden();
+    await expect(prompts).toHaveCount(1);
+    await expect(responses).toHaveCount(1);
+    await expect(composer).toHaveText("And the sugar?");
+    await expect(composer).toBeFocused();
+
+    const before = pi.server.conversationRequests().length;
+
+    await window.getByRole("button", { name: "Send message", exact: true }).click();
+
+    await expect(responses).toHaveCount(2);
+    await expect(complete).toBeVisible();
+
+    // SAFETY: the resent prompt continues the Pi session from the kept response, so the model sees the rewound prompt once, not twice.
+    const sugar = pi.server
+      .conversationRequests()
+      .slice(before)[0]
+      ?.messages.filter(
+        (message) => message.role === "user" && messageText(message).includes("And the sugar?"),
+      );
+
+    expect(sugar).toHaveLength(1);
 
     const caretAtEnd = () =>
       window.evaluate(() => {

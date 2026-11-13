@@ -79,6 +79,7 @@ export interface AgentRequest {
   cwd: string;
   protectedDirectories?: readonly string[];
   resume: string | null;
+  resumeAt?: string | null;
   signal: AbortSignal;
   schema?: { readonly [key: string]: Json };
   systemPrompt?: string;

@@ -208,7 +208,7 @@ function withMention(value: ComposerEditorValue, mention: ComposerMentionData) {
   };
 }
 
-function withoutMention(value: ComposerEditorValue, key: string): ComposerEditorValue {
+export function withoutMention(value: ComposerEditorValue, key: string): ComposerEditorValue {
   const removed = value.mentions.find((item) => item.mention.key === key);
 
   if (!removed) return value;

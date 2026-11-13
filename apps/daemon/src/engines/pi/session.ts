@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+
 import {
   Cause,
   Data,
@@ -240,6 +242,7 @@ export const openPiSession = (
         pi.createSession({
           cwd: input.workspace.cwd,
           resume: Option.getOrNull(Option.map(input.resume, (token) => token.value)),
+          resumeAt: Option.getOrUndefined(input.resume)?.resumeAt,
           environment: input.environment,
           systemPrompt: input.systemPrompt,
           tools,
@@ -362,6 +365,13 @@ export const openPiSession = (
             })
           : reported;
 
+      // SAFETY: the entry the session ends this turn on; rewinding the thread to this run continues the session from there. Pi writes its file only once the session holds a message, so a leaf that never reached the file is no checkpoint.
+      const leaf = session.sessionManager.getLeafId();
+      const checkpoint: EngineEvent[] =
+        Option.isSome(resumeToken) && leaf !== null && existsSync(resumeToken.value.value)
+          ? [{ type: "session.checkpoint", sessionId: resumeToken.value.value, checkpoint: leaf }]
+          : [];
+
       const usage = Option.map(decodeStats(session.getSessionStats()), (stats) =>
         piUsage(stats, {
           model: Option.getOrElse(state.model, () => modelName(session)),
@@ -380,6 +390,7 @@ export const openPiSession = (
       });
 
       offer([
+        ...checkpoint,
         ...Option.toArray(usage),
         ending.status === "failed"
           ? {

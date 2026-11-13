@@ -111,7 +111,7 @@ export const SealedSecret = Schema.String.check(
 );
 
 export const EngineCapabilities = Schema.Struct({
-  session: Schema.Struct({ resume: Schema.Boolean }),
+  session: Schema.Struct({ resume: Schema.Boolean, rewind: Schema.Boolean }),
   turns: Schema.Struct({ interrupt: Schema.Boolean, steer: Schema.Boolean, queue: Schema.Boolean }),
   streaming: Schema.Struct({ text: Schema.Boolean, reasoning: Schema.Boolean }),
   approvals: Schema.Struct({
@@ -1305,9 +1305,24 @@ export const ThreadEvent = Schema.Union([
     mission: Schema.String,
     tools: Schema.Array(Schema.String),
   }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("thread-rewound"),
+    runIds: Schema.Array(UUID).check(Schema.isMinLength(1)),
+  }),
 ]);
 
 export type ThreadEvent = typeof ThreadEvent.Type;
+
+export function withoutRewoundRuns(events: ReadonlyArray<ThreadEvent>): ReadonlyArray<ThreadEvent> {
+  const rewound = new Set(
+    events.flatMap((event) => (event.type === "thread-rewound" ? event.runIds : [])),
+  );
+
+  return rewound.size === 0
+    ? events
+    : events.filter((event) => event.type !== "thread-rewound" && !rewound.has(event.runId));
+}
 
 export const TerminalSession = Schema.Struct({
   id: UUID,

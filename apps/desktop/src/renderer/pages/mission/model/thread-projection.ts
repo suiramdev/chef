@@ -1,9 +1,10 @@
-import type {
-  ThreadEvent,
-  ThreadStatus,
-  MessageContext,
-  MessageImage,
-  ToolActivity,
+import {
+  type ThreadEvent,
+  type ThreadStatus,
+  type MessageContext,
+  type MessageImage,
+  type ToolActivity,
+  withoutRewoundRuns,
 } from "@chef/domain";
 
 import { projectMissionUsage, type MissionUsageSummary } from "./mission-usage";
@@ -198,7 +199,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
   let status: ThreadProjection["status"] = "idle";
   let statusMessage: string | null = null;
 
-  for (const event of events) {
+  for (const event of withoutRewoundRuns(events)) {
     const delegation = delegations.get(event.runId);
 
     switch (event.type) {

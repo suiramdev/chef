@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type Sqlite from "better-sqlite3";
 
-// SAFETY: version 13 dropped the Claude columns, the partial default-account index and the Claude default account that version 2 seeded, and version 14 dropped the account toggle, so a test that rewinds a freshly opened database puts them back as version 12 left them; Pi accounts were only ever added by the user.
+// SAFETY: version 13 dropped the Claude columns, the partial default-account index and the Claude default account that version 2 seeded, and version 14 dropped the account toggle, so a test that rewinds a freshly opened database puts them back as version 12 left them (thread_runs.checkpoint needs no restoring: a fresh database keeps it for Pi's rewind points); Pi accounts were only ever added by the user.
 export function restoreVersion12(db: Sqlite.Database): string {
   const claudeAccountId = randomUUID();
 
@@ -23,7 +23,6 @@ export function restoreVersion12(db: Sqlite.Database): string {
     ALTER TABLE agent_account_settings ADD COLUMN auto_compact_window INTEGER;
     ALTER TABLE missions ADD COLUMN fast_mode INTEGER NOT NULL DEFAULT 0 CHECK (fast_mode IN (0, 1));
     ALTER TABLE missions ADD COLUMN plan_mode INTEGER NOT NULL DEFAULT 0 CHECK (plan_mode IN (0, 1));
-    ALTER TABLE thread_runs ADD COLUMN checkpoint TEXT;
     PRAGMA user_version = 12;`);
 
   db.prepare(

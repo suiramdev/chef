@@ -215,6 +215,7 @@ await runPromise(
         assert.deepEqual(await database.threadSession(missionId), {
           sessionId,
           cwd: sessionCwd,
+          resumeAt: null,
         });
 
         assert.deepEqual(await database.missionThreads(terminalMissionId), []);
@@ -276,6 +277,7 @@ await runPromise(
         assert.deepEqual(await database.threadSession(missionId), {
           sessionId,
           cwd: sessionCwd,
+          resumeAt: null,
         });
 
         await database.setMissionLayout(missionId, {
@@ -331,6 +333,7 @@ await runPromise(
         assert.deepEqual(await reopened.threadSession(second), {
           sessionId: "second-session",
           cwd: sessionCwd,
+          resumeAt: null,
         });
 
         assert.equal(

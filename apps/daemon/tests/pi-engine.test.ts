@@ -446,6 +446,8 @@ const savedUsage = async (file: string): Promise<SavedUsage[]> =>
     .flatMap((line) => Option.toArray(decodeAssistantEntry(line)))
     .map((entry) => entry.message.usage);
 
+const SavedEntryId = Schema.fromJsonString(Schema.Struct({ id: Schema.String }));
+
 const totalUsage = (
   usages: readonly SavedUsage[],
   model: string,
@@ -570,6 +572,7 @@ describe("Pi engine session", () => {
         bash("completed", { command: "echo stocked" }),
         { type: "message.delta", text: "\n\n" },
         { type: "message.delta", text: "Done." },
+        { type: "session.checkpoint", sessionId: file, checkpoint: expect.any(String) },
         totalUsage(usages.slice(0, 2), "faux/m1", id),
         { type: "turn.completed", structuredOutput: undefined, status: "completed" },
       ]);
@@ -581,9 +584,17 @@ describe("Pi engine session", () => {
         { type: "turn.started" },
         { type: "generation.started", sessionId: id },
         { type: "message.delta", text: "Still stocked." },
+        { type: "session.checkpoint", sessionId: file, checkpoint: expect.any(String) },
         totalUsage(usages, "faux/m1", id),
         { type: "turn.completed", structuredOutput: undefined, status: "completed" },
       ]);
+
+      // SAFETY: each turn's checkpoint is the last entry it saved, so a rewind continues right after that turn.
+      const saved = (await readFile(file, "utf8")).trim().split("\n").at(-1);
+
+      expect(second.events.find((event) => event.type === "session.checkpoint")).toMatchObject({
+        checkpoint: Schema.decodeUnknownSync(SavedEntryId)(saved).id,
+      });
     }));
 
   test("a provider error ends the turn as failed with its message", () =>

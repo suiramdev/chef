@@ -7,6 +7,7 @@ import {
   ApprovalRule,
   Bot,
   ThreadEvent,
+  withoutRewoundRuns,
   defaultMissionLayout,
   defaultMissionName,
   DiffSession,
@@ -170,6 +171,8 @@ const renameToMissionsAndThreads = Effect.gen(function* () {
 
 export type ThreadEventInput = WithoutSequence<ThreadEvent>;
 
+export type ThreadRewound = Extract<ThreadEvent, { type: "thread-rewound" }>;
+
 export type ThreadRunContext = Omit<MessageContext, "attachments"> & {
   attachmentIds: ReadonlyArray<string>;
 };
@@ -233,6 +236,8 @@ export class BotNameTakenError extends Error {
     super("Another bot already uses this name. Pick a different name.");
   }
 }
+
+export class ThreadRewindError extends Error {}
 
 export class AttachmentUnavailableError extends Error {
   readonly field = "attachment";
@@ -380,8 +385,12 @@ export interface Database {
     threadId: string,
     after: number,
   ): Promise<{ events: ReadonlyArray<ThreadEvent>; cursor: number; watermark: number }>;
-  threadSession(threadId: string): Promise<{ sessionId: string; cwd: string | null } | null>;
+  threadSession(
+    threadId: string,
+  ): Promise<{ sessionId: string; cwd: string | null; resumeAt: string | null } | null>;
   setThreadSession(threadId: string, sessionId: string, cwd: string): Promise<void>;
+  setRunCheckpoint(runId: string, sessionId: string, checkpoint: string): Promise<void>;
+  rewindThread(threadId: string, messageId: string): Promise<ThreadRewound>;
   interruptThreadRuns(): Promise<void>;
   createTerminalSession(session: TerminalSession): Promise<void>;
   openDiffSession(missionId: string, repositoryId: string): Promise<DiffSession>;
@@ -1512,6 +1521,14 @@ export async function openDatabase(filename: string): Promise<Database> {
             if (!approvalColumns.includes("approval_yolo"))
               yield* sql`ALTER TABLE missions ADD COLUMN approval_yolo INTEGER NOT NULL DEFAULT 0
                 CHECK (approval_yolo IN (0, 1))`;
+
+            // SAFETY: a run's checkpoint is where its engine session stood when it ended, so rewinding the thread can resume the session there. Version 13 dropped the column with the engines that wrote it; Pi writes it again. Idempotent and after every versioned step, so no earlier step drops it again and it never competes for a version number with another branch.
+            const runColumnsNow = (yield* sql<{
+              name: string;
+            }>`PRAGMA table_info(thread_runs)`).map((column) => column.name);
+
+            if (!runColumnsNow.includes("checkpoint"))
+              yield* sql`ALTER TABLE thread_runs ADD COLUMN checkpoint TEXT`;
 
             yield* sql`INSERT OR IGNORE INTO machine (singleton, id) VALUES (1, ${randomUUID()})`;
             const violations = yield* sql`PRAGMA foreign_key_check`;
@@ -2902,11 +2919,15 @@ export async function openDatabase(filename: string): Promise<Database> {
           const [thread] = yield* sql<{
             sessionId: string | null;
             cwd: string | null;
+            resumeAt: string | null;
           }>`SELECT json_extract(resume_token, '$.value') AS sessionId,
-            json_extract(resume_token, '$.cwd') AS cwd
+            json_extract(resume_token, '$.cwd') AS cwd,
+            json_extract(resume_token, '$.resumeAt') AS resumeAt
             FROM threads WHERE id = ${threadId}`;
 
-          return thread?.sessionId ? { sessionId: thread.sessionId, cwd: thread.cwd } : null;
+          return thread?.sessionId
+            ? { sessionId: thread.sessionId, cwd: thread.cwd, resumeAt: thread.resumeAt }
+            : null;
         }),
       ),
     setThreadSession: (threadId, sessionId, cwd) =>
@@ -2920,6 +2941,153 @@ export async function openDatabase(filename: string): Promise<Database> {
             ) WHERE id = ${threadId}`;
         }),
       ),
+    setRunCheckpoint: (runId, sessionId, checkpoint) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`UPDATE thread_runs SET checkpoint = json_object(
+              'sessionId', ${sessionId}, 'at', ${checkpoint}
+            ) WHERE id = ${runId}`;
+        }),
+      ),
+    rewindThread: (threadId, messageId) =>
+      runtime
+        .runPromiseExit(
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+
+            return yield* sql.withTransaction(
+              Effect.gen(function* () {
+                const missionId = yield* threadOwner(threadId);
+
+                if (missionId === null)
+                  return yield* Effect.fail(new Error("Thread no longer exists"));
+
+                yield* ensurePrimaryThread(missionId);
+
+                const [busy] = yield* sql`SELECT 1 FROM thread_runs
+                  WHERE thread_id = ${threadId} AND parent_run_id IS NULL
+                    AND status IN ('preparing', 'running', 'awaiting-approval')`;
+
+                if (busy)
+                  return yield* Effect.fail(
+                    new ThreadRewindError("Stop the agent before rewinding this chat."),
+                  );
+
+                const runs = yield* sql<{
+                  id: string;
+                  parentRunId: string | null;
+                  checkpointSession: string | null;
+                  checkpoint: string | null;
+                }>`SELECT id, parent_run_id AS parentRunId,
+                    json_extract(checkpoint, '$.sessionId') AS checkpointSession,
+                    json_extract(checkpoint, '$.at') AS checkpoint
+                  FROM thread_runs WHERE thread_id = ${threadId}`;
+
+                const rows = yield* sql<{ event: string }>`SELECT event FROM thread_events
+                  WHERE thread_id = ${threadId} ORDER BY sequence`;
+
+                const events = withoutRewoundRuns(
+                  rows.map((row) =>
+                    Schema.decodeUnknownSync(Schema.fromJsonString(ThreadEvent))(row.event),
+                  ),
+                );
+
+                const byId = new Map(runs.map((run) => [run.id, run]));
+                const roots = [
+                  ...new Set(
+                    events.flatMap((event) =>
+                      byId.get(event.runId)?.parentRunId === null ? [event.runId] : [],
+                    ),
+                  ),
+                ];
+
+                const target = events.find(
+                  (event) =>
+                    event.type === "message-start" &&
+                    event.messageId === messageId &&
+                    roots.includes(event.runId),
+                );
+
+                if (target?.type !== "message-start")
+                  return yield* Effect.fail(
+                    new ThreadRewindError("This message is no longer part of the thread."),
+                  );
+
+                const cut = roots.indexOf(target.runId) + (target.role === "user" ? 0 : 1);
+                const dropped = new Set(roots.slice(cut));
+
+                if (dropped.size === 0)
+                  return yield* Effect.fail(
+                    new ThreadRewindError("Nothing follows this message to rewind."),
+                  );
+
+                const engaged = new Set(
+                  events.flatMap((event) =>
+                    event.type === "run-usage" && event.phase === "response" ? [event.runId] : [],
+                  ),
+                );
+
+                let resume: { sessionId: string; at: string } | null = null;
+
+                for (const runId of roots.slice(0, cut).reverse()) {
+                  const run = byId.get(runId);
+
+                  if (run?.checkpointSession && run.checkpoint) {
+                    resume = { sessionId: run.checkpointSession, at: run.checkpoint };
+
+                    break;
+                  }
+
+                  if (engaged.has(runId))
+                    return yield* Effect.fail(
+                      new ThreadRewindError(
+                        "Chef saved no rewind point for this part of the thread, so it can't rewind here.",
+                      ),
+                    );
+                }
+
+                if (resume)
+                  yield* sql`UPDATE threads SET resume_token = json_set(resume_token,
+                      '$.value', ${resume.sessionId}, '$.resumeAt', ${resume.at})
+                    WHERE id = ${threadId} AND resume_token IS NOT NULL`;
+                else yield* sql`UPDATE threads SET resume_token = NULL WHERE id = ${threadId}`;
+
+                const [last] = yield* sql<{
+                  sequence: number;
+                }>`SELECT COALESCE(MAX(sequence), 0) AS sequence
+                  FROM thread_events WHERE thread_id = ${threadId}`;
+
+                const event = Schema.decodeUnknownSync(ThreadEvent)({
+                  missionId,
+                  runId: roots[cut],
+                  type: "thread-rewound",
+                  runIds: runs.flatMap((run) =>
+                    dropped.has(run.id) || (run.parentRunId && dropped.has(run.parentRunId))
+                      ? [run.id]
+                      : [],
+                  ),
+                  sequence: (last?.sequence ?? 0) + 1,
+                  createdAt: new Date().toISOString(),
+                });
+
+                if (event.type !== "thread-rewound")
+                  return yield* Effect.die(new Error("Unexpected rewind event"));
+
+                yield* sql`INSERT INTO thread_events (mission_id, thread_id, run_id, sequence, event)
+                  VALUES (${missionId}, ${threadId}, ${event.runId}, ${event.sequence}, ${JSON.stringify(event)})`;
+
+                return event;
+              }),
+            );
+          }),
+        )
+        .then(
+          Exit.match({
+            onSuccess: (event) => event,
+            onFailure: (cause) => Promise.reject(Cause.squash(cause)),
+          }),
+        ),
     interruptThreadRuns: () =>
       runtime.runPromise(
         Effect.gen(function* () {

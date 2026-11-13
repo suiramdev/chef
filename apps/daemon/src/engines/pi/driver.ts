@@ -7,7 +7,7 @@ export const piDriver: EngineDriver = {
   kind: "pi",
   displayName: "Pi",
   capabilities: {
-    session: { resume: true },
+    session: { resume: true, rewind: true },
     turns: { interrupt: true, steer: true, queue: true },
     streaming: { text: true, reasoning: true },
     approvals: { command: true, fileEdit: true, questions: true },

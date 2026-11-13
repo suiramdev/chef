@@ -191,6 +191,8 @@ export async function executeRun(
           attempt(() =>
             host.database.setThreadSession(run.threadId, token.value, workingDirectory),
           ),
+        checkpoint: (sessionId, checkpoint) =>
+          attempt(() => host.database.setRunCheckpoint(run.id, sessionId, checkpoint)),
         coalescing: host.coalescing,
       });
 
@@ -212,6 +214,7 @@ export async function executeRun(
           effort,
           cwd: workingDirectory,
           resume: session?.sessionId ?? null,
+          resumeAt: session?.resumeAt ?? null,
           signal: run.controller.signal,
           protectedDirectories,
           mcp,

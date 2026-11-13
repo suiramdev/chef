@@ -340,7 +340,6 @@ function seedClaudeEra(filename: string) {
 
 const dropped = {
   missions: ["fast_mode", "plan_mode"],
-  thread_runs: ["checkpoint"],
   agent_accounts: ["config_directory"],
   agent_account_settings: ["binary_path", "launch_arguments", "auto_compact_window"],
 };
@@ -372,6 +371,10 @@ function inspect(filename: string, claudeAccountIds: ReadonlyArray<string>) {
       credentials: rowsOf("pi_credentials"),
     },
     piCredentials: Count(db.prepare("SELECT COUNT(*) FROM pi_credentials").pluck().get()),
+    // SAFETY: the checkpoint column comes back empty for Pi's rewind points; no Claude checkpoint survives the migration.
+    storedCheckpoints: Count(
+      db.prepare("SELECT COUNT(*) FROM thread_runs WHERE checkpoint IS NOT NULL").pluck().get(),
+    ),
     storedPlans: Count(
       db
         .prepare("SELECT COUNT(*) FROM thread_events WHERE json_type(event, '$.plan') IS NOT NULL")
@@ -421,6 +424,7 @@ const migrated = (filename: string) =>
       droppedColumns: [],
       claudeRows: { accounts: 0, settings: 0, models: 0, credentials: 0 },
       piCredentials: withPi ? 1 : 0,
+      storedCheckpoints: 0,
       storedPlans: 0,
       foreignKeyViolations: [],
     });
@@ -495,6 +499,7 @@ const migrated = (filename: string) =>
       assert.deepEqual(await database.threadSession(piMissionId), {
         sessionId: piSessionId,
         cwd: "/tmp/pantry",
+        resumeAt: null,
       });
     }
 
@@ -569,6 +574,7 @@ const fresh = (filename: string) =>
       droppedColumns: [],
       claudeRows: { accounts: 0, settings: 0, models: 0, credentials: 0 },
       piCredentials: 0,
+      storedCheckpoints: 0,
       storedPlans: 0,
       foreignKeyViolations: [],
     });

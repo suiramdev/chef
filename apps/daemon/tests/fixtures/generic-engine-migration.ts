@@ -134,6 +134,7 @@ const resumesPiSession = async (filename: string) => {
   assert.deepEqual(await database.threadSession(missionId), {
     sessionId,
     cwd: sessionCwd,
+    resumeAt: null,
   });
 
   await database.close();

@@ -371,7 +371,8 @@ async function requestDaemon(command: Command): Promise<Reply> {
     command.type === "sign-out-agent-account-provider" ||
     command.type === "start-mission" ||
     command.type === "send-message" ||
-    command.type === "cancel-run"
+    command.type === "cancel-run" ||
+    command.type === "rewind-thread"
   )
     timeout = 30000;
 

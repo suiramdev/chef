@@ -228,6 +228,12 @@ export const desktop = {
   cancelRun: async (missionId: string, threadId: string): Promise<void> => {
     await acknowledge({ type: "cancel-run", missionId, threadId });
   },
+  rewindThread: async (missionId: string, threadId: string, messageId: string): Promise<void> => {
+    const response = await send({ type: "rewind-thread", missionId, threadId, messageId });
+
+    if (response.type !== "thread-ack")
+      throw new Error("Unexpected response from the local service");
+  },
   respondApproval: async (
     command: Extract<Command, { type: "respond-approval" }>,
   ): Promise<void> => {

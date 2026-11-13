@@ -380,6 +380,38 @@ describe("thread message metadata", () => {
       ["answer", "assistant", "2026-10-06T14:32:05.000Z"],
     ]);
   });
+
+  test("a rewind drops the runs it names and restores the kept run's status", () => {
+    const { events, append, message } = history();
+    append("kept", { type: "message-start", messageId: "kept-prompt", role: "user" });
+    append("kept", { type: "message-delta", messageId: "kept-prompt", text: "First" });
+    message("kept", "kept-answer", "Kept answer.");
+    append("kept", { type: "message-end", messageId: "kept-answer" });
+    append("kept", { type: "run-status", status: "completed", message: null });
+
+    append("dropped", { type: "message-start", messageId: "dropped-prompt", role: "user" });
+    append("dropped", { type: "message-delta", messageId: "dropped-prompt", text: "Second" });
+    append("child", {
+      type: "run-started",
+      parentRunId: "dropped",
+      mission: "Look around",
+      tools: [],
+    });
+
+    message("dropped", "dropped-answer", "Dropped answer.");
+    append("dropped", { type: "run-status", status: "failed", message: "Broke." });
+
+    append("dropped", { type: "thread-rewound", runIds: ["dropped", "child"] });
+
+    const projection = projectThread(events);
+
+    expect(
+      projection.entries.map((entry) => (entry.kind === "message" ? entry.text : entry.kind)),
+    ).toEqual(["First", "Kept answer."]);
+
+    expect(projection.status).toBe("completed");
+    expect(projection.statusMessage).toBeNull();
+  });
 });
 
 describe("Auto effort in the thread", () => {

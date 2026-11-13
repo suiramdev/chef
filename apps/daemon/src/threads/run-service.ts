@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { AttachmentUnavailableError, type Database } from "@chef/database";
+import { AttachmentUnavailableError, ThreadRewindError, type Database } from "@chef/database";
 import type {
   ThreadEvent,
   ThreadStatus,
@@ -151,6 +151,18 @@ export class RunService {
       approval.resolve({ decision: "deny", message: "The run was stopped.", interrupt: true });
 
     await run.finished;
+  }
+
+  async rewind(threadId: string, messageId: string): Promise<void> {
+    if (this.stopping) throw new ThreadError("The local service is shutting down.");
+
+    const rewound = await this.claim(threadId, () =>
+      this.database.rewindThread(threadId, messageId).catch((cause: unknown) => {
+        throw cause instanceof ThreadRewindError ? new ThreadError(cause.message) : cause;
+      }),
+    );
+
+    this.callbacks.publish(rewound, threadId);
   }
 
   respond(

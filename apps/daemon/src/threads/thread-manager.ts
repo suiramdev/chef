@@ -373,6 +373,16 @@ export class ThreadManager {
     return this.runs.cancel(threadId);
   }
 
+  async rewind(missionId: string, threadId: string, messageId: string): Promise<void> {
+    const mission = (await this.database.snapshot()).missions.find((item) => item.id === missionId);
+
+    if (!mission) throw new ThreadError("This Mission no longer exists.");
+    if (!mission.harnessId || !EngineRegistry.find(mission.harnessId)?.capabilities.session.rewind)
+      throw new ThreadError("This Mission's harness doesn't support rewinding.");
+
+    await this.runs.rewind(threadId, messageId);
+  }
+
   async respond(
     threadId: string,
     approvalId: string,

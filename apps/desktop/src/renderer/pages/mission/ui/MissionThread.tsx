@@ -18,6 +18,7 @@ import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import { ComposerControlSeparator } from "@chef/ui/components/composer";
+import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Effect, Match } from "effect";
@@ -30,6 +31,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { toast } from "sonner";
 
 import { TeaserFruit } from "../../../features/fruit-easter-egg";
 import {
@@ -43,7 +45,7 @@ import {
 } from "../../../features/select-model";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
-import { engineSupports } from "../../../shared/lib/engine-capabilities";
+import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import {
   emptyComposerValue,
@@ -52,12 +54,15 @@ import {
   promptContext,
   PromptSubmit,
   messageMention,
+  sentMention,
+  withoutMention,
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { useCookingPhrase } from "../model/cooking-phrases";
 import { effortStepText } from "../model/effort-step";
 import { promptDelivery } from "../model/prompt-delivery";
+import { rewindBlocker } from "../model/rewind";
 import type {
   ThreadMessage,
   ThreadNotice,
@@ -98,6 +103,32 @@ const delegationStatusLabels: Record<Delegation["status"], string> = {
 
 const isActive = (status: Delegation["status"] | "idle") =>
   ["preparing", "running", "awaiting-approval"].includes(status);
+
+function restoredPrompt(
+  message: ThreadMessage,
+  repositories: Project["repositories"],
+): ComposerEditorValue {
+  const restored = (message.context?.mentions ?? []).flatMap(({ start, end, target }) =>
+    start < end && end <= message.text.length
+      ? [
+          {
+            target,
+            item: {
+              start,
+              end,
+              mention: sentMention(target, message.text.slice(start, end), repositories),
+            },
+          },
+        ]
+      : [],
+  );
+
+  return restored.reduce<ComposerEditorValue>(
+    (value, { target, item }) =>
+      target.type === "attachment" ? withoutMention(value, item.mention.key) : value,
+    { text: message.text, mentions: restored.map(({ item }) => item) },
+  );
+}
 
 function effortItem(id: string, change: EffortChange): AgentActivityItem {
   return {
@@ -410,7 +441,9 @@ const TranscriptMessage = memo(function TranscriptMessage({
   live,
   streaming,
   repositories,
+  rewindBlocked,
   onReply,
+  onRewind,
 }: {
   message: ThreadMessage;
   missionId: string;
@@ -418,7 +451,9 @@ const TranscriptMessage = memo(function TranscriptMessage({
   live: boolean;
   streaming: boolean;
   repositories: Project["repositories"];
+  rewindBlocked: string | null;
   onReply(message: ThreadMessage): void;
+  onRewind(message: ThreadMessage): Promise<boolean>;
 }) {
   return (
     <Message
@@ -439,6 +474,11 @@ const TranscriptMessage = memo(function TranscriptMessage({
             createdAt={message.createdAt}
             align={message.role === "user" ? "end" : "start"}
             onReply={message.text.trim() ? () => onReply(message) : undefined}
+            rewind={{
+              role: message.role,
+              disabledReason: rewindBlocked,
+              onRewind: () => onRewind(message),
+            }}
           />
         )
       }
@@ -486,7 +526,9 @@ const ThreadTranscript = memo(function ThreadTranscript({
   active,
   connectionLost,
   pullRequests,
+  account,
   onReply,
+  onRewind,
   onFollowChange,
   viewportRef,
 }: {
@@ -497,7 +539,9 @@ const ThreadTranscript = memo(function ThreadTranscript({
   active: boolean;
   connectionLost: boolean;
   pullRequests?: ReactNode;
+  account: EngineAccount | undefined;
   onReply(message: ThreadMessage): void;
+  onRewind(message: ThreadMessage): Promise<boolean>;
   onFollowChange(following: boolean): void;
   viewportRef: RefObject<HTMLElement | null>;
 }) {
@@ -553,7 +597,13 @@ const ThreadTranscript = memo(function ThreadTranscript({
                   live={live}
                   streaming={live && !message.responseError && !thread.loading && !thread.error}
                   repositories={project.repositories}
+                  rewindBlocked={rewindBlocker(
+                    account,
+                    { entries: thread.entries, active, connected: !connectionLost },
+                    message,
+                  )}
                   onReply={onReply}
+                  onRewind={onRewind}
                 />
               );
             },
@@ -678,6 +728,7 @@ export function MissionThread({
   const input = useRef<PromptComposerHandle>(null);
   const restoreFocus = useRef(false);
   const focusComposer = useRef(false);
+  const shownMissionId = useRef(mission.id);
   const viewport = useRef<HTMLElement>(null);
   const [following, setFollowing] = useState(true);
   const [selection, setSelection] = useState<{ model: string | null; traits: ModelTraits }>({
@@ -763,6 +814,44 @@ export function MissionThread({
       });
     },
     [harness],
+  );
+
+  const missionId = mission.id;
+  const repositories = project.repositories;
+
+  useEffect(() => {
+    shownMissionId.current = missionId;
+  }, [missionId]);
+
+  const rewind = useCallback(
+    async (message: ThreadMessage) => {
+      const rewound = await Effect.runPromise(
+        Effect.tryPromise({
+          try: () => desktop.rewindThread(missionId, threadId, message.messageId),
+          catch: (failure) => failure,
+        }).pipe(
+          Effect.as(true),
+          Effect.catch((failure) =>
+            Effect.sync(() => {
+              toast.error(userMessage(failure));
+
+              return false;
+            }),
+          ),
+        ),
+      );
+
+      if (!rewound) return false;
+
+      if (mounted.current && shownMissionId.current === missionId && message.role === "user") {
+        focusComposer.current = true;
+        setError(undefined);
+        setPrompt(restoredPrompt(message, repositories));
+      }
+
+      return true;
+    },
+    [missionId, threadId, repositories],
   );
 
   useEffect(() => {
@@ -864,7 +953,9 @@ export function MissionThread({
           active={active}
           connectionLost={connectionLost}
           pullRequests={pullRequests}
+          account={account}
           onReply={reply}
+          onRewind={rewind}
           onFollowChange={setFollowing}
           viewportRef={viewport}
         />

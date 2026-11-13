@@ -57,6 +57,8 @@ export interface PiSessionOpen {
 export interface PiSessionRequest {
   readonly cwd: string;
   readonly resume: string | null;
+  // SAFETY: a session entry to continue from instead of the session's latest one, set after the thread was rewound.
+  readonly resumeAt?: string;
   readonly environment: Readonly<Record<string, string | undefined>>;
   readonly systemPrompt?: string;
   readonly tools?: readonly string[];
@@ -221,6 +223,16 @@ export class PiAccountRuntime {
             sessionDir,
             request.cwd,
           );
+
+    // SAFETY: a rewound thread continues in a new session file holding only the path up to its checkpoint, so the dropped turns never reach the model and the original transcript stays intact.
+    if (request.resume !== null && request.resumeAt !== undefined) {
+      if (!sessionManager.getEntry(request.resumeAt))
+        throw new Error(
+          "This thread's rewind point is missing from its Pi session, so Chef can't continue from it.",
+        );
+
+      sessionManager.createBranchedSession(request.resumeAt);
+    }
 
     const binDirectory = join(sdk.getAgentDir(), "bin");
     // SAFETY: a custom tool named bash replaces Pi's built-in one; this is Pi's own bash tool, given the account environment through its spawn hook.

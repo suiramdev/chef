@@ -35,6 +35,8 @@ export type EngineKind = "pi";
 export interface ResumeToken {
   readonly engine: EngineKind;
   readonly value: string;
+  // SAFETY: set only after a rewind; the session continues from this checkpoint instead of its latest entry.
+  readonly resumeAt?: string;
 }
 
 export type EngineRequestId = string;
@@ -54,6 +56,11 @@ export type ToolKind =
 
 export type EngineEvent =
   | { readonly type: "session.ready"; readonly resumeToken: ResumeToken }
+  | {
+      readonly type: "session.checkpoint";
+      readonly sessionId: string;
+      readonly checkpoint: string;
+    }
   | { readonly type: "turn.started" }
   | { readonly type: "message.delta"; readonly text: string }
   | { readonly type: "reasoning.delta"; readonly text: string }

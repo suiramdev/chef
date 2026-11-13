@@ -16,6 +16,7 @@ const types = [
   "resume-queued-prompts",
   "clear-queued-prompts",
   "cancel-run",
+  "rewind-thread",
   "respond-approval",
 ] as const;
 
@@ -123,6 +124,15 @@ export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
       ),
       Match.when({ type: "cancel-run" }, (run) =>
         attempt(async () => threads.cancel(await threads.target(run.missionId, run.threadId))),
+      ),
+      Match.when({ type: "rewind-thread" }, (rewind) =>
+        attempt(async () =>
+          threads.rewind(
+            rewind.missionId,
+            await threads.target(rewind.missionId, rewind.threadId),
+            rewind.messageId,
+          ),
+        ),
       ),
       Match.when({ type: "respond-approval" }, (approval) =>
         attempt(async () =>

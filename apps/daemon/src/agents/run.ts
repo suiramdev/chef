@@ -33,6 +33,7 @@ function dispatch(
   return Match.value(event).pipe(
     Match.discriminatorsExhaustive("type")({
       "session.ready": ({ resumeToken }) => notify(() => request.onSession?.(resumeToken.value)),
+      "session.checkpoint": () => Effect.void,
       "turn.started": () => Effect.void,
       "message.delta": ({ text }) => notify(() => request.onText?.(text)),
       "reasoning.delta": ({ text }) => notify(() => request.onThinking?.(text)),
@@ -104,7 +105,13 @@ export function runEngineTurn<A, E>(
               approvalMode: request.approvalMode ?? "ask",
             },
             resume: Option.fromNullishOr(request.resume).pipe(
-              Option.map((value) => ({ engine: driver.kind, value })),
+              Option.map((value) => ({
+                engine: driver.kind,
+                value,
+                resumeAt: driver.capabilities.session.rewind
+                  ? (request.resumeAt ?? undefined)
+                  : undefined,
+              })),
             ),
             // SAFETY: an engine without Chef's delegate tool runs without delegation.
             delegate: driver.capabilities.tools.delegation ? request.delegate : undefined,
