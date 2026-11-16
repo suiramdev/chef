@@ -68,3 +68,30 @@ function getNow() {
 export function useMinuteClock(): number {
   return useSyncExternalStore(subscribe, getNow);
 }
+
+export const activityPeriods = [
+  "Today",
+  "Yesterday",
+  "Previous 7 days",
+  "Previous 30 days",
+  "Older",
+] as const;
+
+export type ActivityPeriod = (typeof activityPeriods)[number];
+
+// SAFETY: periods follow local calendar days, so a Mission from late last night reads as Yesterday rather than within the last 24 hours.
+export function activityPeriod(timestamp: string, now: number): ActivityPeriod {
+  const day = (time: number) => {
+    const date = new Date(time);
+
+    return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
+  };
+
+  const days = day(now) - day(Date.parse(timestamp));
+
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days <= 7) return "Previous 7 days";
+
+  return days <= 30 ? "Previous 30 days" : "Older";
+}

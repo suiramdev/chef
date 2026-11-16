@@ -61,6 +61,12 @@ import { RepositoryIcon } from "../entities/repository";
 import { ProjectDrawer } from "../features/manage-project";
 import { SettingsNavigation } from "../pages/settings";
 import type { DesktopView } from "../shared/api";
+import {
+  activityPeriod,
+  activityPeriods,
+  useMinuteClock,
+  type ActivityPeriod,
+} from "../shared/lib/relative-time";
 import { usePullRequestStore } from "../shared/model";
 import { MissionNavigationItem } from "./MissionNavigationItem";
 
@@ -275,6 +281,47 @@ type MissionSort = "project" | "activity";
 
 const missionSortKey = "chef.mission-sort";
 
+const missionSortLabels: Record<MissionSort, string> = {
+  project: "By project",
+  activity: "By activity",
+};
+
+function ActivityPeriodEntry({
+  period,
+  missions,
+  open,
+  onOpenChange,
+  children,
+}: {
+  period: ActivityPeriod;
+  missions: number;
+  open: boolean;
+  onOpenChange(open: boolean): void;
+  children: ReactNode;
+}) {
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={onOpenChange}
+      render={<SidebarMenuItem className="group-data-[collapsible=icon]:hidden" />}
+    >
+      <SidebarMenuButton size="sm" render={<CollapsibleTrigger />}>
+        <span className="min-w-0 truncate">{period}</span>
+        <span aria-hidden="true" className="text-sidebar-foreground/60 tabular-nums">
+          {missions}
+        </span>
+        <IconChevronRight
+          aria-hidden="true"
+          className="size-1.5! text-sidebar-foreground group-data-panel-open/menu-button:rotate-90"
+        />
+      </SidebarMenuButton>
+      <CollapsibleContent>
+        <SidebarMenuSub>{children}</SidebarMenuSub>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
 function readMissionSort(): MissionSort {
   return localStorage.getItem(missionSortKey) === "activity" ? "activity" : "project";
 }
@@ -308,6 +355,41 @@ function MissionsSection({
       : [];
 
   const withoutProject = missions.filter((mission) => mission.projectId === null);
+  const now = useMinuteClock();
+  const [collapsedPeriods, setCollapsedPeriods] = useState<ReadonlySet<ActivityPeriod>>(
+    () => new Set(),
+  );
+
+  const byPeriod = Map.groupBy(
+    missions.toSorted((left, right) => right.lastActivityAt.localeCompare(left.lastActivityAt)),
+    (mission) => activityPeriod(mission.lastActivityAt, now),
+  );
+
+  const activeMission = missions.find((mission) => pathname === `/missions/${mission.id}`);
+  const activePeriod = activeMission && activityPeriod(activeMission.lastActivityAt, now);
+
+  useEffect(() => {
+    if (!activePeriod) return;
+    setCollapsedPeriods((current) => {
+      if (!current.has(activePeriod)) return current;
+      const next = new Set(current);
+
+      next.delete(activePeriod);
+
+      return next;
+    });
+  }, [activePeriod, pathname]);
+
+  function setPeriodOpen(period: ActivityPeriod, open: boolean) {
+    setCollapsedPeriods((current) => {
+      const next = new Set(current);
+
+      if (open) next.delete(period);
+      else next.add(period);
+
+      return next;
+    });
+  }
 
   function changeSort(next: MissionSort) {
     localStorage.setItem(missionSortKey, next);
@@ -328,14 +410,15 @@ function MissionsSection({
                       <Button
                         type="button"
                         variant="ghost"
-                        size="icon-xs"
-                        aria-label={`Sort missions: by ${sort}`}
+                        size="xs"
+                        aria-label={`Sort missions: ${missionSortLabels[sort].toLowerCase()}`}
                       />
                     }
                   />
                 }
               >
-                <IconSortArrowUpDown aria-hidden="true" />
+                {missionSortLabels[sort]}
+                <IconSortArrowUpDown aria-hidden="true" data-icon="inline-end" />
               </TooltipTrigger>
               <TooltipContent>Sort missions</TooltipContent>
             </Tooltip>
@@ -389,23 +472,37 @@ function MissionsSection({
               No missions yet
             </p>
           ) : (
-            <SidebarMenuSub aria-label="Missions by activity">
-              {missions
-                .toSorted((left, right) => right.lastActivityAt.localeCompare(left.lastActivityAt))
-                .map((mission) => (
-                  <MissionNavigationItem
-                    key={mission.id}
-                    mission={mission}
-                    activity={activity.get(mission.id)}
-                    current={pathname === `/missions/${mission.id}`}
-                    projectLabel={
-                      mission.projectId === null
-                        ? noProjectLabel
-                        : projectNames.get(mission.projectId)
-                    }
-                  />
-                ))}
-            </SidebarMenuSub>
+            <SidebarMenu aria-label="Missions by activity">
+              {activityPeriods.flatMap((period) => {
+                const entries = byPeriod.get(period);
+
+                return entries
+                  ? [
+                      <ActivityPeriodEntry
+                        key={period}
+                        period={period}
+                        missions={entries.length}
+                        open={!collapsedPeriods.has(period)}
+                        onOpenChange={(open) => setPeriodOpen(period, open)}
+                      >
+                        {entries.map((mission) => (
+                          <MissionNavigationItem
+                            key={mission.id}
+                            mission={mission}
+                            activity={activity.get(mission.id)}
+                            current={pathname === `/missions/${mission.id}`}
+                            projectLabel={
+                              mission.projectId === null
+                                ? noProjectLabel
+                                : projectNames.get(mission.projectId)
+                            }
+                          />
+                        ))}
+                      </ActivityPeriodEntry>,
+                    ]
+                  : [];
+              })}
+            </SidebarMenu>
           )
         ) : (
           <SidebarMenu aria-label="Missions by project">

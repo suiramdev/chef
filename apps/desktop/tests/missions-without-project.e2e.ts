@@ -103,24 +103,47 @@ test("Missions with and without a Project share one sidebar section sorted by pr
 
     await expect(side.mission(stock.id)).toHaveAttribute("aria-current", "page");
     await expect(side.mission(dinner.id)).toBeVisible();
+    await expect(side.sort).toHaveText("By project");
 
     await side.sort.click();
     await window.getByRole("menuitemradio", { name: "Activity", exact: true }).click();
 
     await expect(side.byProject).toHaveCount(0);
     await expect(side.sort).toHaveAccessibleName("Sort missions: by activity");
+    await expect(side.sort).toHaveText("By activity");
 
+    const today = side.byActivity.getByRole("button", { name: /^Today/ });
     const ordered = side.byActivity.getByRole("link");
 
+    await expect(
+      side.byActivity.getByRole("button", { name: /^(Today|Yesterday|Previous|Older)/ }),
+    ).toHaveCount(1);
+
+    await expect(today).toHaveAttribute("aria-expanded", "true");
+    await expect(ordered).toHaveCount(2);
+
+    await today.click();
+
+    await expect(today).toHaveAttribute("aria-expanded", "false");
+    await expect(ordered).toHaveCount(0);
+
+    await today.press("Enter");
+
+    await expect(today).toHaveAttribute("aria-expanded", "true");
     await expect(ordered).toHaveCount(2);
     await expect(ordered.nth(0)).toHaveAttribute("href", `/missions/${stock.id}`);
     await expect(ordered.nth(0)).toHaveAccessibleDescription(/^Pantry\. /);
     await expect(ordered.nth(1)).toHaveAccessibleDescription(/^No project\. /);
 
     await side.mission(dinner.id).click();
-    await window
-      .getByRole("combobox", { name: "Message", exact: true })
-      .fill("Make it vegetarian.");
+    const message = window.getByRole("combobox", { name: "Message", exact: true });
+
+    await expect(window.getByText("Plan a dinner menu.", { exact: true })).toBeVisible();
+    await expect(message).toBeEnabled();
+
+    await message.fill("Make it vegetarian.");
+
+    await expect(message).toHaveText("Make it vegetarian.");
 
     await window.getByRole("button", { name: "Send message", exact: true }).click();
 
