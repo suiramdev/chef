@@ -36,7 +36,7 @@ function EmptyState({
   );
 }
 
-export function HomePage({ initialProjectId }: { initialProjectId?: string }) {
+export function HomePage({ initialProjectId }: { initialProjectId?: string | null }) {
   const { view } = useDesktopState();
   const { wallpaper } = useWallpaper();
   const selectedProjectId =

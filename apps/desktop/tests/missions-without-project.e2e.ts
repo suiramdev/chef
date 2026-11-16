@@ -1,0 +1,151 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "playwright";
+
+import { withPiDesktop } from "./pi-fixture";
+import { lastUserText } from "./pi-model-server";
+
+async function storedMissions(window: Page) {
+  const reply = await window.evaluate(() => globalThis.window.chef.request({ type: "snapshot" }));
+
+  if (reply.type !== "snapshot") throw new Error(`Expected a snapshot: ${reply.type}`);
+  return reply.snapshot.missions;
+}
+
+function sidebar(window: Page) {
+  const navigation = window.getByRole("navigation", { name: "Main", exact: true });
+
+  return {
+    navigation,
+    byProject: navigation.getByRole("list", { name: "Missions by project", exact: true }),
+    byActivity: navigation.getByRole("list", { name: "Missions by activity", exact: true }),
+    sort: navigation.getByRole("button", { name: /^Sort missions: by / }),
+    mission: (id: string) => navigation.locator(`a[href="/missions/${id}"]`),
+  };
+}
+
+async function startMission(window: Page, prompt: string) {
+  const before = new Set((await storedMissions(window)).map((mission) => mission.id));
+
+  await window.getByLabel("Prompt", { exact: true }).fill(prompt);
+  await window.getByRole("button", { name: "Start thread", exact: true }).click();
+
+  await expect(window.getByRole("status").filter({ hasText: /^Response complete$/ })).toBeVisible();
+
+  const started = (await storedMissions(window)).find((mission) => !before.has(mission.id));
+
+  if (!started) throw new Error("Expected a new Mission");
+  return started;
+}
+
+test("Missions with and without a Project share one sidebar section sorted by project or activity", async () => {
+  test.setTimeout(150_000);
+  await withPiDesktop(async (desktop, pi) => {
+    let { window } = await pi.launch();
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    let side = sidebar(window);
+    const projectChoice = window.getByRole("combobox", { name: "Project", exact: true });
+
+    await expect(side.navigation.getByText("Missions", { exact: true })).toBeVisible();
+    await expect(side.navigation.getByText("No missions yet", { exact: true })).toBeVisible();
+    await expect(side.navigation.getByText(/chat/i)).toHaveCount(0);
+    await expect(projectChoice).toHaveText("outside a Project");
+
+    const dinner = await startMission(window, "Plan a dinner menu.");
+
+    expect(dinner.projectId).toBeNull();
+    expect(dinner.workspaces).toEqual([]);
+    await expect(
+      window.locator("#main-content header").getByText("No project", { exact: true }),
+    ).toBeVisible();
+
+    const prompt = pi.server.requests.findLast((request) => request.kind === "conversation");
+
+    expect(prompt && lastUserText(prompt)).toContain("this Mission isn't attached to any Project");
+
+    const noProject = side.byProject.getByRole("button", { name: "No project", exact: true });
+
+    await expect(noProject).toHaveAttribute("aria-expanded", "true");
+    await expect(side.mission(dinner.id)).toHaveAttribute("aria-current", "page");
+
+    await side.navigation.getByRole("button", { name: "Add project", exact: true }).click();
+    const drawer = window.getByRole("dialog", { name: "Add project", exact: true });
+
+    await expect(drawer).toBeVisible();
+
+    await window.keyboard.press("Escape");
+
+    await expect(drawer).toBeHidden();
+
+    const created = await window.evaluate(() =>
+      globalThis.window.chef.request({ type: "create-project", name: "Pantry", sources: [] }),
+    );
+
+    if (created.type !== "project-created") throw new Error("Expected a real Project");
+    const pantry = side.byProject.getByRole("button", { name: "Pantry", exact: true });
+
+    await expect(pantry).toBeVisible();
+
+    await side.navigation.getByRole("link", { name: "New mission", exact: true }).click();
+
+    await expect(projectChoice).toHaveText("Pantry");
+
+    const stock = await startMission(window, "Stock the pantry.");
+
+    expect(stock.projectId).toBe(created.projectId);
+    await expect(pantry).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      side.byProject
+        .getByRole("listitem")
+        .filter({ has: window.getByRole("button", { name: "Pantry", exact: true }) })
+        .locator(`a[href="/missions/${stock.id}"]`),
+    ).toBeVisible();
+
+    await expect(side.mission(stock.id)).toHaveAttribute("aria-current", "page");
+    await expect(side.mission(dinner.id)).toBeVisible();
+
+    await side.sort.click();
+    await window.getByRole("menuitemradio", { name: "Activity", exact: true }).click();
+
+    await expect(side.byProject).toHaveCount(0);
+    await expect(side.sort).toHaveAccessibleName("Sort missions: by activity");
+
+    const ordered = side.byActivity.getByRole("link");
+
+    await expect(ordered).toHaveCount(2);
+    await expect(ordered.nth(0)).toHaveAttribute("href", `/missions/${stock.id}`);
+    await expect(ordered.nth(0)).toHaveAccessibleDescription(/^Pantry\. /);
+    await expect(ordered.nth(1)).toHaveAccessibleDescription(/^No project\. /);
+
+    await side.mission(dinner.id).click();
+    await window
+      .getByRole("combobox", { name: "Message", exact: true })
+      .fill("Make it vegetarian.");
+
+    await window.getByRole("button", { name: "Send message", exact: true }).click();
+
+    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toHaveCount(2);
+    await expect(ordered.nth(0)).toHaveAttribute("href", `/missions/${dinner.id}`);
+
+    await desktop.screenshot(test.info().outputPath("missions-by-activity.png"));
+    await desktop.close();
+    await desktop.stopDaemon();
+    ({ window } = await pi.launch());
+    side = sidebar(window);
+
+    await expect(side.sort).toHaveAccessibleName("Sort missions: by activity");
+    await expect(side.byActivity.getByRole("link")).toHaveCount(2);
+
+    await side.sort.click();
+    await window.getByRole("menuitemradio", { name: "Project", exact: true }).click();
+
+    await expect(side.byActivity).toHaveCount(0);
+    await expect(
+      side.byProject.getByRole("button", { name: "No project", exact: true }),
+    ).toBeVisible();
+
+    await expect(side.byProject.getByRole("button", { name: "Pantry", exact: true })).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("missions-by-project.png"));
+  });
+});

@@ -182,6 +182,8 @@ function delegationItems(delegation: Delegation): AgentActivityItem[] {
   return items;
 }
 
+const noRepositories: Project["repositories"] = [];
+
 const DelegatedRun = memo(function DelegatedRun({ delegation }: { delegation: Delegation }) {
   const active = isActive(delegation.status);
   const label = `Delegated mission · ${delegationStatusLabels[delegation.status]}`;
@@ -534,7 +536,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
 }: {
   mission: Mission;
   threadId: string;
-  project: Project;
+  project: Project | null;
   thread: ThreadState;
   active: boolean;
   connectionLost: boolean;
@@ -596,7 +598,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
                   label={message.role === "user" ? "You" : agentLabel}
                   live={live}
                   streaming={live && !message.responseError && !thread.loading && !thread.error}
-                  repositories={project.repositories}
+                  repositories={project?.repositories ?? noRepositories}
                   rewindBlocked={rewindBlocker(
                     account,
                     { entries: thread.entries, active, connected: !connectionLost },
@@ -704,7 +706,7 @@ export function MissionThread({
 }: {
   mission: Mission;
   threadId: string;
-  project: Project;
+  project: Project | null;
   thread: ThreadState;
   pullRequests?: ReactNode;
   stop: () => void;
@@ -817,7 +819,7 @@ export function MissionThread({
   );
 
   const missionId = mission.id;
-  const repositories = project.repositories;
+  const repositories = project?.repositories ?? noRepositories;
 
   useEffect(() => {
     shownMissionId.current = missionId;
@@ -996,7 +998,7 @@ export function MissionThread({
               missionId={mission.id}
               threadId={threadId}
               queue={queue}
-              repositories={project.repositories}
+              repositories={project?.repositories ?? noRepositories}
               active={active}
               canSteer={canSteer}
               disabled={connectionLost}
@@ -1010,10 +1012,10 @@ export function MissionThread({
               onValueChange={setPrompt}
               attachments={attachments}
               onAttachmentsChange={setAttachments}
-              projectId={project.id}
+              projectId={project?.id ?? null}
               missionId={mission.id}
               agentAccountId={mission.agentAccountId}
-              repositories={project.repositories}
+              repositories={project?.repositories ?? noRepositories}
               onSubmit={() => void send()}
               formLabel="Send message"
               label="Message"

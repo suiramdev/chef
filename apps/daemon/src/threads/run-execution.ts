@@ -89,7 +89,7 @@ async function planEffort(
 export async function executeRun(
   host: RunHost,
   run: LiveRun,
-  project: Project,
+  project: Project | null,
   agent: ResolvedAgentAccount,
   prompt: string,
   request: MessageContext,
@@ -147,17 +147,16 @@ export async function executeRun(
         skills,
       );
 
+      const repositories = project?.repositories ?? [];
       const protectedDirectories =
         run.mission.mode === "worktree"
-          ? project.repositories.map((repository) => repository.repositoryPath)
+          ? repositories.map((repository) => repository.repositoryPath)
           : [];
 
       const approvalScope: ApprovalScope = {
         cwd: workingDirectory,
         workspaces: run.mission.workspaces.flatMap((workspace) => {
-          const repository = project.repositories.find(
-            (item) => item.id === workspace.repositoryId,
-          );
+          const repository = repositories.find((item) => item.id === workspace.repositoryId);
 
           return repository
             ? [
@@ -171,7 +170,9 @@ export async function executeRun(
         }),
       };
 
-      const context = `Project context supplied by Chef (authoritative registry; never invent repository paths):\n${JSON.stringify({ projectId: project.id, projectName: project.name, mode: run.mission.mode, workingDirectory: { path: workingDirectory, repositoryId: current?.repositoryId ?? null }, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, checkoutPath: repository.repositoryPath, workspacePath: run.mission.workspaces.find((workspace) => workspace.repositoryId === repository.id)?.workspacePath ?? null })), activeRepositoryIds: repositoryIds.length > 0 ? repositoryIds : run.mission.workspaces.map((workspace) => workspace.repositoryId) })}\nYour current working directory is ${current ? "the workspace of the Repository with id workingDirectory.repositoryId" : "a Chef thread directory, not a Repository"}; every other Repository is only at its listed workspacePath, so address it by that path. Only operate in the listed non-null workspace paths. In worktree mode never change a Repository's original checkout. Ask for normal tool approvals when required.`;
+      const context = project
+        ? `Project context supplied by Chef (authoritative registry; never invent repository paths):\n${JSON.stringify({ projectId: project.id, projectName: project.name, mode: run.mission.mode, workingDirectory: { path: workingDirectory, repositoryId: current?.repositoryId ?? null }, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, checkoutPath: repository.repositoryPath, workspacePath: run.mission.workspaces.find((workspace) => workspace.repositoryId === repository.id)?.workspacePath ?? null })), activeRepositoryIds: repositoryIds.length > 0 ? repositoryIds : run.mission.workspaces.map((workspace) => workspace.repositoryId) })}\nYour current working directory is ${current ? "the workspace of the Repository with id workingDirectory.repositoryId" : "a Chef thread directory, not a Repository"}; every other Repository is only at its listed workspacePath, so address it by that path. Only operate in the listed non-null workspace paths. In worktree mode never change a Repository's original checkout. Ask for normal tool approvals when required.`
+        : `Mission context supplied by Chef: this Mission isn't attached to any Project, so it has no Repositories. Your current working directory is a Chef thread directory (${workingDirectory}), not a Repository. Ask for normal tool approvals when required.`;
 
       const model = run.mission.model ?? agent.defaultModel;
       const { effort, autoBand, autoTurn } = await planEffort(host, run, agent, model, prompt);

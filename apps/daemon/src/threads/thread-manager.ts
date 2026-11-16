@@ -68,9 +68,13 @@ export class ThreadManager {
 
   async start(command: StartMissionCommand): Promise<Mission> {
     const snapshot = await this.database.snapshot();
-    const project = snapshot.projects.find((item) => item.id === command.projectId);
+    const project =
+      command.projectId === null
+        ? null
+        : snapshot.projects.find((item) => item.id === command.projectId);
 
-    if (!project) throw new ThreadError("This Project no longer exists.", "project");
+    if (project === undefined) throw new ThreadError("This Project no longer exists.", "project");
+    const repositories = project?.repositories ?? [];
     const agent = await this.accounts.resolve(command.agentAccountId);
 
     assertEngineOptions(agent.account, { effort: command.effort });
@@ -78,7 +82,7 @@ export class ThreadManager {
     const createdAt = new Date().toISOString();
     const mission: Mission = {
       id: randomUUID(),
-      projectId: project.id,
+      projectId: project?.id ?? null,
       name: defaultMissionName,
       mode: command.mode,
       harnessId: agent.account.harnessId,
@@ -106,7 +110,7 @@ export class ThreadManager {
     if (
       branches.size !== requested.length ||
       [...branches.keys()].some(
-        (repositoryId) => !project.repositories.some((item) => item.id === repositoryId),
+        (repositoryId) => !repositories.some((item) => item.id === repositoryId),
       )
     )
       throw new ThreadError("Choose one branch per Repository of this Project.", "repository");
@@ -116,7 +120,7 @@ export class ThreadManager {
 
     for (const { repositoryId, branch } of command.existingBranches ?? [])
       await assertBranchAvailable(
-        project.repositories.find((item) => item.id === repositoryId)!.repositoryPath,
+        repositories.find((item) => item.id === repositoryId)!.repositoryPath,
         branch,
         AbortSignal.timeout(10000),
       );
@@ -240,12 +244,15 @@ export class ThreadManager {
 
   private async resolve(
     command: SendMessageCommand,
-  ): Promise<{ mission: Mission; project: Project; agent: ResolvedAgentAccount }> {
+  ): Promise<{ mission: Mission; project: Project | null; agent: ResolvedAgentAccount }> {
     const snapshot = await this.database.snapshot();
     const mission = snapshot.missions.find((item) => item.id === command.missionId);
-    const project = snapshot.projects.find((item) => item.id === mission?.projectId);
+    const project =
+      mission?.projectId === null
+        ? null
+        : snapshot.projects.find((item) => item.id === mission?.projectId);
 
-    if (!mission || !project) throw new ThreadError("This Mission no longer exists.");
+    if (!mission || project === undefined) throw new ThreadError("This Mission no longer exists.");
     await this.target(mission.id, command.threadId);
 
     if (!mission.harnessId)

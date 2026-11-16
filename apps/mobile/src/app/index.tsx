@@ -52,7 +52,10 @@ function sections(all: ReadonlyArray<EnvironmentView>): Array<Section> {
       .map((mission) => ({
         environment,
         mission,
-        projectName: projects.get(mission.projectId) ?? "Project",
+        projectName:
+          mission.projectId === null
+            ? "No project"
+            : (projects.get(mission.projectId) ?? "Project"),
         activity: activity.get(mission.id) ?? null,
       }));
 

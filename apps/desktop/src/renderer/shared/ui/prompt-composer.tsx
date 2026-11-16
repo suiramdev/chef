@@ -594,7 +594,7 @@ export function PromptComposer({
   const rephraseBlocked = disabled || rephrasing || !value.text.trim();
 
   const mentionableMissions =
-    view.status === "ready" && projectId !== null
+    view.status === "ready"
       ? view.snapshot.missions
           .filter(
             (mission) =>

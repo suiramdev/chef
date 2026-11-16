@@ -5671,22 +5671,11 @@ test("New Mission onboarding and restored empty Mission offer real recovery dest
 
     let window = await desktop.launch(environment);
 
-    await expect(
-      window.getByRole("heading", {
-        name: "Create a Project to start",
-        exact: true,
-      }),
-    ).toBeVisible();
+    await expect(window.getByRole("combobox", { name: "Project", exact: true })).toHaveText(
+      "outside a Project",
+    );
 
-    const manageProjects = window.getByRole("link", {
-      name: "Manage Projects",
-      exact: true,
-    });
-
-    await manageProjects.focus();
-    await manageProjects.press("Enter");
-
-    await expect(window.getByRole("button", { name: "New project", exact: true })).toBeVisible();
+    await expect(window.getByLabel("Prompt", { exact: true })).toBeVisible();
 
     const selected = await project(window, []);
     const missionId = await start(window, selected, "Discuss the product", []);

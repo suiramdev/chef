@@ -528,7 +528,7 @@ function storedDevice(row: DeviceRow): StoredDevice {
 }
 
 // SAFETY: the highest user_version this build's migrations write; bump it with every new versioned step.
-export const schemaVersion = 17;
+export const schemaVersion = 18;
 
 export class NewerDatabaseError extends Error {
   override readonly name = "NewerDatabaseError";
@@ -1516,6 +1516,33 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`PRAGMA user_version = 17`;
             }
 
+            // SAFETY: a Mission can start outside any Project, so missions.project_id becomes nullable. SQLite can't drop NOT NULL in place, so the table is rebuilt like version 15: a copy with the relaxed column carries every row across (foreign keys are off here), the old table is dropped, and the copy takes its name back. UNIQUE(id, project_id) and the workspace foreign keys still hold, since a Mission without a Project never has workspaces. The version bump keeps an older Chef, which can't read a Mission without a Project, from opening the database.
+            if ((named?.user_version ?? 0) < 18) {
+              const [existing] = yield* sql<{
+                sql: string;
+              }>`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'missions'`;
+
+              const relaxed = existing?.sql.replace(
+                /project_id TEXT NOT NULL REFERENCES projects\(id\)/,
+                "project_id TEXT REFERENCES projects(id)",
+              );
+
+              if (existing && relaxed !== existing.sql) {
+                yield* sql.unsafe(
+                  relaxed!.replace(
+                    /^CREATE TABLE (IF NOT EXISTS )?("?)missions\2/,
+                    "CREATE TABLE missions_migrate",
+                  ),
+                );
+
+                yield* sql.unsafe(`INSERT INTO missions_migrate SELECT * FROM missions`);
+                yield* sql.unsafe(`DROP TABLE missions`);
+                yield* sql.unsafe(`ALTER TABLE missions_migrate RENAME TO missions`);
+              }
+
+              yield* sql`PRAGMA user_version = 18`;
+            }
+
             // SAFETY: YOLO is stored beside approval_mode as a boolean, with approval_mode kept at 'auto', so the column's CHECK (ask, auto) stays as it is and a build without YOLO reads the mission as auto. Idempotent and outside user_version, so it never competes for a version number with another branch.
             const approvalColumns = (yield* sql<{
               name: string;
@@ -1840,7 +1867,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           const missions = yield* sql<{
             id: string;
-            projectId: string;
+            projectId: string | null;
             name: string;
             mode: string;
             harnessId: string | null;
@@ -2424,7 +2451,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           yield* sql.withTransaction(
             Effect.gen(function* () {
               const [existing] =
-                yield* sql`SELECT id FROM missions WHERE id = ${mission.id} AND project_id = ${mission.projectId}`;
+                yield* sql`SELECT id FROM missions WHERE id = ${mission.id} AND project_id IS ${mission.projectId}`;
 
               if (!existing)
                 return yield* Effect.fail(new Error("Mission no longer belongs to this Project"));
@@ -2696,7 +2723,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                   yield* saveWorkspaces(mission);
                 } else {
                   const [existing] = yield* sql<{
-                    projectId: string;
+                    projectId: string | null;
                     harnessId: string | null;
                     agentAccountId: string | null;
                   }>`SELECT project_id AS projectId, harness_id AS harnessId, agent_account_id AS agentAccountId
@@ -3353,7 +3380,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           yield* sql.withTransaction(
             Effect.gen(function* () {
               const [mission] = yield* sql<{
-                projectId: string;
+                projectId: string | null;
               }>`SELECT project_id AS projectId FROM missions WHERE id = ${missionId}`;
 
               if (!mission) return yield* Effect.fail(new Error("Mission no longer exists"));

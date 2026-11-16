@@ -218,10 +218,13 @@ export function MissionNavigationItem({
   mission,
   activity,
   current,
+  projectLabel,
 }: {
   mission: Mission;
   activity: ActivityStatus | undefined;
   current: boolean;
+  // SAFETY: a list mixing Missions of several Projects names each one's Project here, in place of its branch.
+  projectLabel?: string;
 }) {
   const { setOpenMobile } = useSidebar();
   const descriptionId = useId();
@@ -244,6 +247,7 @@ export function MissionNavigationItem({
   const [workspace, ...otherWorkspaces] = mission.workspaces;
   const branch = workspace ? (workspace.branch ?? "Detached HEAD") : undefined;
   const description = [
+    projectLabel,
     showUnread && "Unread",
     activity && activityLabels[activity],
     branch &&
@@ -322,12 +326,17 @@ export function MissionNavigationItem({
           >
             {mission.name}
           </span>
-          {branch && (
+          {(projectLabel ?? branch) && (
             <span
               aria-hidden="true"
-              className="max-w-2/5 min-w-0 shrink-1000 truncate text-sidebar-foreground/60"
+              className={
+                projectLabel
+                  ? "max-w-2/5 min-w-0 shrink-0 truncate text-sidebar-foreground/60"
+                  : "max-w-2/5 min-w-0 shrink-1000 truncate text-sidebar-foreground/60"
+              }
             >
-              {otherWorkspaces.length > 0 ? `${branch} +${otherWorkspaces.length}` : branch}
+              {projectLabel ??
+                (otherWorkspaces.length > 0 ? `${branch} +${otherWorkspaces.length}` : branch)}
             </span>
           )}
           <span

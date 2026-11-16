@@ -209,7 +209,7 @@ export class RunService {
 
   validate(
     mission: Mission,
-    project: Project,
+    project: Project | null,
     prompt: string,
     requested: PromptContext,
   ): Promise<LocatedSkill[]> {
@@ -218,7 +218,7 @@ export class RunService {
 
   async steer(
     threadId: string,
-    project: Project,
+    project: Project | null,
     prompt: string,
     requested: PromptContext,
     skills: readonly LocatedSkill[],
@@ -284,7 +284,7 @@ export class RunService {
 
   async reserve(
     mission: Mission,
-    project: Project,
+    project: Project | null,
     agent: ResolvedAgentAccount,
     prompt: string,
     requested: PromptContext,

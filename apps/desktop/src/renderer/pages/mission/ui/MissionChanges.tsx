@@ -58,7 +58,7 @@ export function MissionChanges({
   onShowPullRequest,
 }: {
   mission: Mission;
-  project: Project;
+  project: Project | null;
   sessions: ReadonlyArray<DiffSession>;
   selected: string | null;
   revision?: string;
@@ -72,7 +72,7 @@ export function MissionChanges({
     : (mission.workspaces[0]?.repositoryId ?? null);
 
   const repositoryName = (repositoryId: string) =>
-    project.repositories.find((repository) => repository.id === repositoryId)?.name ??
+    (project?.repositories ?? []).find((repository) => repository.id === repositoryId)?.name ??
     "Repository unavailable";
 
   const workspaceChanges = (workspace: Mission["workspaces"][number], label?: WorkspaceLabel) => (

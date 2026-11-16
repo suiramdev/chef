@@ -202,7 +202,7 @@ export function MissionPullRequests({
   onDetails,
 }: {
   mission: Mission;
-  project: Project;
+  project: Project | null;
   prompt?: MissionPrompt;
   onDetails(): void;
 }) {
@@ -215,7 +215,7 @@ export function MissionPullRequests({
   );
 
   if (mission.workspaces.length === 0 || (!state.error && !visible?.length)) return null;
-  const copy = forgeCopy(missionForge(mission, project.repositories, state.pullRequests));
+  const copy = forgeCopy(missionForge(mission, project?.repositories ?? [], state.pullRequests));
   const createdProvider = state.pullRequests?.find(
     (entry) =>
       created && entry.result.status === "found" && entry.result.pullRequest.url === created.url,
@@ -268,8 +268,8 @@ export function MissionPullRequests({
             const repository = {
               id: entry.repositoryId,
               name:
-                project.repositories.find((item) => item.id === entry.repositoryId)?.name ??
-                "Repository unavailable",
+                (project?.repositories ?? []).find((item) => item.id === entry.repositoryId)
+                  ?.name ?? "Repository unavailable",
             };
 
             return entry.result.status === "found" ? (

@@ -91,9 +91,12 @@ export function MissionPage({ missionId }: { missionId: string }) {
     );
 
   const mission = view.snapshot.missions.find((item) => item.id === missionId);
-  const project = view.snapshot.projects.find((item) => item.id === mission?.projectId);
+  const project =
+    mission?.projectId === null
+      ? null
+      : view.snapshot.projects.find((item) => item.id === mission?.projectId);
 
-  if (!mission || !project)
+  if (!mission || project === undefined)
     return (
       <Empty role="region" aria-labelledby="mission-not-found-title">
         <EmptyHeader>
@@ -144,7 +147,7 @@ function AgentMissionWorkbench({
   sessions,
 }: {
   mission: Mission;
-  project: Project;
+  project: Project | null;
   sessions: ReadonlyArray<Session>;
 }) {
   const { view } = useDesktopState();
@@ -163,7 +166,7 @@ function AgentMissionWorkbench({
       workspaceReason={
         activity.some((entry) => entry.status === "preparing")
           ? "Workspaces are still being prepared."
-          : project.repositories.length === 0
+          : project?.repositories.length === 0
             ? "This Project has no repositories."
             : "This Mission has no prepared repository workspace."
       }
@@ -204,7 +207,7 @@ function ChatPane({
   usage,
 }: {
   mission: Mission;
-  project: Project;
+  project: Project | null;
   chat: WorkbenchChat;
   usage: MissionThreadUsage;
 }) {
@@ -375,10 +378,11 @@ function ChatPane({
   );
 }
 
-function WorkspaceSummary({ mission, project }: { mission: Mission; project: Project }) {
+function WorkspaceSummary({ mission, project }: { mission: Mission; project: Project | null }) {
   const { connectionLost } = useDesktopState();
   const pullRequests = usePullRequestStore((store) => store.missions[mission.id]?.pullRequests);
-  const forge = missionForge(mission, project.repositories, pullRequests);
+  const repositories = project?.repositories ?? [];
+  const forge = missionForge(mission, repositories, pullRequests);
   const [refresh, setRefresh] = useState(0);
   const [inspection, setInspection] = useState<{
     pending: boolean;
@@ -419,7 +423,7 @@ function WorkspaceSummary({ mission, project }: { mission: Mission; project: Pro
   const workspaces = mission.workspaces.map((workspace) => ({
     ...workspace,
     repositoryName:
-      project.repositories.find((item) => item.id === workspace.repositoryId)?.name ?? "Repository",
+      repositories.find((item) => item.id === workspace.repositoryId)?.name ?? "Repository",
   }));
 
   const summary = workspaces

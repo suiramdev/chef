@@ -131,7 +131,11 @@ export function ArchivedMissionsSection() {
                 <ArchivedMissionRow
                   mission={mission}
                   archivedAt={at}
-                  projectName={projectNames.get(mission.projectId) ?? "Unknown project"}
+                  projectName={
+                    mission.projectId === null
+                      ? "No project"
+                      : (projectNames.get(mission.projectId) ?? "Unknown project")
+                  }
                   running={busy.has(mission.id)}
                   selected={selection.has(mission.id)}
                   disabled={pending}

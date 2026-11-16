@@ -23,12 +23,13 @@ export function prepareWorkspaces(
     "database" | "dataDirectory" | "generate" | "callbacks" | "emit" | "exclusively"
   >,
   run: LiveRun,
-  project: Project,
+  project: Project | null,
   agent: ResolvedAgentAccount,
   plan: WorkspacePlan,
   titled: (titling: Promise<BranchName | null>) => void,
 ): Promise<void> {
   const { cwd, prompt, repositoryIds, branches } = plan;
+  const repositories = project?.repositories ?? [];
   let titling: Promise<BranchName | null> = Promise.resolve(null);
 
   return host.exclusively(run.mission.id, async () => {
@@ -42,7 +43,7 @@ export function prepareWorkspaces(
       repositoryIds.length > 0
         ? repositoryIds
         : run.mission.workspaces.length === 0 && !plan.resumed
-          ? project.repositories.map((repository) => repository.id)
+          ? repositories.map((repository) => repository.id)
           : [];
 
     const prepared: MissionWorkspace[] = [...run.mission.workspaces];
@@ -67,9 +68,7 @@ export function prepareWorkspaces(
 
     const branch = needsBranch
       ? await freeMissionBranch(
-          generated.map(
-            (id) => project.repositories.find((item) => item.id === id)!.repositoryPath,
-          ),
+          generated.map((id) => repositories.find((item) => item.id === id)!.repositoryPath),
           missionBranch(await titling, prompt),
           run.controller.signal,
         )
@@ -87,7 +86,7 @@ export function prepareWorkspaces(
         return;
       }
 
-      const repository = project.repositories.find((item) => item.id === selected)!;
+      const repository = repositories.find((item) => item.id === selected)!;
 
       if (run.mission.mode === "checkout") {
         prepared.push({

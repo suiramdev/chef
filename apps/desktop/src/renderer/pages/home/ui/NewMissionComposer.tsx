@@ -4,13 +4,6 @@ import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import { ComposerControlSeparator } from "@chef/ui/components/composer";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@chef/ui/components/empty";
 import { InlineSelectTrigger } from "@chef/ui/components/inline-select";
 import { Select, SelectContent, SelectItem, SelectValue } from "@chef/ui/components/select";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
@@ -40,7 +33,8 @@ import { WorkspaceOptions, type WorkspaceMode } from "./WorkspaceOptions";
 
 const seededVisits = new Set<string>();
 
-export function NewMissionComposer({ initialProjectId }: { initialProjectId?: string }) {
+// SAFETY: initialProjectId null asks for a Mission outside any Project; undefined lets the only Project be preselected.
+export function NewMissionComposer({ initialProjectId }: { initialProjectId?: string | null }) {
   const { view } = useDesktopState();
   const navigate = useNavigate();
   const tab = usePageTab();
@@ -58,8 +52,8 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
     projects.find((item) => item.id === initialProjectId) ??
     (initialProjectId === undefined && projects.length === 1 ? projects[0] : undefined);
 
-  const [chosenProjectId, setProjectId] = useState<string | null>(null);
-  const projectId = chosenProjectId ?? initialProject?.id ?? null;
+  const [chosenProjectId, setProjectId] = useState<string | null | undefined>(undefined);
+  const projectId = chosenProjectId === undefined ? (initialProject?.id ?? null) : chosenProjectId;
   const [agentAccountId, setAgentAccountId] = useState<string | null>(null);
   const [prompt, setPrompt] = useState(emptyComposerValue);
   const [draftId, setDraftId] = useState<string | null>(null);
@@ -222,7 +216,11 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
 
   async function submit() {
     if (submitting.current) return;
-    if (!project) return fail("Choose a Project before starting a thread.", "project");
+    if (projectId !== null && !project)
+      return fail(
+        "This Project is no longer available. Choose another or start without one.",
+        "project",
+      );
 
     if (!selectedAccount || !selectedStatus?.available || selectedLoad?.error || selectedLoading)
       return fail(
@@ -244,7 +242,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
       return fail("Shorten your prompt to 16,384 characters or fewer.");
 
     const unchosen =
-      mode === "branch"
+      mode === "branch" && project
         ? project.repositories.find(
             (repository) =>
               preparedRepositoryIds.includes(repository.id) && !existingBranches[repository.id],
@@ -265,7 +263,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
     try {
       const response = await desktop.startMission({
         type: "start-mission",
-        projectId: project.id,
+        projectId: project?.id ?? null,
         agentAccountId: selectedAccount.id,
         mode: mode === "checkout" ? "checkout" : "worktree",
         prompt: prompt.text,
@@ -312,11 +310,11 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
   return (
     <section aria-label="New mission" className="relative mx-auto w-full max-w-3xl px-6 pt-52 pb-6">
       <h1 className="mb-6 text-center text-3xl font-semibold tracking-tight text-balance text-shadow-sm text-shadow-background">
-        What are we cooking today in{" "}
+        What are we cooking today {project ? "in " : ""}
         <Select
           items={projects.map((item) => ({ value: item.id, label: item.name }))}
-          value={projectId}
-          disabled={busy || projects.length === 0}
+          value={project ? project.id : null}
+          disabled={busy}
           onValueChange={changeProject}
         >
           <InlineSelectTrigger
@@ -327,9 +325,10 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
             aria-invalid={error?.field === "project"}
             aria-describedby={error?.field === "project" ? `${id}-error` : undefined}
           >
-            <SelectValue placeholder="a Project" />
+            <SelectValue placeholder="outside a Project" />
           </InlineSelectTrigger>
           <SelectContent align="center" alignItemWithTrigger={false} sideOffset={8}>
+            <SelectItem value={null}>No project</SelectItem>
             {projects.map((item) => (
               <SelectItem key={item.id} value={item.id}>
                 {item.name}
@@ -339,85 +338,69 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
         </Select>{" "}
         ?
       </h1>
-      {projects.length === 0 ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyTitle>
-              <h2>Create a Project to start</h2>
-            </EmptyTitle>
-            <EmptyDescription>
-              Projects group your work. Repositories are optional.
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button render={<Link to="/settings/projects" />}>Manage Projects</Button>
-          </EmptyContent>
-        </Empty>
-      ) : (
-        <PromptComposer
-          ref={composer}
-          value={prompt}
-          onValueChange={changePrompt}
-          attachments={attachments}
-          onAttachmentsChange={setAttachments}
-          projectId={project?.id ?? null}
-          missionId={null}
-          agentAccountId={selectedAccount?.id ?? null}
-          repositories={project?.repositories ?? []}
-          onSubmit={() => void submit()}
-          formLabel="New mission"
-          label="Prompt"
-          placeholder="What would you like to work on? @ for repositories and files, / for skills"
-          disabled={busy || view.status !== "ready"}
-          blocked={selectedLoading}
-          error={error?.field === "prompt" ? error.message : undefined}
-          autoFocus
-          controls={
-            <>
-              <ModelSelector
-                value={agentAccountId ? { agentAccountId, model } : null}
-                onValueChange={(choice, entry) => {
-                  setAgentAccountId(choice.agentAccountId);
-                  setModel(choice.model);
-                  setTraits((current) => supportedTraits(entry, current, catalog.hasClassifier));
-                  setError(undefined);
-                }}
-                placeholder={accountsLoading ? "Checking providers…" : "No available provider"}
-                disabled={busy || available.length === 0}
-                triggerProps={{
-                  id: `${id}-account`,
-                  "aria-invalid": error?.field === "account",
-                  "aria-describedby": prerequisite ? `${id}-account-error` : undefined,
-                }}
-              />
-              <ComposerControlSeparator />
-              <TraitsControl
-                model={selectedModel}
-                value={traits}
-                defaultEffort={model === null ? catalog.default.effort : null}
-                defaultAuto={model === null && catalog.default.effortAuto}
-                autoAvailable={catalog.hasClassifier}
-                onValueChange={setTraits}
-                disabled={busy}
-              />
-            </>
-          }
-          submit={
-            <>
-              {busy && (
-                <span role="status" className="text-xs">
-                  <ThinkingShimmer>Starting thread…</ThinkingShimmer>
-                </span>
-              )}
-              <PromptSubmit
-                label="Start thread"
-                busy={busy || selectedLoading}
-                disabled={busy || selectedLoading || view.status !== "ready"}
-              />
-            </>
-          }
-        />
-      )}
+      <PromptComposer
+        ref={composer}
+        value={prompt}
+        onValueChange={changePrompt}
+        attachments={attachments}
+        onAttachmentsChange={setAttachments}
+        projectId={project?.id ?? null}
+        missionId={null}
+        agentAccountId={selectedAccount?.id ?? null}
+        repositories={project?.repositories ?? []}
+        onSubmit={() => void submit()}
+        formLabel="New mission"
+        label="Prompt"
+        placeholder="What would you like to work on? @ for repositories and files, / for skills"
+        disabled={busy || view.status !== "ready"}
+        blocked={selectedLoading}
+        error={error?.field === "prompt" ? error.message : undefined}
+        autoFocus
+        controls={
+          <>
+            <ModelSelector
+              value={agentAccountId ? { agentAccountId, model } : null}
+              onValueChange={(choice, entry) => {
+                setAgentAccountId(choice.agentAccountId);
+                setModel(choice.model);
+                setTraits((current) => supportedTraits(entry, current, catalog.hasClassifier));
+                setError(undefined);
+              }}
+              placeholder={accountsLoading ? "Checking providers…" : "No available provider"}
+              disabled={busy || available.length === 0}
+              triggerProps={{
+                id: `${id}-account`,
+                "aria-invalid": error?.field === "account",
+                "aria-describedby": prerequisite ? `${id}-account-error` : undefined,
+              }}
+            />
+            <ComposerControlSeparator />
+            <TraitsControl
+              model={selectedModel}
+              value={traits}
+              defaultEffort={model === null ? catalog.default.effort : null}
+              defaultAuto={model === null && catalog.default.effortAuto}
+              autoAvailable={catalog.hasClassifier}
+              onValueChange={setTraits}
+              disabled={busy}
+            />
+          </>
+        }
+        submit={
+          <>
+            {busy && (
+              <span role="status" className="text-xs">
+                <ThinkingShimmer>Starting thread…</ThinkingShimmer>
+              </span>
+            )}
+            <PromptSubmit
+              label="Start thread"
+              busy={busy || selectedLoading}
+              disabled={busy || selectedLoading || view.status !== "ready"}
+            />
+          </>
+        }
+      />
       {project && project.repositories.length > 0 && (
         <div className="mx-6 rounded-b-2xl border border-t-0 border-border/80 bg-muted/40 px-2 py-1 dark:border-border dark:bg-input/10">
           <WorkspaceOptions
@@ -444,50 +427,48 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
           <AlertDescription>{error.message}</AlertDescription>
         </Alert>
       )}
-      {projects.length > 0 && (
-        <div className="mt-3 space-y-3">
-          {project?.repositories.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              This Project has no repositories. Start without repository context.
-            </p>
-          )}
-          {prerequisite && (
-            <Alert id={`${id}-account-error`}>
-              <AlertTitle>Provider needs attention</AlertTitle>
-              <AlertDescription>
-                <p>{prerequisite}</p>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={busy || selectedLoading}
-                    onClick={() => {
-                      setError((current) => (current?.field === "account" ? undefined : current));
-                      refreshAccounts();
-                    }}
-                  >
-                    Refresh providers
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    render={<Link to="/settings/models/connections" />}
-                  >
-                    Open Model settings
-                  </Button>
-                </div>
-              </AlertDescription>
-            </Alert>
-          )}
-          {selectedStatus?.authKind === "api-key" && (
-            <p className="text-sm text-muted-foreground">API billing applies to this account.</p>
-          )}
-          {selectedStatus?.authentication === "ready" && selectedStatus.authKind === "unknown" && (
-            <p className="text-sm text-muted-foreground">Billing is unverified for this account.</p>
-          )}
-        </div>
-      )}
+      <div className="mt-3 space-y-3">
+        {project?.repositories.length === 0 && (
+          <p className="text-sm text-muted-foreground">
+            This Project has no repositories. Start without repository context.
+          </p>
+        )}
+        {prerequisite && (
+          <Alert id={`${id}-account-error`}>
+            <AlertTitle>Provider needs attention</AlertTitle>
+            <AlertDescription>
+              <p>{prerequisite}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={busy || selectedLoading}
+                  onClick={() => {
+                    setError((current) => (current?.field === "account" ? undefined : current));
+                    refreshAccounts();
+                  }}
+                >
+                  Refresh providers
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  render={<Link to="/settings/models/connections" />}
+                >
+                  Open Model settings
+                </Button>
+              </div>
+            </AlertDescription>
+          </Alert>
+        )}
+        {selectedStatus?.authKind === "api-key" && (
+          <p className="text-sm text-muted-foreground">API billing applies to this account.</p>
+        )}
+        {selectedStatus?.authentication === "ready" && selectedStatus.authKind === "unknown" && (
+          <p className="text-sm text-muted-foreground">Billing is unverified for this account.</p>
+        )}
+      </div>
     </section>
   );
 }

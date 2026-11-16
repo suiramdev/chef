@@ -126,7 +126,7 @@ export function MissionWorkbench({
   changesRevision,
 }: {
   mission: Mission;
-  project: Project;
+  project: Project | null;
   sessions: ReadonlyArray<Session>;
   children: (chat: WorkbenchChat) => ReactNode;
   costDetails?: ReactNode;
@@ -137,7 +137,8 @@ export function MissionWorkbench({
   const { refresh, view } = useDesktopState();
   const [layout, setLayout] = useState(mission.layout);
   const pullRequests = usePullRequestStore((store) => store.missions[mission.id]?.pullRequests);
-  const forge = forgeCopy(missionForge(mission, project.repositories, pullRequests));
+  const repositories = project?.repositories ?? [];
+  const forge = forgeCopy(missionForge(mission, repositories, pullRequests));
   const threadNames = new Map(
     view.status === "ready"
       ? view.snapshot.threads.flatMap((thread) =>
@@ -704,21 +705,27 @@ export function MissionWorkbench({
             <span ref={setStatusSlot} className="contents" />
           </div>
           <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-            <Link
-              to="/settings/projects/$projectId"
-              params={{ projectId: project.id }}
-              title={project.name}
-              className="min-w-0 max-w-1/2 shrink-0 truncate underline-offset-4 hover:text-foreground hover:underline"
-            >
-              {project.name}
-            </Link>
-            <span aria-hidden="true">·</span>
-            {mission.workspaces.length === 0 ? (
-              <span className="min-w-0 truncate">
-                {workspaceReason ?? "This Mission has no repository workspace."}
-              </span>
+            {project ? (
+              <>
+                <Link
+                  to="/settings/projects/$projectId"
+                  params={{ projectId: project.id }}
+                  title={project.name}
+                  className="min-w-0 max-w-1/2 shrink-0 truncate underline-offset-4 hover:text-foreground hover:underline"
+                >
+                  {project.name}
+                </Link>
+                <span aria-hidden="true">·</span>
+                {mission.workspaces.length === 0 ? (
+                  <span className="min-w-0 truncate">
+                    {workspaceReason ?? "This Mission has no repository workspace."}
+                  </span>
+                ) : (
+                  workspaceSummary
+                )}
+              </>
             ) : (
-              workspaceSummary
+              <span className="min-w-0 truncate">No project</span>
             )}
           </div>
         </div>
@@ -1152,7 +1159,7 @@ export function MissionWorkbench({
                                 >
                                   Restore terminal {session.id.slice(0, 8)} ·{" "}
                                   {
-                                    project.repositories.find(
+                                    repositories.find(
                                       (repository) => repository.id === session.repositoryId,
                                     )?.name
                                   }{" "}
@@ -1323,9 +1330,8 @@ export function MissionWorkbench({
                   items={mission.workspaces.map((workspace) => ({
                     value: workspace.repositoryId,
                     label:
-                      project.repositories.find(
-                        (repository) => repository.id === workspace.repositoryId,
-                      )?.name ?? workspace.repositoryId,
+                      repositories.find((repository) => repository.id === workspace.repositoryId)
+                        ?.name ?? workspace.repositoryId,
                   }))}
                 >
                   <SelectTrigger id={`workspace-${pane.id}`}>
@@ -1334,9 +1340,8 @@ export function MissionWorkbench({
                   <SelectContent>
                     {mission.workspaces.map((workspace) => (
                       <SelectItem key={workspace.repositoryId} value={workspace.repositoryId}>
-                        {project.repositories.find(
-                          (repository) => repository.id === workspace.repositoryId,
-                        )?.name ?? workspace.repositoryId}
+                        {repositories.find((repository) => repository.id === workspace.repositoryId)
+                          ?.name ?? workspace.repositoryId}
                       </SelectItem>
                     ))}
                   </SelectContent>

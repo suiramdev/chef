@@ -83,13 +83,13 @@ export class PromptAssembler {
 
   async attachedContext(
     mission: Mission,
-    project: Project,
+    project: Project | null,
     prompt: string,
     request: MessageContext,
     skills: readonly LocatedSkill[],
   ): Promise<{ section: string; images: AgentImage[] }> {
     const workspaceOf = (repositoryId: string) => {
-      const repository = project.repositories.find((item) => item.id === repositoryId);
+      const repository = project?.repositories.find((item) => item.id === repositoryId);
       const root = mission.workspaces.find(
         (workspace) => workspace.repositoryId === repositoryId,
       )?.workspacePath;
@@ -144,7 +144,7 @@ export class PromptAssembler {
         await writeFile(path, await this.transcript(mentioned), { mode: 0o600 });
 
         const workspaces = mentioned.workspaces.flatMap((workspace) => {
-          const repository = project.repositories.find(
+          const repository = project?.repositories.find(
             (item) => item.id === workspace.repositoryId,
           );
 

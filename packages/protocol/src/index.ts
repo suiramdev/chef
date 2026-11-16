@@ -372,7 +372,7 @@ export const requestPayloadLimit = Math.ceil((attachmentByteLimit * 4) / 3) + 64
 
 export const StartMissionCommand = Schema.Struct({
   type: Schema.Literal("start-mission"),
-  projectId: ProjectId,
+  projectId: Schema.NullOr(ProjectId),
   agentAccountId: UUID,
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),

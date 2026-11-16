@@ -296,12 +296,12 @@ export function MissionPullRequestPage({
   onPromptSent,
 }: {
   mission: Mission;
-  project: Project;
+  project: Project | null;
   prompt?: MissionPrompt;
   onPromptSent(): void;
 }) {
   const state = useMissionPullRequests(mission);
-  const copy = forgeCopy(missionForge(mission, project.repositories, state.pullRequests));
+  const copy = forgeCopy(missionForge(mission, project?.repositories ?? [], state.pullRequests));
 
   if (mission.workspaces.length === 0)
     return (
@@ -354,8 +354,8 @@ export function MissionPullRequestPage({
               const repository = {
                 id: entry.repositoryId,
                 name:
-                  project.repositories.find((item) => item.id === entry.repositoryId)?.name ??
-                  "Repository unavailable",
+                  (project?.repositories ?? []).find((item) => item.id === entry.repositoryId)
+                    ?.name ?? "Repository unavailable",
               };
 
               const refresh = index === 0 && (

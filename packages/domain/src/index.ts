@@ -496,7 +496,8 @@ export const defaultMissionLayout: MissionLayout = {
 
 export const Mission = Schema.Struct({
   id: MissionId,
-  projectId: ProjectId,
+  // SAFETY: null marks a Mission started outside any Project; it has no Repositories, so it never gets workspaces.
+  projectId: Schema.NullOr(ProjectId),
   harnessId: Schema.NullOr(HarnessId),
   agentAccountId: Schema.NullOr(UUID),
   model: Schema.NullOr(ModelId),

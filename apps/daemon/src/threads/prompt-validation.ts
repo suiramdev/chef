@@ -10,14 +10,17 @@ export async function validatePrompt(
   database: Pick<Database, "snapshot">,
   dataDirectory: string,
   mission: Mission,
-  project: Project,
+  project: Project | null,
   prompt: string,
   requested: PromptContext,
 ): Promise<LocatedSkill[]> {
   if (!prompt.trim()) throw new ThreadError("Enter a prompt to start the thread.", "prompt");
 
   const { mentions, attachmentIds } = requested;
-  const projectRepositoryIds = new Set(project.repositories.map((repository) => repository.id));
+  const projectRepositoryIds = new Set(
+    (project?.repositories ?? []).map((repository) => repository.id),
+  );
+
   let previousEnd = 0;
 
   for (const { start, end, target } of mentions) {
@@ -58,10 +61,12 @@ export async function validatePrompt(
     for (const missionId of missionIds)
       if (
         missionId === mission.id ||
-        !missions.some((item) => item.id === missionId && item.projectId === project.id)
+        !missions.some((item) => item.id === missionId && item.projectId === (project?.id ?? null))
       )
         throw new ThreadError(
-          "Mention other Missions that still belong to this Project.",
+          project
+            ? "Mention other Missions that still belong to this Project."
+            : "Mention other Missions that aren't in a Project either.",
           "context",
         );
   }

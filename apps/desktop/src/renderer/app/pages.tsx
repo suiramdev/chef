@@ -36,7 +36,9 @@ import type { DesktopView } from "../shared/api";
 import type { PageMatch } from "./router";
 
 export function pageKey(match: PageMatch) {
-  if (match.routeId === "/") return `home:${match.search.projectId ?? ""}`;
+  if (match.routeId === "/")
+    return `home:${match.search.projectId === null ? "none" : (match.search.projectId ?? "")}`;
+
   if (match.routeId === "/missions/$missionId") return `mission:${match.params.missionId}`;
 
   return match.routeId.startsWith("/settings") ? "settings" : `page:${match.pathname}`;

@@ -270,7 +270,12 @@ export class Threads {
     return found!;
   }
 
-  start(projectId: string, agentAccountId: string, approvalMode: ApprovalMode, prompt: string) {
+  start(
+    projectId: string | null,
+    agentAccountId: string,
+    approvalMode: ApprovalMode,
+    prompt: string,
+  ) {
     return this.manager.start({
       type: "start-mission",
       projectId,

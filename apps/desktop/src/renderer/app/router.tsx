@@ -49,7 +49,9 @@ const rootRoute = createRootRoute({
 const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  validateSearch: (search: { projectId?: unknown }): { projectId?: string } => {
+  // SAFETY: projectId null asks for a Mission outside any Project; absent leaves the choice to the composer.
+  validateSearch: (search: { projectId?: unknown }): { projectId?: string | null } => {
+    if (search.projectId === null) return { projectId: null };
     const projectId = Schema.decodeUnknownOption(ProjectId)(search.projectId);
 
     return Option.match(projectId, {
