@@ -348,7 +348,7 @@ function ChatPane({
           </>,
           chat.header,
         )}
-      {/* SAFETY: a Thread in a tab that isn't shown keeps its history and cost up to date here, but its transcript renders only when nothing visible is waiting, so Threads streaming in hidden tabs don't slow the one being read. */}
+      {/* SAFETY: history and cost stay live above; a hidden tab's transcript renders only when idle, so it never slows the visible one. */}
       <Activity mode={chat.composerVisible ? "visible" : "hidden"}>
         <MissionThread
           mission={mission}

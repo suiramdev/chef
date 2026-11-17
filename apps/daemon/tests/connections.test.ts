@@ -18,7 +18,6 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-// SAFETY: a raw socket that stops reading after the handshake is a window whose main process is busy; everything the daemon sends then waits in its own buffer.
 async function stalledClient() {
   const directory = await mkdtemp(path.join(tmpdir(), "chef-connections-"));
   const address = path.join(directory, "daemon.sock");

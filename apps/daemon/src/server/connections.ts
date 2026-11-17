@@ -81,7 +81,7 @@ export function openConnections(server: Server) {
 
   const pushBacklog = new WeakMap<WebSocket, number>();
 
-  // SAFETY: only pushes this client hasn't read count toward its backlog, not replies it asked for (an attachment alone can exceed the limit) nor the snapshot already in flight. The local desktop is never dropped: losing it disconnects the app, and its window catches up once it reads again. A remote client that stops reading is dropped before it grows the daemon's memory.
+  // SAFETY: only unread pushes count, not replies the client asked for (one attachment can exceed the limit). The local desktop is never dropped; a remote client that stops reading is.
   const sendPush = (client: WebSocket, connection: ConnectionAccess, message: string) => {
     const backlog = pushBacklog.get(client) ?? 0;
 

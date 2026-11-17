@@ -90,7 +90,7 @@ let waitingSnapshotPush: string | undefined;
 let snapshotPushTimer: NodeJS.Timeout | undefined;
 let snapshotPushedAt = Number.NEGATIVE_INFINITY;
 
-// SAFETY: every Thread state change broadcasts the whole snapshot, and decoding, copying it to the window and re-rendering the app cost far more than reading it off the socket. With many Threads running, those broadcasts arrive in bursts: the first after a quiet spell is forwarded at once, later ones at most once per interval, and only the newest of a burst is decoded and forwarded. Replies to the window's own commands still carry their snapshot immediately.
+// SAFETY: each Thread state change broadcasts the whole snapshot; during bursts only the newest is decoded and forwarded, at most once per interval. Command replies still carry their snapshot immediately.
 function receiveSnapshotPush(text: string): void {
   waitingSnapshotPush = text;
 
@@ -289,7 +289,6 @@ function connectOnce(): Promise<WebSocket> {
         return;
       }
 
-      // SAFETY: one message this app can't read fails only the request it answers, or is dropped if it was a push; the connection and every other request stay up.
       if (replyId === undefined || !settleRequest(replyId, (request) => request.reject(reason)))
         console.warn("Ignored an unreadable message from the local service:", reason.message);
     }
@@ -408,7 +407,7 @@ async function requestDaemon(command: Command): Promise<Reply> {
   const { promise, resolve, reject } = Promise.withResolvers<Reply>();
   const id = randomUUID();
 
-  // SAFETY: a request that outlives its budget fails alone. The connection is shared by every request and push, so closing it here would drop them all and show the whole app as disconnected; a stopped service is detected when its socket closes.
+  // SAFETY: the connection is shared by every request and push, so a timeout fails only this request; a stopped service is detected when its socket closes.
   const timer = setTimeout(() => {
     pending.delete(id);
     reject(

@@ -92,7 +92,6 @@ export const usePullRequestStore = create<PullRequestState>()((set, get) => {
           readAt.set(missionId, Date.now());
           update(missionId, () => ({ pullRequests, loading: false, error: undefined }));
         },
-        // SAFETY: a refresh that fails (the forge or the local service is slow, or the connection dropped) keeps the pull requests already shown next to its error; dropping them would turn every status icon back into a plain branch icon until the next refresh succeeds.
         (failure) => {
           if (generation.get(missionId) !== request) return;
           readAt.set(missionId, Date.now());

@@ -39,7 +39,6 @@ type Reply = (command: { type: string }) => Promise<object>;
 
 let reply: Reply = () => Promise.reject(new Error("No reply configured"));
 
-// SAFETY: only the preload bridge is replaced; the store, the protocol decoding and the renderer API run as shipped.
 Object.assign(globalThis, {
   window: {
     chef: {
