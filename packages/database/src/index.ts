@@ -2497,10 +2497,10 @@ export async function openDatabase(filename: string): Promise<Database> {
             Effect.gen(function* () {
               const missionIds = (yield* sql<{ id: string }>`SELECT id FROM missions
                 WHERE id IN ${sql.in(candidates)}
-                  AND (${scope} = 'any' OR archived_at IS NOT NULL)
-                  AND id NOT IN (SELECT mission_id FROM thread_runs
-                    WHERE status IN ('preparing', 'running', 'awaiting-approval'))
-                  AND id NOT IN (SELECT mission_id FROM sessions WHERE status = 'running')`).map(
+                  AND (${scope} = 'any' OR (archived_at IS NOT NULL
+                    AND id NOT IN (SELECT mission_id FROM thread_runs
+                      WHERE status IN ('preparing', 'running', 'awaiting-approval'))
+                    AND id NOT IN (SELECT mission_id FROM sessions WHERE status = 'running')))`).map(
                 (row) => row.id,
               );
 

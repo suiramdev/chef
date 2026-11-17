@@ -64,10 +64,6 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
       if (!mission)
         return yield* Effect.fail(new RepositoryError("This mission no longer exists."));
 
-      const busy = new RepositoryError(
-        "Couldn't stop everything running in this mission. Try deleting it again.",
-      );
-
       let current = snapshot;
 
       for (let round = 0; round < 5 && busyMissionIds(current).has(mission.id); round++) {
@@ -79,7 +75,8 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
         store.deleteMissions([mission.id], "any"),
       );
 
-      if (deleted.missionIds.length === 0) return yield* Effect.fail(busy);
+      if (deleted.missionIds.length === 0)
+        return yield* Effect.fail(new RepositoryError("This mission no longer exists."));
     } else if (command.type === "delete-archived-missions") {
       const snapshot = yield* attempt(readSnapshot);
       const requested = new Set<string>(command.missionIds);
