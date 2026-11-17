@@ -149,7 +149,8 @@ test("a Mission shows the GitHub pull request of its published branch and all it
   const socketDirectory = await mkdtemp(path.join(tmpdir(), "chef-gh-"));
   const socket = path.join(socketDirectory, "api.sock");
   const lookups: Variables[] = [];
-  let respond: (variables: Variables) => { status: number; body: unknown } = () => ({
+  type Reply = { status: number; body: unknown };
+  let respond: (variables: Variables) => Reply | Promise<Reply> = () => ({
     status: 500,
     body: {},
   });
@@ -172,7 +173,7 @@ test("a Mission shows the GitHub pull request of its published branch and all it
     );
 
     lookups.push(variables);
-    const reply = respond(variables);
+    const reply = await respond(variables);
     response.statusCode = reply.status;
     response.end(JSON.stringify(reply.body));
   });
@@ -617,6 +618,34 @@ test("a Mission shows the GitHub pull request of its published branch and all it
             { id: "PR_12", method: "MERGE", expected: "c0ffee12" },
           ]);
 
+          const mergedStatus = /Pull request #12 merged\./;
+
+          await expect(sidebarMission).toHaveAccessibleDescription(mergedStatus);
+
+          const lookupStarted = Promise.withResolvers<void>();
+          const lookupReleased = Promise.withResolvers<void>();
+          respond = async () => {
+            lookupStarted.resolve();
+            await lookupReleased.promise;
+
+            return { status: 502, body: { message: "Bad gateway" } };
+          };
+
+          await details.getByRole("button", { name: "Refresh pull request", exact: true }).click();
+          await lookupStarted.promise;
+          await desktop.stopDaemon();
+
+          await expect(
+            window.getByRole("region", { name: "Service connection", exact: true }),
+          ).toBeVisible();
+
+          await expect(sidebarMission).toHaveAccessibleDescription(mergedStatus);
+
+          await desktop.screenshot(
+            path.join(test.info().outputDir, "sidebar-pull-request-after-failed-refresh.png"),
+          );
+
+          lookupReleased.resolve();
           await desktop.close();
           await desktop.stopDaemon();
           const offline = lookups.length;
