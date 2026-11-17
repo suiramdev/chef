@@ -15,6 +15,7 @@ import {
   type Project,
   type Mission,
   type MissionActivity,
+  type PullRequest,
 } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -67,7 +68,7 @@ import {
   useMinuteClock,
   type ActivityPeriod,
 } from "../shared/lib/relative-time";
-import { usePullRequestStore } from "../shared/model";
+import { usePullRequestStore, workspacesKey, type MissionPullRequestsLoad } from "../shared/model";
 import { MissionNavigationItem } from "./MissionNavigationItem";
 
 type ProjectMenuAction = {
@@ -277,23 +278,52 @@ const noProjectLabel = "No project";
 // SAFETY: Missions outside any Project share one sidebar group; its key can't collide with a Project id, which is a UUID.
 const noProjectGroup = "no-project";
 
-type MissionSort = "project" | "activity";
+const missionSorts = ["project", "activity", "status"] as const;
+
+type MissionSort = (typeof missionSorts)[number];
 
 const missionSortKey = "chef.mission-sort";
 
 const missionSortLabels: Record<MissionSort, string> = {
   project: "By project",
   activity: "By activity",
+  status: "By status",
 };
 
-function ActivityPeriodEntry({
-  period,
+const pullRequestSections = ["Open", "Draft", "Merged", "Closed", "No change request"] as const;
+
+type PullRequestSection = (typeof pullRequestSections)[number];
+
+const pullRequestSectionOf: Record<PullRequest["state"], PullRequestSection> = {
+  open: "Open",
+  draft: "Draft",
+  merged: "Merged",
+  closed: "Closed",
+};
+
+// SAFETY: a Mission is filed under the state of its first found change request, the same one its sidebar icon shows; until its workspaces have loaded, it has none.
+function pullRequestSection(
+  mission: Mission,
+  load: MissionPullRequestsLoad | undefined,
+): PullRequestSection {
+  const found =
+    load?.workspaces === workspacesKey(mission)
+      ? load.pullRequests?.find((entry) => entry.result.status === "found")?.result
+      : undefined;
+
+  return found?.status === "found"
+    ? pullRequestSectionOf[found.pullRequest.state]
+    : "No change request";
+}
+
+function MissionSectionEntry({
+  label,
   missions,
   open,
   onOpenChange,
   children,
 }: {
-  period: ActivityPeriod;
+  label: string;
   missions: number;
   open: boolean;
   onOpenChange(open: boolean): void;
@@ -306,7 +336,7 @@ function ActivityPeriodEntry({
       render={<SidebarMenuItem className="group-data-[collapsible=icon]:hidden" />}
     >
       <SidebarMenuButton size="sm" render={<CollapsibleTrigger />}>
-        <span className="min-w-0 truncate">{period}</span>
+        <span className="min-w-0 truncate">{label}</span>
         <span aria-hidden="true" className="text-sidebar-foreground/60 tabular-nums">
           {missions}
         </span>
@@ -323,7 +353,9 @@ function ActivityPeriodEntry({
 }
 
 function readMissionSort(): MissionSort {
-  return localStorage.getItem(missionSortKey) === "activity" ? "activity" : "project";
+  const stored = localStorage.getItem(missionSortKey);
+
+  return missionSorts.find((sort) => sort === stored) ?? "project";
 }
 
 function MissionsSection({
@@ -356,36 +388,57 @@ function MissionsSection({
 
   const withoutProject = missions.filter((mission) => mission.projectId === null);
   const now = useMinuteClock();
-  const [collapsedPeriods, setCollapsedPeriods] = useState<ReadonlySet<ActivityPeriod>>(
-    () => new Set(),
-  );
+  const pullRequests = usePullRequestStore((store) => store.missions);
+  const [collapsedSections, setCollapsedSections] = useState<ReadonlySet<string>>(() => new Set());
 
-  const byPeriod = Map.groupBy(
+  const sectionOf = (mission: Mission): ActivityPeriod | PullRequestSection =>
+    sort === "status"
+      ? pullRequestSection(mission, pullRequests[mission.id])
+      : activityPeriod(mission.lastActivityAt, now);
+
+  const sectionOrder: ReadonlyArray<string> =
+    sort === "status" ? pullRequestSections : activityPeriods;
+
+  const bySection = Map.groupBy<string, Mission>(
     missions.toSorted((left, right) => right.lastActivityAt.localeCompare(left.lastActivityAt)),
-    (mission) => activityPeriod(mission.lastActivityAt, now),
+    sectionOf,
   );
 
   const activeMission = missions.find((mission) => pathname === `/missions/${mission.id}`);
-  const activePeriod = activeMission && activityPeriod(activeMission.lastActivityAt, now);
+  const activeSection = activeMission && `${sort}:${sectionOf(activeMission)}`;
 
   useEffect(() => {
-    if (!activePeriod) return;
-    setCollapsedPeriods((current) => {
-      if (!current.has(activePeriod)) return current;
+    if (!activeSection) return;
+    setCollapsedSections((current) => {
+      if (!current.has(activeSection)) return current;
       const next = new Set(current);
 
-      next.delete(activePeriod);
+      next.delete(activeSection);
 
       return next;
     });
-  }, [activePeriod, pathname]);
+  }, [activeSection, pathname]);
 
-  function setPeriodOpen(period: ActivityPeriod, open: boolean) {
-    setCollapsedPeriods((current) => {
+  // SAFETY: rows load their change requests when they render, but a collapsed section renders none, so sorting by status asks for every Mission up front; load ignores fresh or in-flight requests.
+  const statusLoads =
+    sort === "status"
+      ? missions.map((mission) => `${mission.id}=${workspacesKey(mission)}`).join(";")
+      : "";
+
+  useEffect(() => {
+    for (const entry of statusLoads ? statusLoads.split(";") : []) {
+      const [missionId = "", workspaces = ""] = entry.split("=");
+
+      if (workspaces) usePullRequestStore.getState().load(missionId, workspaces);
+    }
+  }, [statusLoads]);
+
+  function setSectionOpen(key: string, open: boolean) {
+    setCollapsedSections((current) => {
       const next = new Set(current);
 
-      if (open) next.delete(period);
-      else next.add(period);
+      if (open) next.delete(key);
+      else next.add(key);
 
       return next;
     });
@@ -435,6 +488,9 @@ function MissionsSection({
                   <DropdownMenuRadioItem value="activity" closeOnClick>
                     Activity
                   </DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="status" closeOnClick>
+                    Status
+                  </DropdownMenuRadioItem>
                 </DropdownMenuRadioGroup>
               </DropdownMenuGroup>
             </DropdownMenuContent>
@@ -466,24 +522,25 @@ function MissionsSection({
           <p className="px-2 py-1 text-xs text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">
             No missions yet
           </p>
-        ) : sort === "activity" ? (
+        ) : sort !== "project" ? (
           missions.length === 0 ? (
             <p className="px-2 py-1 text-xs text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">
               No missions yet
             </p>
           ) : (
-            <SidebarMenu aria-label="Missions by activity">
-              {activityPeriods.flatMap((period) => {
-                const entries = byPeriod.get(period);
+            <SidebarMenu aria-label={`Missions by ${sort}`}>
+              {sectionOrder.flatMap((section) => {
+                const entries = bySection.get(section);
+                const key = `${sort}:${section}`;
 
                 return entries
                   ? [
-                      <ActivityPeriodEntry
-                        key={period}
-                        period={period}
+                      <MissionSectionEntry
+                        key={key}
+                        label={section}
                         missions={entries.length}
-                        open={!collapsedPeriods.has(period)}
-                        onOpenChange={(open) => setPeriodOpen(period, open)}
+                        open={!collapsedSections.has(key)}
+                        onOpenChange={(open) => setSectionOpen(key, open)}
                       >
                         {entries.map((mission) => (
                           <MissionNavigationItem
@@ -498,7 +555,7 @@ function MissionsSection({
                             }
                           />
                         ))}
-                      </ActivityPeriodEntry>,
+                      </MissionSectionEntry>,
                     ]
                   : [];
               })}

@@ -334,6 +334,30 @@ test("a Mission shows the GitHub pull request of its published branch and all it
           await expect(sidebarMission).toContainText("+1");
           await expect(sidebarMission).not.toContainText("#12");
 
+          const sidebar = window.getByRole("navigation", { name: "Main", exact: true });
+          const sort = sidebar.getByRole("button", { name: /^Sort missions: / });
+          const byStatus = sidebar.getByRole("list", { name: "Missions by status", exact: true });
+          const statusSection = (label: RegExp) =>
+            byStatus
+              .getByRole("listitem")
+              .filter({ has: window.getByRole("button", { name: label }) });
+
+          await sort.click();
+          await window.getByRole("menuitemradio", { name: "Status", exact: true }).click();
+
+          await expect(sort).toHaveText("By status");
+          await expect(sort).toHaveAccessibleName("Sort missions: by status");
+          await expect(byStatus.getByRole("button", { name: /^Open/ })).toHaveAttribute(
+            "aria-expanded",
+            "true",
+          );
+
+          await expect(
+            statusSection(/^Open/).getByRole("link", { name: missionName, exact: true }),
+          ).toHaveAccessibleDescription(/^Product\. /);
+
+          await expect(byStatus.getByRole("button", { name: /^No change request/ })).toHaveCount(0);
+
           await desktop.screenshot(
             path.join(test.info().outputDir, "sidebar-mission-pull-request.png"),
           );
@@ -415,6 +439,19 @@ test("a Mission shows the GitHub pull request of its published branch and all it
           await refresh.click();
 
           await expect(message("No pull request on GitHub yet.")).toBeVisible();
+          await expect(
+            statusSection(/^No change request/).getByRole("link", {
+              name: missionName,
+              exact: true,
+            }),
+          ).toBeVisible();
+
+          await expect(byStatus.getByRole("button", { name: /^Open/ })).toHaveCount(0);
+
+          await sort.click();
+          await window.getByRole("menuitemradio", { name: "Project", exact: true }).click();
+
+          await expect(sort).toHaveText("By project");
           await expect(link).toHaveCount(0);
           expect(lookups.at(-1)).toEqual({
             owner: "ada",

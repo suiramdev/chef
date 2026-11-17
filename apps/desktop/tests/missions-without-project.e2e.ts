@@ -160,9 +160,29 @@ test("Missions with and without a Project share one sidebar section sorted by pr
     await expect(side.byActivity.getByRole("link")).toHaveCount(2);
 
     await side.sort.click();
+    await window.getByRole("menuitemradio", { name: "Status", exact: true }).click();
+    const byStatus = side.navigation.getByRole("list", { name: "Missions by status", exact: true });
+    const withoutRequest = byStatus.getByRole("button", { name: /^No change request/ });
+
+    await expect(side.sort).toHaveText("By status");
+    await expect(side.byActivity).toHaveCount(0);
+    await expect(withoutRequest).toHaveAttribute("aria-expanded", "true");
+    await expect(byStatus.getByRole("link")).toHaveCount(2);
+    await expect(byStatus.getByRole("link").nth(0)).toHaveAttribute(
+      "href",
+      `/missions/${dinner.id}`,
+    );
+
+    await withoutRequest.click();
+
+    await expect(byStatus.getByRole("link")).toHaveCount(0);
+
+    await desktop.screenshot(test.info().outputPath("missions-by-status.png"));
+    await withoutRequest.click();
+    await side.sort.click();
     await window.getByRole("menuitemradio", { name: "Project", exact: true }).click();
 
-    await expect(side.byActivity).toHaveCount(0);
+    await expect(byStatus).toHaveCount(0);
     await expect(
       side.byProject.getByRole("button", { name: "No project", exact: true }),
     ).toBeVisible();
