@@ -15,7 +15,7 @@ test("a Pi reply renders OpenUI components in the thread and their actions conti
       'suites = ["api", "desktop"]',
       "failures = [0, 2]",
       `logo = Image("Remote logo", "${leak}")`,
-      'actions = Buttons([Button("Rerun desktop", @ToAssistant("Rerun the desktop suite", {suite: "desktop"}), "primary")])',
+      'actions = Buttons([Button("Rerun desktop", @ToAssistant("Rerun the desktop suite", {suite: "desktop"}), "primary"), Button("Explain", @ToAssistant("Explain the failures"), "secondary")])',
     ].join("\n");
 
     pi.server.script(
@@ -92,6 +92,8 @@ test("a Pi reply renders OpenUI components in the thread and their actions conti
     await generated.scrollIntoViewIfNeeded();
     await desktop.screenshot(test.info().outputPath("generative-ui-narrow.png"));
     await desktop.resize(1280, 900);
+
+    await expect(generated.getByRole("button", { name: "Explain", exact: true })).toBeVisible();
 
     const rerun = generated.getByRole("button", { name: "Rerun desktop", exact: true });
 

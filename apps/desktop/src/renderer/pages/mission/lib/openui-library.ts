@@ -6,21 +6,28 @@ import { createElement } from "react";
 
 type OpenuiComponent = (typeof openuiLibrary.components)[string];
 
+// SAFETY: OpenUI evaluates props from parsed OpenUI Lang: JSON values, element nodes, and undefined for an omitted optional argument.
+type PropValue = string | number | boolean | null | undefined | readonly PropValue[] | PropFields;
+
+interface PropFields {
+  readonly [field: string]: PropValue;
+}
+
 const imageFields: ReadonlySet<string> = new Set(["src", "bgImageSrc"]);
 
 const isText = Schema.is(Schema.String);
 
 const isInlineImage = Schema.is(Schema.String.check(Schema.isPattern(/^data:image\//i)));
 
-const isFields = (value: Schema.Json): value is Schema.JsonObject =>
-  value !== null && Object.getPrototypeOf(value) === Object.prototype;
+const isFields = (value: PropValue): value is PropFields =>
+  value !== null && value !== undefined && Object.getPrototypeOf(value) === Object.prototype;
 
 // SAFETY: a nested component is its own element node and passes through its own wrapper.
-const isElementNode = (fields: Schema.JsonObject) =>
+const isElementNode = (fields: PropFields) =>
   fields["type"] === "element" && isText(fields["typeName"]);
 
 // SAFETY: never fetch remote images, as in Chef's Markdown; loading them can leak transcript access. Image fields keep only inline data: images, and Markdown images in text become links, which open only when the user clicks them.
-function localValue(value: Schema.Json, markdown: boolean, field?: string): Schema.Json {
+function localValue(value: PropValue, markdown: boolean, field?: string): PropValue {
   if (isText(value)) {
     if (field !== undefined && imageFields.has(field)) return isInlineImage(value) ? value : "";
 
@@ -36,7 +43,7 @@ function localValue(value: Schema.Json, markdown: boolean, field?: string): Sche
   return isFields(value) && !isElementNode(value) ? localFields(value, markdown) : value;
 }
 
-function localFields(fields: Schema.JsonObject, markdown: boolean): Schema.JsonObject {
+function localFields(fields: PropFields, markdown: boolean): PropFields {
   const entries = Object.entries(fields).map(
     ([field, value]) => [field, localValue(value, markdown, field)] as const,
   );
@@ -52,7 +59,7 @@ const verbatim: ReadonlySet<string> = new Set(["CodeBlock"]);
 const pictures: ReadonlySet<string> = new Set(["Image", "ImageBlock"]);
 
 // SAFETY: a picture whose only content was a remote image shows its description, as Chef's Markdown does, instead of an empty frame.
-const blockedPicture = (props: Schema.JsonObject) => {
+const blockedPicture = (props: PropFields) => {
   const source = props["src"];
   const alt = props["alt"];
 
@@ -65,12 +72,11 @@ const blockedPicture = (props: Schema.JsonObject) => {
     : undefined;
 };
 
-// SAFETY: OpenUI evaluates props from parsed OpenUI Lang, so they hold only JSON values and element nodes.
 function localImagesOnly(definition: OpenuiComponent): OpenuiComponent {
   const Component = definition.component;
   const markdown = !verbatim.has(definition.name);
   const picture = pictures.has(definition.name);
-  const Guarded: ComponentRenderer<Schema.JsonObject> = (render) =>
+  const Guarded: ComponentRenderer<PropFields> = (render) =>
     (picture ? blockedPicture(render.props) : undefined) ??
     createElement(Component, { ...render, props: localFields(render.props, markdown) });
 
