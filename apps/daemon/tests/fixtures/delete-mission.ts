@@ -9,7 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { Response } from "@chef/protocol";
 import { Effect, Schedule } from "effect";
 
-import { type DaemonClient, withDaemon } from "./daemon-client";
+import { withDaemon } from "./daemon-client";
 
 const environment = { ...process.env };
 
@@ -33,15 +33,6 @@ const rejected = (response: Response, message: string) => {
   assert.ok(response.type === "error", JSON.stringify(response));
   assert.ok(response.message.includes(message), response.message);
 };
-
-const snapshotOf = (client: DaemonClient) =>
-  client.request({ type: "snapshot" }).pipe(
-    Effect.map((response) => {
-      assert.ok(response.type === "snapshot", JSON.stringify(response));
-
-      return response.snapshot;
-    }),
-  );
 
 const eventually = (description: string, check: () => Effect.Effect<boolean, Error>) =>
   check().pipe(
@@ -140,14 +131,23 @@ await Effect.runPromise(
 
             assert.ok(opened.type === "terminal-opened", JSON.stringify(opened));
 
-            rejected(
-              yield* admin.request({ type: "delete-mission", missionId: running.missionId }),
-              "Stop it, then delete",
+            const stopped = yield* admin.request({
+              type: "delete-mission",
+              missionId: running.missionId,
+            });
+
+            assert.ok(stopped.type === "snapshot", JSON.stringify(stopped));
+            assert.deepEqual(
+              stopped.snapshot.missions.map((mission) => mission.id),
+              [doomed.missionId],
+              "a mission with a running terminal is deleted",
             );
 
             assert.ok(
-              yield* Effect.promise(() => exists(running.workspacePath)),
-              "a busy mission keeps its worktree",
+              stopped.snapshot.sessions.every(
+                (session) => session.id !== opened.session.id || session.status !== "running",
+              ),
+              "deleting a mission stops its terminal",
             );
 
             const deleted = yield* admin.request({
@@ -158,41 +158,35 @@ await Effect.runPromise(
             assert.ok(deleted.type === "snapshot", JSON.stringify(deleted));
             assert.deepEqual(
               deleted.snapshot.missions.map((mission) => mission.id),
-              [running.missionId],
-              "only the deleted mission leaves the snapshot",
+              [],
+              "the deleted mission leaves the snapshot",
             );
 
-            yield* eventually("the trash to discard the deleted mission's folders", () =>
+            yield* eventually("the trash to discard the deleted missions' folders", () =>
               Effect.promise(async () => {
                 const left = await Promise.all(
-                  [
-                    path.dirname(doomed.workspacePath),
-                    doomed.thread,
-                    path.join(dataDir, "worktrees", ".trash", doomed.missionId),
-                    path.join(dataDir, "conversations", ".trash", doomed.missionId),
-                  ].map(exists),
+                  missions.flatMap((mission) =>
+                    [
+                      path.dirname(mission.workspacePath),
+                      mission.thread,
+                      path.join(dataDir, "worktrees", ".trash", mission.missionId),
+                      path.join(dataDir, "conversations", ".trash", mission.missionId),
+                    ].map(exists),
+                  ),
                 );
 
                 return left.every((present) => !present);
               }),
             );
 
-            assert.doesNotMatch(
-              git("-C", repository, "worktree", "list", "--porcelain"),
-              new RegExp(doomed.missionId),
-              "Git forgets the deleted worktree",
-            );
+            const worktrees = git("-C", repository, "worktree", "list", "--porcelain");
 
-            yield* admin.request({ type: "terminate-terminal", sessionId: opened.session.id });
-            yield* eventually("the terminal to stop", () =>
-              snapshotOf(admin).pipe(
-                Effect.map((snapshot) =>
-                  snapshot.sessions.every(
-                    (session) => session.kind !== "terminal" || session.status !== "running",
-                  ),
-                ),
-              ),
-            );
+            for (const mission of missions)
+              assert.doesNotMatch(
+                worktrees,
+                new RegExp(mission.missionId),
+                "Git forgets the deleted worktree",
+              );
 
             admin.close();
           }),
@@ -206,7 +200,7 @@ await Effect.runPromise(
         );
 
         assert.equal(yield* Effect.promise(() => exists(doomed.thread)), false);
-        assert.ok(yield* Effect.promise(() => exists(running.thread)));
+        assert.equal(yield* Effect.promise(() => exists(running.thread)), false);
         assert.ok(yield* Effect.promise(() => exists(repository)), "the checkout stays");
         assert.match(
           git("-C", repository, "branch", "--list", doomed.branch),
@@ -215,18 +209,24 @@ await Effect.runPromise(
         );
 
         const reopened = new DatabaseSync(path.join(dataDir, "chef.sqlite"));
-        const count = (table: string, column: string) =>
+        const count = (table: string, column: string, missionId: string) =>
           reopened
             .prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE ${column} = ?`)
-            .get(doomed.missionId)?.count;
+            .get(missionId)?.count;
 
-        assert.equal(count("missions", "id"), 0);
-        assert.equal(count("mission_workspaces", "mission_id"), 0);
-        assert.equal(count("thread_events", "mission_id"), 0);
+        for (const { missionId } of missions) {
+          assert.equal(count("missions", "id", missionId), 0);
+          assert.equal(count("mission_workspaces", "mission_id", missionId), 0);
+          assert.equal(count("thread_events", "mission_id", missionId), 0);
+          assert.equal(count("sessions", "mission_id", missionId), 0);
+        }
+
         reopened.close();
       }),
     (dataDir) => Effect.promise(() => rm(dataDir, { recursive: true, force: true })),
   ),
 );
 
-console.log("Deleting a mission removed its worktree, thread and rows only.");
+console.log(
+  "Deleting missions, even with a running terminal, removed their worktrees, threads and rows.",
+);
