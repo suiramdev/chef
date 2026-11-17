@@ -54,7 +54,7 @@ export const messageToolName = "send_message";
 
 const sentMessageLimit = 32768;
 const referenceToolName = "openui_reference";
-const showToolName = "show_ui";
+export const showToolName = "show_ui";
 
 const commandTools: ReadonlySet<string> = new Set(["bash", "powershell"]);
 const editTools: ReadonlySet<string> = new Set(["edit", "write"]);
@@ -352,11 +352,14 @@ export const referenceTool = (interfaces: AgentInterfaces): PiTool => ({
   execute: async () => ({ content: text(interfaces.reference), details: undefined }),
 });
 
-// SAFETY: `show` counts this reply's interfaces and returns false once the limit is reached, so an over-eager agent is told to answer in text instead.
-export const showTool = (
-  interfaces: AgentInterfaces,
-  show: (title: string, program: string) => boolean,
-): PiTool => ({
+export interface InterfaceCalls {
+  // SAFETY: returns false once the reply's limit is reached, so an over-eager agent is told to answer in text instead.
+  readonly show: (callId: string, title: string, program: string) => boolean;
+  // SAFETY: takes back an interface that streamed in but was refused, so the thread never keeps a program Chef did not accept.
+  readonly withdraw: (callId: string) => void;
+}
+
+export const showTool = (interfaces: AgentInterfaces, calls: InterfaceCalls): PiTool => ({
   name: showToolName,
   label: "Show interface",
   description: `Show the user an interactive interface written in OpenUI Lang, composed from any OpenUI components, above your final reply. Follow Chef's interface rules: default to text, at most ${interfaces.limit} per reply, real data only, and never restate it in your text. Call openui_reference first.`,
@@ -378,10 +381,12 @@ export const showTool = (
       },
     },
   },
-  execute: async (_toolCallId, params) => {
+  execute: async (toolCallId, params) => {
     const shown = Option.getOrUndefined(decodeShownInterface(params));
 
-    if (!shown)
+    if (!shown) {
+      calls.withdraw(toolCallId);
+
       return {
         content: text(
           `Pass a title of 1 to ${interfaceTitleLimit} characters and an OpenUI Lang program of 1 to ${interfaceProgramLimit} characters.`,
@@ -389,12 +394,17 @@ export const showTool = (
         details: undefined,
         isError: true,
       };
+    }
 
     const invalid = interfaces.validate(shown.program);
 
-    if (invalid) return { content: text(invalid), details: undefined, isError: true };
+    if (invalid) {
+      calls.withdraw(toolCallId);
 
-    if (!show(shown.title.trim(), shown.program))
+      return { content: text(invalid), details: undefined, isError: true };
+    }
+
+    if (!calls.show(toolCallId, shown.title.trim(), shown.program))
       return {
         content: text(
           `You already showed ${interfaces.limit} interfaces in this reply, the most Chef allows. Answer in text.`,

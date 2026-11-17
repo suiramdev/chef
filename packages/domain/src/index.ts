@@ -1519,10 +1519,29 @@ export const ThreadEvent = Schema.Union([
   }),
   Schema.Struct({
     ...ThreadIdentity,
+    type: Schema.Literal("interface-started"),
+    callId: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+    title: Schema.optional(Schema.String.check(Schema.isMaxLength(interfaceTitleLimit))),
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("interface-delta"),
+    callId: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+    text: Schema.String,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
     type: Schema.Literal("interface"),
     interfaceId: UUID,
+    // SAFETY: names the streamed draft this validated program replaces; absent when nothing streamed.
+    callId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(256))),
     title: Schema.NonEmptyString.check(Schema.isMaxLength(interfaceTitleLimit)),
     program: Schema.NonEmptyString.check(Schema.isMaxLength(interfaceProgramLimit)),
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("interface-withdrawn"),
+    callId: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
   }),
   Schema.Struct({
     ...ThreadIdentity,

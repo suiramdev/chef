@@ -1,3 +1,4 @@
+import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import {
   BuiltinActionType,
   Renderer,
@@ -17,16 +18,18 @@ import { uiActionPrompt } from "../lib/ui-action";
 
 const isOpenableUrl = Schema.is(Schema.String.check(Schema.isPattern(/^(https?:|mailto:)/i)));
 
-// SAFETY: the daemon validated the program before it reached the thread; a program that still renders nothing falls back to its source instead.
+// SAFETY: a streaming program reports errors on every chunk, and the daemon validates the finished one; one that still renders nothing falls back to its source.
 const ignoreErrors = () => {};
 
 export const GenerativeUi = memo(function GenerativeUi({
   title,
   program,
+  streaming,
   onPrompt,
 }: {
   title: string;
   program: string;
+  streaming: boolean;
   onPrompt?: (prompt: string) => void;
 }) {
   const { resolvedTheme } = useTheme();
@@ -49,10 +52,11 @@ export const GenerativeUi = memo(function GenerativeUi({
     [onPrompt],
   );
 
-  if (!renderable) return <ResponseMarkdown text={interfaceSource(program)} />;
+  if (!streaming && !renderable) return <ResponseMarkdown text={interfaceSource(program)} />;
 
   return (
-    <section aria-label={title} className="min-w-0">
+    <section aria-label={title || "Interface"} aria-busy={streaming} className="min-w-0">
+      {streaming && !renderable && <ThinkingShimmer>Building interface…</ThinkingShimmer>}
       <ThemeProvider
         mode={resolvedTheme === "dark" ? "dark" : "light"}
         lightTheme={chefLightTheme}
@@ -61,7 +65,7 @@ export const GenerativeUi = memo(function GenerativeUi({
         <Renderer
           library={chefOpenuiLibrary}
           response={program}
-          isStreaming={false}
+          isStreaming={streaming}
           onAction={act}
           onParseResult={parsed}
           onError={ignoreErrors}

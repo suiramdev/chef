@@ -31,16 +31,18 @@ class SourceOnFailure extends Component<
 export function GenerativeUiBlock({
   title,
   program,
+  streaming,
   onPrompt,
 }: {
   title: string;
   program: string;
+  streaming: boolean;
   onPrompt?: (prompt: string) => void;
 }) {
   return (
     <SourceOnFailure program={program}>
       <Suspense fallback={<ThinkingShimmer>Loading interface…</ThinkingShimmer>}>
-        <GenerativeUi title={title} program={program} onPrompt={onPrompt} />
+        <GenerativeUi title={title} program={program} streaming={streaming} onPrompt={onPrompt} />
       </Suspense>
     </SourceOnFailure>
   );

@@ -40,7 +40,10 @@ function dispatch(
       "message.sent": ({ text }) => notify(() => request.onText?.(text)),
       "reasoning.delta": ({ text }) => notify(() => request.onThinking?.(text)),
       "tool.updated": ({ activity }) => notify(() => request.onToolActivity?.(activity)),
+      "interface.started": () => Effect.void,
+      "interface.delta": () => Effect.void,
       "interface.shown": () => Effect.void,
+      "interface.withdrawn": () => Effect.void,
       // SAFETY: a pending decision must not hold back the stream, or other tool updates and the denial of this request on cancel would wait on the user.
       "approval.requested": ({ requestId, request: approval }) =>
         Effect.sync(() => {

@@ -166,9 +166,21 @@ const TranscriptInterface = memo(function TranscriptInterface({
   entry: ThreadInterface;
   onPrompt(prompt: string): void;
 }) {
+  if (entry.status === "withdrawn")
+    return (
+      <p className="text-sm text-muted-foreground">
+        {entry.title ? `“${entry.title}” couldn't be shown.` : "This interface couldn't be shown."}
+      </p>
+    );
+
   return (
     <div className="offscreen-entry min-w-0">
-      <GenerativeUiBlock title={entry.title} program={entry.program} onPrompt={onPrompt} />
+      <GenerativeUiBlock
+        title={entry.title}
+        program={entry.program}
+        streaming={entry.status === "streaming"}
+        onPrompt={onPrompt}
+      />
     </div>
   );
 });

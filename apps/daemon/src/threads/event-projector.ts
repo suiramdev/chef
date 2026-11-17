@@ -51,7 +51,14 @@ export interface EventProjector {
   ) => Effect.Effect<boolean, unknown>;
 }
 
-type DeltaType = "message-delta" | "thinking-delta";
+type DeltaType = "message-delta" | "thinking-delta" | "interface-delta";
+
+interface Buffer {
+  readonly type: DeltaType;
+  // SAFETY: an interface delta belongs to one tool call; deltas of different calls never share a buffer.
+  readonly callId: string | undefined;
+  text: string;
+}
 
 function slices(text: string): string[] {
   const parts: string[] = [];
@@ -68,12 +75,16 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
   let messageId = options.messageId;
   let started = false;
   let reply = "";
-  let buffered: { readonly type: DeltaType; text: string } | undefined;
+  let buffered: Buffer | undefined;
   // SAFETY: each flush starts a new epoch, so a stale window timer never persists a later buffer early.
   let epoch = 0;
 
-  const delta = (type: DeltaType, text: string): EventBody =>
-    type === "message-delta" ? { type, messageId, text } : { type: "thinking-delta", text };
+  const delta = (pending: Buffer, text: string): EventBody =>
+    pending.type === "message-delta"
+      ? { type: "message-delta", messageId, text }
+      : pending.type === "interface-delta" && pending.callId !== undefined
+        ? { type: "interface-delta", callId: pending.callId, text }
+        : { type: "thinking-delta", text };
 
   const attribution = options.author ? { author: options.author } : undefined;
   const messageStart = (id: string, extra: { sent?: true } = {}): EventBody => ({
@@ -91,7 +102,7 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
     buffered = undefined;
     epoch += 1;
 
-    const events = pending ? slices(pending.text).map((text) => delta(pending.type, text)) : [];
+    const events = pending ? slices(pending.text).map((text) => delta(pending, text)) : [];
 
     return events.length ? options.emit(events) : Effect.void;
   });
@@ -126,12 +137,14 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
     text: string,
     scope: Scope.Scope,
     failed: Deferred.Deferred<never, unknown>,
+    callId?: string,
   ) =>
     Semaphore.withPermit(
       lock,
       Effect.gen(function* () {
         if (!text) return;
-        if (buffered && buffered.type !== type) yield* persistBuffer;
+        if (buffered && (buffered.type !== type || buffered.callId !== callId))
+          yield* persistBuffer;
 
         if (type === "message-delta") {
           if (!started) {
@@ -148,7 +161,7 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
         else {
           const scheduled = epoch;
 
-          buffered = { type, text };
+          buffered = { type, callId, text };
           yield* Effect.sleep(window).pipe(
             Effect.andThen(
               Semaphore.withPermit(
@@ -184,8 +197,13 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
         "message.sent": ({ text }) => sendMessage(text),
         "reasoning.delta": ({ text }) => append("thinking-delta", text, scope, failed),
         "tool.updated": ({ activity }) => emitNow([{ type: "tool-activity", ...activity }]),
-        "interface.shown": ({ interfaceId, title, program }) =>
-          emitNow([{ type: "interface", interfaceId, title, program }]),
+        "interface.started": ({ callId, title }) =>
+          emitNow([{ type: "interface-started", callId, title }]),
+        "interface.delta": ({ callId, text }) =>
+          append("interface-delta", text, scope, failed, callId),
+        "interface.shown": ({ interfaceId, callId, title, program }) =>
+          emitNow([{ type: "interface", interfaceId, callId, title, program }]),
+        "interface.withdrawn": ({ callId }) => emitNow([{ type: "interface-withdrawn", callId }]),
         // SAFETY: a pending decision must not hold back the stream, or other tool updates and the denial of this request on cancel would wait on the user.
         "approval.requested": ({ requestId, request }) =>
           flush.pipe(

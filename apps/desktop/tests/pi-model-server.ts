@@ -19,6 +19,13 @@ export interface PiToolCall {
   name: string;
   arguments: { readonly [key: string]: Json };
   id?: string;
+  // SAFETY: streams the arguments' JSON in this many pieces, as real providers do, instead of one chunk.
+  streamed?: {
+    readonly pieces: number;
+    readonly delayMs: number;
+    // SAFETY: waits for release(name) once this many pieces are sent, holding the call mid-stream.
+    readonly hold?: { readonly after: number; readonly name: string };
+  };
 }
 
 export type PiChunk =
@@ -430,25 +437,42 @@ export async function startPiModelServer(
     };
 
     let calls = 0;
-    const call = (tool: PiToolCall) => {
+    const call = async (tool: PiToolCall) => {
       const index = calls++;
+      const json = JSON.stringify(tool.arguments);
+      const pieces = tool.streamed?.pieces ?? 1;
+      const size = Math.ceil(json.length / pieces);
 
-      send(
-        chunk(
-          recorded.model,
-          {
-            tool_calls: [
-              {
-                index,
-                id: tool.id ?? `call_${sequence}_${index}`,
-                type: "function",
-                function: { name: tool.name, arguments: JSON.stringify(tool.arguments) },
-              },
-            ],
-          },
-          null,
-        ),
-      );
+      for (let offset = 0, piece = 0; offset < json.length; offset += size, piece += 1) {
+        if (recorded.aborted) return;
+
+        const hold = tool.streamed?.hold;
+
+        if (hold && piece === hold.after) {
+          named(reached, hold.name).resolve();
+          await Promise.race([named(released, hold.name).promise, closed.promise]);
+        } else if (offset > 0 && tool.streamed)
+          await Promise.race([sleep(tool.streamed.delayMs), closed.promise]);
+
+        if (recorded.aborted) return;
+
+        send(
+          chunk(
+            recorded.model,
+            {
+              tool_calls: [
+                {
+                  index,
+                  id: tool.id ?? `call_${sequence}_${index}`,
+                  type: "function",
+                  function: { name: tool.name, arguments: json.slice(offset, offset + size) },
+                },
+              ],
+            },
+            null,
+          ),
+        );
+      }
     };
 
     response.writeHead(200, {
@@ -474,13 +498,13 @@ export async function startPiModelServer(
         await Promise.race([named(released, part.hold).promise, closed.promise]);
       } else if (Schema.is(DelayChunk)(part))
         await Promise.race([sleep(part.delayMs), closed.promise]);
-      else call(part.tool);
+      else await call(part.tool);
     }
 
     if (recorded.aborted) return;
 
     for (const tool of [...(reply.toolCall ? [reply.toolCall] : []), ...(reply.toolCalls ?? [])])
-      call(tool);
+      await call(tool);
 
     const end = reply.end ?? "finish";
 

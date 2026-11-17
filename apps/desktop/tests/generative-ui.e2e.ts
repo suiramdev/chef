@@ -72,8 +72,12 @@ test("an agent shows validated, capped interfaces through show_ui, and their act
     const chart =
       'root = Stack([c])\nc = BarChart(["api", "desktop"], [Series("Failures", [0, 2])])';
 
-    const show = (title: string, program: string) => ({
-      toolCall: { name: "show_ui", arguments: { title, program } },
+    const show = (title: string, program: string, hold?: string) => ({
+      toolCall: {
+        name: "show_ui",
+        arguments: { title, program },
+        streamed: { pieces: 10, delayMs: 20, hold: hold ? { after: 6, name: hold } : undefined },
+      },
     });
 
     const script = pi.server.script(
@@ -81,7 +85,7 @@ test("an agent shows validated, capped interfaces through show_ui, and their act
       steps(
         { toolCall: { name: "openui_reference", arguments: {} } },
         show("Broken", "root = Stak([])"),
-        show("Test results", results),
+        show("Test results", results, "streaming"),
         show("Failures chart", chart),
         show("One too many", chart),
         {
@@ -104,6 +108,23 @@ test("an agent shows validated, capped interfaces through show_ui, and their act
 
     await startMission(window, "Show me the test results");
 
+    const streaming = window.getByRole("region", { name: "Test results", exact: true });
+
+    // SAFETY: held mid-call, the interface is already on screen, still busy and without its later statements, so no action can fire yet.
+    await pi.server.waiting("streaming");
+
+    await expect(streaming).toHaveAttribute("aria-busy", "true", { timeout: 30_000 });
+    await expect(streaming.getByText("Test results", { exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
+
+    await expect(streaming.getByRole("button")).toHaveCount(0);
+    await expect(window.getByText("“Broken” couldn't be shown.", { exact: true })).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("interface-streaming.png"));
+
+    pi.server.release("streaming");
+
     const complete = window.getByRole("status").filter({ hasText: /^Response complete$/ });
     const responses = window.getByRole("article", { name: "Pi message", exact: true });
     const prompts = window.getByRole("article", { name: "You message", exact: true });
@@ -117,7 +138,9 @@ test("an agent shows validated, capped interfaces through show_ui, and their act
 
     await expect(window.getByRole("region", { name: "Failures chart", exact: true })).toBeVisible();
     await expect(window.getByRole("region", { name: "Broken", exact: true })).toHaveCount(0);
+    await expect(shown).toHaveAttribute("aria-busy", "false");
     await expect(window.getByRole("region", { name: "One too many", exact: true })).toHaveCount(0);
+    await expect(window.getByText(/One too many/)).toHaveCount(0);
     await expect(shown.getByRole("button", { name: "Explain", exact: true })).toBeVisible();
     await expect(responses.last().getByText("Two suites ran.")).toBeVisible();
     // SAFETY: OpenUI Lang the agent writes in its text is only code; only show_ui renders an interface.

@@ -69,11 +69,19 @@ export type EngineEvent =
   | { readonly type: "message.sent"; readonly text: string }
   | { readonly type: "reasoning.delta"; readonly text: string }
   | {
+      readonly type: "interface.started";
+      readonly callId: string;
+      readonly title?: string;
+    }
+  | { readonly type: "interface.delta"; readonly callId: string; readonly text: string }
+  | {
       readonly type: "interface.shown";
       readonly interfaceId: string;
+      readonly callId: string;
       readonly title: string;
       readonly program: string;
     }
+  | { readonly type: "interface.withdrawn"; readonly callId: string }
   | { readonly type: "tool.updated"; readonly activity: ToolActivity; readonly kind?: ToolKind }
   | {
       readonly type: "approval.requested";
