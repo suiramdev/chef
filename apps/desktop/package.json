@@ -20,6 +20,8 @@
     "@chef/ui": "workspace:*",
     "@lobehub/icons-static-svg": "1.102.0",
     "@number-flow/react": "^0.6.2",
+    "@openuidev/react-lang": "1.1.1",
+    "@openuidev/react-ui": "0.18.9",
     "@pierre/diffs": "1.5.2",
     "@pierre/theme": "2.0.0",
     "@streamdown/code": "^2.0.0",

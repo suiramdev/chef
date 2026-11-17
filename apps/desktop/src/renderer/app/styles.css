@@ -1,4 +1,7 @@
+/* OpenUI's generated-interface styles sit above Tailwind's base layer and below its components and utilities. */
+@layer theme, base, openui, components, utilities;
 @import "@chef/ui/styles.css";
+@import "@openuidev/react-ui/layered/styles/index.css";
 @import "streamdown/styles.css";
 @import "katex/dist/katex.min.css";
 @source "../";

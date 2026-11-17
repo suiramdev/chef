@@ -29,8 +29,9 @@ import {
   memo,
   useCallback,
   useEffect,
-  useRef,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
   type RefObject,
@@ -70,6 +71,7 @@ import {
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
+import { replySegments } from "../lib/reply-segments";
 import { promptDelivery } from "../model/prompt-delivery";
 import { pickedRecipient, replyRecipient } from "../model/recipients";
 import { rewindBlocker } from "../model/rewind";
@@ -91,6 +93,7 @@ import {
 } from "./AgentTraces";
 import { ApprovalRequest } from "./ApprovalRequest";
 import { CookingPan } from "./CookingPan";
+import { GenerativeUiBlock } from "./GenerativeUiBlock";
 import { MessageActions } from "./MessageActions";
 import { MessageAttachments, useResponseImages } from "./MessageAttachments";
 import { QueuedPrompts, steerUnsupported } from "./QueuedPrompts";
@@ -145,15 +148,35 @@ function AssistantMarkdown({
   images,
   text,
   streaming,
+  onPrompt,
 }: {
   missionId: string;
   images: ReadonlyArray<MessageImage>;
   text: string;
   streaming: boolean;
+  onPrompt(prompt: string): void;
 }) {
   const renderImage = useResponseImages(missionId, images);
+  const segments = useMemo(() => replySegments(text), [text]);
 
-  return <ResponseMarkdown text={text} streaming={streaming} renderImage={renderImage} />;
+  // SAFETY: segments only grow at the end while a reply streams, so earlier ones keep their key and state; only the last one can still be streaming.
+  return segments.map((segment, index) =>
+    segment.kind === "ui" ? (
+      <GenerativeUiBlock
+        key={`${index}-ui`}
+        code={segment.code}
+        streaming={streaming && !segment.closed}
+        onPrompt={onPrompt}
+      />
+    ) : (
+      <ResponseMarkdown
+        key={`${index}-markdown`}
+        text={segment.text}
+        streaming={streaming && index === segments.length - 1}
+        renderImage={renderImage}
+      />
+    ),
+  );
 }
 
 const TranscriptNotice = memo(function TranscriptNotice({ notice }: { notice: ThreadNotice }) {
@@ -185,6 +208,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   rewindBlocked,
   onReply,
   onRewind,
+  onPrompt,
 }: {
   message: ThreadMessage;
   missionId: string;
@@ -198,6 +222,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   rewindBlocked: string | null;
   onReply(message: ThreadMessage): void;
   onRewind(message: ThreadMessage): Promise<boolean>;
+  onPrompt(prompt: string): void;
 }) {
   return (
     <Message
@@ -252,6 +277,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
             images={message.images}
             text={message.text}
             streaming={streaming}
+            onPrompt={onPrompt}
           />
           {!message.text && (
             <p className="text-muted-foreground">
@@ -288,6 +314,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
   bots,
   onReply,
   onRewind,
+  onPrompt,
   onFollowChange,
   viewportRef,
 }: {
@@ -302,6 +329,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
   account: EngineAccount | undefined;
   onReply(message: ThreadMessage): void;
   onRewind(message: ThreadMessage): Promise<boolean>;
+  onPrompt(prompt: string): void;
   onFollowChange(following: boolean): void;
   viewportRef: RefObject<HTMLElement | null>;
 }) {
@@ -403,6 +431,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
                   )}
                   onReply={onReply}
                   onRewind={onRewind}
+                  onPrompt={onPrompt}
                 />
               );
             },
@@ -717,6 +746,46 @@ export function MissionThread({
     setNotice(undefined);
   }, [mission.id]);
 
+  // SAFETY: a button or form in a generated interface sends its message with the composer's current model and delivery choices, leaving the composer's draft untouched.
+  const sendInterfacePrompt = useRef<(text: string) => void>(() => {});
+
+  useLayoutEffect(() => {
+    sendInterfacePrompt.current = (text) => {
+      if (thread.loading || thread.error) return;
+
+      if (text.length > 16384) {
+        toast.error("This action's message is longer than 16,384 characters, so it wasn't sent.");
+
+        return;
+      }
+
+      void Effect.runPromise(
+        Effect.tryPromise({
+          try: () =>
+            desktop.sendMessage({
+              type: "send-message",
+              missionId: mission.id,
+              threadId,
+              prompt: text,
+              // SAFETY: only Pi's replies carry generated interfaces, so an interface's action answers Pi.
+              context: { ...promptContext(emptyComposerValue, []), recipients: [{ type: "pi" }] },
+              model: selection.model,
+              effort: selection.traits.effort,
+              effortAuto: selection.traits.auto && catalog.hasClassifier,
+              approvalMode,
+              delivery: promptDelivery(active, busyDelivery, canSteer),
+            }),
+          catch: (failure) => failure,
+        }).pipe(
+          Effect.asVoid,
+          Effect.catch((failure) => Effect.sync(() => toast.error(userMessage(failure)))),
+        ),
+      );
+    };
+  });
+
+  const sendFromInterface = useCallback((text: string) => sendInterfacePrompt.current(text), []);
+
   async function send() {
     if (submitting.current || thread.loading || thread.error) return;
 
@@ -810,6 +879,7 @@ export function MissionThread({
           bots={view.status === "ready" ? view.snapshot.bots : agents}
           onReply={reply}
           onRewind={rewind}
+          onPrompt={sendFromInterface}
           onFollowChange={setFollowing}
           viewportRef={viewport}
         />

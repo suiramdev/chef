@@ -6,7 +6,8 @@
   "scripts": {
     "build": "node tooling/native-modules.mjs && bun build src/index.ts --target=node --outfile=dist/index.js --external better-sqlite3 --external node-pty --external @napi-rs/keyring --external @earendil-works/pi-coding-agent --external @earendil-works/pi-mcp",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "pair-link": "node tooling/pair-link.mjs"
+    "pair-link": "node tooling/pair-link.mjs",
+    "openui-reference": "node tooling/openui-reference.mjs"
   },
   "dependencies": {
     "@chef/database": "workspace:*",
@@ -24,6 +25,8 @@
     "ws": "^8.18.3"
   },
   "devDependencies": {
+    "@openuidev/lang-core": "1.1.1",
+    "@openuidev/react-ui": "0.18.9",
     "@types/node": "^22.15.0",
     "@types/semver": "^7.8.0",
     "@types/ws": "^8.18.1",

@@ -29,6 +29,7 @@ import { autoEffortTurn, classifierUsage, watchTurn } from "./auto-effort-monito
 import { autoEffortBand, resolveAutoEffort } from "./effort-resolver";
 import { ThreadError } from "./errors";
 import { makeEventProjector, type EventBody, type EventProjector } from "./event-projector";
+import { generativeUiInstructions } from "./generative-ui";
 import { type LiveRun, type RunHost, runFailure } from "./live-run";
 import { type ChatLog, chatContext } from "./prompt-assembler";
 import { prepareWorkspaces, workspacePaths } from "./run-workspaces";
@@ -264,6 +265,8 @@ export async function executeRun(
             agentManager: agentManagerFor(skills, host.agentManager),
             messaging: true,
             keep: { sessions: host.sessions, threadId: run.threadId, missionId: run.mission.id },
+            // SAFETY: only Pi's own reply in the thread gets the UI format; a mentioned or consulted agent replies through its own session.
+            instructions: generativeUiInstructions,
             effortControl: autoTurn?.control,
             prompt: `${context}\nTo show the user a local image, such as a screenshot you captured, embed it in a message as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${chatSection(chat, !session)}${others.length ? `\n\nThe user also addressed this message to ${others.join(", ")}, who answer it separately in the chat.` : ""}${attached.section}\n\nUser prompt:\n${prompt}`,
             userPrompt: prompt,
