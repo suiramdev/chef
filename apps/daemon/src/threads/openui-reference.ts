@@ -1,9 +1,11 @@
 export const openuiReferenceSource =
   "@openuidev/react-ui@0.18.9 openuiLibrary, via tooling/openui-reference.mjs";
 
-export const openuiReference = `## OpenUI Lang reference
+export const openuiLibraryRoot = "Stack";
 
-This reference describes the program inside each openui-lang fence.
+export const openuiReference = `# OpenUI Lang reference
+
+This reference describes the program you pass to show_ui. Every component below is available; compose them freely.
 
 ## Syntax Rules
 

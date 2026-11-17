@@ -50,6 +50,7 @@ const step = (
       "message.sent": () => Effect.succeed(generated),
       "reasoning.delta": () => Effect.succeed(generated),
       "tool.updated": () => Effect.succeed(generated),
+      "interface.shown": () => Effect.succeed(generated),
       notice: () => Effect.succeed(generated),
     }),
   );

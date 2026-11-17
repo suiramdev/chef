@@ -2,15 +2,15 @@ import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Component, lazy, Suspense, type ReactNode } from "react";
 
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
-import { uiSource } from "../lib/reply-segments";
+import { interfaceSource } from "../lib/interface-source";
 
-// SAFETY: OpenUI's runtime and components load only when a reply holds an interface, keeping them out of startup.
+// SAFETY: OpenUI's runtime and components load only when a thread holds an interface, keeping them out of startup.
 const GenerativeUi = lazy(() =>
   import("./GenerativeUi").then((module) => ({ default: module.GenerativeUi })),
 );
 
 class SourceOnFailure extends Component<
-  { code: string; children: ReactNode },
+  { program: string; children: ReactNode },
   { failed: boolean }
 > {
   override state = { failed: false };
@@ -21,7 +21,7 @@ class SourceOnFailure extends Component<
 
   override render() {
     return this.state.failed ? (
-      <ResponseMarkdown text={uiSource(this.props.code)} />
+      <ResponseMarkdown text={interfaceSource(this.props.program)} />
     ) : (
       this.props.children
     );
@@ -29,18 +29,18 @@ class SourceOnFailure extends Component<
 }
 
 export function GenerativeUiBlock({
-  code,
-  streaming,
+  title,
+  program,
   onPrompt,
 }: {
-  code: string;
-  streaming: boolean;
+  title: string;
+  program: string;
   onPrompt?: (prompt: string) => void;
 }) {
   return (
-    <SourceOnFailure code={code}>
+    <SourceOnFailure program={program}>
       <Suspense fallback={<ThinkingShimmer>Loading interface…</ThinkingShimmer>}>
-        <GenerativeUi code={code} streaming={streaming} onPrompt={onPrompt} />
+        <GenerativeUi title={title} program={program} onPrompt={onPrompt} />
       </Suspense>
     </SourceOnFailure>
   );

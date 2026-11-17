@@ -1,34 +1,93 @@
 import { expect, test } from "@playwright/test";
+import type { Page } from "playwright";
 
 import { choosePi, withPiDesktop } from "./pi-fixture";
-import { lastUserText, messageText, steps } from "./pi-model-server";
+import {
+  lastToolResult,
+  lastUserText,
+  messageText,
+  steps,
+  type PiModelRequest,
+} from "./pi-model-server";
 
-test("a Pi reply renders OpenUI components in the thread and their actions continue it", async () => {
+const instructions = (request: PiModelRequest | undefined) =>
+  (request?.messages ?? [])
+    .filter((message) => message.role === "system" || message.role === "developer")
+    .map(messageText)
+    .join("\n");
+
+async function startMission(window: Page, prompt: string) {
+  const project = await window.evaluate(() =>
+    globalThis.window.chef.request({ type: "create-project", name: "Interfaces", sources: [] }),
+  );
+
+  if (project.type !== "project-created") throw new Error("Expected a real Project");
+  await window.getByRole("link", { name: "New mission", exact: true }).click();
+  await choosePi(window);
+  await window.getByLabel("Prompt", { exact: true }).fill(prompt);
+  await window.getByRole("button", { name: "Start thread", exact: true }).click();
+}
+
+async function chooseInterfaces(
+  window: Page,
+  mode: "Off" | "When asked" | "Auto",
+  screenshot: (path: string) => Promise<void>,
+) {
+  const route = await window.evaluate(() => location.hash);
+
+  await window.evaluate(() => {
+    location.hash = "/settings/behavior";
+  });
+
+  const choice = window
+    .getByRole("group", { name: "Show interfaces" })
+    .getByRole("button", { name: mode, exact: true });
+
+  await choice.focus();
+  await choice.press("Enter");
+
+  await expect(choice).toHaveAttribute("aria-pressed", "true");
+
+  await screenshot(test.info().outputPath("interface-settings.png"));
+
+  await window.evaluate((hash) => {
+    location.hash = hash;
+  }, route);
+}
+
+test("an agent shows validated, capped interfaces through show_ui, and their actions continue the thread", async () => {
   test.setTimeout(180_000);
   await withPiDesktop(async (desktop, pi) => {
     const leak = `${pi.server.baseUrl}/chef-remote-image.png`;
-    const program = [
-      "root = Stack([title, table, chart, logo, actions])",
+    const results = [
+      "root = Stack([title, table, logo, actions])",
       'title = TextContent("Test results", "large-heavy")',
       'table = Table([Col("Suite", suites), Col("Failures", failures, "number")])',
-      'chart = BarChart(suites, [Series("Failures", failures)])',
       'suites = ["api", "desktop"]',
       "failures = [0, 2]",
       `logo = Image("Remote logo", "${leak}")`,
       'actions = Buttons([Button("Rerun desktop", @ToAssistant("Rerun the desktop suite", {suite: "desktop"}), "primary"), Button("Explain", @ToAssistant("Explain the failures"), "secondary")])',
     ].join("\n");
 
-    pi.server.script(
-      "Summarize the test results",
-      steps({
-        chunks: [
-          "Here are the results.\n\n```openui-lang\n",
-          program.slice(0, 120),
-          { delayMs: 150 },
-          program.slice(120),
-          "\n```\n\nTwo suites ran.",
-        ],
-      }),
+    const chart =
+      'root = Stack([c])\nc = BarChart(["api", "desktop"], [Series("Failures", [0, 2])])';
+
+    const show = (title: string, program: string) => ({
+      toolCall: { name: "show_ui", arguments: { title, program } },
+    });
+
+    const script = pi.server.script(
+      "Show me the test results",
+      steps(
+        { toolCall: { name: "openui_reference", arguments: {} } },
+        show("Broken", "root = Stak([])"),
+        show("Test results", results),
+        show("Failures chart", chart),
+        show("One too many", chart),
+        {
+          text: "Two suites ran.\n\n```openui-lang\nroot = Stack([written])\n```",
+        },
+      ),
     );
 
     let { window } = await pi.launch();
@@ -36,73 +95,59 @@ test("a Pi reply renders OpenUI components in the thread and their actions conti
 
     window.on("request", (request) => requested.push(request.url()));
     await window.emulateMedia({ reducedMotion: "reduce" });
-
-    const project = await window.evaluate(() =>
+    await window.evaluate(() =>
       globalThis.window.chef.request({
-        type: "create-project",
-        name: "Generative UI",
-        sources: [],
+        type: "set-thread-settings",
+        settings: { busyDelivery: "queue", approvalMode: "auto", generativeUi: "auto" },
       }),
     );
 
-    if (project.type !== "project-created") throw new Error("Expected a real Project");
-    await window.getByRole("link", { name: "New mission", exact: true }).click();
-    await choosePi(window);
-    await window.getByLabel("Prompt", { exact: true }).fill("Summarize the test results");
-    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    await startMission(window, "Show me the test results");
 
     const complete = window.getByRole("status").filter({ hasText: /^Response complete$/ });
     const responses = window.getByRole("article", { name: "Pi message", exact: true });
     const prompts = window.getByRole("article", { name: "You message", exact: true });
-    const generated = responses.first().getByRole("region", { name: "Generated interface" });
+    const shown = window.getByRole("region", { name: "Test results", exact: true });
 
     // SAFETY: the first reply waits on Pi's first session start and the first load of OpenUI's chunk, both slow on a cold packaged app.
     await expect(complete).toBeVisible({ timeout: 30_000 });
-    await expect(generated.getByText("Test results", { exact: true })).toBeVisible({
+    await expect(shown.getByRole("cell", { name: "desktop", exact: true })).toBeVisible({
       timeout: 30_000,
     });
 
-    await expect(generated.getByRole("cell", { name: "desktop", exact: true })).toBeVisible();
-    await expect(responses.first().getByText("Here are the results.")).toBeVisible();
-    await expect(responses.first().getByText("Two suites ran.")).toBeVisible();
-    await expect(generated.getByText("Two suites ran.")).toHaveCount(0);
-    await expect(responses.first().getByText("root = Stack")).toHaveCount(0);
+    await expect(window.getByRole("region", { name: "Failures chart", exact: true })).toBeVisible();
+    await expect(window.getByRole("region", { name: "Broken", exact: true })).toHaveCount(0);
+    await expect(window.getByRole("region", { name: "One too many", exact: true })).toHaveCount(0);
+    await expect(shown.getByRole("button", { name: "Explain", exact: true })).toBeVisible();
+    await expect(responses.last().getByText("Two suites ran.")).toBeVisible();
+    // SAFETY: OpenUI Lang the agent writes in its text is only code; only show_ui renders an interface.
+    await expect(responses.last().getByText("root = Stack([written])")).toBeVisible();
+    await expect(window.getByText("show_ui")).toHaveCount(0);
 
-    // SAFETY: the agent writes OpenUI Lang because Chef's system prompt describes the library the desktop renders.
-    const instructions = (pi.server.conversationRequests()[0]?.messages ?? [])
-      .filter((message) => message.role === "system" || message.role === "developer")
-      .map(messageText)
-      .join("\n");
+    const [first, ...rest] = script.requests;
+    const system = instructions(first);
 
-    expect(instructions).toContain("openui-lang");
-    expect(instructions).toContain("## Component Signatures");
-    expect(instructions).toContain("BarChart(");
-
-    // SAFETY: a generated interface never fetches a remote image, which could leak the transcript.
+    expect(first?.tools).toEqual(expect.arrayContaining(["show_ui", "openui_reference"]));
+    expect(system).toContain("Default to text.");
+    // SAFETY: the full reference stays out of the prompt until the agent asks for it.
+    expect(system).not.toContain("## Component Signatures");
+    expect(lastToolResult(rest[0]!)).toContain("## Component Signatures");
+    expect(lastToolResult(rest[1]!)).toContain('Unknown component "Stak"');
+    expect(lastToolResult(rest[2]!)).toContain("Shown to the user");
+    expect(lastToolResult(rest[4]!)).toContain("already showed 2 interfaces");
+    // SAFETY: an interface never fetches a remote image, which could leak the transcript.
     expect(requested.filter((url) => url.startsWith(leak))).toEqual([]);
-    await expect(generated.getByText("[Image: Remote logo]", { exact: true })).toBeVisible();
+    await expect(shown.getByText("[Image: Remote logo]", { exact: true })).toBeVisible();
 
-    await desktop.resize(1280, 1100);
-    await generated.scrollIntoViewIfNeeded();
-    await desktop.screenshot(test.info().outputPath("generative-ui-light.png"));
-    await window.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
-    await desktop.screenshot(test.info().outputPath("generative-ui-dark.png"));
-    await window.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-    await desktop.resize(720, 700);
-    await generated.scrollIntoViewIfNeeded();
-    await desktop.screenshot(test.info().outputPath("generative-ui-narrow.png"));
-    await desktop.resize(1280, 900);
+    await desktop.screenshot(test.info().outputPath("interfaces.png"));
 
-    await expect(generated.getByRole("button", { name: "Explain", exact: true })).toBeVisible();
-
-    const rerun = generated.getByRole("button", { name: "Rerun desktop", exact: true });
+    const rerun = shown.getByRole("button", { name: "Rerun desktop", exact: true });
 
     await rerun.focus();
     await rerun.press("Enter");
 
     await expect(prompts).toHaveCount(2);
     await expect(prompts.last()).toContainText("Rerun the desktop suite");
-    await expect(responses).toHaveCount(2);
     await expect(complete).toBeVisible();
 
     const followUp = lastUserText(pi.server.conversationRequests().at(-1)!);
@@ -121,10 +166,46 @@ test("a Pi reply renders OpenUI components in the thread and their actions conti
 
     await expect(
       window
-        .getByRole("article", { name: "Pi message", exact: true })
-        .first()
-        .getByRole("region", { name: "Generated interface" })
+        .getByRole("region", { name: "Test results", exact: true })
         .getByRole("cell", { name: "desktop", exact: true }),
     ).toBeVisible();
+
+    await expect(window.getByRole("region", { name: "Failures chart", exact: true })).toBeVisible();
+  });
+});
+
+test("interfaces default to when asked, and off removes the tools and the instructions", async () => {
+  test.setTimeout(120_000);
+  await withPiDesktop(async (desktop, pi) => {
+    const { window } = await pi.launch();
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    await startMission(window, "Where is the flour?");
+
+    const complete = window.getByRole("status").filter({ hasText: /^Response complete$/ });
+
+    await expect(complete).toBeVisible({ timeout: 30_000 });
+
+    const asked = pi.server.conversationRequests().at(-1);
+
+    expect(asked?.tools).toEqual(expect.arrayContaining(["show_ui", "openui_reference"]));
+    expect(instructions(asked)).toContain("Use show_ui only when the user explicitly asks");
+
+    await chooseInterfaces(window, "Off", (path) => desktop.screenshot(path));
+
+    const composer = window.getByLabel("Message", { exact: true });
+
+    await composer.fill("And the sugar?");
+    await window.getByRole("button", { name: "Send message", exact: true }).click();
+
+    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toHaveCount(2);
+    await expect(complete).toBeVisible();
+
+    const off = pi.server.conversationRequests().at(-1);
+
+    expect(lastUserText(off!)).toContain("And the sugar?");
+    expect(off?.tools).not.toContain("show_ui");
+    expect(off?.tools).not.toContain("openui_reference");
+    expect(instructions(off)).not.toContain("Interfaces in Chef threads");
   });
 });

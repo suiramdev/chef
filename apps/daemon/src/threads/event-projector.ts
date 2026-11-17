@@ -184,6 +184,8 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
         "message.sent": ({ text }) => sendMessage(text),
         "reasoning.delta": ({ text }) => append("thinking-delta", text, scope, failed),
         "tool.updated": ({ activity }) => emitNow([{ type: "tool-activity", ...activity }]),
+        "interface.shown": ({ interfaceId, title, program }) =>
+          emitNow([{ type: "interface", interfaceId, title, program }]),
         // SAFETY: a pending decision must not hold back the stream, or other tool updates and the denial of this request on cancel would wait on the user.
         "approval.requested": ({ requestId, request }) =>
           flush.pipe(

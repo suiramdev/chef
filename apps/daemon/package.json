@@ -17,6 +17,7 @@
     "@earendil-works/pi-mcp": "1.5.0",
     "@gotgenes/pi-anthropic-auth": "^3.4.4",
     "@napi-rs/keyring": "^2.1.2",
+    "@openuidev/lang-core": "1.1.1",
     "better-sqlite3": "^12.6.2",
     "effect": "4.0.5",
     "evlog": "^2.29.0",
@@ -25,7 +26,6 @@
     "ws": "^8.18.3"
   },
   "devDependencies": {
-    "@openuidev/lang-core": "1.1.1",
     "@openuidev/react-ui": "0.18.9",
     "@types/node": "^22.15.0",
     "@types/semver": "^7.8.0",

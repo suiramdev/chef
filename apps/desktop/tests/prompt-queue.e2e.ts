@@ -35,7 +35,11 @@ async function openCompletedMission(pi: PiFixture) {
 
   if (project.type !== "project-created") throw new Error("Expected a real empty Project");
 
-  expect(project.snapshot.threadSettings).toEqual({ busyDelivery: "queue", approvalMode: "auto" });
+  expect(project.snapshot.threadSettings).toEqual({
+    busyDelivery: "queue",
+    approvalMode: "auto",
+    generativeUi: "when-asked",
+  });
 
   const account = project.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
 

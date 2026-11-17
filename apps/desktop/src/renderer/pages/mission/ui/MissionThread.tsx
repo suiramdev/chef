@@ -71,7 +71,6 @@ import {
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
-import { replySegments } from "../lib/reply-segments";
 import { promptDelivery } from "../model/prompt-delivery";
 import { pickedRecipient, replyRecipient } from "../model/recipients";
 import { rewindBlocker } from "../model/rewind";
@@ -80,6 +79,7 @@ import type {
   ThreadNotice,
   Delegation,
   ThreadProjection,
+  ThreadInterface,
 } from "../model/thread-projection";
 import type { ThreadState } from "../model/use-thread";
 import {
@@ -148,36 +148,30 @@ function AssistantMarkdown({
   images,
   text,
   streaming,
-  onPrompt,
 }: {
   missionId: string;
   images: ReadonlyArray<MessageImage>;
   text: string;
   streaming: boolean;
-  onPrompt(prompt: string): void;
 }) {
   const renderImage = useResponseImages(missionId, images);
-  const segments = useMemo(() => replySegments(text), [text]);
 
-  // SAFETY: segments only grow at the end while a reply streams, so earlier ones keep their key and state; only the last one can still be streaming.
-  return segments.map((segment, index) =>
-    segment.kind === "ui" ? (
-      <GenerativeUiBlock
-        key={`${index}-ui`}
-        code={segment.code}
-        streaming={streaming && !segment.closed}
-        onPrompt={onPrompt}
-      />
-    ) : (
-      <ResponseMarkdown
-        key={`${index}-markdown`}
-        text={segment.text}
-        streaming={streaming && index === segments.length - 1}
-        renderImage={renderImage}
-      />
-    ),
-  );
+  return <ResponseMarkdown text={text} streaming={streaming} renderImage={renderImage} />;
 }
+
+const TranscriptInterface = memo(function TranscriptInterface({
+  entry,
+  onPrompt,
+}: {
+  entry: ThreadInterface;
+  onPrompt(prompt: string): void;
+}) {
+  return (
+    <div className="offscreen-entry min-w-0">
+      <GenerativeUiBlock title={entry.title} program={entry.program} onPrompt={onPrompt} />
+    </div>
+  );
+});
 
 const TranscriptNotice = memo(function TranscriptNotice({ notice }: { notice: ThreadNotice }) {
   return (
@@ -208,7 +202,6 @@ const TranscriptMessage = memo(function TranscriptMessage({
   rewindBlocked,
   onReply,
   onRewind,
-  onPrompt,
 }: {
   message: ThreadMessage;
   missionId: string;
@@ -222,7 +215,6 @@ const TranscriptMessage = memo(function TranscriptMessage({
   rewindBlocked: string | null;
   onReply(message: ThreadMessage): void;
   onRewind(message: ThreadMessage): Promise<boolean>;
-  onPrompt(prompt: string): void;
 }) {
   return (
     <Message
@@ -277,7 +269,6 @@ const TranscriptMessage = memo(function TranscriptMessage({
             images={message.images}
             text={message.text}
             streaming={streaming}
-            onPrompt={onPrompt}
           />
           {!message.text && (
             <p className="text-muted-foreground">
@@ -399,6 +390,9 @@ const ThreadTranscript = memo(function ThreadTranscript({
               ) : (
                 <DelegatedRun key={delegation.id} delegation={delegation} />
               ),
+            interface: (entry) => (
+              <TranscriptInterface key={entry.id} entry={entry} onPrompt={onPrompt} />
+            ),
             notice: (notice) => <TranscriptNotice key={notice.id} notice={notice} />,
             message: (message) => {
               const live = active && !message.complete;
@@ -431,7 +425,6 @@ const ThreadTranscript = memo(function ThreadTranscript({
                   )}
                   onReply={onReply}
                   onRewind={onRewind}
-                  onPrompt={onPrompt}
                 />
               );
             },

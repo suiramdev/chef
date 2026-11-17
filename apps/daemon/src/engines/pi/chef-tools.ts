@@ -1,7 +1,13 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { ApprovalQuestion, EffortDirection, effortNoteLimit } from "@chef/domain";
+import {
+  ApprovalQuestion,
+  EffortDirection,
+  effortNoteLimit,
+  interfaceProgramLimit,
+  interfaceTitleLimit,
+} from "@chef/domain";
 import { Effect, Option, Schema } from "effect";
 
 import type {
@@ -10,6 +16,7 @@ import type {
   AgentApprovalRequest,
   AgentConsult,
   AgentEffortControl,
+  AgentInterfaces,
   AgentRequest,
 } from "../../agents/request";
 import { runPromise } from "../../shared/errors";
@@ -46,18 +53,23 @@ export const resultToolName = "submit_result";
 export const messageToolName = "send_message";
 
 const sentMessageLimit = 32768;
+const referenceToolName = "openui_reference";
+const showToolName = "show_ui";
 
 const commandTools: ReadonlySet<string> = new Set(["bash", "powershell"]);
 const editTools: ReadonlySet<string> = new Set(["edit", "write"]);
 const lookupTools: ReadonlySet<string> = new Set(["read", "ls"]);
 const searchTools: ReadonlySet<string> = new Set(["grep", "find"]);
 
+// SAFETY: showing an interface only adds to the thread, so, like the reference, it never waits on an approval.
 const answeredTools: ReadonlySet<string> = new Set([
   consultToolName,
   questionToolName,
   resultToolName,
   effortToolName,
   messageToolName,
+  referenceToolName,
+  showToolName,
 ]);
 
 const readOnlyTools: ReadonlySet<string> = new Set([listAgentsToolName]);
@@ -87,6 +99,13 @@ const decodeEffortRequest = Schema.decodeUnknownEffect(EffortRequest);
 const Consultation = Schema.Struct({ agent: Schema.String, message: Schema.String });
 
 const decodeConsultation = Schema.decodeUnknownEffect(Consultation);
+
+const ShownInterface = Schema.Struct({
+  title: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(interfaceTitleLimit)),
+  program: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(interfaceProgramLimit)),
+});
+
+const decodeShownInterface = Schema.decodeUnknownOption(ShownInterface);
 
 const decodeResult = Schema.decodeUnknownEffect(Schema.Json);
 
@@ -321,6 +340,76 @@ export const effortTool = (control: AgentEffortControl): PiTool => ({
         return toolReply(result);
       }),
     ),
+});
+
+export const referenceTool = (interfaces: AgentInterfaces): PiTool => ({
+  name: referenceToolName,
+  label: "OpenUI reference",
+  description:
+    "Read the OpenUI Lang reference: syntax, every component's signature, actions and examples. Call it once before your first show_ui in a conversation.",
+  promptSnippet: "Read the OpenUI Lang reference before showing an interface.",
+  parameters: { type: "object", additionalProperties: false, properties: {} },
+  execute: async () => ({ content: text(interfaces.reference), details: undefined }),
+});
+
+// SAFETY: `show` counts this reply's interfaces and returns false once the limit is reached, so an over-eager agent is told to answer in text instead.
+export const showTool = (
+  interfaces: AgentInterfaces,
+  show: (title: string, program: string) => boolean,
+): PiTool => ({
+  name: showToolName,
+  label: "Show interface",
+  description: `Show the user an interactive interface written in OpenUI Lang, composed from any OpenUI components, above your final reply. Follow Chef's interface rules: default to text, at most ${interfaces.limit} per reply, real data only, and never restate it in your text. Call openui_reference first.`,
+  promptSnippet: "Show the user an interactive interface written in OpenUI Lang.",
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    required: ["title", "program"],
+    properties: {
+      title: {
+        type: "string",
+        maxLength: interfaceTitleLimit,
+        description: "A short name for the interface, read by screen readers.",
+      },
+      program: {
+        type: "string",
+        maxLength: interfaceProgramLimit,
+        description: "The OpenUI Lang program, starting with root = Stack(...).",
+      },
+    },
+  },
+  execute: async (_toolCallId, params) => {
+    const shown = Option.getOrUndefined(decodeShownInterface(params));
+
+    if (!shown)
+      return {
+        content: text(
+          `Pass a title of 1 to ${interfaceTitleLimit} characters and an OpenUI Lang program of 1 to ${interfaceProgramLimit} characters.`,
+        ),
+        details: undefined,
+        isError: true,
+      };
+
+    const invalid = interfaces.validate(shown.program);
+
+    if (invalid) return { content: text(invalid), details: undefined, isError: true };
+
+    if (!show(shown.title.trim(), shown.program))
+      return {
+        content: text(
+          `You already showed ${interfaces.limit} interfaces in this reply, the most Chef allows. Answer in text.`,
+        ),
+        details: undefined,
+        isError: true,
+      };
+
+    return {
+      content: text(
+        "Shown to the user above your reply. Don't describe or repeat it in your text.",
+      ),
+      details: undefined,
+    };
+  },
 });
 
 export const resultTool = (

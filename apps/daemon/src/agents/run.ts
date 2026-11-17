@@ -40,6 +40,7 @@ function dispatch(
       "message.sent": ({ text }) => notify(() => request.onText?.(text)),
       "reasoning.delta": ({ text }) => notify(() => request.onThinking?.(text)),
       "tool.updated": ({ activity }) => notify(() => request.onToolActivity?.(activity)),
+      "interface.shown": () => Effect.void,
       // SAFETY: a pending decision must not hold back the stream, or other tool updates and the denial of this request on cancel would wait on the user.
       "approval.requested": ({ requestId, request: approval }) =>
         Effect.sync(() => {
@@ -119,6 +120,7 @@ export function runEngineTurn<A, E>(
           messaging: request.messaging,
           systemPrompt: request.systemPrompt,
           instructions: request.instructions,
+          interfaces: request.interfaces,
           tools: request.tools,
           schema: request.schema,
           mcp: request.mcp,

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 
 import {
@@ -37,9 +38,11 @@ import {
   messageTool,
   messagingGuidance,
   questionTool,
+  referenceTool,
   resultInstruction,
   resultTool,
   resultToolName,
+  showTool,
   type ChefBridge,
 } from "./chef-tools";
 import { confirmNo, confirmYes, type PiDialogHandler } from "./extension-ui";
@@ -164,6 +167,22 @@ export const openPiSession = (
     let openQuestions = 0;
     const hasOpenQuestion = () => openQuestions > 0;
     const messaging = input.messaging === true && input.tools === undefined && !input.schema;
+    let shownInterfaces = 0;
+
+    // SAFETY: the cap counts per turn, the agent's reply to one prompt; a refused interface never reaches the thread.
+    const showInterface = (title: string, program: string) => {
+      if (!input.interfaces || shownInterfaces >= input.interfaces.limit) return false;
+
+      shownInterfaces += 1;
+      Queue.offerUnsafe(
+        queue,
+        Envelope.Event({
+          event: { type: "interface.shown", interfaceId: randomUUID(), title, program },
+        }),
+      );
+
+      return true;
+    };
 
     const ask = (request: AgentApprovalRequest) => {
       const requestId = String(++requests);
@@ -263,6 +282,9 @@ export const openPiSession = (
       ...(isRestrictedRun ? [] : [questionTool(bridge)]),
       ...(messaging ? [messageTool({ send: gateSentMessage })] : []),
       ...(input.agents && input.agents.roster.length > 0 ? [consultTool(input.agents)] : []),
+      ...(input.interfaces
+        ? [referenceTool(input.interfaces), showTool(input.interfaces, showInterface)]
+        : []),
       ...(effortControl ? [effortTool(effortControl)] : []),
       ...(input.agentManager && extensions ? agentTools(input.agentManager) : []),
       ...(input.schema
@@ -602,6 +624,7 @@ export const openPiSession = (
           state = beginPiTurn(state);
           submitted = Option.none();
           rejected = 0;
+          shownInterfaces = 0;
 
           offer([
             { type: "turn.started" },

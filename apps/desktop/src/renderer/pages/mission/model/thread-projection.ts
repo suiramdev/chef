@@ -2,6 +2,7 @@ import {
   type AgentReference,
   type Author,
   messageAuthor,
+  generativeUiToolNames,
   type ThreadEvent,
   type ThreadStatus,
   type MessageContext,
@@ -90,6 +91,14 @@ export type PrimaryActivity = {
   endedAt: string | null;
 };
 
+export type ThreadInterface = {
+  kind: "interface";
+  id: string;
+  runId: string;
+  title: string;
+  program: string;
+};
+
 export type ThreadNotice = {
   kind: "notice";
   id: string;
@@ -101,7 +110,7 @@ export type ThreadNotice = {
 type Approval = Extract<ThreadEvent, { type: "approval-requested" }>;
 
 export type ThreadProjection = {
-  entries: Array<ThreadMessage | Delegation | PrimaryActivity | ThreadNotice>;
+  entries: Array<ThreadMessage | Delegation | PrimaryActivity | ThreadInterface | ThreadNotice>;
   approvals: Approval[];
   status: ThreadStatus | "idle";
   statusMessage: string | null;
@@ -368,6 +377,9 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
 
     switch (event.type) {
       case "tool-activity": {
+        // SAFETY: Chef's interface tools are presentation, not work; what they show arrives as its own interface event.
+        if (generativeUiToolNames.has(event.toolName)) break;
+
         if (delegation) {
           const { callId, toolName, status, operation } = event;
 
@@ -655,6 +667,17 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         break;
       case "approval-resolved":
         approvals.delete(event.approvalId);
+        break;
+      case "interface":
+        if (delegation) break;
+
+        entries.push({
+          kind: "interface",
+          id: event.interfaceId,
+          runId: event.runId,
+          title: event.title,
+          program: event.program,
+        });
         break;
       case "notice":
         entries.push({

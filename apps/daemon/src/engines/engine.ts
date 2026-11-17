@@ -17,6 +17,7 @@ import type {
   AgentConsult,
   AgentEffortControl,
   AgentImage,
+  AgentInterfaces,
   AgentManager,
   AgentRequest,
 } from "../agents/request";
@@ -67,6 +68,12 @@ export type EngineEvent =
   | { readonly type: "message.delta"; readonly text: string }
   | { readonly type: "message.sent"; readonly text: string }
   | { readonly type: "reasoning.delta"; readonly text: string }
+  | {
+      readonly type: "interface.shown";
+      readonly interfaceId: string;
+      readonly title: string;
+      readonly program: string;
+    }
   | { readonly type: "tool.updated"; readonly activity: ToolActivity; readonly kind?: ToolKind }
   | {
       readonly type: "approval.requested";
@@ -124,6 +131,7 @@ export interface OpenSessionInput {
   };
   readonly resume: Option.Option<ResumeToken>;
   readonly agents?: AgentConsult;
+  readonly interfaces?: AgentInterfaces;
   readonly effortControl?: AgentEffortControl;
   readonly messaging?: boolean;
   readonly mcp?: McpScope;

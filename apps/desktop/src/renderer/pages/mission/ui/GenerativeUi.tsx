@@ -10,23 +10,23 @@ import { useTheme } from "next-themes";
 import { memo, useCallback, useState } from "react";
 
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
+import { interfaceSource } from "../lib/interface-source";
 import { chefOpenuiLibrary } from "../lib/openui-library";
 import { chefDarkTheme, chefLightTheme } from "../lib/openui-theme";
-import { uiSource } from "../lib/reply-segments";
 import { uiActionPrompt } from "../lib/ui-action";
 
 const isOpenableUrl = Schema.is(Schema.String.check(Schema.isPattern(/^(https?:|mailto:)/i)));
 
-// SAFETY: a partial program reports errors on every streamed chunk; a program that never renders falls back to its source instead.
+// SAFETY: the daemon validated the program before it reached the thread; a program that still renders nothing falls back to its source instead.
 const ignoreErrors = () => {};
 
 export const GenerativeUi = memo(function GenerativeUi({
-  code,
-  streaming,
+  title,
+  program,
   onPrompt,
 }: {
-  code: string;
-  streaming: boolean;
+  title: string;
+  program: string;
   onPrompt?: (prompt: string) => void;
 }) {
   const { resolvedTheme } = useTheme();
@@ -49,10 +49,10 @@ export const GenerativeUi = memo(function GenerativeUi({
     [onPrompt],
   );
 
-  if (!streaming && !renderable) return <ResponseMarkdown text={uiSource(code)} />;
+  if (!renderable) return <ResponseMarkdown text={interfaceSource(program)} />;
 
   return (
-    <section aria-label="Generated interface" className="my-3 min-w-0 first:mt-0 last:mb-0">
+    <section aria-label={title} className="min-w-0">
       <ThemeProvider
         mode={resolvedTheme === "dark" ? "dark" : "light"}
         lightTheme={chefLightTheme}
@@ -60,8 +60,8 @@ export const GenerativeUi = memo(function GenerativeUi({
       >
         <Renderer
           library={chefOpenuiLibrary}
-          response={code}
-          isStreaming={streaming}
+          response={program}
+          isStreaming={false}
           onAction={act}
           onParseResult={parsed}
           onError={ignoreErrors}

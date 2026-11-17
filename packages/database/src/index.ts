@@ -272,6 +272,7 @@ export interface Database {
   }>;
   setRephraseSettings(settings: RephraseSettings): Promise<void>;
   setThreadSettings(settings: ThreadSettings): Promise<void>;
+  threadSettings(): Promise<ThreadSettings>;
   agentAccountSettings(agentAccountId: string): Promise<AgentAccountSettings>;
   setAgentAccountModels(
     agentAccountId: string,
@@ -2085,6 +2086,21 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           yield* sql`INSERT INTO rephrase_settings (singleton, settings) VALUES (1, ${settings})
             ON CONFLICT(singleton) DO UPDATE SET settings = excluded.settings`;
+        }),
+      ),
+    threadSettings: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [thread] = yield* sql<{
+            settings: string;
+          }>`SELECT settings FROM thread_settings WHERE singleton = 1`;
+
+          return thread
+            ? Schema.decodeUnknownOption(Schema.fromJsonString(ThreadSettings))(
+                thread.settings,
+              ).pipe(Option.getOrElse(() => defaultThreadSettings))
+            : defaultThreadSettings;
         }),
       ),
     setThreadSettings: (input) =>
