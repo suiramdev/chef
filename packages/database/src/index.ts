@@ -32,6 +32,7 @@ import {
   McpServerSettings,
   Mission,
   Thread,
+  ThreadName,
   MissionId,
   MissionLayout,
   MissionWorkspace,
@@ -343,6 +344,8 @@ export interface Database {
   ): Promise<{ missionIds: ReadonlyArray<string>; attachmentIds: ReadonlyArray<string> }>;
   setMissionRead(missionId: string, read: boolean): Promise<boolean>;
   setThreadRead(threadId: string, read: boolean): Promise<boolean>;
+  renameThread(threadId: string, name: string): Promise<boolean>;
+  nameThread(threadId: string, name: string): Promise<boolean>;
   setMissionLayout(missionId: string, layout: MissionLayout): Promise<void>;
   createDraft(draft: DraftContent & { projectId: string }): Promise<string | null>;
   updateDraft(draftId: string, draft: DraftContent): Promise<boolean>;
@@ -1530,6 +1533,14 @@ export async function openDatabase(filename: string): Promise<Database> {
             if (!runColumnsNow.includes("checkpoint"))
               yield* sql`ALTER TABLE thread_runs ADD COLUMN checkpoint TEXT`;
 
+            // SAFETY: a thread's name is NULL until generated or set by the user, and the UI numbers unnamed threads. Additive, idempotent and outside user_version, so it never competes for a version number with another branch.
+            const threadNameColumns = (yield* sql<{
+              name: string;
+            }>`PRAGMA table_info(threads)`).map((column) => column.name);
+
+            if (!threadNameColumns.includes("name"))
+              yield* sql`ALTER TABLE threads ADD COLUMN name TEXT`;
+
             yield* sql`INSERT OR IGNORE INTO machine (singleton, id) VALUES (1, ${randomUUID()})`;
             const violations = yield* sql`PRAGMA foreign_key_check`;
 
@@ -1574,6 +1585,12 @@ export async function openDatabase(filename: string): Promise<Database> {
         (id, mission_id, created_at, last_activity_at, last_read_at)
       SELECT id, id, ${new Date().toISOString()}, last_activity_at, last_read_at FROM missions
       WHERE id = ${missionId} AND harness_id IS NOT NULL`;
+    });
+
+  const decodeThreadName = (input: string) =>
+    Effect.try({
+      try: () => Schema.decodeUnknownSync(ThreadName)(input.trim()),
+      catch: () => new Error("Thread name must be nonblank"),
     });
 
   const threadOwner = (threadId: string) =>
@@ -1845,7 +1862,8 @@ export async function openDatabase(filename: string): Promise<Database> {
               last_read_at AS lastReadAt, archived_at AS archivedAt
             FROM missions ORDER BY name, id`;
 
-          const threads = yield* sql`SELECT id, mission_id AS missionId, created_at AS createdAt,
+          const threads =
+            yield* sql`SELECT id, mission_id AS missionId, name, created_at AS createdAt,
               last_activity_at AS lastActivityAt, last_read_at AS lastReadAt
             FROM threads ORDER BY mission_id, created_at, id`;
 
@@ -2560,6 +2578,34 @@ export async function openDatabase(filename: string): Promise<Database> {
           const rows = read
             ? yield* sql`UPDATE threads SET last_read_at = last_activity_at WHERE id = ${threadId} RETURNING id`
             : yield* sql`UPDATE threads SET last_read_at = NULL WHERE id = ${threadId} RETURNING id`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    renameThread: (threadId, input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const name = yield* decodeThreadName(input);
+          const sql = yield* SqlClient.SqlClient;
+          const missionId = yield* threadOwner(threadId);
+
+          if (missionId === threadId) yield* ensurePrimaryThread(missionId);
+          const rows =
+            yield* sql`UPDATE threads SET name = ${name} WHERE id = ${threadId} RETURNING id`;
+
+          return rows.length !== 0;
+        }),
+      ),
+    nameThread: (threadId, input) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const name = yield* decodeThreadName(input);
+          const sql = yield* SqlClient.SqlClient;
+          const missionId = yield* threadOwner(threadId);
+
+          if (missionId === threadId) yield* ensurePrimaryThread(missionId);
+          const rows = yield* sql`UPDATE threads SET name = ${name}
+            WHERE id = ${threadId} AND name IS NULL RETURNING id`;
 
           return rows.length !== 0;
         }),

@@ -230,7 +230,7 @@ function ChatPane({
   const active = ["preparing", "running", "awaiting-approval"].includes(thread.status);
   const approval = thread.approvals[0];
   const { events, loading, error } = thread;
-  const named = (label: string) => (chat.title === "Thread" ? label : `${label} in ${chat.title}`);
+  const named = (label: string) => (chat.onlyThread ? label : `${label} in ${chat.title}`);
   const stopReason = connectionLost
     ? "Reconnect before stopping the agent."
     : thread.loading
@@ -297,7 +297,7 @@ function ChatPane({
         createPortal(
           <>
             <span role="status" className="sr-only">
-              {chat.title === "Thread" ? "" : `${chat.title}: `}
+              {chat.onlyThread ? "" : `${chat.title}: `}
               {thread.loading
                 ? "Restoring thread…"
                 : approval

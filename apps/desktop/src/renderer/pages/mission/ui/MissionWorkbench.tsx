@@ -8,6 +8,7 @@ import { IconDifferenceModified } from "@central-icons-react/round-outlined-radi
 import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
 import { IconDotGrid2x3 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid2x3";
 import { IconLayoutColumn } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLayoutColumn";
+import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
 import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
 import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import {
@@ -61,6 +62,7 @@ import { createPortal } from "react-dom";
 import { desktop, userMessage, useDesktopState } from "../../../shared/api";
 import { forgeCopy } from "../../../shared/lib/forge-copy";
 import { usePullRequestStore, useTabReorder } from "../../../shared/model";
+import { RenameDialog } from "../../../shared/ui/rename-dialog";
 import { TabContextMenu } from "../../../shared/ui/tab-context-menu";
 import { TabReorderStatus } from "../../../shared/ui/tab-reorder-status";
 import { TabStrip } from "../../../shared/ui/tab-strip";
@@ -81,6 +83,7 @@ import {
   splitTab,
   visiblePaneIds,
   type PanePlacement,
+  type PaneTitles,
 } from "../model/workbench-layout";
 import { MissionChanges } from "./MissionChanges";
 import { MissionPullRequestPage } from "./MissionPullRequestPage";
@@ -105,6 +108,7 @@ const newPaneEdges: ReadonlyArray<PanePlacement> = ["left", "right", "above", "b
 export type WorkbenchChat = {
   threadId: string;
   title: string;
+  onlyThread: boolean;
   composerVisible: boolean;
   header: HTMLElement | null;
   showChat(targetId?: string): void;
@@ -134,6 +138,20 @@ export function MissionWorkbench({
   const [layout, setLayout] = useState(mission.layout);
   const pullRequests = usePullRequestStore((store) => store.missions[mission.id]?.pullRequests);
   const forge = forgeCopy(missionForge(mission, project.repositories, pullRequests));
+  const threadNames = new Map(
+    view.status === "ready"
+      ? view.snapshot.threads.flatMap((thread) =>
+          thread.missionId === mission.id && thread.name ? [[thread.id, thread.name] as const] : [],
+        )
+      : [],
+  );
+
+  const titles: PaneTitles = {
+    pullRequest: forge.Request,
+    thread: (pane) => threadNames.get(paneThreadId(pane, mission.id)) ?? null,
+  };
+
+  const [renaming, setRenaming] = useState<{ threadId: string; name: string } | null>(null);
   const latest = useRef(mission.layout);
   const saving = useRef(Promise.resolve());
   const pending = useRef(0);
@@ -182,8 +200,11 @@ export function MissionWorkbench({
   const terminalStatuses = useRef<ReadonlyMap<string, TerminalSession["status"]> | null>(null);
 
   const diffs = sessions.filter((session): session is DiffSession => session.kind === "diff");
-  const drag = usePaneDrag(mission.id, layout, (source, target, edge) =>
-    reveal(source, target, edge),
+  const drag = usePaneDrag(
+    mission.id,
+    layout,
+    (source, target, edge) => reveal(source, target, edge),
+    titles,
   );
 
   const tabReorder = useTabReorder("application/x-chef-mission-tab", moveTab);
@@ -510,7 +531,7 @@ export function MissionWorkbench({
     const source = current.groups.find((group) => group.tabIds.includes(tabId));
 
     if (!tab || !source) return;
-    const title = paneTitle(tab, current.panes, forge.Request);
+    const title = paneTitle(tab, current.panes, titles);
 
     if (drop.kind === "strip" && drop.group === source.id) {
       const from = source.tabIds.indexOf(tabId);
@@ -537,8 +558,8 @@ export function MissionWorkbench({
     update(next);
     tabReorder.announce(
       drop.kind === "edge"
-        ? `${title} moved to a new pane ${placementLabels[drop.placement]} ${groupTitle(next, drop.group, forge.Request)}.`
-        : `${title} moved to ${groupTitle(current, drop.group, forge.Request)} pane.`,
+        ? `${title} moved to a new pane ${placementLabels[drop.placement]} ${groupTitle(next, drop.group, titles)}.`
+        : `${title} moved to ${groupTitle(current, drop.group, titles)} pane.`,
     );
 
     requestAnimationFrame(() =>
@@ -753,14 +774,32 @@ export function MissionWorkbench({
         )}
       </div>
       <div ref={parking} hidden inert />
+      <RenameDialog
+        subject="thread"
+        maxLength={100}
+        name={renaming?.name ?? ""}
+        open={renaming !== null}
+        onOpenChange={(open) => {
+          if (!open) setRenaming(null);
+        }}
+        onRename={async (name) => {
+          if (renaming)
+            await desktop.request({
+              type: "rename-thread",
+              missionId: mission.id,
+              threadId: renaming.threadId,
+              name,
+            });
+        }}
+      />
       {layout.groups
         .filter((group) => visible.has(group.id))
         .map((group) => {
-          const title = groupTitle(layout, group.id, forge.Request);
+          const title = groupTitle(layout, group.id, titles);
           const selected = layout.panes.find((tab) => tab.id === group.activeTabId);
           const tabs = group.tabIds.map((id) => layout.panes.find((tab) => tab.id === id)!);
           const tabTitles = new Map(
-            tabs.map((tab) => [tab.id, paneTitle(tab, layout.panes, forge.Request)]),
+            tabs.map((tab) => [tab.id, paneTitle(tab, layout.panes, titles)]),
           );
 
           const tabKeys = tabReorder.bind(
@@ -893,6 +932,15 @@ export function MissionWorkbench({
                               closing.map((item) => item.id),
                             )
                           }
+                          onRename={
+                            tab.kind === "thread"
+                              ? () =>
+                                  setRenaming({
+                                    threadId: paneThreadId(tab, mission.id),
+                                    name: tabTitle,
+                                  })
+                              : undefined
+                          }
                         >
                           <button
                             role="tab"
@@ -942,7 +990,9 @@ export function MissionWorkbench({
                             }}
                           >
                             <Icon aria-hidden="true" className="size-3.5 shrink-0" />
-                            <span>{tabTitle}</span>
+                            <span className="max-w-48 truncate" title={tabTitle}>
+                              {tabTitle}
+                            </span>
                             {unread && (
                               <span
                                 aria-hidden="true"
@@ -996,6 +1046,22 @@ export function MissionWorkbench({
                     <IconDotGrid1x3Horizontal aria-hidden="true" />
                   </DropdownMenuTrigger>
                   <DropdownMenuContent>
+                    {selected?.kind === "thread" && (
+                      <>
+                        <DropdownMenuItem
+                          onClick={() =>
+                            setRenaming({
+                              threadId: paneThreadId(selected, mission.id),
+                              name: tabTitles.get(selected.id)!,
+                            })
+                          }
+                        >
+                          <IconPencil aria-hidden="true" />
+                          Rename thread
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                      </>
+                    )}
                     <DropdownMenuItem
                       disabled={visible.size >= 32}
                       onClick={() => addPane(group.id, "right")}
@@ -1024,7 +1090,7 @@ export function MissionWorkbench({
                                 relocateTab(selected.id, { kind: "center", group: target.id })
                               }
                             >
-                              To {groupTitle(layout, target.id, forge.Request)} pane
+                              To {groupTitle(layout, target.id, titles)} pane
                             </DropdownMenuItem>
                           ))}
                           {moveTargets.length > 0 && canSplitTab && <DropdownMenuSeparator />}
@@ -1055,7 +1121,7 @@ export function MissionWorkbench({
                         <DropdownMenuSubContent>
                           {closed.map((tab) => (
                             <DropdownMenuItem key={tab.id} onClick={() => showTab(group.id, tab)}>
-                              Reopen {paneTitle(tab, layout.panes, forge.Request)}
+                              Reopen {paneTitle(tab, layout.panes, titles)}
                             </DropdownMenuItem>
                           ))}
                         </DropdownMenuSubContent>
@@ -1207,7 +1273,7 @@ export function MissionWorkbench({
                         <DropdownMenuContent>
                           {closed.map((tab) => (
                             <DropdownMenuItem key={tab.id} onClick={() => showTab(group.id, tab)}>
-                              Reopen {paneTitle(tab, layout.panes, forge.Request)}
+                              Reopen {paneTitle(tab, layout.panes, titles)}
                             </DropdownMenuItem>
                           ))}
                         </DropdownMenuContent>
@@ -1227,7 +1293,7 @@ export function MissionWorkbench({
           );
         })}
       {layout.panes.map((pane) => {
-        const title = paneTitle(pane, layout.panes, forge.Request);
+        const title = paneTitle(pane, layout.panes, titles);
         const session = terminals.find((item) => item.id === pane.sessionId);
         const repositoryId =
           pane.repositoryId ??
@@ -1281,6 +1347,7 @@ export function MissionWorkbench({
               children({
                 threadId: paneThreadId(pane, mission.id),
                 title,
+                onlyThread: chats.length === 1,
                 composerVisible: chatVisible(pane),
                 header: statusSlot,
                 showChat: (targetId) => showChat(paneThreadId(pane, mission.id), targetId),

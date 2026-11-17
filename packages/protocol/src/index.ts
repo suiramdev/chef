@@ -16,6 +16,7 @@ import {
   PiExtensionCatalog,
   ThreadEvent,
   ThreadId,
+  ThreadName,
   AgentAccount,
   AgentAccountLogin,
   AgentAccountProviders,
@@ -275,6 +276,12 @@ export const SnapshotCommand = Schema.Union([
     type: Schema.Literal("set-mission-read"),
     missionId: MissionId,
     read: Schema.Boolean,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("rename-thread"),
+    missionId: MissionId,
+    threadId: ThreadId,
+    name: ThreadName,
   }),
   Schema.Struct({
     type: Schema.Literal("set-thread-read"),
@@ -1007,6 +1014,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "set-mission-archived": "operate",
   "restore-archived-missions": "operate",
   "set-mission-read": "operate",
+  "rename-thread": "operate",
   "set-thread-read": "operate",
   "set-mission-layout": "operate",
   "open-diff": "operate",

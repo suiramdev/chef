@@ -16,6 +16,7 @@ const types = [
   "set-mission-archived",
   "set-mission-read",
   "set-thread-read",
+  "rename-thread",
   "set-mission-layout",
 ] as const;
 
@@ -70,7 +71,8 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
       command.type === "rename-mission" ||
       command.type === "set-mission-archived" ||
       command.type === "set-mission-read" ||
-      command.type === "set-thread-read"
+      command.type === "set-thread-read" ||
+      command.type === "rename-thread"
     ) {
       const updated = yield* Match.value(command).pipe(
         Match.when({ type: "rename-mission" }, ({ missionId, name }) =>
@@ -84,6 +86,9 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
         ),
         Match.when({ type: "set-thread-read" }, ({ missionId, threadId, read }) =>
           attempt(async () => store.setThreadRead(await threads.target(missionId, threadId), read)),
+        ),
+        Match.when({ type: "rename-thread" }, ({ missionId, threadId, name }) =>
+          attempt(async () => store.renameThread(await threads.target(missionId, threadId), name)),
         ),
         Match.exhaustive,
       );

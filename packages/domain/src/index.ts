@@ -517,9 +517,16 @@ export type Mission = typeof Mission.Type;
 
 export const defaultMissionName = "New mission";
 
+// SAFETY: null means the thread was never named; the UI then numbers it. Generated names only fill a null name, so a user's rename is never overwritten.
+export const ThreadName = Schema.NonEmptyString.check(
+  Schema.isPattern(/\S/),
+  Schema.isMaxLength(100),
+);
+
 export const Thread = Schema.Struct({
   id: ThreadId,
   missionId: MissionId,
+  name: Schema.NullOr(ThreadName),
   createdAt: Schema.String,
   lastActivityAt: Schema.String,
   lastReadAt: Schema.NullOr(Schema.String),

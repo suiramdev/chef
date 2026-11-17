@@ -81,7 +81,7 @@ export function titleAndBranch(
   agent: ResolvedAgentAccount,
   cwd: string,
   prompt: string,
-  rename: boolean,
+  naming: { rename: boolean; nameThread: boolean },
 ): Promise<BranchName | null> {
   return runPromise(
     attempt(async () => {
@@ -111,10 +111,14 @@ export function titleAndBranch(
       const { title, type, branch } = Schema.decodeUnknownSync(Title)(result.structuredOutput);
       const name = title.trim();
 
-      if (rename && name && (await host.database.nameMission(run.mission.id, name))) {
-        run.mission = { ...run.mission, name };
-        await host.callbacks.snapshotChanged();
-      }
+      const missionNamed =
+        naming.rename && name && (await host.database.nameMission(run.mission.id, name));
+
+      if (missionNamed) run.mission = { ...run.mission, name };
+      const threadNamed =
+        naming.nameThread && name && (await host.database.nameThread(run.threadId, name));
+
+      if (missionNamed || threadNamed) await host.callbacks.snapshotChanged();
 
       return { type: branchType(type), slug: branch };
     }).pipe(

@@ -45,6 +45,7 @@ import {
   messageText,
   stepOf,
   steps,
+  submit,
   toolResults,
   type PiMatch,
   type PiModelRequest,
@@ -709,13 +710,16 @@ test("Mission header offers Stop agent only while no Thread composer is visible,
   });
 });
 
-test("a Mission holds independent threads that run, stop and survive closing, reopening and a restart", async () => {
+test("a Mission holds independent threads that are named, renamed, run, stop and survive closing, reopening and a restart", async () => {
+  test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     const userTexts = (request: PiModelRequest) =>
       request.messages.filter((message) => message.role === "user").map(messageText);
 
     pi.server.script(
-      (request) => /Remember marker: \w+|Repeat marker/.test(userTexts(request).at(-1) ?? ""),
+      (request) =>
+        request.kind === "conversation" &&
+        /Remember marker: \w+|Repeat marker/.test(userTexts(request).at(-1) ?? ""),
       (request) => {
         const marker = userTexts(request)
           .map((text) => /Remember marker: (\w+)/.exec(text)?.[1])
@@ -726,6 +730,11 @@ test("a Mission holds independent threads that run, stop and survive closing, re
     );
 
     pi.server.script("fixture:wait", () => ({ chunks: ["Working "], end: "hangUntilAborted" }));
+    pi.server.generate("title", (request) => {
+      const marker = /Remember marker: (\w+)/.exec(messageText(request.messages.at(-1)))?.[1];
+
+      return submit({ title: `Marker ${marker}`, type: "test", branch: "marker" });
+    });
 
     let window = await desktop.launch();
     const selected = await project(window, []);
@@ -741,9 +750,15 @@ test("a Mission holds independent threads that run, stop and survive closing, re
     const pane = (title: string) =>
       window.getByRole("region", { name: `${title} pane`, exact: true });
 
-    const tab = (title: string) => window.getByRole("tab", { name: title, exact: true });
+    const tab = (title: string) =>
+      window
+        .getByRole("tablist", { name: /^Tabs for / })
+        .getByRole("tab", { name: title, exact: true });
+
     const transcript = (title: string) =>
       pane(title).getByRole("region", { name: "Thread transcript", exact: true });
+
+    const renameDialog = () => window.getByRole("dialog", { name: "Rename thread", exact: true });
 
     const send = async (title: string, text: string) => {
       await pane(title).getByLabel("Message", { exact: true }).fill(text);
@@ -777,15 +792,32 @@ test("a Mission holds independent threads that run, stop and survive closing, re
 
     await send("Thread 2", "Remember marker: beta");
     await finished(window, missionId, "completed", secondId);
-    await send("Thread 2", "Repeat marker");
+
+    await expect(tab("Marker beta")).toHaveAttribute("aria-selected", "true");
+    expect((await snapshot(window)).missions.find((item) => item.id === missionId)?.name).toBe(
+      "Marker alpha",
+    );
+
+    await tab("Marker beta").click({ button: "right" });
+    await window.getByRole("menuitem", { name: "Rename", exact: true }).click();
+
+    await expect(renameDialog().getByLabel("Name", { exact: true })).toHaveValue("Marker beta");
+
+    await renameDialog().getByLabel("Name", { exact: true }).fill("  Beta work  ");
+    await renameDialog().getByRole("button", { name: "Save", exact: true }).click();
+
+    await expect(renameDialog()).toBeHidden();
+    await expect(tab("Beta work")).toHaveAttribute("aria-selected", "true");
+
+    await send("Beta work", "Repeat marker");
 
     await expect(
-      transcript("Thread 2").getByText("Native stored marker: beta", { exact: true }),
+      transcript("Beta work").getByText("Native stored marker: beta", { exact: true }),
     ).toHaveCount(2);
 
-    await expect(transcript("Thread 2")).not.toContainText("alpha");
+    await expect(transcript("Beta work")).not.toContainText("alpha");
 
-    await send("Thread 2", "fixture:wait");
+    await send("Beta work", "fixture:wait");
 
     await expect
       .poll(async () =>
@@ -805,7 +837,7 @@ test("a Mission holds independent threads that run, stop and survive closing, re
       pane("Thread 1").getByRole("button", { name: "Stop agent", exact: true }),
     ).toHaveCount(0);
 
-    await window.getByRole("button", { name: "Stop agent in Thread 2", exact: true }).click();
+    await window.getByRole("button", { name: "Stop agent in Beta work", exact: true }).click();
     await finished(window, missionId, "cancelled", secondId);
 
     expect(
@@ -814,17 +846,17 @@ test("a Mission holds independent threads that run, stop and survive closing, re
       ),
     ).toHaveLength(0);
 
-    await tab("Thread 2").click();
-    await window.getByRole("button", { name: "Close tab: Thread 2", exact: true }).click();
+    await tab("Beta work").click();
+    await window.getByRole("button", { name: "Close tab: Beta work", exact: true }).click();
 
-    await expect(tab("Thread 2")).toHaveCount(0);
+    await expect(tab("Beta work")).toHaveCount(0);
 
     await window.getByRole("button", { name: "Add tab to Thread 1", exact: true }).click();
     await window.getByRole("button", { name: "Reopen closed tab", exact: true }).click();
-    await window.getByRole("menuitem", { name: "Reopen Thread 2", exact: true }).click();
+    await window.getByRole("menuitem", { name: "Reopen Beta work", exact: true }).click();
 
     await expect(
-      transcript("Thread 2").getByText("Native stored marker: beta", { exact: true }),
+      transcript("Beta work").getByText("Native stored marker: beta", { exact: true }),
     ).toHaveCount(2);
 
     await desktop.close();
@@ -834,7 +866,7 @@ test("a Mission holds independent threads that run, stop and survive closing, re
 
     await expect(tab("Thread 1")).toBeVisible();
     await expect(
-      transcript("Thread 2").getByText("Native stored marker: beta", { exact: true }),
+      transcript("Beta work").getByText("Native stored marker: beta", { exact: true }),
     ).toHaveCount(2);
 
     await tab("Thread 1").click();
@@ -844,6 +876,21 @@ test("a Mission holds independent threads that run, stop and survive closing, re
     ).toHaveCount(2);
 
     expect((await chats()).map((item) => item.threadId)).toEqual([undefined, secondId]);
+
+    await window.getByRole("button", { name: "Pane actions for Thread 1", exact: true }).click();
+    await window.getByRole("menuitem", { name: "Rename thread", exact: true }).click();
+
+    await expect(renameDialog().getByLabel("Name", { exact: true })).toHaveValue("Thread 1");
+
+    await renameDialog().getByLabel("Name", { exact: true }).fill("Alpha work");
+    await renameDialog().getByLabel("Name", { exact: true }).press("Enter");
+
+    await expect(renameDialog()).toBeHidden();
+    await expect(tab("Alpha work")).toHaveAttribute("aria-selected", "true");
+    await expect(tab("Beta work")).toBeVisible();
+    expect((await snapshot(window)).missions.find((item) => item.id === missionId)?.name).toBe(
+      "Marker alpha",
+    );
   });
 });
 

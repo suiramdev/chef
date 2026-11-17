@@ -1,7 +1,12 @@
 import type { MissionLayout } from "@chef/domain";
 import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 
-import { groupTitle, visiblePaneIds, type PanePlacement } from "./workbench-layout";
+import {
+  groupTitle,
+  visiblePaneIds,
+  type PanePlacement,
+  type PaneTitles,
+} from "./workbench-layout";
 
 const mime = "application/x-chef-mission-pane";
 const edges: ReadonlyArray<PanePlacement> = ["left", "right", "above", "below"];
@@ -18,13 +23,14 @@ export function usePaneDrag(
   missionId: string,
   layout: MissionLayout,
   move: (source: string, target: string, edge: PanePlacement) => void,
+  titles?: PaneTitles,
 ) {
   const [dock, setDock] = useState<Dock | null>(null);
   const current = useRef<Dock | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const instructionsId = useId();
   const visible = visiblePaneIds(layout);
-  const title = (id: string) => groupTitle(layout, id);
+  const title = (id: string) => groupTitle(layout, id, titles);
 
   const focus = (id: string) =>
     requestAnimationFrame(() =>

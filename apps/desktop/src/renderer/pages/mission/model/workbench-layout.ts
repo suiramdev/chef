@@ -114,25 +114,31 @@ export function placePane(
   };
 }
 
+export interface PaneTitles {
+  readonly pullRequest?: string;
+  readonly thread?: (pane: MissionPane) => string | null;
+}
+
 export function paneTitle(
   pane: MissionPane,
   panes: MissionLayout["panes"],
-  pullRequestTitle = "Pull request",
+  titles: PaneTitles = {},
 ): string {
-  if (pane.kind === "pull-request") return pullRequestTitle;
+  if (pane.kind === "pull-request") return titles.pullRequest ?? "Pull request";
   const siblings = panes.filter((item) => item.kind === pane.kind);
   const number = siblings.findIndex((item) => item.id === pane.id) + 1;
 
-  if (pane.kind === "thread") return siblings.length > 1 ? `Thread ${number}` : "Thread";
+  if (pane.kind === "thread")
+    return titles.thread?.(pane) ?? (siblings.length > 1 ? `Thread ${number}` : "Thread");
 
   return `${pane.kind === "terminal" ? "Terminal" : "Changes"} ${number}`;
 }
 
-export function groupTitle(layout: MissionLayout, id: string, pullRequestTitle?: string): string {
+export function groupTitle(layout: MissionLayout, id: string, titles?: PaneTitles): string {
   const group = layout.groups.find((item) => item.id === id);
   const tab = layout.panes.find((item) => item.id === group?.activeTabId);
 
-  return tab ? paneTitle(tab, layout.panes, pullRequestTitle) : "New tab";
+  return tab ? paneTitle(tab, layout.panes, titles) : "New tab";
 }
 
 export function moveTab(
