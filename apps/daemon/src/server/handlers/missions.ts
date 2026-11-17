@@ -1,3 +1,4 @@
+import type { Snapshot } from "@chef/protocol";
 import { Effect, Match } from "effect";
 
 import { busyMissionIds } from "../../missions/deletion";
@@ -22,12 +23,29 @@ const types = [
 export const isMissionCommand = commandsOf(types);
 
 export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
-  { store, threads, deletion, refreshMission, readSnapshot },
+  { store, threads, terminals, deletion, refreshMission, readSnapshot },
   _exchange,
   command,
 ) =>
   Effect.gen(function* () {
     const { deleteMissions, deleteIdleArchivedMissions } = deletion;
+
+    const stopMission = (snapshot: Snapshot, missionId: string) =>
+      Effect.promise(() =>
+        Promise.allSettled([
+          ...snapshot.activity
+            .filter((entry) => entry.missionId === missionId)
+            .map((entry) => threads.cancel(entry.threadId)),
+          ...snapshot.sessions
+            .filter(
+              (session) =>
+                session.missionId === missionId &&
+                session.kind === "terminal" &&
+                session.status === "running",
+            )
+            .map((session) => terminals.terminate(session.id)),
+        ]),
+      );
 
     if (command.type === "refresh-mission") {
       yield* refreshMission(command.missionId);
@@ -47,10 +65,15 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
         return yield* Effect.fail(new RepositoryError("This mission no longer exists."));
 
       const busy = new RepositoryError(
-        "An agent or terminal is still running in this mission. Stop it, then delete the mission.",
+        "Couldn't stop everything running in this mission. Try deleting it again.",
       );
 
-      if (busyMissionIds(snapshot).has(mission.id)) return yield* Effect.fail(busy);
+      let current = snapshot;
+
+      for (let round = 0; round < 5 && busyMissionIds(current).has(mission.id); round++) {
+        yield* stopMission(current, mission.id);
+        current = yield* attempt(readSnapshot);
+      }
 
       const deleted = yield* deleteMissions([mission.id], () =>
         store.deleteMissions([mission.id], "any"),
