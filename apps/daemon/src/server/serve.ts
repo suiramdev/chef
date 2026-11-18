@@ -10,6 +10,7 @@ import { log } from "evlog";
 import { AgentAccountLogins } from "../agents/account-logins";
 import { AgentAccountManager, removeClaudeProfileDirectories } from "../agents/accounts";
 import { Bots } from "../agents/bots";
+import { LiveSessions } from "../agents/live-sessions";
 import { PiExtensions } from "../engines/pi/extensions";
 import { PiRuntime } from "../engines/pi/runtime";
 import { CommitMessageWriter } from "../generation/commit-message";
@@ -96,12 +97,18 @@ export const serve = (
 
     const piExtensions = new PiExtensions({ dataDirectory: dataDir, database: store });
 
+    const sessions = new LiveSessions();
+
     const mcpServers = new McpServers({
       database: store,
       secrets,
       dataDirectory: dataDir,
       changed: () =>
         void snapshots.changed().catch((cause: unknown) => reportError("mcp_failed", cause)),
+      reconfigured: () =>
+        void sessions
+          .refresh()
+          .catch((cause: unknown) => reportError("thread_sessions_refresh_failed", cause)),
     });
 
     const accounts = new AgentAccountManager(
@@ -122,11 +129,18 @@ export const serve = (
       broadcast({ type: "agent-account-login-changed", login }),
     );
 
-    const threads = new ThreadManager(store, dataDir, accounts, {
-      publish: (event, threadId) => broadcast({ type: "thread-event", threadId, event }),
-      snapshotChanged: () => snapshots.changed(),
-      reportError: (cause) => reportError("thread_failed", cause),
-    });
+    const threads = new ThreadManager(
+      store,
+      dataDir,
+      accounts,
+      {
+        publish: (event, threadId) => broadcast({ type: "thread-event", threadId, event }),
+        snapshotChanged: () => snapshots.changed(),
+        reportError: (cause) => reportError("thread_failed", cause),
+      },
+      undefined,
+      sessions,
+    );
 
     yield* attempt(() => threads.sweepAttachments());
     const rephraser = new PromptRephraser(store, dataDir, accounts, threads);
@@ -164,7 +178,13 @@ export const serve = (
       commitMessages,
       cookAssistant,
       remote,
-      deletion: missionDeletion(store, dataDir, shutdownController.signal, reportError),
+      deletion: missionDeletion(
+        store,
+        dataDir,
+        shutdownController.signal,
+        reportError,
+        (missionIds) => threads.discardSessions(missionIds),
+      ),
       refreshMission: missionRefresher(store, shutdownController.signal),
       broadcast,
       readSnapshot,

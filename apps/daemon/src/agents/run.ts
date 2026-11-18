@@ -7,6 +7,7 @@ import {
   type EngineError,
   type EngineEvent,
   type EngineSession,
+  type OpenSessionInput,
 } from "../engines/engine";
 import { unsupportedEngineOption } from "../engines/options";
 import { EngineRegistry } from "../engines/registry";
@@ -94,34 +95,38 @@ export function runEngineTurn<A, E>(
           return Effect.sync(() => request.signal.removeEventListener("abort", abort));
         });
 
-        const session = yield* driver
-          .openSession({
-            pi: request.pi,
-            environment: request.environment,
-            workspace: { cwd: request.cwd, protectedDirectories: request.protectedDirectories },
-            options: {
-              model: request.model,
-              effort: request.effort,
-              approvalMode: request.approvalMode ?? "ask",
-            },
-            resume: Option.fromNullishOr(request.resume).pipe(
-              Option.map((value) => ({
-                engine: driver.kind,
-                value,
-                resumeAt: driver.capabilities.session.rewind
-                  ? (request.resumeAt ?? undefined)
-                  : undefined,
-              })),
-            ),
-            // SAFETY: an engine without Chef's delegate tool runs without delegation.
-            delegate: driver.capabilities.tools.delegation ? request.delegate : undefined,
-            effortControl: request.effortControl,
-            systemPrompt: request.systemPrompt,
-            tools: request.tools,
-            schema: request.schema,
-            mcp: request.mcp,
-          })
-          .pipe(Effect.raceFirst(stopped));
+        const input: OpenSessionInput = {
+          pi: request.pi,
+          environment: request.environment,
+          workspace: { cwd: request.cwd, protectedDirectories: request.protectedDirectories },
+          options: {
+            model: request.model,
+            effort: request.effort,
+            approvalMode: request.approvalMode ?? "ask",
+          },
+          resume: Option.fromNullishOr(request.resume).pipe(
+            Option.map((value) => ({
+              engine: driver.kind,
+              value,
+              resumeAt: driver.capabilities.session.rewind
+                ? (request.resumeAt ?? undefined)
+                : undefined,
+            })),
+          ),
+          // SAFETY: an engine without Chef's delegate tool runs without delegation.
+          delegate: driver.capabilities.tools.delegation ? request.delegate : undefined,
+          effortControl: request.effortControl,
+          systemPrompt: request.systemPrompt,
+          tools: request.tools,
+          schema: request.schema,
+          mcp: request.mcp,
+        };
+
+        const session = yield* (
+          request.keep
+            ? request.keep.sessions.lease(request.keep, driver, input)
+            : driver.openSession(input)
+        ).pipe(Effect.raceFirst(stopped));
 
         yield* Effect.acquireRelease(
           Effect.sync(() => {

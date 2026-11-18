@@ -20,6 +20,7 @@ import {
 } from "@earendil-works/pi-ai";
 
 import { AgentAccountManager } from "../src/agents/accounts";
+import type { LiveSessions } from "../src/agents/live-sessions";
 import { PiRuntime, type PiExtensionsHost } from "../src/engines/pi/runtime";
 import { inspectRepository } from "../src/projects/repositories";
 import { SecretStore } from "../src/shared/secrets";
@@ -211,7 +212,11 @@ export class Threads {
     database: Database,
     dataDirectory: string,
     accounts: AgentAccountManager,
-    options: { readonly answered?: ReadonlySet<string>; readonly coalescing?: Coalescing } = {},
+    options: {
+      readonly answered?: ReadonlySet<string>;
+      readonly coalescing?: Coalescing;
+      readonly sessions?: LiveSessions;
+    } = {},
   ) {
     this.manager = new ThreadManager(
       database,
@@ -238,6 +243,7 @@ export class Threads {
         reportError: (cause) => this.failures.push(cause),
       },
       options.coalescing,
+      options.sessions,
     );
   }
 

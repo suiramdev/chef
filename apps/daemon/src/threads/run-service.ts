@@ -13,6 +13,7 @@ import type { PromptContext } from "@chef/protocol";
 import { Effect } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
+import { LiveSessions } from "../agents/live-sessions";
 import type { runEngineTurn } from "../agents/run";
 import type { Generate } from "../generation/generation";
 import type { BranchChoice } from "../missions/branches";
@@ -39,6 +40,7 @@ export interface RunServiceDependencies {
   readonly attachments: AttachmentService;
   readonly prompts: PromptAssembler;
   readonly runTurn: typeof runEngineTurn;
+  readonly sessions?: LiveSessions;
   readonly coalescing?: Coalescing;
   readonly settled?: (threadId: string, status: ThreadStatus) => void;
 }
@@ -56,6 +58,7 @@ export class RunService {
   private readonly attachments: AttachmentService;
   private readonly prompts: PromptAssembler;
   private readonly runTurn: typeof runEngineTurn;
+  private readonly sessions: LiveSessions;
   private readonly coalescing?: Coalescing;
   private readonly settled?: (threadId: string, status: ThreadStatus) => void;
   private readonly approvals: ApprovalBroker<LiveRun>;
@@ -70,6 +73,7 @@ export class RunService {
     this.attachments = dependencies.attachments;
     this.prompts = dependencies.prompts;
     this.runTurn = dependencies.runTurn;
+    this.sessions = dependencies.sessions ?? new LiveSessions();
     this.coalescing = dependencies.coalescing;
     this.settled = dependencies.settled;
 
@@ -99,6 +103,7 @@ export class RunService {
       generate: this.generate,
       prompts: this.prompts,
       runTurn: this.runTurn,
+      sessions: this.sessions,
       coalescing: this.coalescing,
       approvals: this.approvals,
       delegations: this.delegations,
@@ -156,11 +161,18 @@ export class RunService {
   async rewind(threadId: string, messageId: string): Promise<void> {
     if (this.stopping) throw new ThreadError("The local service is shutting down.");
 
-    const rewound = await this.claim(threadId, () =>
-      this.database.rewindThread(threadId, messageId).catch((cause: unknown) => {
-        throw cause instanceof ThreadRewindError ? new ThreadError(cause.message) : cause;
-      }),
-    );
+    const rewound = await this.claim(threadId, async () => {
+      const events = await this.database
+        .rewindThread(threadId, messageId)
+        .catch((cause: unknown) => {
+          throw cause instanceof ThreadRewindError ? new ThreadError(cause.message) : cause;
+        });
+
+      // SAFETY: the kept session still holds the dropped turns; the next run reopens the session at the rewind point.
+      await this.sessions.discard(threadId);
+
+      return events;
+    });
 
     this.callbacks.publish(rewound, threadId);
   }
@@ -191,6 +203,17 @@ export class RunService {
         await run.finished;
       }),
     );
+
+    await this.sessions.close();
+  }
+
+  // SAFETY: the threads of deleted Missions, whose kept sessions would otherwise hold MCP server processes in their removed workspaces until they idle out.
+  discardSessions(missionIds: ReadonlyArray<string>): Promise<void> {
+    return this.sessions.discardGroups(missionIds);
+  }
+
+  refreshSessions(): Promise<void> {
+    return this.sessions.refresh();
   }
 
   validate(

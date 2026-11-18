@@ -215,7 +215,6 @@ const changeEffortWhileFirstRequestHeld = (
           options: { model, effort: "low" },
           resume: Option.none(),
           effortControl: {
-            startsAt: "low",
             request: async () => refusedByTest,
           },
         });

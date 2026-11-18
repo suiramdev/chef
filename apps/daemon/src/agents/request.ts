@@ -10,6 +10,7 @@ import type {
 
 import type { PiAccountRuntime } from "../engines/pi/account-runtime";
 import type { McpScope } from "../engines/pi/mcp";
+import type { SessionKeep } from "./live-sessions";
 
 type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };
 
@@ -54,7 +55,6 @@ export interface AgentDelegate {
 }
 
 export interface AgentEffortControl {
-  readonly startsAt: EffortLevel | null;
   request(direction: EffortDirection, reason: string): Promise<AgentToolReply>;
 }
 
@@ -93,4 +93,6 @@ export interface AgentRequest {
   delegate?: AgentDelegate;
   effortControl?: AgentEffortControl;
   mcp?: McpScope;
+  // SAFETY: a thread's run keeps its engine session open for the thread's next run; any other run closes its session when it ends.
+  keep?: SessionKeep;
 }

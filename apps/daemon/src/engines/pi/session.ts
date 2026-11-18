@@ -135,7 +135,9 @@ export const openPiSession = (
 
     // SAFETY: Chef's approvals, questions, delegation and structured result reach Pi through its inline extension and custom tools; protected paths gate reads there.
     const scope = yield* Effect.scope;
-    const queue = yield* Queue.unbounded<Envelope>();
+    // SAFETY: each turn reads its own queue; a finished turn hands the next one a fresh queue, so its end never reaches the next turn and what arrives between turns (notices) does.
+    let queue = yield* Queue.unbounded<Envelope>();
+    let reading = queue;
     const tools = input.tools === undefined ? undefined : yield* piToolNames(input.tools);
     const model = input.options.model ? yield* findModel(pi, input.options.model) : undefined;
     const keepsCache = (candidate: PiModel) =>
@@ -151,6 +153,8 @@ export const openPiSession = (
     let requests = 0;
     let closed = false;
     let turn: Turn | undefined;
+    let turns = 0;
+    let failed = false;
     let submitted: Option.Option<Schema.Json> = Option.none();
     let rejected = 0;
 
@@ -158,7 +162,8 @@ export const openPiSession = (
       const requestId = String(++requests);
 
       return Effect.gen(function* () {
-        if (closed) return closedApproval;
+        // SAFETY: between turns no run is there to answer; a request then (an extension's late dialog) is refused like one on a closed session.
+        if (closed || (turns > 0 && !turn)) return closedApproval;
         const decision = yield* Deferred.make<AgentApprovalDecision, unknown>();
         approvals.set(requestId, decision);
         yield* Queue.offer(
@@ -237,7 +242,7 @@ export const openPiSession = (
         : []),
     ];
 
-    const { session, bound } = yield* Effect.acquireRelease(
+    const { session, bound, contextCurrent } = yield* Effect.acquireRelease(
       attempt(() =>
         pi.createSession({
           cwd: input.workspace.cwd,
@@ -407,6 +412,7 @@ export const openPiSession = (
       ]);
 
       turn = undefined;
+      failed = ending.status === "failed";
 
       // SAFETY: consumers still read an unsuccessful turn from the stream failure.
       Queue.offerUnsafe(
@@ -415,6 +421,8 @@ export const openPiSession = (
           ? Envelope.End()
           : Envelope.Failure({ error: new EngineTurnFailed({ cause: ending.error }) }),
       );
+
+      queue = Effect.runSync(Queue.unbounded<Envelope>());
     };
 
     const unsubscribe = session.subscribe((event) => {
@@ -424,9 +432,12 @@ export const openPiSession = (
 
       const mapped = mapPiRecord(state, record);
       state = mapped.state;
-      offer(mapped.events);
 
       const owner = turn;
+
+      // SAFETY: what Pi still reports of a turn already ended (a stopped run settling) belongs to no turn; it must not reach the next one.
+      if (!owner && turns > 0) return;
+      offer(mapped.events);
 
       if (owner && Option.isSome(mapped.outcome)) finish(mapped.outcome.value, owner);
     });
@@ -447,6 +458,9 @@ export const openPiSession = (
       attempt(async () => {
         // SAFETY: session_start (extension startup, MCP connections) finishes before the first prompt, so extensions see the session they set up before any input or tool call.
         await bound;
+
+        // SAFETY: a kept session may still be settling its previous run or compacting after it; Pi refuses a prompt during compaction.
+        await session.waitForIdle();
 
         // SAFETY: a turn stopped while session_start ran must not prompt the closing session, which would start a provider request after Stop.
         if (closed || turn !== owner || owner.interrupted) return;
@@ -511,18 +525,22 @@ export const openPiSession = (
       });
 
     return {
-      events: Stream.fromEffectRepeat(
-        Queue.take(queue).pipe(
-          Effect.flatMap(
-            Envelope.$match({
-              Event: ({ event }): Effect.Effect<EngineEvent, EngineError | Cause.Done> =>
-                Effect.succeed(event),
-              End: () => Cause.done(),
-              Failure: ({ error }) => Effect.fail(error),
-            }),
+      events: Stream.suspend(() => {
+        const turnQueue = reading;
+
+        return Stream.fromEffectRepeat(
+          Queue.take(turnQueue).pipe(
+            Effect.flatMap(
+              Envelope.$match({
+                Event: ({ event }): Effect.Effect<EngineEvent, EngineError | Cause.Done> =>
+                  Effect.succeed(event),
+                End: () => Cause.done(),
+                Failure: ({ error }) => Effect.fail(error),
+              }),
+            ),
           ),
-        ),
-      ),
+        );
+      }),
       startTurn: (turnInput) =>
         Effect.suspend(() => {
           if (turn)
@@ -532,6 +550,9 @@ export const openPiSession = (
               }),
             );
 
+          if (closed)
+            return Effect.fail(new EngineProtocolError({ message: "This Pi session has closed." }));
+
           const owner: Turn = {
             started: Date.now(),
             interrupted: false,
@@ -540,6 +561,8 @@ export const openPiSession = (
           };
 
           turn = owner;
+          turns += 1;
+          reading = queue;
           state = beginPiTurn(state);
           submitted = Option.none();
           rejected = 0;
@@ -607,5 +630,9 @@ export const openPiSession = (
         }),
       turnEffort,
       resumeToken: Effect.succeed(resumeToken),
+      // SAFETY: a failed turn may have left Pi or its extensions in a state nothing tested, and a stop whose abort never settled still runs; both close instead of serving another turn.
+      reusable: Effect.try(
+        () => !closed && !turn && !failed && !session.isStreaming && contextCurrent(),
+      ).pipe(Effect.orElseSucceed(() => false)),
     } satisfies PiSession;
   });

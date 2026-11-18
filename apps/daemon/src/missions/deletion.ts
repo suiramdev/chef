@@ -23,6 +23,7 @@ export function missionDeletion(
   dataDir: string,
   shutdown: AbortSignal,
   reportError: (action: string, cause: unknown) => void,
+  closeSessions: (missionIds: ReadonlyArray<string>) => Promise<void>,
 ) {
   const trash = new Trash(
     ["worktrees", "conversations", "attachments"].map((folder) => join(dataDir, folder)),
@@ -49,6 +50,13 @@ export function missionDeletion(
   ) =>
     Effect.gen(function* () {
       const worktrees: Array<TrashedEntry & { missionId: string }> = [];
+
+      // SAFETY: an idle thread keeps its agent session, and its MCP server processes, open in these workspaces; they close before the workspaces move.
+      yield* attempt(() => closeSessions(missionIds)).pipe(
+        Effect.catch((cause) =>
+          Effect.sync(() => reportError("mission_sessions_close_failed", cause)),
+        ),
+      );
 
       const deleted = yield* Effect.forEach(
         missionIds,

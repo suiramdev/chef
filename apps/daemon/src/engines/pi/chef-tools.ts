@@ -303,7 +303,7 @@ export const delegateTool = (delegate: AgentDelegate): PiTool => ({
 export const effortTool = (control: AgentEffortControl): PiTool => ({
   name: effortToolName,
   label: "Set effort",
-  description: `Your reasoning effort for this turn starts at ${control.startsAt ?? "the model's default"}, chosen from the request before you saw the work. When the work turns out more open than that (an unknown cause, a race, several viable designs), ask to raise it; when it turns out mechanical, ask to lower it. Chef's Auto effort re-judges the work with your reason and picks the new level, which applies from your next step.`,
+  description: `Your reasoning effort for each turn starts at the level Chef's Auto effort chose from the request, before you saw the work. When the work turns out more open than that (an unknown cause, a race, several viable designs), ask to raise it; when it turns out mechanical, ask to lower it. Chef's Auto effort re-judges the work with your reason and picks the new level, which applies from your next step.`,
   promptSnippet: "Ask Auto to raise or lower your reasoning effort for the rest of this turn.",
   parameters: {
     type: "object",

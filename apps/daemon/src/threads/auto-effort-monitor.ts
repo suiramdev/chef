@@ -266,7 +266,6 @@ export function autoEffortTurn(options: {
   return {
     control: options.offersControl
       ? {
-          startsAt: options.startsAt,
           request: (direction, reason) =>
             monitor
               ? monitor.requested(direction, reason)

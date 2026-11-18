@@ -1,6 +1,7 @@
 import type { Database } from "@chef/database";
 import type { ThreadEvent, ThreadStatus } from "@chef/domain";
 
+import type { LiveSessions } from "../agents/live-sessions";
 import type { runEngineTurn } from "../agents/run";
 import type { EngineSession } from "../engines/engine";
 import type { Generate } from "../generation/generation";
@@ -33,6 +34,7 @@ export interface RunHost {
   readonly generate: Generate;
   readonly prompts: PromptAssembler;
   readonly runTurn: typeof runEngineTurn;
+  readonly sessions: LiveSessions;
   readonly coalescing?: Coalescing;
   readonly approvals: ApprovalBroker<LiveRun>;
   readonly delegations: DelegationService;

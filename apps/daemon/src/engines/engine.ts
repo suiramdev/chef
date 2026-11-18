@@ -145,6 +145,7 @@ export interface TurnEffortControl {
   readonly applyToRunningTurn: (effort: EffortLevel) => Effect.Effect<boolean, EngineError>;
 }
 
+// SAFETY: a session runs one turn at a time and may run many; `events` streams the latest started turn and ends with it.
 export interface EngineSession {
   readonly events: Stream.Stream<EngineEvent, EngineError>;
   readonly startTurn: (input: TurnInput) => Effect.Effect<void, EngineProtocolError>;
@@ -157,6 +158,8 @@ export interface EngineSession {
     response: Effect.Effect<EngineResponse, unknown>,
   ) => Effect.Effect<void, EngineError>;
   readonly resumeToken: Effect.Effect<Option.Option<ResumeToken>>;
+  // SAFETY: true once a turn ended cleanly and nothing of it still runs, so the session can take another turn.
+  readonly reusable: Effect.Effect<boolean>;
 }
 
 export type GenerateKind = "title" | "rephrase" | "draft" | "commit-message" | "cook-assistant";
