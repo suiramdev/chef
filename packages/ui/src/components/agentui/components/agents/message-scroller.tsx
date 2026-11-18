@@ -114,12 +114,13 @@ export function MessageScroller({
   const viewportRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const followingRef = useRef(followOutput);
+  const followOutputRef = useRef(followOutput);
   const viewportHeightRef = useRef(0);
+  const scrollHeightRef = useRef(0);
   const readerScrollTopRef = useRef(0);
   const suspendedRef = useRef(false);
   const programmaticScrollRef = useRef(false);
   const scrollTimerRef = useRef<number | undefined>(undefined);
-  const frameRef = useRef<number | undefined>(undefined);
   const railFrameRef = useRef<number | undefined>(undefined);
   const railIdRef = useRef(new WeakMap<HTMLElement, string>());
   const railIdCounterRef = useRef(0);
@@ -262,6 +263,8 @@ export function MessageScroller({
     } else {
       viewport.scrollTop = viewport.scrollHeight;
     }
+    // The scroll event arrives a frame later; a scroller hidden before then restores this position.
+    readerScrollTopRef.current = viewport.scrollTop;
     if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
     scrollTimerRef.current = window.setTimeout(
       () => {
@@ -283,8 +286,13 @@ export function MessageScroller({
     if (suspendedRef.current) return;
     readerScrollTopRef.current = viewport.scrollTop;
     if (programmaticScrollRef.current) return;
-    // Resizing a following viewport can emit scroll before ResizeObserver.
-    if (followingRef.current && viewport.clientHeight !== viewportHeightRef.current) return;
+    // Resizing a following viewport or its content can emit scroll before ResizeObserver.
+    if (
+      followingRef.current &&
+      (viewport.clientHeight !== viewportHeightRef.current ||
+        viewport.scrollHeight !== scrollHeightRef.current)
+    )
+      return;
 
     const distance = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
     setFollowing(distance <= followThreshold);
@@ -298,23 +306,45 @@ export function MessageScroller({
     readerScrollTopRef.current = viewport.scrollTop;
     programmaticScrollRef.current = false;
     if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
-    if (frameRef.current) cancelAnimationFrame(frameRef.current);
     // Reader intent wins before the next content resize or native scroll event.
     setFollowing(false);
     viewport.scrollTo({ top: viewport.scrollTop, behavior: "instant" });
   }, [setFollowing]);
 
+  // Restores the position before the first paint: on mount, and each time a hidden
+  // <Activity> reveals the scroller again, since hiding it drops the native scroll offset.
+  const restorePosition = useCallback(() => {
+    const viewport = viewportRef.current;
+    if (!viewport || !viewport.clientHeight || viewport.closest("[hidden], [inert]")) {
+      suspendedRef.current = true;
+      return;
+    }
+    suspendedRef.current = false;
+    viewportHeightRef.current = viewport.clientHeight;
+    scrollHeightRef.current = viewport.scrollHeight;
+    if (followOutputRef.current && followingRef.current) {
+      scrollToEnd("instant");
+    } else if (Math.abs(viewport.scrollTop - readerScrollTopRef.current) >= 1) {
+      viewport.scrollTo({ top: readerScrollTopRef.current, behavior: "instant" });
+    }
+  }, [scrollToEnd]);
+
   useLayoutEffect(() => {
+    if (followOutputRef.current === followOutput) return;
+    followOutputRef.current = followOutput;
     followingRef.current = followOutput;
-    if (!followOutput) return;
+  }, [followOutput]);
 
-    frameRef.current = requestAnimationFrame(() => scrollToEnd("auto"));
+  useLayoutEffect(() => {
+    restorePosition();
+
     return () => {
-      if (frameRef.current) cancelAnimationFrame(frameRef.current);
+      suspendedRef.current = true;
     };
-  }, [followOutput, scrollToEnd]);
+  }, [restorePosition]);
 
-  useEffect(() => {
+  // A layout effect so a revealed scroller observes its first resize before the next paint.
+  useLayoutEffect(() => {
     const content = contentRef.current;
     const viewport = viewportRef.current;
     if (!content || !viewport || typeof ResizeObserver === "undefined") return;
@@ -324,11 +354,9 @@ export function MessageScroller({
         suspendedRef.current = true;
         return;
       }
-      if (suspendedRef.current && !followingRef.current) {
-        viewport.scrollTo({ top: readerScrollTopRef.current, behavior: "instant" });
-      }
-      suspendedRef.current = false;
+      if (suspendedRef.current) restorePosition();
       viewportHeightRef.current = viewport.clientHeight;
+      scrollHeightRef.current = viewport.scrollHeight;
       scheduleRailSync();
       if (!followOutput || !followingRef.current) return;
       scrollToEnd(reduce || !smooth ? "auto" : "smooth");
@@ -337,7 +365,7 @@ export function MessageScroller({
     observer.observe(viewport);
 
     return () => observer.disconnect();
-  }, [followOutput, reduce, scheduleRailSync, scrollToEnd, smooth]);
+  }, [followOutput, reduce, restorePosition, scheduleRailSync, scrollToEnd, smooth]);
 
   useEffect(() => {
     if (navigation !== "rail") {
@@ -374,7 +402,6 @@ export function MessageScroller({
   useEffect(
     () => () => {
       if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
-      if (frameRef.current) cancelAnimationFrame(frameRef.current);
       if (railFrameRef.current) cancelAnimationFrame(railFrameRef.current);
     },
     [],
@@ -416,6 +443,7 @@ export function MessageScroller({
       } else {
         viewport.scrollTop = top;
       }
+      readerScrollTopRef.current = viewport.scrollTop;
       if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
       scrollTimerRef.current = window.setTimeout(
         () => {

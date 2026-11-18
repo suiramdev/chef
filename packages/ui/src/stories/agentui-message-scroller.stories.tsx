@@ -1,7 +1,7 @@
 import { MessageScroller } from "@chef/ui/agentui/message-scroller";
 import { Button } from "@chef/ui/components/button";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useLayoutEffect, useRef, useState } from "react";
+import { Activity, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
@@ -18,7 +18,31 @@ const turns = [
   "Use the rail to jump between turns without losing your place. Returning to the last turn resumes following new output.",
 ];
 
-function Thread({ smooth = false, short = false }: { smooth?: boolean; short?: boolean }) {
+// SAFETY: a later sibling, so its layout effect reads the position the scroller set before the browser paints each reveal.
+function FirstFrame({ viewport }: { viewport: RefObject<HTMLElement | null> }) {
+  const output = useRef<HTMLSpanElement>(null);
+
+  useLayoutEffect(() => {
+    const node = viewport.current;
+
+    if (!node || !output.current) return;
+
+    output.current.dataset.distance = String(Math.round(distanceFromEnd(node)));
+    output.current.dataset.scrollTop = String(Math.round(node.scrollTop));
+  }, [viewport]);
+
+  return <span ref={output} data-testid="first-frame" hidden />;
+}
+
+function Thread({
+  smooth = false,
+  short = false,
+  hideWith = "parking",
+}: {
+  smooth?: boolean;
+  short?: boolean;
+  hideWith?: "parking" | "activity";
+}) {
   const viewport = useRef<HTMLElement>(null);
   const [chunks, setChunks] = useState(0);
   const [following, setFollowing] = useState(true);
@@ -31,11 +55,13 @@ function Thread({ smooth = false, short = false }: { smooth?: boolean; short?: b
   const slot = useRef<HTMLDivElement>(null);
   const messages = short ? turns.slice(0, 2) : turns;
 
+  const parked = hidden && hideWith === "parking";
+
   useLayoutEffect(() => {
-    (hidden ? parking.current : slot.current)?.append(host);
+    (parked ? parking.current : slot.current)?.append(host);
 
     return () => host.remove();
-  }, [hidden, host]);
+  }, [parked, host]);
 
   useLayoutEffect(() => {
     if (!review) return;
@@ -79,46 +105,49 @@ function Thread({ smooth = false, short = false }: { smooth?: boolean; short?: b
       <div ref={parking} hidden inert />
       <div ref={slot} />
       {createPortal(
-        <MessageScroller
-          navigation="rail"
-          label="Thread transcript"
-          smooth={smooth}
-          onFollowChange={setFollowing}
-          viewportRef={viewport}
-          className={compact ? "h-64" : "h-96"}
-          contentClassName="grid gap-6 p-4"
-          contentProps={{ "aria-label": "Messages" }}
-        >
-          {messages.map((text, index) => (
-            <article
-              key={text}
-              data-slot="message"
-              data-from={index % 2 === 0 ? "user" : "assistant"}
-              aria-label={`Message ${index + 1}`}
-              className="min-w-0 space-y-3 wrap-anywhere"
-            >
-              <p className="text-sm font-medium">{index % 2 === 0 ? "You" : "Assistant"}</p>
-              <p data-slot="message-content">{text}</p>
-              {index === messages.length - 1
-                ? Array.from({ length: chunks }, (_, chunk) => (
-                    <p key={chunk}>
-                      Received chunk {chunk + 1}. This new content increases the actual response
-                      height. The reader can keep reviewing an earlier turn while this response
-                      grows.
-                    </p>
-                  ))
-                : null}
-              {(index === 3 || index === messages.length - 1) && (
-                <details>
-                  <summary ref={index === 3 ? earlierResponse : undefined}>
-                    {index === 3 ? "Earlier response details" : "Latest response details"}
-                  </summary>
-                  <p>Review the response context before choosing your next action.</p>
-                </details>
-              )}
-            </article>
-          ))}
-        </MessageScroller>,
+        <Activity mode={hidden && hideWith === "activity" ? "hidden" : "visible"}>
+          <MessageScroller
+            navigation="rail"
+            label="Thread transcript"
+            smooth={smooth}
+            onFollowChange={setFollowing}
+            viewportRef={viewport}
+            className={compact ? "h-64" : "h-96"}
+            contentClassName="grid gap-6 p-4"
+            contentProps={{ "aria-label": "Messages" }}
+          >
+            {messages.map((text, index) => (
+              <article
+                key={text}
+                data-slot="message"
+                data-from={index % 2 === 0 ? "user" : "assistant"}
+                aria-label={`Message ${index + 1}`}
+                className="min-w-0 space-y-3 wrap-anywhere"
+              >
+                <p className="text-sm font-medium">{index % 2 === 0 ? "You" : "Assistant"}</p>
+                <p data-slot="message-content">{text}</p>
+                {index === messages.length - 1
+                  ? Array.from({ length: chunks }, (_, chunk) => (
+                      <p key={chunk}>
+                        Received chunk {chunk + 1}. This new content increases the actual response
+                        height. The reader can keep reviewing an earlier turn while this response
+                        grows.
+                      </p>
+                    ))
+                  : null}
+                {(index === 3 || index === messages.length - 1) && (
+                  <details>
+                    <summary ref={index === 3 ? earlierResponse : undefined}>
+                      {index === 3 ? "Earlier response details" : "Latest response details"}
+                    </summary>
+                    <p>Review the response context before choosing your next action.</p>
+                  </details>
+                )}
+              </article>
+            ))}
+          </MessageScroller>
+          {hideWith === "activity" && <FirstFrame viewport={viewport} />}
+        </Activity>,
         host,
       )}
     </div>
@@ -278,10 +307,41 @@ export const FocusedDescendantsPreserveReaderIntent: Story = {
     const latest = canvas.getByText("Latest response details", { exact: true });
     latest.focus();
     await expect(latest).toHaveFocus();
-    await expect(canvas.getByRole("status")).toHaveTextContent("Following latest output");
+    await waitFor(() =>
+      expect(canvas.getByRole("status")).toHaveTextContent("Following latest output"),
+    );
+
     await userEvent.click(canvas.getByRole("button", { name: "Deliver next chunk" }));
     await waitFor(() => expect(canvas.getByText(/Received chunk 2\./)).toBeInTheDocument());
     await waitFor(() => expect(distanceFromEnd(viewport)).toBeLessThan(2));
     await expect(canvas.getByRole("status")).toHaveTextContent("Following latest output");
+  },
+};
+
+export const ActivityRevealKeepsPosition: Story = {
+  render: () => <Thread hideWith="activity" />,
+  play: async ({ canvas }) => {
+    const viewport = canvas.getByRole("region", { name: "Thread transcript" });
+    const shown = canvas.getByTestId("first-frame");
+    await waitFor(() => expect(distanceFromEnd(viewport)).toBeLessThan(2));
+
+    await userEvent.click(canvas.getByRole("button", { name: "Hide transcript" }));
+    await expect(viewport).not.toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Deliver next chunk" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Show transcript" }));
+    await expect(Number(shown.dataset.distance)).toBeLessThan(2);
+    await expect(canvas.getByRole("status")).toHaveTextContent("Following latest output");
+
+    const earlier = await canvas.findByRole("button", { name: "Go to user message 5 of 10" });
+    earlier.focus();
+    await userEvent.keyboard("{Enter}");
+    const readingPosition = viewport.scrollTop;
+    await expect(readingPosition).toBeGreaterThan(0);
+    await userEvent.click(canvas.getByRole("button", { name: "Hide transcript" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Deliver next chunk" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Show transcript" }));
+    await expect(Number(shown.dataset.scrollTop)).toBeCloseTo(readingPosition, 0);
+    await expect(viewport.scrollTop).toBe(readingPosition);
+    await expect(canvas.getByRole("status")).toHaveTextContent("Reading earlier messages");
   },
 };
