@@ -32,6 +32,7 @@ import { EngineOptionUnsupported } from "../options";
 import {
   chefExtension,
   delegateTool,
+  effortStart,
   effortTool,
   questionTool,
   resultInstruction,
@@ -453,7 +454,11 @@ export const openPiSession = (
 
         const command = extensionCommand(turnInput);
 
-        return session.prompt(command ?? turnInput.prompt, {
+        const text = effortControl
+          ? `${effortStart(effortControl)}\n${turnInput.prompt}`
+          : turnInput.prompt;
+
+        return session.prompt(command ?? text, {
           images: piImages(turnInput),
           expandPromptTemplates: command !== undefined,
           source: "rpc",

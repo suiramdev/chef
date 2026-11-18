@@ -13,7 +13,7 @@ import type {
 import type * as PiMcpClient from "@earendil-works/pi-mcp";
 import type * as PiMcpOAuth from "@earendil-works/pi-mcp/oauth";
 
-import { loadPiSdk } from "./sdk";
+import { loadPiSdk, type PiExtension } from "./sdk";
 
 export type PiMcpCredentials = NonNullable<McpExtensionOptions["credentials"]>;
 
@@ -100,6 +100,38 @@ const chefMcpExtension = (
     updateConfig: setup.updateConfig,
   });
 
+// SAFETY: Pi's own name for the section and for a server's tool namespace (`mcp__<server>`, `-` as `_`).
+const mcpServersSection = "mcp_servers";
+
+const mcpNamespace = (server: string) => `mcp__${server.replace(/-/g, "_")}`;
+
+// SAFETY: Pi rewrites the mcp_servers section before every prompt from its live servers, and a server without a configured description is summarized by its instructions only once it has connected. Chef opens a new session for every message, so whether a server had connected yet would change the system prompt between a thread's messages and miss the provider's prompt cache. Registered after Pi's MCP extension, this drops those summaries, so the section depends only on configuration; the instructions still reach codemode's describeNamespace() and tool_search.
+const configuredServersSection =
+  (config: LoadedMcpConfig): PiExtension =>
+  (pi) => {
+    const summarizedByConnection = config.servers
+      .filter((server) => !server.config.description?.trim())
+      .map((server) => mcpNamespace(server.name));
+
+    pi.on("before_agent_start", (event) => {
+      const { sections } = event.systemPromptOptions;
+      const section = sections[mcpServersSection];
+
+      if (section === undefined) return;
+
+      sections[mcpServersSection] = section
+        .split("\n")
+        .map((line) => {
+          const head = /^- (\S+) \((?:codemode|tool_search)\)(?=: )/.exec(line);
+
+          return head?.[1] !== undefined && summarizedByConnection.includes(head[1])
+            ? head[0]
+            : line;
+        })
+        .join("\n");
+    });
+  };
+
 // SAFETY: loadConfig fully replaces Pi's discovery (mcp.json in the agent directory or the project is never read), and no other extension registers servers; codemode and tool_search load inactive, and the MCP extension activates the one a server's exposure needs.
 export const piMcpExtensions = async (
   sdk: typeof PiSdk,
@@ -109,6 +141,7 @@ export const piMcpExtensions = async (
   { name: "codemode", factory: sdk.createCodemodeExtension() },
   { name: "tool_search", factory: sdk.createToolSearchExtension() },
   { name: "mcp", factory: chefMcpExtension(sdk, await loadPiMcp(), setup, environment) },
+  { name: "mcp_servers_section", factory: configuredServersSection(setup.config) },
 ];
 
 export interface PiMcpSignIn {

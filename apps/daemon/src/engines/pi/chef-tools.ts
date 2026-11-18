@@ -300,10 +300,15 @@ export const delegateTool = (delegate: AgentDelegate): PiTool => ({
     ),
 });
 
+// SAFETY: the level a message starts at changes from one message to the next, so it travels with the message; set_effort's declaration is part of the request prefix and must stay byte-identical across a thread's messages, or the provider's prompt cache misses.
+export const effortStart = (control: AgentEffortControl) =>
+  `Your reasoning effort for this message starts at ${control.startsAt ?? "the model's default"}.`;
+
 export const effortTool = (control: AgentEffortControl): PiTool => ({
   name: effortToolName,
   label: "Set effort",
-  description: `Your reasoning effort for this turn starts at ${control.startsAt ?? "the model's default"}, chosen from the request before you saw the work. When the work turns out more open than that (an unknown cause, a race, several viable designs), ask to raise it; when it turns out mechanical, ask to lower it. Chef's Auto effort re-judges the work with your reason and picks the new level, which applies from your next step.`,
+  description:
+    "Each message says the reasoning effort it starts at, chosen from the request before you saw the work. When the work turns out more open than that (an unknown cause, a race, several viable designs), ask to raise it; when it turns out mechanical, ask to lower it. Chef's Auto effort re-judges the work with your reason and picks the new level, which applies from your next step.",
   promptSnippet: "Ask Auto to raise or lower your reasoning effort for the rest of this turn.",
   parameters: {
     type: "object",

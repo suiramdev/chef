@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
+import { setTimeout as delay } from "node:timers/promises";
 
 const [logFile, label = "echo-fixture"] = process.argv.slice(2);
 
@@ -23,14 +24,29 @@ const tools = [
   },
 ];
 
+// SAFETY: opt-in hooks for tests that need a deterministic connection order. MCP_WAIT_FOR="<when>:<until>" holds initialize until the file <until> exists, but only if the file <when> exists then; MCP_LISTED_FILE is created once tools/list was answered; MCP_INSTRUCTIONS becomes the server's instructions.
+const [waitWhen, waitUntil] = (process.env.MCP_WAIT_FOR ?? "").split(":");
+
+const waitForFile = async (file) => {
+  while (!existsSync(file)) await delay(10);
+};
+
 const handlers = new Map([
   [
     "initialize",
-    (params) => ({
-      protocolVersion: params.protocolVersion,
-      capabilities: { tools: {} },
-      serverInfo: { name: label, version: "1.0.0" },
-    }),
+    async (params) => {
+      if (waitWhen && waitUntil && existsSync(waitWhen)) await waitForFile(waitUntil);
+
+      const result = {
+        protocolVersion: params.protocolVersion,
+        capabilities: { tools: {} },
+        serverInfo: { name: label, version: "1.0.0" },
+      };
+
+      if (process.env.MCP_INSTRUCTIONS) result.instructions = process.env.MCP_INSTRUCTIONS;
+
+      return result;
+    },
   ],
   ["ping", () => ({})],
   ["tools/list", () => ({ tools })],
@@ -55,7 +71,7 @@ record({ event: "start" });
 
 const lines = createInterface({ input: process.stdin });
 
-lines.on("line", (line) => {
+lines.on("line", async (line) => {
   if (!line.trim()) return;
 
   const message = JSON.parse(line);
@@ -66,9 +82,12 @@ lines.on("line", (line) => {
 
   send(
     handler
-      ? { id: message.id, result: handler(message.params ?? {}) }
+      ? { id: message.id, result: await handler(message.params ?? {}) }
       : { id: message.id, error: { code: -32601, message: `Method not found: ${message.method}` } },
   );
+
+  if (message.method === "tools/list" && process.env.MCP_LISTED_FILE)
+    writeFileSync(process.env.MCP_LISTED_FILE, String(process.pid));
 });
 
 lines.on("close", () => process.exit(0));
