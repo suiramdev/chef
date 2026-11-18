@@ -21,7 +21,7 @@ const reply = (turn: number) =>
       (index % 6 === 0 ? `\`\`\`ts\nconst value = ${index};\nconsole.log(value);\n\`\`\`\n\n` : ""),
   ).join("") + `Last line of turn ${turn}.`;
 
-// SAFETY: samples every frame from before the action until the target has been on screen for a few frames, so a single painted frame at the wrong position fails the test.
+// SAFETY: samples at the start of every frame, from before the action until the target has been on screen for a few frames, so a view that is not positioned before its first frame fails the test.
 async function framesAround(
   window: Page,
   action: () => Promise<void>,
