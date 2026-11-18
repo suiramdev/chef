@@ -7,6 +7,7 @@ import type { ClassifierApi, ClassifierModel } from "@earendil-works/pi-ai";
 import type { AgentSession, ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { Schema } from "effect";
 
+import { shorteningBash } from "./bash-output";
 import { piExtensionUiContext, type PiDialogHandler } from "./extension-ui";
 import { chefMcpNotice, mcpRunTools, piMcpExtensions, type McpScope } from "./mcp";
 import { PiModelDiscovery } from "./model-discovery";
@@ -235,14 +236,16 @@ export class PiAccountRuntime {
     }
 
     const binDirectory = join(sdk.getAgentDir(), "bin");
-    // SAFETY: a custom tool named bash replaces Pi's built-in one; this is Pi's own bash tool, given the account environment through its spawn hook.
+    // SAFETY: a custom tool named bash replaces Pi's built-in one; this is Pi's own bash tool, given the account environment through its spawn hook, with verbose installer, test runner and git output shortened before the model sees it.
     const bash = sdk.defineTool(
-      sdk.createBashToolDefinition(request.cwd, {
-        spawnHook: (context) => ({
-          ...context,
-          env: toolEnvironment(request.environment, context.env, binDirectory),
+      shorteningBash(
+        sdk.createBashToolDefinition(request.cwd, {
+          spawnHook: (context) => ({
+            ...context,
+            env: toolEnvironment(request.environment, context.env, binDirectory),
+          }),
         }),
-      }),
+      ),
     );
 
     const { session } = await sdk.createAgentSession({

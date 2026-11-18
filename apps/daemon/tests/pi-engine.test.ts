@@ -1079,6 +1079,70 @@ describe("Pi engine session", () => {
 
       expect(toolResults(pi.calls[1])).toEqual(["unset|unset|unset|stocked|session"]);
     }));
+
+  test("a noisy test run reaches the model without its passing tests, and its full output stays readable", () =>
+    withPi(async (pi) => {
+      const bin = path.join(pi.directory, "bin");
+      const passing = Array.from(
+        { length: 120 },
+        (_, index) => ` ✓ src/shelf.test.ts > stocks shelf ${index} 1ms`,
+      );
+
+      const failing = [
+        " × src/jar.test.ts > weighs flour 2ms",
+        "",
+        " FAIL  src/jar.test.ts > weighs flour",
+        "AssertionError: expected 2 to be 3",
+        "",
+        " Test Files  1 failed | 1 passed (2)",
+        "      Tests  1 failed | 120 passed (121)",
+      ];
+
+      const output = [...passing, ...failing].join("\n");
+
+      await mkdir(bin);
+      await writeFile(path.join(bin, "output.txt"), `${output}\n`);
+      await writeFile(
+        path.join(bin, "vitest"),
+        `#!/bin/sh\ncat "${path.join(bin, "output.txt")}"\nexit 1\n`,
+        { mode: 0o755 },
+      );
+
+      pi.faux.setResponses([
+        answer(pi.calls, calling("bash", { command: "vitest run 2>&1" })),
+        answer(pi.calls, fauxAssistantMessage("Read the failure.")),
+      ]);
+
+      const { failure } = await turn(
+        pi.input({
+          environment: {
+            ...withoutGitEnvironment(process.env),
+            PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
+          },
+        }),
+        "Run the tests.",
+        allow,
+      );
+
+      expect(failure).toBeUndefined();
+
+      const [result = ""] = toolResults(pi.calls[1]);
+      const saved = /Full output: (\S+)\]/.exec(result)?.[1] ?? "";
+
+      expect(result).toBe(
+        [
+          ...failing,
+          "",
+          `[Chef shortened this test runner output from 127 lines to 7. Full output: ${saved}]`,
+          "",
+          "Command exited with code 1",
+        ].join("\n"),
+      );
+
+      expect(await readFile(saved, "utf8")).toBe(`${output}\n`);
+
+      await rm(saved);
+    }));
 });
 
 describe("Pi driver", () => {
