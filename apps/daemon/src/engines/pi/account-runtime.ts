@@ -8,6 +8,7 @@ import type { AgentSession, ModelRuntime, SettingsManager } from "@earendil-work
 import { Schema } from "effect";
 
 import { piExtensionUiContext, type PiDialogHandler } from "./extension-ui";
+import { hashlineEditTool, hashlineReadTool } from "./hashline";
 import { chefMcpNotice, mcpRunTools, piMcpExtensions, type McpScope } from "./mcp";
 import { PiModelDiscovery } from "./model-discovery";
 import type { PiRuntime } from "./runtime";
@@ -245,6 +246,10 @@ export class PiAccountRuntime {
       }),
     );
 
+    // SAFETY: like bash, these replace Pi's built-in read and edit: read tags each line with a content hash and edit addresses lines by those anchors, rejecting stale ones. The names stay read and edit, so Chef's approval gate and path guards treat them exactly as before.
+    const read = hashlineReadTool(sdk, request.cwd);
+    const edit = hashlineEditTool(sdk, request.cwd);
+
     const { session } = await sdk.createAgentSession({
       cwd: request.cwd,
       agentDir,
@@ -254,7 +259,7 @@ export class PiAccountRuntime {
       resourceLoader,
       settingsManager,
       sessionManager,
-      customTools: [...request.customTools, bash],
+      customTools: [...request.customTools, bash, read, edit],
       // SAFETY: an explicit allowlist also filters custom tools, so Chef's own tools are named alongside the built-ins it keeps; bash stays only when the allowlist names it. A restricted run keeps the MCP tools of its scope, whose every call still passes Chef's approval gate, plus codemode and tool_search, the only way to reach a server whose exposure is not direct; they reach no built-in the allowlist drops, since Pi never registers those.
       tools:
         request.tools === undefined
