@@ -1079,6 +1079,43 @@ describe("Pi engine session", () => {
 
       expect(toolResults(pi.calls[1])).toEqual(["unset|unset|unset|stocked|session"]);
     }));
+
+  test("read returns one page by default, and a whole long code file as an outline whose ranges open", () =>
+    withPi(async (pi) => {
+      const notes = Array.from({ length: 1000 }, (_, index) => `note ${index + 1}`).join("\n");
+      const recipes = Array.from(
+        { length: 40 },
+        (_, index) =>
+          `export function recipe${index}() {\n${Array.from({ length: 10 }, (_, step) => `  step(${index}, ${step});`).join("\n")}\n}\n`,
+      ).join("\n");
+
+      await writeFile(path.join(pi.cwd, "notes.md"), notes);
+      await writeFile(path.join(pi.cwd, "recipes.ts"), recipes);
+
+      pi.faux.setResponses([
+        answer(pi.calls, calling("read", { path: "notes.md" })),
+        answer(pi.calls, calling("read", { path: "notes.md", offset: 900 })),
+        answer(pi.calls, calling("read", { path: "recipes.ts" })),
+        answer(pi.calls, calling("read", { path: "recipes.ts", offset: 2, limit: 10 })),
+        answer(pi.calls, fauxAssistantMessage("Done.")),
+      ]);
+
+      const { failure } = await turn(pi.input({ tools: ["Read"] }), "Read the files.");
+      const [page, tail, outline, opened] = toolResults(pi.calls[4]);
+
+      expect(failure).toBeUndefined();
+      expect(page).toContain("note 300\n\n[700 more lines in file. Use offset=301 to continue.]");
+      expect(page).not.toContain("note 301");
+      expect(tail).toStartWith("note 900\n");
+      expect(tail).toEndWith("note 1000");
+      expect(outline).toContain("export function recipe0() {\n  [… lines 2-11 folded]\n}");
+      expect(outline).toContain("export function recipe39() {");
+      expect(outline).toContain("40 blocks folded (400 lines)");
+      expect(outline).not.toContain("step(");
+      expect(opened).toStartWith("  step(0, 0);\n");
+      expect(opened).toContain("  step(0, 9);");
+      expect(opened).not.toContain("[…");
+    }));
 });
 
 describe("Pi driver", () => {

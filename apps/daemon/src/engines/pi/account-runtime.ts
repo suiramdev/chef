@@ -10,6 +10,7 @@ import { Schema } from "effect";
 import { piExtensionUiContext, type PiDialogHandler } from "./extension-ui";
 import { chefMcpNotice, mcpRunTools, piMcpExtensions, type McpScope } from "./mcp";
 import { PiModelDiscovery } from "./model-discovery";
+import { chefReadTool } from "./read-tool";
 import type { PiRuntime } from "./runtime";
 import {
   type PiModel,
@@ -245,6 +246,9 @@ export class PiAccountRuntime {
       }),
     );
 
+    // SAFETY: likewise a custom read replaces Pi's built-in one; it is Pi's own read with a smaller default page and an outline for long code files, and keeps the name Chef's tool_call hook gates.
+    const read = sdk.defineTool(chefReadTool(sdk, request.cwd));
+
     const { session } = await sdk.createAgentSession({
       cwd: request.cwd,
       agentDir,
@@ -254,8 +258,8 @@ export class PiAccountRuntime {
       resourceLoader,
       settingsManager,
       sessionManager,
-      customTools: [...request.customTools, bash],
-      // SAFETY: an explicit allowlist also filters custom tools, so Chef's own tools are named alongside the built-ins it keeps; bash stays only when the allowlist names it. A restricted run keeps the MCP tools of its scope, whose every call still passes Chef's approval gate, plus codemode and tool_search, the only way to reach a server whose exposure is not direct; they reach no built-in the allowlist drops, since Pi never registers those.
+      customTools: [...request.customTools, bash, read],
+      // SAFETY: an explicit allowlist also filters custom tools, so Chef's own tools are named alongside the built-ins it keeps; bash and read stay only when the allowlist names them. A restricted run keeps the MCP tools of its scope, whose every call still passes Chef's approval gate, plus codemode and tool_search, the only way to reach a server whose exposure is not direct; they reach no built-in the allowlist drops, since Pi never registers those.
       tools:
         request.tools === undefined
           ? undefined
