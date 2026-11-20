@@ -29,23 +29,34 @@ import {
   reply,
   routeScriptedSteps,
   said,
+  terminal,
   Threads,
+  type RunStatus,
 } from "../controlled-pi";
 
-type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
-
-const terminal: ReadonlySet<string> = new Set(["completed", "failed", "cancelled", "interrupted"]);
-
-// SAFETY: Pi runs an extension's factory once per session it opens and emits session_shutdown when Chef closes one, so this log counts the Pi sessions a thread opened and closed.
+// SAFETY: Pi runs an extension's factory once per session it opens and emits session_shutdown when Chef closes one, so this log counts the Pi sessions a thread opened and closed. Pi awaits the factory while opening, so the hold file keeps a session opening; "orphaned" marks a session that shut down after its workspace was gone.
 const sessionLog = `
-const { appendFileSync } = require("node:fs");
+const { appendFileSync, existsSync } = require("node:fs");
+const { setTimeout: delay } = require("node:timers/promises");
 
-module.exports = function (pi) {
+module.exports = async function (pi) {
   const id = Math.random().toString(36).slice(2);
   const record = (event) => appendFileSync(process.env.CHEF_SESSION_LOG, event + " " + id + "\\n");
+  let cwd;
 
-  pi.on("session_start", () => record("start"));
-  pi.on("session_shutdown", () => record("shutdown"));
+  if (existsSync(process.env.CHEF_SESSION_HOLD)) {
+    record("held");
+    while (existsSync(process.env.CHEF_SESSION_HOLD)) await delay(20);
+  }
+
+  pi.on("session_start", (_event, ctx) => {
+    cwd = ctx.cwd;
+    record("start " + cwd);
+  });
+  pi.on("session_shutdown", () => {
+    record("shutdown");
+    if (cwd && !existsSync(cwd)) record("orphaned");
+  });
 };
 `;
 
@@ -59,9 +70,11 @@ await runPromise(
         const repository = await createPantry(directory);
         const dataDirectory = path.join(directory, "data");
         const logFile = path.join(directory, "sessions.log");
+        const holdFile = path.join(directory, "hold");
 
         await mkdir(dataDirectory, { mode: 0o700 });
         process.env.CHEF_SESSION_LOG = logFile;
+        process.env.CHEF_SESSION_HOLD = holdFile;
 
         const database = await openDatabase(path.join(directory, "chef.sqlite"));
 
@@ -87,20 +100,19 @@ await runPromise(
             );
 
             const projectId = await database.createProject("Pantry", [repository]);
-            const threads = new Threads(database, dataDirectory, accounts, {
-              sessions: new LiveSessions(),
+            const kept = new LiveSessions();
+            const threads = new Threads(database, dataDirectory, accounts, { sessions: kept });
+
+            const logged = async () =>
+              (await readFile(logFile, "utf8").catch(() => "")).split("\n").filter(Boolean);
+
+            const count = async (event: string) =>
+              (await logged()).filter((line) => line.startsWith(`${event} `)).length;
+
+            const sessions = async () => ({
+              opened: await count("start"),
+              closed: await count("shutdown"),
             });
-
-            const sessions = async () => {
-              const lines = (await readFile(logFile, "utf8").catch(() => ""))
-                .split("\n")
-                .filter(Boolean);
-
-              return {
-                opened: lines.filter((line) => line.startsWith("start ")).length,
-                closed: lines.filter((line) => line.startsWith("shutdown ")).length,
-              };
-            };
 
             const eventually = async (ready: () => Promise<boolean>, what: string) => {
               const deadline = Date.now() + 30_000;
@@ -178,7 +190,6 @@ await runPromise(
             await completed(0);
             assert.deepEqual(await sessions(), { opened: 1, closed: 0 });
 
-            // SAFETY: the second message reuses the open session, and its approvals still reach the user.
             pi.script(act(bash("plate", "echo plated")), answer("Two."));
             let after = await send(mission, "Taste two.", { approvalMode: "ask" });
             const plate = await threads.approval("plate");
@@ -186,9 +197,12 @@ await runPromise(
             await threads.manager.respond(mission.id, plate.approvalId, "allow");
             await completed(after);
             assert.ok(seen.at(-1)?.[0]?.includes("Taste one."), "the model lost the first turn");
-            assert.deepEqual(await sessions(), { opened: 1, closed: 0 });
+            assert.deepEqual(
+              await sessions(),
+              { opened: 1, closed: 0 },
+              "the second message, with an approval, didn't reuse the session",
+            );
 
-            // SAFETY: Stop ends the turn without closing the session; the next message continues in it.
             const stopped = held();
 
             pi.script(stopped.step);
@@ -200,9 +214,12 @@ await runPromise(
             pi.script(answer("Four."));
             after = await send(mission, "Taste four.");
             await completed(after);
-            assert.deepEqual(await sessions(), { opened: 1, closed: 0 });
+            assert.deepEqual(
+              await sessions(),
+              { opened: 1, closed: 0 },
+              "Stop closed the kept session",
+            );
 
-            // SAFETY: the delegate tool, built when the session opened, reaches the run holding the session now.
             pi.script(
               act(
                 fauxToolCall("delegate", { task: "Count the jars.", tools: ["Read"] }, { id: "d" }),
@@ -228,9 +245,12 @@ await runPromise(
               "the delegated child run never completed",
             );
 
-            assert.deepEqual(await sessions(), { opened: 1, closed: 0 });
+            assert.deepEqual(
+              await sessions(),
+              { opened: 1, closed: 0 },
+              "delegating from a reused session reopened it",
+            );
 
-            // SAFETY: Pi puts AGENTS.md in the system prompt when it opens a session; an edit to it reopens the session so the model reads the new text.
             const recipe = "Always taste before plating.";
             let instructed = false;
 
@@ -244,15 +264,21 @@ await runPromise(
             after = await send(mission, "Taste with the recipe.");
             await completed(after);
             assert.ok(instructed, "the model never saw the edited AGENTS.md");
-            assert.deepEqual(await sessions(), { opened: 2, closed: 1 });
+            assert.deepEqual(
+              await sessions(),
+              { opened: 2, closed: 1 },
+              "an AGENTS.md edit didn't reopen the session",
+            );
 
-            // SAFETY: another model needs another session; the old one closes.
             pi.script(answer("Five."));
             after = await send(mission, "Taste five.", { model: "faux/m2" });
             const fifth = await completed(after);
-            assert.deepEqual(await sessions(), { opened: 3, closed: 2 });
+            assert.deepEqual(
+              await sessions(),
+              { opened: 3, closed: 2 },
+              "a model change kept the old session",
+            );
 
-            // SAFETY: rewinding closes the session holding the dropped turns; the next message reopens it at the rewind point.
             pi.script(answer("Six."));
             after = await send(mission, "Taste six.", { model: "faux/m2" });
             await completed(after);
@@ -267,7 +293,11 @@ await runPromise(
 
             assert.ok(sixth?.type === "message-start");
             await threads.manager.rewind(mission.id, mission.id, sixth.messageId);
-            assert.deepEqual(await sessions(), { opened: 3, closed: 3 });
+            assert.deepEqual(
+              await sessions(),
+              { opened: 3, closed: 3 },
+              "rewinding kept the session holding the dropped turns",
+            );
 
             pi.script(answer("Seven."));
             after = await send(mission, "Taste seven.", { model: "faux/m2" });
@@ -275,21 +305,54 @@ await runPromise(
             assert.ok(!seen.at(-1)?.some((text) => text.includes("Taste six.")));
             assert.deepEqual(await sessions(), { opened: 4, closed: 3 });
 
-            // SAFETY: deleting the Mission closes its thread's idle session.
             await idle();
+            pi.script(answer("Plated."));
+            const plated = await threads.manager.start({
+              type: "start-mission",
+              projectId,
+              agentAccountId,
+              model: fauxModel,
+              effort: null,
+              approvalMode: "auto",
+              mode: "worktree",
+              prompt: "Taste in a worktree.",
+              context: { mentions: [], attachmentIds: [] },
+            });
+
+            await threads.completed(plated);
+            const worktrees = path.join(dataDirectory, "worktrees", plated.id);
+
+            assert.ok(
+              (await logged()).some(
+                (line) => line.startsWith("start ") && line.includes(worktrees),
+              ),
+              "the worktree Mission's session didn't run in its worktree",
+            );
+
+            const deleted = [mission.id, plated.id];
+
             await runPromise(
               missionDeletion(
                 database,
                 dataDirectory,
                 new AbortController().signal,
                 (action, cause) => threads.failures.push(new Error(action, { cause })),
-                (missionIds) => threads.manager.discardSessions(missionIds),
-              ).deleteMissions([mission.id], () => database.deleteMissions([mission.id], "any")),
+                (missionIds) => kept.discardMissions(missionIds),
+              ).deleteMissions(deleted, () => database.deleteMissions(deleted, "any")),
             );
 
-            assert.deepEqual(await sessions(), { opened: 4, closed: 4 });
+            assert.deepEqual(
+              await sessions(),
+              { opened: 5, closed: 5 },
+              "Mission deletion left a session open",
+            );
 
-            // SAFETY: an unused session closes on its own once it idles out.
+            assert.equal(
+              await count("orphaned"),
+              0,
+              "a session closed after its worktree had moved",
+            );
+
             const idling = new Threads(database, dataDirectory, accounts, {
               sessions: new LiveSessions({ idleMs: 50 }),
             });
@@ -298,21 +361,44 @@ await runPromise(
             const quiet = await idling.start(projectId, agentAccountId, "auto", "Taste idle.");
             await idling.completed(quiet);
             await eventually(
-              async () => (await sessions()).closed === 5,
+              async () => (await sessions()).closed === 6,
               "the idle session to close",
             );
 
-            assert.deepEqual(await sessions(), { opened: 5, closed: 5 });
+            assert.deepEqual(await sessions(), { opened: 6, closed: 6 });
 
-            // SAFETY: the daemon closing its threads closes every session they kept.
+            await writeFile(holdFile, "");
+            const opening = await threads.start(
+              projectId,
+              agentAccountId,
+              "auto",
+              "Taste while opening.",
+            );
+
+            await eventually(async () => (await count("held")) === 1, "a session to start opening");
+            const stopping = threads.manager.cancel(opening.id);
+
+            await rm(holdFile);
+            await stopping;
+            assert.equal((await threads.ended(opening.id)).status, "cancelled");
+            assert.deepEqual(
+              await sessions(),
+              { opened: 7, closed: 7 },
+              "Stop while the session opened left it open",
+            );
+
             pi.script(answer("Last."));
             const last = await threads.start(projectId, agentAccountId, "auto", "Taste last.");
             await threads.completed(last);
-            assert.deepEqual(await sessions(), { opened: 6, closed: 5 });
+            assert.deepEqual(await sessions(), { opened: 8, closed: 7 });
 
             await threads.manager.close();
             await idling.manager.close();
-            assert.deepEqual(await sessions(), { opened: 6, closed: 6 });
+            assert.deepEqual(
+              await sessions(),
+              { opened: 8, closed: 8 },
+              "closing the daemon's threads left a session open",
+            );
 
             assert.deepEqual(threads.failures, []);
             assert.deepEqual(idling.failures, []);
@@ -321,7 +407,7 @@ await runPromise(
         );
 
         process.stdout.write(
-          "A thread kept one Pi session across messages, Stop, approvals and delegation, and closed it on a model change, rewind, deletion, idle timeout and shutdown.\n",
+          "A thread kept one Pi session across messages, Stop, approvals and delegation, and closed it on a model change, rewind, deletion, idle timeout, Stop while opening and shutdown.\n",
         );
       }),
     (directory) =>

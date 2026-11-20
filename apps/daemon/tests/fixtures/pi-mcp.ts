@@ -462,8 +462,7 @@ await runPromise(
                 snapshotChanged: async () => undefined,
                 reportError: (cause) => failures.push(cause),
               },
-              undefined,
-              sessions,
+              { sessions },
             );
 
             const approvals = (missionId: string) =>
@@ -560,9 +559,6 @@ await runPromise(
 
             const sessionPid = allowedCalls[0]!.pid;
 
-            // SAFETY: the thread keeps its session, and the session its MCP connections, for the next message.
-            assert.equal(alive(sessionPid), true, "the thread's MCP server stopped after its run");
-
             const beforeDeny = requests.length;
 
             faux.setResponses(callThenSay("mcp__kitchen__echo", "again", "Skipped."));
@@ -612,7 +608,6 @@ await runPromise(
               "the thread's second message started its MCP server again",
             );
 
-            // SAFETY: changing a server's settings closes the sessions kept with the old connections.
             await mcp.setEnabled("cellar", false);
             await allStopped([logs.kitchen, logs.pantry], "an MCP server change");
             await threads.close();

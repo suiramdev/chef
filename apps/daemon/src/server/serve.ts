@@ -98,6 +98,10 @@ export const serve = (
     const piExtensions = new PiExtensions({ dataDirectory: dataDir, database: store });
 
     const sessions = new LiveSessions();
+    const refreshSessions = () =>
+      void sessions
+        .refresh()
+        .catch((cause: unknown) => reportError("thread_sessions_refresh_failed", cause));
 
     const mcpServers = new McpServers({
       database: store,
@@ -105,10 +109,7 @@ export const serve = (
       dataDirectory: dataDir,
       changed: () =>
         void snapshots.changed().catch((cause: unknown) => reportError("mcp_failed", cause)),
-      reconfigured: () =>
-        void sessions
-          .refresh()
-          .catch((cause: unknown) => reportError("thread_sessions_refresh_failed", cause)),
+      reconfigured: refreshSessions,
     });
 
     const accounts = new AgentAccountManager(
@@ -138,8 +139,7 @@ export const serve = (
         snapshotChanged: () => snapshots.changed(),
         reportError: (cause) => reportError("thread_failed", cause),
       },
-      undefined,
-      sessions,
+      { sessions },
     );
 
     yield* attempt(() => threads.sweepAttachments());
@@ -173,6 +173,7 @@ export const serve = (
       terminals,
       mcpServers,
       piExtensions,
+      refreshSessions,
       rephraser,
       draftAssistant,
       commitMessages,
@@ -183,7 +184,7 @@ export const serve = (
         dataDir,
         shutdownController.signal,
         reportError,
-        (missionIds) => threads.discardSessions(missionIds),
+        (missionIds) => sessions.discardMissions(missionIds),
       ),
       refreshMission: missionRefresher(store, shutdownController.signal),
       broadcast,

@@ -49,8 +49,7 @@ export class ThreadManager {
     dataDirectory: string,
     private readonly accounts: AgentAccountManager,
     private readonly callbacks: ThreadCallbacks,
-    coalescing?: Coalescing,
-    sessions?: LiveSessions,
+    options: { readonly coalescing?: Coalescing; readonly sessions?: LiveSessions } = {},
   ) {
     this.attachments = new AttachmentService(database, dataDirectory);
     this.runs = new RunService({
@@ -61,8 +60,8 @@ export class ThreadManager {
       attachments: this.attachments,
       prompts: new PromptAssembler(database, dataDirectory),
       runTurn: runEngineTurn,
-      sessions,
-      coalescing,
+      sessions: options.sessions,
+      coalescing: options.coalescing,
       settled: (threadId, status) => this.settled(threadId, status),
     });
   }
@@ -421,15 +420,6 @@ export class ThreadManager {
 
   sweepAttachments(): Promise<void> {
     return this.attachments.sweepAttachments();
-  }
-
-  discardSessions(missionIds: ReadonlyArray<string>): Promise<void> {
-    return this.runs.discardSessions(missionIds);
-  }
-
-  // SAFETY: MCP servers, Pi extensions or skills changed; each thread's next run opens a session that loads them anew.
-  refreshSessions(): Promise<void> {
-    return this.runs.refreshSessions();
   }
 
   close(): Promise<void> {

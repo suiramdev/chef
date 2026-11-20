@@ -198,9 +198,14 @@ export async function piAccounts(
 
 type Approval = Extract<ThreadEvent, { type: "approval-requested" }>;
 
-type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
+export type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
 
-const terminal: ReadonlySet<string> = new Set(["completed", "failed", "cancelled", "interrupted"]);
+export const terminal: ReadonlySet<string> = new Set([
+  "completed",
+  "failed",
+  "cancelled",
+  "interrupted",
+]);
 
 export class Threads {
   readonly events: ThreadEvent[] = [];
@@ -242,8 +247,7 @@ export class Threads {
         snapshotChanged: async () => this.wake(),
         reportError: (cause) => this.failures.push(cause),
       },
-      options.coalescing,
-      options.sessions,
+      { coalescing: options.coalescing, sessions: options.sessions },
     );
   }
 

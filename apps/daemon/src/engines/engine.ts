@@ -160,6 +160,8 @@ export interface EngineSession {
   readonly resumeToken: Effect.Effect<Option.Option<ResumeToken>>;
   // SAFETY: true once a turn ended cleanly and nothing of it still runs, so the session can take another turn.
   readonly reusable: Effect.Effect<boolean>;
+  // SAFETY: whether what the session read from the workspace when it opened (AGENTS.md and the like) is still on disk; it reads the disk, so it is checked only before reusing the session.
+  readonly contextCurrent: Effect.Effect<boolean>;
 }
 
 export type GenerateKind = "title" | "rephrase" | "draft" | "commit-message" | "cook-assistant";

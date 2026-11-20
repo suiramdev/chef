@@ -28,6 +28,8 @@ export interface Services {
   readonly terminals: TerminalManager;
   readonly mcpServers: McpServers;
   readonly piExtensions: PiExtensions;
+  // SAFETY: MCP servers, Pi extensions or skills changed; each thread's next run opens a session that loads them anew.
+  readonly refreshSessions: () => void;
   readonly rephraser: PromptRephraser;
   readonly draftAssistant: DraftAssistant;
   readonly commitMessages: CommitMessageWriter;

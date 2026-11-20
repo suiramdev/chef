@@ -11,12 +11,13 @@ const defaultIdleMs = 10 * 60_000;
 // SAFETY: bounds how many idle sessions, and their MCP server processes, the daemon keeps at once; the least recently used one closes first.
 const defaultCapacity = 8;
 
-export interface SessionKeep {
+export interface SessionOwner {
+  readonly threadId: string;
+  readonly missionId: string;
+}
+
+export interface SessionKeep extends SessionOwner {
   readonly sessions: LiveSessions;
-  // SAFETY: the thread the session belongs to; one thread keeps at most one session.
-  readonly key: string;
-  // SAFETY: the Mission holding the thread, so deleting a Mission closes its threads' sessions.
-  readonly group: string;
 }
 
 interface RunBindings {
@@ -25,19 +26,23 @@ interface RunBindings {
 }
 
 interface Entry {
-  readonly key: string;
-  readonly group: string;
+  readonly threadId: string;
+  readonly missionId: string;
   readonly fingerprint: string;
   readonly scope: Scope.Closeable;
   readonly bindings: RunBindings;
   session: EngineSession | undefined;
-  token: string | null;
   leased: boolean;
   stale: boolean;
   closing: Promise<void> | undefined;
   lastUsed: number;
   timer: ReturnType<typeof setTimeout> | undefined;
 }
+
+const tokenOf = (session: EngineSession) =>
+  Effect.map(session.resumeToken, (token) =>
+    Option.getOrNull(Option.map(token, ({ value }) => value)),
+  );
 
 const ended = (text: string): Promise<AgentToolReply> => Promise.resolve({ text, isError: true });
 
@@ -97,31 +102,28 @@ export class LiveSessions {
 
   // SAFETY: the returned session belongs to the caller's scope for one run; closing that scope hands it back instead of closing it.
   lease(
-    keep: SessionKeep,
+    owner: SessionOwner,
     driver: EngineDriver,
     input: OpenSessionInput,
   ): Effect.Effect<EngineSession, EngineError, Scope.Scope> {
     return Effect.gen({ self: this }, function* () {
       const fingerprint = fingerprintOf(driver, input);
       const resume = Option.getOrUndefined(input.resume);
-      const current = this.entries.get(keep.key);
+      const current = this.entries.get(owner.threadId);
 
       // SAFETY: a thread runs one turn at a time; should a second run arrive anyway, it gets a session of its own that closes with it.
       if (this.closed || current?.leased) return yield* driver.openSession(input);
 
       if (current) {
-        const reusable =
-          !current.stale &&
-          !current.closing &&
-          current.session !== undefined &&
+        const session = yield* this.usable(current);
+
+        if (
+          session &&
           current.fingerprint === fingerprint &&
           resume?.resumeAt === undefined &&
-          (resume?.value ?? null) === current.token &&
-          (yield* current.session.reusable);
-
-        if (reusable && current.session) {
-          const session = current.session;
-
+          (resume?.value ?? null) === (yield* tokenOf(session)) &&
+          (yield* session.contextCurrent)
+        ) {
           this.take(current, input);
           yield* Effect.addFinalizer(() => this.release(current));
 
@@ -135,13 +137,12 @@ export class LiveSessions {
       }
 
       const entry: Entry = {
-        key: keep.key,
-        group: keep.group,
+        threadId: owner.threadId,
+        missionId: owner.missionId,
         fingerprint,
         scope: yield* Scope.make(),
         bindings: {},
         session: undefined,
-        token: null,
         leased: false,
         stale: false,
         closing: undefined,
@@ -149,7 +150,7 @@ export class LiveSessions {
         timer: undefined,
       };
 
-      this.entries.set(keep.key, entry);
+      this.entries.set(owner.threadId, entry);
       this.take(entry, input);
       // SAFETY: registered before opening, so a Stop that abandons the opening still closes what it started.
       yield* Effect.addFinalizer(() => this.release(entry));
@@ -163,23 +164,22 @@ export class LiveSessions {
         .pipe(Scope.provide(entry.scope));
 
       entry.session = session;
-      entry.token = Option.getOrNull(Option.map(yield* session.resumeToken, ({ value }) => value));
 
       return session;
     });
   }
 
   // SAFETY: a session in use closes once its run hands it back.
-  discard(key: string): Promise<void> {
-    const entry = this.entries.get(key);
+  discard(threadId: string): Promise<void> {
+    const entry = this.entries.get(threadId);
 
     return entry ? this.retire([entry]) : Promise.resolve();
   }
 
-  discardGroups(groups: ReadonlyArray<string>): Promise<void> {
-    const wanted = new Set(groups);
+  discardMissions(missionIds: ReadonlyArray<string>): Promise<void> {
+    const wanted = new Set(missionIds);
 
-    return this.retire([...this.entries.values()].filter((entry) => wanted.has(entry.group)));
+    return this.retire([...this.entries.values()].filter((entry) => wanted.has(entry.missionId)));
   }
 
   // SAFETY: what an engine loads when it opens a session (MCP servers, extensions, skills) changed; every session reopens before its next run so the run sees the change.
@@ -201,6 +201,16 @@ export class LiveSessions {
     entry.bindings.effortControl = input.effortControl;
   }
 
+  private usable(entry: Entry): Effect.Effect<EngineSession | undefined> {
+    return Effect.gen(function* () {
+      const session = entry.session;
+
+      return !entry.stale && !entry.closing && session && (yield* session.reusable)
+        ? session
+        : undefined;
+    });
+  }
+
   private release(entry: Entry): Effect.Effect<void> {
     return Effect.gen({ self: this }, function* () {
       entry.leased = false;
@@ -209,11 +219,8 @@ export class LiveSessions {
 
       const keep =
         !this.closed &&
-        !entry.stale &&
-        !entry.closing &&
-        this.entries.get(entry.key) === entry &&
-        entry.session !== undefined &&
-        (yield* entry.session.reusable);
+        this.entries.get(entry.threadId) === entry &&
+        (yield* this.usable(entry)) !== undefined;
 
       if (!keep) return yield* this.drop(entry);
 
@@ -252,7 +259,7 @@ export class LiveSessions {
       if (!entry.closing) {
         clearTimeout(entry.timer);
         entry.closing = Effect.runPromise(Scope.close(entry.scope, Exit.void)).finally(() => {
-          if (this.entries.get(entry.key) === entry) this.entries.delete(entry.key);
+          if (this.entries.get(entry.threadId) === entry) this.entries.delete(entry.threadId);
         });
       }
 

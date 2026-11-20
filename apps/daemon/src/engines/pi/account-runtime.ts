@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, delimiter, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { type EffortLevel, isClassifierModelApi } from "@chef/domain";
 import type { ClassifierApi, ClassifierModel } from "@earendil-works/pi-ai";
@@ -300,17 +301,8 @@ export class PiAccountRuntime {
       });
 
     const loaded = resourceLoader.getAgentsFiles().agentsFiles;
-    const contextCurrent = () => {
-      const current = sdk.loadProjectContextFiles({ cwd: request.cwd, agentDir });
-
-      return (
-        current.length === loaded.length &&
-        current.every(
-          (file, index) =>
-            file.path === loaded[index]?.path && file.content === loaded[index]?.content,
-        )
-      );
-    };
+    const contextCurrent = () =>
+      isDeepStrictEqual(sdk.loadProjectContextFiles({ cwd: request.cwd, agentDir }), loaded);
 
     return { session, bound, contextCurrent };
   }

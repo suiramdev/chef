@@ -1,4 +1,4 @@
-import { Effect, Match } from "effect";
+import { Effect, Exit, Match } from "effect";
 
 import { attempt } from "../../shared/errors";
 import { skillCatalog, skillLocation } from "../../skills/catalog";
@@ -24,7 +24,7 @@ const types = [
 export const isSkillCommand = commandsOf(types);
 
 export const skillCommand: Handler<CommandOf<(typeof types)[number]>> = (
-  { dataDir, piExtensions, shutdown, threads },
+  { dataDir, piExtensions, refreshSessions, shutdown },
   { id, send },
   command,
 ) =>
@@ -49,6 +49,12 @@ export const skillCommand: Handler<CommandOf<(typeof types)[number]>> = (
         return sent;
       }
 
+      // SAFETY: the skills CLI may already have changed some skills when it fails.
+      const partial =
+        command.type === "install-skill" ||
+        command.type === "update-skills" ||
+        command.type === "remove-skill";
+
       if (command.type !== "skill-catalog")
         yield* attempt(() =>
           Match.value(command).pipe(
@@ -64,7 +70,13 @@ export const skillCommand: Handler<CommandOf<(typeof types)[number]>> = (
             Match.when({ type: "remove-skill" }, ({ name }) => removeSkill(location, name, signal)),
             Match.exhaustive,
           ),
-        ).pipe(Effect.ensuring(Effect.promise(() => threads.refreshSessions())));
+        ).pipe(
+          Effect.onExit((exit) =>
+            Effect.sync(() => {
+              if (partial || Exit.isSuccess(exit)) refreshSessions();
+            }),
+          ),
+        );
 
       const catalog = yield* attempt(() => skillCatalog(location));
 
@@ -77,9 +89,11 @@ export const skillCommand: Handler<CommandOf<(typeof types)[number]>> = (
       const catalog = yield* attempt(() =>
         command.type === "pi-extension-catalog"
           ? piExtensions.catalog()
-          : piExtensions
-              .setEnabled(command.path, command.enabled)
-              .finally(() => threads.refreshSessions()),
+          : piExtensions.setEnabled(command.path, command.enabled).then((catalog) => {
+              refreshSessions();
+
+              return catalog;
+            }),
       );
 
       send({ id, type: "pi-extension-catalog", catalog });

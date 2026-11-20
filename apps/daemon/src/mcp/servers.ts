@@ -49,7 +49,7 @@ export interface McpServersOptions {
   readonly secrets: SecretStore;
   readonly dataDirectory: string;
   readonly changed: () => void;
-  // SAFETY: a server's settings or sign-in changed; agent sessions kept open with the old connections must reopen.
+  // SAFETY: an enabled server's settings or sign-in changed; agent sessions kept open with the old connections must reopen.
   readonly reconfigured?: () => void;
 }
 
@@ -99,9 +99,10 @@ export class McpServers implements PiMcpHost {
       transport: settings.transport.type,
     });
 
-    this.options.reconfigured?.();
-
-    if (settings.enabled) this.check(settings.name);
+    if (settings.enabled) {
+      this.options.reconfigured?.();
+      this.check(settings.name);
+    }
   }
 
   async update(input: McpServerInput): Promise<void> {
@@ -133,20 +134,25 @@ export class McpServers implements PiMcpHost {
     });
 
     this.statuses.delete(settings.name);
-    this.options.reconfigured?.();
 
-    if (settings.enabled) this.check(settings.name);
+    if (settings.enabled) {
+      this.options.reconfigured?.();
+      this.check(settings.name);
+    }
   }
 
   async remove(name: string): Promise<void> {
     this.signIns.get(name)?.abort();
+
+    const enabled = (await this.options.database.mcpServer(name))?.settings.enabled;
 
     if (!(await this.options.database.removeMcpServer(name))) throw missing();
     this.vault.forget(name);
     this.statuses.delete(name);
     this.checks.delete(name);
     log.info({ action: "mcp_server_removed", server: name });
-    this.options.reconfigured?.();
+
+    if (enabled) this.options.reconfigured?.();
   }
 
   async setEnabled(name: string, enabled: boolean): Promise<void> {
@@ -267,9 +273,10 @@ export class McpServers implements PiMcpHost {
     if (stored.settings.transport.type === "http")
       this.vault.remove(name, stored.settings.transport.url);
 
-    this.options.reconfigured?.();
-
-    if (stored.settings.enabled) this.check(name);
+    if (stored.settings.enabled) {
+      this.options.reconfigured?.();
+      this.check(name);
+    }
   }
 
   async session(scope: McpScope): Promise<PiMcpSetup> {

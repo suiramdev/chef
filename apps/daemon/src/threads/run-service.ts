@@ -207,15 +207,6 @@ export class RunService {
     await this.sessions.close();
   }
 
-  // SAFETY: the threads of deleted Missions, whose kept sessions would otherwise hold MCP server processes in their removed workspaces until they idle out.
-  discardSessions(missionIds: ReadonlyArray<string>): Promise<void> {
-    return this.sessions.discardGroups(missionIds);
-  }
-
-  refreshSessions(): Promise<void> {
-    return this.sessions.refresh();
-  }
-
   validate(
     mission: Mission,
     project: Project,

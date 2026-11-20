@@ -113,7 +113,6 @@ export function runEngineTurn<A, E>(
                 : undefined,
             })),
           ),
-          // SAFETY: an engine without Chef's delegate tool runs without delegation.
           delegate: driver.capabilities.tools.delegation ? request.delegate : undefined,
           effortControl: request.effortControl,
           systemPrompt: request.systemPrompt,

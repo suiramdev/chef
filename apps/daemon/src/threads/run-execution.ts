@@ -218,7 +218,7 @@ export async function executeRun(
           signal: run.controller.signal,
           protectedDirectories,
           mcp,
-          keep: { sessions: host.sessions, key: run.threadId, group: run.mission.id },
+          keep: { sessions: host.sessions, threadId: run.threadId, missionId: run.mission.id },
           effortControl: autoTurn?.control,
           delegate: delegable
             ? host.delegations.delegation(run, {

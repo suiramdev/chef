@@ -153,8 +153,9 @@ export const openPiSession = (
     let requests = 0;
     let closed = false;
     let turn: Turn | undefined;
-    let turns = 0;
+    let started = false;
     let failed = false;
+    const betweenTurns = () => started && !turn;
     let submitted: Option.Option<Schema.Json> = Option.none();
     let rejected = 0;
 
@@ -163,7 +164,7 @@ export const openPiSession = (
 
       return Effect.gen(function* () {
         // SAFETY: between turns no run is there to answer; a request then (an extension's late dialog) is refused like one on a closed session.
-        if (closed || (turns > 0 && !turn)) return closedApproval;
+        if (closed || betweenTurns()) return closedApproval;
         const decision = yield* Deferred.make<AgentApprovalDecision, unknown>();
         approvals.set(requestId, decision);
         yield* Queue.offer(
@@ -433,10 +434,10 @@ export const openPiSession = (
       const mapped = mapPiRecord(state, record);
       state = mapped.state;
 
-      const owner = turn;
-
       // SAFETY: what Pi still reports of a turn already ended (a stopped run settling) belongs to no turn; it must not reach the next one.
-      if (!owner && turns > 0) return;
+      if (betweenTurns()) return;
+
+      const owner = turn;
       offer(mapped.events);
 
       if (owner && Option.isSome(mapped.outcome)) finish(mapped.outcome.value, owner);
@@ -561,7 +562,7 @@ export const openPiSession = (
           };
 
           turn = owner;
-          turns += 1;
+          started = true;
           reading = queue;
           state = beginPiTurn(state);
           submitted = Option.none();
@@ -631,8 +632,7 @@ export const openPiSession = (
       turnEffort,
       resumeToken: Effect.succeed(resumeToken),
       // SAFETY: a failed turn may have left Pi or its extensions in a state nothing tested, and a stop whose abort never settled still runs; both close instead of serving another turn.
-      reusable: Effect.try(
-        () => !closed && !turn && !failed && !session.isStreaming && contextCurrent(),
-      ).pipe(Effect.orElseSucceed(() => false)),
+      reusable: Effect.sync(() => !closed && !turn && !failed && !session.isStreaming),
+      contextCurrent: Effect.try(contextCurrent).pipe(Effect.orElseSucceed(() => false)),
     } satisfies PiSession;
   });
