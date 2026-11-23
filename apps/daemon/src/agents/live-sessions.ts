@@ -83,6 +83,9 @@ const fingerprintOf = (driver: EngineDriver, input: OpenSessionInput) =>
         agentManager: input.agentManager !== undefined,
         systemPrompt: input.systemPrompt ?? null,
         instructions: input.instructions ?? null,
+        interfaces: input.interfaces
+          ? { reference: input.interfaces.reference, limit: input.interfaces.limit }
+          : null,
         tools: input.tools ?? null,
         schema: input.schema ?? null,
         agents: input.agents
