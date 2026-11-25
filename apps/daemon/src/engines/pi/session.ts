@@ -31,6 +31,7 @@ import {
 import { EngineOptionUnsupported } from "../options";
 import {
   chefExtension,
+  consultTool,
   delegateTool,
   effortTool,
   questionTool,
@@ -233,6 +234,7 @@ export const openPiSession = (
     const customTools = [
       ...(input.tools === undefined ? [questionTool(bridge)] : []),
       ...(input.delegate ? [delegateTool(input.delegate)] : []),
+      ...(input.agents && input.agents.roster.length > 0 ? [consultTool(input.agents)] : []),
       ...(effortControl ? [effortTool(effortControl)] : []),
       ...(input.schema
         ? [
@@ -256,7 +258,10 @@ export const openPiSession = (
           thinkingLevel: level,
           extension: chefExtension(bridge),
           customTools,
-          appendSystemPrompt: input.schema ? resultInstruction : undefined,
+          appendSystemPrompt:
+            [input.instructions, input.schema ? resultInstruction : undefined]
+              .filter((part) => part !== undefined)
+              .join("\n\n") || undefined,
           mcp: input.mcp,
           extensions,
           dialog,

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { ThreadEventInput } from "@chef/database";
+import type { MessageAuthor } from "@chef/domain";
 import { Deferred, Effect, Match, Semaphore, Stream, type Duration, type Scope } from "effect";
 
 import type { AgentApprovalDecision, AgentApprovalRequest } from "../agents/request";
@@ -22,6 +23,8 @@ export const deltaCoalescing: Coalescing = { window: "50 millis", size: 4096 };
 export interface ProjectorOptions {
   readonly messageId: string;
   readonly phase: "response" | "delegation";
+  // SAFETY: set when the reply is a bot's; Pi's replies stay unattributed, as they were before bots spoke.
+  readonly author?: MessageAuthor;
   readonly replyLimit: number;
   readonly emit: (events: ReadonlyArray<EventBody>) => Effect.Effect<void, unknown>;
   readonly approve: (
@@ -96,7 +99,11 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
 
         if (type === "message-delta") {
           if (!started) {
-            yield* options.emit([{ type: "message-start", messageId, role: "assistant" }]);
+            yield* options.emit([
+              options.author
+                ? { type: "message-start", messageId, role: "assistant", author: options.author }
+                : { type: "message-start", messageId, role: "assistant" },
+            ]);
 
             started = true;
           }

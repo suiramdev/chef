@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 
-import type { MessageAttachment, PromptQueue as PromptQueueView } from "@chef/domain";
+import {
+  messageContext,
+  type MessageAttachment,
+  type PromptQueue as PromptQueueView,
+} from "@chef/domain";
 import type { SendMessageCommand } from "@chef/protocol";
 
 export interface QueuedMessage {
@@ -109,7 +113,7 @@ export class PromptQueue {
       prompts: queue.messages.map(({ id, command, attachments }) => ({
         id,
         prompt: command.prompt,
-        context: { mentions: command.context.mentions, attachments },
+        context: messageContext(command.context, attachments),
       })),
     }));
   }

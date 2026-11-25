@@ -2,7 +2,13 @@ import { randomUUID } from "node:crypto";
 import { mkdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
-import { mentionedRepositoryId, type MessageContext, type Project } from "@chef/domain";
+import {
+  addressedAgents,
+  botAvailableIn,
+  mentionedRepositoryId,
+  type MessageContext,
+  type Project,
+} from "@chef/domain";
 import { Effect } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
@@ -11,6 +17,13 @@ import { EngineRegistry } from "../engines/registry";
 import type { BranchChoice } from "../missions/branches";
 import { attempt, runPromise } from "../shared/errors";
 import type { LocatedSkill } from "../skills/locate";
+import {
+  type AgentStage,
+  botReference,
+  chatSection,
+  piChatNote,
+  piReference,
+} from "./agent-service";
 import type { ApprovalScope } from "./approvals/rules";
 import { autoEffortTurn, classifierUsage, watchTurn } from "./auto-effort-monitor";
 import { autoEffortBand, resolveAutoEffort } from "./effort-resolver";
@@ -174,96 +187,127 @@ export async function executeRun(
         ? `Project context supplied by Chef (authoritative registry; never invent repository paths):\n${JSON.stringify({ projectId: project.id, projectName: project.name, mode: run.mission.mode, workingDirectory: { path: workingDirectory, repositoryId: current?.repositoryId ?? null }, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, checkoutPath: repository.repositoryPath, workspacePath: run.mission.workspaces.find((workspace) => workspace.repositoryId === repository.id)?.workspacePath ?? null })), activeRepositoryIds: repositoryIds.length > 0 ? repositoryIds : run.mission.workspaces.map((workspace) => workspace.repositoryId) })}\nYour current working directory is ${current ? "the workspace of the Repository with id workingDirectory.repositoryId" : "a Chef thread directory, not a Repository"}; every other Repository is only at its listed workspacePath, so address it by that path. Only operate in the listed non-null workspace paths. In worktree mode never change a Repository's original checkout. Ask for normal tool approvals when required.`
         : `Mission context supplied by Chef: this Mission isn't attached to any Project, so it has no Repositories. Your current working directory is a Chef thread directory (${workingDirectory}), not a Repository. Ask for normal tool approvals when required.`;
 
-      const model = run.mission.model ?? agent.defaultModel;
-      const { effort, autoBand, autoTurn } = await planEffort(host, run, agent, model, prompt);
-
-      const approve = host.approvals.permission(run, {
-        scope: approvalScope,
-        protectedDirectories,
-      });
-
-      const projection = makeEventProjector({
-        messageId,
-        phase: "response",
-        replyLimit: Number.POSITIVE_INFINITY,
-        emit: (events) => attempt(() => host.emit(run, events)),
-        approve: (approval) => attempt(() => approve(approval)),
-        ready: (token) =>
-          attempt(() =>
-            host.database.setThreadSession(run.threadId, token.value, workingDirectory),
-          ),
-        checkpoint: (sessionId, checkpoint) =>
-          attempt(() => host.database.setRunCheckpoint(run.id, sessionId, checkpoint)),
-        coalescing: host.coalescing,
-      });
-
-      projector = projection;
-
-      const delegable =
-        EngineRegistry.find(agent.account.harnessId)?.capabilities.tools.delegation ?? false;
-
-      // SAFETY: a Thread has no bot yet, so its runs reach every enabled MCP server; a bot's runs will pass { type: "bot", servers: bot.mcpServers }, and children inherit whichever scope their parent had.
-      const mcp: McpScope = { type: "enabled" };
-
-      await host.emit(run, [{ type: "run-status", status: "running", message: null }]);
-      await host.runTurn(
-        {
-          harnessId: agent.account.harnessId,
-          pi: agent.pi,
-          environment: agent.environment,
-          model,
-          effort,
-          cwd: workingDirectory,
-          resume: session?.sessionId ?? null,
-          resumeAt: session?.resumeAt ?? null,
-          signal: run.controller.signal,
-          protectedDirectories,
-          mcp,
-          keep: { sessions: host.sessions, threadId: run.threadId, missionId: run.mission.id },
-          effortControl: autoTurn?.control,
-          delegate: delegable
-            ? host.delegations.delegation(run, {
-                pi: agent.pi,
-                environment: agent.environment,
-                model,
-                effort,
-                cwd: workingDirectory,
-                approvalScope,
-                protectedDirectories,
-                mcp,
-                context,
-                auto: autoTurn
-                  ? {
-                      levels: autoBand,
-                      ceiling: agent.autoEffortCeiling,
-                      current: autoTurn.current,
-                    }
-                  : undefined,
-              })
-            : undefined,
-          prompt: `${context}\n${delegable ? "To hand a self-contained mission to a supervised child run, use only Chef's delegate tool.\n" : ""}To show the user a local image, such as a screenshot you captured, embed it in your reply as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${attached.section}\n\nUser prompt:\n${prompt}`,
-          userPrompt: prompt,
-          images: attached.images,
-        },
-        (session) => {
-          if (!autoTurn) {
-            run.steering = { session, projector: projection };
-
-            return projection.run(session);
-          }
-
-          const turnMonitor = autoTurn.start(session);
-
-          run.steering = { session, projector: projection, autoEffort: turnMonitor };
-
-          return watchTurn(turnMonitor, session, projection.run);
-        },
+      // SAFETY: a message goes to every agent among its recipients and mentions, each in a child run of its own, and to Pi when it is addressed or no available agent is; agents deleted or made unavailable since the message was checked are skipped.
+      const { bots } = await host.database.snapshot();
+      const roster = bots.filter((bot) => botAvailableIn(bot, project.id));
+      const addressed = addressedAgents(request);
+      const mentioned = addressed.botIds.flatMap(
+        (botId) => roster.find((bot) => bot.id === botId) ?? [],
       );
 
-      await Promise.allSettled([...run.children.values()].map((child) => child.finished));
-      const reply = projection.reply();
+      const piAnswers = addressed.pi || mentioned.length === 0;
+      const stage: AgentStage = {
+        account: agent,
+        cwd: workingDirectory,
+        protectedDirectories,
+        approvalScope,
+        context,
+        attached,
+        prompt,
+        roster,
+        addressed: [...(piAnswers ? [piReference] : []), ...mentioned.map(botReference)],
+      };
 
-      if (reply.started)
+      await host.emit(run, [{ type: "run-status", status: "running", message: null }]);
+      const replies = mentioned.map((bot) => host.agents.reply(run, bot, stage));
+
+      if (piAnswers) {
+        const model = run.mission.model ?? agent.defaultModel;
+        const { effort, autoBand, autoTurn } = await planEffort(host, run, agent, model, prompt);
+
+        const approve = host.approvals.permission(run, {
+          scope: approvalScope,
+          protectedDirectories,
+        });
+
+        const projection = makeEventProjector({
+          messageId,
+          phase: "response",
+          replyLimit: Number.POSITIVE_INFINITY,
+          emit: (events) => attempt(() => host.emit(run, events)),
+          approve: (approval) => attempt(() => approve(approval)),
+          ready: (token) =>
+            attempt(() =>
+              host.database.setThreadSession(run.threadId, token.value, workingDirectory),
+            ),
+          checkpoint: (sessionId, checkpoint) =>
+            attempt(() => host.database.setRunCheckpoint(run.id, sessionId, checkpoint)),
+          coalescing: host.coalescing,
+        });
+
+        projector = projection;
+
+        const delegable =
+          EngineRegistry.find(agent.account.harnessId)?.capabilities.tools.delegation ?? false;
+
+        // SAFETY: Pi is not a bot, so its runs reach every enabled MCP server; a bot's runs pass { type: "bot", servers: bot.mcpServers }, and children inherit whichever scope their parent had.
+        const mcp: McpScope = { type: "enabled" };
+
+        const chat = await host.prompts.chatContext(run.threadId, { type: "pi" }, run.id, !session);
+
+        const others = mentioned.map((bot) => bot.name);
+
+        await host.runTurn(
+          {
+            harnessId: agent.account.harnessId,
+            pi: agent.pi,
+            environment: agent.environment,
+            model,
+            effort,
+            cwd: workingDirectory,
+            resume: session?.sessionId ?? null,
+            resumeAt: session?.resumeAt ?? null,
+            signal: run.controller.signal,
+            protectedDirectories,
+            mcp,
+            keep: { sessions: host.sessions, threadId: run.threadId, missionId: run.mission.id },
+            effortControl: autoTurn?.control,
+            delegate: delegable
+              ? host.delegations.delegation(run, {
+                  pi: agent.pi,
+                  environment: agent.environment,
+                  model,
+                  effort,
+                  cwd: workingDirectory,
+                  approvalScope,
+                  protectedDirectories,
+                  mcp,
+                  context,
+                  auto: autoTurn
+                    ? {
+                        levels: autoBand,
+                        ceiling: agent.autoEffortCeiling,
+                        current: autoTurn.current,
+                      }
+                    : undefined,
+                })
+              : undefined,
+            agents: delegable ? host.agents.consultant(run, run, piReference, stage) : undefined,
+            prompt: `${context}\n${delegable ? "To hand a self-contained mission to a supervised child run, use only Chef's delegate tool.\n" : ""}${delegable ? piChatNote(roster) : ""}To show the user a local image, such as a screenshot you captured, embed it in your reply as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${chatSection(chat, !session)}${others.length ? `\n\nThe user also addressed this message to ${others.join(", ")}, who answer it separately in the chat.` : ""}${attached.section}\n\nUser prompt:\n${prompt}`,
+            userPrompt: prompt,
+            images: attached.images,
+          },
+          (session) => {
+            if (!autoTurn) {
+              run.steering = { session, projector: projection };
+
+              return projection.run(session);
+            }
+
+            const turnMonitor = autoTurn.start(session);
+
+            run.steering = { session, projector: projection, autoEffort: turnMonitor };
+
+            return watchTurn(turnMonitor, session, projection.run);
+          },
+        );
+      }
+
+      await Promise.allSettled(replies);
+      await Promise.allSettled([...run.children.values()].map((child) => child.finished));
+      const reply = projector?.reply();
+
+      if (reply?.started)
         await host.emit(run, [await host.endResponse(run, reply.messageId, reply.text)]);
 
       await titling;

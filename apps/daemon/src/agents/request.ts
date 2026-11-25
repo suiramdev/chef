@@ -54,6 +54,13 @@ export interface AgentDelegate {
   ): Promise<AgentToolReply>;
 }
 
+// SAFETY: lets an agent consult another agent of its chat; the consulted agent answers in a child run the chat folds away, and only its answer comes back as the tool result.
+export interface AgentConsult {
+  description: string;
+  roster: readonly string[];
+  ask(agent: string, message: string, signal: AbortSignal | undefined): Promise<AgentToolReply>;
+}
+
 export interface AgentEffortControl {
   request(direction: EffortDirection, reason: string): Promise<AgentToolReply>;
 }
@@ -83,6 +90,8 @@ export interface AgentRequest {
   signal: AbortSignal;
   schema?: { readonly [key: string]: Json };
   systemPrompt?: string;
+  // SAFETY: added after the engine's own system prompt, never replacing it, so a bot keeps the engine's tool guidance.
+  instructions?: string;
   onSession?(sessionId: string): Promise<void>;
   onText?(text: string): Promise<void>;
   onThinking?(text: string): Promise<void>;
@@ -91,6 +100,7 @@ export interface AgentRequest {
   onApproval(request: AgentApprovalRequest): Promise<AgentApprovalDecision>;
   tools?: readonly string[];
   delegate?: AgentDelegate;
+  agents?: AgentConsult;
   effortControl?: AgentEffortControl;
   mcp?: McpScope;
   // SAFETY: a thread's run keeps its engine session open for the thread's next run; any other run closes its session when it ends.

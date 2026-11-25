@@ -9,6 +9,7 @@ import type {
   Mission,
   MissionActivity,
 } from "@chef/domain";
+import { messageContext } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
 import { Effect } from "effect";
 
@@ -19,6 +20,7 @@ import type { Generate } from "../generation/generation";
 import type { BranchChoice } from "../missions/branches";
 import { attempt, runPromise } from "../shared/errors";
 import type { LocatedSkill } from "../skills/locate";
+import { AgentService } from "./agent-service";
 import { ApprovalBroker } from "./approvals/approval-broker";
 import type { AttachmentService } from "./attachment-service";
 import { DelegationService } from "./delegation-service";
@@ -63,6 +65,7 @@ export class RunService {
   private readonly settled?: (threadId: string, status: ThreadStatus) => void;
   private readonly approvals: ApprovalBroker<LiveRun>;
   private readonly delegations: DelegationService;
+  private readonly agents: AgentService;
   private readonly execution: RunHost;
 
   constructor(dependencies: RunServiceDependencies) {
@@ -96,6 +99,22 @@ export class RunService {
       reportError: (cause) => this.callbacks.reportError(cause),
     });
 
+    this.agents = new AgentService({
+      database: this.database,
+      prompts: this.prompts,
+      sessions: this.sessions,
+      coalescing: this.coalescing,
+      runTurn: this.runTurn,
+      closing: () => this.stopping,
+      permission: (run, policy) => this.approvals.permission(run, policy),
+      emit: (run, events) => this.emit(run, events),
+      serialize: (run, work) => this.serialize(run, work),
+      track: (run, update) => this.track(run, update),
+      publish: (event, threadId) => this.callbacks.publish(event, threadId),
+      reportError: (cause) => this.callbacks.reportError(cause),
+      endResponse: (run, messageId, text) => this.endResponse(run, messageId, text),
+    });
+
     this.execution = {
       database: this.database,
       dataDirectory: this.dataDirectory,
@@ -107,6 +126,7 @@ export class RunService {
       coalescing: this.coalescing,
       approvals: this.approvals,
       delegations: this.delegations,
+      agents: this.agents,
       closing: () => this.stopping,
       emit: (run, events) => this.emit(run, events),
       endResponse: (run, messageId, text) => this.endResponse(run, messageId, text),
@@ -320,10 +340,10 @@ export class RunService {
 
     this.runs.set(threadId, run);
     const start = events.find((event) => event.type === "message-start");
-    const context: MessageContext = {
-      mentions: requested.mentions,
-      attachments: (start?.type === "message-start" && start.context?.attachments) || [],
-    };
+    const context: MessageContext = messageContext(
+      requested,
+      (start?.type === "message-start" && start.context?.attachments) || [],
+    );
 
     for (const event of events) this.callbacks.publish(event, threadId);
     void executeRun(this.execution, run, project, agent, prompt, context, located, branches)

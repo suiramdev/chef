@@ -20,6 +20,7 @@ const developer = {
   instructions:
     "You are a software developer. Read the surrounding code before changing it, keep changes small and focused, match the existing style, and verify your work with the project's own checks before reporting back.",
   image: null,
+  avatar: null,
   harnessId: "pi",
   model: null,
   effort: null,

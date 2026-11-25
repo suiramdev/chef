@@ -1,5 +1,11 @@
 import type { Database } from "@chef/database";
-import { mentionedRepositoryId, type Mission, type Project } from "@chef/domain";
+import {
+  botAvailableIn,
+  addressedAgents,
+  mentionedRepositoryId,
+  type Mission,
+  type Project,
+} from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
 
 import { skillLocation } from "../skills/catalog";
@@ -54,6 +60,25 @@ export async function validatePrompt(
   const missionIds = new Set(
     mentions.flatMap(({ target }) => (target.type === "mission" ? [target.missionId] : [])),
   );
+
+  const botIds = addressedAgents(requested).botIds;
+
+  if (botIds.length > 0) {
+    const { bots } = await database.snapshot();
+
+    for (const botId of botIds) {
+      const bot = bots.find((item) => item.id === botId);
+
+      if (!bot || bot.archivedAt !== null)
+        throw new ThreadError(
+          "An agent this message is for was deleted. Choose another and try again.",
+          "context",
+        );
+
+      if (!botAvailableIn(bot, project.id))
+        throw new ThreadError(`${bot.name} isn't available in this project.`, "context");
+    }
+  }
 
   if (missionIds.size > 0) {
     const { missions } = await database.snapshot();

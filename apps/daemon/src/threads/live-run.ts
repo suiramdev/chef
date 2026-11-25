@@ -1,10 +1,11 @@
 import type { Database } from "@chef/database";
-import type { ThreadEvent, ThreadStatus } from "@chef/domain";
+import type { ChildRunKind, ThreadEvent, ThreadStatus } from "@chef/domain";
 
 import type { LiveSessions } from "../agents/live-sessions";
 import type { runEngineTurn } from "../agents/run";
 import type { EngineSession } from "../engines/engine";
 import type { Generate } from "../generation/generation";
+import type { AgentService } from "./agent-service";
 import type { ApprovalBroker, ApprovalRun } from "./approvals/approval-broker";
 import type { AutoEffortMonitor } from "./auto-effort-monitor";
 import type { DelegationService } from "./delegation-service";
@@ -18,6 +19,8 @@ export interface LiveRun extends ApprovalRun<LiveRun> {
   children: Map<string, LiveRun>;
   status: ThreadStatus;
   readonly threadId: string;
+  // SAFETY: what a child run is for; absent for a root run and for a delegated mission.
+  readonly kind?: ChildRunKind;
   steering?: { session: EngineSession; projector: EventProjector; autoEffort?: AutoEffortMonitor };
 }
 
@@ -38,6 +41,7 @@ export interface RunHost {
   readonly coalescing?: Coalescing;
   readonly approvals: ApprovalBroker<LiveRun>;
   readonly delegations: DelegationService;
+  readonly agents: AgentService;
   closing(): boolean;
   emit(run: LiveRun, events: readonly EventBody[]): Promise<void>;
   endResponse(run: LiveRun, messageId: string, text: string): Promise<EventBody>;
