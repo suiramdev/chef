@@ -1,4 +1,4 @@
-import { mentionedRepositoryId, threadApprovalMode } from "@chef/domain";
+import { botAvailableIn, mentionedRepositoryId, threadApprovalMode, type Bot } from "@chef/domain";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
@@ -40,7 +40,16 @@ import { WorkspaceOptions, type WorkspaceMode } from "./WorkspaceOptions";
 
 const seededVisits = new Set<string>();
 
-export function NewMissionComposer({ initialProjectId }: { initialProjectId?: string }) {
+const noProject = "none";
+
+// SAFETY: with an agent, the mission starts addressed to it alone: its first message goes to the agent, which answers on its own model, and only Projects the agent works in are offered.
+export function NewMissionComposer({
+  initialProjectId,
+  agent,
+}: {
+  initialProjectId?: string;
+  agent?: Bot;
+}) {
   const { view } = useDesktopState();
   const navigate = useNavigate();
   const tab = usePageTab();
@@ -48,10 +57,16 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
   const seededPrompt = useLocation({ select: (location) => location.state.newMissionPrompt });
   const seededDraftId = useLocation({ select: (location) => location.state.newMissionDraftId });
   const id = useId();
-  const projects =
+  const activeProjects =
     view.status === "ready"
       ? view.snapshot.projects.filter((project) => project.archivedAt === null)
       : [];
+
+  const projects = agent
+    ? activeProjects.filter((project) => botAvailableIn(agent, project.id))
+    : activeProjects;
+
+  const offersNoProject = agent !== undefined && botAvailableIn(agent, null);
 
   const agentAccounts = view.status === "ready" ? view.snapshot.agentAccounts : [];
   const initialProject =
@@ -258,6 +273,11 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
         .filter(([repositoryId]) => preparedRepositoryIds.includes(repositoryId))
         .map(([repositoryId, branch]) => ({ repositoryId, branch }));
 
+    const written = promptContext(prompt, attachments);
+    const context = agent
+      ? { ...written, recipients: [{ type: "bot" as const, botId: agent.id }] }
+      : written;
+
     submitting.current = true;
     setBusy(true);
     setError(undefined);
@@ -269,22 +289,27 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
         agentAccountId: selectedAccount.id,
         mode: mode === "checkout" ? "checkout" : "worktree",
         prompt: prompt.text,
-        context: promptContext(prompt, attachments),
+        context,
         draftId: draftId ?? undefined,
-        model,
-        effort: traits.effort,
-        effortAuto: traits.auto && catalog.hasClassifier,
+        model: agent ? null : model,
+        effort: agent ? null : traits.effort,
+        effortAuto: !agent && traits.auto && catalog.hasClassifier,
         approvalMode:
           view.status === "ready" ? threadApprovalMode(view.snapshot.threadSettings) : "auto",
         baseBranches: mode === "worktree" ? chosen(baseBranches) : [],
         existingBranches: mode === "branch" ? chosen(existingBranches) : [],
       });
 
+      if (agent) {
+        setPrompt(emptyComposerValue);
+        setAttachments([]);
+      }
+
       if (current.current)
         await navigate({
           to: "/missions/$missionId",
           params: { missionId: response.missionId },
-          state: tab ? { replacesTab: tab } : undefined,
+          state: tab && !agent ? { replacesTab: tab } : undefined,
         });
       else {
         setPrompt(emptyComposerValue);
@@ -310,14 +335,22 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
   }
 
   return (
-    <section aria-label="New mission" className="relative mx-auto w-full max-w-3xl px-6 pt-52 pb-6">
+    <section
+      aria-label={agent ? `New mission with ${agent.name}` : "New mission"}
+      className={`relative mx-auto w-full max-w-3xl px-6 pb-6 ${agent ? "pt-6" : "pt-52"}`}
+    >
       <h1 className="mb-6 text-center text-3xl font-semibold tracking-tight text-balance text-shadow-sm text-shadow-background">
-        What are we cooking today in{" "}
+        {agent ? `What should ${agent.name} cook today in` : "What are we cooking today in"}{" "}
         <Select
-          items={projects.map((item) => ({ value: item.id, label: item.name }))}
+          items={[
+            ...projects.map((item) => ({ value: item.id, label: item.name })),
+            ...(offersNoProject ? [{ value: noProject, label: "No project" }] : []),
+          ]}
           value={projectId}
           disabled={busy || projects.length === 0}
-          onValueChange={changeProject}
+          onValueChange={(value) => {
+            if (value !== noProject) changeProject(value);
+          }}
         >
           <InlineSelectTrigger
             ref={(element) => {
@@ -335,6 +368,13 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
                 {item.name}
               </SelectItem>
             ))}
+            {offersNoProject && (
+              // SAFETY: missions outside a Project are not supported by the local service yet; the option shows where they will start once they are.
+              <SelectItem value={noProject} disabled>
+                No project
+                <span className="ms-auto text-xs text-muted-foreground">Soon</span>
+              </SelectItem>
+            )}
           </SelectContent>
         </Select>{" "}
         ?
@@ -343,15 +383,25 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
         <Empty>
           <EmptyHeader>
             <EmptyTitle>
-              <h2>Create a Project to start</h2>
+              <h2>
+                {agent && activeProjects.length > 0
+                  ? `${agent.name} isn’t available in your Projects`
+                  : "Create a Project to start"}
+              </h2>
             </EmptyTitle>
             <EmptyDescription>
-              Projects group your work. Repositories are optional.
+              {agent && activeProjects.length > 0
+                ? offersNoProject
+                  ? `${agent.name} works outside Projects. Missions without a Project are coming soon.`
+                  : `Make ${agent.name} available in a Project to start a mission with it.`
+                : "Projects group your work. Repositories are optional."}
             </EmptyDescription>
           </EmptyHeader>
-          <EmptyContent>
-            <Button render={<Link to="/settings/projects" />}>Manage Projects</Button>
-          </EmptyContent>
+          {!(agent && activeProjects.length > 0) && (
+            <EmptyContent>
+              <Button render={<Link to="/settings/projects" />}>Manage Projects</Button>
+            </EmptyContent>
+          )}
         </Empty>
       ) : (
         <PromptComposer
@@ -365,42 +415,48 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
           agentAccountId={selectedAccount?.id ?? null}
           repositories={project?.repositories ?? []}
           onSubmit={() => void submit()}
-          formLabel="New mission"
+          formLabel={agent ? `New mission with ${agent.name}` : "New mission"}
           label="Prompt"
-          placeholder="What would you like to work on? @ for agents, repositories and files, / for skills"
+          placeholder={
+            agent
+              ? `What should ${agent.name} work on? @ for agents, repositories and files, / for skills`
+              : "What would you like to work on? @ for agents, repositories and files, / for skills"
+          }
           disabled={busy || view.status !== "ready"}
           blocked={selectedLoading}
           error={error?.field === "prompt" ? error.message : undefined}
           autoFocus
           controls={
-            <>
-              <ModelSelector
-                value={agentAccountId ? { agentAccountId, model } : null}
-                onValueChange={(choice, entry) => {
-                  setAgentAccountId(choice.agentAccountId);
-                  setModel(choice.model);
-                  setTraits((current) => supportedTraits(entry, current, catalog.hasClassifier));
-                  setError(undefined);
-                }}
-                placeholder={accountsLoading ? "Checking providers…" : "No available provider"}
-                disabled={busy || available.length === 0}
-                triggerProps={{
-                  id: `${id}-account`,
-                  "aria-invalid": error?.field === "account",
-                  "aria-describedby": prerequisite ? `${id}-account-error` : undefined,
-                }}
-              />
-              <ComposerControlSeparator />
-              <TraitsControl
-                model={selectedModel}
-                value={traits}
-                defaultEffort={model === null ? catalog.default.effort : null}
-                defaultAuto={model === null && catalog.default.effortAuto}
-                autoAvailable={catalog.hasClassifier}
-                onValueChange={setTraits}
-                disabled={busy}
-              />
-            </>
+            agent ? undefined : (
+              <>
+                <ModelSelector
+                  value={agentAccountId ? { agentAccountId, model } : null}
+                  onValueChange={(choice, entry) => {
+                    setAgentAccountId(choice.agentAccountId);
+                    setModel(choice.model);
+                    setTraits((current) => supportedTraits(entry, current, catalog.hasClassifier));
+                    setError(undefined);
+                  }}
+                  placeholder={accountsLoading ? "Checking providers…" : "No available provider"}
+                  disabled={busy || available.length === 0}
+                  triggerProps={{
+                    id: `${id}-account`,
+                    "aria-invalid": error?.field === "account",
+                    "aria-describedby": prerequisite ? `${id}-account-error` : undefined,
+                  }}
+                />
+                <ComposerControlSeparator />
+                <TraitsControl
+                  model={selectedModel}
+                  value={traits}
+                  defaultEffort={model === null ? catalog.default.effort : null}
+                  defaultAuto={model === null && catalog.default.effortAuto}
+                  autoAvailable={catalog.hasClassifier}
+                  onValueChange={setTraits}
+                  disabled={busy}
+                />
+              </>
+            )
           }
           submit={
             <>

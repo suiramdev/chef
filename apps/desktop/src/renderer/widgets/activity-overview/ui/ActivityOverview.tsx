@@ -1,7 +1,7 @@
 import { IconArrowDownRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowDownRight";
 import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
 import { IconClock } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconClock";
-import type { ActivityDay, Project } from "@chef/domain";
+import type { ActivityDay, Bot, Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
   Select,
@@ -58,15 +58,27 @@ function formatSpend(amount: number) {
   return amount > 0 && amount < 0.01 ? "<$0.01" : dollars.format(amount);
 }
 
-const metrics: ReadonlyArray<{
+type Agent = Pick<Bot, "id" | "name">;
+
+const metrics = (
+  agent: Agent | undefined,
+): ReadonlyArray<{
   key: keyof Totals;
   label: string;
   format(value: number): string;
   directionIsNeutral?: boolean;
-}> = [
-  { key: "missions", label: "Missions started", format: (value) => counts.format(value) },
-  { key: "prompts", label: "Prompts sent", format: (value) => counts.format(value) },
-  { key: "durationMs", label: "Agent time", format: formatDuration },
+}> => [
+  {
+    key: "missions",
+    label: agent ? "Missions joined" : "Missions started",
+    format: (value) => counts.format(value),
+  },
+  {
+    key: "prompts",
+    label: agent ? `Prompts to ${agent.name}` : "Prompts sent",
+    format: (value) => counts.format(value),
+  },
+  { key: "durationMs", label: agent ? "Working time" : "Agent time", format: formatDuration },
   { key: "costUsd", label: "Spend", format: formatSpend, directionIsNeutral: true },
 ];
 
@@ -83,14 +95,14 @@ type Load =
   | { status: "ready"; days: ReadonlyArray<ActivityDay> }
   | { status: "error"; days?: ReadonlyArray<ActivityDay> };
 
-function useActivity(projectId: string | null, revision: string) {
+function useActivity(projectId: string | null, botId: string | undefined, revision: string) {
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let current = true;
     setLoad((previous) => ({ status: "loading", days: previous.days }));
-    desktop.activity(projectId).then(
+    desktop.activity(projectId, botId).then(
       (days) => current && setLoad({ status: "ready", days }),
       () => current && setLoad((previous) => ({ status: "error", days: previous.days })),
     );
@@ -98,7 +110,7 @@ function useActivity(projectId: string | null, revision: string) {
     return () => {
       current = false;
     };
-  }, [projectId, revision, attempt]);
+  }, [projectId, botId, revision, attempt]);
 
   return { load, retry: () => setAttempt((value) => value + 1) };
 }
@@ -164,16 +176,22 @@ function Stat({
   );
 }
 
-function ActivityHeatmap({ days }: { days: ReadonlyArray<ActivityDay> }) {
+function ActivityHeatmap({
+  days,
+  recipient,
+}: {
+  days: ReadonlyArray<ActivityDay>;
+  recipient: string;
+}) {
   const map = heatmap(days);
   const monthLabels = new Map(map.months.map((month) => [month.week, month.label]));
   const [hovered, setHovered] = useState<{ date: string; prompts: number } | null>(null);
 
   const summary = hovered
-    ? `${plural(hovered.prompts, "prompt")} on ${fullDay.format(parseDay(hovered.date))}`
+    ? `${plural(hovered.prompts, "prompt")}${recipient} on ${fullDay.format(parseDay(hovered.date))}`
     : map.total === 0
-      ? "No prompts in the last year yet"
-      : `${plural(map.total, "prompt")} in the last year`;
+      ? `No prompts${recipient} in the last year yet`
+      : `${plural(map.total, "prompt")}${recipient} in the last year`;
 
   return (
     <div className="flex flex-col gap-3">
@@ -278,7 +296,13 @@ function Highlights({ days }: { days: ReadonlyArray<ActivityDay> }) {
   );
 }
 
-export function ActivityOverview({ projects }: { projects: ReadonlyArray<Project> }) {
+export function ActivityOverview({
+  projects,
+  agent,
+}: {
+  projects: ReadonlyArray<Project>;
+  agent?: Agent;
+}) {
   const { view } = useDesktopState();
   const [period, setPeriod] = useState<Period>("week");
   const [projectChoice, setProjectChoice] = useState<string>(allProjects);
@@ -290,7 +314,7 @@ export function ActivityOverview({ projects }: { projects: ReadonlyArray<Project
     "",
   )}`;
 
-  const { load, retry } = useActivity(projectId, revision);
+  const { load, retry } = useActivity(projectId, agent?.id, revision);
   const comparison = load.days ? compareWithSameStretchOfPreviousPeriod(load.days, period) : null;
 
   return (
@@ -358,7 +382,7 @@ export function ActivityOverview({ projects }: { projects: ReadonlyArray<Project
         </div>
       )}
       <dl className="grid grid-cols-2 gap-x-5 gap-y-6 sm:grid-cols-4">
-        {metrics.map((metric) => (
+        {metrics(agent).map((metric) => (
           <Stat
             key={metric.key}
             label={metric.label}
@@ -384,7 +408,7 @@ export function ActivityOverview({ projects }: { projects: ReadonlyArray<Project
       </dl>
       {load.days && (
         <>
-          <ActivityHeatmap days={load.days} />
+          <ActivityHeatmap days={load.days} recipient={agent ? ` to ${agent.name}` : ""} />
           <Highlights days={load.days} />
         </>
       )}

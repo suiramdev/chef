@@ -6,9 +6,9 @@ import { toast } from "sonner";
 
 import { desktop, useDesktopState } from "../../../shared/api";
 import { useWallpaper } from "../../../shared/model";
-import { ActivityOverview } from "./ActivityOverview";
-import { DitherHero } from "./DitherHero";
-import { NewMissionComposer } from "./NewMissionComposer";
+import { ActivityOverview } from "../../../widgets/activity-overview";
+import { DitherHero } from "../../../widgets/dither-hero";
+import { NewMissionComposer } from "../../../widgets/new-mission";
 
 function EmptyState({
   icon,
