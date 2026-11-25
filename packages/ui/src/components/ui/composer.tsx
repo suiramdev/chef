@@ -12,6 +12,7 @@ import {
   useFloating,
 } from "@floating-ui/react-dom"
 import { createPortal } from "react-dom"
+import { IconAgent } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgent"
 import { IconArrowShareLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowShareLeft"
 import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp"
 import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall"
@@ -342,6 +343,7 @@ type ComposerMentionKind =
   | "mission"
   | "message"
   | "image"
+  | "agent"
 
 type ComposerMentionData = {
   key: string
@@ -361,6 +363,7 @@ const mentionIcons: Record<ComposerMentionKind, React.ReactNode> = {
   mission: <IconBubbleText aria-hidden="true" />,
   message: <IconArrowShareLeft aria-hidden="true" />,
   image: <IconImages1 aria-hidden="true" />,
+  agent: <IconAgent aria-hidden="true" />,
 }
 
 type ComposerMentionProps = Omit<
@@ -369,12 +372,15 @@ type ComposerMentionProps = Omit<
 > & {
   mention: ComposerMentionData
   focusable?: boolean
+  /** "chip" inside the editor; "link" inside sent messages, read as inline text. */
+  variant?: "chip" | "link"
 }
 
 function ComposerMention({
   className,
   mention,
   focusable = true,
+  variant = "chip",
   ...props
 }: ComposerMentionProps) {
   const hasTooltip = mention.title != null || mention.description != null
@@ -383,9 +389,12 @@ function ComposerMention({
     <span
       data-slot="composer-mention"
       data-kind={mention.kind}
+      data-variant={variant}
       tabIndex={focusable && hasTooltip ? 0 : undefined}
       className={cn(
-        "inline-flex max-w-full items-baseline gap-1 rounded-md bg-primary/10 px-1 py-px align-baseline leading-[1.25] whitespace-nowrap text-foreground ring-1 ring-primary/25 outline-none ring-inset select-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-primary/25 dark:ring-primary/60",
+        variant === "link"
+          ? "inline-flex max-w-full items-baseline gap-0.5 rounded-sm align-baseline font-medium whitespace-nowrap text-primary underline decoration-primary/40 underline-offset-2 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:text-primary-foreground [&_svg]:pointer-events-none [&_svg]:size-[1em] [&_svg]:shrink-0 [&_svg]:self-center"
+          : "inline-flex max-w-full items-baseline gap-1 rounded-md bg-primary/10 px-1 py-px align-baseline leading-[1.25] whitespace-nowrap text-foreground ring-1 ring-primary/25 outline-none ring-inset select-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-primary/25 dark:ring-primary/60",
         "[&_svg]:pointer-events-none [&_svg]:size-[1.0625em] [&_svg]:shrink-0 [&_svg]:self-center [&_svg]:text-primary dark:[&_svg]:text-foreground",
         className
       )}
@@ -396,6 +405,7 @@ function ComposerMention({
         data-slot="composer-mention-label"
         className="max-w-64 min-w-0 truncate"
       >
+        {mention.text.startsWith("@") && !mention.label.startsWith("@") ? "@" : null}
         {mention.label}
         {mention.kind === "skill" ? (
           <span className="text-muted-foreground"> skill</span>
