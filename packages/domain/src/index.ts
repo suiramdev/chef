@@ -1444,6 +1444,8 @@ export const ThreadEvent = Schema.Union([
     kind: Schema.optional(ChildRunKind),
     agent: Schema.optional(AgentReference),
     requestedBy: Schema.optional(AgentReference),
+    // SAFETY: the run of the agent that asked, so a request one consulted agent passes on to another shows inside the exchange it came from.
+    requesterRunId: Schema.optional(UUID),
   }),
   Schema.Struct({
     ...ThreadIdentity,

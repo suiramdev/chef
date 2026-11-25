@@ -31,7 +31,8 @@ type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
 const speakerOf = (context: Parameters<Extract<FauxResponseStep, Function>>[0]) => {
   const transcript = JSON.stringify(context.messages);
 
-  for (const name of ["Dev", "Reviewer"]) if (transcript.includes(`You are ${name}, `)) return name;
+  for (const name of ["Dev", "Reviewer", "Tester", "Writer"])
+    if (transcript.includes(`You are ${name}, `)) return name;
 
   return "Pi";
 };
@@ -64,6 +65,7 @@ await runPromise(
             const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
             const threads = new Threads(database, dataDirectory, accounts);
             const prompts = new Map<string, string[]>();
+            const contexts = new Map<string, string[]>();
             const answers = new Map<string, FauxResponseStep[]>();
 
             const routed: FauxResponseStep = (context, ...rest) => {
@@ -71,6 +73,7 @@ await runPromise(
               const asked = context.messages.filter((message) => message.role === "user").map(said);
 
               prompts.set(speaker, [...(prompts.get(speaker) ?? []), asked.at(-1) ?? ""]);
+              contexts.set(speaker, [...(contexts.get(speaker) ?? []), JSON.stringify(context)]);
               const step = answers.get(speaker)?.shift();
 
               assert.ok(step, `${speaker} answered a call the test never scripted`);
@@ -260,6 +263,81 @@ await runPromise(
 
             assert.doesNotMatch(devPrompt, /\[Pi\]: Pi here\./);
 
+            // SAFETY: a consulted agent passes work on down a chain (Dev → Reviewer → Tester → Writer), never back to an agent waiting on it, and the chain stops at its depth limit.
+            expect(
+              "Dev",
+              act(
+                fauxToolCall("ask_agent", { agent: "Reviewer", message: "Review the new shelf." }),
+              ),
+              reply("Shelf shipped, reviewed and tested."),
+            );
+
+            expect(
+              "Reviewer",
+              act(fauxToolCall("ask_agent", { agent: "Tester", message: "Test the new shelf." })),
+              reply("Reviewed; Tester says it holds."),
+            );
+
+            expect(
+              "Tester",
+              act(fauxToolCall("ask_agent", { agent: "Dev", message: "Who built it?" })),
+              act(fauxToolCall("ask_agent", { agent: "Writer", message: "Log the test." })),
+              reply("It holds 20 kg."),
+            );
+
+            expect("Writer", reply("Logged."));
+
+            const chained = await send(mission, "@Dev build a shelf and get it checked", [
+              { start: 0, end: 4, target: { type: "bot", botId: dev.id } },
+            ]);
+
+            const [builder] = replies(chained).filter((event) => event.kind === "reply");
+            const relay = replies(chained).filter((event) => event.kind === "consult");
+
+            assert.ok(builder);
+            assert.deepEqual(
+              relay.map((event) => [event.requestedBy?.name, event.agent?.name, event.mission]),
+              [
+                ["Dev", "Reviewer", "Review the new shelf."],
+                ["Reviewer", "Tester", "Test the new shelf."],
+                ["Tester", "Writer", "Log the test."],
+              ],
+              "each agent hands the work on to the next",
+            );
+
+            assert.deepEqual(
+              relay.map((event) => event.requesterRunId),
+              [builder.runId, relay[0]!.runId, relay[1]!.runId],
+              "each request records the run that asked it",
+            );
+
+            assert.deepEqual(
+              [builder, ...relay].map((event) => textOf(event.runId)),
+              [
+                "Shelf shipped, reviewed and tested.",
+                "Reviewed; Tester says it holds.",
+                "It holds 20 kg.",
+                "Logged.",
+              ],
+            );
+
+            assert.match(
+              prompts.get("Tester")?.[0] ?? "",
+              /Reviewer asks you privately:\nTest the new shelf\.[\s\S]*Dev and Reviewer are waiting on your answer and can't be asked\./,
+            );
+
+            assert.match(
+              contexts.get("Tester")?.[1] ?? "",
+              /ask_agent[^]*agent: expected one of \[\\"Pi\\",\\"Designer\\",\\"Writer\\"\][^]*"isError":true/,
+              "an agent can't ask back one waiting on it",
+            );
+
+            assert.doesNotMatch(
+              contexts.get("Writer")?.[0] ?? "",
+              /ask_agent/,
+              "the last agent of a full chain can't pass work on",
+            );
+
             expect("Dev", reply("Dev again."));
 
             const continued = await send(
@@ -295,6 +373,7 @@ await runPromise(
             assert.match(piPrompt, /since you last replied[\s\S]*\[Dev\]: Dev reporting\./);
             assert.match(piPrompt, /\[Reviewer\]: Reviewer reporting\./);
             assert.doesNotMatch(piPrompt, /\[Reviewer\]: Safe\./, "consults stay private");
+            assert.doesNotMatch(piPrompt, /It holds 20 kg\./, "so do the requests agents pass on");
             assert.equal(pi.unanswered(), 0);
             assert.deepEqual(threads.failures, []);
 
