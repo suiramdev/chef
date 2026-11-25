@@ -317,9 +317,18 @@ function AgentsGroup({ view }: { view: DesktopView }) {
     view.status === "ready" ? view.snapshot.bots.filter((bot) => bot.archivedAt === null) : [];
 
   return (
-    <SidebarGroup>
+    <Collapsible defaultOpen render={<SidebarGroup />}>
       <div className="flex items-center justify-between pr-1 group-data-[collapsible=icon]:hidden">
-        <SidebarGroupLabel className="h-7">Agents</SidebarGroupLabel>
+        <SidebarGroupLabel
+          className="group/agents-trigger h-7 gap-1 hover:text-sidebar-foreground"
+          render={<CollapsibleTrigger />}
+        >
+          Agents
+          <IconChevronRight
+            aria-hidden="true"
+            className="size-1.5! transition-transform group-data-panel-open/agents-trigger:rotate-90"
+          />
+        </SidebarGroupLabel>
         <Tooltip>
           <TooltipTrigger
             render={
@@ -338,7 +347,7 @@ function AgentsGroup({ view }: { view: DesktopView }) {
           <TooltipContent>Add agent</TooltipContent>
         </Tooltip>
       </div>
-      <SidebarGroupContent>
+      <CollapsibleContent render={<SidebarGroupContent />}>
         {view.status === "ready" && agents.length === 0 ? (
           <p className="py-1 pr-2 pl-2 text-xs text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">
             No agents yet. Messages go to Pi.
@@ -355,7 +364,7 @@ function AgentsGroup({ view }: { view: DesktopView }) {
             ))}
           </SidebarMenu>
         )}
-      </SidebarGroupContent>
+      </CollapsibleContent>
       <AgentSheet
         agent={editing?.agent}
         open={editing !== null}
@@ -373,7 +382,7 @@ function AgentsGroup({ view }: { view: DesktopView }) {
           }}
         />
       )}
-    </SidebarGroup>
+    </Collapsible>
   );
 }
 
