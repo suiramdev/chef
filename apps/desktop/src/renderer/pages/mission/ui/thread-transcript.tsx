@@ -1,18 +1,30 @@
 import type { ReactNode } from "react";
 
+// SAFETY: chat layout. The user's messages sit right; every agent reply sits left in its own bubble, with the author's avatar and name beside it when known.
 export function Message({
   from,
   label,
+  author,
   context,
   actions,
   children,
 }: {
   from: "user" | "assistant" | "system";
   label: string;
+  author?: { readonly name: string; readonly avatar: ReactNode };
   context?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
 }) {
+  const bubble = (
+    <div
+      data-slot="message-content"
+      className={`min-w-0 rounded-2xl bg-muted px-3.5 py-2 ${from === "user" ? "max-w-11/12" : "max-w-full space-y-2"}`}
+    >
+      {children}
+    </div>
+  );
+
   return (
     <article
       data-slot="message"
@@ -21,13 +33,25 @@ export function Message({
       className={`group/message flex w-full flex-col gap-1.5 offscreen-entry ${from === "user" ? "items-end" : "items-start"}`}
     >
       {context}
-      <div
-        data-slot="message-content"
-        className={`min-w-0 ${from === "user" ? "max-w-11/12 rounded-xl bg-muted px-3 py-1.5" : "w-full space-y-2"}`}
-      >
-        {children}
-      </div>
-      {actions}
+      {author ? (
+        <div className="flex w-full min-w-0 items-start gap-2.5">
+          <span aria-hidden="true" className="mt-0.5 shrink-0">
+            {author.avatar}
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+            <p data-slot="message-author" className="text-xs font-medium text-muted-foreground">
+              {author.name}
+            </p>
+            {bubble}
+            {actions}
+          </div>
+        </div>
+      ) : (
+        <>
+          {bubble}
+          {actions}
+        </>
+      )}
     </article>
   );
 }

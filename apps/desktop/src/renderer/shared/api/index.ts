@@ -1,6 +1,7 @@
 import {
   type ActivityDay,
   AgentAccountLogin,
+  type Bot,
   TerminalEvent,
   ThreadEvent,
   ThreadId,
@@ -40,6 +41,7 @@ import {
   type Push,
   type RemoteListener,
   type AgentAccountLoginCommand,
+  type BotCommand,
   type CreateProjectCommand,
   type GenerateCommitMessageCommand,
   type ImproveDraftCommand,
@@ -141,6 +143,20 @@ async function acknowledge(command: Command): Promise<MessageDelivery> {
 export const desktop = {
   mcpServer: async (
     command: Exclude<McpServerCommand, { type: "list-mcp-servers" }>,
+  ): Promise<Snapshot> => {
+    const response = await send(command);
+
+    if (response.type !== "snapshot") throw new Error("Unexpected response from the local service");
+    return response.snapshot;
+  },
+  createBot: async (command: Extract<BotCommand, { type: "create-bot" }>): Promise<Bot> => {
+    const response = await send(command);
+
+    if (response.type !== "bot") throw new Error("Unexpected response from the local service");
+    return response.bot;
+  },
+  changeBot: async (
+    command: Extract<BotCommand, { type: "update-bot" | "archive-bot" }>,
   ): Promise<Snapshot> => {
     const response = await send(command);
 

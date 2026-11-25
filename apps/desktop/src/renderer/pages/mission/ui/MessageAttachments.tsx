@@ -299,6 +299,7 @@ export function ImageMention({
     <>
       <ComposerMention
         mention={mention}
+        variant="link"
         role="button"
         aria-label={`Open image ${attachment.name}`}
         className="cursor-zoom-in"

@@ -1,4 +1,7 @@
 import {
+  type AgentReference,
+  type MessageAuthor,
+  messageAuthor,
   type ThreadEvent,
   type ThreadStatus,
   type MessageContext,
@@ -16,6 +19,10 @@ export type ThreadMessage = {
   runId: string;
   turn: string;
   role: "user" | "assistant";
+  author: MessageAuthor;
+  // SAFETY: the run the user's message started; a mentioned agent replies in a child run of it.
+  rootRunId: string;
+  agentReply: boolean;
   createdAt: string;
   text: string;
   complete: boolean;
@@ -39,6 +46,8 @@ export type Delegation = {
   toolCalls: number;
   latestTool: DelegatedTool | null;
   efforts: EffortChange[];
+  // SAFETY: set when one agent consulted another; the chat folds that exchange like an agent's thinking.
+  consult: { agent: AgentReference; requestedBy: AgentReference } | null;
 };
 
 export type EffortChange = Pick<
@@ -59,6 +68,8 @@ export type PrimaryActivity = {
   turn: string;
   status: ThreadStatus;
   settled: boolean;
+  // SAFETY: the mentioned agent working, or null for Pi's own run.
+  agent: string | null;
   tools: Array<
     { -readonly [Key in keyof ToolActivity]: ToolActivity[Key] } & { awaitingApproval: boolean }
   >;
@@ -81,6 +92,8 @@ export type ThreadProjection = {
   status: ThreadStatus | "idle";
   statusMessage: string | null;
   usage: MissionUsageSummary;
+  // SAFETY: true once an agent other than Pi took part, so every reply then names its author.
+  agents: boolean;
 };
 
 const terminal = (status: ThreadStatus) =>
@@ -121,6 +134,7 @@ function foldWorkIntoOneActivityPerRun(
         turn: part.turn,
         status: part.kind === "activity" ? part.status : "running",
         settled: true,
+        agent: part.kind === "activity" ? part.agent : null,
         tools: [],
         steps: [],
       };
@@ -154,6 +168,8 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
   const latest = new Map<string, ThreadMessage | PrimaryActivity>();
   const tools = new Map<string, PrimaryActivity["tools"][number]>();
   const steers = new Map<string, number>();
+  const replies = new Map<string, { agent: AgentReference; parentRunId: string }>();
+  let agents = false;
   const turnOf = (runId: string) => {
     const steered = steers.get(runId) ?? 0;
 
@@ -185,6 +201,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
       turn,
       status: groups.at(-1)?.status ?? "running",
       settled: false,
+      agent: replies.get(runId)?.agent.name ?? null,
       tools: [],
       steps: [],
     };
@@ -281,6 +298,13 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         break;
       }
       case "run-started": {
+        if (event.kind === "reply" && event.agent) {
+          replies.set(event.runId, { agent: event.agent, parentRunId: event.parentRunId });
+          agents = true;
+
+          break;
+        }
+
         const started: Delegation = {
           kind: "delegation",
           id: event.runId,
@@ -293,8 +317,13 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           toolCalls: 0,
           latestTool: null,
           efforts: [],
+          consult:
+            event.kind === "consult" && event.agent && event.requestedBy
+              ? { agent: event.agent, requestedBy: event.requestedBy }
+              : null,
         };
 
+        if (started.consult) agents = true;
         entries.push(started);
         delegations.set(started.id, started);
 
@@ -313,6 +342,11 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           steers.set(event.runId, steers.get(event.runId)! + 1);
         } else if (event.role === "user") steers.set(event.runId, 0);
 
+        const reply = replies.get(event.runId);
+        const author = messageAuthor(event);
+
+        if (author.type === "bot") agents = true;
+
         const message: ThreadMessage = {
           kind: "message",
           id: event.messageId,
@@ -320,6 +354,9 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           runId: event.runId,
           turn: turnOf(event.runId),
           role: event.role,
+          author,
+          rootRunId: reply?.parentRunId ?? event.runId,
+          agentReply: reply !== undefined,
           createdAt: event.createdAt,
           text: "",
           complete: false,
@@ -386,7 +423,38 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
 
         break;
       }
-      case "run-status":
+      case "run-status": {
+        const reply = replies.get(event.runId);
+
+        if (reply) {
+          const groups = activities.get(event.runId);
+
+          if (groups) for (const activity of groups) activity.status = event.status;
+          else if (!terminal(event.status)) activityFor(event.runId).status = event.status;
+
+          if (terminal(event.status)) {
+            for (const [id, approval] of approvals)
+              if (approval.runId === event.runId) approvals.delete(id);
+
+            for (const entry of entries)
+              if (entry.kind === "message" && entry.runId === event.runId) {
+                entry.complete = true;
+                entry.responseError = event.status === "failed" || event.status === "interrupted";
+              }
+
+            if ((event.status === "failed" || event.status === "interrupted") && event.message)
+              entries.push({
+                kind: "notice",
+                id: `${event.runId}:notice:${event.sequence}`,
+                runId: event.runId,
+                level: "error",
+                text: `${reply.agent.name} couldn't finish: ${event.message}`,
+              });
+          }
+
+          break;
+        }
+
         if (delegation) {
           delegation.status = event.status;
           delegation.statusMessage = event.message;
@@ -401,8 +469,10 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         status = event.status;
         statusMessage = event.message;
         const groups = activities.get(event.runId);
+
         if (groups) for (const activity of groups) activity.status = event.status;
         else if (!terminal(event.status)) activityFor(event.runId).status = event.status;
+
         if (terminal(status)) {
           approvals.clear();
 
@@ -412,7 +482,9 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
               entry.responseError = status === "failed" || status === "interrupted";
             }
         }
+
         break;
+      }
       case "approval-requested":
         approvals.set(event.approvalId, event);
         break;
@@ -450,5 +522,6 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
     status,
     statusMessage,
     usage: projectMissionUsage(events),
+    agents,
   };
 }
