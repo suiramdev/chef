@@ -19,6 +19,7 @@ const developer = {
   instructions:
     "You are a software developer. Read the surrounding code before changing it, keep changes small and focused, match the existing style, and verify your work with the project's own checks before reporting back.",
   image: null,
+  avatar: null,
   harnessId: "pi",
   agentAccountId: null,
   model: null,
@@ -49,6 +50,12 @@ await Effect.runPromise(
         const ids = yield* withDaemon(dataDir, environment, (daemon) =>
           Effect.gen(function* () {
             const client = yield* daemon.unix();
+
+            for (const starter of snapshotOf(yield* client.request({ type: "snapshot" })).bots)
+              snapshotOf(
+                yield* client.request({ type: "archive-bot", botId: starter.id, archived: true }),
+              );
+
             const a = botOf(yield* client.request({ type: "create-bot", ...developer, name: "A" }));
 
             const b = botOf(yield* client.request({ type: "create-bot", ...developer, name: "B" }));

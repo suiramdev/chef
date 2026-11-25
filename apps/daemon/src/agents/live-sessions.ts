@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { Effect, Exit, Option, Scope } from "effect";
 
 import type { EngineDriver, EngineError, EngineSession, OpenSessionInput } from "../engines/engine";
-import type { AgentDelegate, AgentEffortControl, AgentToolReply } from "./request";
+import type { AgentConsult, AgentDelegate, AgentEffortControl, AgentToolReply } from "./request";
 
 // SAFETY: an unused session still holds its MCP server processes and its transcript in memory, so it closes after this long without a turn.
 const defaultIdleMs = 10 * 60_000;
@@ -14,6 +14,8 @@ const defaultCapacity = 8;
 export interface SessionOwner {
   readonly threadId: string;
   readonly missionId: string;
+  // SAFETY: a bot keeps a session of its own in each thread it speaks in, apart from Pi's.
+  readonly agent?: string;
 }
 
 export interface SessionKeep extends SessionOwner {
@@ -22,10 +24,12 @@ export interface SessionKeep extends SessionOwner {
 
 interface RunBindings {
   delegate?: AgentDelegate;
+  agents?: AgentConsult;
   effortControl?: AgentEffortControl;
 }
 
 interface Entry {
+  readonly key: string;
   readonly threadId: string;
   readonly missionId: string;
   readonly fingerprint: string;
@@ -55,6 +59,17 @@ const forwardedDelegate = (bindings: RunBindings, delegate: AgentDelegate): Agen
     ended("The run that could delegate has ended."),
 });
 
+const forwardedAgents = (bindings: RunBindings, agents: AgentConsult): AgentConsult => ({
+  description: agents.description,
+  roster: agents.roster,
+  ask: (agent, message, signal) =>
+    bindings.agents?.ask(agent, message, signal) ??
+    ended("The run that could ask agents has ended."),
+});
+
+const keyOf = (owner: SessionOwner) =>
+  owner.agent === undefined ? owner.threadId : `${owner.threadId}\u0000${owner.agent}`;
+
 const forwardedEffortControl = (bindings: RunBindings): AgentEffortControl => ({
   request: (direction, reason) =>
     bindings.effortControl?.request(direction, reason) ?? ended("This turn has ended."),
@@ -75,6 +90,7 @@ const fingerprintOf = (driver: EngineDriver, input: OpenSessionInput) =>
         model: input.options.model,
         mcp: input.mcp ?? null,
         systemPrompt: input.systemPrompt ?? null,
+        instructions: input.instructions ?? null,
         tools: input.tools ?? null,
         schema: input.schema ?? null,
         delegate: input.delegate
@@ -82,6 +98,9 @@ const fingerprintOf = (driver: EngineDriver, input: OpenSessionInput) =>
               description: input.delegate.description,
               autoEffortLevels: input.delegate.autoEffortLevels ?? null,
             }
+          : null,
+        agents: input.agents
+          ? { description: input.agents.description, roster: input.agents.roster }
           : null,
         effortControl: input.effortControl !== undefined,
       }),
@@ -109,7 +128,8 @@ export class LiveSessions {
     return Effect.gen({ self: this }, function* () {
       const fingerprint = fingerprintOf(driver, input);
       const resume = Option.getOrUndefined(input.resume);
-      const current = this.entries.get(owner.threadId);
+      const key = keyOf(owner);
+      const current = this.entries.get(key);
 
       // SAFETY: a thread runs one turn at a time; should a second run arrive anyway, it gets a session of its own that closes with it.
       if (this.closed || current?.leased) return yield* driver.openSession(input);
@@ -137,6 +157,7 @@ export class LiveSessions {
       }
 
       const entry: Entry = {
+        key,
         threadId: owner.threadId,
         missionId: owner.missionId,
         fingerprint,
@@ -150,7 +171,7 @@ export class LiveSessions {
         timer: undefined,
       };
 
-      this.entries.set(owner.threadId, entry);
+      this.entries.set(key, entry);
       this.take(entry, input);
       // SAFETY: registered before opening, so a Stop that abandons the opening still closes what it started.
       yield* Effect.addFinalizer(() => this.release(entry));
@@ -159,6 +180,7 @@ export class LiveSessions {
         .openSession({
           ...input,
           delegate: input.delegate && forwardedDelegate(entry.bindings, input.delegate),
+          agents: input.agents && forwardedAgents(entry.bindings, input.agents),
           effortControl: input.effortControl && forwardedEffortControl(entry.bindings),
         })
         .pipe(Scope.provide(entry.scope));
@@ -169,11 +191,9 @@ export class LiveSessions {
     });
   }
 
-  // SAFETY: a session in use closes once its run hands it back.
+  // SAFETY: a session in use closes once its run hands it back; the thread's bots lose theirs too.
   discard(threadId: string): Promise<void> {
-    const entry = this.entries.get(threadId);
-
-    return entry ? this.retire([entry]) : Promise.resolve();
+    return this.retire([...this.entries.values()].filter((entry) => entry.threadId === threadId));
   }
 
   discardMissions(missionIds: ReadonlyArray<string>): Promise<void> {
@@ -198,6 +218,7 @@ export class LiveSessions {
     entry.timer = undefined;
     entry.leased = true;
     entry.bindings.delegate = input.delegate;
+    entry.bindings.agents = input.agents;
     entry.bindings.effortControl = input.effortControl;
   }
 
@@ -215,11 +236,12 @@ export class LiveSessions {
     return Effect.gen({ self: this }, function* () {
       entry.leased = false;
       entry.bindings.delegate = undefined;
+      entry.bindings.agents = undefined;
       entry.bindings.effortControl = undefined;
 
       const keep =
         !this.closed &&
-        this.entries.get(entry.threadId) === entry &&
+        this.entries.get(entry.key) === entry &&
         (yield* this.usable(entry)) !== undefined;
 
       if (!keep) return yield* this.drop(entry);
@@ -259,7 +281,7 @@ export class LiveSessions {
       if (!entry.closing) {
         clearTimeout(entry.timer);
         entry.closing = Effect.runPromise(Scope.close(entry.scope, Exit.void)).finally(() => {
-          if (this.entries.get(entry.threadId) === entry) this.entries.delete(entry.threadId);
+          if (this.entries.get(entry.key) === entry) this.entries.delete(entry.key);
         });
       }
 

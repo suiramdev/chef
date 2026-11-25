@@ -27,6 +27,8 @@ export interface ApprovalRun<Run> {
   readonly parent?: Run;
   readonly children: ReadonlyMap<string, Run>;
   ended: boolean;
+  // SAFETY: the agent a child run speaks for, named in its approval requests.
+  readonly agentName?: string;
 }
 
 export interface ApprovalPolicy {
@@ -48,7 +50,8 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
     { scope, protectedDirectories }: ApprovalPolicy,
   ): AgentRequest["onApproval"] {
     return async ({ toolName, input, signal, callId, questions, action }) => {
-      const mode = (run.parent ?? run).mission.approvalMode;
+      // SAFETY: a child carries the mode it runs under: its parent's, or stricter for a bot that always asks.
+      const mode = run.mission.approvalMode;
 
       if (run.controller.signal.aborted || signal.aborted)
         return { decision: "deny", message: "This run has stopped.", interrupt: true };
@@ -93,9 +96,9 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
       };
 
       run.approvals.set(approvalId, approval);
-      const engine = run.mission.harnessId
-        ? EngineRegistry.displayName(run.mission.harnessId)
-        : "The agent";
+      const engine =
+        run.agentName ??
+        (run.mission.harnessId ? EngineRegistry.displayName(run.mission.harnessId) : "The agent");
 
       const abort = () =>
         pending.resolve({

@@ -8,6 +8,7 @@ import type {
   AgentApprovalAction,
   AgentApprovalDecision,
   AgentApprovalRequest,
+  AgentConsult,
   AgentDelegate,
   AgentEffortControl,
   AgentRequest,
@@ -39,6 +40,7 @@ const chefNames: ReadonlyMap<string, string> = new Map(
 
 const questionToolName = "ask_user_question";
 const delegateToolName = "delegate";
+const consultToolName = "ask_agent";
 const effortToolName = "set_effort";
 export const resultToolName = "submit_result";
 
@@ -47,7 +49,9 @@ const editTools: ReadonlySet<string> = new Set(["edit", "write"]);
 const lookupTools: ReadonlySet<string> = new Set(["read", "ls"]);
 const searchTools: ReadonlySet<string> = new Set(["grep", "find"]);
 
+// SAFETY: consulting an agent is a conversation, not an action; what the consulted agent then does goes through its own approvals.
 const answeredTools: ReadonlySet<string> = new Set([
+  consultToolName,
   questionToolName,
   resultToolName,
   effortToolName,
@@ -82,6 +86,10 @@ const EffortRequest = Schema.Struct({
 const decodeEffortRequest = Schema.decodeUnknownEffect(EffortRequest);
 
 const decodeDelegation = Schema.decodeUnknownEffect(Delegation);
+
+const Consultation = Schema.Struct({ agent: Schema.String, message: Schema.String });
+
+const decodeConsultation = Schema.decodeUnknownEffect(Consultation);
 
 const decodeResult = Schema.decodeUnknownEffect(Schema.Json);
 
@@ -294,6 +302,39 @@ export const delegateTool = (delegate: AgentDelegate): PiTool => ({
       Effect.gen(function* () {
         const { task, tools, effort } = yield* decodeDelegation(params);
         const result = yield* Effect.promise(() => delegate.run(task, tools, signal, effort));
+
+        return { content: text(result.text), details: undefined, isError: result.isError };
+      }),
+    ),
+});
+
+export const consultTool = (agents: AgentConsult): PiTool => ({
+  name: consultToolName,
+  label: "Ask agent",
+  description: agents.description,
+  promptSnippet: "Ask another agent of this chat for an answer or for help.",
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    required: ["agent", "message"],
+    properties: {
+      agent: {
+        type: "string",
+        enum: [...agents.roster],
+        description: "The agent to ask, by name.",
+      },
+      message: {
+        type: "string",
+        description:
+          "Your question or request, self-contained: the agent reads this message and the chat, not your own reasoning.",
+      },
+    },
+  },
+  execute: (_toolCallId, params, signal) =>
+    runPromise(
+      Effect.gen(function* () {
+        const { agent, message } = yield* decodeConsultation(params);
+        const result = yield* Effect.promise(() => agents.ask(agent, message, signal));
 
         return { content: text(result.text), details: undefined, isError: result.isError };
       }),

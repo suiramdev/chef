@@ -112,7 +112,11 @@ export class DelegationService {
         `Delegated runs may only use ${[...delegableTools].join(", ")}, each once. Refused: ${refusedTools.join(", ") || "duplicate tools"}.`,
       );
 
-    if ([...parent.children.values()].filter((item) => !item.ended).length >= maxActiveChildren)
+    if (
+      [...parent.children.values()].filter(
+        (item) => !item.ended && (item.kind ?? "delegation") === "delegation",
+      ).length >= maxActiveChildren
+    )
       return refuse(
         `At most ${maxActiveChildren} delegated runs can be active at once. Wait for one to finish, then delegate again.`,
       );

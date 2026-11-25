@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type { Database } from "@chef/database";
 import {
+  addressedAgents,
   defaultMissionLayout,
   defaultMissionName,
   type ThreadStatus,
@@ -217,6 +218,14 @@ export class ThreadManager {
     intent: "never" | "requested" | "required",
   ): Promise<boolean> {
     const { mission, project, agent } = await this.resolve(command);
+
+    // SAFETY: only Pi's turn can take a message mid-response; a message for agents waits for the run to end.
+    if (addressedAgents(command.context).botIds.length > 0) {
+      if (intent === "required")
+        throw new ThreadError("A message for an agent waits until the current reply ends.");
+
+      return false;
+    }
 
     if (
       intent === "required" &&

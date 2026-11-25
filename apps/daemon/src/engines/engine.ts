@@ -13,6 +13,7 @@ import { Data, type Effect, type Option, type Scope, type Stream } from "effect"
 import type {
   AgentApprovalDecision,
   AgentApprovalRequest,
+  AgentConsult,
   AgentDelegate,
   AgentEffortControl,
   AgentImage,
@@ -121,9 +122,11 @@ export interface OpenSessionInput {
   };
   readonly resume: Option.Option<ResumeToken>;
   readonly delegate?: AgentDelegate;
+  readonly agents?: AgentConsult;
   readonly effortControl?: AgentEffortControl;
   readonly mcp?: McpScope;
   readonly systemPrompt?: string;
+  readonly instructions?: string;
   readonly tools?: readonly string[];
   readonly schema?: AgentRequest["schema"];
 }

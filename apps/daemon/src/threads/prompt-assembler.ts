@@ -3,6 +3,11 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import type { Database } from "@chef/database";
 import {
+  addressedAgents,
+  type Bot,
+  defaultAgentName,
+  type MessageAuthor,
+  messageAuthor,
   type MessageContext,
   type Mission,
   type Project,
@@ -21,10 +26,84 @@ import { ThreadError } from "./errors";
 
 const transcriptCharacterLimit = 200_000;
 
+// SAFETY: what an agent reads of its chat each turn; a long chat keeps its latest messages.
+const chatCharacterLimit = 40_000;
+
 export interface PromptDatabase {
   threadReplay: Database["threadReplay"];
   missionThreads: Database["missionThreads"];
-  snapshot(): Promise<{ missions: ReadonlyArray<Mission> }>;
+  snapshot(): Promise<{ missions: ReadonlyArray<Mission>; bots: ReadonlyArray<Bot> }>;
+}
+
+// SAFETY: Pi, or a bot by id.
+export type ChatParticipant = { readonly type: "pi" } | { readonly type: "bot"; botId: string };
+
+export interface ChatMessage {
+  readonly runId: string;
+  readonly author: MessageAuthor;
+  readonly context: MessageContext | undefined;
+  text: string;
+}
+
+function authorName(author: MessageAuthor): string {
+  if (author.type === "person") return author.name ?? "User";
+
+  return author.type === "pi" ? defaultAgentName : author.name;
+}
+
+// SAFETY: a person's message addressed to a participant was that participant's own prompt, so it is already in its session.
+function addressedTo(message: ChatMessage, participant: ChatParticipant): boolean {
+  const addressed = addressedAgents(message.context ?? { mentions: [] });
+
+  return participant.type === "pi" ? addressed.pi : addressed.botIds.includes(participant.botId);
+}
+
+function speaks(author: MessageAuthor, participant: ChatParticipant): boolean {
+  return participant.type === "pi"
+    ? author.type === "pi"
+    : author.type === "bot" && author.botId === participant.botId;
+}
+
+// SAFETY: the chat's public messages in order: people's, Pi's and the replies of mentioned agents. Delegated missions and agents consulting each other stay out; their results already reached whoever asked.
+export function chatMessages(events: ReadonlyArray<ThreadEvent>): {
+  messages: ChatMessage[];
+  parents: ReadonlyMap<string, string>;
+} {
+  const hidden = new Set<string>();
+  const parents = new Map<string, string>();
+  const messages = new Map<string, ChatMessage>();
+
+  for (const event of withoutRewoundRuns(events)) {
+    if (event.type === "run-started") {
+      parents.set(event.runId, event.parentRunId);
+
+      if (event.kind !== "reply") hidden.add(event.runId);
+    }
+
+    if (hidden.has(event.runId)) continue;
+
+    if (event.type === "message-start")
+      messages.set(event.messageId, {
+        runId: event.runId,
+        author: messageAuthor(event),
+        context: event.context,
+        text: "",
+      });
+    else if (event.type === "message-delta") {
+      const message = messages.get(event.messageId);
+
+      if (message) message.text += event.text;
+    }
+  }
+
+  return {
+    messages: [...messages.values()].filter((message) => message.text.trim()),
+    parents,
+  };
+}
+
+function kept(body: string, limit: number): string {
+  return body.length > limit ? `(Earlier messages omitted.)\n\n${body.slice(-limit)}` : body;
 }
 
 export class PromptAssembler {
@@ -33,52 +112,75 @@ export class PromptAssembler {
     private readonly dataDirectory: string,
   ) {}
 
-  async transcript(mission: Mission): Promise<string> {
-    const children = new Set<string>();
-    const messages = new Map<string, { role: string; text: string }>();
+  private async replay(threadId: string): Promise<ThreadEvent[]> {
     const events: ThreadEvent[] = [];
 
-    for (const threadId of await this.database.missionThreads(mission.id)) {
-      const thread: ThreadEvent[] = [];
+    for (let cursor = 0; ;) {
+      const replay = await this.database.threadReplay(threadId, cursor);
 
-      for (let cursor = 0; ;) {
-        const replay = await this.database.threadReplay(threadId, cursor);
+      events.push(...replay.events);
 
-        thread.push(...replay.events);
-
-        if (replay.cursor >= replay.watermark || replay.events.length === 0) break;
-        cursor = replay.cursor;
-      }
-
-      events.push(...withoutRewoundRuns(thread));
+      if (replay.cursor >= replay.watermark || replay.events.length === 0) break;
+      cursor = replay.cursor;
     }
 
-    for (const event of events) {
-      if (event.type === "run-started") children.add(event.runId);
-      if (children.has(event.runId)) continue;
-      if (event.type === "message-start")
-        messages.set(event.messageId, { role: event.role, text: "" });
-      else if (event.type === "message-delta") {
-        const message = messages.get(event.messageId);
+    return events;
+  }
 
-        if (message) message.text += event.text;
-      }
-    }
+  async transcript(mission: Mission): Promise<string> {
+    const messages: ChatMessage[] = [];
 
-    const body = [...messages.values()]
-      .filter((message) => message.text.trim())
-      .map(
-        (message) =>
-          `## ${message.role === "user" ? "User" : "Assistant"}\n\n${message.text.trim()}`,
-      )
+    for (const threadId of await this.database.missionThreads(mission.id))
+      messages.push(...chatMessages(await this.replay(threadId)).messages);
+
+    const body = messages
+      .map((message) => {
+        const heading =
+          message.author.type === "person"
+            ? "User"
+            : message.author.type === "pi"
+              ? "Assistant"
+              : message.author.name;
+
+        return `## ${heading}\n\n${message.text.trim()}`;
+      })
       .join("\n\n");
 
-    const kept =
-      body.length > transcriptCharacterLimit
-        ? `(Earlier messages omitted.)\n\n${body.slice(-transcriptCharacterLimit)}`
-        : body;
+    return `# Chef Mission ${JSON.stringify(mission.name)}\n\n${kept(body, transcriptCharacterLimit) || "(No messages yet.)"}\n`;
+  }
 
-    return `# Chef Mission ${JSON.stringify(mission.name)}\n\n${kept || "(No messages yet.)"}\n`;
+  // SAFETY: what a participant hasn't read yet: with a session of its own, the messages since it last spoke; without one, the whole chat. The current run's messages are left out: its prompt is the turn itself and the other agents answering it haven't finished.
+  async chatContext(
+    threadId: string,
+    participant: ChatParticipant,
+    currentRunId: string,
+    fresh: boolean,
+  ): Promise<string> {
+    const { messages, parents } = chatMessages(await this.replay(threadId));
+    const earlier = messages.filter(
+      (message) => message.runId !== currentRunId && parents.get(message.runId) !== currentRunId,
+    );
+
+    const last = fresh
+      ? -1
+      : earlier.findLastIndex((message) => speaks(message.author, participant));
+
+    // SAFETY: agents answering the same message reply side by side, so what the other agents said to that message is unread even when it started before this participant's own reply. A person's message addressed to this participant is already in its session, unless it has none.
+    const rootOf = (message: ChatMessage) => parents.get(message.runId) ?? message.runId;
+    const answered = last === -1 ? null : rootOf(earlier[last]!);
+    const unread = earlier.filter((message, index) => {
+      if (speaks(message.author, participant)) return false;
+      if (message.author.type === "person")
+        return index > last && (fresh || !addressedTo(message, participant));
+
+      return index > last || (answered !== null && rootOf(message) === answered);
+    });
+
+    const body = unread
+      .map((message) => `[${authorName(message.author)}]: ${message.text.trim()}`)
+      .join("\n\n");
+
+    return kept(body, chatCharacterLimit);
   }
 
   async attachedContext(
@@ -104,9 +206,13 @@ export class PromptAssembler {
     };
 
     const meanings = new Map<string, string>();
-    const missions = request.mentions.some(({ target }) => target.type === "mission")
-      ? (await this.database.snapshot()).missions
-      : [];
+    const snapshot = request.mentions.some(
+      ({ target }) => target.type === "mission" || target.type === "bot",
+    )
+      ? await this.database.snapshot()
+      : { missions: [], bots: [] };
+
+    const missions = snapshot.missions;
 
     for (const mention of request.mentions) {
       const text = JSON.stringify(prompt.slice(mention.start, mention.end));
@@ -171,6 +277,18 @@ export class PromptAssembler {
         meanings.set(
           key,
           `- ${text} means the attached ${attachment.mediaType.startsWith("image/") ? "image" : "file"} ${JSON.stringify(attachment.name)}, listed below`,
+        );
+      } else if (target.type === "bot") {
+        const bot = snapshot.bots.find((item) => item.id === target.botId);
+
+        meanings.set(
+          key,
+          `- ${text} means the Chef agent ${bot ? `${bot.name} (${bot.title})` : "that was deleted"}; Chef routes this message to every agent it mentions, and each one answers in the chat`,
+        );
+      } else if (target.type === "pi") {
+        meanings.set(
+          key,
+          `- ${text} means ${defaultAgentName}, the chat's default agent; Chef routes this message to it along with any other agent it mentions`,
         );
       } else if (target.type === "message") {
         const quoted = target.excerpt

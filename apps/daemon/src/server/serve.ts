@@ -126,6 +126,8 @@ export const serve = (
 
     const bots = new Bots(store);
 
+    yield* attempt(() => bots.seed());
+
     const logins = new AgentAccountLogins(accounts, (login) =>
       broadcast({ type: "agent-account-login-changed", login }),
     );
