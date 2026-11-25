@@ -15,7 +15,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { effortLabels } from "../../../entities/agent-model";
-import { AgentSheet, DeleteAgentDialog } from "../../../features/manage-agent";
+import { DeleteAgentDialog } from "../../../features/manage-agent";
 import { useAccountModels } from "../../../features/select-model";
 import { useDesktopState } from "../../../shared/api";
 import { useEnvironmentStore, usePageTab, useWallpaper } from "../../../shared/model";
@@ -23,7 +23,6 @@ import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
 import { ActivityOverview } from "../../../widgets/activity-overview";
 import { DitherHero } from "../../../widgets/dither-hero";
 import { NewMissionComposer } from "../../../widgets/new-mission";
-import { agentModelControl, usePiAccountId } from "./AgentModelControl";
 
 const instructionsPreviewLength = 480;
 
@@ -51,8 +50,22 @@ function availabilityText(agent: Bot, projects: ReadonlyArray<Project>) {
   return names.length > 0 ? names.join(", ") : "No Project yet";
 }
 
+function skillsText(agent: Bot) {
+  const { skills } = agent;
+
+  if (skills.type === "all") return "All installed skills";
+  if (skills.type === "none" || skills.names.length === 0) return "No skills";
+
+  return skills.names.join(", ");
+}
+
 function ModelFact({ agent }: { agent: Bot }) {
-  const accountId = usePiAccountId();
+  const { view } = useDesktopState();
+  const accountId =
+    view.status === "ready"
+      ? (view.snapshot.agentAccounts.find((account) => account.harnessId === "pi")?.id ?? null)
+      : null;
+
   const loadAccountModels = useEnvironmentStore((state) => state.loadAccountModels);
   const catalog = useAccountModels(accountId);
 
@@ -131,7 +144,7 @@ function About({ agent, projects }: { agent: Bot; projects: ReadonlyArray<Projec
         </Fact>
         <Fact label="Works in">{availabilityText(agent, projects)}</Fact>
         <Fact label="Added">{addedOn.format(new Date(agent.createdAt))}</Fact>
-        {agent.skills.length > 0 && <Fact label="Skills">{agent.skills.join(", ")}</Fact>}
+        <Fact label="Skills">{skillsText(agent)}</Fact>
         {agent.mcpServers.length > 0 && (
           <Fact label="MCP servers">{agent.mcpServers.join(", ")}</Fact>
         )}
@@ -166,7 +179,6 @@ export function AgentPage({ agentId }: { agentId: string }) {
   const { wallpaper } = useWallpaper();
   const navigate = useNavigate();
   const tab = usePageTab();
-  const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   if (view.status !== "ready") return null;
@@ -187,7 +199,11 @@ export function AgentPage({ agentId }: { agentId: string }) {
           {agent.title}
         </p>
         <div className="mt-4 flex flex-wrap justify-center gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => setEditing(true)}>
+          <Button
+            variant="outline"
+            size="sm"
+            render={<Link to="/settings/agents/$agentId" params={{ agentId: agent.id }} />}
+          >
             <IconSettingsSliderHor aria-hidden="true" />
             Edit agent
           </Button>
@@ -200,12 +216,6 @@ export function AgentPage({ agentId }: { agentId: string }) {
       <NewMissionComposer key={agent.id} agent={agent} />
       <About agent={agent} projects={projects} />
       <ActivityOverview projects={projects} agent={agent} />
-      <AgentSheet
-        agent={agent}
-        open={editing}
-        onOpenChange={setEditing}
-        modelControl={agentModelControl}
-      />
       <DeleteAgentDialog
         agent={agent}
         open={deleting}

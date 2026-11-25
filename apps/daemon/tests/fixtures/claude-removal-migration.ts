@@ -113,7 +113,7 @@ const bot = (name: string, harnessId: string, agentAccountId: string, position: 
   model: harnessId === "pi" ? "anthropic/claude-sonnet-4-5" : "opus",
   effort: harnessId === "pi" ? "high" : "max",
   approvalMode: "ask",
-  skills: [],
+  skills: { type: "all" },
   mcpServers: [],
   availability: { type: "everywhere" },
   position,

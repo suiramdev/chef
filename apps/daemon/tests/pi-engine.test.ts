@@ -38,7 +38,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { Cause, Effect, Exit, Option, Schema, Stream } from "effect";
 
-import type { AgentApprovalRequest, AgentRequest } from "../src/agents/request";
+import type { AgentApprovalRequest, AgentManager, AgentRequest } from "../src/agents/request";
 import { runAgent, runEngineTurn } from "../src/agents/run";
 import {
   EngineProtocolError,
@@ -1444,6 +1444,86 @@ describe("Pi questions and delegation", () => {
       ]);
     }));
 
+  test("an agent manager gives full sessions Chef's agent tools: listing runs unasked, changes ask first and reach the manager decoded", () =>
+    withPi(async (pi) => {
+      const changes: unknown[] = [];
+      const manager: AgentManager = {
+        list: async () => ({ text: '[{"name":"Dev"}]', isError: false }),
+        create: async (settings) => {
+          changes.push(["create", settings]);
+
+          return { text: `Created ${settings.name}.`, isError: false };
+        },
+        update: async (agent, patch) => {
+          changes.push(["update", agent, patch]);
+
+          return { text: `Updated ${agent}.`, isError: false };
+        },
+        remove: async (agent) => ({ text: `There is no agent named ${agent}.`, isError: true }),
+      };
+
+      const sommelier = {
+        name: "Sommelier",
+        title: "Wine pairing",
+        model: null,
+        skills: { type: "selected", names: ["larder"] },
+      };
+
+      pi.faux.setResponses([
+        answer(pi.calls, calling("list_agents", {})),
+        answer(pi.calls, calling("create_agent", sommelier)),
+        answer(pi.calls, calling("update_agent", { agent: "dev", approvalMode: "ask" })),
+        answer(pi.calls, calling("delete_agent", { agent: "Ghost" })),
+        answer(pi.calls, fauxAssistantMessage("Done.")),
+        answer(pi.calls, fauxAssistantMessage("Restricted.")),
+      ]);
+
+      const asked: AgentApprovalRequest[] = [];
+      const { failure } = await turn(
+        pi.input({ agentManager: manager }),
+        "Add a sommelier.",
+        (session, event) =>
+          event.type === "approval.requested"
+            ? Effect.andThen(
+                Effect.sync(() => asked.push(event.request)),
+                session.respond(event.requestId, Effect.succeed({ decision: "allow" })),
+              )
+            : Effect.void,
+      );
+
+      expect(failure).toBeUndefined();
+      expect(activeTools(pi.calls[0])).toEqual(
+        expect.arrayContaining(["create_agent", "delete_agent", "list_agents", "update_agent"]),
+      );
+
+      expect(asked.map((request) => request.toolName)).toEqual([
+        "create_agent",
+        "update_agent",
+        "delete_agent",
+      ]);
+
+      expect(changes).toEqual([
+        ["create", sommelier],
+        ["update", "dev", { approvalMode: "ask" }],
+      ]);
+
+      expect(toolResults(pi.calls[4])).toEqual([
+        '[{"name":"Dev"}]',
+        "Created Sommelier.",
+        "Updated dev.",
+        "There is no agent named Ghost.",
+      ]);
+
+      const restricted = await turn(
+        pi.input({ agentManager: manager, tools: ["Read"] }),
+        "Add a sommelier.",
+      );
+
+      expect(restricted.failure).toBeUndefined();
+      expect(activeTools(pi.calls[5])).not.toContain("list_agents");
+      expect(activeTools(pi.calls[5])).not.toContain("create_agent");
+    }));
+
   test("delegate runs a child Pi turn through the delegation service and returns its answer", () =>
     withPi(async (pi) => {
       pi.faux.setResponses([
@@ -1491,6 +1571,7 @@ describe("Pi questions and delegation", () => {
         approvalScope: { cwd: pi.cwd, workspaces: [] },
         context: "Pantry context.",
         mcp: { type: "enabled" },
+        skills: { type: "all" },
       });
 
       const asked: string[] = [];

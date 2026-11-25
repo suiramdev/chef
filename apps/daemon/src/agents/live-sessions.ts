@@ -89,6 +89,8 @@ const fingerprintOf = (driver: EngineDriver, input: OpenSessionInput) =>
         protectedDirectories: input.workspace.protectedDirectories ?? [],
         model: input.options.model,
         mcp: input.mcp ?? null,
+        skills: input.skills ?? null,
+        agentManager: input.agentManager !== undefined,
         systemPrompt: input.systemPrompt ?? null,
         instructions: input.instructions ?? null,
         tools: input.tools ?? null,

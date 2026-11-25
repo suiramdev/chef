@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { BotNameTakenError, type BotPatch, type Database } from "@chef/database";
-import type { Bot } from "@chef/domain";
+import { allSkills, type Bot } from "@chef/domain";
 import type { BotCommand, ErrorCode, RequestField } from "@chef/protocol";
 
 export class BotError extends Error {
@@ -100,7 +100,7 @@ export class Bots {
         model: null,
         effort: null,
         approvalMode: "auto",
-        skills: [],
+        skills: { type: "all" },
         mcpServers: [],
         availability: { type: "everywhere" },
         createdAt,
@@ -116,7 +116,7 @@ export class Bots {
       agentAccountId: null,
       model: null,
       effort: null,
-      skills: [],
+      skills: allSkills,
       mcpServers: [],
       ...input,
       id: randomUUID(),

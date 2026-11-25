@@ -91,6 +91,7 @@ beforeAll(async () => {
     approvalScope: { cwd: workspace, workspaces: [] },
     context: "Context",
     mcp: { type: "enabled" },
+    skills: { type: "all" },
   };
 });
 

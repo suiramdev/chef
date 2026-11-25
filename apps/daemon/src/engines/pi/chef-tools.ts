@@ -15,6 +15,7 @@ import type {
 } from "../../agents/request";
 import { runPromise } from "../../shared/errors";
 import { inside } from "../../threads/approvals/path-guards";
+import { listAgentsToolName } from "./agent-tools";
 import type { PiExtension, PiTool } from "./sdk";
 
 export interface ChefBridge {
@@ -64,6 +65,9 @@ const answeredTools: ReadonlySet<string> = new Set([
   effortToolName,
   messageToolName,
 ]);
+
+// SAFETY: list_agents only reads the agent settings the user already sees in Settings, so it needs no approval; creating, editing and deleting agents still pass the gate.
+const readOnlyTools: ReadonlySet<string> = new Set([listAgentsToolName]);
 
 const fileTools: ReadonlySet<string> = new Set([...editTools, ...lookupTools, ...searchTools]);
 
@@ -162,7 +166,7 @@ export const chefExtension =
   (bridge: ChefBridge): PiExtension =>
   (pi) => {
     pi.on("tool_call", async (event, ctx) => {
-      if (answeredTools.has(event.toolName)) return undefined;
+      if (answeredTools.has(event.toolName) || readOnlyTools.has(event.toolName)) return undefined;
 
       const target = Option.getOrUndefined(decodeTarget(event.input));
       // SAFETY: only Pi's own file tools resolve `path` like this; another tool's `path` (an MCP server's, say) means whatever that tool defines, so it is passed on untouched.

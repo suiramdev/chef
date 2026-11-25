@@ -85,9 +85,7 @@ export function AgentAvatar({
           />
         ))}
       </defs>
-      <g transform={matrix(frame.root)}>
-        {frame.shapes.map(draw)}
-      </g>
+      <g transform={matrix(frame.root)}>{frame.shapes.map(draw)}</g>
     </svg>
   );
 }

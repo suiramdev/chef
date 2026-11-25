@@ -107,6 +107,17 @@ const appearanceRoute = settingsPage("appearance");
 const keybindsRoute = settingsPage("keybinds");
 const notificationsRoute = settingsPage("notifications");
 const devicesRoute = settingsPage("devices");
+const agentsRoute = settingsPage("agents");
+const newAgentRoute = settingsPage("agents/new");
+
+const agentSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "agents/$agentId",
+  params: {
+    parse: (params) => ({ agentId: Schema.decodeUnknownSync(BotId)(params.agentId) }),
+  },
+});
+
 const behaviorRoute = settingsPage("behavior");
 const modelsRoute = settingsPage("models");
 const availableModelsRoute = settingsPage("models/available");
@@ -167,6 +178,9 @@ const routeTree = rootRoute.addChildren([
     keybindsRoute,
     notificationsRoute,
     devicesRoute,
+    agentsRoute,
+    newAgentRoute,
+    agentSettingsRoute,
     behaviorRoute,
     modelsRoute,
     availableModelsRoute,

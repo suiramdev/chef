@@ -123,6 +123,8 @@ export function runEngineTurn<A, E>(
           tools: request.tools,
           schema: request.schema,
           mcp: request.mcp,
+          skills: request.skills,
+          agentManager: request.agentManager,
         };
 
         const session = yield* (

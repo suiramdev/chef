@@ -3,11 +3,17 @@ import { createRequire } from "node:module";
 import { basename, delimiter, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
-import { type EffortLevel, isClassifierModelApi } from "@chef/domain";
+import { type BotSkills, botUsesSkill, type EffortLevel, isClassifierModelApi } from "@chef/domain";
 import type { ClassifierApi, ClassifierModel } from "@earendil-works/pi-ai";
-import type { AgentSession, ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
+import type {
+  AgentSession,
+  LoadSkillsResult,
+  ModelRuntime,
+  SettingsManager,
+} from "@earendil-works/pi-coding-agent";
 import { Schema } from "effect";
 
+import { installBuiltinSkills } from "../../skills/builtin";
 import { piExtensionUiContext, type PiDialogHandler } from "./extension-ui";
 import { chefMcpNotice, mcpRunTools, piMcpExtensions, type McpScope } from "./mcp";
 import { PiModelDiscovery } from "./model-discovery";
@@ -71,6 +77,7 @@ export interface PiSessionRequest {
   readonly customTools: readonly PiTool[];
   readonly appendSystemPrompt?: string;
   readonly mcp?: McpScope;
+  readonly skills?: BotSkills;
   readonly extensions?: boolean;
   readonly dialog?: PiDialogHandler;
   readonly notify?: (level: "info" | "warning" | "error", text: string) => void;
@@ -92,6 +99,14 @@ const perMessageEffortApis: ReadonlySet<string> = new Set([
 const supportsMidConvoEffort = Schema.is(
   Schema.Struct({ supportsMidConvoEffort: Schema.Literal(true) }),
 );
+
+// SAFETY: a bot loads only the skills it may use; Pi lists every loaded skill in the system prompt and reads it on demand, so a skill filtered out here never reaches the model.
+const scopeSkills =
+  (scope: BotSkills) =>
+  (loaded: LoadSkillsResult): LoadSkillsResult => ({
+    ...loaded,
+    skills: loaded.skills.filter((skill) => botUsesSkill(scope, skill.name)),
+  });
 
 export class PiAccountRuntime {
   private modelRuntime: Promise<ModelRuntime> | undefined;
@@ -170,10 +185,11 @@ export class PiAccountRuntime {
   async createSession(request: PiSessionRequest): Promise<PiSessionOpen> {
     const sdk = await loadPiSdk();
     const modelRuntime = await this.models();
-    const { agentDir, sessionDir, skillsDir } = this.runtime.paths;
+    const { agentDir, sessionDir, skillsDir, builtinSkillsDir } = this.runtime.paths;
 
     await mkdir(agentDir, { recursive: true, mode: 0o700 });
     await mkdir(sessionDir, { recursive: true, mode: 0o700 });
+    await installBuiltinSkills(builtinSkillsDir);
 
     const mcp =
       request.mcp && this.runtime.mcp ? await this.runtime.mcp.session(request.mcp) : undefined;
@@ -183,7 +199,7 @@ export class PiAccountRuntime {
         ? await piMcpExtensions(sdk, mcp, request.environment)
         : [];
 
-    // SAFETY: project trust stays off, so no workspace .pi extension, setting, skill, prompt, theme or SYSTEM.md ever loads; when the caller opts into extensions, Pi's own discovery loads what the user dropped into Chef's agent directory (files, folder indexes, package.json manifests), minus Chef's disabled entries injected as Pi's native "-path" overrides, which filter them before any code runs. The only skills are the ones Chef installed in its own skills directory, passed as an explicit path (noSkills only drops discovered paths).
+    // SAFETY: project trust stays off, so no workspace .pi extension, setting, skill, prompt, theme or SYSTEM.md ever loads; when the caller opts into extensions, Pi's own discovery loads what the user dropped into Chef's agent directory (files, folder indexes, package.json manifests), minus Chef's disabled entries injected as Pi's native "-path" overrides, which filter them before any code runs. The only skills are the ones that ship with Chef and the ones Chef installed in its own skills directory, passed as explicit paths (noSkills only drops discovered paths); built-ins come first, so on a name clash Pi keeps the built-in.
     const disabled = request.extensions
       ? await (this.runtime.extensions?.disabledPatterns() ?? [])
       : [];
@@ -201,7 +217,8 @@ export class PiAccountRuntime {
       additionalExtensionPaths: [anthropicAuthExtensionPath],
       noExtensions: !request.extensions,
       noSkills: true,
-      additionalSkillPaths: [skillsDir],
+      additionalSkillPaths: [builtinSkillsDir, skillsDir],
+      skillsOverride: request.skills && scopeSkills(request.skills),
       noPromptTemplates: true,
       noThemes: true,
       systemPromptOverride:

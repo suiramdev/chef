@@ -1,3 +1,4 @@
+import { IconAgent } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgent";
 import { IconArchive } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArchive";
 import { IconBell } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBell";
 import { IconBrain } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBrain";
@@ -47,6 +48,7 @@ export const settingsGroups = [
   {
     label: "Agents",
     items: [
+      { to: "/settings/agents", label: "Agents", icon: IconAgent, submenu: "agents" },
       { to: "/settings/behavior", label: "Behavior", icon: IconShield, submenu: null },
       { to: "/settings/models", label: "Models", icon: IconBrain, submenu: "models" },
       { to: "/settings/rephrase", label: "Rephrase", icon: IconMagicWand, submenu: null },

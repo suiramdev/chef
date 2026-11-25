@@ -489,9 +489,25 @@ const StoredBot = Schema.Struct({
 const decodeStoredBot = Schema.decodeUnknownSync(StoredBot);
 const isAgentAvatarId = Schema.is(AgentAvatarId);
 
+const decodeLegacySkills = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
+
+// SAFETY: bots saved before skill access existed stored a bare name list that no run read; an empty list kept every skill loaded, so it reads as "all", and a non-empty one keeps the names it listed.
+const storedSkills = (json: string) =>
+  Option.match(decodeLegacySkills(json), {
+    onNone: () => json,
+    onSome: (names) =>
+      JSON.stringify(names.length === 0 ? { type: "all" } : { type: "selected", names }),
+  });
+
 // SAFETY: an avatar dropped from the set falls back to the one the bot's id picks, rather than making the bot unreadable.
 const decodeBot = (row: BotRow) =>
-  decodeStoredBot({ ...row, avatar: isAgentAvatarId(row.avatar) ? row.avatar : null });
+  decodeStoredBot({
+    ...row,
+    avatar: isAgentAvatarId(row.avatar) ? row.avatar : null,
+    skills: storedSkills(row.skills),
+  });
 
 type McpServerRow = {
   name: string;

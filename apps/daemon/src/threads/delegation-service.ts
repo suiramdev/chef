@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { Database } from "@chef/database";
-import type { ThreadEvent, EffortLevel } from "@chef/domain";
+import type { BotSkills, ThreadEvent, EffortLevel } from "@chef/domain";
 import { Effect } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
@@ -27,6 +27,7 @@ export interface ChildLaunch {
   approvalScope: ApprovalScope;
   context: string;
   mcp: McpScope;
+  skills: BotSkills;
   auto?: {
     readonly levels: readonly EffortLevel[];
     readonly ceiling: EffortLevel;
@@ -213,6 +214,7 @@ export class DelegationService {
             cwd: launch.cwd,
             protectedDirectories: launch.protectedDirectories,
             mcp: launch.mcp,
+            skills: launch.skills,
             resume: null,
             signal: child.controller.signal,
             tools,

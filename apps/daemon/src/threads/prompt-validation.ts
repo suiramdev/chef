@@ -8,7 +8,7 @@ import {
 } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
 
-import { skillLocation } from "../skills/catalog";
+import { skillDirectories, skillLocation } from "../skills/catalog";
 import { resolveSkill, type LocatedSkill } from "../skills/locate";
 import { ThreadError } from "./errors";
 
@@ -105,11 +105,13 @@ export async function validatePrompt(
     ...new Set(mentions.flatMap(({ target }) => (target.type === "skill" ? [target.name] : []))),
   ];
 
-  const skillsDirectory = skillLocation(dataDirectory).directory;
+  const directories =
+    skillNames.length > 0 ? await skillDirectories(skillLocation(dataDirectory)) : [];
+
   const located: LocatedSkill[] = [];
 
   for (const name of skillNames) {
-    const skill = await resolveSkill(skillsDirectory, name);
+    const skill = await resolveSkill(directories, name);
 
     if (!skill) throw new ThreadError(`The skill "${name}" is no longer available.`, "context");
 

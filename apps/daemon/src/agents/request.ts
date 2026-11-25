@@ -1,6 +1,8 @@
 import type {
   ApprovalMode,
   ApprovalQuestion,
+  Bot,
+  BotSkills,
   EffortDirection,
   EffortLevel,
   HarnessId,
@@ -61,6 +63,30 @@ export interface AgentConsult {
   ask(agent: string, message: string, signal: AbortSignal | undefined): Promise<AgentToolReply>;
 }
 
+export type AgentSettings = Pick<
+  Bot,
+  | "name"
+  | "title"
+  | "description"
+  | "instructions"
+  | "model"
+  | "effort"
+  | "approvalMode"
+  | "availability"
+  | "skills"
+  | "mcpServers"
+>;
+
+// SAFETY: lets an agent list, create, edit and delete Chef's agents (bots) on the user's behalf; an agent is found by its current name, case-insensitively, and every reply is text for the model, an error when nothing changed.
+export interface AgentManager {
+  list(): Promise<AgentToolReply>;
+  create(
+    settings: Pick<AgentSettings, "name" | "title"> & Partial<AgentSettings>,
+  ): Promise<AgentToolReply>;
+  update(agent: string, patch: Partial<AgentSettings>): Promise<AgentToolReply>;
+  remove(agent: string): Promise<AgentToolReply>;
+}
+
 export interface AgentEffortControl {
   request(direction: EffortDirection, reason: string): Promise<AgentToolReply>;
 }
@@ -105,6 +131,9 @@ export interface AgentRequest {
   // SAFETY: the agent talks to the user through send_message, one chat message per call; set only for runs that answer the user in the chat.
   messaging?: boolean;
   mcp?: McpScope;
+  // SAFETY: which of Chef's skills the session loads; a bot's runs pass the bot's choice, every other run loads them all.
+  skills?: BotSkills;
+  agentManager?: AgentManager;
   // SAFETY: a thread's run keeps its engine session open for the thread's next run; any other run closes its session when it ends.
   keep?: SessionKeep;
 }

@@ -3,11 +3,7 @@ import { type AgentAvatarId, botAvatarIds } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { useRef, type KeyboardEvent } from "react";
 
-import {
-  AgentAvatar,
-  AgentAvatarBadge,
-  agentAvatarName,
-} from "../../../shared/ui/agent-avatar";
+import { AgentAvatar, AgentAvatarBadge, agentAvatarName } from "../../../shared/ui/agent-avatar";
 
 // SAFETY: prefers an avatar no other agent wears, so a new agent stands apart; once every avatar is taken any other one will do.
 export function randomAvatar(
@@ -27,10 +23,12 @@ export function AvatarPicker({
   value,
   taken,
   onValueChange,
+  disabled = false,
 }: {
   value: AgentAvatarId;
   taken: ReadonlyArray<AgentAvatarId>;
   onValueChange(value: AgentAvatarId): void;
+  disabled?: boolean;
 }) {
   const options = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -58,7 +56,7 @@ export function AvatarPicker({
   };
 
   return (
-    <div className="space-y-3 pt-2">
+    <div className="max-w-sm space-y-3">
       <div className="flex items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
           <AgentAvatarBadge avatar={value} className="size-16" />
@@ -75,6 +73,7 @@ export function AvatarPicker({
           type="button"
           variant="outline"
           size="sm"
+          disabled={disabled}
           onClick={() => onValueChange(randomAvatar(taken, value))}
         >
           <IconDices aria-hidden="true" />
@@ -101,6 +100,7 @@ export function AvatarPicker({
               aria-label={agentAvatarName(id)}
               title={agentAvatarName(id)}
               tabIndex={checked ? 0 : -1}
+              disabled={disabled}
               onClick={() => onValueChange(id)}
               onKeyDown={(event) => move(event, index)}
               className="grid aspect-square cursor-pointer place-items-center rounded-xl ring-offset-2 ring-offset-background outline-none hover:ring-2 hover:ring-border focus-visible:ring-3 focus-visible:ring-ring/50 aria-checked:ring-2 aria-checked:ring-primary motion-safe:transition-shadow"

@@ -266,7 +266,7 @@ export class CookAssistant {
         agentAccountId: proposed.harnessId === account.harnessId ? account.id : null,
         model: null,
         effort: null,
-        skills: [],
+        skills: { type: "all" },
         mcpServers: [],
         availability:
           availability.type === "selected-projects"
