@@ -37,6 +37,7 @@ function dispatch(
       "session.checkpoint": () => Effect.void,
       "turn.started": () => Effect.void,
       "message.delta": ({ text }) => notify(() => request.onText?.(text)),
+      "message.sent": ({ text }) => notify(() => request.onText?.(text)),
       "reasoning.delta": ({ text }) => notify(() => request.onThinking?.(text)),
       "tool.updated": ({ activity }) => notify(() => request.onToolActivity?.(activity)),
       // SAFETY: a pending decision must not hold back the stream, or other tool updates and the denial of this request on cancel would wait on the user.
@@ -116,6 +117,7 @@ export function runEngineTurn<A, E>(
           delegate: driver.capabilities.tools.delegation ? request.delegate : undefined,
           agents: driver.capabilities.tools.delegation ? request.agents : undefined,
           effortControl: request.effortControl,
+          messaging: request.messaging,
           systemPrompt: request.systemPrompt,
           instructions: request.instructions,
           tools: request.tools,

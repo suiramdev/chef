@@ -103,6 +103,7 @@ const fingerprintOf = (driver: EngineDriver, input: OpenSessionInput) =>
           ? { description: input.agents.description, roster: input.agents.roster }
           : null,
         effortControl: input.effortControl !== undefined,
+        messaging: input.messaging ?? false,
       }),
     )
     .digest("hex");

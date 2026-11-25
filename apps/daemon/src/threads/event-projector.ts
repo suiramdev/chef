@@ -32,6 +32,8 @@ export interface ProjectorOptions {
   ) => Effect.Effect<AgentApprovalDecision, unknown>;
   readonly ready?: (token: ResumeToken) => Effect.Effect<void, unknown>;
   readonly checkpoint?: (sessionId: string, checkpoint: string) => Effect.Effect<void, unknown>;
+  // SAFETY: ends a message the agent sent, keeping the local images it embeds; without it the message ends bare.
+  readonly end?: (messageId: string, text: string) => Effect.Effect<EventBody, unknown>;
   readonly coalescing?: Coalescing;
 }
 
@@ -84,6 +86,42 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
 
   const emitNow = (events: ReadonlyArray<EventBody>) =>
     Semaphore.withPermit(lock, Effect.andThen(persistBuffer, options.emit(events)));
+
+  // SAFETY: a sent message is whole when it arrives, so it starts, fills and ends in one write, under an id of its own; the reply the agent may still be writing keeps its id.
+  const sendMessage = (text: string) =>
+    Semaphore.withPermit(
+      lock,
+      Effect.gen(function* () {
+        yield* persistBuffer;
+        const id = randomUUID();
+        const chunks: EventBody[] = [];
+
+        for (let offset = 0; offset < text.length; offset += deltaTextLimit)
+          chunks.push({
+            type: "message-delta",
+            messageId: id,
+            text: text.slice(offset, offset + deltaTextLimit),
+          });
+
+        const end = options.end
+          ? yield* options.end(id, text)
+          : { type: "message-end" as const, messageId: id };
+
+        yield* options.emit([
+          options.author
+            ? {
+                type: "message-start",
+                messageId: id,
+                role: "assistant",
+                author: options.author,
+                sent: true,
+              }
+            : { type: "message-start", messageId: id, role: "assistant", sent: true },
+          ...chunks,
+          end,
+        ]);
+      }),
+    );
 
   const append = (
     type: DeltaType,
@@ -149,6 +187,7 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
             : Effect.void,
         "turn.started": () => flush,
         "message.delta": ({ text }) => append("message-delta", text, scope, failed),
+        "message.sent": ({ text }) => sendMessage(text),
         "reasoning.delta": ({ text }) => append("thinking-delta", text, scope, failed),
         "tool.updated": ({ activity }) => emitNow([{ type: "tool-activity", ...activity }]),
         // SAFETY: a pending decision must not hold back the stream, or other tool updates and the denial of this request on cancel would wait on the user.

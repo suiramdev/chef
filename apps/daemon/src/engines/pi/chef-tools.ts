@@ -43,6 +43,13 @@ const delegateToolName = "delegate";
 const consultToolName = "ask_agent";
 const effortToolName = "set_effort";
 export const resultToolName = "submit_result";
+export const messageToolName = "send_message";
+
+// SAFETY: bounds one chat message; a longer result is split across several messages, which the tool error tells the model.
+export const sentMessageLimit = 32768;
+
+// SAFETY: how many other tool calls in a row, since the last message, before Chef reminds the agent the user hasn't heard from it.
+export const messageReminderInterval = 6;
 
 const commandTools: ReadonlySet<string> = new Set(["bash", "powershell"]);
 const editTools: ReadonlySet<string> = new Set(["edit", "write"]);
@@ -55,6 +62,7 @@ const answeredTools: ReadonlySet<string> = new Set([
   questionToolName,
   resultToolName,
   effortToolName,
+  messageToolName,
 ]);
 
 const fileTools: ReadonlySet<string> = new Set([...editTools, ...lookupTools, ...searchTools]);
@@ -388,5 +396,86 @@ export const resultTool = (
       }),
     ),
 });
+
+export interface ChefMessenger {
+  // SAFETY: resolves to an error the model can act on when the message can't go out now, or undefined once it is on its way to the chat.
+  readonly send: (text: string) => string | undefined;
+}
+
+const SentMessage = Schema.Struct({ text: Schema.String });
+
+const decodeSentMessage = Schema.decodeUnknownEffect(SentMessage);
+
+export const messageTool = (messenger: ChefMessenger): PiTool => ({
+  name: messageToolName,
+  label: "Message the user",
+  description: `Show the user one chat message. This is your only way to talk to the user: text you write outside ${messageToolName} stays in your work log. Each call is one chat bubble, delivered at once.`,
+  promptSnippet:
+    "Send the user a chat message: an acknowledgement, a progress update or your result.",
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    required: ["text"],
+    properties: {
+      text: {
+        type: "string",
+        minLength: 1,
+        maxLength: sentMessageLimit,
+        description:
+          "The message, in Markdown. To show a local image, such as a screenshot, embed it as Markdown with its absolute path.",
+      },
+    },
+  },
+  execute: (_toolCallId, params) =>
+    runPromise(
+      Effect.gen(function* () {
+        const { text: message } = yield* decodeSentMessage(params);
+        const trimmed = message.trim();
+
+        const refusal = !trimmed
+          ? "The message is empty, so nothing was sent. Write the message in text."
+          : trimmed.length > sentMessageLimit
+            ? `The message is longer than ${sentMessageLimit} characters, so nothing was sent. Split it into several ${messageToolName} calls, one topic each.`
+            : messenger.send(trimmed);
+
+        return refusal === undefined
+          ? { content: text("Delivered."), details: undefined }
+          : { content: text(refusal), details: undefined, isError: true };
+      }),
+    ),
+});
+
+// SAFETY: appended to every prompt of a session that talks through send_message, so the pacing rules stay next to the request they apply to; tool exposure and this text share one switch.
+export const messagingGuidance = `<system_reminder>
+## Talking to the user
+${messageToolName} is your only way to talk to the user: each call shows one chat message. Text you write outside it stays in your work log, which the user rarely opens.
+- When the request needs work (reading files, running commands, several steps), first send a short acknowledgement of what you'll do, before any other tool call. When you can answer at once, skip it and send only the answer.
+- While you work, send a short update only at a real milestone, a change of plan or a blocker, then keep working.
+- Finish with your result in ${messageToolName}. Split a long result into a few messages, one topic each. Never repeat what an earlier message already said.
+- After your final message, stop without writing anything else. A successful ${messageToolName} result means the user has the message.
+- To ask the user for a decision, use ${questionToolName} instead.
+</system_reminder>`;
+
+export const messageReminder = (calls: number) =>
+  `<system_reminder>You have made ${calls} tool calls since you last messaged the user. If you have progress worth sharing, tell them now with a real ${messageToolName} tool call, not text you write.</system_reminder>`;
+
+// SAFETY: a prompt that says plain text is hidden is not enough, since models keep writing to the user in plain text; counting tool calls since the last message catches a long silence at runtime.
+export const messagingExtension =
+  (counter: { quiet: number }): PiExtension =>
+  (pi) => {
+    pi.on("tool_result", (event) => {
+      if (event.toolName === messageToolName) {
+        if (!event.isError) counter.quiet = 0;
+
+        return undefined;
+      }
+
+      counter.quiet += 1;
+
+      return counter.quiet % messageReminderInterval === 0
+        ? { content: [...event.content, ...text(messageReminder(counter.quiet))] }
+        : undefined;
+    });
+  };
 
 export const resultInstruction = `Deliver your final result by calling the ${resultToolName} tool once, with arguments that match its schema. Chef reads only that call and discards any other reply. Calling ${resultToolName} is how you return the structured result, even when you are told not to use tools.`;

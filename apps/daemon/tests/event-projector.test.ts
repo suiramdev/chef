@@ -290,6 +290,68 @@ describe("EventProjector", () => {
     expect(reply).toEqual({ messageId, started: false, text: "" });
   });
 
+  test("a sent message is its own whole message, after the text before it, while the reply keeps its id", async () => {
+    const long = "b".repeat(deltaTextLimit + 5);
+    const author = {
+      type: "bot" as const,
+      botId: "00000000-0000-4000-8000-0000000000b0",
+      name: "Dev",
+    };
+
+    const ended: Array<readonly [string, string]> = [];
+    const { writes, reply } = await project(
+      [
+        message("Noting the order."),
+        { type: "message.sent", text: "On it." },
+        tool,
+        { type: "message.sent", text: long },
+        message("Afterthought."),
+      ],
+      {
+        author,
+        end: (id, text) =>
+          Effect.sync(() => {
+            ended.push([id, text]);
+
+            return { type: "message-end", messageId: id };
+          }),
+      },
+    );
+
+    const sent = writes.filter((batch) => batch[0]?.type === "message-start" && batch[0].sent);
+    const ids = sent.map((batch) => (batch[0]?.type === "message-start" ? batch[0].messageId : ""));
+
+    expect(writes).toEqual([
+      [{ ...start, author }],
+      [delta("Noting the order.")],
+      sent[0],
+      [activity],
+      sent[1],
+      [delta("Afterthought.")],
+    ]);
+
+    expect(new Set([messageId, ...ids]).size).toBe(3);
+    expect(sent[0]).toEqual([
+      { type: "message-start", messageId: ids[0], role: "assistant", author, sent: true },
+      { type: "message-delta", messageId: ids[0], text: "On it." },
+      { type: "message-end", messageId: ids[0] },
+    ]);
+
+    expect(sent[1]!.map((event) => event.type)).toEqual([
+      "message-start",
+      "message-delta",
+      "message-delta",
+      "message-end",
+    ]);
+
+    expect(ended).toEqual([
+      [ids[0], "On it."],
+      [ids[1], long],
+    ]);
+
+    expect(reply).toEqual({ messageId, started: true, text: "Noting the order.Afterthought." });
+  });
+
   test("200 streamed token deltas persist as a handful of writes", async () => {
     const tokens = Array.from({ length: 200 }, (_, index) => `token${index} `);
     const { writes } = await project(tokens.map(message));
