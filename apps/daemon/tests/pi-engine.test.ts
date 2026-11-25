@@ -50,6 +50,11 @@ import {
 } from "../src/engines/engine";
 import { EngineOptionUnsupported } from "../src/engines/options";
 import type { PiAccountRuntime } from "../src/engines/pi/account-runtime";
+import {
+  messageReminder,
+  messageReminderInterval,
+  messagingGuidance,
+} from "../src/engines/pi/chef-tools";
 import type { PiCredentialDatabase } from "../src/engines/pi/credential-store";
 import { piDriver } from "../src/engines/pi/driver";
 import { PiRuntime } from "../src/engines/pi/runtime";
@@ -1368,6 +1373,75 @@ describe("Pi questions and delegation", () => {
       ]);
 
       expect(toolResults(pi.calls[1])).toEqual([expect.stringContaining('"Which flour?"="Rye"')]);
+    }));
+
+  test("a messaging session talks through send_message: one message per call, the guidance on its prompt and a reminder after a long silence", () =>
+    withPi(async (pi) => {
+      await writeFile(path.join(pi.cwd, "pantry.txt"), "basil\n");
+
+      const reads = Array.from({ length: messageReminderInterval }, (_, index) =>
+        fauxToolCall("read", { path: "pantry.txt" }, { id: `read-${index}` }),
+      );
+
+      pi.faux.setResponses([
+        answer(pi.calls, calling("send_message", { text: "On it: checking the shelves." })),
+        answer(pi.calls, fauxAssistantMessage(reads, { stopReason: "toolUse" })),
+        answer(pi.calls, calling("send_message", { text: "  The shelves hold basil.  " })),
+        answer(pi.calls, fauxAssistantMessage("Sent.")),
+      ]);
+
+      const { events, failure } = await turn(
+        pi.input({ messaging: true }),
+        "Check the shelves.",
+        allow,
+      );
+
+      expect(failure).toBeUndefined();
+      expect(activeTools(pi.calls[0])).toContain("send_message");
+      expect(thread(pi.calls[0]).at(-1)).toBe(`user: Check the shelves.\n\n${messagingGuidance}`);
+      expect(
+        events.filter((event) => event.type === "message.sent" || event.type === "message.delta"),
+      ).toEqual([
+        { type: "message.sent", text: "On it: checking the shelves." },
+        { type: "message.sent", text: "The shelves hold basil." },
+        { type: "message.delta", text: "Sent." },
+      ]);
+
+      expect(
+        events.filter(
+          (event) => event.type === "tool.updated" && event.activity.toolName === "send_message",
+        ),
+      ).toEqual([]);
+
+      expect(toolResults(pi.calls[1])).toEqual(["Delivered."]);
+      expect(
+        toolResults(pi.calls[2]).filter((result) =>
+          result.includes(messageReminder(messageReminderInterval)),
+        ),
+      ).toHaveLength(1);
+
+      expect(toolResults(pi.calls[3]).at(-1)).toBe("Delivered.");
+    }));
+
+  test("only a messaging session offers send_message, and an empty message is refused for the model to retry", () =>
+    withPi(async (pi) => {
+      pi.faux.setResponses([
+        answer(pi.calls, fauxAssistantMessage("Plain.")),
+        answer(pi.calls, calling("send_message", { text: "   " })),
+        answer(pi.calls, fauxAssistantMessage("Gave up.")),
+      ]);
+
+      const plain = await turn(pi.input(), "Say hi.");
+      const refused = await turn(pi.input({ messaging: true }), "Say hi.");
+
+      expect(plain.failure).toBeUndefined();
+      expect(activeTools(pi.calls[0])).not.toContain("send_message");
+      expect(thread(pi.calls[0]).at(-1)).toBe("user: Say hi.");
+      expect(refused.failure).toBeUndefined();
+      expect(refused.events.some((event) => event.type === "message.sent")).toBe(false);
+      expect(toolResults(pi.calls[2])).toEqual([
+        "The message is empty, so nothing was sent. Write the message in text.",
+      ]);
     }));
 
   test("delegate runs a child Pi turn through the delegation service and returns its answer", () =>

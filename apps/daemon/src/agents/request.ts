@@ -102,6 +102,8 @@ export interface AgentRequest {
   delegate?: AgentDelegate;
   agents?: AgentConsult;
   effortControl?: AgentEffortControl;
+  // SAFETY: the agent talks to the user through send_message, one chat message per call; set only for runs that answer the user in the chat.
+  messaging?: boolean;
   mcp?: McpScope;
   // SAFETY: a thread's run keeps its engine session open for the thread's next run; any other run closes its session when it ends.
   keep?: SessionKeep;

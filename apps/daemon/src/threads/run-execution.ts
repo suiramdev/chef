@@ -231,6 +231,7 @@ export async function executeRun(
             ),
           checkpoint: (sessionId, checkpoint) =>
             attempt(() => host.database.setRunCheckpoint(run.id, sessionId, checkpoint)),
+          end: (id, text) => attempt(() => host.endResponse(run, id, text)),
           coalescing: host.coalescing,
         });
 
@@ -259,6 +260,7 @@ export async function executeRun(
             signal: run.controller.signal,
             protectedDirectories,
             mcp,
+            messaging: true,
             keep: { sessions: host.sessions, threadId: run.threadId, missionId: run.mission.id },
             effortControl: autoTurn?.control,
             delegate: delegable
@@ -282,7 +284,7 @@ export async function executeRun(
                 })
               : undefined,
             agents: delegable ? host.agents.consultant(run, run, piReference, stage) : undefined,
-            prompt: `${context}\n${delegable ? "To hand a self-contained mission to a supervised child run, use only Chef's delegate tool.\n" : ""}${delegable ? piChatNote(roster) : ""}To show the user a local image, such as a screenshot you captured, embed it in your reply as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${chatSection(chat, !session)}${others.length ? `\n\nThe user also addressed this message to ${others.join(", ")}, who answer it separately in the chat.` : ""}${attached.section}\n\nUser prompt:\n${prompt}`,
+            prompt: `${context}\n${delegable ? "To hand a self-contained mission to a supervised child run, use only Chef's delegate tool.\n" : ""}${delegable ? piChatNote(roster) : ""}To show the user a local image, such as a screenshot you captured, embed it in a message as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${chatSection(chat, !session)}${others.length ? `\n\nThe user also addressed this message to ${others.join(", ")}, who answer it separately in the chat.` : ""}${attached.section}\n\nUser prompt:\n${prompt}`,
             userPrompt: prompt,
             images: attached.images,
           },

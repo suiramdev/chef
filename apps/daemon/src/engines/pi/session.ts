@@ -34,6 +34,9 @@ import {
   consultTool,
   delegateTool,
   effortTool,
+  messageTool,
+  messagingExtension,
+  messagingGuidance,
   questionTool,
   resultInstruction,
   resultTool,
@@ -159,11 +162,17 @@ export const openPiSession = (
     const betweenTurns = () => started && !turn;
     let submitted: Option.Option<Schema.Json> = Option.none();
     let rejected = 0;
+    // SAFETY: questions the user still has to answer; while one is open the turn is waiting on the user, so a message would talk over it.
+    let openQuestions = 0;
+    const silence = { quiet: 0 };
+    const messaging = input.messaging === true && input.tools === undefined && !input.schema;
 
     const ask = (request: AgentApprovalRequest) => {
       const requestId = String(++requests);
+      const question = request.questions !== undefined;
 
       return Effect.gen(function* () {
+        if (question) openQuestions += 1;
         // SAFETY: between turns no run is there to answer; a request then (an extension's late dialog) is refused like one on a closed session.
         if (closed || betweenTurns()) return closedApproval;
         const decision = yield* Deferred.make<AgentApprovalDecision, unknown>();
@@ -176,9 +185,31 @@ export const openPiSession = (
         return yield* Deferred.await(decision).pipe(Effect.raceFirst(withdrawn(request.signal)));
       }).pipe(
         Effect.catch(() => Effect.succeed(unanswered)),
-        Effect.ensuring(Effect.sync(() => approvals.delete(requestId))),
+        Effect.ensuring(
+          Effect.sync(() => {
+            approvals.delete(requestId);
+
+            if (question) openQuestions -= 1;
+          }),
+        ),
       );
     };
+
+    // SAFETY: the runtime gate on sent messages; a refusal is written for the model, so it can say it on its next turn instead.
+    const send = (text: string): string | undefined => {
+      if (closed || !turn || turn.finishing || turn.interrupted)
+        return "This turn has ended, so the message was not delivered.";
+
+      if (openQuestions > 0)
+        return "This turn is waiting on the user's answer to your question, so this message was not delivered. Wait for their answer, then say this afterwards.";
+
+      Queue.offerUnsafe(queue, Envelope.Event({ event: { type: "message.sent", text } }));
+
+      return undefined;
+    };
+
+    // SAFETY: a steer or follow-up joins the running turn, whose prompt already carries the guidance.
+    const guided = (prompt: string) => (messaging ? `${prompt}\n\n${messagingGuidance}` : prompt);
 
     const bridge: ChefBridge = {
       cwd: input.workspace.cwd,
@@ -233,6 +264,7 @@ export const openPiSession = (
     // SAFETY: questions belong to full sessions; a run restricted to named tools, such as a child or a generation, gets none.
     const customTools = [
       ...(input.tools === undefined ? [questionTool(bridge)] : []),
+      ...(messaging ? [messageTool({ send })] : []),
       ...(input.delegate ? [delegateTool(input.delegate)] : []),
       ...(input.agents && input.agents.roster.length > 0 ? [consultTool(input.agents)] : []),
       ...(effortControl ? [effortTool(effortControl)] : []),
@@ -256,7 +288,12 @@ export const openPiSession = (
           tools,
           model,
           thinkingLevel: level,
-          extension: chefExtension(bridge),
+          extension: messaging
+            ? async (api) => {
+                await chefExtension(bridge)(api);
+                await messagingExtension(silence)(api);
+              }
+            : chefExtension(bridge),
           customTools,
           appendSystemPrompt:
             [input.instructions, input.schema ? resultInstruction : undefined]
@@ -473,7 +510,7 @@ export const openPiSession = (
 
         const command = extensionCommand(turnInput);
 
-        return session.prompt(command ?? turnInput.prompt, {
+        return session.prompt(command ?? guided(turnInput.prompt), {
           images: piImages(turnInput),
           expandPromptTemplates: command !== undefined,
           source: "rpc",
@@ -572,6 +609,7 @@ export const openPiSession = (
           state = beginPiTurn(state);
           submitted = Option.none();
           rejected = 0;
+          silence.quiet = 0;
 
           offer([
             { type: "turn.started" },

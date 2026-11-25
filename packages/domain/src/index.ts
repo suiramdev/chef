@@ -1377,6 +1377,8 @@ export const ThreadEvent = Schema.Union([
     role: Schema.Literals(["user", "assistant"]),
     context: Schema.optional(MessageContext),
     author: Schema.optional(MessageAuthor),
+    // SAFETY: true for a message an agent sent the user on purpose through its send_message tool; the chat shows it as its own bubble and never folds it into the agent's work.
+    sent: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
     ...ThreadIdentity,

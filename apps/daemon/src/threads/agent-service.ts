@@ -89,7 +89,7 @@ function rosterLine(roster: ReadonlyArray<Bot>): string {
 }
 
 const consultLine =
-  "When another agent's knowledge or skills would help, ask it with the ask_agent tool, or hand it part of the work; it can pass work on to other agents in turn. Those exchanges stay private: the chat folds them away, and only your own reply answers the user.";
+  "When another agent's knowledge or skills would help, ask it with the ask_agent tool, or hand it part of the work; it can pass work on to other agents in turn. Those exchanges stay private: the chat folds them away, and only your own messages answer the user.";
 
 // SAFETY: appended to the engine's own system prompt, so the bot keeps the engine's tool guidance; the user's instructions for the bot come last and win on style.
 function botInstructions(bot: Bot, roster: ReadonlyArray<Bot>, consulted: boolean): string {
@@ -98,7 +98,7 @@ function botInstructions(bot: Bot, roster: ReadonlyArray<Bot>, consulted: boolea
     rosterLine(roster),
     consulted
       ? "Another agent is asking you privately; answer it, not the user."
-      : `Your reply appears in the chat under your name and answers the user directly. ${consultLine}`,
+      : `Your messages appear in the chat under your name and answer the user directly. ${consultLine}`,
     bot.instructions.trim() ? `Your instructions:\n${bot.instructions.trim()}` : "",
   ]
     .filter(Boolean)
@@ -151,6 +151,7 @@ export class AgentService {
         attempt(() =>
           this.host.database.setAgentSession(root.threadId, bot.id, token.value, stage.cwd),
         ),
+      end: (id, text) => attempt(() => this.host.endResponse(child.run, id, text)),
       coalescing: this.host.coalescing,
     });
 
@@ -176,6 +177,7 @@ export class AgentService {
           },
           instructions: botInstructions(bot, stage.roster, false),
           agents: this.consultant(root, child.run, self, stage),
+          messaging: true,
           prompt: `${stage.context}${chatSection(chat, resume === null)}\n\n${addressedLine(self, stage.addressed)}${stage.attached.section}\n\nUser prompt:\n${stage.prompt}`,
           userPrompt: stage.prompt,
           images: stage.attached.images,

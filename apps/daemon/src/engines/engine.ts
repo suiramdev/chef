@@ -64,6 +64,8 @@ export type EngineEvent =
     }
   | { readonly type: "turn.started" }
   | { readonly type: "message.delta"; readonly text: string }
+  // SAFETY: one whole message the agent sent the user on purpose; only a session opened with `messaging` emits it.
+  | { readonly type: "message.sent"; readonly text: string }
   | { readonly type: "reasoning.delta"; readonly text: string }
   | { readonly type: "tool.updated"; readonly activity: ToolActivity; readonly kind?: ToolKind }
   | {
@@ -124,6 +126,8 @@ export interface OpenSessionInput {
   readonly delegate?: AgentDelegate;
   readonly agents?: AgentConsult;
   readonly effortControl?: AgentEffortControl;
+  // SAFETY: the agent talks to the user through a send_message tool, one chat message per call, and its plain text becomes its internal work log.
+  readonly messaging?: boolean;
   readonly mcp?: McpScope;
   readonly systemPrompt?: string;
   readonly instructions?: string;
