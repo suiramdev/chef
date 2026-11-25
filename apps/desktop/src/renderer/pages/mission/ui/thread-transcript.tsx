@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-// SAFETY: chat layout. The user's messages sit right; every agent reply sits left in its own bubble, with the author's avatar and name beside it when known.
+// SAFETY: chat layout. The user's messages sit right; every agent reply sits left in its own bubble, with the author's avatar and name beside it when known. A bubble that continues the same author's run of messages keeps the avatar's room but shows neither, so a burst of messages reads as one voice.
 export function Message({
   from,
   label,
@@ -11,7 +11,7 @@ export function Message({
 }: {
   from: "user" | "assistant" | "system";
   label: string;
-  author?: { readonly name: string; readonly avatar: ReactNode };
+  author?: { readonly name: string; readonly avatar: ReactNode; readonly continued?: boolean };
   context?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
@@ -30,18 +30,23 @@ export function Message({
       data-slot="message"
       data-from={from}
       aria-label={`${label} message`}
-      className={`group/message flex w-full flex-col gap-1.5 offscreen-entry ${from === "user" ? "items-end" : "items-start"}`}
+      className={`group/message flex w-full flex-col gap-1.5 offscreen-entry ${from === "user" ? "items-end" : "items-start"} ${author?.continued ? "-mt-5" : ""}`}
     >
       {context}
       {author ? (
         <div className="flex w-full min-w-0 items-start gap-2.5">
-          <span aria-hidden="true" className="mt-0.5 shrink-0">
+          <span
+            aria-hidden="true"
+            className={`mt-0.5 shrink-0 ${author.continued ? "invisible" : ""}`}
+          >
             {author.avatar}
           </span>
           <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-            <p data-slot="message-author" className="text-xs font-medium text-muted-foreground">
-              {author.name}
-            </p>
+            {author.continued ? null : (
+              <p data-slot="message-author" className="text-xs font-medium text-muted-foreground">
+                {author.name}
+              </p>
+            )}
             {bubble}
             {actions}
           </div>

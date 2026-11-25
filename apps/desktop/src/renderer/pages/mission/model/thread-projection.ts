@@ -28,6 +28,8 @@ export type ThreadMessage = {
   complete: boolean;
   responseError: boolean;
   interim: boolean;
+  // SAFETY: a message the agent sent the user on purpose (send_message); it always stays its own bubble.
+  sent: boolean;
   context: MessageContext | null;
   images: ReadonlyArray<MessageImage>;
 };
@@ -101,6 +103,39 @@ export type ThreadProjection = {
 const terminal = (status: ThreadStatus) =>
   ["completed", "failed", "cancelled", "interrupted"].includes(status);
 
+// SAFETY: in a turn where the agent sent messages, its plain text is its work log; the text that ends the turn is still shown as its reply when the agent ran tools after its last sent message, because it then never told the user how the work ended.
+function repliesInTurnsThatSent(entries: ThreadProjection["entries"]): {
+  readonly turns: ReadonlySet<string>;
+  readonly replies: ReadonlySet<string>;
+} {
+  const turns = new Map<
+    string,
+    { workedSinceSent: boolean; last: ThreadMessage | PrimaryActivity }
+  >();
+
+  for (const entry of entries) {
+    if (entry.kind !== "message" && entry.kind !== "activity") continue;
+    const turn = turns.get(entry.turn);
+    const sent = entry.kind === "message" && entry.sent;
+
+    if (sent) turns.set(entry.turn, { workedSinceSent: false, last: entry });
+    else if (turn) {
+      turn.last = entry;
+
+      if (entry.kind === "activity" && entry.tools.length > 0) turn.workedSinceSent = true;
+    }
+  }
+
+  return {
+    turns: new Set(turns.keys()),
+    replies: new Set(
+      [...turns.values()].flatMap(({ workedSinceSent, last }) =>
+        workedSinceSent && last.kind === "message" && last.role === "assistant" ? [last.id] : [],
+      ),
+    ),
+  };
+}
+
 function foldWorkIntoOneActivityPerRun(
   entries: ThreadProjection["entries"],
 ): ThreadProjection["entries"] {
@@ -110,15 +145,29 @@ function foldWorkIntoOneActivityPerRun(
     ),
   );
 
+  const sending = repliesInTurnsThatSent(entries);
+  // SAFETY: a sent message ends the work folded before it, so what the agent does next folds after it, in the order the user saw it happen.
+  const groups = new Map<string, number>();
   const folded = new Map<string, PrimaryActivity>();
   const result: ThreadProjection["entries"] = [];
 
   for (const entry of entries) {
+    const log =
+      entry.kind === "message" &&
+      entry.role === "assistant" &&
+      !entry.sent &&
+      sending.turns.has(entry.turn) &&
+      !sending.replies.has(entry.id);
+
     const part =
-      (entry.kind === "activity" || (entry.kind === "message" && entry.interim)) &&
-      turnsThatWorked.has(entry.turn)
+      log ||
+      ((entry.kind === "activity" || (entry.kind === "message" && entry.interim)) &&
+        turnsThatWorked.has(entry.turn))
         ? entry
         : undefined;
+
+    if (entry.kind === "message" && entry.sent)
+      groups.set(entry.turn, (groups.get(entry.turn) ?? 0) + 1);
 
     if (!part) {
       result.push(entry);
@@ -126,27 +175,36 @@ function foldWorkIntoOneActivityPerRun(
       continue;
     }
 
-    let activity = folded.get(part.turn);
+    const group = groups.get(part.turn) ?? 0;
+    const key = group ? `${part.turn}:activity:${group}` : `${part.turn}:activity`;
+    let activity = folded.get(key);
 
     if (!activity) {
       activity = {
         kind: "activity",
-        id: `${part.turn}:activity`,
+        id: key,
         runId: part.runId,
         turn: part.turn,
         status: part.kind === "activity" ? part.status : "running",
         settled: true,
-        agent: part.kind === "activity" ? part.agent : null,
+        agent:
+          part.kind === "activity"
+            ? part.agent
+            : part.author.type === "bot"
+              ? part.author.name
+              : null,
         tools: [],
         steps: [],
       };
 
-      folded.set(part.turn, activity);
+      folded.set(key, activity);
       result.push(activity);
     }
 
     if (part.kind === "message") {
       activity.steps.push({ kind: "narration", id: part.id, text: part.text });
+      // SAFETY: work-log text still streaming keeps its fold working until the text ends.
+      activity.settled &&= part.complete;
 
       continue;
     }
@@ -183,7 +241,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
 
     if (previous?.kind === "message") {
       previous.complete = true;
-      previous.interim = true;
+      previous.interim = !previous.sent;
     } else if (previous) previous.settled = true;
 
     latest.set(segment.turn, segment);
@@ -373,6 +431,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           complete: false,
           responseError: false,
           interim: false,
+          sent: event.sent === true,
           context: event.role === "user" ? (event.context ?? null) : null,
           images: [],
         };

@@ -3014,6 +3014,119 @@ test("a primary Run folds its narration and tools into one collapsed activity in
   });
 });
 
+test("an agent's sent messages are bubbles of their own around its folded work, and its plain text after the last one stays in the work log, also after replay", async () => {
+  test.setTimeout(120_000);
+  await withPiDesktop(async (desktop, pi) => {
+    const repository = path.join(desktop.directory, "workspace");
+
+    await commitRepository(repository, {
+      "src/main.ts": "export const bootstrap = () => undefined;\n",
+    });
+
+    const script = pi.server.script(
+      "fixture:messaging",
+      steps(
+        {
+          toolCall: {
+            name: "send_message",
+            arguments: { text: "On it: reading the entry point." },
+          },
+        },
+        {
+          chunks: ["Reading now."],
+          toolCall: { name: "read", arguments: { path: "src/main.ts" } },
+        },
+        {
+          toolCall: {
+            name: "send_message",
+            arguments: { text: "The entry point exports bootstrap." },
+          },
+        },
+        { text: "I sent the answer." },
+      ),
+    );
+
+    const { window } = await openControlledThread(pi, "fixture:messaging", {
+      sources: [{ type: "local", path: repository }],
+      approvalMode: "auto",
+    });
+
+    const log = window
+      .getByRole("region", { name: "Thread transcript", exact: true })
+      .getByRole("log");
+
+    const sections = log.locator(
+      ':scope > article[data-from="assistant"], :scope > section[aria-label="Agent activity"]',
+    );
+
+    for (const reload of [false, true]) {
+      if (reload) await window.reload();
+
+      await expect(sections).toHaveCount(4);
+      await expect(sections.nth(0)).toHaveAttribute("data-from", "assistant");
+      await expect(sections.nth(0)).toContainText("On it: reading the entry point.");
+      await expect(sections.nth(1)).toHaveAttribute("aria-label", "Agent activity");
+      await expect(sections.nth(2)).toContainText("The entry point exports bootstrap.");
+      await expect(sections.nth(3)).toHaveAttribute("aria-label", "Agent activity");
+      await expect(log.locator('article[data-from="assistant"]')).toHaveCount(2);
+      await expect(log).not.toContainText("I sent the answer.");
+
+      const work = sections.nth(1).getByRole("button", { name: "1 tool · 1 completed" });
+
+      await work.click();
+
+      await expect(sections.nth(1).getByRole("listitem")).toHaveCount(2);
+      await expect(sections.nth(1).getByRole("listitem").first()).toContainText("Reading now.");
+      await expect(sections.nth(1)).not.toContainText("send_message");
+    }
+
+    const first = script.requests[0]!;
+    const prompt = first.messages.at(-1);
+
+    expect(first.tools).toContain("send_message");
+    expect(JSON.stringify(prompt)).toContain("send_message is your only way to talk to the user");
+
+    await desktop.screenshot(
+      path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, "sent-messages.png"),
+    );
+  });
+});
+
+test("messages an agent sends back to back read as one burst under a single author name", async () => {
+  test.setTimeout(120_000);
+  await withPiDesktop(async (desktop, pi) => {
+    pi.server.script(
+      "fixture:burst",
+      steps(
+        { toolCall: { name: "send_message", arguments: { text: "Short answer: yes." } } },
+        {
+          toolCall: {
+            name: "send_message",
+            arguments: { text: "Longer answer: the shelf holds basil and thyme." },
+          },
+        },
+        { text: "" },
+      ),
+    );
+
+    const { window } = await openControlledThread(pi, "fixture:burst");
+    const log = window
+      .getByRole("region", { name: "Thread transcript", exact: true })
+      .getByRole("log");
+
+    const replies = log.locator('article[data-from="assistant"]');
+
+    await expect(replies).toHaveCount(2);
+    await expect(replies.nth(1)).toContainText("Longer answer");
+    await expect(replies.locator('[data-slot="message-author"]')).toHaveCount(1);
+    await expect(replies.first().locator('[data-slot="message-author"]')).toHaveText("Pi");
+
+    await desktop.screenshot(
+      path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, "sent-burst.png"),
+    );
+  });
+});
+
 test("primary tool approval shows its correlated wait and denial remains a failed result after parent success", async () => {
   test.skip(process.platform === "win32", "Runs a real POSIX shell command");
   test.setTimeout(120_000);
