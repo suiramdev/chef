@@ -1,3 +1,4 @@
+import { IconAgent } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgent";
 import { IconChatBubble7 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChatBubble7";
 import { IconCompassRound } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCompassRound";
 import { IconDevices } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDevices";
@@ -6,7 +7,9 @@ import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-strok
 import { IconPieChart1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPieChart1";
 import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
+import { botAvatar } from "@chef/domain";
 
+import { AgentPage } from "../pages/agent";
 import { AnalyticsPage } from "../pages/analytics";
 import { DraftsPage } from "../pages/drafts";
 import { HomePage, NotFoundPage } from "../pages/home";
@@ -32,7 +35,8 @@ import {
   SkillsSettings,
   SourceControlSettings,
 } from "../pages/settings";
-import type { DesktopView } from "../shared/api";
+import { useDesktopState, type DesktopView } from "../shared/api";
+import { AgentAvatar } from "../shared/ui/agent-avatar";
 import type { PageMatch } from "./router";
 
 export function pageKey(match: PageMatch) {
@@ -48,6 +52,8 @@ export function renderPage(match: PageMatch) {
       return <HomePage initialProjectId={match.search.projectId} />;
     case "/missions/$missionId":
       return <MissionPage missionId={match.paramsError ? "" : match.params.missionId} />;
+    case "/agents/$agentId":
+      return <AgentPage agentId={match.paramsError ? "" : match.params.agentId} />;
     case "/pull-requests":
       return <PullRequestsPage />;
     case "/drafts":
@@ -104,6 +110,13 @@ export function pageTitle(match: PageMatch, view: DesktopView) {
       "Mission"
     );
 
+  if (match.routeId === "/agents/$agentId")
+    return (
+      (view.status === "ready" &&
+        view.snapshot.bots.find((bot) => bot.id === match.params.agentId)?.name) ||
+      "Agent"
+    );
+
   if (match.routeId === "/pull-requests") return "Change requests & issues";
   if (match.routeId === "/drafts") return "Drafts";
   if (match.routeId === "/analytics") return "Analytics";
@@ -112,7 +125,22 @@ export function pageTitle(match: PageMatch, view: DesktopView) {
   return match.routeId.startsWith("/settings") ? "Settings" : "Page not found";
 }
 
+function AgentPageIcon({ agentId }: { agentId: string }) {
+  const { view } = useDesktopState();
+  const agent =
+    view.status === "ready" ? view.snapshot.bots.find((bot) => bot.id === agentId) : undefined;
+
+  return agent ? (
+    <AgentAvatar avatar={botAvatar(agent)} className="size-3.5 shrink-0" />
+  ) : (
+    <IconAgent aria-hidden="true" className="size-3.5 shrink-0" />
+  );
+}
+
 export function PageIcon({ match }: { match: PageMatch }) {
+  if (match.routeId === "/agents/$agentId")
+    return <AgentPageIcon agentId={match.paramsError ? "" : match.params.agentId} />;
+
   const Icon =
     match.routeId === "/"
       ? IconEditSmall1

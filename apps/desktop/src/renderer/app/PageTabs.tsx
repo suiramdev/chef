@@ -42,11 +42,18 @@ export function usePageTabsSync(view: DesktopView) {
       ),
     );
 
+    const agents = new Set(
+      view.snapshot.bots.flatMap((bot) => (bot.archivedAt === null ? [bot.id] : [])),
+    );
+
     usePageTabsStore
       .getState()
-      .prune(
-        (tab) =>
-          tab.match.routeId !== "/missions/$missionId" || missions.has(tab.match.params.missionId),
+      .prune((tab) =>
+        tab.match.routeId === "/missions/$missionId"
+          ? missions.has(tab.match.params.missionId)
+          : tab.match.routeId === "/agents/$agentId"
+            ? agents.has(tab.match.params.agentId)
+            : true,
       );
   }, [view, activeId]);
 }
