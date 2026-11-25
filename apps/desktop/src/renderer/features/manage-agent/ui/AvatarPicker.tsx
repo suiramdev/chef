@@ -1,13 +1,12 @@
 import { IconDices } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDices";
 import { type AgentAvatarId, botAvatarIds } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
-import { useRef, type CSSProperties, type KeyboardEvent } from "react";
+import { useRef, type KeyboardEvent } from "react";
 
 import {
   AgentAvatar,
   AgentAvatarBadge,
   agentAvatarName,
-  agentAvatarTint,
 } from "../../../shared/ui/agent-avatar";
 
 // SAFETY: prefers an avatar no other agent wears, so a new agent stands apart; once every avatar is taken any other one will do.
@@ -104,8 +103,7 @@ export function AvatarPicker({
               tabIndex={checked ? 0 : -1}
               onClick={() => onValueChange(id)}
               onKeyDown={(event) => move(event, index)}
-              style={{ "--avatar-tint": agentAvatarTint(id, checked ? 30 : 14) } as CSSProperties} // SAFETY: CSSProperties omits custom properties.
-              className="grid aspect-square cursor-pointer place-items-center rounded-xl bg-(--avatar-tint) ring-offset-2 ring-offset-background outline-none hover:ring-2 hover:ring-border focus-visible:ring-3 focus-visible:ring-ring/50 aria-checked:ring-2 aria-checked:ring-primary motion-safe:transition-shadow"
+              className="grid aspect-square cursor-pointer place-items-center rounded-xl ring-offset-2 ring-offset-background outline-none hover:ring-2 hover:ring-border focus-visible:ring-3 focus-visible:ring-ring/50 aria-checked:ring-2 aria-checked:ring-primary motion-safe:transition-shadow"
             >
               <AgentAvatar avatar={id} className="size-4/5" />
             </button>

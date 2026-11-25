@@ -1,11 +1,8 @@
 import type { AgentAvatarId } from "@chef/domain";
 import { avatarFrame, type EyeMark, type FrameShape, type Matrix } from "open-bot-avatar";
-import { useId, useMemo, type CSSProperties } from "react";
+import { useId, useMemo } from "react";
 
 import { agentAvatarArt, type AgentAvatarArt } from "../lib/agent-avatars";
-
-// SAFETY: the gallery's own white, the one its ghost and mug wear, so the toque reads as part of the same set.
-const toqueWhite = "#f4f4f4";
 
 const matrix = (values: Matrix) => `matrix(${values.join(" ")})`;
 
@@ -41,12 +38,7 @@ export function agentAvatarName(id: AgentAvatarId): string {
   return artOf(id).definition.name;
 }
 
-// SAFETY: a tint of the avatar's color over the page background, so the white toque stands out in light and dark themes alike; set it as `--avatar-tint` and paint it with `bg-(--avatar-tint)`.
-export function agentAvatarTint(id: AgentAvatarId, amount = 18): string {
-  return `color-mix(in oklab, ${artOf(id).color} ${amount}%, var(--background))`;
-}
-
-// SAFETY: a still Open Bot Avatar frame drawn as React SVG. The toque is one of the body's parts, so it turns and gains depth with the rest; its slices are painted white and last, so it sits on the head rather than behind it.
+// SAFETY: a still Open Bot Avatar frame drawn as React SVG, with no background so the avatar is the only visual element.
 export function AgentAvatar({
   avatar,
   className,
@@ -59,8 +51,6 @@ export function AgentAvatar({
   const id = useId().replaceAll(":", "");
   const art = artOf(avatar);
   const frame = useMemo(() => avatarFrame(art.definition, { color: art.color }), [art]);
-  const isToque = (shape: FrameShape) =>
-    shape.kind === "slice" && /^\d+/.exec(shape.key)?.[0] === String(art.hatPart);
 
   const draw = (shape: FrameShape) =>
     shape.kind === "slice" ? (
@@ -68,7 +58,7 @@ export function AgentAvatar({
         key={shape.key}
         href={`#${id}${shape.path}`}
         transform={matrix(shape.matrix)}
-        fill={isToque(shape) ? toqueWhite : frame.color}
+        fill={frame.color}
       />
     ) : shape.kind === "eye" ? (
       <g key={shape.key} transform={matrix(shape.matrix)}>
@@ -96,14 +86,12 @@ export function AgentAvatar({
         ))}
       </defs>
       <g transform={matrix(frame.root)}>
-        {frame.shapes.filter((shape) => !isToque(shape)).map(draw)}
-        {frame.shapes.filter(isToque).map(draw)}
+        {frame.shapes.map(draw)}
       </g>
     </svg>
   );
 }
 
-// SAFETY: at icon sizes the avatar sits on a round tile tinted with its own color, like the gallery's cards, so the toque still reads on a white surface.
 export function AgentAvatarBadge({
   avatar,
   className,
@@ -114,10 +102,7 @@ export function AgentAvatarBadge({
   label?: string;
 }) {
   return (
-    <span
-      className={`grid shrink-0 place-items-center rounded-full bg-(--avatar-tint) ${className ?? "size-6"}`}
-      style={{ "--avatar-tint": agentAvatarTint(avatar) } as CSSProperties} // SAFETY: CSSProperties omits custom properties.
-    >
+    <span className={`grid shrink-0 place-items-center ${className ?? "size-6"}`}>
       <AgentAvatar avatar={avatar} label={label} className="size-full" />
     </span>
   );
