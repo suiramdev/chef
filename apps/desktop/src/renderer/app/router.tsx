@@ -1,4 +1,4 @@
-import { ForgeProvider, MissionId, ProjectId } from "@chef/domain";
+import { BotId, ForgeProvider, MissionId, ProjectId } from "@chef/domain";
 import {
   createHashHistory,
   createRootRoute,
@@ -147,9 +147,18 @@ const missionRoute = createRoute({
   },
 });
 
+const agentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "agents/$agentId",
+  params: {
+    parse: (params) => ({ agentId: Schema.decodeUnknownSync(BotId)(params.agentId) }),
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   homeRoute,
   missionRoute,
+  agentRoute,
   pullRequestsRoute,
   draftsRoute,
   analyticsRoute,

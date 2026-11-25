@@ -19,16 +19,21 @@ export function DeleteAgentDialog({
   agent,
   open,
   onOpenChange,
+  onDeleted,
 }: {
   agent: Bot;
   open: boolean;
   onOpenChange(open: boolean): void;
+  onDeleted?(): void;
 }) {
   function remove() {
     onOpenChange(false);
 
     desktop.changeBot({ type: "archive-bot", botId: agent.id, archived: true }).then(
-      () => toast.success(`${agent.name} deleted`),
+      () => {
+        toast.success(`${agent.name} deleted`);
+        onDeleted?.();
+      },
       (failure) => toast.error(userMessage(failure)),
     );
   }

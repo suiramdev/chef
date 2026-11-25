@@ -62,11 +62,11 @@ import { type ComponentType, type ReactElement, type ReactNode, useEffect, useSt
 import chefLogo from "../../../assets/chef.svg";
 import { ProjectIcon } from "../entities/project";
 import { RepositoryIcon } from "../entities/repository";
-import { AgentSheet, DeleteAgentDialog, type AgentModelControl } from "../features/manage-agent";
+import { AgentSheet, DeleteAgentDialog } from "../features/manage-agent";
 import { ProjectDrawer } from "../features/manage-project";
-import { ModelSelector } from "../features/select-model";
+import { agentModelControl } from "../pages/agent";
 import { SettingsNavigation } from "../pages/settings";
-import { useDesktopState, type DesktopView } from "../shared/api";
+import type { DesktopView } from "../shared/api";
 import {
   activityPeriod,
   activityPeriods,
@@ -255,6 +255,8 @@ function ProjectEntry({
 }
 
 function AgentEntry({ agent, onEdit, onDelete }: { agent: Bot; onEdit(): void; onDelete(): void }) {
+  const { setOpenMobile } = useSidebar();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const actions = [
@@ -272,13 +274,15 @@ function AgentEntry({ agent, onEdit, onDelete }: { agent: Bot; onEdit(): void; o
           <SidebarMenuButton
             size="sm"
             tooltip={`${agent.name} · ${agent.title}`}
+            isActive={pathname === `/agents/${agent.id}`}
             render={
               <ContextMenuTrigger
                 render={
-                  <button
-                    type="button"
+                  <Link
+                    to="/agents/$agentId"
+                    params={{ agentId: agent.id }}
                     aria-label={`${agent.name}, ${agent.title}`}
-                    onClick={onEdit}
+                    onClick={() => setOpenMobile(false)}
                   />
                 }
               />
@@ -329,28 +333,6 @@ function AgentEntry({ agent, onEdit, onDelete }: { agent: Bot; onEdit(): void; o
         </div>
       </div>
     </SidebarMenuItem>
-  );
-}
-
-const agentModelControl: AgentModelControl = ({ model, onModelChange, disabled }) => (
-  <AgentModel model={model} onModelChange={onModelChange} disabled={disabled} />
-);
-
-function AgentModel({ model, onModelChange, disabled }: Parameters<AgentModelControl>[0]) {
-  const { view } = useDesktopState();
-  const accountId =
-    view.status === "ready"
-      ? (view.snapshot.agentAccounts.find((account) => account.harnessId === "pi")?.id ?? null)
-      : null;
-
-  return (
-    <ModelSelector
-      value={accountId ? { agentAccountId: accountId, model } : null}
-      onValueChange={(choice) => onModelChange(choice.model)}
-      placeholder="Pi account unavailable"
-      disabled={disabled || accountId === null}
-      triggerProps={{ "aria-labelledby": "agent-model-label" }}
-    />
   );
 }
 

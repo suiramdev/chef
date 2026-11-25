@@ -60,8 +60,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     const sidebar = window.getByRole("navigation", { name: "Main", exact: true });
-    const agentRow = (name: string) =>
-      sidebar.getByRole("button", { name: new RegExp(`^${name},`) });
+    const agentRow = (name: string) => sidebar.getByRole("link", { name: new RegExp(`^${name},`) });
 
     const avatarOf = (row: ReturnType<typeof agentRow>) =>
       row.locator('[data-slot="agent-avatar"]');
@@ -123,6 +122,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     await expect(avatarOf(agentRow("Baker"))).toHaveAttribute("data-avatar", "cat");
 
     await agentRow("Baker").click();
+    await window.getByRole("button", { name: "Edit agent", exact: true }).click();
     const editing = window.getByRole("dialog", { name: "Edit Baker", exact: true });
 
     await expect(editing.getByLabel("Instructions", { exact: true })).toHaveValue(
