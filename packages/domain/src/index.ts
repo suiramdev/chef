@@ -1,4 +1,4 @@
-import { Schema, Struct } from "effect";
+import { Match, Schema, Struct } from "effect";
 
 export const UUID = Schema.String.check(Schema.isGUID());
 
@@ -81,6 +81,53 @@ export const Project = Schema.Struct({
 export type Project = typeof Project.Type;
 
 export const MissionId = UUID;
+
+export const BotId = UUID;
+
+export const BotName = Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(64));
+
+// SAFETY: Pi is the default agent of every thread; it is not a bot row, so it has no id and its name is fixed.
+export const defaultAgentName = "Pi";
+
+// SAFETY: the chef-hatted avatar set agents choose from; the renderer owns each avatar's drawing. Pi wears the egg, so bots pick from the rest.
+export const agentAvatarIds = [
+  "egg",
+  "rocket",
+  "magnifier",
+  "shield",
+  "palette",
+  "book",
+  "mug",
+  "cat",
+  "ghost",
+  "cloud",
+  "star",
+  "sprout",
+  "lightbulb",
+  "chat",
+  "brain",
+  "bull",
+  "controller",
+  "watering-can",
+] as const;
+
+export const AgentAvatarId = Schema.Literals(agentAvatarIds);
+
+export type AgentAvatarId = typeof AgentAvatarId.Type;
+
+export const piAvatar: AgentAvatarId = "egg";
+
+export const botAvatarIds = agentAvatarIds.filter((id) => id !== piAvatar);
+
+// SAFETY: a bot saved before avatars existed still looks the same every time: its id picks one.
+export function botAvatar(bot: { readonly id: string; readonly avatar: AgentAvatarId | null }) {
+  if (bot.avatar) return bot.avatar;
+  let hash = 0;
+
+  for (const character of bot.id) hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
+
+  return botAvatarIds[hash % botAvatarIds.length]!;
+}
 
 export const HarnessId = Schema.Literals(["pi"]);
 
@@ -994,9 +1041,33 @@ export const MentionTarget = Schema.Union([
     excerpt: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(replyExcerptLimit + 1)),
   }),
   Schema.Struct({ type: Schema.Literal("attachment"), attachmentId: UUID }),
+  // SAFETY: an agent mention routes the message: each mentioned bot answers it, and Pi answers only when mentioned or when no agent is.
+  Schema.Struct({ type: Schema.Literal("bot"), botId: BotId }),
+  Schema.Struct({ type: Schema.Literal("pi") }),
 ]);
 
 export type MentionTarget = typeof MentionTarget.Type;
+
+export function mentionedBotIds(mentions: ReadonlyArray<{ target: MentionTarget }>): string[] {
+  return [
+    ...new Set(mentions.flatMap(({ target }) => (target.type === "bot" ? [target.botId] : []))),
+  ];
+}
+
+// SAFETY: a message goes to its recipients and to every agent it mentions; with neither it goes to Pi, the default agent. Pi answers alongside bots only when it is a recipient or mentioned too.
+export function addressedAgents(context: {
+  readonly mentions: ReadonlyArray<{ target: MentionTarget }>;
+  readonly recipients?: ReadonlyArray<{ type: "pi" } | { type: "bot"; botId: string }>;
+}): { pi: boolean; botIds: string[] } {
+  const botIds = new Set(mentionedBotIds(context.mentions));
+  let pi = context.mentions.some(({ target }) => target.type === "pi");
+
+  for (const recipient of context.recipients ?? [])
+    if (recipient.type === "pi") pi = true;
+    else botIds.add(recipient.botId);
+
+  return { pi: pi || botIds.size === 0, botIds: [...botIds] };
+}
 
 export function mentionedRepositoryId(target: MentionTarget): string | null {
   return target.type === "repository" || target.type === "file" || target.type === "folder"
@@ -1014,12 +1085,32 @@ export type PromptMention = typeof PromptMention.Type;
 
 export const mentionCountLimit = 50;
 
+// SAFETY: who a message is for: Pi or a bot. The composer carries it from message to message, so a conversation continues with the same agents without mentioning them again.
+export const Recipient = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("pi") }),
+  Schema.Struct({ type: Schema.Literal("bot"), botId: BotId }),
+]);
+
+export type Recipient = typeof Recipient.Type;
+
+export const recipientLimit = 16;
+
 export const MessageContext = Schema.Struct({
   mentions: Schema.Array(PromptMention).check(Schema.isMaxLength(mentionCountLimit)),
   attachments: Schema.Array(MessageAttachment).check(Schema.isMaxLength(attachmentCountLimit)),
+  recipients: Schema.optional(Schema.Array(Recipient).check(Schema.isMaxLength(recipientLimit))),
 });
 
 export type MessageContext = typeof MessageContext.Type;
+
+export function messageContext(
+  requested: Pick<MessageContext, "mentions" | "recipients">,
+  attachments: MessageContext["attachments"],
+): MessageContext {
+  const context = { mentions: requested.mentions, attachments };
+
+  return requested.recipients?.length ? { ...context, recipients: requested.recipients } : context;
+}
 
 export const QueuedPrompt = Schema.Struct({
   id: UUID,
@@ -1078,10 +1169,6 @@ export const DraftAssist = Schema.Union([
 export type DraftAssist = typeof DraftAssist.Type;
 
 export const defaultDraftTitle = "Untitled draft";
-
-export const BotId = UUID;
-
-export const BotName = Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(64));
 
 export const botTitleLimit = 120;
 
@@ -1181,6 +1268,7 @@ export const Bot = Schema.Struct({
   description: Schema.String.check(Schema.isMaxLength(botDescriptionLimit)),
   instructions: Schema.String.check(Schema.isMaxLength(botInstructionsLimit)),
   image: Schema.NullOr(BotImage),
+  avatar: Schema.NullOr(AgentAvatarId),
   harnessId: AgentHarnessId,
   agentAccountId: Schema.NullOr(UUID),
   model: Schema.NullOr(ModelId),
@@ -1195,6 +1283,21 @@ export const Bot = Schema.Struct({
 });
 
 export type Bot = typeof Bot.Type;
+
+export function botAvailableIn(
+  bot: Pick<Bot, "availability" | "archivedAt">,
+  projectId: string | null,
+): boolean {
+  if (bot.archivedAt !== null) return false;
+
+  return Match.value(bot.availability).pipe(
+    Match.discriminatorsExhaustive("type")({
+      everywhere: () => true,
+      "outside-projects": () => projectId === null,
+      "selected-projects": ({ projectIds }) => projectId !== null && projectIds.includes(projectId),
+    }),
+  );
+}
 
 export const CookSheet = Bot.mapFields(Struct.omit(["id", "position", "createdAt", "archivedAt"]));
 
@@ -1221,6 +1324,39 @@ export const CookAssistantTurn = Schema.Union([
 
 export type CookAssistantTurn = typeof CookAssistantTurn.Type;
 
+// SAFETY: who wrote a chat message. A person is the local owner today (personId null); a hosted instance will name the people a mission is shared with. Pi is the default agent. A bot carries its name as it was when it wrote, so the message still reads right after the bot is renamed or deleted.
+export const MessageAuthor = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("person"),
+    personId: Schema.NullOr(Schema.String),
+    name: Schema.NullOr(Schema.String),
+  }),
+  Schema.Struct({ type: Schema.Literal("pi") }),
+  Schema.Struct({ type: Schema.Literal("bot"), botId: BotId, name: BotName }),
+]);
+
+export type MessageAuthor = typeof MessageAuthor.Type;
+
+// SAFETY: an agent taking part in a run; a null botId is Pi.
+export const AgentReference = Schema.Struct({ botId: Schema.NullOr(BotId), name: BotName });
+
+export type AgentReference = typeof AgentReference.Type;
+
+// SAFETY: a child run is a delegated mission (absent kind, the historical default), a mentioned agent's public reply, or an agent consulting another one, which the chat folds away as an internal discussion.
+export const ChildRunKind = Schema.Literals(["delegation", "reply", "consult"]);
+
+export type ChildRunKind = typeof ChildRunKind.Type;
+
+export function messageAuthor(event: {
+  readonly role: "user" | "assistant";
+  readonly author?: MessageAuthor;
+}): MessageAuthor {
+  return (
+    event.author ??
+    (event.role === "user" ? { type: "person", personId: null, name: null } : { type: "pi" })
+  );
+}
+
 export const ThreadEvent = Schema.Union([
   Schema.Struct({
     ...ThreadIdentity,
@@ -1240,6 +1376,7 @@ export const ThreadEvent = Schema.Union([
     messageId: UUID,
     role: Schema.Literals(["user", "assistant"]),
     context: Schema.optional(MessageContext),
+    author: Schema.optional(MessageAuthor),
   }),
   Schema.Struct({
     ...ThreadIdentity,
@@ -1304,6 +1441,9 @@ export const ThreadEvent = Schema.Union([
     parentRunId: UUID,
     mission: Schema.String,
     tools: Schema.Array(Schema.String),
+    kind: Schema.optional(ChildRunKind),
+    agent: Schema.optional(AgentReference),
+    requestedBy: Schema.optional(AgentReference),
   }),
   Schema.Struct({
     ...ThreadIdentity,

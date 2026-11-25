@@ -16,7 +16,9 @@ import {
   ForgeHost,
   Machine,
   MessageAttachment,
+  AgentAvatarId,
   type MessageContext,
+  messageContext,
   Project,
   ProjectId,
   RephraseSettings,
@@ -233,7 +235,7 @@ export class BotNameTakenError extends Error {
   readonly field = "name";
 
   constructor() {
-    super("Another bot already uses this name. Pick a different name.");
+    super("Another agent already uses this name. Pick a different name.");
   }
 }
 
@@ -380,7 +382,11 @@ export interface Database {
     runId: string,
     mission: string,
     tools: ReadonlyArray<string>,
+    participation?: ChildRunParticipation,
   ): Promise<ReadonlyArray<ThreadEvent>>;
+  // SAFETY: each bot keeps its own engine session per thread, apart from Pi's, which lives on the thread itself.
+  agentSession(threadId: string, botId: string): Promise<{ sessionId: string; cwd: string } | null>;
+  setAgentSession(threadId: string, botId: string, sessionId: string, cwd: string): Promise<void>;
   threadReplay(
     threadId: string,
     after: number,
@@ -431,8 +437,15 @@ export interface Database {
   setBotArchived(botId: string, archived: boolean): Promise<boolean>;
   reorderBots(botIds: ReadonlyArray<string>): Promise<boolean>;
   setDefaultBotId(botId: string | null): Promise<boolean>;
+  // SAFETY: hires the starter bots once per database; a database that already has bots, or that seeded before, keeps what it has, so deleted starters never come back.
+  seedBots(bots: ReadonlyArray<Omit<Bot, "position">>): Promise<boolean>;
   close(): Promise<void>;
 }
+
+export type ChildRunParticipation = Pick<
+  Extract<ThreadEvent, { type: "run-started" }>,
+  "kind" | "agent" | "requestedBy"
+>;
 
 export type BotPatch = Partial<Omit<Bot, "id" | "position" | "createdAt" | "archivedAt">>;
 
@@ -443,6 +456,7 @@ type BotRow = {
   description: string;
   instructions: string;
   image: string | null;
+  avatar: string | null;
   harnessId: string;
   agentAccountId: string | null;
   model: string | null;
@@ -456,7 +470,7 @@ type BotRow = {
   archivedAt: string | null;
 };
 
-const botColumns = `id, name, title, description, instructions, image, harness_id AS harnessId,
+const botColumns = `id, name, title, description, instructions, image, avatar, harness_id AS harnessId,
   agent_account_id AS agentAccountId, model, effort, approval_mode AS approvalMode,
   skills_json AS skills, mcp_servers_json AS mcpServers, availability_json AS availability,
   position, created_at AS createdAt, archived_at AS archivedAt`;
@@ -468,7 +482,12 @@ const StoredBot = Schema.Struct({
   availability: Schema.fromJsonString(Bot.fields.availability),
 });
 
-const decodeBot = Schema.decodeUnknownSync(StoredBot);
+const decodeStoredBot = Schema.decodeUnknownSync(StoredBot);
+const isAgentAvatarId = Schema.is(AgentAvatarId);
+
+// SAFETY: an avatar dropped from the set falls back to the one the bot's id picks, rather than making the bot unreadable.
+const decodeBot = (row: BotRow) =>
+  decodeStoredBot({ ...row, avatar: isAgentAvatarId(row.avatar) ? row.avatar : null });
 
 type McpServerRow = {
   name: string;
@@ -1105,6 +1124,22 @@ export async function openDatabase(filename: string): Promise<Database> {
           default_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL
         )`;
 
+              // SAFETY: idempotent and outside user_version, like devices; set once the starter bots were hired, so they are hired only once.
+              const brigadeColumns = (yield* sql<{
+                name: string;
+              }>`PRAGMA table_info(brigade_settings)`).map((column) => column.name);
+
+              const botColumnNames = (yield* sql<{
+                name: string;
+              }>`PRAGMA table_info(bots)`).map((column) => column.name);
+
+              if (!botColumnNames.includes("avatar"))
+                yield* sql`ALTER TABLE bots ADD COLUMN avatar TEXT`;
+
+              if (!brigadeColumns.includes("seeded"))
+                yield* sql`ALTER TABLE brigade_settings ADD COLUMN seeded INTEGER NOT NULL DEFAULT 0
+                  CHECK (seeded IN (0, 1))`;
+
               yield* sql`CREATE TABLE IF NOT EXISTS remote_listener (
           singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
           enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
@@ -1530,6 +1565,16 @@ export async function openDatabase(filename: string): Promise<Database> {
             if (!runColumnsNow.includes("checkpoint"))
               yield* sql`ALTER TABLE thread_runs ADD COLUMN checkpoint TEXT`;
 
+            // SAFETY: idempotent and outside user_version, like devices, and created after the rename to Missions and Threads, which would otherwise rename its columns. A bot's engine session in a thread; it has no foreign keys, so it goes with its Mission by mission_id and with a rewind by thread_id.
+            yield* sql`CREATE TABLE IF NOT EXISTS thread_agent_sessions (
+              thread_id TEXT NOT NULL,
+              bot_id TEXT NOT NULL,
+              mission_id TEXT NOT NULL,
+              session_id TEXT NOT NULL,
+              cwd TEXT NOT NULL,
+              PRIMARY KEY (thread_id, bot_id)
+            )`;
+
             yield* sql`INSERT OR IGNORE INTO machine (singleton, id) VALUES (1, ${randomUUID()})`;
             const violations = yield* sql`PRAGMA foreign_key_check`;
 
@@ -1651,12 +1696,12 @@ export async function openDatabase(filename: string): Promise<Database> {
         attachments.push(Schema.decodeUnknownSync(MessageAttachment)(row));
       }
 
-      const context: MessageContext = { mentions: requested.mentions, attachments };
+      const context: MessageContext = messageContext(requested, attachments);
       const messageId = randomUUID();
       const events: ThreadEvent[] = [];
 
       for (const event of [
-        context.mentions.length || context.attachments.length
+        context.mentions.length || context.attachments.length || context.recipients
           ? { type: "message-start" as const, messageId, role: "user" as const, context }
           : { type: "message-start" as const, messageId, role: "user" as const },
         { type: "message-delta" as const, messageId, text: prompt },
@@ -2383,6 +2428,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
               yield* sql`DELETE FROM sessions WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM diff_sessions WHERE project_id = ${projectId}`;
+              yield* sql`DELETE FROM thread_agent_sessions WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM thread_events WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM thread_runs WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM threads WHERE mission_id IN (${missions})`;
@@ -2515,6 +2561,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
               yield* sql`DELETE FROM sessions WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM diff_sessions WHERE mission_id IN ${missions}`;
+              yield* sql`DELETE FROM thread_agent_sessions WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM thread_events WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM thread_runs WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM threads WHERE mission_id IN ${missions}`;
@@ -2798,7 +2845,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           return yield* sql.withTransaction(insertThreadEvent(input));
         }),
       ),
-    beginChildRun: (missionId, parentRunId, runId, mission, tools) =>
+    beginChildRun: (missionId, parentRunId, runId, mission, tools, participation = {}) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -2825,6 +2872,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                   parentRunId,
                   mission,
                   tools: [...tools],
+                  ...participation,
                 }),
                 yield* insertThreadEvent({
                   missionId,
@@ -2941,6 +2989,33 @@ export async function openDatabase(filename: string): Promise<Database> {
             ) WHERE id = ${threadId}`;
         }),
       ),
+    agentSession: (threadId, botId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<{
+            sessionId: string;
+            cwd: string;
+          }>`SELECT session_id AS sessionId, cwd FROM thread_agent_sessions
+            WHERE thread_id = ${threadId} AND bot_id = ${botId}`;
+
+          return row ?? null;
+        }),
+      ),
+    setAgentSession: (threadId, botId, sessionId, cwd) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const missionId = yield* threadOwner(threadId);
+
+          if (missionId === null) return yield* Effect.fail(new Error("Thread no longer exists"));
+
+          yield* sql`INSERT INTO thread_agent_sessions (thread_id, bot_id, mission_id, session_id, cwd)
+            VALUES (${threadId}, ${botId}, ${missionId}, ${sessionId}, ${cwd})
+            ON CONFLICT(thread_id, bot_id) DO UPDATE SET session_id = excluded.session_id,
+              cwd = excluded.cwd`;
+        }),
+      ),
     setRunCheckpoint: (runId, sessionId, checkpoint) =>
       runtime.runPromise(
         Effect.gen(function* () {
@@ -3052,6 +3127,9 @@ export async function openDatabase(filename: string): Promise<Database> {
                       '$.value', ${resume.sessionId}, '$.resumeAt', ${resume.at})
                     WHERE id = ${threadId} AND resume_token IS NOT NULL`;
                 else yield* sql`UPDATE threads SET resume_token = NULL WHERE id = ${threadId}`;
+
+                // SAFETY: a bot's session may hold dropped turns; it starts over and reads the chat that remains.
+                yield* sql`DELETE FROM thread_agent_sessions WHERE thread_id = ${threadId}`;
 
                 const [last] = yield* sql<{
                   sequence: number;
@@ -3607,10 +3685,10 @@ export async function openDatabase(filename: string): Promise<Database> {
             .withTransaction(
               Effect.gen(function* () {
                 yield* sql`INSERT INTO bots (id, name, title, description,
-                  instructions, image, harness_id, agent_account_id, model, effort, approval_mode,
+                  instructions, image, avatar, harness_id, agent_account_id, model, effort, approval_mode,
                   skills_json, mcp_servers_json, availability_json, position, created_at, archived_at)
                 SELECT ${bot.id}, ${bot.name}, ${bot.title}, ${bot.description}, ${bot.instructions},
-                  ${bot.image}, ${bot.harnessId}, ${bot.agentAccountId}, ${bot.model}, ${bot.effort},
+                  ${bot.image}, ${bot.avatar}, ${bot.harnessId}, ${bot.agentAccountId}, ${bot.model}, ${bot.effort},
                   ${bot.approvalMode}, ${JSON.stringify(bot.skills)}, ${JSON.stringify(bot.mcpServers)},
                   ${JSON.stringify(bot.availability)}, COALESCE(MAX(position) + 1, 0), ${bot.createdAt},
                   ${bot.archivedAt}
@@ -3642,7 +3720,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                 yield* sql`UPDATE bots SET name = ${bot.name}, title = ${bot.title},
                   description = ${bot.description}, instructions = ${bot.instructions},
-                  image = ${bot.image}, harness_id = ${bot.harnessId},
+                  image = ${bot.image}, avatar = ${bot.avatar}, harness_id = ${bot.harnessId},
                   agent_account_id = ${bot.agentAccountId}, model = ${bot.model},
                   effort = ${bot.effort}, approval_mode = ${bot.approvalMode},
                   skills_json = ${JSON.stringify(bot.skills)},
@@ -3727,6 +3805,41 @@ export async function openDatabase(filename: string): Promise<Database> {
             ON CONFLICT(singleton) DO UPDATE SET default_bot_id = excluded.default_bot_id`;
 
           return true;
+        }),
+      ),
+    seedBots: (starters) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const [settings] = yield* sql<{
+                seeded: number;
+              }>`SELECT seeded FROM brigade_settings WHERE singleton = 1`;
+
+              const [hired] = yield* sql`SELECT 1 FROM bots LIMIT 1`;
+              const seed = settings?.seeded !== 1 && !hired;
+
+              for (const [position, input] of seed ? starters.entries() : []) {
+                const bot = Schema.decodeUnknownSync(Bot)({ ...input, position });
+
+                yield* sql`INSERT INTO bots (id, name, title, description,
+                  instructions, image, avatar, harness_id, agent_account_id, model, effort, approval_mode,
+                  skills_json, mcp_servers_json, availability_json, position, created_at, archived_at)
+                VALUES (${bot.id}, ${bot.name}, ${bot.title}, ${bot.description}, ${bot.instructions},
+                  ${bot.image}, ${bot.avatar}, ${bot.harnessId}, ${bot.agentAccountId}, ${bot.model}, ${bot.effort},
+                  ${bot.approvalMode}, ${JSON.stringify(bot.skills)}, ${JSON.stringify(bot.mcpServers)},
+                  ${JSON.stringify(bot.availability)}, ${bot.position}, ${bot.createdAt},
+                  ${bot.archivedAt})`;
+              }
+
+              yield* sql`INSERT INTO brigade_settings (singleton, seeded) VALUES (1, 1)
+                ON CONFLICT(singleton) DO UPDATE SET seeded = 1`;
+
+              return seed;
+            }),
+          );
         }),
       ),
     close: () => runtime.dispose(),
