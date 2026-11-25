@@ -27,8 +27,10 @@ import { ComposerControlSeparator } from "@chef/ui/components/composer";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
+import { Separator } from "@chef/ui/components/separator";
 import { Effect, Match } from "effect";
 import {
+  Fragment,
   memo,
   useCallback,
   useEffect,
@@ -87,6 +89,7 @@ import type {
   Delegation,
   EffortChange,
   PrimaryActivity,
+  ThreadProjection,
 } from "../model/thread-projection";
 import type { ThreadState } from "../model/use-thread";
 import { ApprovalRequest } from "./ApprovalRequest";
@@ -189,6 +192,11 @@ function consultItems(
         </div>
       ),
     },
+    ...delegation.exchanges.map((exchange): AgentActivityItem => ({
+      id: exchange.id,
+      type: "text",
+      content: <DelegatedRun delegation={exchange} nested />,
+    })),
   ];
 
   if (delegation.text)
@@ -237,17 +245,41 @@ function delegationItems(delegation: Delegation): AgentActivityItem[] {
 
 const noRepositories: Project["repositories"] = [];
 
-const DelegatedRun = memo(function DelegatedRun({ delegation }: { delegation: Delegation }) {
+const consultSubject = ({ consult }: Delegation) =>
+  consult ? `${consult.requestedBy.name} asked ${consult.agent.name}` : "Delegated mission";
+
+// SAFETY: the deepest request still being answered down a chain of agents, so a folded exchange says who is working right now.
+function workingHandoff(delegation: Delegation): Delegation | undefined {
+  const working = delegation.exchanges.findLast((item) => isActive(item.status));
+
+  return working && (workingHandoff(working) ?? working);
+}
+
+const handoffCount = (delegation: Delegation): number =>
+  delegation.exchanges.reduce((count, item) => count + 1 + handoffCount(item), 0);
+
+const DelegatedRun = memo(function DelegatedRun({
+  delegation,
+  nested = false,
+}: {
+  delegation: Delegation;
+  nested?: boolean;
+}) {
   const active = isActive(delegation.status);
-  const subject = delegation.consult
-    ? `${delegation.consult.requestedBy.name} asked ${delegation.consult.agent.name}`
-    : "Delegated mission";
+  const subject = consultSubject(delegation);
 
   const label = `${subject} · ${delegationStatusLabels[delegation.status]}`;
-  // SAFETY: a delegated mission keeps its label; only a discussion between agents counts the tools the consulted agent used, since its question and answer are all it shows.
+  // SAFETY: a delegated mission keeps its label; only a discussion between agents counts the tools the consulted agent used and the requests it passed on, since its question and answer are all it shows. Each request it passed on was one of its tool calls, so it is counted once, as a hand-off.
+  const tools = Math.max(0, delegation.toolCalls - delegation.exchanges.length);
   const toolCalls =
-    delegation.consult && delegation.toolCalls
-      ? ` · ${delegation.toolCalls} ${delegation.toolCalls === 1 ? "tool" : "tools"}`
+    delegation.consult && tools ? ` · ${tools} ${tools === 1 ? "tool" : "tools"}` : "";
+
+  const handoffs = handoffCount(delegation);
+  const working = active ? workingHandoff(delegation) : undefined;
+  const handoff = working
+    ? ` · ${consultSubject(working)}`
+    : handoffs
+      ? ` · ${handoffs} ${handoffs === 1 ? "hand-off" : "hand-offs"}`
       : "";
 
   const [opened, onOpenChange] = useOpenedOnce();
@@ -257,8 +289,14 @@ const DelegatedRun = memo(function DelegatedRun({ delegation }: { delegation: De
     <section
       id={delegationEntryId(delegation.id)}
       tabIndex={-1}
-      aria-label={delegation.consult ? "Discussion between agents" : "Delegated mission"}
-      className="offscreen-entry min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      aria-label={
+        delegation.consult
+          ? nested
+            ? `Discussion: ${subject}`
+            : "Discussion between agents"
+          : "Delegated mission"
+      }
+      className={`${nested ? "" : "offscreen-entry "}min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`}
     >
       <AgentActivity
         items={items}
@@ -266,8 +304,8 @@ const DelegatedRun = memo(function DelegatedRun({ delegation }: { delegation: De
         status={active ? "working" : "complete"}
         expandWhileWorking={false}
         onOpenChange={onOpenChange}
-        activeLabel={`${label}${toolCalls}`}
-        summary={`${label}${toolCalls}`}
+        activeLabel={`${label}${toolCalls}${handoff}`}
+        summary={`${label}${toolCalls}${handoff}`}
       />
       {delegation.statusMessage &&
         (delegation.status === "failed" || delegation.status === "interrupted" ? (
@@ -399,7 +437,13 @@ function primaryActivityItems(activity: PrimaryActivity, active: boolean): Agent
 
   return activity.steps.flatMap((step): AgentActivityItem[] => {
     if (step.kind === "narration")
-      return [{ id: step.id, type: "text", content: <ResponseMarkdown text={step.text} /> }];
+      return [
+        {
+          id: step.id,
+          type: "text",
+          content: <ResponseMarkdown text={step.text} />,
+        },
+      ];
 
     if (step.kind === "thinking")
       return [
@@ -516,7 +560,10 @@ function authorAvatar(
   if (author.type === "person") return null;
 
   return botAvatar(
-    bots.find((bot) => bot.id === author.botId) ?? { id: author.botId, avatar: null },
+    bots.find((bot) => bot.id === author.botId) ?? {
+      id: author.botId,
+      avatar: null,
+    },
   );
 }
 
@@ -680,6 +727,9 @@ const ThreadTranscript = memo(function ThreadTranscript({
       }),
     );
 
+  // SAFETY: a divider names the new interlocutor wherever replies pass from one agent (or Pi) to another.
+  const switches = interlocutorSwitches(thread.entries, agentLabel);
+
   const responseIssue = Match.value(thread.status).pipe(
     Match.when("failed", () => "Response failed"),
     Match.when("interrupted", () => "Response interrupted"),
@@ -708,8 +758,9 @@ const ThreadTranscript = memo(function ThreadTranscript({
       }}
     >
       {pullRequests}
-      {thread.entries.map((entry) =>
-        Match.value(entry).pipe(
+      {thread.entries.map((entry) => {
+        const switched = switches.get(entry.id);
+        const rendered = Match.value(entry).pipe(
           Match.discriminatorsExhaustive("kind")({
             activity: (activity) =>
               activity.steps.length > 0 ? (
@@ -739,7 +790,11 @@ const ThreadTranscript = memo(function ThreadTranscript({
                   repositories={project?.repositories ?? noRepositories}
                   rewindBlocked={rewindBlocker(
                     account,
-                    { entries: thread.entries, active, connected: !connectionLost },
+                    {
+                      entries: thread.entries,
+                      active,
+                      connected: !connectionLost,
+                    },
                     message,
                   )}
                   onReply={onReply}
@@ -748,8 +803,17 @@ const ThreadTranscript = memo(function ThreadTranscript({
               );
             },
           }),
-        ),
-      )}
+        );
+
+        return switched && rendered ? (
+          <Fragment key={entry.id}>
+            <InterlocutorDivider name={switched} />
+            {rendered}
+          </Fragment>
+        ) : (
+          rendered
+        );
+      })}
       {thread.loading && (
         <div className="flex items-center justify-center">
           <ThinkingShimmer>Restoring thread…</ThinkingShimmer>
@@ -798,7 +862,10 @@ const ThreadTranscript = memo(function ThreadTranscript({
                 </summary>
                 <ScrollArea
                   className="mt-2 flex max-h-40 flex-col break-words"
-                  viewportProps={{ role: "region", "aria-label": "Technical error details" }}
+                  viewportProps={{
+                    role: "region",
+                    "aria-label": "Technical error details",
+                  }}
                 >
                   {thread.statusMessage && (
                     <pre className="font-mono whitespace-pre-wrap break-words">
@@ -906,7 +973,10 @@ export function MissionThread({
   const shownMissionId = useRef(mission.id);
   const viewport = useRef<HTMLElement>(null);
   const [following, setFollowing] = useState(true);
-  const [selection, setSelection] = useState<{ model: string | null; traits: ModelTraits }>({
+  const [selection, setSelection] = useState<{
+    model: string | null;
+    traits: ModelTraits;
+  }>({
     model: mission.model,
     traits: { effort: mission.effort, auto: mission.effortAuto ?? false },
   });
@@ -987,7 +1057,11 @@ export function MissionThread({
           text: `${lead}${mention.text} `,
           mentions: [
             ...current.mentions,
-            { start: lead.length, end: lead.length + mention.text.length, mention },
+            {
+              start: lead.length,
+              end: lead.length + mention.text.length,
+              mention,
+            },
           ],
         };
       });
@@ -1077,7 +1151,10 @@ export function MissionThread({
             missionId: mission.id,
             threadId,
             prompt: prompt.text,
-            context: { ...promptContext(prompt, attachments), recipients: shownRecipients },
+            context: {
+              ...promptContext(prompt, attachments),
+              recipients: shownRecipients,
+            },
             model: selection.model,
             effort: selection.traits.effort,
             effortAuto: selection.traits.auto && catalog.hasClassifier,
@@ -1213,7 +1290,10 @@ export function MissionThread({
                   <ModelSelector
                     value={
                       mission.agentAccountId
-                        ? { agentAccountId: mission.agentAccountId, model: selection.model }
+                        ? {
+                            agentAccountId: mission.agentAccountId,
+                            model: selection.model,
+                          }
                         : null
                     }
                     onValueChange={(choice, entry) =>
@@ -1283,5 +1363,49 @@ export function MissionThread({
         </div>
       </div>
     </section>
+  );
+}
+
+function interlocutorOf(
+  entry: ThreadProjection["entries"][number],
+  piLabel: string,
+): string | null {
+  if (entry.kind === "activity") return entry.steps.length > 0 ? (entry.agent ?? piLabel) : null;
+  if (entry.kind !== "message" || entry.role !== "assistant" || !entry.text) return null;
+
+  return entry.author.type === "bot" ? entry.author.name : piLabel;
+}
+
+function interlocutorSwitches(
+  entries: ThreadProjection["entries"],
+  piLabel: string,
+): Map<string, string> {
+  const switches = new Map<string, string>();
+  let current: string | null = null;
+
+  for (const entry of entries) {
+    const interlocutor = interlocutorOf(entry, piLabel);
+
+    if (interlocutor === null) continue;
+    if (current !== null && interlocutor !== current) switches.set(entry.id, interlocutor);
+    current = interlocutor;
+  }
+
+  return switches;
+}
+
+function InterlocutorDivider({ name }: { name: string }) {
+  return (
+    <div
+      role="separator"
+      aria-label={`Now talking with ${name}`}
+      className="flex items-center gap-3"
+    >
+      <Separator className="flex-1" aria-hidden="true" />
+      <span className="shrink-0 text-xs text-muted-foreground">
+        Now talking with <span className="font-medium text-foreground">{name}</span>
+      </span>
+      <Separator className="flex-1" aria-hidden="true" />
+    </div>
   );
 }

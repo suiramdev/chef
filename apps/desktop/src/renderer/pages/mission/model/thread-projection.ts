@@ -48,6 +48,8 @@ export type Delegation = {
   efforts: EffortChange[];
   // SAFETY: set when one agent consulted another; the chat folds that exchange like an agent's thinking.
   consult: { agent: AgentReference; requestedBy: AgentReference } | null;
+  // SAFETY: the requests the consulted agent passed on to other agents, in the order it made them; each folds inside this exchange.
+  exchanges: Delegation[];
 };
 
 export type EffortChange = Pick<
@@ -321,10 +323,19 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
             event.kind === "consult" && event.agent && event.requestedBy
               ? { agent: event.agent, requestedBy: event.requestedBy }
               : null,
+          exchanges: [],
         };
 
+        const requester =
+          started.consult && event.requesterRunId !== undefined
+            ? delegations.get(event.requesterRunId)
+            : undefined;
+
         if (started.consult) agents = true;
-        entries.push(started);
+
+        if (requester?.consult) requester.exchanges.push(started);
+        else entries.push(started);
+
         delegations.set(started.id, started);
 
         break;

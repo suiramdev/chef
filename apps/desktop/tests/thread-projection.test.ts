@@ -655,4 +655,64 @@ describe("agents in the chat", () => {
       entries.flatMap((entry) => (entry.kind === "notice" ? [[entry.level, entry.text]] : [])),
     ).toEqual([["error", "Dev couldn't finish: Model unavailable."]]);
   });
+
+  test("a request a consulted agent passes on folds inside the exchange it came from, in the order it was made", () => {
+    const { events, append, message } = history();
+    const tester = { botId: "tester", name: "Tester" };
+    const writer = { botId: "writer", name: "Writer" };
+    const consult = (
+      runId: string,
+      agent: typeof dev,
+      requestedBy: typeof dev,
+      requesterRunId: string,
+      mission: string,
+    ) =>
+      append(runId, {
+        type: "run-started",
+        parentRunId: "root",
+        mission,
+        tools: [],
+        kind: "consult",
+        agent,
+        requestedBy,
+        requesterRunId,
+      });
+
+    append("root", { type: "run-status", status: "running", message: null });
+    append("reply", {
+      type: "run-started",
+      parentRunId: "root",
+      mission: "@Dev build the shelf",
+      tools: [],
+      kind: "reply",
+      agent: dev,
+    });
+
+    consult("review", reviewer, dev, "reply", "Review the shelf.");
+    consult("test", tester, reviewer, "review", "Test the shelf.");
+    consult("log", writer, reviewer, "review", "Log the review.");
+    message("test", "tested", "It holds.");
+    append("test", { type: "run-status", status: "completed", message: null });
+    message("review", "reviewed", "Approved; Tester says it holds.");
+
+    const [discussion, ...others] = projectThread(events).entries.filter(
+      (entry) => entry.kind === "delegation",
+    );
+
+    expect(others).toEqual([]);
+    expect(discussion?.consult).toEqual({ agent: reviewer, requestedBy: dev });
+    expect(discussion?.text).toBe("Approved; Tester says it holds.");
+    expect(
+      discussion?.exchanges.map((item) => [
+        item.consult?.requestedBy.name,
+        item.consult?.agent.name,
+        item.mission,
+        item.status,
+        item.text,
+      ]),
+    ).toEqual([
+      ["Reviewer", "Tester", "Test the shelf.", "completed", "It holds."],
+      ["Reviewer", "Writer", "Log the review.", "running", ""],
+    ]);
+  });
 });
