@@ -31,6 +31,9 @@ export const consultReplyLimit = 8000;
 // SAFETY: bounds how many private exchanges between agents run at once in one run, so agents asking each other can't fan out without limit.
 export const maxActiveConsults = 3;
 
+// SAFETY: bounds how far agents pass work along (Lead asks Dev, Dev asks Reviewer, …), so a chain of agents asking each other always ends.
+export const maxConsultDepth = 3;
+
 // SAFETY: what every agent of one run shares: the Mission's workspace, its approvals and the message the user sent. The account is the Mission's; Chef keeps a single Pi account, so a bot runs on it with its own model and instructions.
 export interface AgentStage {
   readonly account: ResolvedAgentAccount;
@@ -86,7 +89,7 @@ function rosterLine(roster: ReadonlyArray<Bot>): string {
 }
 
 const consultLine =
-  "When another agent's knowledge or skills would help, ask it with the ask_agent tool. That exchange stays private: the chat folds it away, and only your own reply reaches the user.";
+  "When another agent's knowledge or skills would help, ask it with the ask_agent tool, or hand it part of the work; it can pass work on to other agents in turn. Those exchanges stay private: the chat folds them away, and only your own reply answers the user.";
 
 // SAFETY: appended to the engine's own system prompt, so the bot keeps the engine's tool guidance; the user's instructions for the bot come last and win on style.
 function botInstructions(bot: Bot, roster: ReadonlyArray<Bot>, consulted: boolean): string {
@@ -182,22 +185,26 @@ export class AgentService {
     });
   }
 
-  // SAFETY: the ask_agent tool of one speaker; it reaches the other agents of the chat, and Pi when a bot asks.
+  // SAFETY: the ask_agent tool of one speaker; it reaches the other agents of the chat, and Pi when a bot asks. `waiting` is the chain of agents waiting on this speaker's answer, the speaker last: none of them can be asked again, and the chain stops at maxConsultDepth, so agents passing work along never loop.
   consultant(
     root: LiveRun,
     requester: LiveRun,
     self: AgentReference,
     stage: AgentStage,
+    waiting: ReadonlyArray<AgentReference> = [self],
   ): AgentConsult {
-    const targets = [
-      ...(self.botId === null ? [] : [{ reference: piReference, bot: null }]),
-      ...stage.roster
-        .filter((bot) => bot.id !== self.botId)
-        .map((bot) => ({ reference: botReference(bot), bot })),
+    const everyone: ReadonlyArray<{ reference: AgentReference; bot: Bot | null }> = [
+      { reference: piReference, bot: null },
+      ...stage.roster.map((bot) => ({ reference: botReference(bot), bot })),
     ];
 
+    const targets =
+      waiting.length > maxConsultDepth
+        ? []
+        : everyone.filter(({ reference }) => !waiting.some((agent) => sameAgent(agent, reference)));
+
     return {
-      description: `Ask another agent of this chat a question or for help, and get its answer back. It works in the same workspaces with the same approvals, reads the chat, and answers you privately; the chat folds the exchange away. At most ${maxActiveConsults} agents answer at once, and an agent you ask can't ask others in turn. Agents: ${targets.map(({ reference, bot }) => (bot ? `${bot.name} (${bot.title}: ${bot.description})` : `${reference.name} (the default agent)`)).join("; ")}.`,
+      description: `Ask another agent of this chat a question, or hand it part of the work, and get its answer back. It works in the same workspaces with the same approvals, reads the chat, and answers you privately; the chat folds the exchange away. The agent you ask may pass part of the work on to another agent in turn, up to ${maxConsultDepth} agents down from the first ask, but never back to an agent waiting on it. At most ${maxActiveConsults} agents answer at once. Agents: ${targets.map(({ reference, bot }) => (bot ? `${bot.name} (${bot.title}: ${bot.description})` : `${reference.name} (the default agent)`)).join("; ")}.`,
       roster: targets.map(({ reference }) => reference.name),
       ask: async (name, message, signal) => {
         const target = targets.find(
@@ -210,7 +217,7 @@ export class AgentService {
             isError: true,
           };
 
-        return this.consult(root, requester, self, target.bot, stage, message, signal);
+        return this.consult(root, requester, self, target.bot, stage, message, signal, waiting);
       },
     };
   }
@@ -223,6 +230,7 @@ export class AgentService {
     stage: AgentStage,
     message: string,
     signal: AbortSignal | undefined,
+    waiting: ReadonlyArray<AgentReference>,
   ): Promise<AgentToolReply> {
     const refuse = (text: string): AgentToolReply => ({ text, isError: true });
     const target = bot ? botReference(bot) : piReference;
@@ -247,7 +255,7 @@ export class AgentService {
       requester,
       stage,
       bot,
-      { kind: "consult", agent: target, requestedBy: self },
+      { kind: "consult", agent: target, requestedBy: self, requesterRunId: requester.id },
       message,
       signal,
     );
@@ -265,6 +273,13 @@ export class AgentService {
       coalescing: this.host.coalescing,
     });
 
+    // SAFETY: the consulted agent may pass part of the work on, never to an agent already waiting in this chain.
+    const chain = [...waiting, target];
+    const relay = this.consultant(root, child.run, target, stage, chain);
+    const passOn = relay.roster.length
+      ? `\n\nIf part of this calls for another agent's skills, hand it over with the ask_agent tool and use its answer in yours. ${nameList(waiting.map((agent) => agent.name))} ${waiting.length === 1 ? "is" : "are"} waiting on your answer and can't be asked.`
+      : "";
+
     const ok = await this.drive(child, projector, messageId, async () => {
       const chat = await this.host.prompts.chatContext(
         root.threadId,
@@ -278,7 +293,8 @@ export class AgentService {
           ...this.launch(child.run, stage, bot),
           resume: null,
           instructions: bot ? botInstructions(bot, stage.roster, true) : undefined,
-          prompt: `${stage.context}${chatSection(chat, true)}\n\nThe user's latest message, which ${self.name} is working on:\n${stage.prompt}\n\n${self.name} asks you privately:\n${message}\n\nReply with your answer for ${self.name}; the user doesn't see it.`,
+          agents: relay,
+          prompt: `${stage.context}${chatSection(chat, true)}\n\nThe user's latest message, which ${waiting[0]!.name} is working on:\n${stage.prompt}\n\n${self.name} asks you privately:\n${message}${passOn}\n\nReply with your answer for ${self.name}; it goes back to ${self.name}, not to the user.`,
         },
         (session) => projector.run(session),
       );

@@ -451,7 +451,7 @@ export interface Database {
 
 export type ChildRunParticipation = Pick<
   Extract<ThreadEvent, { type: "run-started" }>,
-  "kind" | "agent" | "requestedBy"
+  "kind" | "agent" | "requestedBy" | "requesterRunId"
 >;
 
 export type BotPatch = Partial<Omit<Bot, "id" | "position" | "createdAt" | "archivedAt">>;

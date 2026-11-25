@@ -312,7 +312,7 @@ export const consultTool = (agents: AgentConsult): PiTool => ({
   name: consultToolName,
   label: "Ask agent",
   description: agents.description,
-  promptSnippet: "Ask another agent of this chat for an answer or for help.",
+  promptSnippet: "Ask another agent of this chat for an answer, or hand it part of the work.",
   parameters: {
     type: "object",
     additionalProperties: false,

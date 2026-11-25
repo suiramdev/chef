@@ -12,7 +12,7 @@ import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/shared/errors";
 
-test("a message with no agent goes to Pi, mentioned agents each answer in a run of their own, read the chat they missed and consult each other in folded runs", async () => {
+test("a message with no agent goes to Pi, mentioned agents each answer in a run of their own, read the chat they missed, consult each other in folded runs and pass work along a chain of agents", async () => {
   const execute = promisify(execFile);
 
   await runPromise(
