@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import type { BotSkills } from "@chef/domain";
 import {
   fauxAssistantMessage,
   fauxProvider,
@@ -152,6 +153,107 @@ test("a Pi session sees exactly the skills Chef installed, not workspace or home
 
           for (const name of Object.keys(decoys))
             expect(system).not.toContain(`${name.toUpperCase()}-SKILL`);
+        }),
+      (directory) =>
+        attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),
+    ),
+  ));
+
+test("a session loads only the skills its scope allows, built-ins included", () =>
+  runPromise(
+    Effect.acquireUseRelease(
+      attempt(async () => realpath(await mkdtemp(path.join(tmpdir(), "chef-pi-skill-scope-")))),
+      (directory) =>
+        attempt(async () => {
+          const cwd = path.join(directory, "workspace");
+          const dataDirectory = path.join(directory, "data");
+          const location = skillLocation(dataDirectory);
+
+          await mkdir(cwd, { recursive: true });
+          await mkdir(dataDirectory, { mode: 0o700 });
+
+          for (const name of ["larder", "plating"])
+            await createSkill(location, {
+              name,
+              description: `${name.toUpperCase()}-SKILL`,
+              content: "Follow the recipe.",
+            });
+
+          const faux = fauxProvider({ provider: "faux", models: [{ id: "m1", name: "Faux" }] });
+          const systems: string[] = [];
+          const answer: FauxResponseStep = (context) => {
+            systems.push(
+              context.messages
+                .flatMap((message) =>
+                  message.role === "system" ? [getSystemMessageText(message)] : [],
+                )
+                .join("\n"),
+            );
+
+            return fauxAssistantMessage("Ready.");
+          };
+
+          const runtime = new PiRuntime({
+            dataDirectory,
+            database: noCredentials,
+            secrets: new SecretStore({
+              directory: dataDirectory,
+              backend: "file",
+              hasSealedSecrets: async () => false,
+            }),
+            nativeProviders: [faux.provider],
+          });
+
+          const scopes: ReadonlyArray<BotSkills | undefined> = [
+            undefined,
+            { type: "all" },
+            { type: "none" },
+            { type: "selected", names: ["plating", "gone"] },
+            { type: "selected", names: ["manage-agents"] },
+          ];
+
+          faux.setResponses(scopes.map(() => answer));
+
+          for (const skills of scopes) {
+            const exit = await runPromise(
+              Effect.scoped(
+                Effect.gen(function* () {
+                  const session = yield* openPiSession({
+                    pi: runtime.account("5b0d3c1e-8f7a-4e2b-9c6d-1a2b3c4d5e6f"),
+                    environment: process.env,
+                    workspace: { cwd },
+                    options: { model: "faux/m1", effort: null },
+                    resume: Option.none(),
+                    skills,
+                  });
+
+                  yield* session.startTurn({ prompt: "Get ready." });
+
+                  return yield* session.events.pipe(Stream.runDrain, Effect.exit);
+                }),
+              ),
+            );
+
+            expect(Exit.isSuccess(exit)).toBe(true);
+          }
+
+          const loaded = systems.map((system) =>
+            ["manage-agents", "LARDER-SKILL", "PLATING-SKILL"].filter((marker) =>
+              system.includes(marker),
+            ),
+          );
+
+          expect(loaded).toEqual([
+            ["manage-agents", "LARDER-SKILL", "PLATING-SKILL"],
+            ["manage-agents", "LARDER-SKILL", "PLATING-SKILL"],
+            [],
+            ["PLATING-SKILL"],
+            ["manage-agents"],
+          ]);
+
+          expect(systems[0]).toContain(
+            path.join(location.builtinDirectory, "manage-agents", "SKILL.md"),
+          );
         }),
       (directory) =>
         attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),

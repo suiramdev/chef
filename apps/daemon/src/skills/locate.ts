@@ -131,13 +131,14 @@ const skillsIn = (directory: string) =>
 
 export const locateSkillsIn = (directory: string) => runPromise(skillsIn(directory));
 
-function locateSkills(directory: string): Promise<LocatedSkill[]> {
+function locateSkills(directories: readonly string[]): Promise<LocatedSkill[]> {
   return runPromise(
-    skillsIn(directory).pipe(
+    Effect.forEach(directories, skillsIn).pipe(
       Effect.map((located) => {
         const skills = new Map<string, LocatedSkill>();
 
-        for (const skill of located) if (!skills.has(skill.name)) skills.set(skill.name, skill);
+        for (const skill of located.flat())
+          if (!skills.has(skill.name)) skills.set(skill.name, skill);
 
         return [...skills.values()].sort((left, right) =>
           left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
@@ -147,10 +148,13 @@ function locateSkills(directory: string): Promise<LocatedSkill[]> {
   );
 }
 
-export async function listSkills(directory: string): Promise<Skill[]> {
-  return (await locateSkills(directory)).map(({ directory: _directory, ...skill }) => skill);
+export async function listSkills(directories: readonly string[]): Promise<Skill[]> {
+  return (await locateSkills(directories)).map(({ directory: _directory, ...skill }) => skill);
 }
 
-export async function resolveSkill(directory: string, name: string): Promise<LocatedSkill | null> {
-  return (await locateSkills(directory)).find((skill) => skill.name === name) ?? null;
+export async function resolveSkill(
+  directories: readonly string[],
+  name: string,
+): Promise<LocatedSkill | null> {
+  return (await locateSkills(directories)).find((skill) => skill.name === name) ?? null;
 }

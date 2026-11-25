@@ -5,7 +5,7 @@ import { Option, Schema } from "effect";
 
 import { execute } from "../forge/cli-tools";
 import { hasErrorCode } from "../shared/errors";
-import { type SkillLocation, SkillError, installedSkills } from "./catalog";
+import { type SkillLocation, SkillError, builtinSkillError, installedSkills } from "./catalog";
 
 const terminalEscape = new RegExp(String.raw`\u001b\[[0-9;?]*[A-Za-z]`, "g");
 
@@ -100,6 +100,7 @@ async function skillsShNames(location: SkillLocation, names: readonly string[]) 
     const skill = skills.find((item) => item.name === name);
 
     if (!skill) throw new SkillError(`The skill “${name}” no longer exists.`);
+    if (skill.source.type === "chef") throw builtinSkillError(name);
     if (skill.source.type !== "skills.sh")
       throw new SkillError(`“${name}” is a local skill and has no skills.sh source.`);
 

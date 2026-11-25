@@ -66,7 +66,26 @@ export function SettingsNavigation({ pathname }: { pathname: string }) {
       ? view.snapshot.projects.filter((project) => project.archivedAt === null)
       : [];
 
+  const agents =
+    view.status === "ready" ? view.snapshot.bots.filter((bot) => bot.archivedAt === null) : [];
+
   const submenus: Record<Submenu, ReadonlyArray<SubmenuLink>> = {
+    agents: [
+      {
+        key: "all",
+        label: "All agents",
+        active: pathname === "/settings/agents",
+        link: <Link to="/settings/agents" onClick={close} />,
+      },
+      ...agents.map((agent) => ({
+        key: agent.id,
+        label: agent.name,
+        active: pathname === `/settings/agents/${agent.id}`,
+        link: (
+          <Link to="/settings/agents/$agentId" params={{ agentId: agent.id }} onClick={close} />
+        ),
+      })),
+    ],
     models: modelPages.map(({ to, label }) => ({
       key: to,
       label,

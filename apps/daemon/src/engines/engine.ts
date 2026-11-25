@@ -3,6 +3,7 @@ import type {
   AgentAccountStatus,
   AgentModel,
   ApprovalMode,
+  BotSkills,
   EffortLevel,
   EngineCapabilities,
   RunUsage,
@@ -17,6 +18,7 @@ import type {
   AgentDelegate,
   AgentEffortControl,
   AgentImage,
+  AgentManager,
   AgentRequest,
 } from "../agents/request";
 import type { EngineOptionUnsupported } from "./options";
@@ -129,6 +131,10 @@ export interface OpenSessionInput {
   // SAFETY: the agent talks to the user through a send_message tool, one chat message per call, and its plain text becomes its internal work log.
   readonly messaging?: boolean;
   readonly mcp?: McpScope;
+  // SAFETY: which of Chef's skills the session loads; absent loads them all.
+  readonly skills?: BotSkills;
+  // SAFETY: Chef's agent tools (list, create, edit, delete agents); a full session gets them only when this is set.
+  readonly agentManager?: AgentManager;
   readonly systemPrompt?: string;
   readonly instructions?: string;
   readonly tools?: readonly string[];

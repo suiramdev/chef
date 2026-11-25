@@ -6,6 +6,7 @@ import { Option, Schema } from "effect";
 
 import { execute } from "../forge/cli-tools";
 import { hasErrorCode } from "../shared/errors";
+import { builtinSkills, installBuiltinSkills, isBuiltinSkill } from "./builtin";
 import { type LocatedSkill, locateSkillsIn } from "./locate";
 
 export class SkillError extends Error {
@@ -20,14 +21,27 @@ export class SkillError extends Error {
 export interface SkillLocation {
   directory: string;
   cliDirectory: string;
+  // SAFETY: where the skills that ship with Chef are written; apart from the user's skills and the skills CLI's folder, so neither can edit or remove them.
+  builtinDirectory: string;
 }
 
 // SAFETY: the skills CLI installs its pi target into <cwd>/.agents/skills and records sources in <cwd>/skills-lock.json when run without --global, so running it from Chef's own folder keeps it out of ~/.agents and every repository.
 export const skillLocation = (dataDirectory: string): SkillLocation => {
   const cliDirectory = join(dataDirectory, "skills");
 
-  return { directory: join(cliDirectory, ".agents", "skills"), cliDirectory };
+  return {
+    directory: join(cliDirectory, ".agents", "skills"),
+    cliDirectory,
+    builtinDirectory: join(dataDirectory, "builtin-skills"),
+  };
 };
+
+// SAFETY: the folders a session or a mention finds skills in, built-ins first: on a name clash the first folder wins, so a user skill never shadows one that ships with Chef.
+export async function skillDirectories(location: SkillLocation): Promise<readonly string[]> {
+  await installBuiltinSkills(location.builtinDirectory);
+
+  return [location.builtinDirectory, location.directory];
+}
 
 const SkillsLock = Schema.Struct({
   skills: Schema.Record(Schema.String, Schema.Unknown),
@@ -64,11 +78,22 @@ export async function installedSkills(location: SkillLocation): Promise<Installe
   const [skills, lock] = await Promise.all([
     locateSkillsIn(location.directory),
     readLock(location),
+    installBuiltinSkills(location.builtinDirectory),
   ]);
 
-  return skills
-    .map((skill) => ({ ...skill, source: sourceOf(skill, lock) }))
-    .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+  const builtins = builtinSkills.map(({ name, description }): InstalledSkill => ({
+    name,
+    description,
+    source: { type: "chef" },
+    directory: join(location.builtinDirectory, name),
+  }));
+
+  return [
+    ...builtins,
+    ...skills
+      .filter((skill) => !isBuiltinSkill(skill.name))
+      .map((skill) => ({ ...skill, source: sourceOf(skill, lock) })),
+  ].sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
 }
 
 function skillsCliStatus(): Promise<SkillCatalog["skillsCli"]> {
@@ -89,6 +114,9 @@ export async function skillCatalog(location: SkillLocation): Promise<SkillCatalo
   return { directory: location.directory, skills, skillsCli };
 }
 
+export const builtinSkillError = (name: string) =>
+  new SkillError(`“${name}” comes with Chef and can't be edited or deleted.`);
+
 export async function findSkill(location: SkillLocation, name: string): Promise<InstalledSkill> {
   const skill = (await installedSkills(location)).find((item) => item.name === name);
 
@@ -102,6 +130,8 @@ export async function findLocalSkill(
   name: string,
 ): Promise<InstalledSkill> {
   const skill = await findSkill(location, name);
+
+  if (skill.source.type === "chef") throw builtinSkillError(name);
 
   if (skill.source.type !== "local")
     throw new SkillError(

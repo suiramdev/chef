@@ -62,9 +62,8 @@ import { type ComponentType, type ReactElement, type ReactNode, useEffect, useSt
 import chefLogo from "../../../assets/chef.svg";
 import { ProjectIcon } from "../entities/project";
 import { RepositoryIcon } from "../entities/repository";
-import { AgentSheet, DeleteAgentDialog } from "../features/manage-agent";
+import { DeleteAgentDialog } from "../features/manage-agent";
 import { ProjectDrawer } from "../features/manage-project";
-import { agentModelControl } from "../pages/agent";
 import { SettingsNavigation } from "../pages/settings";
 import type { DesktopView } from "../shared/api";
 import {
@@ -254,14 +253,22 @@ function ProjectEntry({
   );
 }
 
-function AgentEntry({ agent, onEdit, onDelete }: { agent: Bot; onEdit(): void; onDelete(): void }) {
+function AgentEntry({ agent, onDelete }: { agent: Bot; onDelete(): void }) {
   const { setOpenMobile } = useSidebar();
   const pathname = useLocation({ select: (location) => location.pathname });
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
+  const edit = (
+    <Link
+      to="/settings/agents/$agentId"
+      params={{ agentId: agent.id }}
+      onClick={() => setOpenMobile(false)}
+    />
+  );
+
   const actions = [
-    { label: "Edit agent", Icon: IconSettingsSliderHor, run: onEdit },
-    { label: "Delete agent", Icon: IconTrashCan, run: onDelete },
+    { label: "Edit agent", Icon: IconSettingsSliderHor, link: edit, run: undefined },
+    { label: "Delete agent", Icon: IconTrashCan, link: undefined, run: onDelete },
   ];
 
   return (
@@ -292,8 +299,8 @@ function AgentEntry({ agent, onEdit, onDelete }: { agent: Bot; onEdit(): void; o
             <span className="min-w-0 truncate">{agent.name}</span>
           </SidebarMenuButton>
           <ContextMenuContent>
-            {actions.map(({ label, Icon, run }) => (
-              <ContextMenuItem key={label} onClick={run}>
+            {actions.map(({ label, Icon, link, run }) => (
+              <ContextMenuItem key={label} render={link} onClick={run}>
                 <Icon aria-hidden="true" />
                 {label}
               </ContextMenuItem>
@@ -322,8 +329,8 @@ function AgentEntry({ agent, onEdit, onDelete }: { agent: Bot; onEdit(): void; o
               <TooltipContent>More actions</TooltipContent>
             </Tooltip>
             <DropdownMenuContent className="w-44">
-              {actions.map(({ label, Icon, run }) => (
-                <DropdownMenuItem key={label} onClick={run}>
+              {actions.map(({ label, Icon, link, run }) => (
+                <DropdownMenuItem key={label} render={link} onClick={run}>
                   <Icon aria-hidden="true" />
                   {label}
                 </DropdownMenuItem>
@@ -337,7 +344,7 @@ function AgentEntry({ agent, onEdit, onDelete }: { agent: Bot; onEdit(): void; o
 }
 
 function AgentsGroup({ view }: { view: DesktopView }) {
-  const [editing, setEditing] = useState<{ agent?: Bot } | null>(null);
+  const { setOpenMobile } = useSidebar();
   const [deleting, setDeleting] = useState<Bot | null>(null);
   const agents =
     view.status === "ready" ? view.snapshot.bots.filter((bot) => bot.archivedAt === null) : [];
@@ -363,8 +370,7 @@ function AgentsGroup({ view }: { view: DesktopView }) {
                 variant="ghost"
                 size="icon-xs"
                 aria-label="Add agent"
-                disabled={view.status !== "ready"}
-                onClick={() => setEditing({})}
+                render={<Link to="/settings/agents/new" onClick={() => setOpenMobile(false)} />}
               />
             }
           >
@@ -381,24 +387,11 @@ function AgentsGroup({ view }: { view: DesktopView }) {
         ) : (
           <SidebarMenu>
             {agents.map((agent) => (
-              <AgentEntry
-                key={agent.id}
-                agent={agent}
-                onEdit={() => setEditing({ agent })}
-                onDelete={() => setDeleting(agent)}
-              />
+              <AgentEntry key={agent.id} agent={agent} onDelete={() => setDeleting(agent)} />
             ))}
           </SidebarMenu>
         )}
       </CollapsibleContent>
-      <AgentSheet
-        agent={editing?.agent}
-        open={editing !== null}
-        onOpenChange={(open) => {
-          if (!open) setEditing(null);
-        }}
-        modelControl={agentModelControl}
-      />
       {deleting && (
         <DeleteAgentDialog
           agent={deleting}

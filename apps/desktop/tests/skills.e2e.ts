@@ -45,7 +45,11 @@ test("Settings > Skills creates, edits and deletes a skill the composer can ment
     const skillsDirectory = path.join(desktop.dataDirectory, "skills", ".agents", "skills");
 
     await expect(installed).toContainText(`Stored in ${skillsDirectory}.`);
-    await expect(installed).toContainText("No skills yet.");
+
+    const builtin = installed.getByRole("listitem").filter({ hasText: "manage-agents" });
+
+    await expect(builtin).toContainText("Built-in");
+    await expect(builtin.getByRole("button")).toHaveCount(0);
 
     await window.getByRole("button", { name: "New skill", exact: true }).click();
     const create = window.getByRole("form", { name: "New skill", exact: true });

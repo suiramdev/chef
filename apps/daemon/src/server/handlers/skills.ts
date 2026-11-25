@@ -1,7 +1,7 @@
 import { Effect, Exit, Match } from "effect";
 
 import { attempt } from "../../shared/errors";
-import { skillCatalog, skillLocation } from "../../skills/catalog";
+import { skillCatalog, skillDirectories, skillLocation } from "../../skills/catalog";
 import { installSkills, removeSkill, updateSkills } from "../../skills/cli";
 import { createSkill, deleteSkill, readSkillDocument, updateSkill } from "../../skills/documents";
 import { listSkills } from "../../skills/locate";
@@ -101,7 +101,10 @@ export const skillCommand: Handler<CommandOf<(typeof types)[number]>> = (
       return sent;
     }
 
-    const skills = yield* attempt(() => listSkills(skillLocation(dataDir).directory));
+    const skills = yield* attempt(async () =>
+      listSkills(await skillDirectories(skillLocation(dataDir))),
+    );
+
     send({ id, type: "skills", skills });
 
     return sent;

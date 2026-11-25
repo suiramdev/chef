@@ -25,7 +25,7 @@ const developer = {
   model: null,
   effort: null,
   approvalMode: "ask",
-  skills: [],
+  skills: { type: "all" },
   mcpServers: [],
   availability: { type: "everywhere" },
 } as const;

@@ -983,7 +983,9 @@ export const skillContentLimit = 60_000;
 
 export const SkillContent = Schema.String.check(Schema.isMaxLength(skillContentLimit));
 
+// SAFETY: "chef" marks a skill that ships with Chef; it is always installed and can't be edited or removed.
 export const SkillSource = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("chef") }),
   Schema.Struct({ type: Schema.Literal("local") }),
   Schema.Struct({ type: Schema.Literal("skills.sh"), origin: Schema.String }),
 ]);
@@ -1194,6 +1196,30 @@ export const BotAvailability = Schema.Union([
 
 export type BotAvailability = typeof BotAvailability.Type;
 
+// SAFETY: which installed skills a bot's runs load: every one, none, or only the named ones. A named skill that is no longer installed is skipped.
+export const BotSkills = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("all") }),
+  Schema.Struct({ type: Schema.Literal("none") }),
+  Schema.Struct({
+    type: Schema.Literal("selected"),
+    names: Schema.Array(SkillName).check(Schema.isMaxLength(256)),
+  }),
+]);
+
+export type BotSkills = typeof BotSkills.Type;
+
+export const allSkills: BotSkills = { type: "all" };
+
+export function botUsesSkill(skills: BotSkills, name: string): boolean {
+  return Match.value(skills).pipe(
+    Match.discriminatorsExhaustive("type")({
+      all: () => true,
+      none: () => false,
+      selected: ({ names }) => names.includes(name),
+    }),
+  );
+}
+
 export const McpServerName = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9_-]+$/),
   Schema.isMaxLength(64),
@@ -1282,7 +1308,7 @@ export const Bot = Schema.Struct({
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
   approvalMode: BotApprovalMode,
-  skills: Schema.Array(SkillName),
+  skills: BotSkills,
   mcpServers: Schema.Array(McpServerName),
   availability: BotAvailability,
   position: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),

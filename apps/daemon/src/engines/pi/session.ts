@@ -29,6 +29,7 @@ import {
   type TurnInput,
 } from "../engine";
 import { EngineOptionUnsupported } from "../options";
+import { agentTools } from "./agent-tools";
 import {
   chefExtension,
   consultTool,
@@ -261,13 +262,14 @@ export const openPiSession = (
       return decision.decision === "deny" ? undefined : (decision.answers?.[question] ?? "");
     };
 
-    // SAFETY: questions belong to full sessions; a run restricted to named tools, such as a child or a generation, gets none.
+    // SAFETY: questions and the agent tools belong to full sessions; a run restricted to named tools, such as a child or a generation, gets none.
     const customTools = [
       ...(input.tools === undefined ? [questionTool(bridge)] : []),
       ...(messaging ? [messageTool({ send })] : []),
       ...(input.delegate ? [delegateTool(input.delegate)] : []),
       ...(input.agents && input.agents.roster.length > 0 ? [consultTool(input.agents)] : []),
       ...(effortControl ? [effortTool(effortControl)] : []),
+      ...(input.agentManager && extensions ? agentTools(input.agentManager) : []),
       ...(input.schema
         ? [
             resultTool(input.schema, (value) => {
@@ -300,6 +302,7 @@ export const openPiSession = (
               .filter((part) => part !== undefined)
               .join("\n\n") || undefined,
           mcp: input.mcp,
+          skills: input.skills,
           extensions,
           dialog,
           notify: (level, text) =>

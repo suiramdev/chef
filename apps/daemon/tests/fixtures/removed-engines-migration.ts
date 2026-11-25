@@ -57,7 +57,7 @@ const bot = (id: string, name: string, harnessId: string, agentAccountId: string
   model: "gpt-5",
   effort: "high",
   approvalMode: "ask",
-  skills: [],
+  skills: { type: "all" },
   mcpServers: [],
   availability: { type: "everywhere" },
   position: 0,

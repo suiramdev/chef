@@ -31,6 +31,7 @@ export class PiRuntime {
     readonly modelsPath: string;
     readonly discoveredModelsPath: string;
     readonly skillsDir: string;
+    readonly builtinSkillsDir: string;
   };
 
   readonly nativeProviders: ReadonlyArray<Provider>;
@@ -40,6 +41,7 @@ export class PiRuntime {
 
   constructor(private readonly options: PiRuntimeOptions) {
     const { root, agentDir } = openPiDirectory(options.dataDirectory);
+    const skills = skillLocation(options.dataDirectory);
 
     this.paths = {
       root,
@@ -47,7 +49,8 @@ export class PiRuntime {
       sessionDir: join(root, "sessions"),
       modelsPath: join(root, "models.json"),
       discoveredModelsPath: join(root, "discovered-models.json"),
-      skillsDir: skillLocation(options.dataDirectory).directory,
+      skillsDir: skills.directory,
+      builtinSkillsDir: skills.builtinDirectory,
     };
 
     this.nativeProviders = options.nativeProviders ?? [];

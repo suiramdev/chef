@@ -143,7 +143,7 @@ function SkillsCatalog() {
       ) : (
         <SettingsSection
           title="Installed"
-          description={`Available in every project.${catalog ? ` Stored in ${catalog.directory}.` : ""}`}
+          description={`Available in every project. Limit an agent’s skills in Settings › Agents.${catalog ? ` Stored in ${catalog.directory}.` : ""}`}
         >
           {catalog ? (
             <SkillList
@@ -213,6 +213,20 @@ function SkillRow({
   const [confirming, setConfirming] = useState(false);
   const fromSkillsSh = skill.source.type === "skills.sh";
   const updating = running === `update:${skill.name}`;
+
+  // SAFETY: a built-in skill ships with Chef, so it has nothing to edit, update or remove.
+  if (skill.source.type === "chef")
+    return (
+      <SettingsRow
+        title={
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="break-all">{skill.name}</span>
+            <Badge variant="secondary">Built-in</Badge>
+          </span>
+        }
+        description={<span className="line-clamp-2">{skill.description}</span>}
+      />
+    );
 
   async function update() {
     setRunning(`update:${skill.name}`);

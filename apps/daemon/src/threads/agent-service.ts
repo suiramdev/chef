@@ -3,7 +3,10 @@ import { randomUUID } from "node:crypto";
 import type { ChildRunParticipation, Database } from "@chef/database";
 import {
   type AgentReference,
+  allSkills,
   type Bot,
+  type BotSkills,
+  botUsesSkill,
   defaultAgentName,
   type MessageAuthor,
   type Mission,
@@ -13,10 +16,17 @@ import { Effect } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
 import type { LiveSessions } from "../agents/live-sessions";
-import type { AgentConsult, AgentImage, AgentRequest, AgentToolReply } from "../agents/request";
+import type {
+  AgentConsult,
+  AgentImage,
+  AgentManager,
+  AgentRequest,
+  AgentToolReply,
+} from "../agents/request";
 import type { runEngineTurn } from "../agents/run";
 import type { McpScope } from "../engines/pi/mcp";
 import { attempt, runPromise } from "../shared/errors";
+import { manageAgentsSkillName } from "../skills/builtin";
 import type { ApprovalPolicy } from "./approvals/approval-broker";
 import type { ApprovalScope } from "./approvals/rules";
 import { ThreadError } from "./errors";
@@ -54,6 +64,7 @@ export interface AgentHost {
   readonly sessions: LiveSessions;
   readonly coalescing?: Coalescing;
   readonly runTurn: typeof runEngineTurn;
+  readonly agentManager?: AgentManager;
   closing(): boolean;
   permission(run: LiveRun, policy: ApprovalPolicy): AgentRequest["onApproval"];
   emit(run: LiveRun, events: readonly EventBody[]): Promise<void>;
@@ -63,6 +74,10 @@ export interface AgentHost {
   reportError(cause: unknown): void;
   endResponse(run: LiveRun, messageId: string, text: string): Promise<EventBody>;
 }
+
+// SAFETY: the agent tools come with the manage-agents skill, so a run whose skills leave it out can't change agents either.
+export const agentManagerFor = (skills: BotSkills, manager: AgentManager | undefined) =>
+  botUsesSkill(skills, manageAgentsSkillName) ? manager : undefined;
 
 export const piReference: AgentReference = { botId: null, name: defaultAgentName };
 
@@ -319,6 +334,8 @@ export class AgentService {
       ? { type: "bot", bot: bot.id, servers: bot.mcpServers }
       : { type: "enabled" };
 
+    const skills = bot?.skills ?? allSkills;
+
     return {
       harnessId: account.account.harnessId,
       pi: account.pi,
@@ -329,6 +346,8 @@ export class AgentService {
       protectedDirectories: stage.protectedDirectories,
       signal: run.controller.signal,
       mcp,
+      skills,
+      agentManager: agentManagerFor(skills, this.host.agentManager),
     };
   }
 

@@ -103,14 +103,19 @@ test("an agent's page shows who it is, starts a mission addressed to it in a Pro
     await overview.scrollIntoViewIfNeeded();
     await desktop.screenshot(test.info().outputPath("agent-page-overview.png"));
 
-    await window.getByRole("button", { name: "Edit agent", exact: true }).click();
-    const editing = window.getByRole("dialog", { name: "Edit Dev", exact: true });
+    await window.getByRole("link", { name: "Edit agent", exact: true }).click();
+    const editing = window.getByRole("form", { name: "Dev settings", exact: true });
 
     await editing.getByLabel("Title", { exact: true }).fill("Line cook");
     await editing.getByRole("switch", { name: "Always ask before acting" }).click();
-    await editing.getByRole("button", { name: "Save agent", exact: true }).click();
 
-    await expect(editing).toHaveCount(0);
+    await expect(editing.getByRole("switch", { name: "Always ask before acting" })).toBeChecked();
+    await expect(
+      window.getByRole("status").filter({ hasText: "All changes saved." }),
+    ).toBeVisible();
+
+    await window.getByRole("link", { name: "Open agent", exact: true }).click();
+
     await expect(about).toContainText("Asks before every command or file edit");
     await expect(window.getByText("Line cook", { exact: true }).first()).toBeVisible();
     await expect(devRow).toHaveAccessibleName("Dev, Line cook");

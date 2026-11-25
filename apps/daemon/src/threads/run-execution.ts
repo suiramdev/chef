@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import {
   addressedAgents,
+  allSkills,
   botAvailableIn,
   mentionedRepositoryId,
   type MessageContext,
@@ -18,6 +19,7 @@ import type { BranchChoice } from "../missions/branches";
 import { attempt, runPromise } from "../shared/errors";
 import type { LocatedSkill } from "../skills/locate";
 import {
+  agentManagerFor,
   type AgentStage,
   botReference,
   chatSection,
@@ -243,6 +245,8 @@ export async function executeRun(
 
         // SAFETY: Pi is not a bot, so its runs reach every enabled MCP server; a bot's runs pass { type: "bot", servers: bot.mcpServers }, and children inherit whichever scope their parent had.
         const mcp: McpScope = { type: "enabled" };
+        // SAFETY: likewise Pi loads every skill Chef has; a bot's runs load the skills it chose, and children inherit their parent's.
+        const skills = allSkills;
 
         const chat = await host.prompts.chatContext(run.threadId, { type: "pi" }, run.id, !session);
 
@@ -261,6 +265,8 @@ export async function executeRun(
             signal: run.controller.signal,
             protectedDirectories,
             mcp,
+            skills,
+            agentManager: agentManagerFor(skills, host.agentManager),
             messaging: true,
             keep: { sessions: host.sessions, threadId: run.threadId, missionId: run.mission.id },
             effortControl: autoTurn?.control,
@@ -274,6 +280,7 @@ export async function executeRun(
                   approvalScope,
                   protectedDirectories,
                   mcp,
+                  skills,
                   context,
                   auto: autoTurn
                     ? {

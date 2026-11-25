@@ -16,6 +16,8 @@ import { HomePage, NotFoundPage } from "../pages/home";
 import { MissionPage } from "../pages/mission";
 import { PullRequestsPage } from "../pages/pull-requests";
 import {
+  AgentSettings,
+  AgentsSettings,
   AppearanceSettings,
   ArchiveSettings,
   AvailableModelsSettings,
@@ -28,6 +30,7 @@ import {
   McpSettings,
   ModelConnectionsSettings,
   ModelDefaultsSettings,
+  NewAgentSettings,
   NotificationsSettings,
   ProjectSettings,
   ProjectsSettings,
@@ -72,6 +75,12 @@ export function renderPage(match: PageMatch) {
       return <NotificationsSettings />;
     case "/settings/devices":
       return <DevicesSettings />;
+    case "/settings/agents":
+      return <AgentsSettings />;
+    case "/settings/agents/new":
+      return <NewAgentSettings />;
+    case "/settings/agents/$agentId":
+      return <AgentSettings agentId={match.paramsError ? "" : match.params.agentId} />;
     case "/settings/behavior":
       return <BehaviorSettings />;
     case "/settings/models":

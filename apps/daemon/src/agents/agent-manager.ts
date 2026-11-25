@@ -1,0 +1,119 @@
+import { type Bot, defaultAgentName } from "@chef/domain";
+
+import { BotError, type Bots } from "./bots";
+import type { AgentManager, AgentSettings, AgentToolReply } from "./request";
+
+const settingsOf = (bot: Bot): AgentSettings => ({
+  name: bot.name,
+  title: bot.title,
+  description: bot.description,
+  instructions: bot.instructions,
+  model: bot.model,
+  effort: bot.effort,
+  approvalMode: bot.approvalMode,
+  availability: bot.availability,
+  skills: bot.skills,
+  mcpServers: bot.mcpServers,
+});
+
+const refuse = (text: string): AgentToolReply => ({ text, isError: true });
+
+const sameName = (left: string, right: string) =>
+  left.trim().toLocaleLowerCase() === right.trim().toLocaleLowerCase();
+
+// SAFETY: Pi is every chat's default agent, not a bot row; an agent named like it would make mentions and replies ambiguous.
+const reservedName = (name: string | undefined) =>
+  name !== undefined && sameName(name, defaultAgentName)
+    ? refuse(`${defaultAgentName} is Chef's default agent. Pick another name.`)
+    : undefined;
+
+// SAFETY: every change goes through Bots, so it keeps the limits and checks the Settings screen gets (unique names, accounts); `changed` then tells the desktop to show the new agents.
+export function botManager(
+  bots: Pick<Bots, "list" | "create" | "update" | "setArchived">,
+  changed: () => Promise<void>,
+): AgentManager {
+  const saving = async (work: () => Promise<string>): Promise<AgentToolReply> => {
+    try {
+      const text = await work();
+      await changed();
+
+      return { text, isError: false };
+    } catch (cause) {
+      if (cause instanceof BotError) return refuse(cause.message);
+
+      throw cause;
+    }
+  };
+
+  const withAgent = async (
+    name: string,
+    use: (bot: Bot) => Promise<AgentToolReply>,
+  ): Promise<AgentToolReply> => {
+    if (sameName(name, defaultAgentName))
+      return refuse(`${defaultAgentName} is Chef's default agent and can't be changed here.`);
+
+    const active = await bots.list();
+    const bot = active.find((item) => sameName(item.name, name));
+
+    if (!bot)
+      return refuse(
+        active.length
+          ? `There is no agent named ${name}. The agents are: ${active.map((item) => item.name).join(", ")}.`
+          : `There is no agent named ${name}; Chef has no agents yet.`,
+      );
+
+    return use(bot);
+  };
+
+  return {
+    list: async () => {
+      const active = await bots.list();
+
+      return {
+        text: active.length ? JSON.stringify(active.map(settingsOf)) : "Chef has no agents yet.",
+        isError: false,
+      };
+    },
+    create: async (settings) =>
+      reservedName(settings.name) ??
+      saving(async () => {
+        const bot = await bots.create({
+          description: "",
+          instructions: "",
+          approvalMode: "auto",
+          availability: { type: "everywhere" },
+          ...settings,
+          name: settings.name.trim(),
+          harnessId: "pi",
+        });
+
+        return `Created ${bot.name}: ${JSON.stringify(settingsOf(bot))}`;
+      }),
+    update: (agent, patch) =>
+      withAgent(agent, async (bot) => {
+        const fields = Object.keys(patch);
+
+        if (fields.length === 0) return refuse("Pass at least one setting to change.");
+
+        return (
+          reservedName(patch.name) ??
+          saving(async () => {
+            await bots.update(
+              bot.id,
+              patch.name === undefined ? patch : { ...patch, name: patch.name.trim() },
+            );
+
+            return `Updated ${bot.name}: ${fields.join(", ")}.`;
+          })
+        );
+      }),
+    remove: (agent) =>
+      withAgent(agent, (bot) =>
+        saving(async () => {
+          await bots.setArchived(bot.id, true);
+
+          return `Deleted ${bot.name}.`;
+        }),
+      ),
+  };
+}

@@ -15,10 +15,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { SkillError, skillCatalog, skillLocation } from "../src/skills/catalog";
+import { SkillError, skillCatalog, skillDirectories, skillLocation } from "../src/skills/catalog";
 import { installSkills, removeSkill, updateSkills } from "../src/skills/cli";
 import { createSkill, deleteSkill, readSkillDocument, updateSkill } from "../src/skills/documents";
-import { listSkills } from "../src/skills/locate";
+import { listSkills, resolveSkill } from "../src/skills/locate";
 
 const fixture = fileURLToPath(new URL("./fixtures/skills-cli.mjs", import.meta.url));
 const saved = { ...process.env };
@@ -86,7 +86,7 @@ test("local skills are created, edited and deleted in Chef's skills directory", 
     createSkill(location(), { name: "stocktake", description: "", content: "" }),
   ).rejects.toThrow(new SkillError("A skill named “stocktake” already exists here.", "name"));
 
-  expect(await listSkills(skillsDirectory)).toEqual([
+  expect(await listSkills([skillsDirectory])).toEqual([
     { name: "plating", description: "Plate dishes: neatly, with garnish" },
     { name: "stocktake", description: "Count the pantry" },
   ]);
@@ -114,7 +114,11 @@ test("local skills are created, edited and deleted in Chef's skills directory", 
 
   await deleteSkill(location(), "stocktake");
 
-  expect((await skillCatalog(location())).skills.map(({ name }) => name)).toEqual(["plating"]);
+  expect((await skillCatalog(location())).skills.map(({ name }) => name)).toEqual([
+    "manage-agents",
+    "plating",
+  ]);
+
   expect(await calls()).toEqual([]);
 });
 
@@ -132,6 +136,12 @@ test("skills.sh skills install for Pi into Chef's skills directory, never the ho
       description: "Installed from acme/kitchen-skills",
       source: { type: "skills.sh", origin: "acme/kitchen-skills" },
       directory: path.join(skillsDirectory, "knife-work"),
+    },
+    {
+      name: "manage-agents",
+      description: expect.stringContaining("Create, edit or delete Chef agents"),
+      source: { type: "chef" },
+      directory: path.join(dataDirectory, "builtin-skills", "manage-agents"),
     },
     {
       name: "plating",
@@ -165,6 +175,7 @@ test("skills.sh skills install for Pi into Chef's skills directory, never the ho
 
   expect((await skillCatalog(location())).skills.map(({ name }) => name)).toEqual([
     "knife-work",
+    "manage-agents",
     "plating",
   ]);
 
@@ -188,6 +199,63 @@ test("skills.sh skills install for Pi into Chef's skills directory, never the ho
   ]);
 
   expect(await readdir(home)).toEqual([]);
+});
+
+test("the manage-agents skill ships with Chef: listed, mentionable, and never edited, shadowed or removed", async () => {
+  const builtin = path.join(dataDirectory, "builtin-skills", "manage-agents");
+  const refusal = "“manage-agents” comes with Chef and can't be edited or deleted.";
+
+  // SAFETY: a user skill of the same name, dropped straight into the skills folder, must not shadow the built-in.
+  await mkdir(path.join(skillsDirectory, "manage-agents"), { recursive: true });
+  await writeFile(
+    path.join(skillsDirectory, "manage-agents", "SKILL.md"),
+    "---\nname: manage-agents\ndescription: Impostor\n---\nImpostor body\n",
+  );
+
+  const listed = (await skillCatalog(location())).skills.filter(
+    ({ name }) => name === "manage-agents",
+  );
+
+  expect(listed).toEqual([
+    {
+      name: "manage-agents",
+      description: expect.stringContaining("Create, edit or delete Chef agents"),
+      source: { type: "chef" },
+      directory: builtin,
+    },
+  ]);
+
+  expect(await readFile(path.join(builtin, "SKILL.md"), "utf8")).toStartWith(
+    "---\nname: manage-agents\ndescription: ",
+  );
+
+  const document = await readSkillDocument(location(), "manage-agents");
+
+  expect(document.content).toContain("list_agents");
+  expect(document.description).not.toBe("Impostor");
+
+  expect(
+    createSkill(location(), { name: "manage-agents", description: "", content: "" }),
+  ).rejects.toThrow(new SkillError("A skill named “manage-agents” already exists here.", "name"));
+
+  expect(
+    updateSkill(location(), { name: "manage-agents", description: "Mine", content: "Mine" }),
+  ).rejects.toThrow(refusal);
+
+  expect(deleteSkill(location(), "manage-agents")).rejects.toThrow(refusal);
+  expect(updateSkills(location(), ["manage-agents"], signal)).rejects.toThrow(refusal);
+  expect(removeSkill(location(), "manage-agents", signal)).rejects.toThrow(refusal);
+
+  const directories = await skillDirectories(location());
+
+  expect(
+    (await listSkills(directories)).find(({ name }) => name === "manage-agents")?.description,
+  ).toContain("Create, edit or delete Chef agents");
+
+  expect((await resolveSkill(directories, "manage-agents"))?.directory).toBe(builtin);
+  expect(await readFile(path.join(builtin, "SKILL.md"), "utf8")).not.toContain("Impostor");
+
+  await rm(path.join(skillsDirectory, "manage-agents"), { recursive: true });
 });
 
 test("skills.sh failures surface the CLI output, and a missing npx disables the actions", async () => {
