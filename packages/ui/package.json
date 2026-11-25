@@ -52,6 +52,8 @@
     "./components/markdown-document": "./src/components/ui/markdown-document.tsx",
     "./components/marker": "./src/components/ui/marker.tsx",
     "./components/menubar": "./src/components/ui/menubar.tsx",
+    "./components/message-attachment": "./src/components/ui/message-attachment.tsx",
+    "./components/message-mention": "./src/components/ui/message-mention.tsx",
     "./components/message-scroller": "./src/components/ui/message-scroller.tsx",
     "./components/message": "./src/components/ui/message.tsx",
     "./components/model-picker": "./src/components/ui/model-picker.tsx",
