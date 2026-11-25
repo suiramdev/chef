@@ -236,6 +236,133 @@ describe("thread Run outcome projection", () => {
     ]);
   });
 
+  describe("messages an agent sends", () => {
+    const sending = () => {
+      const { events, append, message } = history();
+      const send = (messageId: string, text: string) => {
+        append("run", { type: "message-start", messageId, role: "assistant", sent: true });
+        append("run", { type: "message-delta", messageId, text });
+        append("run", { type: "message-end", messageId });
+      };
+
+      const tool = (callId: string) =>
+        append("run", {
+          type: "tool-activity",
+          callId,
+          toolName: "Read",
+          status: "completed",
+          operation: { path: `/workspace/${callId}.ts` },
+        });
+
+      const shape = () =>
+        projectThread(events).entries.map((entry) =>
+          entry.kind === "activity"
+            ? entry.steps.map((step) =>
+                step.kind === "tool"
+                  ? step.callId
+                  : step.kind === "effort"
+                    ? `effort:${step.effort}`
+                    : `${step.kind}:${step.text}`,
+              )
+            : entry.kind === "message"
+              ? `${entry.sent ? "sent" : "reply"}:${entry.text}`
+              : entry.kind,
+        );
+
+      append("run", { type: "run-status", status: "running", message: null });
+
+      return { append, message, send, tool, shape };
+    };
+
+    test("each sent message stays its own bubble, the work between them folds where it happened, and plain text after the last one is the work log", () => {
+      const { append, message, send, tool, shape } = sending();
+
+      message("run", "log", "Let me acknowledge first.");
+      send("ack", "On it: reading the router.");
+      tool("read-a");
+      append("run", { type: "message-delta", messageId: "log", text: "Router read." });
+      tool("read-b");
+      send("progress", "Found the bug in the matcher.");
+      tool("read-c");
+      send("result", "Fixed: the matcher now trims slashes.");
+      append("run", { type: "message-delta", messageId: "log", text: "I sent the summary." });
+
+      expect(shape()).toEqual([
+        ["narration:Let me acknowledge first."],
+        "sent:On it: reading the router.",
+        ["read-a", "narration:Router read.", "read-b"],
+        "sent:Found the bug in the matcher.",
+        ["read-c"],
+        "sent:Fixed: the matcher now trims slashes.",
+        ["narration:I sent the summary."],
+      ]);
+
+      const shown = shape();
+
+      append("run", { type: "message-end", messageId: "log" });
+      append("run", { type: "run-status", status: "completed", message: null });
+
+      expect(shape()).toEqual(shown);
+    });
+
+    test("plain text that ends the turn after more work than the last sent message is shown as the reply", () => {
+      const { append, message, send, tool, shape } = sending();
+
+      send("ack", "On it.");
+      tool("read-a");
+      message("run", "answer", "The matcher drops trailing slashes.");
+      append("run", { type: "message-end", messageId: "answer" });
+      append("run", { type: "run-status", status: "completed", message: null });
+
+      expect(shape()).toEqual([
+        "sent:On it.",
+        ["read-a"],
+        "reply:The matcher drops trailing slashes.",
+      ]);
+    });
+
+    test("work-log text still streaming keeps its fold working, and a bot's work log names the bot", () => {
+      const { events, append } = history();
+      const author = {
+        type: "bot" as const,
+        botId: "00000000-0000-4000-8000-0000000000b0",
+        name: "Dev",
+      };
+
+      append("reply", {
+        type: "run-started",
+        parentRunId: "root",
+        mission: "Answer",
+        tools: [],
+        kind: "reply",
+        agent: { botId: author.botId, name: "Dev" },
+      });
+
+      append("reply", {
+        type: "message-start",
+        messageId: "ack",
+        role: "assistant",
+        author,
+        sent: true,
+      });
+
+      append("reply", { type: "message-delta", messageId: "ack", text: "On it." });
+      append("reply", { type: "message-end", messageId: "ack" });
+      append("reply", { type: "message-start", messageId: "log", role: "assistant", author });
+      append("reply", { type: "message-delta", messageId: "log", text: "Thinking aloud." });
+
+      const activity = projectThread(events).entries.find((entry) => entry.kind === "activity");
+
+      expect(activity).toMatchObject({ agent: "Dev", settled: false, status: "running" });
+
+      append("reply", { type: "message-end", messageId: "log" });
+
+      expect(
+        projectThread(events).entries.find((entry) => entry.kind === "activity"),
+      ).toMatchObject({ settled: true });
+    });
+  });
+
   test("a message steered into a running Run starts a new turn, so later work and replies follow it", () => {
     const { events, append, message } = history();
     const tool = (callId: string) =>

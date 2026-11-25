@@ -583,6 +583,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   missionId,
   label,
   showAuthor,
+  continued,
   avatar,
   recipientLabel,
   live,
@@ -596,6 +597,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   missionId: string;
   label: string;
   showAuthor: boolean;
+  continued: boolean;
   avatar: AgentAvatarId | null;
   recipientLabel: string | null;
   live: boolean;
@@ -613,6 +615,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
         showAuthor
           ? {
               name: label,
+              continued,
               avatar: avatar ? (
                 <AgentAvatarBadge avatar={avatar} className="size-8" />
               ) : (
@@ -756,7 +759,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
       }}
     >
       {pullRequests}
-      {thread.entries.map((entry) => {
+      {thread.entries.map((entry, index) => {
         const switched = switches.get(entry.id);
         const rendered = Match.value(entry).pipe(
           Match.discriminatorsExhaustive("kind")({
@@ -781,6 +784,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
                     message.role === "assistant" ||
                     (message.author.type === "person" && message.author.name !== null)
                   }
+                  continued={continuesBurst(thread.entries[index - 1], message)}
                   avatar={authorAvatar(message.author, bots)}
                   recipientLabel={recipientLabelOf(message, bots)}
                   live={live}
@@ -1362,6 +1366,20 @@ export function MissionThread({
       </div>
     </section>
   );
+}
+
+// SAFETY: an agent's message right after another of its own messages, with nothing between them, continues one burst of bubbles.
+function continuesBurst(
+  previous: ThreadProjection["entries"][number] | undefined,
+  message: ThreadMessage,
+): boolean {
+  if (message.role !== "assistant" || previous?.kind !== "message") return false;
+  if (previous.role !== "assistant" || !previous.text || previous.turn !== message.turn)
+    return false;
+
+  return previous.author.type === "bot" && message.author.type === "bot"
+    ? previous.author.botId === message.author.botId
+    : previous.author.type === message.author.type;
 }
 
 function interlocutorOf(
