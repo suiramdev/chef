@@ -415,7 +415,11 @@ export interface Database {
   interruptTerminalSessions(): Promise<void>;
   setForgeHostEnabled(host: ForgeHost, enabled: boolean): Promise<void>;
   approvalRules(repositoryId: string): Promise<ReadonlyArray<ApprovalRule>>;
-  activityEvents(projectId: string | null, since: string): Promise<ActivityEvents>;
+  activityEvents(
+    projectId: string | null,
+    since: string,
+    botId?: string | null,
+  ): Promise<ActivityEvents>;
   recordGenerationUsage(kind: GenerationUsageKind, report: RunUsage): Promise<void>;
   generationUsage(): Promise<GenerationUsage>;
   addApprovalRule(repositoryId: string, rule: ApprovalRule): Promise<void>;
@@ -3465,20 +3469,32 @@ export async function openDatabase(filename: string): Promise<Database> {
           );
         }),
       ),
-    activityEvents: (projectId, since) =>
+    activityEvents: (projectId, since, botId = null) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
-              const starts = yield* sql<{ createdAt: string }>`SELECT
+              // SAFETY: an agent's own runs are the child runs that started under its name; a mission counts for it from the first time it answered there.
+              const starts =
+                botId === null
+                  ? yield* sql<{ createdAt: string }>`SELECT
                 json_extract(c.event, '$.createdAt') AS createdAt
               FROM thread_events c JOIN missions t ON t.id = c.mission_id
               WHERE c.sequence = 1 AND c.thread_id = c.mission_id
                 AND (${projectId} IS NULL OR t.project_id = ${projectId})
-                AND json_extract(c.event, '$.createdAt') >= ${since}`;
+                AND json_extract(c.event, '$.createdAt') >= ${since}`
+                  : yield* sql<{ createdAt: string }>`SELECT
+                MIN(json_extract(c.event, '$.createdAt')) AS createdAt
+              FROM thread_events c JOIN missions t ON t.id = c.mission_id
+              WHERE json_extract(c.event, '$.type') = 'run-started'
+                AND json_extract(c.event, '$.agent.botId') = ${botId}
+                AND (${projectId} IS NULL OR t.project_id = ${projectId})
+              GROUP BY c.mission_id
+              HAVING MIN(json_extract(c.event, '$.createdAt')) >= ${since}`;
 
+              // SAFETY: a prompt is addressed to an agent when the agent is among its recipients or mentions, the same rule that routes it.
               const prompts = yield* sql<{ createdAt: string }>`SELECT
                 json_extract(c.event, '$.createdAt') AS createdAt
               FROM thread_events c
@@ -3488,12 +3504,22 @@ export async function openDatabase(filename: string): Promise<Database> {
                 AND (${projectId} IS NULL OR t.project_id = ${projectId})
                 AND json_extract(c.event, '$.type') = 'message-start'
                 AND json_extract(c.event, '$.role') = 'user'
-                AND json_extract(c.event, '$.createdAt') >= ${since}`;
+                AND json_extract(c.event, '$.createdAt') >= ${since}
+                AND (${botId} IS NULL
+                  OR EXISTS (SELECT 1 FROM json_each(c.event, '$.context.recipients') recipient
+                    WHERE json_extract(recipient.value, '$.type') = 'bot'
+                      AND json_extract(recipient.value, '$.botId') = ${botId})
+                  OR EXISTS (SELECT 1 FROM json_each(c.event, '$.context.mentions') mention
+                    WHERE json_extract(mention.value, '$.target.type') = 'bot'
+                      AND json_extract(mention.value, '$.target.botId') = ${botId}))`;
 
               const usage = yield* sql<{ event: string }>`SELECT c.event
               FROM thread_events c JOIN missions t ON t.id = c.mission_id
               WHERE (${projectId} IS NULL OR t.project_id = ${projectId})
                 AND json_extract(c.event, '$.type') = 'run-usage'
+                AND (${botId} IS NULL OR c.run_id IN (SELECT started.run_id FROM thread_events started
+                  WHERE json_extract(started.event, '$.type') = 'run-started'
+                    AND json_extract(started.event, '$.agent.botId') = ${botId}))
               ORDER BY c.mission_id, c.thread_id, c.sequence`;
 
               return {
