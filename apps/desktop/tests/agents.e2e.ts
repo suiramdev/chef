@@ -173,6 +173,16 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     await expect(reply.locator('[data-slot="message-author"]')).toHaveText("Dev");
 
+    const asked = window.getByRole("article", { name: "You message", exact: true }).first();
+    const devMention = asked.locator('[data-slot="message-mention"][data-kind="agent"]');
+
+    await expect(devMention).toHaveCount(1);
+    await expect(devMention).toContainText("Dev");
+    await expect(devMention.locator('[data-slot="agent-avatar"]')).toHaveAttribute(
+      "data-avatar",
+      (await avatarOf(agentRow("Dev")).getAttribute("data-avatar"))!,
+    );
+
     const discussion = window.getByRole("region", {
       name: "Discussion between agents",
       exact: true,

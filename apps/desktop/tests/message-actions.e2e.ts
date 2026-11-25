@@ -153,7 +153,7 @@ test("message actions copy, quote, time and rewind prompts and responses", async
     await expect(responses).toHaveCount(3);
     await expect(chips).toHaveCount(0);
 
-    const sentChips = prompts.last().locator('[data-slot="composer-mention"]');
+    const sentChips = prompts.last().locator('[data-slot="message-mention"]');
 
     await expect(sentChips).toHaveCount(2);
     await expect(sentChips.first()).toContainText("Fixture streamed reply.");

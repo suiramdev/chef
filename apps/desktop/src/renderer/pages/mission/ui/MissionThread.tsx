@@ -97,7 +97,7 @@ import { QueuedPrompts, steerUnsupported } from "./QueuedPrompts";
 import { RecipientPicker } from "./RecipientPicker";
 import { delegationEntryId, RunningSubagents } from "./RunningSubagents";
 import { Message } from "./thread-transcript";
-import { unmentionedAttachments, UserMessageText } from "./UserMessageText";
+import { UserMessageText } from "./UserMessageText";
 
 export const statusLabels = {
   idle: "No active agent Run",
@@ -584,10 +584,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
             </p>
           )}
           {message.context && (
-            <MessageAttachments
-              missionId={missionId}
-              attachments={unmentionedAttachments(message.context)}
-            />
+            <MessageAttachments missionId={missionId} attachments={message.context.attachments} />
           )}
         </>
       }

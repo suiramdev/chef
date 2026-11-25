@@ -351,17 +351,18 @@ test("Queued messages show their reply, skill and attachment badges", async () =
     expect(queued).toMatchObject({ type: "thread-ack", delivery: "queued" });
     await expect(queue).toHaveAccessibleName("2 messages queued");
 
-    const reply = rows.first().locator('[data-slot="composer-mention"]');
-    const mentions = rows.last().locator('[data-slot="composer-mention"]');
+    const reply = rows.first().locator('[data-slot="message-mention"]');
+    const mentions = rows.last().locator('[data-slot="message-mention"]');
+    const attachments = rows.last().locator('[data-slot="message-attachment"]');
 
     await expect(reply).toHaveAttribute("data-kind", "message");
     await expect(reply).toContainText("Say hello");
     await expect(rows.first()).toContainText("Expand on this");
-    await expect(mentions).toHaveCount(2);
-    await expect(mentions.first()).toHaveAttribute("data-kind", "skill");
-    await expect(mentions.first()).toContainText("plating");
-    await expect(mentions.last()).toHaveAttribute("data-kind", "file");
-    await expect(mentions.last()).toContainText("notes.txt");
+    await expect(mentions).toHaveCount(1);
+    await expect(mentions).toHaveAttribute("data-kind", "skill");
+    await expect(mentions).toContainText("plating");
+    await expect(attachments).toHaveCount(1);
+    await expect(attachments).toContainText("notes.txt");
     await expect(rows.last()).not.toContainText("(1 attachment)");
 
     await desktop.screenshot(test.info().outputPath("queued-message-badges.png"));
