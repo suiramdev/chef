@@ -541,3 +541,118 @@ describe("Auto effort in the thread", () => {
     ]);
   });
 });
+
+describe("agents in the chat", () => {
+  const dev = { botId: "dev", name: "Dev" };
+  const reviewer = { botId: "reviewer", name: "Reviewer" };
+
+  test("a mentioned agent's reply is its own message and activity, attributed to it, beside Pi's reply", () => {
+    const { events, append, message } = history();
+
+    append("root", { type: "message-start", messageId: "prompt", role: "user" });
+    append("root", { type: "message-delta", messageId: "prompt", text: "@Pi @Dev check it" });
+    append("root", { type: "run-status", status: "running", message: null });
+    append("reply", {
+      type: "run-started",
+      parentRunId: "root",
+      mission: "@Pi @Dev check it",
+      tools: [],
+      kind: "reply",
+      agent: dev,
+    });
+
+    append("reply", {
+      type: "tool-activity",
+      callId: "read",
+      toolName: "Read",
+      status: "completed",
+      operation: { path: "src/app.ts" },
+    });
+
+    append("reply", {
+      type: "message-start",
+      messageId: "dev-answer",
+      role: "assistant",
+      author: { type: "bot", ...dev },
+    });
+
+    append("reply", { type: "message-delta", messageId: "dev-answer", text: "Looks good." });
+    message("root", "pi-answer", "Pi agrees.");
+    append("reply", { type: "message-end", messageId: "dev-answer" });
+    append("reply", { type: "run-status", status: "completed", message: null });
+
+    const projection = projectThread(events);
+
+    expect(projection.agents).toBe(true);
+    expect(projection.status).toBe("running");
+
+    expect(
+      projection.entries.flatMap((entry): unknown[][] =>
+        entry.kind === "message"
+          ? [[entry.text, entry.author.type, entry.rootRunId, entry.agentReply, entry.complete]]
+          : entry.kind === "activity"
+            ? [["activity", entry.agent, entry.tools.length]]
+            : [[entry.kind]],
+      ),
+    ).toEqual([
+      ["@Pi @Dev check it", "person", "root", false, false],
+      ["activity", "Dev", 1],
+      ["Looks good.", "bot", "root", true, true],
+      ["Pi agrees.", "pi", "root", false, false],
+    ]);
+  });
+
+  test("agents consulting each other fold into one discussion entry, and a failed reply says which agent failed", () => {
+    const { events, append } = history();
+
+    append("root", { type: "run-status", status: "running", message: null });
+    append("reply", {
+      type: "run-started",
+      parentRunId: "root",
+      mission: "@Dev ship it",
+      tools: [],
+      kind: "reply",
+      agent: dev,
+    });
+
+    append("consult", {
+      type: "run-started",
+      parentRunId: "root",
+      mission: "Is the migration safe?",
+      tools: [],
+      kind: "consult",
+      agent: reviewer,
+      requestedBy: dev,
+    });
+
+    append("consult", {
+      type: "message-start",
+      messageId: "review",
+      role: "assistant",
+      author: { type: "bot", ...reviewer },
+    });
+
+    append("consult", {
+      type: "message-delta",
+      messageId: "review",
+      text: "Yes, it's reversible.",
+    });
+
+    append("consult", { type: "run-status", status: "completed", message: null });
+    append("reply", { type: "run-status", status: "failed", message: "Model unavailable." });
+
+    const { entries } = projectThread(events);
+    const discussion = entries.find((entry) => entry.kind === "delegation");
+
+    expect(discussion?.kind === "delegation" && discussion.consult).toEqual({
+      agent: reviewer,
+      requestedBy: dev,
+    });
+
+    expect(discussion?.kind === "delegation" && discussion.text).toBe("Yes, it's reversible.");
+    expect(entries.some((entry) => entry.kind === "message")).toBe(false);
+    expect(
+      entries.flatMap((entry) => (entry.kind === "notice" ? [[entry.level, entry.text]] : [])),
+    ).toEqual([["error", "Dev couldn't finish: Model unavailable."]]);
+  });
+});

@@ -1,6 +1,12 @@
 import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo";
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import {
+  type AgentAvatarId,
+  botAvailableIn,
+  botAvatar,
+  type Bot,
+  piAvatar,
+  type Recipient,
   replyExcerptLimit,
   threadApprovalMode,
   type MessageImage,
@@ -27,6 +33,7 @@ import {
   useCallback,
   useEffect,
   useRef,
+  useMemo,
   useState,
   type ReactNode,
   type RefObject,
@@ -46,6 +53,7 @@ import {
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
 import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
+import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import {
   emptyComposerValue,
@@ -62,6 +70,16 @@ import {
 import { useCookingPhrase } from "../model/cooking-phrases";
 import { effortStepText } from "../model/effort-step";
 import { promptDelivery } from "../model/prompt-delivery";
+import {
+  availableRecipients,
+  mentionedRecipients,
+  messageRecipients,
+  nameList,
+  piRecipient,
+  recipientKey,
+  recipientNames,
+  replyRecipients,
+} from "../model/recipients";
 import { rewindBlocker } from "../model/rewind";
 import type {
   ThreadMessage,
@@ -76,6 +94,7 @@ import { CookingPan } from "./CookingPan";
 import { MessageActions } from "./MessageActions";
 import { MessageAttachments, useResponseImages } from "./MessageAttachments";
 import { QueuedPrompts, steerUnsupported } from "./QueuedPrompts";
+import { RecipientPicker } from "./RecipientPicker";
 import { delegationEntryId, RunningSubagents } from "./RunningSubagents";
 import { Message } from "./thread-transcript";
 import { unmentionedAttachments, UserMessageText } from "./UserMessageText";
@@ -155,7 +174,41 @@ function useOpenedOnce() {
   return [opened, onOpenChange] as const;
 }
 
+function consultItems(
+  delegation: Delegation & { consult: NonNullable<Delegation["consult"]> },
+): AgentActivityItem[] {
+  const { agent, requestedBy } = delegation.consult;
+  const items: AgentActivityItem[] = [
+    {
+      id: `${delegation.id}-question`,
+      type: "text",
+      content: (
+        <div className="space-y-0.5">
+          <p className="text-xs font-medium">{requestedBy.name}</p>
+          <p className="whitespace-pre-wrap break-words">{delegation.mission}</p>
+        </div>
+      ),
+    },
+  ];
+
+  if (delegation.text)
+    items.push({
+      id: `${delegation.id}-answer`,
+      type: "text",
+      content: (
+        <div className="space-y-0.5">
+          <p className="text-xs font-medium">{agent.name}</p>
+          <ResponseMarkdown text={delegation.text} />
+        </div>
+      ),
+    });
+
+  return items;
+}
+
 function delegationItems(delegation: Delegation): AgentActivityItem[] {
+  if (delegation.consult) return consultItems({ ...delegation, consult: delegation.consult });
+
   const items: AgentActivityItem[] = [
     {
       id: `${delegation.id}-mission`,
@@ -186,7 +239,17 @@ const noRepositories: Project["repositories"] = [];
 
 const DelegatedRun = memo(function DelegatedRun({ delegation }: { delegation: Delegation }) {
   const active = isActive(delegation.status);
-  const label = `Delegated mission · ${delegationStatusLabels[delegation.status]}`;
+  const subject = delegation.consult
+    ? `${delegation.consult.requestedBy.name} asked ${delegation.consult.agent.name}`
+    : "Delegated mission";
+
+  const label = `${subject} · ${delegationStatusLabels[delegation.status]}`;
+  // SAFETY: a delegated mission keeps its label; only a discussion between agents counts the tools the consulted agent used, since its question and answer are all it shows.
+  const toolCalls =
+    delegation.consult && delegation.toolCalls
+      ? ` · ${delegation.toolCalls} ${delegation.toolCalls === 1 ? "tool" : "tools"}`
+      : "";
+
   const [opened, onOpenChange] = useOpenedOnce();
   const items = opened ? delegationItems(delegation) : noActivityItems;
 
@@ -194,7 +257,7 @@ const DelegatedRun = memo(function DelegatedRun({ delegation }: { delegation: De
     <section
       id={delegationEntryId(delegation.id)}
       tabIndex={-1}
-      aria-label="Delegated mission"
+      aria-label={delegation.consult ? "Discussion between agents" : "Delegated mission"}
       className="offscreen-entry min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
       <AgentActivity
@@ -203,16 +266,18 @@ const DelegatedRun = memo(function DelegatedRun({ delegation }: { delegation: De
         status={active ? "working" : "complete"}
         expandWhileWorking={false}
         onOpenChange={onOpenChange}
-        activeLabel={label}
-        summary={label}
+        activeLabel={`${label}${toolCalls}`}
+        summary={`${label}${toolCalls}`}
       />
       {delegation.statusMessage &&
         (delegation.status === "failed" || delegation.status === "interrupted" ? (
           <div className="mt-2 space-y-2">
             <p role="alert" className="text-xs text-muted-foreground">
-              {delegation.status === "failed"
-                ? "The delegated mission failed."
-                : "The delegated mission was interrupted."}
+              {delegation.consult
+                ? `${delegation.consult.agent.name} ${delegation.status === "failed" ? "failed to answer" : "was interrupted"}.`
+                : delegation.status === "failed"
+                  ? "The delegated mission failed."
+                  : "The delegated mission was interrupted."}
             </p>
             <details>
               <summary className="cursor-pointer text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
@@ -259,7 +324,7 @@ const PrimaryRunActivity = memo(function PrimaryRunActivity({
   const unresolved = activity.tools.length - completed - failed;
   const count = `${activity.tools.length} ${activity.tools.length === 1 ? "tool" : "tools"}`;
   const phrase = useCookingPhrase(activity.runId, active, activity.steps.length);
-  const summary =
+  const working =
     activity.tools.length === 0
       ? "Thought process"
       : [
@@ -277,11 +342,15 @@ const PrimaryRunActivity = memo(function PrimaryRunActivity({
             : []),
         ].join(" · ");
 
+  const summary = activity.agent ? `${activity.agent} · ${working}` : working;
   const [opened, onOpenChange] = useOpenedOnce();
   const items = opened ? primaryActivityItems(activity, active) : noActivityItems;
 
   return (
-    <section aria-label="Agent activity" className="offscreen-entry min-w-0">
+    <section
+      aria-label={activity.agent ? `${activity.agent} activity` : "Agent activity"}
+      className="offscreen-entry min-w-0"
+    >
       <AgentActivity
         items={items}
         contentType={primaryActivityContent(activity)}
@@ -303,7 +372,10 @@ const PrimaryRunActivity = memo(function PrimaryRunActivity({
                   >
                     <ThinkingShimmer>{phrase}</ThinkingShimmer>
                   </span>
-                  <span className="sr-only">Agent working</span>
+                  <span className="sr-only">{activity.agent ?? "Agent"} working</span>
+                  {activity.agent && (
+                    <ThinkingShimmer className="font-medium">{activity.agent}</ThinkingShimmer>
+                  )}
                   {activity.tools.length > 0 && (
                     <ThinkingShimmer className="tabular-nums">· {count}</ThinkingShimmer>
                   )}
@@ -436,10 +508,38 @@ const TranscriptNotice = memo(function TranscriptNotice({ notice }: { notice: Th
 });
 
 // SAFETY: props stay identical for a settled message, so a streaming thread re-renders only the message that is still growing.
+function authorAvatar(
+  author: ThreadMessage["author"],
+  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
+): AgentAvatarId | null {
+  if (author.type === "pi") return piAvatar;
+  if (author.type === "person") return null;
+
+  return botAvatar(
+    bots.find((bot) => bot.id === author.botId) ?? { id: author.botId, avatar: null },
+  );
+}
+
+// SAFETY: a message a person sent to agents says who it was for; a message for Pi alone reads as it always did.
+function recipientLabelOf(
+  message: ThreadMessage,
+  bots: ReadonlyArray<Pick<Bot, "id" | "name">>,
+): string | null {
+  if (message.role !== "user") return null;
+  const recipients = messageRecipients(message.context);
+
+  return recipients.some((recipient) => recipient.type === "bot")
+    ? `To ${nameList(recipientNames(recipients, bots))}`
+    : null;
+}
+
 const TranscriptMessage = memo(function TranscriptMessage({
   message,
   missionId,
   label,
+  showAuthor,
+  avatar,
+  recipientLabel,
   live,
   streaming,
   repositories,
@@ -450,6 +550,9 @@ const TranscriptMessage = memo(function TranscriptMessage({
   message: ThreadMessage;
   missionId: string;
   label: string;
+  showAuthor: boolean;
+  avatar: AgentAvatarId | null;
+  recipientLabel: string | null;
   live: boolean;
   streaming: boolean;
   repositories: Project["repositories"];
@@ -461,13 +564,34 @@ const TranscriptMessage = memo(function TranscriptMessage({
     <Message
       from={message.role}
       label={label}
+      author={
+        showAuthor
+          ? {
+              name: label,
+              avatar: avatar ? (
+                <AgentAvatarBadge avatar={avatar} className="size-8" />
+              ) : (
+                <span className="grid size-6 place-items-center rounded-full bg-muted text-muted-foreground">
+                  <span className="text-xs font-semibold">{label.slice(0, 1).toUpperCase()}</span>
+                </span>
+              ),
+            }
+          : undefined
+      }
       context={
-        message.context && (
-          <MessageAttachments
-            missionId={missionId}
-            attachments={unmentionedAttachments(message.context)}
-          />
-        )
+        <>
+          {recipientLabel && (
+            <p data-slot="message-recipients" className="text-xs text-muted-foreground">
+              {recipientLabel}
+            </p>
+          )}
+          {message.context && (
+            <MessageAttachments
+              missionId={missionId}
+              attachments={unmentionedAttachments(message.context)}
+            />
+          )}
+        </>
       }
       actions={
         message.role === "assistant" && live ? null : (
@@ -529,11 +653,13 @@ const ThreadTranscript = memo(function ThreadTranscript({
   connectionLost,
   pullRequests,
   account,
+  bots,
   onReply,
   onRewind,
   onFollowChange,
   viewportRef,
 }: {
+  bots: ReadonlyArray<Pick<Bot, "id" | "name" | "avatar">>;
   mission: Mission;
   threadId: string;
   project: Project | null;
@@ -548,6 +674,15 @@ const ThreadTranscript = memo(function ThreadTranscript({
   viewportRef: RefObject<HTMLElement | null>;
 }) {
   const agentLabel = mission.harnessId ? harnessName(mission.harnessId) : "Agent";
+  const authorLabel = (message: ThreadMessage) =>
+    Match.value(message.author).pipe(
+      Match.discriminatorsExhaustive("type")({
+        person: (person) => person.name ?? "You",
+        pi: () => agentLabel,
+        bot: (bot) => bot.name,
+      }),
+    );
+
   const responseIssue = Match.value(thread.status).pipe(
     Match.when("failed", () => "Response failed"),
     Match.when("interrupted", () => "Response interrupted"),
@@ -595,7 +730,13 @@ const ThreadTranscript = memo(function ThreadTranscript({
                   key={message.id}
                   message={message}
                   missionId={mission.id}
-                  label={message.role === "user" ? "You" : agentLabel}
+                  label={authorLabel(message)}
+                  showAuthor={
+                    message.role === "assistant" ||
+                    (message.author.type === "person" && message.author.name !== null)
+                  }
+                  avatar={authorAvatar(message.author, bots)}
+                  recipientLabel={recipientLabelOf(message, bots)}
                   live={live}
                   streaming={live && !message.responseError && !thread.loading && !thread.error}
                   repositories={project?.repositories ?? noRepositories}
@@ -721,6 +862,41 @@ export function MissionThread({
       : undefined;
 
   const [prompt, setPrompt] = useState(emptyComposerValue);
+  const agents = useMemo(
+    () =>
+      view.status === "ready"
+        ? view.snapshot.bots.filter((bot) => botAvailableIn(bot, project.id))
+        : [],
+    [view, project.id],
+  );
+
+  const lastPrompt = thread.entries.findLast(
+    (entry): entry is ThreadMessage => entry.kind === "message" && entry.role === "user",
+  );
+
+  // SAFETY: the conversation continues with whoever the last message was for, until the user picks, mentions or replies to someone else.
+  const [recipients, setRecipients] = useState<Recipient[]>([piRecipient]);
+  const lastPromptId = lastPrompt?.messageId;
+  const lastPromptContext = lastPrompt?.context ?? null;
+
+  useEffect(() => {
+    setRecipients(messageRecipients(lastPromptContext));
+    // SAFETY: only a new last message, or another thread, resets the recipients; a new context object for the same message must not undo the user's choice.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastPromptId, threadId]);
+
+  const shownRecipients = availableRecipients(recipients, agents);
+  const mentionedAgents = mentionedRecipients(promptContext(prompt, []).mentions);
+  const mentionedKey = mentionedAgents.map(recipientKey).join(",");
+
+  useEffect(() => {
+    if (mentionedAgents.length) setRecipients(mentionedAgents);
+    // SAFETY: follows the agents mentioned in the draft, and only when that set changes.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [mentionedKey]);
+
+  const recipientNamesShown = nameList(recipientNames(shownRecipients, agents));
+  const forBots = shownRecipients.some((recipient) => recipient.type === "bot");
   const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
@@ -760,7 +936,8 @@ export function MissionThread({
       : undefined;
 
   const runningDelegations = thread.entries.filter(
-    (entry): entry is Delegation => entry.kind === "delegation" && isActive(entry.status),
+    (entry): entry is Delegation =>
+      entry.kind === "delegation" && entry.consult === null && isActive(entry.status),
   );
 
   useEffect(() => {
@@ -800,6 +977,9 @@ export function MissionThread({
         message.role === "user" ? "you" : harness,
       );
 
+      const continued = replyRecipients(message.author);
+
+      if (continued) setRecipients(continued);
       focusComposer.current = true;
       setPrompt((current) => {
         if (current.mentions.some((item) => item.mention.key === mention.key)) return current;
@@ -900,12 +1080,12 @@ export function MissionThread({
             missionId: mission.id,
             threadId,
             prompt: prompt.text,
-            context: promptContext(prompt, attachments),
+            context: { ...promptContext(prompt, attachments), recipients: shownRecipients },
             model: selection.model,
             effort: selection.traits.effort,
             effortAuto: selection.traits.auto && catalog.hasClassifier,
             approvalMode,
-            delivery: promptDelivery(active, busyDelivery, canSteer),
+            delivery: promptDelivery(active, busyDelivery, canSteer && !forBots),
           }),
         catch: (failure) => failure,
       }).pipe(
@@ -956,6 +1136,7 @@ export function MissionThread({
           connectionLost={connectionLost}
           pullRequests={pullRequests}
           account={account}
+          bots={view.status === "ready" ? view.snapshot.bots : agents}
           onReply={reply}
           onRewind={rewind}
           onFollowChange={setFollowing}
@@ -1019,12 +1200,19 @@ export function MissionThread({
               onSubmit={() => void send()}
               formLabel="Send message"
               label="Message"
-              placeholder="Ask a follow-up…"
+              placeholder={`Message ${recipientNamesShown}… @ to address another agent`}
               disabled={sending || !!thread.error}
               blocked={thread.loading}
               error={error}
               controls={
                 <>
+                  <RecipientPicker
+                    recipients={shownRecipients}
+                    bots={agents}
+                    disabled={sending}
+                    onRecipientsChange={setRecipients}
+                  />
+                  <ComposerControlSeparator />
                   <ModelSelector
                     value={
                       mission.agentAccountId

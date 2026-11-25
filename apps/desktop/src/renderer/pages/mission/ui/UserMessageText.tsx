@@ -52,7 +52,7 @@ export function mentionedText({
       missionId && image ? (
         <ImageMention key={start} missionId={missionId} attachment={image} mention={mention} />
       ) : (
-        <ComposerMention key={start} mention={mention} />
+        <ComposerMention key={start} mention={mention} variant="link" />
       ),
     );
 

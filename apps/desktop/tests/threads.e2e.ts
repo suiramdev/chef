@@ -27,6 +27,17 @@ import {
   type PiModelRequest,
 } from "./pi-model-server";
 
+// SAFETY: a mention chip shows its own "@", so a typed trigger is checked in the text around the chips only.
+const textOutsideMentions = (locator: Locator) =>
+  locator.evaluate((element) => {
+    const copy = element.cloneNode(true);
+
+    if (!(copy instanceof HTMLElement)) return "";
+    copy.querySelectorAll('[data-slot="composer-mention"]').forEach((chip) => chip.remove());
+
+    return copy.textContent ?? "";
+  });
+
 async function openControlledThread(
   pi: PiFixture,
   prompt: string,
@@ -583,7 +594,11 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
 
     await expect(suggestions).toHaveCount(2);
 
-    const frontendIndex = (await suggestions.allTextContents()).findIndex((value) =>
+    // SAFETY: agents lead the @ suggestions, so the keyboard walks past them to reach a repository.
+    await expect(menu.getByRole("group", { name: "Agents", exact: true })).toBeVisible();
+
+    const options = menu.getByRole("option");
+    const frontendIndex = (await options.allTextContents()).findIndex((value) =>
       value.startsWith("frontend"),
     );
 
@@ -593,16 +608,16 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
 
     for (let index = 0; index < frontendIndex; index += 1) await prompt.press("ArrowDown");
 
-    await expect(suggestions.nth(frontendIndex)).toHaveAttribute("aria-selected", "true");
+    await expect(options.nth(frontendIndex)).toHaveAttribute("aria-selected", "true");
     await expect(prompt).toHaveAttribute(
       "aria-activedescendant",
-      (await suggestions.nth(frontendIndex).getAttribute("id"))!,
+      (await options.nth(frontendIndex).getAttribute("id"))!,
     );
 
     await prompt.press("Enter");
 
     await expect(mention("frontend")).toBeVisible();
-    await expect(prompt).not.toContainText("@");
+    await expect.poll(() => textOutsideMentions(prompt)).not.toContain("@");
     await expect(prompt).toBeFocused();
     await expect(menu).toHaveCount(0);
 
@@ -615,7 +630,7 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
     await menu.getByRole("option", { name: /frontend\/README\.txt/ }).click();
 
     await expect(mention("README.txt")).toBeVisible();
-    await expect(prompt).not.toContainText("@READ");
+    await expect.poll(() => textOutsideMentions(prompt)).not.toContain("@READ");
     await expect(prompt).toBeFocused();
 
     await form.locator('input[type="file"]').setInputFiles({
@@ -700,11 +715,11 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
     await expect(form.getByRole("button", { name: /^Model: / })).toBeFocused();
 
     await clearPrompt(prompt);
-    await prompt.pressSequentially("Review @");
+    await prompt.pressSequentially("Review @front");
     await prompt.press("Enter");
 
     await expect(mention("frontend")).toBeVisible();
-    await expect(prompt).not.toContainText("@");
+    await expect.poll(() => textOutsideMentions(prompt)).not.toContain("@");
 
     expect(state.snapshot.missions).toEqual([]);
 
@@ -3266,7 +3281,7 @@ test("a sent message shows inline repository and file mentions, attachment chips
     const files = message.getByRole("list", { name: "Attached files", exact: true });
 
     await expect(message).toContainText("Review the plating in");
-    await expect(message).not.toContainText("@kitchen");
+    await expect.poll(() => textOutsideMentions(message)).not.toContain("@kitchen");
     await expect(mentions).toHaveCount(2);
     await expect(mentions.nth(0)).toContainText(kitchen.name);
     await expect(mentions.nth(1)).toContainText("recipe.ts");
@@ -3374,7 +3389,7 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
     await menu.getByRole("option", { name: /^kitchen/ }).click();
 
     await expect(mention("kitchen")).toBeVisible();
-    await expect(draft).not.toContainText("@kit");
+    await expect.poll(() => textOutsideMentions(draft)).not.toContain("@kit");
 
     await draft.pressSequentially("with @recipe");
     const file = menu
@@ -3386,7 +3401,7 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
     await draft.press("Enter");
 
     await expect(mention("recipe.ts")).toBeVisible();
-    await expect(draft).not.toContainText("@recipe");
+    await expect.poll(() => textOutsideMentions(draft)).not.toContain("@recipe");
 
     await draft.pressSequentially("in red /better");
     const skills = window.getByRole("listbox", { name: "Skills and actions", exact: true });
@@ -3421,7 +3436,7 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
     const sentMentions = sent.locator('[data-slot="composer-mention"]');
 
     await expect(sent).toContainText("Season it");
-    await expect(sent).not.toContainText("@kit");
+    await expect.poll(() => textOutsideMentions(sent)).not.toContain("@kit");
     await expect(sentMentions).toHaveCount(4);
     await expect(sentMentions.nth(0)).toContainText("kitchen");
     await expect(sentMentions.nth(1)).toContainText("src/recipe.ts");
@@ -3518,7 +3533,7 @@ test("the composer mentions a folder with @ and another Mission with #, and the 
       .click();
 
     await expect(mention("folder")).toContainText("ui");
-    await expect(draft).not.toContainText("@packages");
+    await expect.poll(() => textOutsideMentions(draft)).not.toContain("@packages");
 
     await draft.pressSequentially("like #soup");
     const missions = window.getByRole("listbox", { name: "Missions", exact: true });
