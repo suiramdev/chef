@@ -1,3 +1,4 @@
+import { IconAgent } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgent";
 import { IconArrowShareLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowShareLeft";
 import { IconAsterisk } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAsterisk";
 import { IconBrain } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBrain";
@@ -191,6 +192,20 @@ const skills: ComposerMentionData[] = [
   payload: { type: "skill", name: skill.name },
 }));
 
+const agents: ComposerMentionData[] = [
+  { id: "pi", name: "Pi", title: "Default agent" },
+  { id: "dev", name: "Dev", title: "Software developer" },
+  { id: "reviewer", name: "Reviewer", title: "Code reviewer" },
+].map((agent) => ({
+  key: `agent:${agent.id}`,
+  kind: "agent",
+  text: `@${agent.name}`,
+  label: agent.name,
+  title: agent.name,
+  description: agent.title,
+  payload: { type: "bot", botId: agent.id },
+}));
+
 const reply: ComposerMentionData = {
   key: "message:m1",
   kind: "message",
@@ -209,6 +224,7 @@ const mentionIcons = {
   mission: <IconBubbleText />,
   message: <IconArrowShareLeft />,
   image: <IconImages1 />,
+  agent: <IconAgent />,
 };
 
 const mainFile = files[0]!;
@@ -230,7 +246,7 @@ function sentence(
 }
 
 type MenuGroup = {
-  label: "Repositories" | "Folders" | "Files" | "Skills" | "Missions";
+  label: "Agents" | "Repositories" | "Folders" | "Files" | "Skills" | "Missions";
   options: ComposerMentionData[];
 };
 
@@ -247,6 +263,10 @@ function menuGroups(trigger: NonNullable<ComposerTrigger>): MenuGroup[] {
             },
           ]
         : [
+            {
+              label: "Agents",
+              options: agents.filter((agent) => agent.label.toLowerCase().includes(needle)),
+            },
             {
               label: "Repositories",
               options: repositories.filter((repository) => repository.label.includes(needle)),
@@ -652,7 +672,7 @@ export const InlineMentions: Story = {
   ),
   play: async ({ canvas }) => {
     const input = canvas.getByRole("combobox", { name: "Message" });
-    await waitFor(() => expect(within(input).getByText("main.tsx")).toBeVisible());
+    await waitFor(() => expect(within(input).getByText("@main.tsx")).toBeVisible());
     await expect(input).toHaveTextContent(/better-ui skill/);
     await expectSerialized(canvas, {
       text: "Update @main.tsx to change the background in red /better-ui ",
@@ -718,7 +738,7 @@ export const MentionKeyboard: Story = {
 
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(body.queryByRole("listbox")).not.toBeInTheDocument());
-    await waitFor(() => expect(within(input).getByText("composer.tsx")).toBeVisible());
+    await waitFor(() => expect(within(input).getByText("@composer.tsx")).toBeVisible());
     await expectSerialized(canvas, {
       text: "Explain how @composer.tsx ",
       mentions: [{ start: 12, end: 25, key: files[1]!.key }],
@@ -732,6 +752,26 @@ export const MentionKeyboard: Story = {
     await expectSerialized(canvas, {
       text: "Explain how @composer.tsx and @chef",
       mentions: [{ start: 12, end: 25, key: files[1]!.key }],
+    });
+  },
+};
+
+export const AgentMention: Story = {
+  render: () => <InlineComposerDemo initialValue={sentence`Ask @rev`} autoFocus />,
+  play: async ({ canvas, canvasElement }) => {
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    const body = within(canvasElement.ownerDocument.body);
+    const menu = await body.findByRole("listbox", { name: "Mentions" });
+
+    await expect(within(menu).getByRole("group", { name: "Agents" })).toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(input.querySelector('[data-kind="agent"]')).toHaveTextContent("Reviewer"),
+    );
+
+    await expectSerialized(canvas, {
+      text: "Ask @Reviewer ",
+      mentions: [{ start: 4, end: 13, key: agents[2]!.key }],
     });
   },
 };
@@ -875,7 +915,7 @@ export const MultilineOffsets: Story = {
 
     await userEvent.keyboard("{Enter}");
     const sent = canvas.getByRole("region", { name: "Sent message" });
-    await expect(sent).toHaveTextContent(/Look at chef-web.*then tdd skill.*please/);
+    await expect(sent).toHaveTextContent(/Look at @chef-web.*then tdd skill.*please/);
     await expectSerialized(canvas, { text: "", mentions: [] });
   },
 };
