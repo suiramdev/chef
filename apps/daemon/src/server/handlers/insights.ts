@@ -17,7 +17,9 @@ export const insightCommand: Handler<CommandOf<(typeof types)[number]>> = (
   Effect.gen(function* () {
     if (command.type === "activity") {
       const since = activitySince();
-      const events = yield* attempt(() => store.activityEvents(command.projectId, since));
+      const events = yield* attempt(() =>
+        store.activityEvents(command.projectId, since, command.botId ?? null),
+      );
 
       send({ id, type: "activity", days: activityDays(events, since) });
 
