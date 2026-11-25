@@ -33,7 +33,11 @@ const textOutsideMentions = (locator: Locator) =>
     const copy = element.cloneNode(true);
 
     if (!(copy instanceof HTMLElement)) return "";
-    copy.querySelectorAll('[data-slot="composer-mention"]').forEach((chip) => chip.remove());
+    copy
+      .querySelectorAll(
+        '[data-slot="composer-mention"], [data-slot="message-mention"], [data-slot="message-attachment"]',
+      )
+      .forEach((chip) => chip.remove());
 
     return copy.textContent ?? "";
   });
@@ -3277,8 +3281,8 @@ test("a sent message shows inline repository and file mentions, attachment chips
     }, started.missionId);
 
     const message = window.getByRole("article", { name: "You message", exact: true });
-    const mentions = message.locator('[data-slot="composer-mention"]');
-    const files = message.getByRole("list", { name: "Attached files", exact: true });
+    const mentions = message.locator('[data-slot="message-mention"]');
+    const attachments = message.getByRole("list", { name: "Attachments", exact: true });
 
     await expect(message).toContainText("Review the plating in");
     await expect.poll(() => textOutsideMentions(message)).not.toContain("@kitchen");
@@ -3286,18 +3290,26 @@ test("a sent message shows inline repository and file mentions, attachment chips
     await expect(mentions.nth(0)).toContainText(kitchen.name);
     await expect(mentions.nth(1)).toContainText("recipe.ts");
     await expect(mentions.nth(1)).toContainText("src/recipe.ts");
-    await expect(files.getByRole("listitem")).toHaveCount(1);
-    await expect(files.getByRole("listitem").nth(0)).toContainText("notes.txt");
-    await expect(files.getByRole("listitem").nth(0)).toContainText("10 B");
+    await expect(attachments.getByRole("listitem")).toHaveCount(2);
 
-    const images = message.getByRole("list", { name: "Attached images", exact: true });
-    const open = images.getByRole("button", { name: "Open image plating.png", exact: true });
+    const notes = attachments.getByRole("listitem").filter({ hasText: "notes.txt" });
+    const open = attachments.getByRole("button", { name: "Open image plating.png", exact: true });
+    const preview = window.locator('[data-slot="message-attachment-preview"]');
 
-    await expect(images.getByRole("listitem")).toHaveCount(1);
+    await expect(notes).toContainText("10 B");
     await expect(open).toBeVisible();
     await expect
-      .poll(() => images.locator("img").evaluate((image: HTMLImageElement) => image.naturalWidth))
+      .poll(() => open.locator("img").evaluate((image: HTMLImageElement) => image.naturalWidth))
       .toBe(1);
+
+    await open.hover();
+
+    await expect(preview.locator("img")).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("sent-attachment-preview.png"));
+    await notes.hover();
+
+    await expect(preview).toHaveCount(0);
 
     await open.focus();
     await window.keyboard.press("Enter");
@@ -3433,18 +3445,24 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
     await draft.press("Enter");
 
     const sent = window.getByRole("article", { name: "You message", exact: true }).nth(1);
-    const sentMentions = sent.locator('[data-slot="composer-mention"]');
+    const sentMentions = sent.locator('[data-slot="message-mention"]');
+    const inlineAttachments = sent.locator('p [data-slot="message-attachment"]');
+    const tray = sent.getByRole("list", { name: "Attachments", exact: true });
 
     await expect(sent).toContainText("Season it");
     await expect.poll(() => textOutsideMentions(sent)).not.toContain("@kit");
-    await expect(sentMentions).toHaveCount(4);
+    await expect(sentMentions).toHaveCount(3);
     await expect(sentMentions.nth(0)).toContainText("kitchen");
     await expect(sentMentions.nth(1)).toContainText("src/recipe.ts");
     await expect(sentMentions.nth(2)).toContainText("better-ui");
-    await expect(sentMentions.nth(3)).toContainText("plating.png");
-    await expect(sent.getByRole("list", { name: "Attached images", exact: true })).toHaveCount(0);
+    await expect(inlineAttachments).toHaveCount(1);
+    await expect(inlineAttachments).toContainText("plating.png");
+    await expect(tray.getByRole("listitem")).toHaveCount(1);
+    await expect(tray).toContainText("plating.png");
+    await expect(inlineAttachments).toHaveAccessibleName("Open image plating.png");
 
-    await sent.getByRole("button", { name: "Open image plating.png", exact: true }).click();
+    await inlineAttachments.click();
+
     const preview = window.getByRole("dialog", { name: "plating.png", exact: true });
 
     await expect(preview.getByRole("img", { name: "plating.png", exact: true })).toBeVisible();
@@ -3556,7 +3574,7 @@ test("the composer mentions a folder with @ and another Mission with #, and the 
     await draft.press("Enter");
 
     const sent = window.getByRole("article", { name: "You message", exact: true }).nth(1);
-    const sentMentions = sent.locator('[data-slot="composer-mention"]');
+    const sentMentions = sent.locator('[data-slot="message-mention"]');
 
     await expect(sentMentions).toHaveCount(2);
     await expect(sentMentions.nth(0)).toHaveAttribute("data-kind", "folder");

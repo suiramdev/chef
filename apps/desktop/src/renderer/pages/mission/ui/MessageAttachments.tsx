@@ -1,11 +1,6 @@
 import { IconFileBend } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileBend";
+import { IconImages1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImages1";
 import type { MessageAttachment, MessageImage } from "@chef/domain";
-import { Attachment, AttachmentMedia } from "@chef/ui/components/attachment";
-import {
-  ComposerChip,
-  ComposerMention,
-  type ComposerMentionData,
-} from "@chef/ui/components/composer";
 import {
   Dialog,
   DialogContent,
@@ -14,12 +9,12 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@chef/ui/components/dialog";
+import { MessageAttachment as MessageAttachmentChip } from "@chef/ui/components/message-attachment";
 import { Skeleton } from "@chef/ui/components/skeleton";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { desktop } from "../../../shared/api";
 import { formatByteSize } from "../../../shared/lib/format-bytes";
-import { ImageAttachment } from "../../../shared/ui/image-attachment";
 import type { MarkdownImageRenderer } from "../../../shared/ui/markdown";
 
 const previews = new Map<string, string>();
@@ -71,39 +66,16 @@ export function MessageAttachments({
   missionId: string;
   attachments: ReadonlyArray<MessageAttachment>;
 }) {
-  const images: MessageAttachment[] = [];
-  const files: MessageAttachment[] = [];
-
-  for (const attachment of attachments)
-    (attachment.mediaType.startsWith("image/") ? images : files).push(attachment);
+  if (attachments.length === 0) return null;
 
   return (
-    <>
-      {files.length > 0 && (
-        <ul aria-label="Attached files" className="flex flex-wrap justify-end gap-1.5">
-          {files.map((attachment) => (
-            <li key={attachment.id}>
-              <ComposerChip
-                icon={<IconFileBend aria-hidden="true" />}
-                description={attachment.mediaType}
-              >
-                {attachment.name}{" "}
-                <span className="text-muted-foreground">{formatByteSize(attachment.size)}</span>
-              </ComposerChip>
-            </li>
-          ))}
-        </ul>
-      )}
-      {images.length > 0 && (
-        <ul aria-label="Attached images" className="flex max-w-72 flex-wrap justify-end gap-1.5">
-          {images.map((attachment) => (
-            <li key={`${missionId}:${attachment.id}`}>
-              <ImageThumbnail missionId={missionId} attachment={attachment} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </>
+    <ul aria-label="Attachments" className="flex max-w-full flex-wrap justify-end gap-1.5">
+      {attachments.map((attachment) => (
+        <li key={`${missionId}:${attachment.id}`} className="flex max-w-full">
+          <SentAttachment missionId={missionId} attachment={attachment} name={attachment.name} />
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -142,48 +114,72 @@ function usePreview(missionId: string, attachment: MessageAttachment) {
   return [preview, setPreview] as const;
 }
 
-function ImageThumbnail({ missionId, attachment }: ThumbnailProps) {
+const isImage = (attachment: MessageAttachment) => attachment.mediaType.startsWith("image/");
+
+// SAFETY: an attachment offers a preview only when its content can be loaded: an image of this mission. Inline in the text it drops its size so the sentence stays readable.
+export function SentAttachment({
+  missionId,
+  attachment,
+  name,
+  inline = false,
+}: {
+  missionId?: string;
+  attachment: MessageAttachment | undefined;
+  name: string;
+  inline?: boolean;
+}) {
+  if (missionId && attachment && isImage(attachment))
+    return <SentImage missionId={missionId} attachment={attachment} inline={inline} />;
+
+  return (
+    <MessageAttachmentChip
+      name={attachment?.name ?? name}
+      meta={attachment && !inline ? formatByteSize(attachment.size) : undefined}
+      media={attachment && isImage(attachment) ? <IconImages1 /> : <IconFileBend />}
+    />
+  );
+}
+
+function SentImage({ missionId, attachment, inline }: ThumbnailProps & { inline: boolean }) {
   const [preview, setPreview] = usePreview(missionId, attachment);
+  const size = formatByteSize(attachment.size);
+  const meta = inline ? undefined : size;
 
-  if (preview.status === "loading")
+  if (preview.status !== "ready")
     return (
-      <Attachment
-        role="img"
-        aria-label={`${attachment.name} (loading)`}
-        state="processing"
-        size="xs"
-        orientation="vertical"
-        className="w-16"
-      >
-        <AttachmentMedia variant="image">
-          <Skeleton className="size-full" />
-        </AttachmentMedia>
-      </Attachment>
-    );
-
-  if (preview.status === "error")
-    return (
-      <Attachment
-        role="img"
-        aria-label={`${attachment.name} (preview unavailable)`}
-        state="error"
-        size="xs"
-        orientation="vertical"
-        className="w-16"
-      >
-        <AttachmentMedia>
-          <IconFileBend aria-hidden="true" />
-        </AttachmentMedia>
-      </Attachment>
+      <MessageAttachmentChip
+        name={attachment.name}
+        meta={meta}
+        pending={preview.status === "loading"}
+        media={<IconImages1 />}
+      />
     );
 
   return (
-    <ImageAttachment
-      name={attachment.name}
-      src={preview.src}
-      size={attachment.size}
-      onError={() => setPreview({ status: "error" })}
-    />
+    <Dialog>
+      <MessageAttachmentChip
+        name={attachment.name}
+        meta={meta}
+        media={
+          <img
+            src={preview.src}
+            alt=""
+            decoding="async"
+            draggable={false}
+            onError={() => setPreview({ status: "error" })}
+          />
+        }
+        preview={<img src={preview.src} alt="" decoding="async" draggable={false} />}
+        render={
+          <DialogTrigger
+            render={<button type="button" aria-label={`Open image ${attachment.name}`} />}
+          />
+        }
+      />
+      <ImageDialogContent title={attachment.name} description={size}>
+        <img src={preview.src} alt={attachment.name} className={fullImageClassName} />
+      </ImageDialogContent>
+    </Dialog>
   );
 }
 
@@ -284,48 +280,5 @@ function ResponseImage({ missionId, attachment, alt }: ThumbnailProps & { alt: s
         <img src={preview.src} alt={label} className={fullImageClassName} />
       </ImageDialogContent>
     </Dialog>
-  );
-}
-
-export function ImageMention({
-  missionId,
-  attachment,
-  mention,
-}: ThumbnailProps & { mention: ComposerMentionData }) {
-  const [open, setOpen] = useState(false);
-  const [preview, setPreview] = usePreview(missionId, attachment);
-
-  return (
-    <>
-      <ComposerMention
-        mention={mention}
-        variant="link"
-        role="button"
-        aria-label={`Open image ${attachment.name}`}
-        className="cursor-zoom-in"
-        onClick={() => setOpen(true)}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" && event.key !== " ") return;
-          event.preventDefault();
-          setOpen(true);
-        }}
-      />
-      <Dialog open={open} onOpenChange={setOpen}>
-        <ImageDialogContent title={attachment.name} description={formatByteSize(attachment.size)}>
-          {preview.status === "ready" ? (
-            <img
-              src={preview.src}
-              alt={attachment.name}
-              onError={() => setPreview({ status: "error" })}
-              className={fullImageClassName}
-            />
-          ) : preview.status === "loading" ? (
-            <Skeleton className="mx-auto aspect-video w-full max-w-lg" />
-          ) : (
-            <p className="text-sm text-muted-foreground">The image preview is unavailable.</p>
-          )}
-        </ImageDialogContent>
-      </Dialog>
-    </>
   );
 }
