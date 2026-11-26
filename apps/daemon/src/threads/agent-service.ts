@@ -123,12 +123,6 @@ function botInstructions(bot: Bot, roster: ReadonlyArray<Bot>, consulted: boolea
     .join("\n\n");
 }
 
-export function piChatNote(roster: ReadonlyArray<Bot>): string {
-  return roster.length
-    ? `You are ${defaultAgentName}, the default agent of this Chef mission chat. ${rosterLine(roster)} ${consultLine}\n`
-    : "";
-}
-
 export function chatSection(chat: string, fresh: boolean): string {
   return chat
     ? `\n\n${fresh ? "The chat so far" : "Messages in this chat since you last replied"} (oldest first):\n${chat}`

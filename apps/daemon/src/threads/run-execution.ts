@@ -23,7 +23,6 @@ import {
   type AgentStage,
   botReference,
   chatSection,
-  piChatNote,
   piReference,
 } from "./agent-service";
 import type { ApprovalScope } from "./approvals/rules";
@@ -242,9 +241,6 @@ export async function executeRun(
 
         projector = projection;
 
-        const delegable =
-          EngineRegistry.find(agent.account.harnessId)?.capabilities.tools.delegation ?? false;
-
         const mcp: McpScope = { type: "enabled" };
         const skills = allSkills;
 
@@ -270,37 +266,7 @@ export async function executeRun(
             messaging: true,
             keep: { sessions: host.sessions, threadId: run.threadId, missionId: run.mission.id },
             effortControl: autoTurn?.control,
-            delegate: delegable
-              ? host.delegations.delegation(run, {
-                  pi: agent.pi,
-                  environment: agent.environment,
-                  model,
-                  effort,
-                  cwd: workingDirectory,
-                  approvalScope,
-                  protectedDirectories,
-                  mcp,
-                  skills,
-                  context,
-                  auto: autoTurn
-                    ? {
-                        levels: autoBand,
-                        ceiling: agent.autoEffortCeiling,
-                        current: autoTurn.current,
-                      }
-                    : undefined,
-                })
-              : undefined,
-            agents: delegable
-              ? host.agents.consultant({
-                  root: run,
-                  requester: run,
-                  self: piReference,
-                  stage,
-                  waiting: [piReference],
-                })
-              : undefined,
-            prompt: `${context}\n${delegable ? "To hand a self-contained mission to a supervised child run, use only Chef's delegate tool.\n" : ""}${delegable ? piChatNote(roster) : ""}To show the user a local image, such as a screenshot you captured, embed it in a message as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${chatSection(chat, !session)}${others.length ? `\n\nThe user also addressed this message to ${others.join(", ")}, who answer it separately in the chat.` : ""}${attached.section}\n\nUser prompt:\n${prompt}`,
+            prompt: `${context}\nTo show the user a local image, such as a screenshot you captured, embed it in a message as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${chatSection(chat, !session)}${others.length ? `\n\nThe user also addressed this message to ${others.join(", ")}, who answer it separately in the chat.` : ""}${attached.section}\n\nUser prompt:\n${prompt}`,
             userPrompt: prompt,
             images: attached.images,
           },
