@@ -2,7 +2,7 @@ import {
   defaultAgentName,
   type Bot,
   type MentionTarget,
-  type MessageAuthor,
+  type Author,
   type MessageContext,
   type Recipient,
 } from "@chef/domain";
@@ -57,7 +57,7 @@ export function messageRecipients(context: MessageContext | null): Recipient[] {
   return mentioned.length ? mentioned : [piRecipient];
 }
 
-export function replyRecipients(author: MessageAuthor): Recipient[] | null {
+export function replyRecipients(author: Author): Recipient[] | null {
   if (author.type === "pi") return [piRecipient];
   if (author.type === "bot") return [{ type: "bot", botId: author.botId }];
 

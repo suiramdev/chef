@@ -8,7 +8,7 @@ import {
   type BotSkills,
   botUsesSkill,
   defaultAgentName,
-  type MessageAuthor,
+  type Author,
   type Mission,
   nameList,
   type Recipient,
@@ -93,7 +93,7 @@ export const botReference = (bot: Pick<Bot, "id" | "name">): AgentReference => (
   name: bot.name,
 });
 
-const authorOf = (agent: AgentReference): MessageAuthor =>
+const authorOf = (agent: AgentReference): Author =>
   agent.botId === null ? { type: "pi" } : { type: "bot", botId: agent.botId, name: agent.name };
 
 const participantOf = (agent: AgentReference): Recipient =>

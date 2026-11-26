@@ -786,11 +786,36 @@ export const WorkspaceFileDiff = Schema.Struct({
 
 export type WorkspaceFileDiff = typeof WorkspaceFileDiff.Type;
 
+// SAFETY: who wrote or did something in a thread. A person without a personId is the person running this Chef instance; any other person carries their own id and name, so new kinds of people need no change to stored events. A bot author carries its name as it was when it wrote, so the message still reads right after the bot is renamed or deleted.
+export const Author = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("person"),
+    personId: Schema.NullOr(Schema.String),
+    name: Schema.NullOr(Schema.String),
+  }),
+  Schema.Struct({ type: Schema.Literal("pi") }),
+  Schema.Struct({ type: Schema.Literal("bot"), botId: BotId, name: BotName }),
+]);
+
+export type Author = typeof Author.Type;
+
+export function sameAuthor(left: Author, right: Author): boolean {
+  return Match.value(left).pipe(
+    Match.discriminatorsExhaustive("type")({
+      person: ({ personId }) => right.type === "person" && right.personId === personId,
+      pi: () => right.type === "pi",
+      bot: ({ botId }) => right.type === "bot" && right.botId === botId,
+    }),
+  );
+}
+
+// SAFETY: every thread item may name its author, so a message or an action (an approval, a rewind, a cancel) by anyone is stored and replayed without a new event shape. Absent means the item's implicit author: a message falls back to its role (see messageAuthor), any other item to whoever drives its run.
 const ThreadIdentity = {
   missionId: MissionId,
   runId: UUID,
   sequence: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
   createdAt: Schema.String,
+  author: Schema.optional(Author),
 };
 
 export const ThreadStatus = Schema.Literals([
@@ -1358,19 +1383,6 @@ export const CookAssistantTurn = Schema.Union([
 
 export type CookAssistantTurn = typeof CookAssistantTurn.Type;
 
-// SAFETY: a bot author carries its name as it was when it wrote, so the message still reads right after the bot is renamed or deleted.
-export const MessageAuthor = Schema.Union([
-  Schema.Struct({
-    type: Schema.Literal("person"),
-    personId: Schema.NullOr(Schema.String),
-    name: Schema.NullOr(Schema.String),
-  }),
-  Schema.Struct({ type: Schema.Literal("pi") }),
-  Schema.Struct({ type: Schema.Literal("bot"), botId: BotId, name: BotName }),
-]);
-
-export type MessageAuthor = typeof MessageAuthor.Type;
-
 export const AgentReference = Schema.Struct({ botId: Schema.NullOr(BotId), name: BotName });
 
 export type AgentReference = typeof AgentReference.Type;
@@ -1382,8 +1394,8 @@ export type ChildRunKind = typeof ChildRunKind.Type;
 
 export function messageAuthor(event: {
   readonly role: "user" | "assistant";
-  readonly author?: MessageAuthor;
-}): MessageAuthor {
+  readonly author?: Author;
+}): Author {
   return (
     event.author ??
     (event.role === "user" ? { type: "person", personId: null, name: null } : { type: "pi" })
@@ -1409,7 +1421,6 @@ export const ThreadEvent = Schema.Union([
     messageId: UUID,
     role: Schema.Literals(["user", "assistant"]),
     context: Schema.optional(MessageContext),
-    author: Schema.optional(MessageAuthor),
     sent: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({

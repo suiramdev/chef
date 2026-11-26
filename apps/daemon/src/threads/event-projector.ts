@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { ThreadEventInput } from "@chef/database";
-import type { MessageAuthor } from "@chef/domain";
+import type { Author } from "@chef/domain";
 import { Deferred, Effect, Match, Semaphore, Stream, type Duration, type Scope } from "effect";
 
 import type { AgentApprovalDecision, AgentApprovalRequest } from "../agents/request";
@@ -23,7 +23,7 @@ export const deltaCoalescing: Coalescing = { window: "50 millis", size: 4096 };
 export interface ProjectorOptions {
   readonly messageId: string;
   readonly phase: "response" | "delegation";
-  readonly author?: MessageAuthor;
+  readonly author?: Author;
   readonly replyLimit: number;
   readonly emit: (events: ReadonlyArray<EventBody>) => Effect.Effect<void, unknown>;
   readonly approve: (

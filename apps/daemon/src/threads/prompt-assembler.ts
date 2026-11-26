@@ -6,7 +6,7 @@ import {
   addressedAgents,
   type Bot,
   defaultAgentName,
-  type MessageAuthor,
+  type Author,
   messageAuthor,
   type MessageContext,
   type Mission,
@@ -38,12 +38,12 @@ export interface PromptDatabase {
 
 export interface ChatMessage {
   readonly runId: string;
-  readonly author: MessageAuthor;
+  readonly author: Author;
   readonly context: MessageContext | undefined;
   text: string;
 }
 
-function authorName(author: MessageAuthor): string {
+function authorName(author: Author): string {
   if (author.type === "person") return author.name ?? "User";
 
   return author.type === "pi" ? defaultAgentName : author.name;
@@ -55,7 +55,7 @@ function wasPromptOf(message: ChatMessage, participant: Recipient): boolean {
   return participant.type === "pi" ? addressed.pi : addressed.botIds.includes(participant.botId);
 }
 
-function speaks(author: MessageAuthor, participant: Recipient): boolean {
+function speaks(author: Author, participant: Recipient): boolean {
   return participant.type === "pi"
     ? author.type === "pi"
     : author.type === "bot" && author.botId === participant.botId;
@@ -167,7 +167,7 @@ export class PromptAssembler {
       .map((message) => {
         const heading =
           message.author.type === "person"
-            ? "User"
+            ? (message.author.name ?? "User")
             : message.author.type === "pi"
               ? "Assistant"
               : message.author.name;

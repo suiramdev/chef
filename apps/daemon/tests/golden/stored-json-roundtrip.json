@@ -946,6 +946,104 @@
     "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":23,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"type\":\"tool-activity\",\"callId\":\"toolu_04\",\"toolName\":\"Bash\",\"status\":\"running\",\"operation\":{\"command\":\"ls\"}}"
   },
   {
+    "name": "message-start written by another person",
+    "decodes": true,
+    "decoded": {
+      "missionId": "00000000-0000-4000-8000-000000000900",
+      "runId": "00000000-0000-4000-8000-000000000901",
+      "sequence": 24,
+      "createdAt": "2026-03-02T10:00:00.000Z",
+      "author": {
+        "type": "person",
+        "personId": "person-alice",
+        "name": "Alice"
+      },
+      "type": "message-start",
+      "messageId": "00000000-0000-4000-8000-000000000909",
+      "role": "user"
+    },
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":24,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"author\":{\"type\":\"person\",\"personId\":\"person-alice\",\"name\":\"Alice\"},\"type\":\"message-start\",\"messageId\":\"00000000-0000-4000-8000-000000000909\",\"role\":\"user\"}"
+  },
+  {
+    "name": "message-start written by an agent",
+    "decodes": true,
+    "decoded": {
+      "missionId": "00000000-0000-4000-8000-000000000900",
+      "runId": "00000000-0000-4000-8000-000000000901",
+      "sequence": 25,
+      "createdAt": "2026-03-02T10:00:00.000Z",
+      "author": {
+        "type": "bot",
+        "botId": "00000000-0000-4000-8000-000000000911",
+        "name": "Dev"
+      },
+      "type": "message-start",
+      "messageId": "00000000-0000-4000-8000-000000000910",
+      "role": "assistant"
+    },
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":25,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"author\":{\"type\":\"bot\",\"botId\":\"00000000-0000-4000-8000-000000000911\",\"name\":\"Dev\"},\"type\":\"message-start\",\"messageId\":\"00000000-0000-4000-8000-000000000910\",\"role\":\"assistant\"}"
+  },
+  {
+    "name": "approval-resolved decided by a person",
+    "decodes": true,
+    "decoded": {
+      "missionId": "00000000-0000-4000-8000-000000000900",
+      "runId": "00000000-0000-4000-8000-000000000901",
+      "sequence": 26,
+      "createdAt": "2026-03-02T10:00:00.000Z",
+      "author": {
+        "type": "person",
+        "personId": "person-alice",
+        "name": "Alice"
+      },
+      "type": "approval-resolved",
+      "approvalId": "approval-2",
+      "decision": "allow"
+    },
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":26,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"author\":{\"type\":\"person\",\"personId\":\"person-alice\",\"name\":\"Alice\"},\"type\":\"approval-resolved\",\"approvalId\":\"approval-2\",\"decision\":\"allow\"}"
+  },
+  {
+    "name": "thread-rewound by a person",
+    "decodes": true,
+    "decoded": {
+      "missionId": "00000000-0000-4000-8000-000000000900",
+      "runId": "00000000-0000-4000-8000-000000000901",
+      "sequence": 27,
+      "createdAt": "2026-03-02T10:00:00.000Z",
+      "author": {
+        "type": "person",
+        "personId": "person-alice",
+        "name": "Alice"
+      },
+      "type": "thread-rewound",
+      "runIds": ["00000000-0000-4000-8000-000000000901"]
+    },
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":27,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"author\":{\"type\":\"person\",\"personId\":\"person-alice\",\"name\":\"Alice\"},\"type\":\"thread-rewound\",\"runIds\":[\"00000000-0000-4000-8000-000000000901\"]}"
+  },
+  {
+    "name": "run-status cancelled by this instance's person",
+    "decodes": true,
+    "decoded": {
+      "missionId": "00000000-0000-4000-8000-000000000900",
+      "runId": "00000000-0000-4000-8000-000000000901",
+      "sequence": 28,
+      "createdAt": "2026-03-02T10:00:00.000Z",
+      "author": {
+        "type": "person",
+        "personId": null,
+        "name": null
+      },
+      "type": "run-status",
+      "status": "cancelled",
+      "message": null
+    },
+    "encoded": "{\"missionId\":\"00000000-0000-4000-8000-000000000900\",\"runId\":\"00000000-0000-4000-8000-000000000901\",\"sequence\":28,\"createdAt\":\"2026-03-02T10:00:00.000Z\",\"author\":{\"type\":\"person\",\"personId\":null,\"name\":null},\"type\":\"run-status\",\"status\":\"cancelled\",\"message\":null}"
+  },
+  {
+    "name": "author of an unknown kind",
+    "decodes": false
+  },
+  {
     "name": "unknown event type",
     "decodes": false
   },

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
+  type Author,
   type ThreadEvent,
   defaultMissionLayout,
   type MessageContext,
@@ -57,16 +58,29 @@ function thread(missionId: string, runId: string) {
     createdAt: new Date(0).toISOString(),
   });
 
+  const authored = (
+    attribution: { readonly author?: Author },
+    role: "user" | "assistant",
+    ...texts: string[]
+  ) => {
+    const messageId = randomUUID();
+
+    events.push({
+      ...identity(),
+      type: "message-start",
+      messageId,
+      role,
+      ...attribution,
+    });
+
+    for (const text of texts)
+      events.push({ ...identity(), type: "message-delta", messageId, text });
+  };
+
   return {
     events,
-    message(role: "user" | "assistant", ...texts: string[]) {
-      const messageId = randomUUID();
-
-      events.push({ ...identity(), type: "message-start", messageId, role });
-
-      for (const text of texts)
-        events.push({ ...identity(), type: "message-delta", messageId, text });
-    },
+    authored,
+    message: (role: "user" | "assistant", ...texts: string[]) => authored({}, role, ...texts),
     child(childRunId: string) {
       events.push({
         ...identity(),
@@ -142,6 +156,35 @@ test("the transcript pages through the replay, skips delegated runs and keeps th
 
   expect(truncated.endsWith("atail\n")).toBe(true);
   expect(truncated).not.toContain("## User");
+});
+
+test("the transcript heads each message with its author, whoever wrote it", async () => {
+  const subject = mission("Shared bread");
+  const replay = thread(subject.id, randomUUID());
+
+  replay.message("user", "Is the dough ready?");
+  replay.authored(
+    { author: { type: "person", personId: "person-alice", name: "Alice" } },
+    "user",
+    "Not yet.",
+  );
+
+  replay.authored(
+    { author: { type: "bot", botId: randomUUID(), name: "Baker" } },
+    "assistant",
+    "Wait 20 min.",
+  );
+
+  replay.message("assistant", "Agreed.");
+
+  expect(
+    await new PromptAssembler(
+      fakeDatabase(new Map([[subject.id, replay.events]])),
+      directory,
+    ).transcript(subject),
+  ).toBe(
+    '# Chef Mission "Shared bread"\n\n## User\n\nIs the dough ready?\n\n## Alice\n\nNot yet.\n\n## Baker\n\nWait 20 min.\n\n## Assistant\n\nAgreed.\n',
+  );
 });
 
 test("attached context explains mentions, points at skill files and splits attachments", async () => {
