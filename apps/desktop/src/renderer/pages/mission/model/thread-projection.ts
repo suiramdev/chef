@@ -81,7 +81,6 @@ export type PrimaryActivity = {
     }
   >;
   steps: ActivityStep[];
-  // SAFETY: event times, so the trace can say how long the agent and each step took without a clock of its own.
   startedAt: string;
   updatedAt: string;
   endedAt: string | null;

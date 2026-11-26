@@ -14,7 +14,6 @@ import { Effect } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
 import type { McpScope } from "../engines/pi/mcp";
-import { EngineRegistry } from "../engines/registry";
 import type { BranchChoice } from "../missions/branches";
 import { attempt, runPromise } from "../shared/errors";
 import type { LocatedSkill } from "../skills/locate";
@@ -98,7 +97,7 @@ async function planEffort(
       })
     : undefined;
 
-  return { effort, autoBand, autoTurn };
+  return { effort, autoTurn };
 }
 
 export async function executeRun(
@@ -216,7 +215,7 @@ export async function executeRun(
 
       if (piAnswers) {
         const model = run.mission.model ?? agent.defaultModel;
-        const { effort, autoBand, autoTurn } = await planEffort(host, run, agent, model, prompt);
+        const { effort, autoTurn } = await planEffort(host, run, agent, model, prompt);
 
         const approve = host.approvals.permission(run, {
           scope: approvalScope,

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { Effect, Exit, Option, Scope } from "effect";
 
 import type { EngineDriver, EngineError, EngineSession, OpenSessionInput } from "../engines/engine";
-import type { AgentConsult, AgentDelegate, AgentEffortControl, AgentToolReply } from "./request";
+import type { AgentConsult, AgentEffortControl, AgentToolReply } from "./request";
 
 // SAFETY: an unused session still holds its MCP server processes and its transcript in memory, so it closes after this long without a turn.
 const defaultIdleMs = 10 * 60_000;
@@ -22,7 +22,6 @@ export interface SessionKeep extends SessionOwner {
 }
 
 interface RunBindings {
-  delegate?: AgentDelegate;
   agents?: AgentConsult;
   effortControl?: AgentEffortControl;
 }
@@ -49,15 +48,7 @@ const tokenOf = (session: EngineSession) =>
 
 const ended = (text: string): Promise<AgentToolReply> => Promise.resolve({ text, isError: true });
 
-// SAFETY: the delegate and effort tools are built once per session, but each run brings its own; they forward to whichever run holds the session now.
-const forwardedDelegate = (bindings: RunBindings, delegate: AgentDelegate): AgentDelegate => ({
-  description: delegate.description,
-  autoEffortLevels: delegate.autoEffortLevels,
-  run: (mission, tools, signal, effort) =>
-    bindings.delegate?.run(mission, tools, signal, effort) ??
-    ended("The run that could delegate has ended."),
-});
-
+// SAFETY: the ask_agent and effort tools are built once per session, but each run brings its own; they forward to whichever run holds the session now.
 const forwardedAgents = (bindings: RunBindings, agents: AgentConsult): AgentConsult => ({
   description: agents.description,
   roster: agents.roster,
@@ -94,12 +85,6 @@ const fingerprintOf = (driver: EngineDriver, input: OpenSessionInput) =>
         instructions: input.instructions ?? null,
         tools: input.tools ?? null,
         schema: input.schema ?? null,
-        delegate: input.delegate
-          ? {
-              description: input.delegate.description,
-              autoEffortLevels: input.delegate.autoEffortLevels ?? null,
-            }
-          : null,
         agents: input.agents
           ? { description: input.agents.description, roster: input.agents.roster }
           : null,
@@ -181,7 +166,6 @@ export class LiveSessions {
       const session = yield* driver
         .openSession({
           ...input,
-          delegate: input.delegate && forwardedDelegate(entry.bindings, input.delegate),
           agents: input.agents && forwardedAgents(entry.bindings, input.agents),
           effortControl: input.effortControl && forwardedEffortControl(entry.bindings),
         })
@@ -218,7 +202,6 @@ export class LiveSessions {
     clearTimeout(entry.timer);
     entry.timer = undefined;
     entry.leased = true;
-    entry.bindings.delegate = input.delegate;
     entry.bindings.agents = input.agents;
     entry.bindings.effortControl = input.effortControl;
   }
@@ -236,7 +219,6 @@ export class LiveSessions {
   private release(entry: Entry): Effect.Effect<void> {
     return Effect.gen({ self: this }, function* () {
       entry.leased = false;
-      entry.bindings.delegate = undefined;
       entry.bindings.agents = undefined;
       entry.bindings.effortControl = undefined;
 

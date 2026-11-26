@@ -84,17 +84,16 @@ const isActive = (status: Delegation["status"]) =>
   ["preparing", "running", "awaiting-approval"].includes(status);
 
 // SAFETY: the default agent is named like its bubbles (the harness name), so the status line and the conversation agree with the rest of the thread.
-function useIdentify(agentLabel: string, bots: Bots): Identify {
-  return useCallback(
-    (agent) =>
-      agent.botId === null
-        ? { name: agentLabel, avatar: piAvatar }
-        : { name: agent.name, avatar: botAvatarById(bots, agent.botId) },
-    [agentLabel, bots],
-  );
+export function agentIdentity(agent: AgentReference, piLabel: string, bots: Bots): AgentIdentity {
+  return agent.botId === null
+    ? { name: piLabel, avatar: piAvatar }
+    : { name: agent.name, avatar: botAvatarById(bots, agent.botId) };
 }
 
-// SAFETY: reuses the agent's avatar wherever its name is shown inline, so the agent is recognizable at a glance.
+function useIdentify(agentLabel: string, bots: Bots): Identify {
+  return useCallback((agent) => agentIdentity(agent, agentLabel, bots), [agentLabel, bots]);
+}
+
 export function AgentName({ agent }: { agent: AgentIdentity }) {
   return (
     <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
@@ -301,6 +300,12 @@ function TraceStepItem({ step }: { step: TraceStep }) {
   );
 }
 
+const cutShort = {
+  failed: { tone: "failed", Icon: IconExclamationTriangle, verb: "failed" },
+  interrupted: { tone: "stopped", Icon: IconExclamationTriangle, verb: "was interrupted" },
+  stopped: { tone: "stopped", Icon: IconStopCircle, verb: "stopped" },
+} as const;
+
 function TraceSummaryLine({
   view,
   agent,
@@ -353,36 +358,20 @@ function TraceSummaryLine({
             )}
           </>
         )),
-        Match.when("failed", () => (
-          <>
-            {who}
-            <AgentTraceOutcome
-              tone="failed"
-              icon={<IconExclamationTriangle aria-hidden="true" />}
-            >{`failed after ${took}`}</AgentTraceOutcome>
-            <TraceChips summary={view.summary} />
-          </>
-        )),
-        Match.when("interrupted", () => (
-          <>
-            {who}
-            <AgentTraceOutcome
-              tone="stopped"
-              icon={<IconExclamationTriangle aria-hidden="true" />}
-            >{`was interrupted after ${took}`}</AgentTraceOutcome>
-            <TraceChips summary={view.summary} />
-          </>
-        )),
-        Match.when("stopped", () => (
-          <>
-            {who}
-            <AgentTraceOutcome
-              tone="stopped"
-              icon={<IconStopCircle aria-hidden="true" />}
-            >{`stopped after ${took}`}</AgentTraceOutcome>
-            <TraceChips summary={view.summary} />
-          </>
-        )),
+        Match.whenOr("failed", "interrupted", "stopped", (outcome) => {
+          const { tone, Icon, verb } = cutShort[outcome];
+
+          return (
+            <>
+              {who}
+              <AgentTraceOutcome
+                tone={tone}
+                icon={<Icon aria-hidden="true" />}
+              >{`${verb} after ${took}`}</AgentTraceOutcome>
+              <TraceChips summary={view.summary} />
+            </>
+          );
+        }),
         Match.orElse(() => (
           <>
             {who}
@@ -395,7 +384,6 @@ function TraceSummaryLine({
   );
 }
 
-// SAFETY: one fold per turn: the cooking status line while it works, the ordered steps once opened.
 export const PrimaryRunTrace = memo(function PrimaryRunTrace({
   activity,
   agentLabel,
@@ -464,7 +452,6 @@ export const PrimaryRunTrace = memo(function PrimaryRunTrace({
   );
 });
 
-// SAFETY: one sentence per state, written whole so it reads naturally; the agent that was contacted is always named.
 function conversationLine(
   status: Delegation["status"],
   requesterIdentity: AgentIdentity,
@@ -528,9 +515,6 @@ const roundsOf = (delegation: ConsultDelegation): ConsultDelegation[] => [
   delegation,
   ...delegation.rounds.filter(isConsult),
 ];
-
-// SAFETY: the conversation's state is its latest ask, so a later ask still running keeps the whole fold working.
-const conversationStatus = (delegation: ConsultDelegation) => roundsOf(delegation).at(-1)!.status;
 
 type Said = {
   id: string;
@@ -651,7 +635,8 @@ export const AgentConversation = memo(function AgentConversation({
   const requester = requesterIdentity.name;
   const agent = agentIdentity.name;
   const latest = roundsOf(delegation).at(-1)!;
-  const status = conversationStatus(delegation);
+  // SAFETY: the conversation's state is its latest ask, so a later ask still running keeps the whole fold working.
+  const status = latest.status;
   const active = isActive(status);
   const working = active ? activeHandOff(latest) : undefined;
   const messages = conversationMessages(delegation, identify);

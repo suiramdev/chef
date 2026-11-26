@@ -39,7 +39,7 @@ import {
 import { Cause, Effect, Exit, Option, Schema, Stream } from "effect";
 
 import type { AgentApprovalRequest, AgentManager, AgentRequest } from "../src/agents/request";
-import { runAgent, runEngineTurn } from "../src/agents/run";
+import { runAgent } from "../src/agents/run";
 import {
   EngineProtocolError,
   EngineTurnFailed,
@@ -59,9 +59,7 @@ import { attempt, runPromise } from "../src/shared/errors";
 import { withoutGitEnvironment } from "../src/shared/processes";
 import { SecretStore } from "../src/shared/secrets";
 import { ApprovalBroker, type ApprovalRun } from "../src/threads/approvals/approval-broker";
-import { DelegationService } from "../src/threads/delegation-service";
 import type { EventBody } from "../src/threads/event-projector";
-import type { LiveRun } from "../src/threads/live-run";
 
 interface ModelCall {
   readonly messages: readonly Message[];
@@ -1518,80 +1516,5 @@ describe("Pi questions and delegation", () => {
       expect(restricted.failure).toBeUndefined();
       expect(activeTools(pi.calls[5])).not.toContain("list_agents");
       expect(activeTools(pi.calls[5])).not.toContain("create_agent");
-    }));
-
-  test("delegate runs a child Pi turn through the delegation service and returns its answer", () =>
-    withPi(async (pi) => {
-      pi.faux.setResponses([
-        answer(pi.calls, calling("delegate", { task: "Count the jars.", tools: ["Read"] })),
-        answer(pi.calls, fauxAssistantMessage("Twelve jars.")),
-        answer(pi.calls, fauxAssistantMessage("The helper counted twelve jars.")),
-      ]);
-
-      const emitted: EventBody[] = [];
-      const parent: LiveRun = {
-        id: randomUUID(),
-        mission: piMission("ask"),
-        controller: new AbortController(),
-        approvals: new Map(),
-        finished: Promise.resolve(),
-        events: Promise.resolve(),
-        children: new Map(),
-        ended: false,
-        status: "running",
-      };
-
-      const delegations = new DelegationService({
-        database: { beginChildRun: async () => [] },
-        runTurn: runEngineTurn,
-        closing: () => false,
-        permission: () => async () => ({ decision: "allow" }),
-        emit: async (_run, events) => {
-          emitted.push(...events);
-        },
-        serialize: (_run, work) => work(),
-        track: async (_run, update) => update(),
-        publish: () => {},
-        reportError: (cause) => {
-          throw cause;
-        },
-      });
-
-      const delegate = delegations.delegation(parent, {
-        pi: pi.pi,
-        environment: process.env,
-        model: "faux/m1",
-        effort: null,
-        cwd: pi.cwd,
-        protectedDirectories: [],
-        approvalScope: { cwd: pi.cwd, workspaces: [] },
-        context: "Pantry context.",
-        mcp: { type: "enabled" },
-        skills: { type: "all" },
-      });
-
-      const asked: string[] = [];
-      const { failure, events } = await turn(
-        pi.input({ delegate }),
-        "Ask a helper.",
-        (session, event) =>
-          event.type === "approval.requested"
-            ? Effect.andThen(
-                Effect.sync(() => asked.push(event.request.toolName)),
-                allow(session, event),
-              )
-            : Effect.void,
-      );
-
-      expect(failure).toBeUndefined();
-      expect(asked).toEqual(["delegate"]);
-      expect(thread(pi.calls[1])).toEqual([
-        "user: Pantry context.\nYou are a child run delegated by Chef. Complete only this mission and reply with your result.\n\nDelegated mission:\nCount the jars.",
-      ]);
-
-      expect(activeTools(pi.calls[1])).toEqual(["read"]);
-      expect(toolResults(pi.calls[2])).toEqual(["Twelve jars."]);
-      expect(texts(events)).toBe("The helper counted twelve jars.");
-      expect(emitted.at(-1)).toEqual({ type: "run-status", status: "completed", message: null });
     }));
 });

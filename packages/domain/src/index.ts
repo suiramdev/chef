@@ -1089,7 +1089,7 @@ export const MentionTarget = Schema.Union([
 
 export type MentionTarget = typeof MentionTarget.Type;
 
-export function mentionedBotIds(mentions: ReadonlyArray<{ target: MentionTarget }>): string[] {
+function mentionedBotIds(mentions: ReadonlyArray<{ target: MentionTarget }>): string[] {
   return [
     ...new Set(mentions.flatMap(({ target }) => (target.type === "bot" ? [target.botId] : []))),
   ];

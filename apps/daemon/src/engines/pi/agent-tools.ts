@@ -39,7 +39,7 @@ const decodeUpdate = Schema.decodeUnknownEffect(
 
 const decodeDelete = Schema.decodeUnknownEffect(Schema.Struct({ agent: Schema.String }));
 
-const nameList = { type: "array", items: { type: "string" } };
+const stringArray = { type: "array", items: { type: "string" } };
 
 const settingProperties = {
   name: {
@@ -92,7 +92,10 @@ const settingProperties = {
         required: ["type", "projectIds"],
         properties: {
           type: { type: "string", enum: ["selected-projects"] },
-          projectIds: { ...nameList, description: "The ids of the projects it is available in." },
+          projectIds: {
+            ...stringArray,
+            description: "The ids of the projects it is available in.",
+          },
         },
       },
     ],
@@ -112,12 +115,12 @@ const settingProperties = {
         required: ["type", "names"],
         properties: {
           type: { type: "string", enum: ["selected"] },
-          names: { ...nameList, description: "The skill names." },
+          names: { ...stringArray, description: "The skill names." },
         },
       },
     ],
   },
-  mcpServers: { ...nameList, description: "The MCP servers the agent reaches, by name." },
+  mcpServers: { ...stringArray, description: "The MCP servers the agent reaches, by name." },
 };
 
 const agentProperty = {

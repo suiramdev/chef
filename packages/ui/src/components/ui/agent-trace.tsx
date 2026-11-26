@@ -411,60 +411,6 @@ function AgentTraceCodes({ className, ...props }: React.ComponentProps<"div">) {
   return <div data-slot="agent-trace-codes" className={cn("flex flex-wrap gap-1", className)} {...props} />
 }
 
-/** Lines added and removed by an edit. */
-function AgentTraceDiff({
-  additions,
-  deletions,
-  className,
-  ...props
-}: React.ComponentProps<"span"> & { additions?: number; deletions?: number }) {
-  return (
-    <span
-      data-slot="agent-trace-diff"
-      className={cn("inline-flex items-center gap-1.5 font-mono text-xs tabular-nums", className)}
-      {...props}
-    >
-      {additions != null ? (
-        <span className="text-diff-added-foreground">
-          <span className="sr-only">{additions} lines added</span>
-          <span aria-hidden="true">+{additions}</span>
-        </span>
-      ) : null}
-      {deletions != null ? (
-        <span className="text-diff-removed-foreground">
-          <span className="sr-only">{deletions} lines removed</span>
-          <span aria-hidden="true">−{deletions}</span>
-        </span>
-      ) : null}
-    </span>
-  )
-}
-
-/** The tail of a command's output. */
-function AgentTraceOutput({
-  status,
-  className,
-  children,
-  ...props
-}: React.ComponentProps<"div"> & { status?: React.ReactNode }) {
-  return (
-    <div
-      data-slot="agent-trace-output"
-      className={cn("overflow-hidden rounded-lg border border-border/70 bg-muted/40", className)}
-      {...props}
-    >
-      <pre className="max-h-28 overflow-auto px-2.5 py-2 font-mono text-xs leading-5 whitespace-pre-wrap text-muted-foreground wrap-anywhere">
-        {children}
-      </pre>
-      {status != null ? (
-        <div className="border-t border-border/70 px-2.5 py-1 font-mono text-[11px] text-muted-foreground/80">
-          {status}
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
 /** An exchange between two agents, inside the step that contacted the other agent. */
 function AgentTraceConversation({ className, ...props }: React.ComponentProps<"div">) {
   return (
@@ -527,9 +473,7 @@ export {
   AgentTraceContent,
   AgentTraceConversation,
   AgentTraceDetail,
-  AgentTraceDiff,
   AgentTraceMessage,
-  AgentTraceOutput,
   AgentTraceOutcome,
   AgentTraceStatus,
   AgentTraceStep,

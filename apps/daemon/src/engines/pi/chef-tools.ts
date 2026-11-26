@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { ApprovalQuestion, EffortDirection, EffortLevel, effortNoteLimit } from "@chef/domain";
+import { ApprovalQuestion, EffortDirection, effortNoteLimit } from "@chef/domain";
 import { Effect, Option, Schema } from "effect";
 
 import type {
@@ -9,7 +9,6 @@ import type {
   AgentApprovalDecision,
   AgentApprovalRequest,
   AgentConsult,
-  AgentDelegate,
   AgentEffortControl,
   AgentRequest,
 } from "../../agents/request";
@@ -41,13 +40,12 @@ const chefNames: ReadonlyMap<string, string> = new Map(
 );
 
 const questionToolName = "ask_user_question";
-const delegateToolName = "delegate";
 const consultToolName = "ask_agent";
 const effortToolName = "set_effort";
 export const resultToolName = "submit_result";
 export const messageToolName = "send_message";
 
-export const sentMessageLimit = 32768;
+const sentMessageLimit = 32768;
 
 const silenceReminderAfterToolCalls = 6;
 
@@ -81,20 +79,12 @@ const Questions = Schema.Struct({ questions: Schema.Array(ApprovalQuestion) });
 
 const decodeQuestions = Schema.decodeUnknownEffect(Questions);
 
-const Delegation = Schema.Struct({
-  task: Schema.String,
-  tools: Schema.optional(Schema.Array(Schema.String)),
-  effort: Schema.optional(EffortLevel),
-});
-
 const EffortRequest = Schema.Struct({
   direction: EffortDirection,
   reason: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(effortNoteLimit)),
 });
 
 const decodeEffortRequest = Schema.decodeUnknownEffect(EffortRequest);
-
-const decodeDelegation = Schema.decodeUnknownEffect(Delegation);
 
 const Consultation = Schema.Struct({ agent: Schema.String, message: Schema.String });
 
@@ -269,48 +259,6 @@ export const questionTool = (bridge: ChefBridge): PiTool => ({
           ),
           details: undefined,
         };
-      }),
-    ),
-});
-
-const delegationProperties = {
-  task: { type: "string", description: "The self-contained task for the child run." },
-  tools: {
-    type: "array",
-    items: { type: "string" },
-    description: "The tools the child run may use.",
-  },
-};
-
-const childEffortProperty = (levels: readonly EffortLevel[]) => ({
-  type: "string",
-  enum: [...levels],
-  description:
-    "The reasoning effort the child run starts at; defaults to yours. Pick higher for open problems, lower for mechanical work.",
-});
-
-const delegationSchema = (autoEffortLevels: readonly EffortLevel[] | undefined) => ({
-  type: "object",
-  additionalProperties: false,
-  required: ["task"],
-  properties: autoEffortLevels
-    ? { ...delegationProperties, effort: childEffortProperty(autoEffortLevels) }
-    : delegationProperties,
-});
-
-export const delegateTool = (delegate: AgentDelegate): PiTool => ({
-  name: delegateToolName,
-  label: "Delegate",
-  description: delegate.description,
-  promptSnippet: "Hand a self-contained task to a child run that Chef supervises.",
-  parameters: delegationSchema(delegate.autoEffortLevels),
-  execute: (_toolCallId, params, signal) =>
-    runPromise(
-      Effect.gen(function* () {
-        const { task, tools, effort } = yield* decodeDelegation(params);
-        const result = yield* Effect.promise(() => delegate.run(task, tools, signal, effort));
-
-        return toolReply(result);
       }),
     ),
 });

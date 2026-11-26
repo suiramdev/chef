@@ -47,17 +47,6 @@ export interface AgentToolReply {
 
 export const refuse = (text: string): AgentToolReply => ({ text, isError: true });
 
-export interface AgentDelegate {
-  description: string;
-  autoEffortLevels?: readonly EffortLevel[];
-  run(
-    mission: string,
-    tools: readonly string[] | undefined,
-    signal: AbortSignal | undefined,
-    effort?: EffortLevel,
-  ): Promise<AgentToolReply>;
-}
-
 export interface AgentConsult {
   description: string;
   roster: readonly string[];
@@ -124,7 +113,6 @@ export interface AgentRequest {
   onUsage?(report: RunUsage | null, sessionId: string | null): Promise<void>;
   onApproval(request: AgentApprovalRequest): Promise<AgentApprovalDecision>;
   tools?: readonly string[];
-  delegate?: AgentDelegate;
   agents?: AgentConsult;
   effortControl?: AgentEffortControl;
   messaging?: boolean;

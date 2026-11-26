@@ -59,7 +59,6 @@ export type AgentTraceView = {
   outcome: TraceOutcome;
   steps: TraceStep[];
   summary: TraceSummary;
-  // SAFETY: the label of the step under way, shown beside the cooking phrase while the agent works.
   current: string | null;
   startedAt: number;
   endedAt: number | null;

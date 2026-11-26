@@ -23,7 +23,7 @@ const missingBot = () => new BotError("This agent no longer exists.");
 type Starter = Pick<Bot, "name" | "title" | "description" | "instructions" | "avatar"> &
   Partial<Pick<Bot, "skills">>;
 
-export const starterBots: ReadonlyArray<Starter> = [
+const starterBots: ReadonlyArray<Starter> = [
   {
     name: "Lead",
     avatar: "crown",

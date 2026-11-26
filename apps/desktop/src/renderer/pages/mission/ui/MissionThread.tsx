@@ -51,7 +51,7 @@ import {
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
 import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
-import { AgentAvatarBadge, botAvatarById } from "../../../shared/ui/agent-avatar";
+import { AgentAvatarBadge, agentAvatarFor } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import {
   emptyComposerValue,
@@ -85,6 +85,7 @@ import type { ThreadState } from "../model/use-thread";
 import {
   AgentConversation,
   type AgentIdentity,
+  agentIdentity,
   AgentName,
   DelegatedRun,
   isConsult,
@@ -173,17 +174,6 @@ const TranscriptNotice = memo(function TranscriptNotice({ notice }: { notice: Th
   );
 });
 
-// SAFETY: props stay identical for a settled message, so a streaming thread re-renders only the message that is still growing.
-function authorAvatar(
-  author: ThreadMessage["author"],
-  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
-): AgentAvatarId | null {
-  if (author.type === "pi") return piAvatar;
-  if (author.type === "person") return null;
-
-  return botAvatarById(bots, author.botId);
-}
-
 function recipientsOf(
   message: ThreadMessage,
   bots: ReadonlyArray<Pick<Bot, "id" | "name" | "avatar">>,
@@ -196,7 +186,7 @@ function recipientsOf(
 
   return recipients.map((recipient, index) => ({
     name: names[index]!,
-    avatar: recipient.type === "pi" ? piAvatar : botAvatarById(bots, recipient.botId),
+    avatar: agentAvatarFor(recipient, bots),
   }));
 }
 
@@ -218,6 +208,7 @@ function RecipientsLabel({ recipients }: { recipients: ReadonlyArray<AgentIdenti
   );
 }
 
+// SAFETY: props stay identical for a settled message, so a streaming thread re-renders only the message that is still growing.
 const TranscriptMessage = memo(function TranscriptMessage({
   message,
   missionId,
@@ -436,7 +427,9 @@ const ThreadTranscript = memo(function ThreadTranscript({
                     (message.author.type === "person" && message.author.name !== null)
                   }
                   continued={continuesBurst(thread.entries[index - 1], message)}
-                  avatar={authorAvatar(message.author, bots)}
+                  avatar={
+                    message.author.type === "person" ? null : agentAvatarFor(message.author, bots)
+                  }
                   bots={bots}
                   live={live}
                   streaming={live && !message.responseError && !thread.loading && !thread.error}
@@ -1039,22 +1032,16 @@ function interlocutorOf(
   piLabel: string,
   bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
 ): AgentIdentity | null {
-  const pi = { name: piLabel, avatar: piAvatar };
-
-  if (entry.kind === "activity") {
-    if (entry.steps.length === 0) return null;
-    if (!entry.agent) return pi;
-
-    return entry.agent.botId === null
-      ? { name: entry.agent.name, avatar: piAvatar }
-      : { name: entry.agent.name, avatar: botAvatarById(bots, entry.agent.botId) };
-  }
+  if (entry.kind === "activity")
+    return entry.steps.length === 0
+      ? null
+      : agentIdentity(entry.agent ?? { botId: null, name: piLabel }, piLabel, bots);
 
   if (entry.kind !== "message" || entry.role !== "assistant" || !entry.text) return null;
 
   return entry.author.type === "bot"
-    ? { name: entry.author.name, avatar: botAvatarById(bots, entry.author.botId) }
-    : pi;
+    ? agentIdentity({ botId: entry.author.botId, name: entry.author.name }, piLabel, bots)
+    : { name: piLabel, avatar: piAvatar };
 }
 
 function interlocutorSwitches(

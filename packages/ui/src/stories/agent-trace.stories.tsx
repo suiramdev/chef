@@ -30,10 +30,8 @@ import {
   AgentTraceContent,
   AgentTraceConversation,
   AgentTraceDetail,
-  AgentTraceDiff,
   AgentTraceMessage,
   AgentTraceOutcome,
-  AgentTraceOutput,
   AgentTraceStep,
   AgentTraceSteps,
   AgentTraceSwap,
@@ -146,9 +144,7 @@ function Chips() {
     <AgentTraceChips>
       <AgentTraceChip icon={<IconConsole />}>3 commands</AgentTraceChip>
       <AgentTraceChip icon={<IconFileText />}>5 files read</AgentTraceChip>
-      <AgentTraceChip icon={<IconPencilLine />}>
-        2 edits <AgentTraceDiff additions={45} deletions={9} />
-      </AgentTraceChip>
+      <AgentTraceChip icon={<IconPencilLine />}>2 files edited</AgentTraceChip>
       <AgentTraceChip
         icon={<span className="inline-flex size-3 *:size-full">{reviewer.avatar}</span>}
       >
@@ -255,15 +251,11 @@ function CompletedSteps() {
       >
         <ReviewerConversation />
       </AgentTraceStep>
-      <AgentTraceStep
-        icon={<IconPencilLine />}
-        title="Edited thread-projection.ts"
-        meta={<AgentTraceDiff additions={42} deletions={8} />}
-      />
+      <AgentTraceStep icon={<IconPencilLine />} title="Edited thread-projection.ts" meta="0.3s" />
       <AgentTraceStep
         icon={<IconPencilLine />}
         title="Edited thread-projection.test.ts"
-        meta={<AgentTraceDiff additions={3} deletions={1} />}
+        meta="0.2s"
       />
       <AgentTraceStep icon={<IconGauge />} title="Raised effort to high" meta="Auto">
         <AgentTraceThought>
@@ -279,15 +271,8 @@ function CompletedSteps() {
         <AgentTraceCodes>
           <AgentTraceCode>bun test thread-projection</AgentTraceCode>
         </AgentTraceCodes>
-        <AgentTraceOutput status="1 failed · 23 passed">
-          {"✗ keeps a late reply in the open turn\n  Expected turns: 1\n  Received turns: 2"}
-        </AgentTraceOutput>
       </AgentTraceStep>
-      <AgentTraceStep
-        icon={<IconPencilLine />}
-        title="Edited thread-projection.ts"
-        meta={<AgentTraceDiff additions={1} deletions={1} />}
-      />
+      <AgentTraceStep icon={<IconPencilLine />} title="Edited thread-projection.ts" meta="0.1s" />
       <AgentTraceStep
         icon={<IconConsole />}
         title="Ran the projection tests again"
@@ -420,24 +405,17 @@ const liveSteps: LiveStep[] = [
     title: "Edited thread-projection.ts",
     live: "Editing thread-projection.ts",
     icon: <IconPencilLine />,
-    meta: <AgentTraceDiff additions={42} deletions={8} />,
+    meta: "0.3s",
   },
   {
     title: "Ran the projection tests",
     live: "Running bun test",
     icon: <IconConsole />,
     meta: "exit 0 · 2.1s",
-    body: (active) => (
-      <>
-        <AgentTraceCodes>
-          <AgentTraceCode>bun test thread-projection</AgentTraceCode>
-        </AgentTraceCodes>
-        {active ? (
-          <AgentTraceOutput>
-            {"✓ orders delegated replies\n✓ keeps a late reply in the open turn"}
-          </AgentTraceOutput>
-        ) : null}
-      </>
+    body: () => (
+      <AgentTraceCodes>
+        <AgentTraceCode>bun test thread-projection</AgentTraceCode>
+      </AgentTraceCodes>
     ),
   },
   {
@@ -532,9 +510,7 @@ function LiveTrace() {
                 <span>worked for {clock(seconds)}</span>
                 <AgentTraceChips>
                   <AgentTraceChip icon={<IconConsole />}>1 command</AgentTraceChip>
-                  <AgentTraceChip icon={<IconPencilLine />}>
-                    1 edit <AgentTraceDiff additions={42} deletions={8} />
-                  </AgentTraceChip>
+                  <AgentTraceChip icon={<IconPencilLine />}>1 file edited</AgentTraceChip>
                   <AgentTraceChip
                     icon={<span className="inline-flex size-3 *:size-full">{reviewer.avatar}</span>}
                   >
@@ -780,12 +756,8 @@ const kinds: {
   { icon: <IconGlobe />, title: "Searched the web", meta: "4 sources" },
   { icon: <IconFileText />, title: "Read a file", meta: "0.2s" },
   { icon: <IconFolderOpen />, title: "Explored 6 files", meta: "grouped reads" },
-  {
-    icon: <IconPencilLine />,
-    title: "Edited a file",
-    meta: <AgentTraceDiff additions={12} deletions={3} />,
-  },
-  { icon: <IconFileEdit />, title: "Created a file", meta: <AgentTraceDiff additions={48} /> },
+  { icon: <IconPencilLine />, title: "Edited a file", meta: "0.3s" },
+  { icon: <IconFileEdit />, title: "Created a file", meta: "0.2s" },
   { icon: <IconConsole />, title: "Ran a command", meta: "exit 0 · 2.1s" },
   { icon: <IconSparklesTwo />, title: "Used a skill", meta: "ce-debug" },
   { icon: <IconGauge />, title: "Changed effort", meta: "medium → high" },

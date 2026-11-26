@@ -6,12 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { openDatabase } from "@chef/database";
 import type { ApprovalMode, Mission, ThreadEvent } from "@chef/domain";
-import {
-  fauxProvider,
-  fauxToolCall,
-  type FauxResponseStep,
-  type Message,
-} from "@earendil-works/pi-ai";
+import { fauxProvider, type FauxResponseStep, type Message } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
 import { LiveSessions } from "../../src/agents/live-sessions";
@@ -139,7 +134,6 @@ await runPromise(
 
             const idle = () => threads.until(() => threads.manager.activity().length === 0);
 
-            // SAFETY: the parent run is the one that recorded the user's message; a delegated child reports its own status under the same Mission.
             const runEnded = async (after: number): Promise<RunStatus> => {
               const start = await threads.next(
                 (event): event is Extract<ThreadEvent, { type: "message-start" }> =>
@@ -218,37 +212,6 @@ await runPromise(
               await sessions(),
               { opened: 1, closed: 0 },
               "Stop closed the kept session",
-            );
-
-            pi.script(
-              act(
-                fauxToolCall("delegate", { task: "Count the jars.", tools: ["Read"] }, { id: "d" }),
-              ),
-              reply("Twelve jars."),
-              answer("The helper counted twelve jars."),
-            );
-
-            after = await send(mission, "Ask a helper.", { approvalMode: "ask" });
-            const delegation = await threads.approval("d");
-
-            await threads.manager.respond(mission.id, delegation.approvalId, "allow");
-            const delegating = await completed(after);
-
-            assert.ok(
-              threads.events.some(
-                (event) =>
-                  event.type === "run-status" &&
-                  event.status === "completed" &&
-                  event.runId !== delegating &&
-                  threads.events.indexOf(event) >= after,
-              ),
-              "the delegated child run never completed",
-            );
-
-            assert.deepEqual(
-              await sessions(),
-              { opened: 1, closed: 0 },
-              "delegating from a reused session reopened it",
             );
 
             const recipe = "Always taste before plating.";
@@ -407,7 +370,7 @@ await runPromise(
         );
 
         process.stdout.write(
-          "A thread kept one Pi session across messages, Stop, approvals and delegation, and closed it on a model change, rewind, deletion, idle timeout, Stop while opening and shutdown.\n",
+          "A thread kept one Pi session across messages, Stop and approvals, and closed it on a model change, rewind, deletion, idle timeout, Stop while opening and shutdown.\n",
         );
       }),
     (directory) =>

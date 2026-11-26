@@ -370,7 +370,6 @@ type ComposerMentionIconRenderer = (
   mention: ComposerMentionData
 ) => React.ReactNode | undefined
 
-// SAFETY: lets the app replace a kind's generic icon, such as an agent's own avatar.
 const ComposerMentionIcon =
   React.createContext<ComposerMentionIconRenderer | null>(null)
 

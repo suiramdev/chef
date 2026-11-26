@@ -26,7 +26,6 @@ import type { LocatedSkill } from "../skills/locate";
 import { AgentService } from "./agent-service";
 import { ApprovalBroker } from "./approvals/approval-broker";
 import type { AttachmentService } from "./attachment-service";
-import { DelegationService } from "./delegation-service";
 import { ThreadError } from "./errors";
 import type { Coalescing, EventBody, Reply } from "./event-projector";
 import type { LiveRun, RunHost, ThreadCallbacks } from "./live-run";
@@ -67,7 +66,6 @@ export class RunService {
   private readonly coalescing?: Coalescing;
   private readonly settled?: (threadId: string, status: ThreadStatus) => void;
   private readonly approvals: ApprovalBroker<LiveRun>;
-  private readonly delegations: DelegationService;
   private readonly agents: AgentService;
   private readonly agentManager: AgentManager;
   private readonly execution: RunHost;
@@ -88,19 +86,6 @@ export class RunService {
       database: this.database,
       run: (threadId) => this.runs.get(threadId),
       emit: (run, events) => this.emit(run, events),
-    });
-
-    this.delegations = new DelegationService({
-      database: this.database,
-      coalescing: this.coalescing,
-      runTurn: this.runTurn,
-      closing: () => this.stopping,
-      permission: (run, policy) => this.approvals.permission(run, policy),
-      emit: (run, events) => this.emit(run, events),
-      serialize: (run, work) => this.serialize(run, work),
-      track: (run, update) => this.track(run, update),
-      publish: (event, threadId) => this.callbacks.publish(event, threadId),
-      reportError: (cause) => this.callbacks.reportError(cause),
     });
 
     this.agentManager = botManager(new Bots(this.database), () => this.callbacks.snapshotChanged());
@@ -131,7 +116,6 @@ export class RunService {
       sessions: this.sessions,
       coalescing: this.coalescing,
       approvals: this.approvals,
-      delegations: this.delegations,
       agents: this.agents,
       agentManager: this.agentManager,
       closing: () => this.stopping,

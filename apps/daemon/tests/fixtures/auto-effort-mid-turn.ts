@@ -368,34 +368,6 @@ await runPromise(
 
             assert.deepEqual(pi.judged, ["initial", "agent"]);
 
-            pi.requests.length = 0;
-            pi.judged.length = 0;
-
-            pi.script(
-              act(
-                fauxToolCall("delegate", {
-                  task: "Count the jars in the pantry.",
-                  tools: ["Read"],
-                  effort: "high",
-                }),
-              ),
-              reply("Three jars."),
-              reply("The child counted three jars."),
-            );
-
-            const delegating = await start("faux/cached", "Take stock of the pantry.");
-
-            await threads.until(() => threads.outcomes(delegating.id).length === 2);
-
-            assert.deepEqual(threads.outcomes(delegating.id), ["completed", "completed"]);
-
-            assert.deepEqual(efforts(delegating.id), ["initial:none->medium", "agent:none->high"]);
-            assert.deepEqual(
-              pi.requests.map(({ reasoning }) => reasoning),
-              ["medium", "high", "medium"],
-              "The child run started at the level its parent chose; the parent kept its own.",
-            );
-
             assert.equal(pi.unanswered(), 0);
             assert.deepEqual(threads.failures, []);
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),

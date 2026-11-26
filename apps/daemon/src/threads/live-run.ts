@@ -9,7 +9,6 @@ import type { Generate } from "../generation/generation";
 import type { AgentService } from "./agent-service";
 import type { ApprovalBroker, ApprovalRun } from "./approvals/approval-broker";
 import type { AutoEffortMonitor } from "./auto-effort-monitor";
-import type { DelegationService } from "./delegation-service";
 import type { Coalescing, EventBody, EventProjector } from "./event-projector";
 import type { PromptAssembler } from "./prompt-assembler";
 
@@ -40,7 +39,6 @@ export interface RunHost {
   readonly sessions: LiveSessions;
   readonly coalescing?: Coalescing;
   readonly approvals: ApprovalBroker<LiveRun>;
-  readonly delegations: DelegationService;
   readonly agents: AgentService;
   readonly agentManager: AgentManager;
   closing(): boolean;

@@ -151,10 +151,3 @@ export function locateSkills(directories: readonly string[]): Promise<LocatedSki
 export async function listSkills(directories: readonly string[]): Promise<Skill[]> {
   return (await locateSkills(directories)).map(({ directory: _directory, ...skill }) => skill);
 }
-
-export async function resolveSkill(
-  directories: readonly string[],
-  name: string,
-): Promise<LocatedSkill | null> {
-  return (await locateSkills(directories)).find((skill) => skill.name === name) ?? null;
-}

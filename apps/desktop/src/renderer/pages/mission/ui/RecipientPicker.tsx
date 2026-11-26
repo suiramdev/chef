@@ -17,7 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
 
-import { AgentAvatarBadge, botAvatarById } from "../../../shared/ui/agent-avatar";
+import { AgentAvatarBadge, agentAvatarFor } from "../../../shared/ui/agent-avatar";
 import { piRecipient, recipientKey, recipientNames } from "../model/recipients";
 
 export function RecipientPicker({
@@ -48,8 +48,7 @@ export function RecipientPicker({
     })),
   ];
 
-  const lead = recipients[0] ?? piRecipient;
-  const leadAvatar = lead.type === "pi" ? piAvatar : botAvatarById(bots, lead.botId);
+  const leadAvatar = agentAvatarFor(recipients[0] ?? piRecipient, bots);
 
   const toggle = (recipient: Recipient, checked: boolean) => {
     const next = checked

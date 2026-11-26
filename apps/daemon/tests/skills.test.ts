@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { SkillError, skillCatalog, skillDirectories, skillLocation } from "../src/skills/catalog";
 import { installSkills, removeSkill, updateSkills } from "../src/skills/cli";
 import { createSkill, deleteSkill, readSkillDocument, updateSkill } from "../src/skills/documents";
-import { listSkills, resolveSkill } from "../src/skills/locate";
+import { listSkills, locateSkills } from "../src/skills/locate";
 
 const fixture = fileURLToPath(new URL("./fixtures/skills-cli.mjs", import.meta.url));
 const saved = { ...process.env };
@@ -252,7 +252,10 @@ test("the manage-agents skill ships with Chef: listed, mentionable, and never ed
     (await listSkills(directories)).find(({ name }) => name === "manage-agents")?.description,
   ).toContain("Create, edit or delete Chef agents");
 
-  expect((await resolveSkill(directories, "manage-agents"))?.directory).toBe(builtin);
+  expect(
+    (await locateSkills(directories)).find(({ name }) => name === "manage-agents")?.directory,
+  ).toBe(builtin);
+
   expect(await readFile(path.join(builtin, "SKILL.md"), "utf8")).not.toContain("Impostor");
 
   await rm(path.join(skillsDirectory, "manage-agents"), { recursive: true });

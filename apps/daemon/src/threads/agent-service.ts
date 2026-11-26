@@ -38,13 +38,13 @@ import { makeEventProjector, type Coalescing, type EventBody } from "./event-pro
 import { type LiveRun, runFailure } from "./live-run";
 import { type ChatLog, chatContext } from "./prompt-assembler";
 
-export const consultMessageLimit = 8000;
+const consultMessageLimit = 8000;
 
-export const consultReplyLimit = 8000;
+const consultReplyLimit = 8000;
 
-export const maxActiveConsults = 3;
+const maxActiveConsults = 3;
 
-export const maxConsultDepth = 3;
+const maxConsultDepth = 3;
 
 export interface AgentStage {
   readonly account: ResolvedAgentAccount;
@@ -147,9 +147,8 @@ export class AgentService {
 
     if (!child) return;
 
-    const messageId = randomUUID();
     const projector = makeEventProjector({
-      messageId,
+      messageId: randomUUID(),
       phase: "response",
       replyLimit: Number.POSITIVE_INFINITY,
       author: authorOf(self),
@@ -163,7 +162,7 @@ export class AgentService {
       coalescing: this.host.coalescing,
     });
 
-    await this.drive(child, projector, messageId, async () => {
+    await this.drive(child, projector, async () => {
       const session = await this.host.database.agentSession(root.threadId, bot.id);
       const resume = session?.cwd === stage.cwd ? session.sessionId : null;
       const chat = chatContext(await stage.chat(), participantOf(self), root.id, resume === null);
@@ -190,7 +189,7 @@ export class AgentService {
     });
   }
 
-  consultant(chain: ConsultChain): AgentConsult {
+  private consultant(chain: ConsultChain): AgentConsult {
     const { stage, waiting } = chain;
     const everyone: ReadonlyArray<{ reference: AgentReference; bot: Bot | null }> = [
       { reference: piReference, bot: null },
@@ -252,9 +251,8 @@ export class AgentService {
 
     if (!child) return refuse("Chef couldn't start that agent. Try again.");
 
-    const messageId = randomUUID();
     const projector = makeEventProjector({
-      messageId,
+      messageId: randomUUID(),
       phase: "delegation",
       replyLimit: consultReplyLimit,
       author: authorOf(target),
@@ -275,7 +273,7 @@ export class AgentService {
       ? `\n\nIf part of this calls for another agent's skills, hand it over with the ask_agent tool and use its answer in yours. ${nameList(waiting.map((agent) => agent.name))} ${waiting.length === 1 ? "is" : "are"} waiting on your answer and can't be asked.`
       : "";
 
-    const ok = await this.drive(child, projector, messageId, async () => {
+    const ok = await this.drive(child, projector, async () => {
       const chat = chatContext(await stage.chat(), participantOf(target), root.id, true);
 
       await this.host.runTurn(
@@ -416,7 +414,6 @@ export class AgentService {
   private drive(
     child: { run: LiveRun; end(): void },
     projector: { reply(): { started: boolean; messageId: string; text: string } },
-    messageId: string,
     turn: () => Promise<void>,
   ): Promise<boolean> {
     const { run } = child;
@@ -428,7 +425,9 @@ export class AgentService {
         const reply = projector.reply();
 
         if (reply.started)
-          await this.host.emit(run, [await this.host.endResponse(run, messageId, reply.text)]);
+          await this.host.emit(run, [
+            await this.host.endResponse(run, reply.messageId, reply.text),
+          ]);
 
         await this.host.emit(run, [{ type: "run-status", status: "completed", message: null }]);
 
@@ -446,7 +445,9 @@ export class AgentService {
             const reply = projector.reply();
 
             await this.host.emit(run, [
-              ...(reply.started ? [await this.host.endResponse(run, messageId, reply.text)] : []),
+              ...(reply.started
+                ? [await this.host.endResponse(run, reply.messageId, reply.text)]
+                : []),
               { type: "run-status", status, message },
             ]);
           }).pipe(

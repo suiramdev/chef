@@ -33,7 +33,6 @@ import { agentTools } from "./agent-tools";
 import {
   chefExtension,
   consultTool,
-  delegateTool,
   effortTool,
   messageTool,
   messagingExtension,
@@ -138,7 +137,7 @@ export const openPiSession = (
   Effect.gen(function* () {
     const pi = input.pi;
 
-    // SAFETY: Chef's approvals, questions, delegation and structured result reach Pi through its inline extension and custom tools; protected paths gate reads there.
+    // SAFETY: Chef's approvals, questions, agent tools and structured result reach Pi through its inline extension and custom tools; protected paths gate reads there.
     const scope = yield* Effect.scope;
     // SAFETY: each turn reads its own queue; a finished turn hands the next one a fresh queue, so its end never reaches the next turn and what arrives between turns (notices) does.
     let queue = yield* Queue.unbounded<Envelope>();
@@ -265,7 +264,6 @@ export const openPiSession = (
     const customTools = [
       ...(isRestrictedRun ? [] : [questionTool(bridge)]),
       ...(messaging ? [messageTool({ send: gateSentMessage })] : []),
-      ...(input.delegate ? [delegateTool(input.delegate)] : []),
       ...(input.agents && input.agents.roster.length > 0 ? [consultTool(input.agents)] : []),
       ...(effortControl ? [effortTool(effortControl)] : []),
       ...(input.agentManager && extensions ? agentTools(input.agentManager) : []),
