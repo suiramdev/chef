@@ -8,6 +8,7 @@ import {
   botAvatar,
   botDescriptionLimit,
   botInstructionsLimit,
+  botNameLimit,
   botTitleLimit,
   type AgentAvatarId,
   type Bot,
@@ -49,14 +50,11 @@ import { toast } from "sonner";
 
 import { effortLabels } from "../../../entities/agent-model";
 import { DeleteAgentDialog } from "../../../features/manage-agent";
-import { ModelSelector, useAccountModels } from "../../../features/select-model";
+import { ModelSelector, usePiAccountModels } from "../../../features/select-model";
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
-import { useEnvironmentStore } from "../../../shared/model";
 import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
 import { AvatarPicker, randomAvatar } from "./AvatarPicker";
 import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
-
-const nameLimit = 64;
 
 const DEFAULT = "default";
 
@@ -78,7 +76,6 @@ type TextField = "name" | "title" | "description" | "instructions";
 
 type Problem = { message: string; field?: TextField };
 
-// SAFETY: one surface for both pages: creating keeps every change in the draft until Add agent; editing saves each change as it is made, and text fields when they lose focus.
 interface AgentEditor {
   readonly value: Draft;
   readonly autosaves: boolean;
@@ -126,8 +123,10 @@ const textFields: ReadonlyArray<TextField> = ["name", "title", "description", "i
 
 const same = <T,>(left: T, right: T) => JSON.stringify(left) === JSON.stringify(right);
 
-// SAFETY: rebuilds the patch key by key from the known fields, so a dropped key is gone rather than set to undefined.
-function keep(patch: Partial<Draft>, kept: (key: keyof Draft) => boolean): Partial<Draft> {
+function pickDefinedKeys(
+  patch: Partial<Draft>,
+  kept: (key: keyof Draft) => boolean,
+): Partial<Draft> {
   const result: Partial<Draft> = {};
 
   for (const key of draftKeys)
@@ -140,14 +139,6 @@ const fieldOf = (failure: Error): TextField | undefined =>
   failure instanceof RequestError && (failure.field === "name" || failure.field === "title")
     ? failure.field
     : undefined;
-
-function usePiAccountId() {
-  const { view } = useDesktopState();
-
-  return view.status === "ready"
-    ? (view.snapshot.agentAccounts.find((account) => account.harnessId === "pi")?.id ?? null)
-    : null;
-}
 
 function useTakenAvatars(agentId?: string) {
   const { view } = useDesktopState();
@@ -182,29 +173,55 @@ function textPatch(
   return value === stored[field] ? null : { [field]: value };
 }
 
-function useSavedEditor(agent: Bot): AgentEditor & { status: SaveStatus } {
-  const stored = draftOf(agent);
-  const [typed, setTyped] = useState<Partial<Record<TextField, string>>>({});
+function useOptimisticOverlay(agent: Bot) {
   const [pending, setPending] = useState<Partial<Draft>>({});
-  const [problem, setProblem] = useState<Problem>();
-  const [saving, setSaving] = useState(0);
-  const [outcome, setOutcome] = useState<"idle" | "saved" | "failed">("idle");
-  const latest = useRef<{
-    typed: Partial<Record<TextField, string>>;
-    stored: Draft;
-    save?: (patch: Partial<Draft>) => Promise<void>;
-  }>({ typed, stored });
 
-  // SAFETY: a saved value shows at once; it stays layered over the snapshot until the snapshot carries it, so a late push never flashes the old value back.
   useEffect(() => {
     const current = draftOf(agent);
 
     setPending((layered) => {
-      const kept = keep(layered, (key) => !same(layered[key], current[key]));
+      const kept = pickDefinedKeys(layered, (key) => !same(layered[key], current[key]));
 
       return Object.keys(kept).length === Object.keys(layered).length ? layered : kept;
     });
   }, [agent]);
+
+  return [pending, setPending] as const;
+}
+
+function useSaveOnUnmount(
+  typed: Partial<Record<TextField, string>>,
+  stored: Draft,
+  save: (patch: Partial<Draft>) => Promise<void>,
+) {
+  const latest = useRef({ typed, stored, save });
+
+  latest.current = { typed, stored, save };
+
+  useEffect(
+    () => () => {
+      const { typed: left, stored: saved, save: persist } = latest.current;
+      const patch: Partial<Draft> = {};
+
+      for (const field of textFields) {
+        const change = textPatch(field, left[field], saved);
+
+        if (change && change !== "blank") Object.assign(patch, change);
+      }
+
+      if (Object.keys(patch).length > 0) void persist(patch);
+    },
+    [],
+  );
+}
+
+function useSavedEditor(agent: Bot): AgentEditor & { status: SaveStatus } {
+  const stored = draftOf(agent);
+  const [typed, setTyped] = useState<Partial<Record<TextField, string>>>({});
+  const [pending, setPending] = useOptimisticOverlay(agent);
+  const [problem, setProblem] = useState<Problem>();
+  const [saving, setSaving] = useState(0);
+  const [outcome, setOutcome] = useState<"idle" | "saved" | "failed">("idle");
 
   async function save(patch: Partial<Draft>) {
     setPending((current) => ({ ...current, ...patch }));
@@ -216,7 +233,10 @@ function useSavedEditor(agent: Bot): AgentEditor & { status: SaveStatus } {
     } catch (failure) {
       setOutcome("failed");
       setPending((current) =>
-        keep(current, (key) => patch[key] === undefined || !same(current[key], patch[key])),
+        pickDefinedKeys(
+          current,
+          (key) => patch[key] === undefined || !same(current[key], patch[key]),
+        ),
       );
 
       const field = failure instanceof Error ? fieldOf(failure) : undefined;
@@ -232,24 +252,7 @@ function useSavedEditor(agent: Bot): AgentEditor & { status: SaveStatus } {
     }
   }
 
-  latest.current = { typed, stored, save };
-
-  // SAFETY: leaving the page while a field still holds typed text saves it, like losing focus would.
-  useEffect(
-    () => () => {
-      const { typed: left, stored: saved, save: persist } = latest.current;
-      const patch: Partial<Draft> = {};
-
-      for (const field of textFields) {
-        const change = textPatch(field, left[field], saved);
-
-        if (change && change !== "blank") Object.assign(patch, change);
-      }
-
-      if (persist && Object.keys(patch).length > 0) void persist(patch);
-    },
-    [],
-  );
+  useSaveOnUnmount(typed, stored, save);
 
   return {
     value: { ...stored, ...pending, ...typed },
@@ -390,9 +393,25 @@ export function NewAgentSettings() {
   return <NewAgent />;
 }
 
-function NewAgent() {
+function useOpenWhenListed(created: string | undefined) {
   const navigate = useNavigate();
   const { view } = useDesktopState();
+  const listed =
+    created !== undefined &&
+    view.status === "ready" &&
+    view.snapshot.bots.some((bot) => bot.id === created);
+
+  useEffect(() => {
+    if (created && listed)
+      void navigate({
+        to: "/settings/agents/$agentId",
+        params: { agentId: created },
+        replace: true,
+      });
+  }, [created, listed, navigate]);
+}
+
+function NewAgent() {
   const taken = useTakenAvatars();
   const [draft, setDraft] = useState<Draft>(() => ({
     name: "",
@@ -412,10 +431,6 @@ function NewAgent() {
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<string>();
   const mounted = useRef(true);
-  const listed =
-    created !== undefined &&
-    view.status === "ready" &&
-    view.snapshot.bots.some((bot) => bot.id === created);
 
   useEffect(
     () => () => {
@@ -424,15 +439,7 @@ function NewAgent() {
     [],
   );
 
-  // SAFETY: the new agent's page opens once the snapshot lists it, so it never flashes as not found.
-  useEffect(() => {
-    if (created && listed)
-      void navigate({
-        to: "/settings/agents/$agentId",
-        params: { agentId: created },
-        replace: true,
-      });
-  }, [created, listed, navigate]);
+  useOpenWhenListed(created);
 
   const editor: AgentEditor = {
     value: draft,
@@ -631,7 +638,7 @@ function ProfileSection({ editor, agentId }: { editor: AgentEditor; agentId?: st
             field="name"
             label="Name"
             hint="What you type after @ to address it. Each agent has its own name."
-            maxLength={nameLimit}
+            maxLength={botNameLimit}
             placeholder="For example, Dev"
           />
           <TextInput
@@ -677,14 +684,8 @@ function InstructionsSection({ editor }: { editor: AgentEditor }) {
 
 function ModelSection({ editor }: { editor: AgentEditor }) {
   const id = useId();
-  const accountId = usePiAccountId();
-  const loadAccountModels = useEnvironmentStore((state) => state.loadAccountModels);
-  const catalog = useAccountModels(accountId);
+  const { accountId, catalog } = usePiAccountModels();
   const { model, effort } = editor.value;
-
-  useEffect(() => {
-    if (accountId) loadAccountModels(accountId);
-  }, [accountId, loadAccountModels]);
 
   const selected =
     model === null ? catalog.default.model : catalog.all.find((item) => item.id === model);
@@ -976,6 +977,65 @@ function useInstalledSkills() {
 
 const skillTypes: ReadonlyArray<BotSkills["type"]> = ["all", "none", "selected"];
 
+function SelectedSkills({
+  load,
+  refresh,
+  items,
+  picked,
+  editor,
+}: {
+  load: SkillsLoad;
+  refresh(): Promise<void>;
+  items: ReadonlyArray<CheckItem>;
+  picked: ReadonlyArray<string>;
+  editor: AgentEditor;
+}) {
+  if (load.status === "loading")
+    return (
+      <div aria-busy="true" aria-label="Loading skills" className={`${settingsCard} p-4`}>
+        <Skeleton className="h-4 w-40" />
+        <Skeleton className="mt-3 h-4 w-56" />
+      </div>
+    );
+
+  if (load.status === "error")
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>Couldn’t load skills</AlertTitle>
+        <AlertDescription>{load.message}</AlertDescription>
+        <AlertAction>
+          <Button type="button" variant="outline" size="sm" onClick={() => void refresh()}>
+            Try again
+          </Button>
+        </AlertAction>
+      </Alert>
+    );
+
+  if (items.length === 0)
+    return (
+      <p className={note}>
+        No skills yet. Create one or add one from skills.sh in Settings › Skills.
+      </p>
+    );
+
+  return (
+    <>
+      <CheckList
+        label="Skills"
+        items={items}
+        checked={picked}
+        disabled={editor.disabled}
+        onCheckedChange={(name, on) =>
+          editor.change({ skills: { type: "selected", names: toggled(picked, name, on) } })
+        }
+      />
+      {picked.length === 0 && (
+        <p className={note}>No skill picked yet, so this agent loads none.</p>
+      )}
+    </>
+  );
+}
+
 function SkillsSection({ editor }: { editor: AgentEditor }) {
   const id = useId();
   const { load, refresh } = useInstalledSkills();
@@ -1035,42 +1095,15 @@ function SkillsSection({ editor }: { editor: AgentEditor }) {
             description="Only the skills you pick."
           />
         </RadioGroup>
-        {skills.type === "selected" &&
-          (load.status === "loading" ? (
-            <div aria-busy="true" aria-label="Loading skills" className={`${settingsCard} p-4`}>
-              <Skeleton className="h-4 w-40" />
-              <Skeleton className="mt-3 h-4 w-56" />
-            </div>
-          ) : load.status === "error" ? (
-            <Alert variant="destructive">
-              <AlertTitle>Couldn’t load skills</AlertTitle>
-              <AlertDescription>{load.message}</AlertDescription>
-              <AlertAction>
-                <Button type="button" variant="outline" size="sm" onClick={() => void refresh()}>
-                  Try again
-                </Button>
-              </AlertAction>
-            </Alert>
-          ) : items.length === 0 ? (
-            <p className={note}>
-              No skills yet. Create one or add one from skills.sh in Settings › Skills.
-            </p>
-          ) : (
-            <>
-              <CheckList
-                label="Skills"
-                items={items}
-                checked={picked}
-                disabled={editor.disabled}
-                onCheckedChange={(name, on) =>
-                  editor.change({ skills: { type: "selected", names: toggled(picked, name, on) } })
-                }
-              />
-              {picked.length === 0 && (
-                <p className={note}>No skill picked yet, so this agent loads none.</p>
-              )}
-            </>
-          ))}
+        {skills.type === "selected" && (
+          <SelectedSkills
+            load={load}
+            refresh={refresh}
+            items={items}
+            picked={picked}
+            editor={editor}
+          />
+        )}
       </div>
     </SettingsSection>
   );

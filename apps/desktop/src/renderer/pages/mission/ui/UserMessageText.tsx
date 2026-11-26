@@ -25,7 +25,6 @@ export function unmentionedAttachments({
   );
 }
 
-// SAFETY: mentions point at agents and project context; attachments are files sent with the message. Each keeps its own component so they never read as the same thing.
 export function mentionedText({
   missionId,
   attachments,

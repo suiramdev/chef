@@ -3,6 +3,7 @@ export {
   defaultTraits,
   supportedTraits,
   useAccountModels,
+  usePiAccountModels,
   type ModelTraits,
 } from "./model/selection";
 export { ModelSelector } from "./ui/ModelSelector";

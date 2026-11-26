@@ -20,7 +20,6 @@ const missingBot = () => new BotError("This agent no longer exists.");
 
 type Starter = Pick<Bot, "name" | "title" | "description" | "instructions" | "avatar">;
 
-// SAFETY: the agents a new database starts with, for software development; they run on the default account and model and follow the thread's approval mode. Users edit or delete them like any agent.
 export const starterBots: ReadonlyArray<Starter> = [
   {
     name: "Dev",
@@ -80,6 +79,16 @@ export function resolveDefaultBotId(
   return bots.find((bot) => bot.id === stored)?.id ?? bots[0]?.id ?? null;
 }
 
+const botDefaults = () => ({
+  image: null,
+  avatar: null,
+  agentAccountId: null,
+  model: null,
+  effort: null,
+  skills: allSkills,
+  mcpServers: [],
+});
+
 export class Bots {
   constructor(private readonly database: Database) {}
 
@@ -92,16 +101,11 @@ export class Bots {
 
     return this.database.seedBots(
       starterBots.map((starter) => ({
+        ...botDefaults(),
         ...starter,
         id: randomUUID(),
-        image: null,
         harnessId: "pi",
-        agentAccountId: null,
-        model: null,
-        effort: null,
         approvalMode: "auto",
-        skills: { type: "all" },
-        mcpServers: [],
         availability: { type: "everywhere" },
         createdAt,
         archivedAt: null,
@@ -111,13 +115,7 @@ export class Bots {
 
   async create(input: CreateBot): Promise<Bot> {
     const bot = {
-      image: null,
-      avatar: null,
-      agentAccountId: null,
-      model: null,
-      effort: null,
-      skills: allSkills,
-      mcpServers: [],
+      ...botDefaults(),
       ...input,
       id: randomUUID(),
       createdAt: new Date().toISOString(),

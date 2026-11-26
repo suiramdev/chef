@@ -35,7 +35,6 @@ function unique(recipients: ReadonlyArray<Recipient>): Recipient[] {
   });
 }
 
-// SAFETY: the agents a set of mentions names, in the order they were written; empty when it names none.
 export function mentionedRecipients(
   mentions: ReadonlyArray<{ readonly target: MentionTarget }>,
 ): Recipient[] {
@@ -50,7 +49,6 @@ export function mentionedRecipients(
   );
 }
 
-// SAFETY: who a sent message was for: its recipients, else the agents it mentioned, else Pi.
 export function messageRecipients(context: MessageContext | null): Recipient[] {
   if (context?.recipients?.length) return unique(context.recipients);
 
@@ -59,7 +57,6 @@ export function messageRecipients(context: MessageContext | null): Recipient[] {
   return mentioned.length ? mentioned : [piRecipient];
 }
 
-// SAFETY: replying to an agent's message continues the conversation with that agent; a person's message leaves the recipients alone.
 export function replyRecipients(author: MessageAuthor): Recipient[] | null {
   if (author.type === "pi") return [piRecipient];
   if (author.type === "bot") return [{ type: "bot", botId: author.botId }];
@@ -67,7 +64,6 @@ export function replyRecipients(author: MessageAuthor): Recipient[] | null {
   return null;
 }
 
-// SAFETY: a bot deleted or made unavailable since it was chosen drops out; with nobody left the message goes to Pi.
 export function availableRecipients(
   recipients: ReadonlyArray<Recipient>,
   bots: ReadonlyArray<Pick<Bot, "id">>,
@@ -88,10 +84,4 @@ export function recipientNames(
       ? defaultAgentName
       : (bots.find((bot) => bot.id === recipient.botId)?.name ?? "a deleted agent"),
   );
-}
-
-export function nameList(names: ReadonlyArray<string>): string {
-  return names.length <= 1
-    ? (names[0] ?? "")
-    : `${names.slice(0, -1).join(", ")} and ${names.at(-1)!}`;
 }

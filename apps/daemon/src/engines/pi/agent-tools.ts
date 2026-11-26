@@ -3,6 +3,7 @@ import {
   BotApprovalMode,
   botDescriptionLimit,
   botInstructionsLimit,
+  botNameLimit,
   botTitleLimit,
   EffortLevel,
 } from "@chef/domain";
@@ -11,6 +12,7 @@ import { Effect, Schema } from "effect";
 import type { AgentManager, AgentToolReply } from "../../agents/request";
 import { runPromise } from "../../shared/errors";
 import type { PiTool } from "./sdk";
+import { toolReply } from "./tool-reply";
 
 export const listAgentsToolName = "list_agents";
 
@@ -42,7 +44,7 @@ const nameList = { type: "array", items: { type: "string" } };
 const settingProperties = {
   name: {
     type: "string",
-    maxLength: 64,
+    maxLength: botNameLimit,
     description:
       "The agent's name, unique among agents; users mention it as @name. One short word is best.",
   },
@@ -123,16 +125,10 @@ const agentProperty = {
   description: "The agent's current name, as list_agents shows it.",
 };
 
-const text = (value: string) => [{ type: "text" as const, text: value }];
-
 const answer = (reply: Promise<AgentToolReply>) =>
   Effect.map(
     Effect.promise(() => reply),
-    (result) => ({
-      content: text(result.text),
-      details: undefined,
-      isError: result.isError,
-    }),
+    toolReply,
   );
 
 export const agentTools = (manager: AgentManager): PiTool[] => [

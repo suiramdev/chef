@@ -2,6 +2,7 @@ import {
   type AgentAvatarId,
   botAvatar,
   defaultAgentName,
+  nameList,
   piAvatar,
   type Bot,
   type Recipient,
@@ -16,10 +17,9 @@ import {
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
 
-import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
-import { nameList, piRecipient, recipientKey, recipientNames } from "../model/recipients";
+import { AgentAvatarBadge, botAvatarById } from "../../../shared/ui/agent-avatar";
+import { piRecipient, recipientKey, recipientNames } from "../model/recipients";
 
-// SAFETY: the composer's "To" control. It shows who the next message is for and lets the user add or remove agents; removing the last one goes back to Pi.
 export function RecipientPicker({
   recipients,
   bots,
@@ -49,10 +49,7 @@ export function RecipientPicker({
   ];
 
   const lead = recipients[0] ?? piRecipient;
-  const leadAvatar =
-    lead.type === "pi"
-      ? piAvatar
-      : botAvatar(bots.find((bot) => bot.id === lead.botId) ?? { id: lead.botId, avatar: null });
+  const leadAvatar = lead.type === "pi" ? piAvatar : botAvatarById(bots, lead.botId);
 
   const toggle = (recipient: Recipient, checked: boolean) => {
     const next = checked

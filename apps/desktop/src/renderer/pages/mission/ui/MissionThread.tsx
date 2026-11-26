@@ -3,8 +3,8 @@ import { IconExclamationTriangle } from "@central-icons-react/round-outlined-rad
 import {
   type AgentAvatarId,
   botAvailableIn,
-  botAvatar,
   type Bot,
+  nameList,
   piAvatar,
   type Recipient,
   replyExcerptLimit,
@@ -55,7 +55,7 @@ import {
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
 import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
-import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
+import { AgentAvatarBadge, botAvatarById } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import {
   emptyComposerValue,
@@ -76,8 +76,6 @@ import {
   availableRecipients,
   mentionedRecipients,
   messageRecipients,
-  nameList,
-  piRecipient,
   recipientKey,
   recipientNames,
   replyRecipients,
@@ -248,11 +246,10 @@ const noRepositories: Project["repositories"] = [];
 const consultSubject = ({ consult }: Delegation) =>
   consult ? `${consult.requestedBy.name} asked ${consult.agent.name}` : "Delegated mission";
 
-// SAFETY: the deepest request still being answered down a chain of agents, so a folded exchange says who is working right now.
-function workingHandoff(delegation: Delegation): Delegation | undefined {
+function activeHandOff(delegation: Delegation): Delegation | undefined {
   const working = delegation.exchanges.findLast((item) => isActive(item.status));
 
-  return working && (workingHandoff(working) ?? working);
+  return working && (activeHandOff(working) ?? working);
 }
 
 const handoffCount = (delegation: Delegation): number =>
@@ -269,13 +266,14 @@ const DelegatedRun = memo(function DelegatedRun({
   const subject = consultSubject(delegation);
 
   const label = `${subject} · ${delegationStatusLabels[delegation.status]}`;
-  // SAFETY: a delegated mission keeps its label; only a discussion between agents counts the tools the consulted agent used and the requests it passed on, since its question and answer are all it shows. Each request it passed on was one of its tool calls, so it is counted once, as a hand-off.
-  const tools = Math.max(0, delegation.toolCalls - delegation.exchanges.length);
+  const toolsBesidesHandOffs = Math.max(0, delegation.toolCalls - delegation.exchanges.length);
   const toolCalls =
-    delegation.consult && tools ? ` · ${tools} ${tools === 1 ? "tool" : "tools"}` : "";
+    delegation.consult && toolsBesidesHandOffs
+      ? ` · ${toolsBesidesHandOffs} ${toolsBesidesHandOffs === 1 ? "tool" : "tools"}`
+      : "";
 
   const handoffs = handoffCount(delegation);
-  const working = active ? workingHandoff(delegation) : undefined;
+  const working = active ? activeHandOff(delegation) : undefined;
   const handoff = working
     ? ` · ${consultSubject(working)}`
     : handoffs
@@ -559,15 +557,9 @@ function authorAvatar(
   if (author.type === "pi") return piAvatar;
   if (author.type === "person") return null;
 
-  return botAvatar(
-    bots.find((bot) => bot.id === author.botId) ?? {
-      id: author.botId,
-      avatar: null,
-    },
-  );
+  return botAvatarById(bots, author.botId);
 }
 
-// SAFETY: a message a person sent to agents says who it was for; a message for Pi alone reads as it always did.
 function recipientLabelOf(
   message: ThreadMessage,
   bots: ReadonlyArray<Pick<Bot, "id" | "name">>,
@@ -730,7 +722,6 @@ const ThreadTranscript = memo(function ThreadTranscript({
       }),
     );
 
-  // SAFETY: a divider names the new interlocutor wherever replies pass from one agent (or Pi) to another.
   const switches = interlocutorSwitches(thread.entries, agentLabel);
 
   const responseIssue = Match.value(thread.status).pipe(
@@ -942,26 +933,30 @@ export function MissionThread({
     (entry): entry is ThreadMessage => entry.kind === "message" && entry.role === "user",
   );
 
-  // SAFETY: the conversation continues with whoever the last message was for, until the user picks, mentions or replies to someone else.
-  const [recipients, setRecipients] = useState<Recipient[]>([piRecipient]);
-  const lastPromptId = lastPrompt?.messageId;
   const lastPromptContext = lastPrompt?.context ?? null;
+  const lastPromptKey = `${threadId}:${lastPrompt?.messageId ?? ""}`;
+  const [recipients, setRecipients] = useState<Recipient[]>(() =>
+    messageRecipients(lastPromptContext),
+  );
 
-  useEffect(() => {
+  const [recipientsFollow, setRecipientsFollow] = useState(lastPromptKey);
+
+  if (recipientsFollow !== lastPromptKey) {
+    setRecipientsFollow(lastPromptKey);
     setRecipients(messageRecipients(lastPromptContext));
-    // SAFETY: only a new last message, or another thread, resets the recipients; a new context object for the same message must not undo the user's choice.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastPromptId, threadId]);
+  }
 
-  const shownRecipients = availableRecipients(recipients, agents);
   const mentionedAgents = mentionedRecipients(promptContext(prompt, []).mentions);
   const mentionedKey = mentionedAgents.map(recipientKey).join(",");
+  const [followedMentions, setFollowedMentions] = useState(mentionedKey);
 
-  useEffect(() => {
+  if (followedMentions !== mentionedKey) {
+    setFollowedMentions(mentionedKey);
+
     if (mentionedAgents.length) setRecipients(mentionedAgents);
-    // SAFETY: follows the agents mentioned in the draft, and only when that set changes.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [mentionedKey]);
+  }
+
+  const shownRecipients = availableRecipients(recipients, agents);
 
   const recipientNamesShown = nameList(recipientNames(shownRecipients, agents));
   const forBots = shownRecipients.some((recipient) => recipient.type === "bot");
@@ -1370,7 +1365,6 @@ export function MissionThread({
   );
 }
 
-// SAFETY: an agent's message right after another of its own messages, with nothing between them, continues one burst of bubbles.
 function continuesBurst(
   previous: ThreadProjection["entries"][number] | undefined,
   message: ThreadMessage,

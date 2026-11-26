@@ -1,4 +1,5 @@
 import type { EffortLevel } from "@chef/domain";
+import { useEffect } from "react";
 
 import { providerDefault, visibleModels, type VisibleModel } from "../../../entities/agent-model";
 import { useDesktopState } from "../../../shared/api";
@@ -39,6 +40,23 @@ function withEngineOptions(account: EngineAccount | undefined, model: VisibleMod
     ...model,
     effortLevels: engineSupports(account, "options.effort") ? model.effortLevels : [],
   };
+}
+
+export function usePiAccountModels() {
+  const { view } = useDesktopState();
+  const accountId =
+    view.status === "ready"
+      ? (view.snapshot.agentAccounts.find((account) => account.harnessId === "pi")?.id ?? null)
+      : null;
+
+  const loadAccountModels = useEnvironmentStore((state) => state.loadAccountModels);
+  const catalog = useAccountModels(accountId);
+
+  useEffect(() => {
+    if (accountId) loadAccountModels(accountId);
+  }, [accountId, loadAccountModels]);
+
+  return { accountId, catalog };
 }
 
 export function useAccountModels(agentAccountId: string | null) {

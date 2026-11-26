@@ -1,4 +1,4 @@
-import type { AgentAvatarId } from "@chef/domain";
+import { botAvatar, type AgentAvatarId, type Bot } from "@chef/domain";
 import { avatarFrame, type EyeMark, type FrameShape, type Matrix } from "open-bot-avatar";
 import { useId, useMemo } from "react";
 
@@ -38,7 +38,11 @@ export function agentAvatarName(id: AgentAvatarId): string {
   return artOf(id).definition.name;
 }
 
-// SAFETY: a still Open Bot Avatar frame drawn as React SVG, with no background so the avatar is the only visual element.
+export const botAvatarById = (
+  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
+  botId: string,
+): AgentAvatarId => botAvatar(bots.find((bot) => bot.id === botId) ?? { id: botId, avatar: null });
+
 export function AgentAvatar({
   avatar,
   className,

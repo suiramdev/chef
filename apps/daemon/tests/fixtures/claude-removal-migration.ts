@@ -108,6 +108,7 @@ const bot = (name: string, harnessId: string, agentAccountId: string, position: 
   description: "Keeps the kitchen running.",
   instructions: "You keep the kitchen running.",
   image: null,
+  avatar: null,
   harnessId,
   agentAccountId,
   model: harnessId === "pi" ? "anthropic/claude-sonnet-4-5" : "opus",

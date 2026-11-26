@@ -165,7 +165,6 @@ export function skillMention(skill: Skill): ComposerMentionData {
   };
 }
 
-// SAFETY: an agent mention routes the message to that agent, so it never depends on the project: it survives a project change in the new mission composer.
 export function agentMention(
   agent: Pick<Bot, "id" | "name" | "title"> | null,
 ): ComposerMentionData {
@@ -256,22 +255,18 @@ export function withoutMention(value: ComposerEditorValue, key: string): Compose
   };
 }
 
+export const withoutAtSign = (text: string) => text.replace(/^@/, "");
+
 export function sentMention(
   target: MentionTarget,
   text: string,
   repositories: ReadonlyArray<Repository>,
-  attachments: ReadonlyArray<MessageAttachment> = [],
 ): ComposerMentionData {
-  if (target.type === "attachment") {
-    const attachment = attachments.find((item) => item.id === target.attachmentId);
-
+  if (target.type === "attachment")
     return attachmentMention(
-      attachment
-        ? { ...attachment, key: attachment.id }
-        : { key: target.attachmentId, name: text, mediaType: "application/octet-stream", size: 0 },
+      { key: target.attachmentId, name: text, mediaType: "application/octet-stream", size: 0 },
       target.attachmentId,
     );
-  }
 
   if (target.type === "skill")
     return {
@@ -294,7 +289,7 @@ export function sentMention(
     return {
       ...agentMention({
         id: target.botId,
-        name: text.replace(/^@/, "") || "Agent",
+        name: withoutAtSign(text) || "Agent",
         title: "Agent",
       }),
       description: undefined,
@@ -309,7 +304,7 @@ export function sentMention(
           key: `repository:${target.repositoryId}`,
           kind: "repository",
           text,
-          label: text.replace(/^@/, ""),
+          label: withoutAtSign(text),
           description: "No longer in this project",
           payload: { target, projectScoped: true } satisfies MentionPayload,
         };

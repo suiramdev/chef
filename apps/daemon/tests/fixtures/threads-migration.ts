@@ -152,6 +152,9 @@ function inspect(filename: string) {
   const db = new Sqlite(filename, { readonly: true });
   const shape = {
     runColumns: Names(db.pragma("table_info(thread_runs)")).map(({ name }) => name),
+    agentSessionColumns: Names(db.pragma("table_info(thread_agent_sessions)")).map(
+      ({ name }) => name,
+    ),
     eventKey: Names(
       db
         .prepare("SELECT name FROM pragma_table_info('thread_events') WHERE pk > 0 ORDER BY pk")
@@ -199,6 +202,14 @@ await runPromise(
         const shape = inspect(filename);
 
         assert.ok(shape.runColumns.includes("thread_id"));
+        assert.deepEqual(shape.agentSessionColumns.toSorted(), [
+          "bot_id",
+          "cwd",
+          "mission_id",
+          "session_id",
+          "thread_id",
+        ]);
+
         assert.deepEqual(shape.eventKey, ["thread_id", "sequence"]);
         assert.match(shape.activeRunIndex, /thread_runs"?\s*\("?thread_id"?\)/);
         assert.ok(shape.eventIndexes.includes("thread_events_type"));

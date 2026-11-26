@@ -84,12 +84,18 @@ export const MissionId = UUID;
 
 export const BotId = UUID;
 
-export const BotName = Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(64));
+export const botNameLimit = 64;
 
-// SAFETY: Pi is the default agent of every thread; it is not a bot row, so it has no id and its name is fixed.
+export const BotName = Schema.String.check(
+  Schema.isPattern(/\S/),
+  Schema.isMaxLength(botNameLimit),
+);
+
 export const defaultAgentName = "Pi";
 
-// SAFETY: the chef-hatted avatar set agents choose from; the renderer owns each avatar's drawing. Pi wears the egg, so bots pick from the rest.
+export const nameList = (names: ReadonlyArray<string>): string =>
+  names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)!}`;
+
 export const agentAvatarIds = [
   "egg",
   "rocket",
@@ -119,7 +125,6 @@ export const piAvatar: AgentAvatarId = "egg";
 
 export const botAvatarIds = agentAvatarIds.filter((id) => id !== piAvatar);
 
-// SAFETY: a bot saved before avatars existed still looks the same every time: its id picks one.
 export function botAvatar(bot: { readonly id: string; readonly avatar: AgentAvatarId | null }) {
   if (bot.avatar) return bot.avatar;
   let hash = 0;
@@ -983,7 +988,6 @@ export const skillContentLimit = 60_000;
 
 export const SkillContent = Schema.String.check(Schema.isMaxLength(skillContentLimit));
 
-// SAFETY: "chef" marks a skill that ships with Chef; it is always installed and can't be edited or removed.
 export const SkillSource = Schema.Union([
   Schema.Struct({ type: Schema.Literal("chef") }),
   Schema.Struct({ type: Schema.Literal("local") }),
@@ -1051,7 +1055,6 @@ export const MentionTarget = Schema.Union([
     excerpt: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(replyExcerptLimit + 1)),
   }),
   Schema.Struct({ type: Schema.Literal("attachment"), attachmentId: UUID }),
-  // SAFETY: an agent mention routes the message: each mentioned bot answers it, and Pi answers only when mentioned or when no agent is.
   Schema.Struct({ type: Schema.Literal("bot"), botId: BotId }),
   Schema.Struct({ type: Schema.Literal("pi") }),
 ]);
@@ -1064,10 +1067,9 @@ export function mentionedBotIds(mentions: ReadonlyArray<{ target: MentionTarget 
   ];
 }
 
-// SAFETY: a message goes to its recipients and to every agent it mentions; with neither it goes to Pi, the default agent. Pi answers alongside bots only when it is a recipient or mentioned too.
 export function addressedAgents(context: {
   readonly mentions: ReadonlyArray<{ target: MentionTarget }>;
-  readonly recipients?: ReadonlyArray<{ type: "pi" } | { type: "bot"; botId: string }>;
+  readonly recipients?: ReadonlyArray<Recipient>;
 }): { pi: boolean; botIds: string[] } {
   const botIds = new Set(mentionedBotIds(context.mentions));
   let pi = context.mentions.some(({ target }) => target.type === "pi");
@@ -1095,7 +1097,6 @@ export type PromptMention = typeof PromptMention.Type;
 
 export const mentionCountLimit = 50;
 
-// SAFETY: who a message is for: Pi or a bot. The composer carries it from message to message, so a conversation continues with the same agents without mentioning them again.
 export const Recipient = Schema.Union([
   Schema.Struct({ type: Schema.Literal("pi") }),
   Schema.Struct({ type: Schema.Literal("bot"), botId: BotId }),
@@ -1196,7 +1197,6 @@ export const BotAvailability = Schema.Union([
 
 export type BotAvailability = typeof BotAvailability.Type;
 
-// SAFETY: which installed skills a bot's runs load: every one, none, or only the named ones. A named skill that is no longer installed is skipped.
 export const BotSkills = Schema.Union([
   Schema.Struct({ type: Schema.Literal("all") }),
   Schema.Struct({ type: Schema.Literal("none") }),
@@ -1358,7 +1358,7 @@ export const CookAssistantTurn = Schema.Union([
 
 export type CookAssistantTurn = typeof CookAssistantTurn.Type;
 
-// SAFETY: who wrote a chat message. A person is the local owner today (personId null); a hosted instance will name the people a mission is shared with. Pi is the default agent. A bot carries its name as it was when it wrote, so the message still reads right after the bot is renamed or deleted.
+// SAFETY: a bot author carries its name as it was when it wrote, so the message still reads right after the bot is renamed or deleted.
 export const MessageAuthor = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("person"),
@@ -1371,12 +1371,11 @@ export const MessageAuthor = Schema.Union([
 
 export type MessageAuthor = typeof MessageAuthor.Type;
 
-// SAFETY: an agent taking part in a run; a null botId is Pi.
 export const AgentReference = Schema.Struct({ botId: Schema.NullOr(BotId), name: BotName });
 
 export type AgentReference = typeof AgentReference.Type;
 
-// SAFETY: a child run is a delegated mission (absent kind, the historical default), a mentioned agent's public reply, or an agent consulting another one, which the chat folds away as an internal discussion.
+// SAFETY: a child run is a delegated mission when its kind is absent, a mentioned agent's public reply, or an agent consulting another one, which the chat folds away as an internal discussion.
 export const ChildRunKind = Schema.Literals(["delegation", "reply", "consult"]);
 
 export type ChildRunKind = typeof ChildRunKind.Type;
@@ -1411,7 +1410,6 @@ export const ThreadEvent = Schema.Union([
     role: Schema.Literals(["user", "assistant"]),
     context: Schema.optional(MessageContext),
     author: Schema.optional(MessageAuthor),
-    // SAFETY: true for a message an agent sent the user on purpose through its send_message tool; the chat shows it as its own bubble and never folds it into the agent's work.
     sent: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
@@ -1480,7 +1478,6 @@ export const ThreadEvent = Schema.Union([
     kind: Schema.optional(ChildRunKind),
     agent: Schema.optional(AgentReference),
     requestedBy: Schema.optional(AgentReference),
-    // SAFETY: the run of the agent that asked, so a request one consulted agent passes on to another shows inside the exchange it came from.
     requesterRunId: Schema.optional(UUID),
   }),
   Schema.Struct({

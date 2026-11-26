@@ -8,6 +8,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  realpath,
   rm,
   writeFile,
 } from "node:fs/promises";
@@ -30,7 +31,7 @@ let home: string;
 let log: string;
 
 beforeAll(async () => {
-  directory = await mkdtemp(path.join(tmpdir(), "chef-skills-"));
+  directory = await realpath(await mkdtemp(path.join(tmpdir(), "chef-skills-")));
   dataDirectory = path.join(directory, "data");
   skillsDirectory = path.join(dataDirectory, "skills", ".agents", "skills");
   home = path.join(directory, "home");
@@ -205,7 +206,10 @@ test("the manage-agents skill ships with Chef: listed, mentionable, and never ed
   const builtin = path.join(dataDirectory, "builtin-skills", "manage-agents");
   const refusal = "“manage-agents” comes with Chef and can't be edited or deleted.";
 
-  // SAFETY: a user skill of the same name, dropped straight into the skills folder, must not shadow the built-in.
+  await expect(
+    createSkill(location(), { name: "manage-agents", description: "", content: "" }),
+  ).rejects.toThrow(new SkillError("A skill named “manage-agents” already exists here.", "name"));
+
   await mkdir(path.join(skillsDirectory, "manage-agents"), { recursive: true });
   await writeFile(
     path.join(skillsDirectory, "manage-agents", "SKILL.md"),
@@ -233,10 +237,6 @@ test("the manage-agents skill ships with Chef: listed, mentionable, and never ed
 
   expect(document.content).toContain("list_agents");
   expect(document.description).not.toBe("Impostor");
-
-  expect(
-    createSkill(location(), { name: "manage-agents", description: "", content: "" }),
-  ).rejects.toThrow(new SkillError("A skill named “manage-agents” already exists here.", "name"));
 
   expect(
     updateSkill(location(), { name: "manage-agents", description: "Mine", content: "Mine" }),

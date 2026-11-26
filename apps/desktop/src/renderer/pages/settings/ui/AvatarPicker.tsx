@@ -5,7 +5,6 @@ import { useRef, type KeyboardEvent } from "react";
 
 import { AgentAvatar, AgentAvatarBadge, agentAvatarName } from "../../../shared/ui/agent-avatar";
 
-// SAFETY: prefers an avatar no other agent wears, so a new agent stands apart; once every avatar is taken any other one will do.
 export function randomAvatar(
   taken: ReadonlyArray<AgentAvatarId>,
   current?: AgentAvatarId,
@@ -18,6 +17,23 @@ export function randomAvatar(
 }
 
 const columns = 6;
+
+const steps: Record<string, number | undefined> = {
+  ArrowRight: 1,
+  ArrowDown: columns,
+  ArrowLeft: -1,
+  ArrowUp: -columns,
+};
+
+function targetOf(key: string, index: number): number | null {
+  if (key === "Home") return 0;
+  if (key === "End") return botAvatarIds.length - 1;
+  const step = steps[key];
+
+  if (step === undefined) return null;
+
+  return (index + step + botAvatarIds.length) % botAvatarIds.length;
+}
 
 export function AvatarPicker({
   value,
@@ -33,21 +49,7 @@ export function AvatarPicker({
   const options = useRef<Array<HTMLButtonElement | null>>([]);
 
   const move = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const step = {
-      ArrowRight: 1,
-      ArrowDown: columns,
-      ArrowLeft: -1,
-      ArrowUp: -columns,
-    }[event.key];
-
-    const target =
-      event.key === "Home"
-        ? 0
-        : event.key === "End"
-          ? botAvatarIds.length - 1
-          : step === undefined
-            ? null
-            : (index + step + botAvatarIds.length) % botAvatarIds.length;
+    const target = targetOf(event.key, index);
 
     if (target === null) return;
     event.preventDefault();

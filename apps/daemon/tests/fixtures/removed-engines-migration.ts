@@ -52,6 +52,7 @@ const bot = (id: string, name: string, harnessId: string, agentAccountId: string
   description: "Keeps the kitchen running.",
   instructions: "You keep the kitchen running.",
   image: null,
+  avatar: null,
   harnessId,
   agentAccountId,
   model: "gpt-5",

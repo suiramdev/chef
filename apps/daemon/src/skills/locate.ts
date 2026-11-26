@@ -131,9 +131,9 @@ const skillsIn = (directory: string) =>
 
 export const locateSkillsIn = (directory: string) => runPromise(skillsIn(directory));
 
-function locateSkills(directories: readonly string[]): Promise<LocatedSkill[]> {
+export function locateSkills(directories: readonly string[]): Promise<LocatedSkill[]> {
   return runPromise(
-    Effect.forEach(directories, skillsIn).pipe(
+    Effect.forEach(directories, skillsIn, { concurrency: "unbounded" }).pipe(
       Effect.map((located) => {
         const skills = new Map<string, LocatedSkill>();
 

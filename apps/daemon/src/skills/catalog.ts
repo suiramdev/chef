@@ -21,7 +21,6 @@ export class SkillError extends Error {
 export interface SkillLocation {
   directory: string;
   cliDirectory: string;
-  // SAFETY: where the skills that ship with Chef are written; apart from the user's skills and the skills CLI's folder, so neither can edit or remove them.
   builtinDirectory: string;
 }
 
@@ -36,7 +35,6 @@ export const skillLocation = (dataDirectory: string): SkillLocation => {
   };
 };
 
-// SAFETY: the folders a session or a mention finds skills in, built-ins first: on a name clash the first folder wins, so a user skill never shadows one that ships with Chef.
 export async function skillDirectories(location: SkillLocation): Promise<readonly string[]> {
   await installBuiltinSkills(location.builtinDirectory);
 

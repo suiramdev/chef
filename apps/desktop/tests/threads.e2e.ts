@@ -27,7 +27,6 @@ import {
   type PiModelRequest,
 } from "./pi-model-server";
 
-// SAFETY: a mention chip shows its own "@", so a typed trigger is checked in the text around the chips only.
 const textOutsideMentions = (locator: Locator) =>
   locator.evaluate((element) => {
     const copy = element.cloneNode(true);
@@ -598,7 +597,6 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
 
     await expect(suggestions).toHaveCount(2);
 
-    // SAFETY: agents lead the @ suggestions, so the keyboard walks past them to reach a repository.
     await expect(menu.getByRole("group", { name: "Agents", exact: true })).toBeVisible();
 
     const options = menu.getByRole("option");

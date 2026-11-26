@@ -960,7 +960,6 @@ export const Command = Schema.Union([
   Schema.Struct({ type: Schema.Literal("agent-account-models"), agentAccountId: UUID }),
   Schema.Struct({ type: Schema.Literal("forge-repositories"), query: ForgeQuery }),
   Schema.Struct({ type: Schema.Literal("forge-status"), provider: ForgeProvider }),
-  // SAFETY: a botId narrows the activity to one agent: the prompts addressed to it, the missions it took part in, and the time and spend of its own runs.
   Schema.Struct({
     type: Schema.Literal("activity"),
     projectId: Schema.NullOr(ProjectId),

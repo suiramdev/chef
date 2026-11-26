@@ -214,7 +214,6 @@ function SkillRow({
   const fromSkillsSh = skill.source.type === "skills.sh";
   const updating = running === `update:${skill.name}`;
 
-  // SAFETY: a built-in skill ships with Chef, so it has nothing to edit, update or remove.
   if (skill.source.type === "chef")
     return (
       <SettingsRow

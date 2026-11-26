@@ -40,6 +40,9 @@ function assertEngineOptions(
   if (unsupported) throw unsupported;
 }
 
+const acceptsMidTurnMessage = (context: SendMessageCommand["context"]) =>
+  addressedAgents(context).botIds.length === 0;
+
 export class ThreadManager {
   private readonly attachments: AttachmentService;
   private readonly runs: RunService;
@@ -223,8 +226,7 @@ export class ThreadManager {
   ): Promise<boolean> {
     const { mission, project, agent } = await this.resolve(command);
 
-    // SAFETY: only Pi's turn can take a message mid-response; a message for agents waits for the run to end.
-    if (addressedAgents(command.context).botIds.length > 0) {
+    if (!acceptsMidTurnMessage(command.context)) {
       if (intent === "required")
         throw new ThreadError("A message for an agent waits until the current reply ends.");
 

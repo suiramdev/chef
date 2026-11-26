@@ -6,12 +6,13 @@ import path from "node:path";
 import { openDatabase } from "@chef/database";
 import type { Mission, PromptMention, Recipient, ThreadEvent } from "@chef/domain";
 import { fauxToolCall, type FauxResponseStep } from "@earendil-works/pi-ai";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import { Bots } from "../../src/agents/bots";
 import { attempt, runPromise } from "../../src/shared/errors";
 import {
   act,
+  bash,
   createPantry,
   fauxModel,
   isolate,
@@ -27,7 +28,29 @@ type RunStarted = Extract<ThreadEvent, { type: "run-started" }>;
 
 type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
 
-// SAFETY: agents answer in parallel, so each model call is routed by who is speaking, read from the system prompt Chef gave that agent, instead of by arrival order.
+const Calls = Schema.decodeUnknownSync(
+  Schema.Array(
+    Schema.Struct({
+      messages: Schema.Array(
+        Schema.Struct({
+          role: Schema.String,
+          toolName: Schema.optional(Schema.String),
+          isError: Schema.optional(Schema.Boolean),
+          toolsAdded: Schema.optional(
+            Schema.Array(Schema.Struct({ name: Schema.String, parameters: Schema.Unknown })),
+          ),
+        }),
+      ),
+    }),
+  ),
+);
+
+const offeredAgents = Schema.decodeUnknownSync(
+  Schema.Struct({
+    properties: Schema.Struct({ agent: Schema.Struct({ enum: Schema.Array(Schema.String) }) }),
+  }),
+);
+
 const speakerOf = (context: Parameters<Extract<FauxResponseStep, Function>>[0]) => {
   const transcript = JSON.stringify(context.messages);
 
@@ -88,7 +111,6 @@ await runPromise(
 
             type Delta = Extract<ThreadEvent, { type: "message-delta" }>;
 
-            // SAFETY: a message sent while the previous run still winds down is queued, so the run it starts is found by its text.
             const rootOf = async (prompt: string) => {
               const delta = await threads.next(
                 (event): event is Delta =>
@@ -263,7 +285,6 @@ await runPromise(
 
             assert.doesNotMatch(devPrompt, /\[Pi\]: Pi here\./);
 
-            // SAFETY: a consulted agent passes work on down a chain (Dev → Reviewer → Tester → Writer), never back to an agent waiting on it, and the chain stops at its depth limit.
             expect(
               "Dev",
               act(
@@ -326,10 +347,25 @@ await runPromise(
               /Reviewer asks you privately:\nTest the new shelf\.[\s\S]*Dev and Reviewer are waiting on your answer and can't be asked\./,
             );
 
-            assert.match(
-              contexts.get("Tester")?.[1] ?? "",
-              /ask_agent[^]*agent: expected one of \[\\"Pi\\",\\"Designer\\",\\"Writer\\"\][^]*"isError":true/,
+            const testerCalls = Calls(
+              (contexts.get("Tester") ?? []).map((call) => JSON.parse(call)),
+            );
+
+            const offered = testerCalls[0]?.messages
+              .flatMap((message) => message.toolsAdded ?? [])
+              .find((tool) => tool.name === "ask_agent");
+
+            assert.deepEqual(
+              offeredAgents(offered?.parameters).properties.agent.enum,
+              ["Pi", "Designer", "Writer"],
               "an agent can't ask back one waiting on it",
+            );
+
+            assert.equal(
+              testerCalls[1]?.messages.find(
+                (message) => message.role === "toolResult" && message.toolName === "ask_agent",
+              )?.isError,
+              true,
             );
 
             assert.doesNotMatch(
@@ -374,6 +410,28 @@ await runPromise(
             assert.match(piPrompt, /\[Reviewer\]: Reviewer reporting\./);
             assert.doesNotMatch(piPrompt, /\[Reviewer\]: Safe\./, "consults stay private");
             assert.doesNotMatch(piPrompt, /It holds 20 kg\./, "so do the requests agents pass on");
+
+            await new Bots(database).update(dev.id, { approvalMode: "ask" });
+
+            expect("Dev", act(bash("dev-lists", "ls")), reply("Listed."));
+
+            const listing = send(mission, "@Dev list the pantry", [
+              { start: 0, end: 4, target: { type: "bot", botId: dev.id } },
+            ]);
+
+            const asked = await threads.approval("dev-lists");
+
+            assert.equal(
+              threads.events.find(
+                (event): event is RunStarted =>
+                  event.type === "run-started" && event.runId === asked.runId,
+              )?.agent?.name,
+              "Dev",
+              "an agent that always asks keeps asking in a chat on auto approvals",
+            );
+
+            await threads.manager.respond(mission.id, asked.approvalId, "allow");
+            await listing;
             assert.equal(pi.unanswered(), 0);
             assert.deepEqual(threads.failures, []);
 

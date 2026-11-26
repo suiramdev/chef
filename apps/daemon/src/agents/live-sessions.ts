@@ -14,7 +14,6 @@ const defaultCapacity = 8;
 export interface SessionOwner {
   readonly threadId: string;
   readonly missionId: string;
-  // SAFETY: a bot keeps a session of its own in each thread it speaks in, apart from Pi's.
   readonly agent?: string;
 }
 
@@ -194,7 +193,6 @@ export class LiveSessions {
     });
   }
 
-  // SAFETY: a session in use closes once its run hands it back; the thread's bots lose theirs too.
   discard(threadId: string): Promise<void> {
     return this.retire([...this.entries.values()].filter((entry) => entry.threadId === threadId));
   }

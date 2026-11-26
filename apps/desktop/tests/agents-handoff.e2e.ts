@@ -72,7 +72,6 @@ test("an agent passes work on to another, which passes it on again; the chain fo
       exact: true,
     });
 
-    // SAFETY: while it works, the folded row's label is a live status, and it names the hand-off being answered now.
     await expect(discussion).toHaveCount(1);
     await expect(discussion.getByRole("status")).toHaveText(
       "Dev asked Reviewer · Running · Reviewer asked Tester",

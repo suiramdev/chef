@@ -20,7 +20,6 @@ export interface LiveRun extends ApprovalRun<LiveRun> {
   children: Map<string, LiveRun>;
   status: ThreadStatus;
   readonly threadId: string;
-  // SAFETY: what a child run is for; absent for a root run and for a delegated mission.
   readonly kind?: ChildRunKind;
   steering?: { session: EngineSession; projector: EventProjector; autoEffort?: AutoEffortMonitor };
 }
@@ -48,4 +47,16 @@ export interface RunHost {
   emit(run: LiveRun, events: readonly EventBody[]): Promise<void>;
   endResponse(run: LiveRun, messageId: string, text: string): Promise<EventBody>;
   exclusively<T>(missionId: string, work: () => Promise<T>): Promise<T>;
+}
+
+export function runFailure(
+  run: Pick<LiveRun, "controller">,
+  closing: () => boolean,
+  cause: unknown,
+  fallback: string,
+): { status: "interrupted" | "cancelled" | "failed"; message: string } {
+  return {
+    status: run.controller.signal.aborted ? (closing() ? "interrupted" : "cancelled") : "failed",
+    message: (cause instanceof Error ? cause.message : fallback).slice(0, 4096),
+  };
 }

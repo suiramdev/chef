@@ -17,6 +17,7 @@ import { runPromise } from "../../shared/errors";
 import { inside } from "../../threads/approvals/path-guards";
 import { listAgentsToolName } from "./agent-tools";
 import type { PiExtension, PiTool } from "./sdk";
+import { text, toolReply } from "./tool-reply";
 
 export interface ChefBridge {
   readonly cwd: string;
@@ -46,18 +47,15 @@ const effortToolName = "set_effort";
 export const resultToolName = "submit_result";
 export const messageToolName = "send_message";
 
-// SAFETY: bounds one chat message; a longer result is split across several messages, which the tool error tells the model.
 export const sentMessageLimit = 32768;
 
-// SAFETY: how many other tool calls in a row, since the last message, before Chef reminds the agent the user hasn't heard from it.
-export const messageReminderInterval = 6;
+const silenceReminderAfterToolCalls = 6;
 
 const commandTools: ReadonlySet<string> = new Set(["bash", "powershell"]);
 const editTools: ReadonlySet<string> = new Set(["edit", "write"]);
 const lookupTools: ReadonlySet<string> = new Set(["read", "ls"]);
 const searchTools: ReadonlySet<string> = new Set(["grep", "find"]);
 
-// SAFETY: consulting an agent is a conversation, not an action; what the consulted agent then does goes through its own approvals.
 const answeredTools: ReadonlySet<string> = new Set([
   consultToolName,
   questionToolName,
@@ -66,7 +64,6 @@ const answeredTools: ReadonlySet<string> = new Set([
   messageToolName,
 ]);
 
-// SAFETY: list_agents only reads the agent settings the user already sees in Settings, so it needs no approval; creating, editing and deleting agents still pass the gate.
 const readOnlyTools: ReadonlySet<string> = new Set([listAgentsToolName]);
 
 const fileTools: ReadonlySet<string> = new Set([...editTools, ...lookupTools, ...searchTools]);
@@ -104,8 +101,6 @@ const Consultation = Schema.Struct({ agent: Schema.String, message: Schema.Strin
 const decodeConsultation = Schema.decodeUnknownEffect(Consultation);
 
 const decodeResult = Schema.decodeUnknownEffect(Schema.Json);
-
-const text = (value: string) => [{ type: "text" as const, text: value }];
 
 const denial = (decision: AgentApprovalDecision) =>
   decision.message ?? "The user denied this request.";
@@ -315,7 +310,7 @@ export const delegateTool = (delegate: AgentDelegate): PiTool => ({
         const { task, tools, effort } = yield* decodeDelegation(params);
         const result = yield* Effect.promise(() => delegate.run(task, tools, signal, effort));
 
-        return { content: text(result.text), details: undefined, isError: result.isError };
+        return toolReply(result);
       }),
     ),
 });
@@ -348,7 +343,7 @@ export const consultTool = (agents: AgentConsult): PiTool => ({
         const { agent, message } = yield* decodeConsultation(params);
         const result = yield* Effect.promise(() => agents.ask(agent, message, signal));
 
-        return { content: text(result.text), details: undefined, isError: result.isError };
+        return toolReply(result);
       }),
     ),
 });
@@ -377,7 +372,7 @@ export const effortTool = (control: AgentEffortControl): PiTool => ({
         const { direction, reason } = yield* decodeEffortRequest(params);
         const result = yield* Effect.promise(() => control.request(direction, reason.trim()));
 
-        return { content: text(result.text), details: undefined, isError: result.isError };
+        return toolReply(result);
       }),
     ),
 });
@@ -402,7 +397,6 @@ export const resultTool = (
 });
 
 export interface ChefMessenger {
-  // SAFETY: resolves to an error the model can act on when the message can't go out now, or undefined once it is on its way to the chat.
   readonly send: (text: string) => string | undefined;
 }
 
@@ -449,7 +443,6 @@ export const messageTool = (messenger: ChefMessenger): PiTool => ({
     ),
 });
 
-// SAFETY: appended to every prompt of a session that talks through send_message, so the pacing rules stay next to the request they apply to; tool exposure and this text share one switch.
 export const messagingGuidance = `<system_reminder>
 ## Talking to the user
 ${messageToolName} is your only way to talk to the user: each call shows one chat message. Text you write outside it stays in your work log, which the user rarely opens.
@@ -460,10 +453,9 @@ ${messageToolName} is your only way to talk to the user: each call shows one cha
 - To ask the user for a decision, use ${questionToolName} instead.
 </system_reminder>`;
 
-export const messageReminder = (calls: number) =>
+const messageReminder = (calls: number) =>
   `<system_reminder>You have made ${calls} tool calls since you last messaged the user. If you have progress worth sharing, tell them now with a real ${messageToolName} tool call, not text you write.</system_reminder>`;
 
-// SAFETY: a prompt that says plain text is hidden is not enough, since models keep writing to the user in plain text; counting tool calls since the last message catches a long silence at runtime.
 export const messagingExtension =
   (counter: { quiet: number }): PiExtension =>
   (pi) => {
@@ -476,7 +468,7 @@ export const messagingExtension =
 
       counter.quiet += 1;
 
-      return counter.quiet % messageReminderInterval === 0
+      return counter.quiet % silenceReminderAfterToolCalls === 0
         ? { content: [...event.content, ...text(messageReminder(counter.quiet))] }
         : undefined;
     });

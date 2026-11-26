@@ -5,7 +5,7 @@ import type { BotSkills, ThreadEvent, EffortLevel } from "@chef/domain";
 import { Effect } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
-import type { AgentRequest, AgentToolReply } from "../agents/request";
+import { type AgentRequest, type AgentToolReply, refuse } from "../agents/request";
 import type { runEngineTurn } from "../agents/run";
 import type { McpScope } from "../engines/pi/mcp";
 import { attempt, runPromise } from "../shared/errors";
@@ -15,7 +15,7 @@ import { autoEffortTurn, watchTurn } from "./auto-effort-monitor";
 import { resolveAutoEffort } from "./effort-resolver";
 import { ThreadError } from "./errors";
 import { makeEventProjector, type Coalescing, type EventBody } from "./event-projector";
-import type { LiveRun } from "./live-run";
+import { type LiveRun, runFailure } from "./live-run";
 
 export interface ChildLaunch {
   environment: ResolvedAgentAccount["environment"];
@@ -88,7 +88,6 @@ export class DelegationService {
     signal: AbortSignal | undefined,
     requestedEffort: EffortLevel | undefined,
   ): Promise<AgentToolReply> {
-    const refuse = (text: string) => ({ text, isError: true });
     const auto = launch.auto;
 
     if (requestedEffort !== undefined && !auto?.levels.includes(requestedEffort))
@@ -237,16 +236,14 @@ export class DelegationService {
         };
       }).pipe(
         Effect.catch((cause) => {
-          const message = (
-            cause instanceof Error ? cause.message : "The delegated run stopped unexpectedly."
-          ).slice(0, 4096);
+          const { status, message } = runFailure(
+            child,
+            () => this.host.closing(),
+            cause,
+            "The delegated run stopped unexpectedly.",
+          );
 
           if (!recorded) return Effect.succeed(refuse(message));
-          const status = child.controller.signal.aborted
-            ? this.host.closing()
-              ? "interrupted"
-              : "cancelled"
-            : "failed";
 
           return attempt(() =>
             this.host.emit(child, [

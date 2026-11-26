@@ -120,7 +120,6 @@ async function exercise(database: Database) {
   assert.deepEqual(await active(), []);
   assert.equal((await manager.remove("Cellar")).isError, true);
 
-  // SAFETY: a deleted agent's name is free again, as it is in Settings.
   assert.equal((await manager.create({ name: "Cellar", title: "Wine cellar" })).isError, false);
 }
 

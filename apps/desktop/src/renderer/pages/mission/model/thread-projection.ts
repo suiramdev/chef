@@ -20,7 +20,6 @@ export type ThreadMessage = {
   turn: string;
   role: "user" | "assistant";
   author: MessageAuthor;
-  // SAFETY: the run the user's message started; a mentioned agent replies in a child run of it.
   rootRunId: string;
   agentReply: boolean;
   createdAt: string;
@@ -28,7 +27,6 @@ export type ThreadMessage = {
   complete: boolean;
   responseError: boolean;
   interim: boolean;
-  // SAFETY: a message the agent sent the user on purpose (send_message); it always stays its own bubble.
   sent: boolean;
   context: MessageContext | null;
   images: ReadonlyArray<MessageImage>;
@@ -48,9 +46,7 @@ export type Delegation = {
   toolCalls: number;
   latestTool: DelegatedTool | null;
   efforts: EffortChange[];
-  // SAFETY: set when one agent consulted another; the chat folds that exchange like an agent's thinking.
   consult: { agent: AgentReference; requestedBy: AgentReference } | null;
-  // SAFETY: the requests the consulted agent passed on to other agents, in the order it made them; each folds inside this exchange.
   exchanges: Delegation[];
 };
 
@@ -72,7 +68,6 @@ export type PrimaryActivity = {
   turn: string;
   status: ThreadStatus;
   settled: boolean;
-  // SAFETY: the mentioned agent working, or null for Pi's own run.
   agent: string | null;
   tools: Array<
     { -readonly [Key in keyof ToolActivity]: ToolActivity[Key] } & { awaitingApproval: boolean }
@@ -96,17 +91,20 @@ export type ThreadProjection = {
   status: ThreadStatus | "idle";
   statusMessage: string | null;
   usage: MissionUsageSummary;
-  // SAFETY: true once an agent other than Pi took part, so every reply then names its author.
   agents: boolean;
 };
 
 const terminal = (status: ThreadStatus) =>
   ["completed", "failed", "cancelled", "interrupted"].includes(status);
 
-// SAFETY: in a turn where the agent sent messages, its plain text is its work log; the text that ends the turn is still shown as its reply when the agent ran tools after its last sent message, because it then never told the user how the work ended.
-function repliesInTurnsThatSent(entries: ThreadProjection["entries"]): {
+const failed = (status: ThreadStatus) => status === "failed" || status === "interrupted";
+
+const endsFold = (entry: ThreadProjection["entries"][number]): entry is ThreadMessage =>
+  entry.kind === "message" && entry.sent;
+
+function turnsThatSent(entries: ThreadProjection["entries"]): {
   readonly turns: ReadonlySet<string>;
-  readonly replies: ReadonlySet<string>;
+  readonly trailingRepliesAfterTools: ReadonlySet<string>;
 } {
   const turns = new Map<
     string,
@@ -128,7 +126,7 @@ function repliesInTurnsThatSent(entries: ThreadProjection["entries"]): {
 
   return {
     turns: new Set(turns.keys()),
-    replies: new Set(
+    trailingRepliesAfterTools: new Set(
       [...turns.values()].flatMap(({ workedSinceSent, last }) =>
         workedSinceSent && last.kind === "message" && last.role === "assistant" ? [last.id] : [],
       ),
@@ -145,29 +143,27 @@ function foldWorkIntoOneActivityPerRun(
     ),
   );
 
-  const sending = repliesInTurnsThatSent(entries);
-  // SAFETY: a sent message ends the work folded before it, so what the agent does next folds after it, in the order the user saw it happen.
-  const groups = new Map<string, number>();
+  const sending = turnsThatSent(entries);
+  const endedFolds = new Map<string, number>();
   const folded = new Map<string, PrimaryActivity>();
   const result: ThreadProjection["entries"] = [];
 
   for (const entry of entries) {
-    const log =
+    const isWorkLog =
       entry.kind === "message" &&
       entry.role === "assistant" &&
       !entry.sent &&
       sending.turns.has(entry.turn) &&
-      !sending.replies.has(entry.id);
+      !sending.trailingRepliesAfterTools.has(entry.id);
 
     const part =
-      log ||
+      isWorkLog ||
       ((entry.kind === "activity" || (entry.kind === "message" && entry.interim)) &&
         turnsThatWorked.has(entry.turn))
         ? entry
         : undefined;
 
-    if (entry.kind === "message" && entry.sent)
-      groups.set(entry.turn, (groups.get(entry.turn) ?? 0) + 1);
+    if (endsFold(entry)) endedFolds.set(entry.turn, (endedFolds.get(entry.turn) ?? 0) + 1);
 
     if (!part) {
       result.push(entry);
@@ -175,7 +171,7 @@ function foldWorkIntoOneActivityPerRun(
       continue;
     }
 
-    const group = groups.get(part.turn) ?? 0;
+    const group = endedFolds.get(part.turn) ?? 0;
     const key = group ? `${part.turn}:activity:${group}` : `${part.turn}:activity`;
     let activity = folded.get(key);
 
@@ -203,7 +199,6 @@ function foldWorkIntoOneActivityPerRun(
 
     if (part.kind === "message") {
       activity.steps.push({ kind: "narration", id: part.id, text: part.text });
-      // SAFETY: work-log text still streaming keeps its fold working until the text ends.
       activity.settled &&= part.complete;
 
       continue;
@@ -271,6 +266,25 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
     follow(activity);
 
     return activity;
+  }
+
+  function settleRun(runId: string, runStatus: ThreadStatus) {
+    const groups = activities.get(runId);
+
+    if (groups) for (const activity of groups) activity.status = runStatus;
+    else if (!terminal(runStatus)) activityFor(runId).status = runStatus;
+
+    if (!terminal(runStatus)) return;
+
+    for (const entry of entries)
+      if (entry.kind === "message" && entry.runId === runId) {
+        entry.complete = true;
+        entry.responseError = failed(runStatus);
+      }
+  }
+
+  function dropApprovals(runId: string) {
+    for (const [id, approval] of approvals) if (approval.runId === runId) approvals.delete(id);
   }
 
   let status: ThreadProjection["status"] = "idle";
@@ -497,22 +511,12 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         const reply = replies.get(event.runId);
 
         if (reply) {
-          const groups = activities.get(event.runId);
-
-          if (groups) for (const activity of groups) activity.status = event.status;
-          else if (!terminal(event.status)) activityFor(event.runId).status = event.status;
+          settleRun(event.runId, event.status);
 
           if (terminal(event.status)) {
-            for (const [id, approval] of approvals)
-              if (approval.runId === event.runId) approvals.delete(id);
+            dropApprovals(event.runId);
 
-            for (const entry of entries)
-              if (entry.kind === "message" && entry.runId === event.runId) {
-                entry.complete = true;
-                entry.responseError = event.status === "failed" || event.status === "interrupted";
-              }
-
-            if ((event.status === "failed" || event.status === "interrupted") && event.message)
+            if (failed(event.status) && event.message)
               entries.push({
                 kind: "notice",
                 id: `${event.runId}:notice:${event.sequence}`,
@@ -529,29 +533,16 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           delegation.status = event.status;
           delegation.statusMessage = event.message;
 
-          if (terminal(event.status))
-            for (const [id, approval] of approvals)
-              if (approval.runId === delegation.id) approvals.delete(id);
+          if (terminal(event.status)) dropApprovals(delegation.id);
 
           break;
         }
 
         status = event.status;
         statusMessage = event.message;
-        const groups = activities.get(event.runId);
+        settleRun(event.runId, event.status);
 
-        if (groups) for (const activity of groups) activity.status = event.status;
-        else if (!terminal(event.status)) activityFor(event.runId).status = event.status;
-
-        if (terminal(status)) {
-          approvals.clear();
-
-          for (const entry of entries)
-            if (entry.kind === "message" && entry.runId === event.runId) {
-              entry.complete = true;
-              entry.responseError = status === "failed" || status === "interrupted";
-            }
-        }
+        if (terminal(event.status)) approvals.clear();
 
         break;
       }

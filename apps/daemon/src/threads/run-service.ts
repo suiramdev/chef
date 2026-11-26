@@ -103,13 +103,11 @@ export class RunService {
       reportError: (cause) => this.callbacks.reportError(cause),
     });
 
-    // SAFETY: an agent changing agents goes through the same Bots service as Settings, and the desktop sees the change through the snapshot.
     this.agentManager = botManager(new Bots(this.database), () => this.callbacks.snapshotChanged());
 
     this.agents = new AgentService({
       agentManager: this.agentManager,
       database: this.database,
-      prompts: this.prompts,
       sessions: this.sessions,
       coalescing: this.coalescing,
       runTurn: this.runTurn,

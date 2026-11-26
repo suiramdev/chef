@@ -163,8 +163,8 @@ export const openPiSession = (
     const betweenTurns = () => started && !turn;
     let submitted: Option.Option<Schema.Json> = Option.none();
     let rejected = 0;
-    // SAFETY: questions the user still has to answer; while one is open the turn is waiting on the user, so a message would talk over it.
     let openQuestions = 0;
+    const hasOpenQuestion = () => openQuestions > 0;
     const silence = { quiet: 0 };
     const messaging = input.messaging === true && input.tools === undefined && !input.schema;
 
@@ -196,12 +196,11 @@ export const openPiSession = (
       );
     };
 
-    // SAFETY: the runtime gate on sent messages; a refusal is written for the model, so it can say it on its next turn instead.
-    const send = (text: string): string | undefined => {
+    const gateSentMessage = (text: string): string | undefined => {
       if (closed || !turn || turn.finishing || turn.interrupted)
         return "This turn has ended, so the message was not delivered.";
 
-      if (openQuestions > 0)
+      if (hasOpenQuestion())
         return "This turn is waiting on the user's answer to your question, so this message was not delivered. Wait for their answer, then say this afterwards.";
 
       Queue.offerUnsafe(queue, Envelope.Event({ event: { type: "message.sent", text } }));
@@ -209,8 +208,8 @@ export const openPiSession = (
       return undefined;
     };
 
-    // SAFETY: a steer or follow-up joins the running turn, whose prompt already carries the guidance.
-    const guided = (prompt: string) => (messaging ? `${prompt}\n\n${messagingGuidance}` : prompt);
+    const guidedTurnPrompt = (prompt: string) =>
+      messaging ? `${prompt}\n\n${messagingGuidance}` : prompt;
 
     const bridge: ChefBridge = {
       cwd: input.workspace.cwd,
@@ -262,10 +261,10 @@ export const openPiSession = (
       return decision.decision === "deny" ? undefined : (decision.answers?.[question] ?? "");
     };
 
-    // SAFETY: questions and the agent tools belong to full sessions; a run restricted to named tools, such as a child or a generation, gets none.
+    const isRestrictedRun = input.tools !== undefined;
     const customTools = [
-      ...(input.tools === undefined ? [questionTool(bridge)] : []),
-      ...(messaging ? [messageTool({ send })] : []),
+      ...(isRestrictedRun ? [] : [questionTool(bridge)]),
+      ...(messaging ? [messageTool({ send: gateSentMessage })] : []),
       ...(input.delegate ? [delegateTool(input.delegate)] : []),
       ...(input.agents && input.agents.roster.length > 0 ? [consultTool(input.agents)] : []),
       ...(effortControl ? [effortTool(effortControl)] : []),
@@ -513,7 +512,7 @@ export const openPiSession = (
 
         const command = extensionCommand(turnInput);
 
-        return session.prompt(command ?? guided(turnInput.prompt), {
+        return session.prompt(command ?? guidedTurnPrompt(turnInput.prompt), {
           images: piImages(turnInput),
           expandPromptTemplates: command !== undefined,
           source: "rpc",

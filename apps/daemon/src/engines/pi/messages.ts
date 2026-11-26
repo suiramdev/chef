@@ -210,7 +210,6 @@ class Step {
   }
 
   tool(update: ToolUpdate) {
-    // SAFETY: a sent message reaches the chat as the message itself (message.sent), so its call stays out of the agent's tool activity.
     if (update.toolName === messageToolName) return;
     const activity = advanceTool(this.state.tools.get(update.callId), update);
 

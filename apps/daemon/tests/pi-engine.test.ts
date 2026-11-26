@@ -50,11 +50,7 @@ import {
 } from "../src/engines/engine";
 import { EngineOptionUnsupported } from "../src/engines/options";
 import type { PiAccountRuntime } from "../src/engines/pi/account-runtime";
-import {
-  messageReminder,
-  messageReminderInterval,
-  messagingGuidance,
-} from "../src/engines/pi/chef-tools";
+import { messagingGuidance } from "../src/engines/pi/chef-tools";
 import type { PiCredentialDatabase } from "../src/engines/pi/credential-store";
 import { piDriver } from "../src/engines/pi/driver";
 import { PiRuntime } from "../src/engines/pi/runtime";
@@ -1379,7 +1375,7 @@ describe("Pi questions and delegation", () => {
     withPi(async (pi) => {
       await writeFile(path.join(pi.cwd, "pantry.txt"), "basil\n");
 
-      const reads = Array.from({ length: messageReminderInterval }, (_, index) =>
+      const reads = Array.from({ length: 6 }, (_, index) =>
         fauxToolCall("read", { path: "pantry.txt" }, { id: `read-${index}` }),
       );
 
@@ -1416,7 +1412,7 @@ describe("Pi questions and delegation", () => {
       expect(toolResults(pi.calls[1])).toEqual(["Delivered."]);
       expect(
         toolResults(pi.calls[2]).filter((result) =>
-          result.includes(messageReminder(messageReminderInterval)),
+          result.includes("You have made 6 tool calls since you last messaged the user."),
         ),
       ).toHaveLength(1);
 

@@ -92,7 +92,8 @@ function fakeDatabase(
       return { events: page, cursor: after + page.length, watermark: events.length };
     },
     missionThreads: async (missionId) => [missionId],
-    snapshot: async () => ({ missions, bots: [] }),
+    snapshot: async () => ({ missions }),
+    bots: async () => [],
   };
 }
 

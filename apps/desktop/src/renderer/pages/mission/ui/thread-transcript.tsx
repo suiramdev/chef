@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-// SAFETY: chat layout. The user's messages sit right; every agent reply sits left in its own bubble, with the author's avatar and name beside it when known. A bubble that continues the same author's run of messages keeps the avatar's room but shows neither, so a burst of messages reads as one voice.
 export function Message({
   from,
   label,

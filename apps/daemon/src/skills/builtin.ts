@@ -71,7 +71,6 @@ async function writeBuiltinSkills(directory: string): Promise<void> {
 
 const installs = new Map<string, Promise<void>>();
 
-// SAFETY: built-in skills are real files so Pi loads them like any other skill. Chef owns their directory, outside the user's skills and the skills CLI's folder; it rewrites it from this code once per daemon, so an upgrade replaces stale content and a retired built-in disappears.
 export function installBuiltinSkills(directory: string): Promise<void> {
   let install = installs.get(directory);
 

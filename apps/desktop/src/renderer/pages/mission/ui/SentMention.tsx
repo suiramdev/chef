@@ -6,13 +6,14 @@ import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke
 import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
 import { IconImages1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImages1";
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
-import { botAvatar, defaultAgentName, piAvatar, type MentionTarget } from "@chef/domain";
+import { defaultAgentName, piAvatar, type MentionTarget } from "@chef/domain";
 import type { ComposerMentionData } from "@chef/ui/components/composer";
 import { MessageMention } from "@chef/ui/components/message-mention";
 import type { ReactNode } from "react";
 
 import { useDesktopState } from "../../../shared/api";
-import { AgentAvatar } from "../../../shared/ui/agent-avatar";
+import { AgentAvatar, botAvatarById } from "../../../shared/ui/agent-avatar";
+import { withoutAtSign } from "../../../shared/ui/prompt-composer";
 
 const kindIcons: Record<ComposerMentionData["kind"], ReactNode> = {
   repository: <IconFolder1 />,
@@ -33,7 +34,7 @@ export function SentMention({ mention }: { mention: ComposerMentionData }) {
       title={mention.title}
       description={mention.description}
     >
-      {mention.label.replace(/^@/, "")}
+      {withoutAtSign(mention.label)}
       {mention.kind === "skill" ? <span className="font-normal"> skill</span> : null}
     </MessageMention>
   );
@@ -41,7 +42,6 @@ export function SentMention({ mention }: { mention: ComposerMentionData }) {
 
 type AgentTarget = Extract<MentionTarget, { type: "bot" } | { type: "pi" }>;
 
-// SAFETY: an agent mention shows who the agent is now, so a renamed agent reads under its current name; a deleted one keeps the name it was sent with.
 export function AgentMention({ target, text }: { target: AgentTarget; text: string }) {
   const { view } = useDesktopState();
 
@@ -59,17 +59,12 @@ export function AgentMention({ target, text }: { target: AgentTarget; text: stri
 
   const bots = view.status === "ready" ? view.snapshot.bots : [];
   const bot = bots.find((item) => item.id === target.botId);
-  const name = bot?.name ?? (text.replace(/^@/, "") || "Agent");
+  const name = bot?.name ?? (withoutAtSign(text) || "Agent");
 
   return (
     <MessageMention
       data-kind="agent"
-      avatar={
-        <AgentAvatar
-          avatar={botAvatar(bot ?? { id: target.botId, avatar: null })}
-          className="size-full"
-        />
-      }
+      avatar={<AgentAvatar avatar={botAvatarById(bots, target.botId)} className="size-full" />}
       title={name}
       description={bot ? bot.title : view.status === "ready" ? "Deleted agent" : undefined}
     >

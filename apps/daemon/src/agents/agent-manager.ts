@@ -1,7 +1,7 @@
 import { type Bot, defaultAgentName } from "@chef/domain";
 
 import { BotError, type Bots } from "./bots";
-import type { AgentManager, AgentSettings, AgentToolReply } from "./request";
+import { type AgentManager, type AgentSettings, type AgentToolReply, refuse } from "./request";
 
 const settingsOf = (bot: Bot): AgentSettings => ({
   name: bot.name,
@@ -16,18 +16,14 @@ const settingsOf = (bot: Bot): AgentSettings => ({
   mcpServers: bot.mcpServers,
 });
 
-const refuse = (text: string): AgentToolReply => ({ text, isError: true });
-
-const sameName = (left: string, right: string) =>
+export const sameName = (left: string, right: string) =>
   left.trim().toLocaleLowerCase() === right.trim().toLocaleLowerCase();
 
-// SAFETY: Pi is every chat's default agent, not a bot row; an agent named like it would make mentions and replies ambiguous.
 const reservedName = (name: string | undefined) =>
   name !== undefined && sameName(name, defaultAgentName)
     ? refuse(`${defaultAgentName} is Chef's default agent. Pick another name.`)
     : undefined;
 
-// SAFETY: every change goes through Bots, so it keeps the limits and checks the Settings screen gets (unique names, accounts); `changed` then tells the desktop to show the new agents.
 export function botManager(
   bots: Pick<Bots, "list" | "create" | "update" | "setArchived">,
   changed: () => Promise<void>,

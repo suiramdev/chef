@@ -45,6 +45,8 @@ export interface AgentToolReply {
   readonly isError: boolean;
 }
 
+export const refuse = (text: string): AgentToolReply => ({ text, isError: true });
+
 export interface AgentDelegate {
   description: string;
   autoEffortLevels?: readonly EffortLevel[];
@@ -56,7 +58,6 @@ export interface AgentDelegate {
   ): Promise<AgentToolReply>;
 }
 
-// SAFETY: lets an agent consult another agent of its chat; the consulted agent answers in a child run the chat folds away, and only its answer comes back as the tool result.
 export interface AgentConsult {
   description: string;
   roster: readonly string[];
@@ -77,7 +78,6 @@ export type AgentSettings = Pick<
   | "mcpServers"
 >;
 
-// SAFETY: lets an agent list, create, edit and delete Chef's agents (bots) on the user's behalf; an agent is found by its current name, case-insensitively, and every reply is text for the model, an error when nothing changed.
 export interface AgentManager {
   list(): Promise<AgentToolReply>;
   create(
@@ -116,7 +116,6 @@ export interface AgentRequest {
   signal: AbortSignal;
   schema?: { readonly [key: string]: Json };
   systemPrompt?: string;
-  // SAFETY: added after the engine's own system prompt, never replacing it, so a bot keeps the engine's tool guidance.
   instructions?: string;
   onSession?(sessionId: string): Promise<void>;
   onText?(text: string): Promise<void>;
@@ -128,10 +127,8 @@ export interface AgentRequest {
   delegate?: AgentDelegate;
   agents?: AgentConsult;
   effortControl?: AgentEffortControl;
-  // SAFETY: the agent talks to the user through send_message, one chat message per call; set only for runs that answer the user in the chat.
   messaging?: boolean;
   mcp?: McpScope;
-  // SAFETY: which of Chef's skills the session loads; a bot's runs pass the bot's choice, every other run loads them all.
   skills?: BotSkills;
   agentManager?: AgentManager;
   // SAFETY: a thread's run keeps its engine session open for the thread's next run; any other run closes its session when it ends.

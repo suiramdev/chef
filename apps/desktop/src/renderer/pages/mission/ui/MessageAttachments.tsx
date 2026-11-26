@@ -116,7 +116,6 @@ function usePreview(missionId: string, attachment: MessageAttachment) {
 
 const isImage = (attachment: MessageAttachment) => attachment.mediaType.startsWith("image/");
 
-// SAFETY: an attachment offers a preview only when its content can be loaded: an image of this mission. Inline in the text it drops its size so the sentence stays readable.
 export function SentAttachment({
   missionId,
   attachment,

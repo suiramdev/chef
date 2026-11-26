@@ -31,7 +31,8 @@ import { autoEffortTurn, classifierUsage, watchTurn } from "./auto-effort-monito
 import { autoEffortBand, resolveAutoEffort } from "./effort-resolver";
 import { ThreadError } from "./errors";
 import { makeEventProjector, type EventBody, type EventProjector } from "./event-projector";
-import type { LiveRun, RunHost } from "./live-run";
+import { type LiveRun, type RunHost, runFailure } from "./live-run";
+import { type ChatLog, chatContext } from "./prompt-assembler";
 import { prepareWorkspaces, workspacePaths } from "./run-workspaces";
 import type { BranchName } from "./title-branch";
 
@@ -189,8 +190,7 @@ export async function executeRun(
         ? `Project context supplied by Chef (authoritative registry; never invent repository paths):\n${JSON.stringify({ projectId: project.id, projectName: project.name, mode: run.mission.mode, workingDirectory: { path: workingDirectory, repositoryId: current?.repositoryId ?? null }, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, checkoutPath: repository.repositoryPath, workspacePath: run.mission.workspaces.find((workspace) => workspace.repositoryId === repository.id)?.workspacePath ?? null })), activeRepositoryIds: repositoryIds.length > 0 ? repositoryIds : run.mission.workspaces.map((workspace) => workspace.repositoryId) })}\nYour current working directory is ${current ? "the workspace of the Repository with id workingDirectory.repositoryId" : "a Chef thread directory, not a Repository"}; every other Repository is only at its listed workspacePath, so address it by that path. Only operate in the listed non-null workspace paths. In worktree mode never change a Repository's original checkout. Ask for normal tool approvals when required.`
         : `Mission context supplied by Chef: this Mission isn't attached to any Project, so it has no Repositories. Your current working directory is a Chef thread directory (${workingDirectory}), not a Repository. Ask for normal tool approvals when required.`;
 
-      // SAFETY: a message goes to every agent among its recipients and mentions, each in a child run of its own, and to Pi when it is addressed or no available agent is; agents deleted or made unavailable since the message was checked are skipped.
-      const { bots } = await host.database.snapshot();
+      const bots = await host.database.bots();
       const roster = bots.filter((bot) => botAvailableIn(bot, project.id));
       const addressed = addressedAgents(request);
       const mentioned = addressed.botIds.flatMap(
@@ -198,6 +198,7 @@ export async function executeRun(
       );
 
       const piAnswers = addressed.pi || mentioned.length === 0;
+      let chatLog: Promise<ChatLog> | undefined;
       const stage: AgentStage = {
         account: agent,
         cwd: workingDirectory,
@@ -208,6 +209,7 @@ export async function executeRun(
         prompt,
         roster,
         addressed: [...(piAnswers ? [piReference] : []), ...mentioned.map(botReference)],
+        chat: () => (chatLog ??= host.prompts.chatLog(run.threadId)),
       };
 
       await host.emit(run, [{ type: "run-status", status: "running", message: null }]);
@@ -243,12 +245,10 @@ export async function executeRun(
         const delegable =
           EngineRegistry.find(agent.account.harnessId)?.capabilities.tools.delegation ?? false;
 
-        // SAFETY: Pi is not a bot, so its runs reach every enabled MCP server; a bot's runs pass { type: "bot", servers: bot.mcpServers }, and children inherit whichever scope their parent had.
         const mcp: McpScope = { type: "enabled" };
-        // SAFETY: likewise Pi loads every skill Chef has; a bot's runs load the skills it chose, and children inherit their parent's.
         const skills = allSkills;
 
-        const chat = await host.prompts.chatContext(run.threadId, { type: "pi" }, run.id, !session);
+        const chat = chatContext(await stage.chat(), { type: "pi" }, run.id, !session);
 
         const others = mentioned.map((bot) => bot.name);
 
@@ -291,7 +291,15 @@ export async function executeRun(
                     : undefined,
                 })
               : undefined,
-            agents: delegable ? host.agents.consultant(run, run, piReference, stage) : undefined,
+            agents: delegable
+              ? host.agents.consultant({
+                  root: run,
+                  requester: run,
+                  self: piReference,
+                  stage,
+                  waiting: [piReference],
+                })
+              : undefined,
             prompt: `${context}\n${delegable ? "To hand a self-contained mission to a supervised child run, use only Chef's delegate tool.\n" : ""}${delegable ? piChatNote(roster) : ""}To show the user a local image, such as a screenshot you captured, embed it in a message as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${chatSection(chat, !session)}${others.length ? `\n\nThe user also addressed this message to ${others.join(", ")}, who answer it separately in the chat.` : ""}${attached.section}\n\nUser prompt:\n${prompt}`,
             userPrompt: prompt,
             images: attached.images,
@@ -332,15 +340,12 @@ export async function executeRun(
             ...(reply?.started ? [await host.endResponse(run, reply.messageId, reply.text)] : []),
             {
               type: "run-status",
-              status: run.controller.signal.aborted
-                ? host.closing()
-                  ? "interrupted"
-                  : "cancelled"
-                : "failed",
-              message: (cause instanceof Error
-                ? cause.message
-                : "The harness stopped unexpectedly. Check authentication and try again."
-              ).slice(0, 4096),
+              ...runFailure(
+                run,
+                () => host.closing(),
+                cause,
+                "The harness stopped unexpectedly. Check authentication and try again.",
+              ),
             },
           ]);
         }),

@@ -40,7 +40,7 @@ import {
   MissionWorkspace,
 } from "@chef/domain";
 import { Cause, Effect, Exit, ManagedRuntime, Option, Schema, Struct } from "effect";
-import { SqlClient, SqlError } from "effect/sql";
+import { SqlClient, SqlError, type Statement } from "effect/sql";
 
 import * as SqliteClient from "./sqlite-client";
 
@@ -387,7 +387,6 @@ export interface Database {
     tools: ReadonlyArray<string>,
     participation?: ChildRunParticipation,
   ): Promise<ReadonlyArray<ThreadEvent>>;
-  // SAFETY: each bot keeps its own engine session per thread, apart from Pi's, which lives on the thread itself.
   agentSession(threadId: string, botId: string): Promise<{ sessionId: string; cwd: string } | null>;
   setAgentSession(threadId: string, botId: string, sessionId: string, cwd: string): Promise<void>;
   threadReplay(
@@ -444,7 +443,6 @@ export interface Database {
   setBotArchived(botId: string, archived: boolean): Promise<boolean>;
   reorderBots(botIds: ReadonlyArray<string>): Promise<boolean>;
   setDefaultBotId(botId: string | null): Promise<boolean>;
-  // SAFETY: hires the starter bots once per database; a database that already has bots, or that seeded before, keeps what it has, so deleted starters never come back.
   seedBots(bots: ReadonlyArray<Omit<Bot, "position">>): Promise<boolean>;
   close(): Promise<void>;
 }
@@ -496,21 +494,32 @@ const decodeLegacySkills = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Array(Schema.String)),
 );
 
-// SAFETY: bots saved before skill access existed stored a bare name list that no run read; an empty list kept every skill loaded, so it reads as "all", and a non-empty one keeps the names it listed.
-const storedSkills = (json: string) =>
+const upgradeLegacySkills = (json: string) =>
   Option.match(decodeLegacySkills(json), {
     onNone: () => json,
     onSome: (names) =>
       JSON.stringify(names.length === 0 ? { type: "all" } : { type: "selected", names }),
   });
 
-// SAFETY: an avatar dropped from the set falls back to the one the bot's id picks, rather than making the bot unreadable.
 const decodeBot = (row: BotRow) =>
   decodeStoredBot({
     ...row,
     avatar: isAgentAvatarId(row.avatar) ? row.avatar : null,
-    skills: storedSkills(row.skills),
+    skills: upgradeLegacySkills(row.skills),
   });
+
+const insertedBotColumns = `id, name, title, description, instructions, image, avatar, harness_id,
+  agent_account_id, model, effort, approval_mode, skills_json, mcp_servers_json, availability_json,
+  position, created_at, archived_at`;
+
+const botValues = (
+  sql: SqlClient.SqlClient,
+  bot: Omit<Bot, "position">,
+  position: Statement.Fragment,
+) => sql`${bot.id}, ${bot.name}, ${bot.title}, ${bot.description}, ${bot.instructions},
+  ${bot.image}, ${bot.avatar}, ${bot.harnessId}, ${bot.agentAccountId}, ${bot.model}, ${bot.effort},
+  ${bot.approvalMode}, ${JSON.stringify(bot.skills)}, ${JSON.stringify(bot.mcpServers)},
+  ${JSON.stringify(bot.availability)}, ${position}, ${bot.createdAt}, ${bot.archivedAt}`;
 
 type McpServerRow = {
   name: string;
@@ -1147,7 +1156,6 @@ export async function openDatabase(filename: string): Promise<Database> {
           default_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL
         )`;
 
-              // SAFETY: idempotent and outside user_version, like devices; set once the starter bots were hired, so they are hired only once.
               const brigadeColumns = (yield* sql<{
                 name: string;
               }>`PRAGMA table_info(brigade_settings)`).map((column) => column.name);
@@ -3221,7 +3229,6 @@ export async function openDatabase(filename: string): Promise<Database> {
                     WHERE id = ${threadId} AND resume_token IS NOT NULL`;
                 else yield* sql`UPDATE threads SET resume_token = NULL WHERE id = ${threadId}`;
 
-                // SAFETY: a bot's session may hold dropped turns; it starts over and reads the chat that remains.
                 yield* sql`DELETE FROM thread_agent_sessions WHERE thread_id = ${threadId}`;
 
                 const [last] = yield* sql<{
@@ -3565,7 +3572,29 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
-              // SAFETY: an agent's own runs are the child runs that started under its name; a mission counts for it from the first time it answered there.
+              const botRuns =
+                botId === null
+                  ? []
+                  : yield* sql<{
+                      runId: string;
+                      missionId: string;
+                      createdAt: string | null;
+                    }>`SELECT c.run_id AS runId, c.mission_id AS missionId,
+                json_extract(c.event, '$.createdAt') AS createdAt
+              FROM thread_events c JOIN missions t ON t.id = c.mission_id
+              WHERE json_extract(c.event, '$.type') = 'run-started'
+                AND json_extract(c.event, '$.agent.botId') = ${botId}
+                AND (${projectId} IS NULL OR t.project_id = ${projectId})`;
+
+              const firstAnswers = new Map<string, string>();
+
+              for (const { missionId, createdAt } of botRuns) {
+                const first = firstAnswers.get(missionId);
+
+                if (createdAt !== null && (first === undefined || createdAt < first))
+                  firstAnswers.set(missionId, createdAt);
+              }
+
               const starts =
                 botId === null
                   ? yield* sql<{ createdAt: string }>`SELECT
@@ -3574,16 +3603,10 @@ export async function openDatabase(filename: string): Promise<Database> {
               WHERE c.sequence = 1 AND c.thread_id = c.mission_id
                 AND (${projectId} IS NULL OR t.project_id = ${projectId})
                 AND json_extract(c.event, '$.createdAt') >= ${since}`
-                  : yield* sql<{ createdAt: string }>`SELECT
-                MIN(json_extract(c.event, '$.createdAt')) AS createdAt
-              FROM thread_events c JOIN missions t ON t.id = c.mission_id
-              WHERE json_extract(c.event, '$.type') = 'run-started'
-                AND json_extract(c.event, '$.agent.botId') = ${botId}
-                AND (${projectId} IS NULL OR t.project_id = ${projectId})
-              GROUP BY c.mission_id
-              HAVING MIN(json_extract(c.event, '$.createdAt')) >= ${since}`;
+                  : [...firstAnswers.values()]
+                      .filter((createdAt) => createdAt >= since)
+                      .map((createdAt) => ({ createdAt }));
 
-              // SAFETY: a prompt is addressed to an agent when the agent is among its recipients or mentions, the same rule that routes it.
               const prompts = yield* sql<{ createdAt: string }>`SELECT
                 json_extract(c.event, '$.createdAt') AS createdAt
               FROM thread_events c
@@ -3606,9 +3629,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               FROM thread_events c JOIN missions t ON t.id = c.mission_id
               WHERE (${projectId} IS NULL OR t.project_id = ${projectId})
                 AND json_extract(c.event, '$.type') = 'run-usage'
-                AND (${botId} IS NULL OR c.run_id IN (SELECT started.run_id FROM thread_events started
-                  WHERE json_extract(started.event, '$.type') = 'run-started'
-                    AND json_extract(started.event, '$.agent.botId') = ${botId}))
+                AND (${botId} IS NULL OR c.run_id IN (SELECT value FROM json_each(${JSON.stringify(botRuns.map((run) => run.runId))})))
               ORDER BY c.mission_id, c.thread_id, c.sequence`;
 
               return {
@@ -3799,15 +3820,8 @@ export async function openDatabase(filename: string): Promise<Database> {
           return yield* sql
             .withTransaction(
               Effect.gen(function* () {
-                yield* sql`INSERT INTO bots (id, name, title, description,
-                  instructions, image, avatar, harness_id, agent_account_id, model, effort, approval_mode,
-                  skills_json, mcp_servers_json, availability_json, position, created_at, archived_at)
-                SELECT ${bot.id}, ${bot.name}, ${bot.title}, ${bot.description}, ${bot.instructions},
-                  ${bot.image}, ${bot.avatar}, ${bot.harnessId}, ${bot.agentAccountId}, ${bot.model}, ${bot.effort},
-                  ${bot.approvalMode}, ${JSON.stringify(bot.skills)}, ${JSON.stringify(bot.mcpServers)},
-                  ${JSON.stringify(bot.availability)}, COALESCE(MAX(position) + 1, 0), ${bot.createdAt},
-                  ${bot.archivedAt}
-                FROM bots`;
+                yield* sql`INSERT INTO bots (${sql.unsafe(insertedBotColumns)})
+                SELECT ${botValues(sql, bot, sql.unsafe("COALESCE(MAX(position) + 1, 0)"))} FROM bots`;
 
                 return (yield* readBot(bot.id))!;
               }),
@@ -3939,14 +3953,8 @@ export async function openDatabase(filename: string): Promise<Database> {
               for (const [position, input] of seed ? starters.entries() : []) {
                 const bot = Schema.decodeUnknownSync(Bot)({ ...input, position });
 
-                yield* sql`INSERT INTO bots (id, name, title, description,
-                  instructions, image, avatar, harness_id, agent_account_id, model, effort, approval_mode,
-                  skills_json, mcp_servers_json, availability_json, position, created_at, archived_at)
-                VALUES (${bot.id}, ${bot.name}, ${bot.title}, ${bot.description}, ${bot.instructions},
-                  ${bot.image}, ${bot.avatar}, ${bot.harnessId}, ${bot.agentAccountId}, ${bot.model}, ${bot.effort},
-                  ${bot.approvalMode}, ${JSON.stringify(bot.skills)}, ${JSON.stringify(bot.mcpServers)},
-                  ${JSON.stringify(bot.availability)}, ${bot.position}, ${bot.createdAt},
-                  ${bot.archivedAt})`;
+                yield* sql`INSERT INTO bots (${sql.unsafe(insertedBotColumns)})
+                VALUES (${botValues(sql, bot, sql`${bot.position}`)})`;
               }
 
               yield* sql`INSERT INTO brigade_settings (singleton, seeded) VALUES (1, 1)

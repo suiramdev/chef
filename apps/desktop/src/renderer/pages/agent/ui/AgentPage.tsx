@@ -12,13 +12,13 @@ import {
   EmptyTitle,
 } from "@chef/ui/components/empty";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { effortLabels } from "../../../entities/agent-model";
 import { DeleteAgentDialog } from "../../../features/manage-agent";
-import { useAccountModels } from "../../../features/select-model";
+import { usePiAccountModels } from "../../../features/select-model";
 import { useDesktopState } from "../../../shared/api";
-import { useEnvironmentStore, usePageTab, useWallpaper } from "../../../shared/model";
+import { usePageTab, useWallpaper } from "../../../shared/model";
 import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
 import { ActivityOverview } from "../../../widgets/activity-overview";
 import { DitherHero } from "../../../widgets/dither-hero";
@@ -60,19 +60,7 @@ function skillsText(agent: Bot) {
 }
 
 function ModelFact({ agent }: { agent: Bot }) {
-  const { view } = useDesktopState();
-  const accountId =
-    view.status === "ready"
-      ? (view.snapshot.agentAccounts.find((account) => account.harnessId === "pi")?.id ?? null)
-      : null;
-
-  const loadAccountModels = useEnvironmentStore((state) => state.loadAccountModels);
-  const catalog = useAccountModels(accountId);
-
-  useEffect(() => {
-    if (accountId) loadAccountModels(accountId);
-  }, [accountId, loadAccountModels]);
-
+  const { catalog } = usePiAccountModels();
   const model = agent.model
     ? (catalog.all.find((item) => item.id === agent.model)?.name ?? agent.model)
     : catalog.default.model

@@ -5,6 +5,7 @@ import type { Database } from "@chef/database";
 import {
   type AgentAccount,
   AgentHarnessId,
+  allSkills,
   type Bot,
   botDescriptionLimit,
   botInstructionsLimit,
@@ -263,10 +264,11 @@ export class CookAssistant {
         description: proposed.description.trim(),
         instructions: proposed.instructions.trim(),
         image: null,
+        avatar: null,
         agentAccountId: proposed.harnessId === account.harnessId ? account.id : null,
         model: null,
         effort: null,
-        skills: { type: "all" },
+        skills: allSkills,
         mcpServers: [],
         availability:
           availability.type === "selected-projects"
