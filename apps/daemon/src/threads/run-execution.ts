@@ -191,7 +191,7 @@ export async function executeRun(
         : `Mission context supplied by Chef: this Mission isn't attached to any Project, so it has no Repositories. Your current working directory is a Chef thread directory (${workingDirectory}), not a Repository. Ask for normal tool approvals when required.`;
 
       const bots = await host.database.bots();
-      const roster = bots.filter((bot) => botAvailableIn(bot, project.id));
+      const roster = bots.filter((bot) => botAvailableIn(bot, project?.id ?? null));
       const addressed = addressedAgents(request);
       const mentioned = addressed.botIds.flatMap(
         (botId) => roster.find((bot) => bot.id === botId) ?? [],

@@ -1055,9 +1055,9 @@ export function MissionThread({
   const agents = useMemo(
     () =>
       view.status === "ready"
-        ? view.snapshot.bots.filter((bot) => botAvailableIn(bot, project.id))
+        ? view.snapshot.bots.filter((bot) => botAvailableIn(bot, project?.id ?? null))
         : [],
-    [view, project.id],
+    [view, project?.id],
   );
 
   const lastPrompt = thread.entries.findLast(

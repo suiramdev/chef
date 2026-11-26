@@ -4,6 +4,13 @@ import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import { ComposerControlSeparator } from "@chef/ui/components/composer";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@chef/ui/components/empty";
 import { InlineSelectTrigger } from "@chef/ui/components/inline-select";
 import { Select, SelectContent, SelectItem, SelectValue } from "@chef/ui/components/select";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
@@ -371,17 +378,15 @@ export function NewMissionComposer({
         <Empty>
           <EmptyHeader>
             <EmptyTitle>
-              <h2>
-                `${agent?.name} isn’t available in your Projects`
-              </h2>
+              <h2>{`${agent?.name} isn’t available in your Projects`}</h2>
             </EmptyTitle>
             <EmptyDescription>
               {`Make ${agent?.name} available in a Project to start a mission with it.`}
             </EmptyDescription>
           </EmptyHeader>
-                      <EmptyContent>
-              <Button render={<Link to="/settings/projects" />}>Manage Projects</Button>
-            </EmptyContent>
+          <EmptyContent>
+            <Button render={<Link to="/settings/projects" />}>Manage Projects</Button>
+          </EmptyContent>
         </Empty>
       ) : (
         <PromptComposer

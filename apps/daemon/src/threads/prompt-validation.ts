@@ -75,7 +75,7 @@ export async function validatePrompt(
           "context",
         );
 
-      if (!botAvailableIn(bot, project.id))
+      if (!botAvailableIn(bot, project?.id ?? null))
         throw new ThreadError(`${bot.name} isn't available in this project.`, "context");
     }
   }
