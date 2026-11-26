@@ -1,5 +1,6 @@
 import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
 import { IconChevronLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronLeft";
+import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
 import { IconPlugin1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlugin1";
 import { IconShield } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShield";
 import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
@@ -12,8 +13,6 @@ import {
   botTitleLimit,
   type AgentAvatarId,
   type Bot,
-  type BotAvailability,
-  type BotSkills,
   type McpServer,
   type Project,
   type Skill,
@@ -23,16 +22,19 @@ import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
 import { Checkbox } from "@chef/ui/components/checkbox";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@chef/ui/components/collapsible";
+import {
   Field,
   FieldContent,
   FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
-  FieldTitle,
 } from "@chef/ui/components/field";
 import { Input } from "@chef/ui/components/input";
-import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
 import {
   Select,
   SelectContent,
@@ -228,7 +230,12 @@ function useSavedEditor(agent: Bot): AgentEditor & { status: SaveStatus } {
     setSaving((count) => count + 1);
 
     try {
-      await desktop.changeBot({ type: "update-bot", botId: agent.id, ...patch });
+      await desktop.changeBot({
+        type: "update-bot",
+        botId: agent.id,
+        ...patch,
+      });
+
       setOutcome("saved");
     } catch (failure) {
       setOutcome("failed");
@@ -413,6 +420,7 @@ function useOpenWhenListed(created: string | undefined) {
 
 function NewAgent() {
   const taken = useTakenAvatars();
+  const { view } = useDesktopState();
   const [draft, setDraft] = useState<Draft>(() => ({
     name: "",
     title: "",
@@ -424,7 +432,8 @@ function NewAgent() {
     approvalMode: "auto",
     availability: { type: "everywhere" },
     skills: allSkills,
-    mcpServers: [],
+    mcpServers:
+      view.status === "ready" ? view.snapshot.mcpServers.map((server) => server.name) : [],
   }));
 
   const [problem, setProblem] = useState<Problem>();
@@ -732,7 +741,9 @@ function ModelSection({ editor }: { editor: AgentEditor }) {
               value={effort ?? DEFAULT}
               disabled={editor.disabled}
               onValueChange={(value) =>
-                editor.change({ effort: levels.find((level) => level === value) ?? null })
+                editor.change({
+                  effort: levels.find((level) => level === value) ?? null,
+                })
               }
             >
               <SelectTrigger className="w-40 shrink-0" aria-labelledby={`${id}-effort`}>
@@ -780,31 +791,12 @@ function ApprovalsSection({ editor }: { editor: AgentEditor }) {
   );
 }
 
-function Choice({
-  id,
-  value,
-  label,
-  description,
-}: {
-  id: string;
-  value: string;
+type CheckItem = {
+  key: string;
   label: string;
-  description: string;
-}) {
-  return (
-    <FieldLabel htmlFor={`${id}-${value}`}>
-      <Field orientation="horizontal">
-        <FieldContent>
-          <FieldTitle>{label}</FieldTitle>
-          <FieldDescription>{description}</FieldDescription>
-        </FieldContent>
-        <RadioGroupItem id={`${id}-${value}`} value={value} />
-      </Field>
-    </FieldLabel>
-  );
-}
-
-type CheckItem = { key: string; label: string; description?: string; badge?: string };
+  description?: string;
+  badge?: string;
+};
 
 function CheckList({
   label,
@@ -820,34 +812,57 @@ function CheckList({
   onCheckedChange(key: string, checked: boolean): void;
 }) {
   const id = useId();
+  const [open, setOpen] = useState(false);
+  const count = items.filter((item) => checked.includes(item.key)).length;
 
   return (
-    <ul aria-label={label} className={settingsCard}>
-      {items.map((item, index) => (
-        <li key={item.key} className="px-4 py-3">
-          <Field orientation="horizontal">
-            <Checkbox
-              id={`${id}-${index}`}
-              checked={checked.includes(item.key)}
-              disabled={disabled}
-              aria-describedby={item.description ? `${id}-${index}-description` : undefined}
-              onCheckedChange={(next) => onCheckedChange(item.key, next)}
-            />
-            <FieldContent>
-              <FieldLabel htmlFor={`${id}-${index}`}>
-                <span className="break-all">{item.label}</span>
-                {item.badge && <Badge variant="outline">{item.badge}</Badge>}
-              </FieldLabel>
-              {item.description && (
-                <FieldDescription id={`${id}-${index}-description`}>
-                  {item.description}
-                </FieldDescription>
-              )}
-            </FieldContent>
-          </Field>
-        </li>
-      ))}
-    </ul>
+    <Collapsible open={open} onOpenChange={setOpen} className={settingsCard}>
+      <CollapsibleTrigger
+        render={
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          />
+        }
+      >
+        <IconChevronRight
+          aria-hidden="true"
+          className={`size-4 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
+        />
+        <span className="min-w-0 flex-1">{label}</span>
+        <span className="text-muted-foreground">
+          {count} of {items.length} selected
+        </span>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <ul aria-label={label} className="border-t">
+          {items.map((item, index) => (
+            <li key={item.key} className="px-4 py-3">
+              <Field orientation="horizontal">
+                <Checkbox
+                  id={`${id}-${index}`}
+                  checked={checked.includes(item.key)}
+                  disabled={disabled}
+                  aria-describedby={item.description ? `${id}-${index}-description` : undefined}
+                  onCheckedChange={(next) => onCheckedChange(item.key, next)}
+                />
+                <FieldContent>
+                  <FieldLabel htmlFor={`${id}-${index}`}>
+                    <span className="break-all">{item.label}</span>
+                    {item.badge && <Badge variant="outline">{item.badge}</Badge>}
+                  </FieldLabel>
+                  {item.description && (
+                    <FieldDescription id={`${id}-${index}-description`}>
+                      {item.description}
+                    </FieldDescription>
+                  )}
+                </FieldContent>
+              </Field>
+            </li>
+          ))}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -856,14 +871,7 @@ const toggled = (list: ReadonlyArray<string>, key: string, on: boolean) =>
 
 const note = "text-sm text-muted-foreground";
 
-const availabilityTypes: ReadonlyArray<BotAvailability["type"]> = [
-  "everywhere",
-  "outside-projects",
-  "selected-projects",
-];
-
 function AvailabilitySection({ editor }: { editor: AgentEditor }) {
-  const id = useId();
   const { view } = useDesktopState();
   const { availability } = editor.value;
   const projects: ReadonlyArray<Project> =
@@ -871,81 +879,46 @@ function AvailabilitySection({ editor }: { editor: AgentEditor }) {
       ? view.snapshot.projects.filter((project) => project.archivedAt === null)
       : [];
 
-  const picked = availability.type === "selected-projects" ? availability.projectIds : [];
-  const remembered = useRef(picked);
+  const ids = projects.map((project) => project.id);
+  const picked =
+    availability.type === "everywhere"
+      ? ids
+      : availability.type === "outside-projects"
+        ? []
+        : availability.projectIds;
 
-  if (picked.length > 0) remembered.current = picked;
+  const pick = (projectId: string, on: boolean) => {
+    const projectIds = toggled(picked, projectId, on);
 
-  const choose = (value: string) => {
-    const type = availabilityTypes.find((item) => item === value);
-
-    if (type)
-      editor.change({
-        availability:
-          type === "selected-projects"
-            ? { type, projectIds: remembered.current }
-            : { type: type === "outside-projects" ? "outside-projects" : "everywhere" },
-      });
+    editor.change({
+      availability:
+        projectIds.length === 0
+          ? { type: "outside-projects" }
+          : ids.every((item) => projectIds.includes(item))
+            ? { type: "everywhere" }
+            : { type: "selected-projects", projectIds },
+    });
   };
 
   return (
     <SettingsSection
       title="Where it works"
-      description="The missions where you can mention this agent and other agents can ask it for help."
+      description="The projects whose missions can mention this agent. With every project checked, it also works in projects you add later and in missions outside projects. With none checked, it works only outside projects."
     >
-      <div className="space-y-3">
-        <RadioGroup
-          aria-label="Where it works"
-          value={availability.type}
+      {projects.length === 0 ? (
+        <p className={note}>No projects yet. Add one in Settings › Projects.</p>
+      ) : (
+        <CheckList
+          label="Projects"
+          items={projects.map((project) => ({
+            key: project.id,
+            label: project.name,
+          }))}
+          checked={picked}
           disabled={editor.disabled}
-          onValueChange={choose}
-        >
-          <Choice
-            id={id}
-            value="everywhere"
-            label="Everywhere"
-            description="Every project, and missions outside projects."
-          />
-          <Choice
-            id={id}
-            value="outside-projects"
-            label="Outside projects"
-            description="Only missions that aren’t in a project."
-          />
-          <Choice
-            id={id}
-            value="selected-projects"
-            label="Selected projects"
-            description="Only missions in the projects you pick."
-          />
-        </RadioGroup>
-        {availability.type === "selected-projects" &&
-          (projects.length === 0 ? (
-            <p className={note}>No projects yet. Add one in Settings › Projects.</p>
-          ) : (
-            <>
-              <CheckList
-                label="Projects"
-                items={projects.map((project) => ({ key: project.id, label: project.name }))}
-                checked={picked}
-                disabled={editor.disabled}
-                onCheckedChange={(projectId, on) =>
-                  editor.change({
-                    availability: {
-                      type: "selected-projects",
-                      projectIds: toggled(picked, projectId, on),
-                    },
-                  })
-                }
-              />
-              {!projects.some((project) => picked.includes(project.id)) && (
-                <p className={note}>
-                  Pick at least one project. Until then, this agent works nowhere.
-                </p>
-              )}
-            </>
-          ))}
-      </div>
+          onCheckedChange={pick}
+        />
+      )}
     </SettingsSection>
   );
 }
@@ -975,89 +948,14 @@ function useInstalledSkills() {
   return { load, refresh };
 }
 
-const skillTypes: ReadonlyArray<BotSkills["type"]> = ["all", "none", "selected"];
-
-function SelectedSkills({
-  load,
-  refresh,
-  items,
-  picked,
-  editor,
-}: {
-  load: SkillsLoad;
-  refresh(): Promise<void>;
-  items: ReadonlyArray<CheckItem>;
-  picked: ReadonlyArray<string>;
-  editor: AgentEditor;
-}) {
-  if (load.status === "loading")
-    return (
-      <div aria-busy="true" aria-label="Loading skills" className={`${settingsCard} p-4`}>
-        <Skeleton className="h-4 w-40" />
-        <Skeleton className="mt-3 h-4 w-56" />
-      </div>
-    );
-
-  if (load.status === "error")
-    return (
-      <Alert variant="destructive">
-        <AlertTitle>Couldn’t load skills</AlertTitle>
-        <AlertDescription>{load.message}</AlertDescription>
-        <AlertAction>
-          <Button type="button" variant="outline" size="sm" onClick={() => void refresh()}>
-            Try again
-          </Button>
-        </AlertAction>
-      </Alert>
-    );
-
-  if (items.length === 0)
-    return (
-      <p className={note}>
-        No skills yet. Create one or add one from skills.sh in Settings › Skills.
-      </p>
-    );
-
-  return (
-    <>
-      <CheckList
-        label="Skills"
-        items={items}
-        checked={picked}
-        disabled={editor.disabled}
-        onCheckedChange={(name, on) =>
-          editor.change({ skills: { type: "selected", names: toggled(picked, name, on) } })
-        }
-      />
-      {picked.length === 0 && (
-        <p className={note}>No skill picked yet, so this agent loads none.</p>
-      )}
-    </>
-  );
-}
-
 function SkillsSection({ editor }: { editor: AgentEditor }) {
-  const id = useId();
   const { load, refresh } = useInstalledSkills();
   const { skills } = editor.value;
-  const picked = skills.type === "selected" ? skills.names : [];
-  const remembered = useRef(picked);
-
-  if (picked.length > 0) remembered.current = picked;
-
-  const choose = (value: string) => {
-    const type = skillTypes.find((item) => item === value);
-
-    if (type)
-      editor.change({
-        skills:
-          type === "selected"
-            ? { type, names: remembered.current }
-            : { type: type === "none" ? "none" : "all" },
-      });
-  };
-
   const installed = load.status === "ready" ? load.skills : [];
+  const installedNames = installed.map((skill) => skill.name);
+  const picked =
+    skills.type === "all" ? installedNames : skills.type === "none" ? [] : skills.names;
+
   const items: ReadonlyArray<CheckItem> = [
     ...installed.map((skill) => ({
       key: skill.name,
@@ -1065,46 +963,57 @@ function SkillsSection({ editor }: { editor: AgentEditor }) {
       description: skill.description || undefined,
     })),
     ...picked
-      .filter((name) => !installed.some((skill) => skill.name === name))
+      .filter((name) => !installedNames.includes(name))
       .map((name) => ({ key: name, label: name, badge: "Not installed" })),
   ];
+
+  const pick = (name: string, on: boolean) => {
+    const names = toggled(picked, name, on);
+    const everything = installedNames.every((item) => names.includes(item));
+
+    editor.change({
+      skills:
+        names.length === 0
+          ? { type: "none" }
+          : everything && names.length === installedNames.length
+            ? allSkills
+            : { type: "selected", names },
+    });
+  };
 
   return (
     <SettingsSection
       title="Skills"
-      description="Instructions the agent loads when a task needs them. Manage them in Settings › Skills."
+      description="Instructions the agent loads when a task needs them. With every skill checked, the agent also gets ones you add later. Manage them in Settings › Skills."
     >
-      <div className="space-y-3">
-        <RadioGroup
-          aria-label="Skills"
-          value={skills.type}
+      {load.status === "loading" ? (
+        <div aria-busy="true" aria-label="Loading skills" className={`${settingsCard} p-4`}>
+          <Skeleton className="h-4 w-40" />
+          <Skeleton className="mt-3 h-4 w-56" />
+        </div>
+      ) : load.status === "error" ? (
+        <Alert variant="destructive">
+          <AlertTitle>Couldn’t load skills</AlertTitle>
+          <AlertDescription>{load.message}</AlertDescription>
+          <AlertAction>
+            <Button type="button" variant="outline" size="sm" onClick={() => void refresh()}>
+              Try again
+            </Button>
+          </AlertAction>
+        </Alert>
+      ) : items.length === 0 ? (
+        <p className={note}>
+          No skills yet. Create one or add one from skills.sh in Settings › Skills.
+        </p>
+      ) : (
+        <CheckList
+          label="Skills"
+          items={items}
+          checked={picked}
           disabled={editor.disabled}
-          onValueChange={choose}
-        >
-          <Choice
-            id={id}
-            value="all"
-            label="All skills"
-            description="Every installed skill, including ones you add later."
-          />
-          <Choice id={id} value="none" label="No skills" description="Works without any skill." />
-          <Choice
-            id={id}
-            value="selected"
-            label="Selected skills"
-            description="Only the skills you pick."
-          />
-        </RadioGroup>
-        {skills.type === "selected" && (
-          <SelectedSkills
-            load={load}
-            refresh={refresh}
-            items={items}
-            picked={picked}
-            editor={editor}
-          />
-        )}
-      </div>
+          onCheckedChange={pick}
+        />
+      )}
     </SettingsSection>
   );
 }
@@ -1129,7 +1038,11 @@ function McpSection({ editor }: { editor: AgentEditor }) {
     })),
     ...mcpServers
       .filter((name) => !servers.some((server) => server.name === name))
-      .map((name) => ({ key: name, label: name, badge: serverNote(undefined) })),
+      .map((name) => ({
+        key: name,
+        label: name,
+        badge: serverNote(undefined),
+      })),
   ];
 
   return (

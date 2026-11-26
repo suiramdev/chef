@@ -85,6 +85,9 @@ export class McpServers implements PiMcpHost {
 
   async create(input: CreateMcpServer): Promise<void> {
     const { settings, secrets } = this.settings(input, input.enabled, new Date().toISOString(), {});
+    const existing = (await this.options.database.mcpServers()).map(
+      ({ settings }) => settings.name,
+    );
 
     if (!(await this.options.database.createMcpServer(await this.sealed(settings, secrets))))
       throw new McpServerError(
@@ -92,6 +95,13 @@ export class McpServers implements PiMcpHost {
         "name",
         "name-taken",
       );
+
+    if (existing.length > 0)
+      for (const bot of await this.options.database.bots())
+        if (existing.every((name) => bot.mcpServers.includes(name)))
+          await this.options.database.updateBot(bot.id, {
+            mcpServers: [...bot.mcpServers, settings.name],
+          });
 
     log.info({
       action: "mcp_server_created",
