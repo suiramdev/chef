@@ -14,16 +14,20 @@ test("the Agents section of the sidebar collapses and expands from its heading, 
 
     await expect(dev).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
+
     await desktop.screenshot(test.info().outputPath("agents-expanded.png"), sidebarPanel);
 
     await toggle.click();
+
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(dev).toBeHidden();
     await expect(sidebar.getByRole("link", { name: "Add agent", exact: true })).toBeVisible();
+
     await desktop.screenshot(test.info().outputPath("agents-collapsed.png"), sidebarPanel);
 
     await toggle.focus();
     await window.keyboard.press("Enter");
+
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(dev).toBeVisible();
 

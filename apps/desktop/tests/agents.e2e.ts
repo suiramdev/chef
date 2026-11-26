@@ -276,8 +276,10 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     const dividers = window.getByRole("separator", { name: /^Now talking with / });
 
     await expect(dividers.last()).toHaveAccessibleName(/^Now talking with Pi/);
+
     await piReply.scrollIntoViewIfNeeded();
     await desktop.screenshot(test.info().outputPath("agents-divider-pi.png"));
+
     await expect(recipient).toHaveAccessibleName("Message to Pi");
 
     const devReply = window.getByRole("article", { name: "Dev message" }).last();
@@ -296,6 +298,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     );
 
     await expect(dividers.last()).toHaveAccessibleName("Now talking with Dev");
+
     await desktop.screenshot(test.info().outputPath("agents-recipients.png"));
   });
 });

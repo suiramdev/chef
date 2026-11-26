@@ -352,14 +352,11 @@ function AgentsGroup({ view }: { view: DesktopView }) {
   return (
     <Collapsible defaultOpen render={<SidebarGroup />}>
       <div className="flex items-center justify-between pr-1 group-data-[collapsible=icon]:hidden">
-        <SidebarGroupLabel
-          className="group/agents-trigger h-7 gap-1 hover:text-sidebar-foreground"
-          render={<CollapsibleTrigger />}
-        >
+        <SidebarGroupLabel className="group/agents-trigger h-7" render={<CollapsibleTrigger />}>
           Agents
           <IconChevronRight
             aria-hidden="true"
-            className="size-1.5! transition-transform group-data-panel-open/agents-trigger:rotate-90"
+            className="ml-1 size-1.5! transition-transform group-data-panel-open/agents-trigger:rotate-90"
           />
         </SidebarGroupLabel>
         <Tooltip>
