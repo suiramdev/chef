@@ -48,6 +48,7 @@ import {
 } from "@chef/ui/components/composer-editor";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import {
+  useCallback,
   useEffect,
   useId,
   useImperativeHandle,
@@ -64,7 +65,7 @@ import { desktop, useDesktopState, userMessage } from "../api";
 import { ellipsize } from "../lib/ellipsize";
 import { formatByteSize } from "../lib/format-bytes";
 import { playSound } from "../lib/sound";
-import { AgentAvatarBadge } from "./agent-avatar";
+import { AgentAvatar, AgentAvatarBadge, botAvatarById } from "./agent-avatar";
 
 export type ComposerAttachment = {
   key: string;
@@ -80,6 +81,8 @@ export type PromptComposerHandle = { focus(): void; focusEnd(): void };
 type MentionPayload = { target: MentionTarget; projectScoped: boolean; attachmentKey?: string };
 
 export const emptyComposerValue: ComposerEditorValue = { text: "", mentions: [] };
+
+const noBots: ReadonlyArray<Bot> = [];
 
 function payloadOf(mention: ComposerMentionData) {
   // SAFETY: every mention in the editor is built by the mention constructors below.
@@ -643,6 +646,19 @@ export function PromptComposer({
       ? view.snapshot.bots.filter((bot) => botAvailableIn(bot, projectId))
       : [];
 
+  const bots = view.status === "ready" ? view.snapshot.bots : noBots;
+  const renderMentionIcon = useCallback(
+    (mention: ComposerMentionData) => {
+      const { target } = payloadOf(mention);
+
+      if (target.type === "pi") return <AgentAvatar avatar={piAvatar} />;
+      if (target.type === "bot") return <AgentAvatar avatar={botAvatarById(bots, target.botId)} />;
+
+      return undefined;
+    },
+    [bots],
+  );
+
   function menuItems(current: ComposerTrigger, draft: ComposerEditorValue) {
     const mentioned = new Set(draft.mentions.map(({ mention }) => mention.key));
     const items: MenuItem[] = [];
@@ -1032,6 +1048,7 @@ export function PromptComposer({
           onSubmit={() => form.current?.requestSubmit()}
           onPasteFiles={attach}
           placeholder={placeholder}
+          renderMentionIcon={renderMentionIcon}
           disabled={disabled}
           busy={rephrasing}
           autoFocus={autoFocus}

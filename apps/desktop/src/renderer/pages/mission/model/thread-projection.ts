@@ -71,7 +71,7 @@ export type PrimaryActivity = {
   turn: string;
   status: ThreadStatus;
   settled: boolean;
-  agent: string | null;
+  agent: AgentReference | null;
   tools: Array<
     { -readonly [Key in keyof ToolActivity]: ToolActivity[Key] } & { awaitingApproval: boolean }
   >;
@@ -190,7 +190,7 @@ function foldWorkIntoOneActivityPerRun(
           part.kind === "activity"
             ? part.agent
             : part.author.type === "bot"
-              ? part.author.name
+              ? { botId: part.author.botId, name: part.author.name }
               : null,
         tools: [],
         steps: [],
@@ -259,7 +259,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
       turn,
       status: groups.at(-1)?.status ?? "running",
       settled: false,
-      agent: replies.get(runId)?.agent.name ?? null,
+      agent: replies.get(runId)?.agent ?? null,
       tools: [],
       steps: [],
     };

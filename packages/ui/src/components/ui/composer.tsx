@@ -366,6 +366,14 @@ const mentionIcons: Record<ComposerMentionKind, React.ReactNode> = {
   agent: <IconAgent aria-hidden="true" />,
 }
 
+type ComposerMentionIconRenderer = (
+  mention: ComposerMentionData
+) => React.ReactNode | undefined
+
+// SAFETY: lets the app replace a kind's generic icon, such as an agent's own avatar.
+const ComposerMentionIcon =
+  React.createContext<ComposerMentionIconRenderer | null>(null)
+
 type ComposerMentionProps = Omit<
   React.ComponentProps<"span">,
   "title" | "children"
@@ -381,6 +389,7 @@ function ComposerMention({
   ...props
 }: ComposerMentionProps) {
   const hasTooltip = mention.title != null || mention.description != null
+  const renderIcon = React.useContext(ComposerMentionIcon)
 
   const chip = (
     <span
@@ -394,7 +403,7 @@ function ComposerMention({
       )}
       {...props}
     >
-      {mentionIcons[mention.kind]}
+      {renderIcon?.(mention) ?? mentionIcons[mention.kind]}
       <span
         data-slot="composer-mention-label"
         className="max-w-64 min-w-0 truncate"
@@ -716,6 +725,7 @@ export {
   ComposerFooterEnd,
   ComposerFooterStart,
   ComposerMention,
+  ComposerMentionIcon,
   ComposerMenu,
   ComposerMenuGroup,
   ComposerMenuItem,
@@ -729,6 +739,7 @@ export type {
   ComposerControlProps,
   ComposerDropOverlayProps,
   ComposerMentionData,
+  ComposerMentionIconRenderer,
   ComposerMentionKind,
   ComposerMentionProps,
   ComposerMenuGroupProps,

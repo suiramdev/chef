@@ -57,7 +57,7 @@ import {
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
 import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
-import { AgentAvatarBadge, botAvatarById } from "../../../shared/ui/agent-avatar";
+import { AgentAvatar, AgentAvatarBadge, botAvatarById } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import {
   emptyComposerValue,
@@ -200,18 +200,56 @@ function useIdentify(
   );
 }
 
+// SAFETY: reuses the agent's avatar wherever its name is shown inline, so the agent is recognizable at a glance.
+function AgentName({ agent }: { agent: AgentIdentity }) {
+  return (
+    <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
+      <AgentAvatar avatar={agent.avatar} className="size-3.5 shrink-0 self-center" />
+      {agent.name}
+    </span>
+  );
+}
+
 // SAFETY: one sentence per state, written whole so it reads naturally; the agent that was contacted is always named.
-function conversationLine(status: Delegation["status"], requester: string, agent: string): string {
+function conversationLine(
+  status: Delegation["status"],
+  requesterIdentity: AgentIdentity,
+  agentIdentity: AgentIdentity,
+): ReactNode {
+  const requester = <AgentName agent={requesterIdentity} />;
+  const agent = <AgentName agent={agentIdentity} />;
+
   return Match.value(status).pipe(
-    Match.when("completed", () => `${requester} talked to ${agent}`),
-    Match.when("failed", () => `${agent} couldn't answer ${requester}`),
-    Match.when("cancelled", () => `${requester} stopped talking to ${agent}`),
-    Match.when("interrupted", () => `${requester}'s conversation with ${agent} was interrupted`),
-    Match.when(
-      "awaiting-approval",
-      () => `${requester} is talking to ${agent} · Waiting for your approval`,
-    ),
-    Match.orElse(() => `${requester} is talking to ${agent}`),
+    Match.when("completed", () => (
+      <>
+        {requester} talked to {agent}
+      </>
+    )),
+    Match.when("failed", () => (
+      <>
+        {agent} couldn't answer {requester}
+      </>
+    )),
+    Match.when("cancelled", () => (
+      <>
+        {requester} stopped talking to {agent}
+      </>
+    )),
+    Match.when("interrupted", () => (
+      <>
+        {requester}'s conversation with {agent} was interrupted
+      </>
+    )),
+    Match.when("awaiting-approval", () => (
+      <>
+        {requester} is talking to {agent} · Waiting for your approval
+      </>
+    )),
+    Match.orElse(() => (
+      <>
+        {requester} is talking to {agent}
+      </>
+    )),
   );
 }
 
@@ -413,25 +451,30 @@ const AgentConversation = memo(function AgentConversation({
   nested?: boolean;
 }) {
   const identify = useIdentify(agentLabel, bots);
-  const requester = identify(delegation.consult.requestedBy).name;
-  const agent = identify(delegation.consult.agent).name;
+  const requesterIdentity = identify(delegation.consult.requestedBy);
+  const agentIdentity = identify(delegation.consult.agent);
+  const requester = requesterIdentity.name;
+  const agent = agentIdentity.name;
   const rounds = roundsOf(delegation);
   const latest = rounds.at(-1)!;
   const status = conversationStatus(delegation);
   const active = isActive(status);
   const working = active ? activeHandOff(latest) : undefined;
-  const line = [
-    conversationLine(status, requester, agent),
-    ...(working
-      ? [
-          conversationLine(
+  const line = (
+    <span className="inline-flex flex-wrap items-baseline gap-x-1">
+      {conversationLine(status, requesterIdentity, agentIdentity)}
+      {working && (
+        <>
+          {" · "}
+          {conversationLine(
             working.status,
-            identify(working.consult.requestedBy).name,
-            identify(working.consult.agent).name,
-          ),
-        ]
-      : []),
-  ].join(" · ");
+            identify(working.consult.requestedBy),
+            identify(working.consult.agent),
+          )}
+        </>
+      )}
+    </span>
+  );
 
   const [opened, onOpenChange] = useOpenedOnce();
   const items = opened
@@ -495,22 +538,39 @@ const DelegatedRun = memo(function DelegatedRun({ delegation }: { delegation: De
 
 const PrimaryRunActivity = memo(function PrimaryRunActivity({
   activity,
+  bots,
 }: {
   activity: PrimaryActivity;
+  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>;
 }) {
+  const agent = activity.agent
+    ? {
+        name: activity.agent.name,
+        avatar:
+          activity.agent.botId === null ? piAvatar : botAvatarById(bots, activity.agent.botId),
+      }
+    : null;
+
   const active =
     !activity.settled && ["preparing", "running", "awaiting-approval"].includes(activity.status);
 
   const phrase = useCookingPhrase(activity.runId, active, activity.steps.length);
   const working = activity.tools.length === 0 ? "Thought process" : "Work log";
 
-  const summary = activity.agent ? `${activity.agent} · ${working}` : working;
+  const summary = agent ? (
+    <span className="inline-flex items-baseline gap-1">
+      <AgentName agent={agent} /> · {working}
+    </span>
+  ) : (
+    working
+  );
+
   const [opened, onOpenChange] = useOpenedOnce();
   const items = opened ? primaryActivityItems(activity, active) : noActivityItems;
 
   return (
     <section
-      aria-label={activity.agent ? `${activity.agent} activity` : "Agent activity"}
+      aria-label={agent ? `${agent.name} activity` : "Agent activity"}
       className="offscreen-entry min-w-0"
     >
       <AgentActivity
@@ -534,10 +594,7 @@ const PrimaryRunActivity = memo(function PrimaryRunActivity({
                   >
                     <ThinkingShimmer>{phrase}</ThinkingShimmer>
                   </span>
-                  <span className="sr-only">{activity.agent ?? "Agent"} working</span>
-                  {activity.agent && (
-                    <ThinkingShimmer className="font-medium">{activity.agent}</ThinkingShimmer>
-                  )}
+                  <span className="sr-only">{agent?.name ?? "Agent"} working</span>
                 </span>
               )
         }
@@ -683,16 +740,38 @@ function authorAvatar(
   return botAvatarById(bots, author.botId);
 }
 
-function recipientLabelOf(
+function recipientsOf(
   message: ThreadMessage,
-  bots: ReadonlyArray<Pick<Bot, "id" | "name">>,
-): string | null {
+  bots: ReadonlyArray<Pick<Bot, "id" | "name" | "avatar">>,
+): AgentIdentity[] | null {
   if (message.role !== "user") return null;
   const recipients = messageRecipients(message.context);
 
-  return recipients.some((recipient) => recipient.type === "bot")
-    ? `To ${nameList(recipientNames(recipients, bots))}`
-    : null;
+  if (!recipients.some((recipient) => recipient.type === "bot")) return null;
+  const names = recipientNames(recipients, bots);
+
+  return recipients.map((recipient, index) => ({
+    name: names[index]!,
+    avatar: recipient.type === "pi" ? piAvatar : botAvatarById(bots, recipient.botId),
+  }));
+}
+
+function RecipientsLabel({ recipients }: { recipients: ReadonlyArray<AgentIdentity> }) {
+  return (
+    <p
+      data-slot="message-recipients"
+      aria-label={`To ${nameList(recipients.map((recipient) => recipient.name))}`}
+      className="flex flex-wrap items-baseline gap-x-1 text-xs text-muted-foreground"
+    >
+      To
+      {recipients.map((recipient, index) => (
+        <Fragment key={index}>
+          {index > 0 && (index === recipients.length - 1 ? " and " : ", ")}
+          <AgentName agent={recipient} />
+        </Fragment>
+      ))}
+    </p>
+  );
 }
 
 const TranscriptMessage = memo(function TranscriptMessage({
@@ -702,7 +781,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   showAuthor,
   continued,
   avatar,
-  recipientLabel,
+  bots,
   live,
   streaming,
   repositories,
@@ -716,7 +795,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   showAuthor: boolean;
   continued: boolean;
   avatar: AgentAvatarId | null;
-  recipientLabel: string | null;
+  bots: ReadonlyArray<Pick<Bot, "id" | "name" | "avatar">>;
   live: boolean;
   streaming: boolean;
   repositories: Project["repositories"];
@@ -724,6 +803,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
   onReply(message: ThreadMessage): void;
   onRewind(message: ThreadMessage): Promise<boolean>;
 }) {
+  const recipients = useMemo(() => recipientsOf(message, bots), [message, bots]);
+
   return (
     <Message
       from={message.role}
@@ -745,11 +826,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
       }
       context={
         <>
-          {recipientLabel && (
-            <p data-slot="message-recipients" className="text-xs text-muted-foreground">
-              {recipientLabel}
-            </p>
-          )}
+          {recipients && <RecipientsLabel recipients={recipients} />}
           {message.context && (
             <MessageAttachments missionId={missionId} attachments={message.context.attachments} />
           )}
@@ -845,7 +922,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
       }),
     );
 
-  const switches = interlocutorSwitches(thread.entries, agentLabel);
+  const switches = interlocutorSwitches(thread.entries, agentLabel, bots);
 
   const responseIssue = Match.value(thread.status).pipe(
     Match.when("failed", () => "Response failed"),
@@ -881,7 +958,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
           Match.discriminatorsExhaustive("kind")({
             activity: (activity) =>
               activity.steps.length > 0 ? (
-                <PrimaryRunActivity key={activity.id} activity={activity} />
+                <PrimaryRunActivity key={activity.id} activity={activity} bots={bots} />
               ) : null,
             delegation: (delegation) =>
               isConsult(delegation) ? (
@@ -910,7 +987,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
                   }
                   continued={continuesBurst(thread.entries[index - 1], message)}
                   avatar={authorAvatar(message.author, bots)}
-                  recipientLabel={recipientLabelOf(message, bots)}
+                  bots={bots}
                   live={live}
                   streaming={live && !message.responseError && !thread.loading && !thread.error}
                   repositories={project?.repositories ?? noRepositories}
@@ -933,7 +1010,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
 
         return switched && rendered ? (
           <Fragment key={entry.id}>
-            <InterlocutorDivider name={switched} />
+            <InterlocutorDivider agent={switched} />
             {rendered}
           </Fragment>
         ) : (
@@ -1510,32 +1587,48 @@ function continuesBurst(
 function interlocutorOf(
   entry: ThreadProjection["entries"][number],
   piLabel: string,
-): string | null {
-  if (entry.kind === "activity") return entry.steps.length > 0 ? (entry.agent ?? piLabel) : null;
+  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
+): AgentIdentity | null {
+  const pi = { name: piLabel, avatar: piAvatar };
+
+  if (entry.kind === "activity") {
+    if (entry.steps.length === 0) return null;
+    if (!entry.agent) return pi;
+
+    return entry.agent.botId === null
+      ? { name: entry.agent.name, avatar: piAvatar }
+      : { name: entry.agent.name, avatar: botAvatarById(bots, entry.agent.botId) };
+  }
+
   if (entry.kind !== "message" || entry.role !== "assistant" || !entry.text) return null;
 
-  return entry.author.type === "bot" ? entry.author.name : piLabel;
+  return entry.author.type === "bot"
+    ? { name: entry.author.name, avatar: botAvatarById(bots, entry.author.botId) }
+    : pi;
 }
 
 function interlocutorSwitches(
   entries: ThreadProjection["entries"],
   piLabel: string,
-): Map<string, string> {
-  const switches = new Map<string, string>();
+  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
+): Map<string, AgentIdentity> {
+  const switches = new Map<string, AgentIdentity>();
   let current: string | null = null;
 
   for (const entry of entries) {
-    const interlocutor = interlocutorOf(entry, piLabel);
+    const interlocutor = interlocutorOf(entry, piLabel, bots);
 
     if (interlocutor === null) continue;
-    if (current !== null && interlocutor !== current) switches.set(entry.id, interlocutor);
-    current = interlocutor;
+    if (current !== null && interlocutor.name !== current) switches.set(entry.id, interlocutor);
+    current = interlocutor.name;
   }
 
   return switches;
 }
 
-function InterlocutorDivider({ name }: { name: string }) {
+function InterlocutorDivider({ agent }: { agent: AgentIdentity }) {
+  const { name } = agent;
+
   return (
     <div
       role="separator"
@@ -1544,7 +1637,10 @@ function InterlocutorDivider({ name }: { name: string }) {
     >
       <Separator className="flex-1" aria-hidden="true" />
       <span className="shrink-0 text-xs text-muted-foreground">
-        Now talking with <span className="font-medium text-foreground">{name}</span>
+        Now talking with{" "}
+        <span className="font-medium text-foreground">
+          <AgentName agent={agent} />
+        </span>
       </span>
       <Separator className="flex-1" aria-hidden="true" />
     </div>
