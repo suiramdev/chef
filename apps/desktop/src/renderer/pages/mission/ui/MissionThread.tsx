@@ -2,12 +2,14 @@ import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-str
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import {
   type AgentAvatarId,
+  type AgentReference,
   botAvailableIn,
   type Bot,
   nameList,
   piAvatar,
   type Recipient,
   replyExcerptLimit,
+  sameAuthor,
   threadApprovalMode,
   type MessageImage,
   type Project,
@@ -175,37 +177,134 @@ function useOpenedOnce() {
   return [opened, onOpenChange] as const;
 }
 
-function consultItems(
-  delegation: Delegation & { consult: NonNullable<Delegation["consult"]> },
+type ConsultDelegation = Delegation & { consult: NonNullable<Delegation["consult"]> };
+
+type AgentIdentity = { readonly name: string; readonly avatar: AgentAvatarId };
+
+type Identify = (agent: AgentReference) => AgentIdentity;
+
+const isConsult = (delegation: Delegation): delegation is ConsultDelegation =>
+  delegation.consult !== null;
+
+// SAFETY: the default agent is named like its bubbles (the harness name), so the status line and the conversation agree with the rest of the thread.
+function useIdentify(
+  agentLabel: string,
+  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
+): Identify {
+  return useCallback(
+    (agent) =>
+      agent.botId === null
+        ? { name: agentLabel, avatar: piAvatar }
+        : { name: agent.name, avatar: botAvatarById(bots, agent.botId) },
+    [agentLabel, bots],
+  );
+}
+
+// SAFETY: one sentence per state, written whole so it reads naturally; the agent that was contacted is always named.
+function conversationLine(status: Delegation["status"], requester: string, agent: string): string {
+  return Match.value(status).pipe(
+    Match.when("completed", () => `${requester} talked to ${agent}`),
+    Match.when("failed", () => `${agent} couldn't answer ${requester}`),
+    Match.when("cancelled", () => `${requester} stopped talking to ${agent}`),
+    Match.when("interrupted", () => `${requester}'s conversation with ${agent} was interrupted`),
+    Match.when(
+      "awaiting-approval",
+      () => `${requester} is talking to ${agent} · Waiting for your approval`,
+    ),
+    Match.orElse(() => `${requester} is talking to ${agent}`),
+  );
+}
+
+const ConversationMessage = memo(function ConversationMessage({
+  speaker,
+  text,
+  live,
+}: {
+  speaker: AgentIdentity;
+  text: string;
+  live: boolean;
+}) {
+  return (
+    <Message
+      from="assistant"
+      label={speaker.name}
+      embedded
+      author={{
+        name: speaker.name,
+        avatar: <AgentAvatarBadge avatar={speaker.avatar} className="size-8" />,
+      }}
+    >
+      <StreamingResponse
+        status={live ? "streaming" : "complete"}
+        announce={false}
+        showActions={false}
+      >
+        {text ? (
+          <ResponseMarkdown text={text} streaming={live} />
+        ) : (
+          <p className="text-muted-foreground">No response text was returned.</p>
+        )}
+      </StreamingResponse>
+    </Message>
+  );
+});
+
+const roundsOf = (delegation: ConsultDelegation): ConsultDelegation[] => [
+  delegation,
+  ...delegation.rounds.filter(isConsult),
+];
+
+// SAFETY: the conversation's state is its latest ask, so a later ask still running keeps the whole fold working.
+const conversationStatus = (delegation: ConsultDelegation) => roundsOf(delegation).at(-1)!.status;
+
+function conversationItems(
+  delegation: ConsultDelegation,
+  identify: Identify,
+  agentLabel: string,
+  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
 ): AgentActivityItem[] {
-  const { agent, requestedBy } = delegation.consult;
+  return roundsOf(delegation).flatMap((round) => roundItems(round, identify, agentLabel, bots));
+}
+
+function roundItems(
+  delegation: ConsultDelegation,
+  identify: Identify,
+  agentLabel: string,
+  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
+): AgentActivityItem[] {
+  const active = isActive(delegation.status);
   const items: AgentActivityItem[] = [
     {
       id: `${delegation.id}-question`,
       type: "text",
       content: (
-        <div className="space-y-0.5">
-          <p className="text-xs font-medium">{requestedBy.name}</p>
-          <p className="whitespace-pre-wrap break-words">{delegation.mission}</p>
-        </div>
+        <ConversationMessage
+          speaker={identify(delegation.consult.requestedBy)}
+          text={delegation.mission}
+          live={false}
+        />
       ),
     },
-    ...delegation.exchanges.map((exchange): AgentActivityItem => ({
+    ...delegation.exchanges.filter(isConsult).map((exchange): AgentActivityItem => ({
       id: exchange.id,
       type: "text",
-      content: <DelegatedRun delegation={exchange} nested />,
+      content: (
+        <AgentConversation delegation={exchange} agentLabel={agentLabel} bots={bots} nested />
+      ),
     })),
   ];
 
-  if (delegation.text)
+  // SAFETY: like an agent bubble in the thread, the answer appears once text arrives; until then the status line says the agent is still working.
+  if (delegation.text || delegation.status === "completed")
     items.push({
       id: `${delegation.id}-answer`,
       type: "text",
       content: (
-        <div className="space-y-0.5">
-          <p className="text-xs font-medium">{agent.name}</p>
-          <ResponseMarkdown text={delegation.text} />
-        </div>
+        <ConversationMessage
+          speaker={identify(delegation.consult.agent)}
+          text={delegation.text}
+          live={active}
+        />
       ),
     });
 
@@ -213,8 +312,6 @@ function consultItems(
 }
 
 function delegationItems(delegation: Delegation): AgentActivityItem[] {
-  if (delegation.consult) return consultItems({ ...delegation, consult: delegation.consult });
-
   const items: AgentActivityItem[] = [
     {
       id: `${delegation.id}-mission`,
@@ -243,58 +340,108 @@ function delegationItems(delegation: Delegation): AgentActivityItem[] {
 
 const noRepositories: Project["repositories"] = [];
 
-const consultSubject = ({ consult }: Delegation) =>
-  consult ? `${consult.requestedBy.name} asked ${consult.agent.name}` : "Delegated mission";
-
-function activeHandOff(delegation: Delegation): Delegation | undefined {
-  const working = delegation.exchanges.findLast((item) => isActive(item.status));
+function activeHandOff(delegation: Delegation): ConsultDelegation | undefined {
+  const working = delegation.exchanges
+    .filter(isConsult)
+    .flatMap(roundsOf)
+    .findLast((item) => isActive(item.status));
 
   return working && (activeHandOff(working) ?? working);
 }
 
-const handoffCount = (delegation: Delegation): number =>
-  delegation.exchanges.reduce((count, item) => count + 1 + handoffCount(item), 0);
-
-const DelegatedRun = memo(function DelegatedRun({
+function RunFailure({
   delegation,
-  nested = false,
+  summary,
+  detailsLabel,
 }: {
   delegation: Delegation;
+  summary: string | null;
+  detailsLabel: string;
+}) {
+  if (!delegation.statusMessage) return null;
+
+  if (delegation.status !== "failed" && delegation.status !== "interrupted")
+    return (
+      <p className="mt-2 text-sm break-words text-muted-foreground">
+        {isActive(delegation.status) ? (
+          <ThinkingShimmer>{delegation.statusMessage}</ThinkingShimmer>
+        ) : (
+          delegation.statusMessage
+        )}
+      </p>
+    );
+
+  return (
+    <div className="mt-2 space-y-2">
+      {summary && (
+        <p role="alert" className="text-xs text-muted-foreground">
+          {summary}
+        </p>
+      )}
+      <details>
+        <summary className="cursor-pointer text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
+          Error details
+        </summary>
+        <div className="mt-2 overflow-hidden rounded-md border border-border bg-muted">
+          <ScrollArea
+            className="flex max-h-40 flex-col"
+            viewportProps={{
+              role: "region",
+              "aria-label": detailsLabel,
+            }}
+          >
+            <pre className="p-2 font-mono text-xs leading-5 whitespace-pre-wrap break-words">
+              {delegation.statusMessage}
+            </pre>
+          </ScrollArea>
+        </div>
+      </details>
+    </div>
+  );
+}
+
+// SAFETY: one agent contacting another reads as a status line naming both; opening it shows their exchange as chat bubbles, with any agent the contacted one asked in turn folded the same way, in the order it happened.
+const AgentConversation = memo(function AgentConversation({
+  delegation,
+  agentLabel,
+  bots,
+  nested = false,
+}: {
+  delegation: ConsultDelegation;
+  agentLabel: string;
+  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>;
   nested?: boolean;
 }) {
-  const active = isActive(delegation.status);
-  const subject = consultSubject(delegation);
-
-  const label = `${subject} · ${delegationStatusLabels[delegation.status]}`;
-  const toolsBesidesHandOffs = Math.max(0, delegation.toolCalls - delegation.exchanges.length);
-  const toolCalls =
-    delegation.consult && toolsBesidesHandOffs
-      ? ` · ${toolsBesidesHandOffs} ${toolsBesidesHandOffs === 1 ? "tool" : "tools"}`
-      : "";
-
-  const handoffs = handoffCount(delegation);
-  const working = active ? activeHandOff(delegation) : undefined;
-  const handoff = working
-    ? ` · ${consultSubject(working)}`
-    : handoffs
-      ? ` · ${handoffs} ${handoffs === 1 ? "hand-off" : "hand-offs"}`
-      : "";
+  const identify = useIdentify(agentLabel, bots);
+  const requester = identify(delegation.consult.requestedBy).name;
+  const agent = identify(delegation.consult.agent).name;
+  const rounds = roundsOf(delegation);
+  const latest = rounds.at(-1)!;
+  const status = conversationStatus(delegation);
+  const active = isActive(status);
+  const working = active ? activeHandOff(latest) : undefined;
+  const line = [
+    conversationLine(status, requester, agent),
+    ...(working
+      ? [
+          conversationLine(
+            working.status,
+            identify(working.consult.requestedBy).name,
+            identify(working.consult.agent).name,
+          ),
+        ]
+      : []),
+  ].join(" · ");
 
   const [opened, onOpenChange] = useOpenedOnce();
-  const items = opened ? delegationItems(delegation) : noActivityItems;
+  const items = opened
+    ? conversationItems(delegation, identify, agentLabel, bots)
+    : noActivityItems;
 
   return (
     <section
-      id={delegationEntryId(delegation.id)}
-      tabIndex={-1}
-      aria-label={
-        delegation.consult
-          ? nested
-            ? `Discussion: ${subject}`
-            : "Discussion between agents"
-          : "Delegated mission"
-      }
-      className={`${nested ? "" : "offscreen-entry "}min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`}
+      aria-label={`Conversation between ${requester} and ${agent}`}
+      className={`${nested ? "" : "offscreen-entry "}min-w-0`}
     >
       <AgentActivity
         items={items}
@@ -302,47 +449,46 @@ const DelegatedRun = memo(function DelegatedRun({
         status={active ? "working" : "complete"}
         expandWhileWorking={false}
         onOpenChange={onOpenChange}
-        activeLabel={`${label}${toolCalls}${handoff}`}
-        summary={`${label}${toolCalls}${handoff}`}
+        maxHeight={Number.POSITIVE_INFINITY}
+        activeLabel={line}
+        summary={line}
+        contentClassName="space-y-4 py-3"
       />
-      {delegation.statusMessage &&
-        (delegation.status === "failed" || delegation.status === "interrupted" ? (
-          <div className="mt-2 space-y-2">
-            <p role="alert" className="text-xs text-muted-foreground">
-              {delegation.consult
-                ? `${delegation.consult.agent.name} ${delegation.status === "failed" ? "failed to answer" : "was interrupted"}.`
-                : delegation.status === "failed"
-                  ? "The delegated mission failed."
-                  : "The delegated mission was interrupted."}
-            </p>
-            <details>
-              <summary className="cursor-pointer text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
-                Error details
-              </summary>
-              <div className="mt-2 overflow-hidden rounded-md border border-border bg-muted">
-                <ScrollArea
-                  className="flex max-h-40 flex-col"
-                  viewportProps={{
-                    role: "region",
-                    "aria-label": "Delegated mission error details",
-                  }}
-                >
-                  <pre className="p-2 font-mono text-xs leading-5 whitespace-pre-wrap break-words">
-                    {delegation.statusMessage}
-                  </pre>
-                </ScrollArea>
-              </div>
-            </details>
-          </div>
-        ) : (
-          <p className="mt-2 text-sm break-words text-muted-foreground">
-            {isActive(delegation.status) ? (
-              <ThinkingShimmer>{delegation.statusMessage}</ThinkingShimmer>
-            ) : (
-              delegation.statusMessage
-            )}
-          </p>
-        ))}
+      <RunFailure delegation={latest} summary={null} detailsLabel={`Error details for ${agent}`} />
+    </section>
+  );
+});
+
+const DelegatedRun = memo(function DelegatedRun({ delegation }: { delegation: Delegation }) {
+  const label = `Delegated mission · ${delegationStatusLabels[delegation.status]}`;
+  const [opened, onOpenChange] = useOpenedOnce();
+  const items = opened ? delegationItems(delegation) : noActivityItems;
+
+  return (
+    <section
+      id={delegationEntryId(delegation.id)}
+      tabIndex={-1}
+      aria-label="Delegated mission"
+      className="offscreen-entry min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
+      <AgentActivity
+        items={items}
+        contentType="text"
+        status={isActive(delegation.status) ? "working" : "complete"}
+        expandWhileWorking={false}
+        onOpenChange={onOpenChange}
+        activeLabel={label}
+        summary={label}
+      />
+      <RunFailure
+        delegation={delegation}
+        summary={
+          delegation.status === "failed"
+            ? "The delegated mission failed."
+            : "The delegated mission was interrupted."
+        }
+        detailsLabel="Delegated mission error details"
+      />
     </section>
   );
 });
@@ -355,28 +501,8 @@ const PrimaryRunActivity = memo(function PrimaryRunActivity({
   const active =
     !activity.settled && ["preparing", "running", "awaiting-approval"].includes(activity.status);
 
-  const completed = activity.tools.filter((tool) => tool.status === "completed").length;
-  const failed = activity.tools.filter((tool) => tool.status === "failed").length;
-  const unresolved = activity.tools.length - completed - failed;
-  const count = `${activity.tools.length} ${activity.tools.length === 1 ? "tool" : "tools"}`;
   const phrase = useCookingPhrase(activity.runId, active, activity.steps.length);
-  const working =
-    activity.tools.length === 0
-      ? "Thought process"
-      : [
-          count,
-          ...(completed ? [`${completed} completed`] : []),
-          ...(failed ? [`${failed} failed`] : []),
-          ...(unresolved
-            ? [
-                Match.value(activity.status).pipe(
-                  Match.when("cancelled", () => "Stopped"),
-                  Match.when("interrupted", () => "Interrupted"),
-                  Match.orElse(() => `${unresolved} without a result`),
-                ),
-              ]
-            : []),
-        ].join(" · ");
+  const working = activity.tools.length === 0 ? "Thought process" : "Work log";
 
   const summary = activity.agent ? `${activity.agent} · ${working}` : working;
   const [opened, onOpenChange] = useOpenedOnce();
@@ -411,9 +537,6 @@ const PrimaryRunActivity = memo(function PrimaryRunActivity({
                   <span className="sr-only">{activity.agent ?? "Agent"} working</span>
                   {activity.agent && (
                     <ThinkingShimmer className="font-medium">{activity.agent}</ThinkingShimmer>
-                  )}
-                  {activity.tools.length > 0 && (
-                    <ThinkingShimmer className="tabular-nums">· {count}</ThinkingShimmer>
                   )}
                 </span>
               )
@@ -760,9 +883,17 @@ const ThreadTranscript = memo(function ThreadTranscript({
               activity.steps.length > 0 ? (
                 <PrimaryRunActivity key={activity.id} activity={activity} />
               ) : null,
-            delegation: (delegation) => (
-              <DelegatedRun key={delegation.id} delegation={delegation} />
-            ),
+            delegation: (delegation) =>
+              isConsult(delegation) ? (
+                <AgentConversation
+                  key={delegation.id}
+                  delegation={delegation}
+                  agentLabel={agentLabel}
+                  bots={bots}
+                />
+              ) : (
+                <DelegatedRun key={delegation.id} delegation={delegation} />
+              ),
             notice: (notice) => <TranscriptNotice key={notice.id} notice={notice} />,
             message: (message) => {
               const live = active && !message.complete;
@@ -1373,9 +1504,7 @@ function continuesBurst(
   if (previous.role !== "assistant" || !previous.text || previous.turn !== message.turn)
     return false;
 
-  return previous.author.type === "bot" && message.author.type === "bot"
-    ? previous.author.botId === message.author.botId
-    : previous.author.type === message.author.type;
+  return sameAuthor(previous.author, message.author);
 }
 
 function interlocutorOf(

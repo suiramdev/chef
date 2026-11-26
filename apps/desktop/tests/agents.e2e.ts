@@ -25,7 +25,14 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
                 arguments: { agent: "Reviewer", message: "Is the pantry tidy?" },
               },
             }
-          : { text: "Reviewer checked it: the pantry is tidy." },
+          : step === 1
+            ? {
+                toolCall: {
+                  name: "ask_agent",
+                  arguments: { agent: "Reviewer", message: "And the spice rack?" },
+                },
+              }
+            : { text: "Reviewer checked it: the pantry is tidy." },
     );
 
     pi.server.script(
@@ -33,6 +40,13 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
         systemOf(request).includes("You are Reviewer, ") &&
         lastUserText(request).includes("Is the pantry tidy?"),
       () => ({ text: "Tidy enough, shelves labelled." }),
+    );
+
+    pi.server.script(
+      (request) =>
+        systemOf(request).includes("You are Reviewer, ") &&
+        lastUserText(request).includes("And the spice rack?"),
+      () => ({ text: "Alphabetised." }),
     );
 
     pi.server.script(
@@ -210,12 +224,12 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     );
 
     const discussion = window.getByRole("region", {
-      name: "Discussion between agents",
+      name: "Conversation between Dev and Reviewer",
       exact: true,
     });
 
     const toggle = discussion.getByRole("button", {
-      name: "Dev asked Reviewer · Completed",
+      name: "Dev talked to Reviewer",
       exact: true,
     });
 
@@ -226,8 +240,32 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     await toggle.click();
 
-    await expect(discussion.getByText("Is the pantry tidy?", { exact: true })).toBeVisible();
-    await expect(discussion.getByText("Tidy enough, shelves labelled.")).toBeVisible();
+    await expect(discussion).toHaveCount(1);
+
+    const questions = discussion.getByRole("article", { name: "Dev message", exact: true });
+    const answers = discussion.getByRole("article", { name: "Reviewer message", exact: true });
+    const question = questions.first();
+    const answer = answers.first();
+
+    await expect(questions.locator('[data-slot="message-content"]')).toHaveText([
+      "Is the pantry tidy?",
+      "And the spice rack?",
+    ]);
+
+    await expect(answers.last().locator('[data-slot="message-content"]')).toContainText(
+      "Alphabetised.",
+    );
+
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(question.locator('[data-slot="message-author"]')).toHaveText("Dev");
+    await expect(question.locator('[data-slot="message-content"]')).toHaveText(
+      "Is the pantry tidy?",
+    );
+
+    await expect(answer.locator('[data-slot="message-author"]')).toHaveText("Reviewer");
+    await expect(answer.locator('[data-slot="message-content"]')).toContainText(
+      "Tidy enough, shelves labelled.",
+    );
 
     await desktop.screenshot(test.info().outputPath("agents-thread-open.png"));
 
@@ -288,6 +326,8 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     await devReply.getByRole("button", { name: "Reply", exact: true }).click();
 
     await expect(recipient).toHaveAccessibleName("Message to Dev");
+    await expect(message).toBeFocused();
+    await expect(message).toContainText("The fridge is cold.");
 
     await window.keyboard.type("And the freezer?");
     await window.keyboard.press("Enter");

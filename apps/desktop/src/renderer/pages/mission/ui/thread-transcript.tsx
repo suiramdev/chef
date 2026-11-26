@@ -1,15 +1,18 @@
 import type { ReactNode } from "react";
 
+// SAFETY: an embedded message sits inside a folded conversation between agents; it keeps the bubble but stays out of the thread's message navigation, whose entries must not come and go as folds open.
 export function Message({
   from,
   label,
   author,
   context,
   actions,
+  embedded = false,
   children,
 }: {
   from: "user" | "assistant" | "system";
   label: string;
+  embedded?: boolean;
   author?: { readonly name: string; readonly avatar: ReactNode; readonly continued?: boolean };
   context?: ReactNode;
   actions?: ReactNode;
@@ -26,10 +29,10 @@ export function Message({
 
   return (
     <article
-      data-slot="message"
+      data-slot={embedded ? "embedded-message" : "message"}
       data-from={from}
       aria-label={`${label} message`}
-      className={`group/message flex w-full flex-col gap-1.5 offscreen-entry ${from === "user" ? "items-end" : "items-start"} ${author?.continued ? "-mt-5" : ""}`}
+      className={`group/message flex w-full flex-col gap-1.5 ${embedded ? "" : "offscreen-entry"} ${from === "user" ? "items-end" : "items-start"} ${author?.continued ? "-mt-5" : ""}`}
     >
       {context}
       {author ? (

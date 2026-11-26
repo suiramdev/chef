@@ -98,7 +98,7 @@ test("the approval setting defaults to auto, runs commands without approval card
     await expect(approval).toHaveCount(0);
 
     const autoSummary = activity.getByRole("button", {
-      name: "1 tool · 1 completed",
+      name: "Work log",
       exact: true,
     });
 
@@ -185,7 +185,7 @@ test("the approval setting defaults to auto, runs commands without approval card
     await expect(messages).toHaveCount(2);
     await expect(messages.last()).toContainText("The requested tool was allowed.");
     await expect(
-      activity.last().getByRole("button", { name: "1 tool · 1 completed", exact: true }),
+      activity.last().getByRole("button", { name: "Work log", exact: true }),
     ).toBeVisible();
 
     // SAFETY: both commands are ones auto guards, chosen to stay inside the test's temp directory: the force push has no repository or remote to reach.

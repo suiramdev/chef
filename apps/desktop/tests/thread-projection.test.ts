@@ -783,6 +783,38 @@ describe("agents in the chat", () => {
     ).toEqual([["error", "Dev couldn't finish: Model unavailable."]]);
   });
 
+  test("every ask between the same two agents in one run folds into one conversation, in the order asked", () => {
+    const { events, append } = history();
+    const tester = { botId: "tester", name: "Tester" };
+    const ask = (runId: string, agent: typeof dev, mission: string) =>
+      append(runId, {
+        type: "run-started",
+        parentRunId: "reply",
+        requesterRunId: "reply",
+        mission,
+        tools: [],
+        kind: "consult",
+        agent,
+        requestedBy: dev,
+      });
+
+    append("root", { type: "run-status", status: "running", message: null });
+    ask("first", reviewer, "Is the migration safe?");
+    ask("tests", tester, "Do the tests pass?");
+    ask("second", reviewer, "And the rollback?");
+
+    const conversations = projectThread(events).entries.flatMap((entry) =>
+      entry.kind === "delegation"
+        ? [[entry.consult?.agent.name, [entry, ...entry.rounds].map((round) => round.mission)]]
+        : [],
+    );
+
+    expect(conversations).toEqual([
+      ["Reviewer", ["Is the migration safe?", "And the rollback?"]],
+      ["Tester", ["Do the tests pass?"]],
+    ]);
+  });
+
   test("a request a consulted agent passes on folds inside the exchange it came from, in the order it was made", () => {
     const { events, append, message } = history();
     const tester = { botId: "tester", name: "Tester" };

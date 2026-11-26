@@ -444,7 +444,7 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
 
         const sessionOpen = window
           .locator('section[aria-label="Agent activity"]')
-          .getByText(/1 tool/)
+          .getByRole("status")
           .first();
 
         await filmUntil(visible(sessionOpen), 180_000);

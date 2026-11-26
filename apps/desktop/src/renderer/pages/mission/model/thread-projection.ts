@@ -1,6 +1,6 @@
 import {
   type AgentReference,
-  type MessageAuthor,
+  type Author,
   messageAuthor,
   type ThreadEvent,
   type ThreadStatus,
@@ -19,7 +19,7 @@ export type ThreadMessage = {
   runId: string;
   turn: string;
   role: "user" | "assistant";
-  author: MessageAuthor;
+  author: Author;
   rootRunId: string;
   agentReply: boolean;
   createdAt: string;
@@ -47,7 +47,10 @@ export type Delegation = {
   latestTool: DelegatedTool | null;
   efforts: EffortChange[];
   consult: { agent: AgentReference; requestedBy: AgentReference } | null;
+  requesterRunId: string | null;
   exchanges: Delegation[];
+  // SAFETY: later asks between the same two agents from the same requesting run; the first ask stands for the whole conversation.
+  rounds: Delegation[];
 };
 
 export type EffortChange = Pick<
@@ -395,7 +398,9 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
             event.kind === "consult" && event.agent && event.requestedBy
               ? { agent: event.agent, requestedBy: event.requestedBy }
               : null,
+          requesterRunId: event.requesterRunId ?? null,
           exchanges: [],
+          rounds: [],
         };
 
         const requester =
@@ -405,7 +410,23 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
 
         if (started.consult) agents = true;
 
-        if (requester?.consult) requester.exchanges.push(started);
+        const siblings: ThreadProjection["entries"] = requester?.consult
+          ? requester.exchanges
+          : entries;
+
+        const conversation = started.consult
+          ? siblings.find(
+              (entry): entry is Delegation =>
+                entry.kind === "delegation" &&
+                entry.consult !== null &&
+                entry.requesterRunId === started.requesterRunId &&
+                entry.consult.requestedBy.botId === started.consult!.requestedBy.botId &&
+                entry.consult.agent.botId === started.consult!.agent.botId,
+            )
+          : undefined;
+
+        if (conversation) conversation.rounds.push(started);
+        else if (requester?.consult) requester.exchanges.push(started);
         else entries.push(started);
 
         delegations.set(started.id, started);
