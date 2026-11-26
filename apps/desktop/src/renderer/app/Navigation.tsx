@@ -352,7 +352,10 @@ function AgentsGroup({ view }: { view: DesktopView }) {
   return (
     <Collapsible defaultOpen render={<SidebarGroup />}>
       <div className="flex items-center justify-between pr-1 group-data-[collapsible=icon]:hidden">
-        <SidebarGroupLabel className="group/agents-trigger h-7" render={<CollapsibleTrigger />}>
+        <SidebarGroupLabel
+          className="group/agents-trigger h-7 min-w-0 flex-1 cursor-pointer"
+          render={<CollapsibleTrigger />}
+        >
           Agents
           <IconChevronRight
             aria-hidden="true"
