@@ -31,6 +31,8 @@
   --color-diff-removed-foreground: var(--diff-removed-foreground);
   --color-diff-modified-foreground: var(--diff-modified-foreground);
   --color-diff-moved-foreground: var(--diff-moved-foreground);
+  --color-primary-tint: var(--primary-tint);
+  --color-primary-tint-foreground: var(--primary-tint-foreground);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -74,6 +76,8 @@
   --diff-removed-foreground: var(--color-red-700);
   --diff-modified-foreground: var(--color-amber-800);
   --diff-moved-foreground: var(--color-sky-700);
+  --primary-tint: oklch(from var(--primary) 0.93 calc(c * 0.4) h);
+  --primary-tint-foreground: var(--foreground);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
@@ -113,6 +117,8 @@
   --diff-removed-foreground: var(--destructive);
   --diff-modified-foreground: var(--color-amber-400);
   --diff-moved-foreground: var(--color-sky-400);
+  --primary-tint: oklch(from var(--primary) 0.3 calc(c * 0.4) h);
+  --primary-tint-foreground: var(--foreground);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
