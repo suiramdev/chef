@@ -26,7 +26,7 @@ type Starter = Pick<Bot, "name" | "title" | "description" | "instructions" | "av
 export const starterBots: ReadonlyArray<Starter> = [
   {
     name: "Lead",
-    avatar: "star",
+    avatar: "crown",
     title: "Team lead",
     description:
       "The main agent you talk to: it plans the work and dispatches it to the other agents.",
@@ -38,7 +38,7 @@ export const starterBots: ReadonlyArray<Starter> = [
   },
   {
     name: "Dev",
-    avatar: "rocket",
+    avatar: "laptop",
     title: "Software developer",
     description: "Implements features and fixes bugs across the codebase.",
     instructions:
@@ -54,7 +54,7 @@ export const starterBots: ReadonlyArray<Starter> = [
   },
   {
     name: "Eggbot",
-    avatar: "brain",
+    avatar: "hatching-egg",
     title: "Agent designer",
     description:
       "Designs high-quality Chef agents: asks a few preference questions, then creates them with create_agent.",

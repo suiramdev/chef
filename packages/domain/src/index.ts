@@ -115,6 +115,9 @@ export const agentAvatarIds = [
   "bull",
   "controller",
   "watering-can",
+  "crown",
+  "laptop",
+  "hatching-egg",
 ] as const;
 
 export const AgentAvatarId = Schema.Literals(agentAvatarIds);

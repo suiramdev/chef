@@ -7,7 +7,7 @@ export interface AgentAvatarArt {
   readonly definition: AvatarDefinition;
 }
 
-// SAFETY: copied unchanged from the Open Bot Avatar gallery (MIT, github.com/DominikScholz/open-bot-avatar): definitions from gallery/*.json or the package examples, colors from gallery/colors.json. The npm package ships only a few examples, so the gallery is inlined here.
+// SAFETY: copied unchanged from the Open Bot Avatar gallery (MIT, github.com/DominikScholz/open-bot-avatar): definitions from gallery/*.json or the package examples, colors from gallery/colors.json. The npm package ships only a few examples, so the gallery is inlined here. Crown, laptop and hatching-egg are Chef's own, drawn with that repository's generate-avatar skill, passed by its strict validator, and colored from the same palette.
 export const agentAvatarArt: ReadonlyArray<AgentAvatarArt> = [
   {
     id: "egg",
@@ -241,6 +241,45 @@ export const agentAvatarArt: ReadonlyArray<AgentAvatarArt> = [
         path: "M32 38H62C68 38 71 41 72 47L74 76C74.5 82 70 86 64 86H30C24 86 19.5 82 20 76L22 47C23 41 26 38 32 38ZM23 63C14 63 8.5 57 8.5 48C8.5 37 13 30.5 19 30.5C25 30.5 28.5 34 30 39.5L26 52ZM23.5 42C22 38 20 36 17.5 36C15 36 14 41 14 48C14 54 16 57.5 22 58L23.5 47ZM69 66C75 61 78 55 80 46.5L88 49.5C85 62 80 73 72 81ZM78.7 43A7 4.5 25 0 1 91.3 49A7 4.5 25 0 1 78.7 43Z",
       },
       eyes: { x: 47, y: 61, spacing: 16, scale: 1.15 },
+    },
+  },
+  {
+    id: "crown",
+    color: "#f8a01c",
+    definition: {
+      version: 1,
+      id: "crown",
+      name: "Crown",
+      body: {
+        path: "M14 78L14 30C14 24 20 22 23 26L33 40C35 42.5 37 42 38.5 39.5L45 22C47 17 53 17 55 22L61.5 39.5C63 42 65 42.5 67 40L77 26C80 22 86 24 86 30L86 78C86 82 84 84 80 84L20 84C16 84 14 82 14 78Z",
+      },
+      eyes: { x: 50, y: 61, spacing: 17, scale: 1.15 },
+    },
+  },
+  {
+    id: "laptop",
+    color: "#1fbf68",
+    definition: {
+      version: 1,
+      id: "laptop",
+      name: "Laptop",
+      body: {
+        path: "M22 20H78A6 6 0 0 1 84 26V66H87C90 66 92 68.5 92 72V76C92 79 90 81 87 81H13C10 81 8 79 8 76V72C8 68.5 10 66 13 66H16V26A6 6 0 0 1 22 20Z",
+      },
+      eyes: { x: 50, y: 42, spacing: 17, scale: 1.15 },
+    },
+  },
+  {
+    id: "hatching-egg",
+    color: "#f2384b",
+    definition: {
+      version: 1,
+      id: "hatching-egg",
+      name: "Hatching Egg",
+      body: {
+        path: "M19 52L25.5 43Q28 40 30.5 43L36 48.5Q38 51 40.5 48L47.5 41.5Q50 39 52.5 41.5L59.5 48Q62 51 64 48.5L69.5 43Q72 40 74.5 43L81 52C82 54 82 56 82 58C82 76 68 88 50 88C32 88 18 76 18 58C18 56 18.5 54 19 52ZM28 30C28 18 38 10 50 10C62 10 72 18 72 30L66.5 26Q64.5 24.5 63 27L59.5 32Q58 34 56.5 32L52 26.5Q50 24.5 48 26.5L43.5 32Q42 34 40.5 32L37 27Q35.5 24.5 33.5 26Z",
+      },
+      eyes: { x: 50, y: 66, spacing: 17, scale: 1.15 },
     },
   },
 ];

@@ -101,7 +101,7 @@ await Effect.runPromise(
 
             assert.deepEqual(
               seeded.bots.map((bot) => bot.avatar),
-              ["star", "rocket", "magnifier", "brain"],
+              ["crown", "laptop", "magnifier", "hatching-egg"],
               "each starter agent wears an avatar of its own",
             );
 
