@@ -83,7 +83,7 @@ await Effect.runPromise(
             const seeded = snapshotOf(yield* client.request({ type: "snapshot" }));
             assert.deepEqual(
               names(seeded.bots),
-              ["Dev", "Reviewer", "Tester", "Designer", "Writer"],
+              ["Lead", "Dev", "Reviewer", "Eggbot"],
               "a new database starts with the starter agents",
             );
 
@@ -101,11 +101,21 @@ await Effect.runPromise(
 
             assert.deepEqual(
               seeded.bots.map((bot) => bot.avatar),
-              ["rocket", "magnifier", "shield", "palette", "book"],
+              ["star", "rocket", "magnifier", "brain"],
               "each starter agent wears an avatar of its own",
             );
 
             assert.equal(seeded.defaultBotId, seeded.bots[0]?.id);
+            assert.deepEqual(
+              seeded.bots.map((bot) => bot.skills),
+              [
+                { type: "all" },
+                { type: "all" },
+                { type: "all" },
+                { type: "selected", names: ["manage-agents"] },
+              ],
+              "Lead is the default, and Eggbot loads only the agent-management skill",
+            );
 
             for (const starter of seeded.bots)
               snapshotOf(
@@ -131,7 +141,7 @@ await Effect.runPromise(
               "the name is trimmed, and a deleted starter's name is free",
             );
 
-            assert.equal(dev.position, 5, "a new bot goes after the deleted starters");
+            assert.equal(dev.position, 4, "a new bot goes after the deleted starters");
             assert.equal(dev.archivedAt, null);
 
             const pushed = yield* nthPush(watcher, 1);
@@ -161,7 +171,7 @@ await Effect.runPromise(
 
             const ops = yield* client.request({ type: "create-bot", ...devops });
             assert.ok(ops.type === "bot");
-            assert.equal(ops.bot.position, 6, "a new bot goes last");
+            assert.equal(ops.bot.position, 5, "a new bot goes last");
             assert.deepEqual(ops.bot.availability, { type: "outside-projects" });
 
             const third = yield* client.request({
@@ -172,7 +182,7 @@ await Effect.runPromise(
             });
 
             assert.ok(third.type === "bot");
-            assert.equal(third.bot.position, 7, "positions stay dense");
+            assert.equal(third.bot.position, 6, "positions stay dense");
 
             const reordered = snapshotOf(
               yield* client.request({

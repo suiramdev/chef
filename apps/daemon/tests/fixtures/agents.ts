@@ -54,7 +54,7 @@ const offeredAgents = Schema.decodeUnknownSync(
 const speakerOf = (context: Parameters<Extract<FauxResponseStep, Function>>[0]) => {
   const transcript = JSON.stringify(context.messages);
 
-  for (const name of ["Dev", "Reviewer", "Tester", "Writer"])
+  for (const name of ["Lead", "Dev", "Reviewer", "Eggbot"])
     if (transcript.includes(`You are ${name}, `)) return name;
 
   return "Pi";
@@ -295,18 +295,18 @@ await runPromise(
 
             expect(
               "Reviewer",
-              act(fauxToolCall("ask_agent", { agent: "Tester", message: "Test the new shelf." })),
-              reply("Reviewed; Tester says it holds."),
+              act(fauxToolCall("ask_agent", { agent: "Lead", message: "Test the new shelf." })),
+              reply("Reviewed; Lead says it holds."),
             );
 
             expect(
-              "Tester",
+              "Lead",
               act(fauxToolCall("ask_agent", { agent: "Dev", message: "Who built it?" })),
-              act(fauxToolCall("ask_agent", { agent: "Writer", message: "Log the test." })),
+              act(fauxToolCall("ask_agent", { agent: "Eggbot", message: "Log the test." })),
               reply("It holds 20 kg."),
             );
 
-            expect("Writer", reply("Logged."));
+            expect("Eggbot", reply("Logged."));
 
             const chained = await send(mission, "@Dev build a shelf and get it checked", [
               { start: 0, end: 4, target: { type: "bot", botId: dev.id } },
@@ -320,8 +320,8 @@ await runPromise(
               relay.map((event) => [event.requestedBy?.name, event.agent?.name, event.mission]),
               [
                 ["Dev", "Reviewer", "Review the new shelf."],
-                ["Reviewer", "Tester", "Test the new shelf."],
-                ["Tester", "Writer", "Log the test."],
+                ["Reviewer", "Lead", "Test the new shelf."],
+                ["Lead", "Eggbot", "Log the test."],
               ],
               "each agent hands the work on to the next",
             );
@@ -336,40 +336,38 @@ await runPromise(
               [builder, ...relay].map((event) => textOf(event.runId)),
               [
                 "Shelf shipped, reviewed and tested.",
-                "Reviewed; Tester says it holds.",
+                "Reviewed; Lead says it holds.",
                 "It holds 20 kg.",
                 "Logged.",
               ],
             );
 
             assert.match(
-              prompts.get("Tester")?.[0] ?? "",
+              prompts.get("Lead")?.[0] ?? "",
               /Reviewer asks you privately:\nTest the new shelf\.[\s\S]*Dev and Reviewer are waiting on your answer and can't be asked\./,
             );
 
-            const testerCalls = Calls(
-              (contexts.get("Tester") ?? []).map((call) => JSON.parse(call)),
-            );
+            const leadCalls = Calls((contexts.get("Lead") ?? []).map((call) => JSON.parse(call)));
 
-            const offered = testerCalls[0]?.messages
+            const offered = leadCalls[0]?.messages
               .flatMap((message) => message.toolsAdded ?? [])
               .find((tool) => tool.name === "ask_agent");
 
             assert.deepEqual(
               offeredAgents(offered?.parameters).properties.agent.enum,
-              ["Pi", "Designer", "Writer"],
+              ["Pi", "Eggbot"],
               "an agent can't ask back one waiting on it",
             );
 
             assert.equal(
-              testerCalls[1]?.messages.find(
+              leadCalls[1]?.messages.find(
                 (message) => message.role === "toolResult" && message.toolName === "ask_agent",
               )?.isError,
               true,
             );
 
             assert.doesNotMatch(
-              contexts.get("Writer")?.[0] ?? "",
+              contexts.get("Eggbot")?.[0] ?? "",
               /ask_agent/,
               "the last agent of a full chain can't pass work on",
             );
