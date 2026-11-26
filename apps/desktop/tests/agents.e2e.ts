@@ -79,7 +79,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     const avatarOf = (row: ReturnType<typeof agentRow>) =>
       row.locator('[data-slot="agent-avatar"]');
 
-    const starters = ["Dev", "Reviewer", "Tester", "Designer", "Writer"];
+    const starters = ["Lead", "Dev", "Reviewer", "Eggbot"];
 
     for (const name of starters) await expect(agentRow(name)).toBeVisible();
 
@@ -87,7 +87,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
       starters.map((name) => avatarOf(agentRow(name)).getAttribute("data-avatar")),
     );
 
-    expect(new Set(starterAvatars).size, "each starter agent has an avatar of its own").toBe(5);
+    expect(new Set(starterAvatars).size, "each starter agent has an avatar of its own").toBe(4);
 
     await desktop.screenshot(test.info().outputPath("agents-sidebar.png"));
 
@@ -242,30 +242,29 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     await expect(discussion).toHaveCount(1);
 
-    const questions = discussion.getByRole("article", { name: "Dev message", exact: true });
-    const answers = discussion.getByRole("article", { name: "Reviewer message", exact: true });
-    const question = questions.first();
-    const answer = answers.first();
+    const said = (author: string) =>
+      discussion.locator('[data-slot="agent-trace-message"]').filter({
+        has: window.locator('[data-slot="agent-trace-message-author"]', {
+          hasText: new RegExp(`^${author}$`),
+        }),
+      });
 
-    await expect(questions.locator('[data-slot="message-content"]')).toHaveText([
+    const questions = said("Dev");
+    const answers = said("Reviewer");
+
+    await expect(questions.locator('[data-slot="agent-trace-message-content"]')).toHaveText([
       "Is the pantry tidy?",
       "And the spice rack?",
     ]);
 
-    await expect(answers.last().locator('[data-slot="message-content"]')).toContainText(
+    await expect(answers.last().locator('[data-slot="agent-trace-message-content"]')).toContainText(
       "Alphabetised.",
     );
 
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await expect(question.locator('[data-slot="message-author"]')).toHaveText("Dev");
-    await expect(question.locator('[data-slot="message-content"]')).toHaveText(
-      "Is the pantry tidy?",
-    );
-
-    await expect(answer.locator('[data-slot="message-author"]')).toHaveText("Reviewer");
-    await expect(answer.locator('[data-slot="message-content"]')).toContainText(
-      "Tidy enough, shelves labelled.",
-    );
+    await expect(
+      answers.first().locator('[data-slot="agent-trace-message-content"]'),
+    ).toContainText("Tidy enough, shelves labelled.");
 
     await desktop.screenshot(test.info().outputPath("agents-thread-open.png"));
 

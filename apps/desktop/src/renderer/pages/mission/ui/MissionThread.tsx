@@ -2,7 +2,6 @@ import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-str
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import {
   type AgentAvatarId,
-  type AgentReference,
   botAvailableIn,
   type Bot,
   nameList,
@@ -15,11 +14,6 @@ import {
   type Project,
   type Mission,
 } from "@chef/domain";
-import {
-  AgentActivity,
-  type AgentActivityContentType,
-  type AgentActivityItem,
-} from "@chef/ui/agentui/agent-activity";
 import { MessageScroller } from "@chef/ui/agentui/message-scroller";
 import { StreamingResponse } from "@chef/ui/agentui/streaming-response";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
@@ -57,7 +51,7 @@ import {
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
 import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
-import { AgentAvatar, AgentAvatarBadge, botAvatarById } from "../../../shared/ui/agent-avatar";
+import { AgentAvatarBadge, botAvatarById } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import {
   emptyComposerValue,
@@ -71,8 +65,6 @@ import {
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
-import { useCookingPhrase } from "../model/cooking-phrases";
-import { effortStepText } from "../model/effort-step";
 import { promptDelivery } from "../model/prompt-delivery";
 import {
   availableRecipients,
@@ -87,18 +79,24 @@ import type {
   ThreadMessage,
   ThreadNotice,
   Delegation,
-  EffortChange,
-  PrimaryActivity,
   ThreadProjection,
 } from "../model/thread-projection";
 import type { ThreadState } from "../model/use-thread";
+import {
+  AgentConversation,
+  type AgentIdentity,
+  AgentName,
+  DelegatedRun,
+  isConsult,
+  PrimaryRunTrace,
+} from "./AgentTraces";
 import { ApprovalRequest } from "./ApprovalRequest";
 import { CookingPan } from "./CookingPan";
 import { MessageActions } from "./MessageActions";
 import { MessageAttachments, useResponseImages } from "./MessageAttachments";
 import { QueuedPrompts, steerUnsupported } from "./QueuedPrompts";
 import { RecipientPicker } from "./RecipientPicker";
-import { delegationEntryId, RunningSubagents } from "./RunningSubagents";
+import { RunningSubagents } from "./RunningSubagents";
 import { Message } from "./thread-transcript";
 import { UserMessageText } from "./UserMessageText";
 
@@ -111,16 +109,6 @@ export const statusLabels = {
   failed: "Agent failed",
   cancelled: "Agent stopped",
   interrupted: "Agent interrupted",
-};
-
-const delegationStatusLabels: Record<Delegation["status"], string> = {
-  preparing: "Starting",
-  running: "Running",
-  "awaiting-approval": "Waiting for your approval",
-  completed: "Completed",
-  failed: "Failed",
-  cancelled: "Stopped",
-  interrupted: "Interrupted",
 };
 
 const isActive = (status: Delegation["status"] | "idle") =>
@@ -152,551 +140,7 @@ function restoredPrompt(
   );
 }
 
-function effortItem(id: string, change: EffortChange): AgentActivityItem {
-  return {
-    id,
-    type: "text",
-    content: (
-      <div className="space-y-0.5">
-        <p className="text-xs font-medium">Effort</p>
-        <p className="break-words">{effortStepText(change)}</p>
-      </div>
-    ),
-  };
-}
-
-const noActivityItems: AgentActivityItem[] = [];
-
-// SAFETY: a collapsed activity renders no rows, so its items are built only once it has been opened.
-function useOpenedOnce() {
-  const [opened, setOpened] = useState(false);
-  const onOpenChange = useCallback((open: boolean) => {
-    if (open) setOpened(true);
-  }, []);
-
-  return [opened, onOpenChange] as const;
-}
-
-type ConsultDelegation = Delegation & { consult: NonNullable<Delegation["consult"]> };
-
-type AgentIdentity = { readonly name: string; readonly avatar: AgentAvatarId };
-
-type Identify = (agent: AgentReference) => AgentIdentity;
-
-const isConsult = (delegation: Delegation): delegation is ConsultDelegation =>
-  delegation.consult !== null;
-
-// SAFETY: the default agent is named like its bubbles (the harness name), so the status line and the conversation agree with the rest of the thread.
-function useIdentify(
-  agentLabel: string,
-  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
-): Identify {
-  return useCallback(
-    (agent) =>
-      agent.botId === null
-        ? { name: agentLabel, avatar: piAvatar }
-        : { name: agent.name, avatar: botAvatarById(bots, agent.botId) },
-    [agentLabel, bots],
-  );
-}
-
-// SAFETY: reuses the agent's avatar wherever its name is shown inline, so the agent is recognizable at a glance.
-function AgentName({ agent }: { agent: AgentIdentity }) {
-  return (
-    <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
-      <AgentAvatar avatar={agent.avatar} className="size-3.5 shrink-0 self-center" />
-      {agent.name}
-    </span>
-  );
-}
-
-// SAFETY: one sentence per state, written whole so it reads naturally; the agent that was contacted is always named.
-function conversationLine(
-  status: Delegation["status"],
-  requesterIdentity: AgentIdentity,
-  agentIdentity: AgentIdentity,
-): ReactNode {
-  const requester = <AgentName agent={requesterIdentity} />;
-  const agent = <AgentName agent={agentIdentity} />;
-
-  return Match.value(status).pipe(
-    Match.when("completed", () => (
-      <>
-        {requester} talked to {agent}
-      </>
-    )),
-    Match.when("failed", () => (
-      <>
-        {agent} couldn't answer {requester}
-      </>
-    )),
-    Match.when("cancelled", () => (
-      <>
-        {requester} stopped talking to {agent}
-      </>
-    )),
-    Match.when("interrupted", () => (
-      <>
-        {requester}'s conversation with {agent} was interrupted
-      </>
-    )),
-    Match.when("awaiting-approval", () => (
-      <>
-        {requester} is talking to {agent} · Waiting for your approval
-      </>
-    )),
-    Match.orElse(() => (
-      <>
-        {requester} is talking to {agent}
-      </>
-    )),
-  );
-}
-
-const ConversationMessage = memo(function ConversationMessage({
-  speaker,
-  text,
-  live,
-}: {
-  speaker: AgentIdentity;
-  text: string;
-  live: boolean;
-}) {
-  return (
-    <Message
-      from="assistant"
-      label={speaker.name}
-      embedded
-      author={{
-        name: speaker.name,
-        avatar: <AgentAvatarBadge avatar={speaker.avatar} className="size-8" />,
-      }}
-    >
-      <StreamingResponse
-        status={live ? "streaming" : "complete"}
-        announce={false}
-        showActions={false}
-      >
-        {text ? (
-          <ResponseMarkdown text={text} streaming={live} />
-        ) : (
-          <p className="text-muted-foreground">No response text was returned.</p>
-        )}
-      </StreamingResponse>
-    </Message>
-  );
-});
-
-const roundsOf = (delegation: ConsultDelegation): ConsultDelegation[] => [
-  delegation,
-  ...delegation.rounds.filter(isConsult),
-];
-
-// SAFETY: the conversation's state is its latest ask, so a later ask still running keeps the whole fold working.
-const conversationStatus = (delegation: ConsultDelegation) => roundsOf(delegation).at(-1)!.status;
-
-function conversationItems(
-  delegation: ConsultDelegation,
-  identify: Identify,
-  agentLabel: string,
-  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
-): AgentActivityItem[] {
-  return roundsOf(delegation).flatMap((round) => roundItems(round, identify, agentLabel, bots));
-}
-
-function roundItems(
-  delegation: ConsultDelegation,
-  identify: Identify,
-  agentLabel: string,
-  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
-): AgentActivityItem[] {
-  const active = isActive(delegation.status);
-  const items: AgentActivityItem[] = [
-    {
-      id: `${delegation.id}-question`,
-      type: "text",
-      content: (
-        <ConversationMessage
-          speaker={identify(delegation.consult.requestedBy)}
-          text={delegation.mission}
-          live={false}
-        />
-      ),
-    },
-    ...delegation.exchanges.filter(isConsult).map((exchange): AgentActivityItem => ({
-      id: exchange.id,
-      type: "text",
-      content: (
-        <AgentConversation delegation={exchange} agentLabel={agentLabel} bots={bots} nested />
-      ),
-    })),
-  ];
-
-  // SAFETY: like an agent bubble in the thread, the answer appears once text arrives; until then the status line says the agent is still working.
-  if (delegation.text || delegation.status === "completed")
-    items.push({
-      id: `${delegation.id}-answer`,
-      type: "text",
-      content: (
-        <ConversationMessage
-          speaker={identify(delegation.consult.agent)}
-          text={delegation.text}
-          live={active}
-        />
-      ),
-    });
-
-  return items;
-}
-
-function delegationItems(delegation: Delegation): AgentActivityItem[] {
-  const items: AgentActivityItem[] = [
-    {
-      id: `${delegation.id}-mission`,
-      type: "text",
-      content: (
-        <div className="space-y-2">
-          <p className="whitespace-pre-wrap break-words">{delegation.mission}</p>
-          <p>{`Tools: ${delegation.tools.join(", ")}`}</p>
-        </div>
-      ),
-    },
-    ...delegation.efforts.map((change, index) =>
-      effortItem(`${delegation.id}-effort-${index}`, change),
-    ),
-  ];
-
-  if (delegation.text)
-    items.push({
-      id: `${delegation.id}-output`,
-      type: "text",
-      content: <ResponseMarkdown text={delegation.text} />,
-    });
-
-  return items;
-}
-
 const noRepositories: Project["repositories"] = [];
-
-function activeHandOff(delegation: Delegation): ConsultDelegation | undefined {
-  const working = delegation.exchanges
-    .filter(isConsult)
-    .flatMap(roundsOf)
-    .findLast((item) => isActive(item.status));
-
-  return working && (activeHandOff(working) ?? working);
-}
-
-function RunFailure({
-  delegation,
-  summary,
-  detailsLabel,
-}: {
-  delegation: Delegation;
-  summary: string | null;
-  detailsLabel: string;
-}) {
-  if (!delegation.statusMessage) return null;
-
-  if (delegation.status !== "failed" && delegation.status !== "interrupted")
-    return (
-      <p className="mt-2 text-sm break-words text-muted-foreground">
-        {isActive(delegation.status) ? (
-          <ThinkingShimmer>{delegation.statusMessage}</ThinkingShimmer>
-        ) : (
-          delegation.statusMessage
-        )}
-      </p>
-    );
-
-  return (
-    <div className="mt-2 space-y-2">
-      {summary && (
-        <p role="alert" className="text-xs text-muted-foreground">
-          {summary}
-        </p>
-      )}
-      <details>
-        <summary className="cursor-pointer text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
-          Error details
-        </summary>
-        <div className="mt-2 overflow-hidden rounded-md border border-border bg-muted">
-          <ScrollArea
-            className="flex max-h-40 flex-col"
-            viewportProps={{
-              role: "region",
-              "aria-label": detailsLabel,
-            }}
-          >
-            <pre className="p-2 font-mono text-xs leading-5 whitespace-pre-wrap break-words">
-              {delegation.statusMessage}
-            </pre>
-          </ScrollArea>
-        </div>
-      </details>
-    </div>
-  );
-}
-
-// SAFETY: one agent contacting another reads as a status line naming both; opening it shows their exchange as chat bubbles, with any agent the contacted one asked in turn folded the same way, in the order it happened.
-const AgentConversation = memo(function AgentConversation({
-  delegation,
-  agentLabel,
-  bots,
-  nested = false,
-}: {
-  delegation: ConsultDelegation;
-  agentLabel: string;
-  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>;
-  nested?: boolean;
-}) {
-  const identify = useIdentify(agentLabel, bots);
-  const requesterIdentity = identify(delegation.consult.requestedBy);
-  const agentIdentity = identify(delegation.consult.agent);
-  const requester = requesterIdentity.name;
-  const agent = agentIdentity.name;
-  const rounds = roundsOf(delegation);
-  const latest = rounds.at(-1)!;
-  const status = conversationStatus(delegation);
-  const active = isActive(status);
-  const working = active ? activeHandOff(latest) : undefined;
-  const line = (
-    <span className="inline-flex flex-wrap items-baseline gap-x-1">
-      {conversationLine(status, requesterIdentity, agentIdentity)}
-      {working && (
-        <>
-          {" · "}
-          {conversationLine(
-            working.status,
-            identify(working.consult.requestedBy),
-            identify(working.consult.agent),
-          )}
-        </>
-      )}
-    </span>
-  );
-
-  const [opened, onOpenChange] = useOpenedOnce();
-  const items = opened
-    ? conversationItems(delegation, identify, agentLabel, bots)
-    : noActivityItems;
-
-  return (
-    <section
-      aria-label={`Conversation between ${requester} and ${agent}`}
-      className={`${nested ? "" : "offscreen-entry "}min-w-0`}
-    >
-      <AgentActivity
-        items={items}
-        contentType="text"
-        status={active ? "working" : "complete"}
-        expandWhileWorking={false}
-        onOpenChange={onOpenChange}
-        maxHeight={Number.POSITIVE_INFINITY}
-        activeLabel={line}
-        summary={line}
-        contentClassName="space-y-4 py-3"
-      />
-      <RunFailure delegation={latest} summary={null} detailsLabel={`Error details for ${agent}`} />
-    </section>
-  );
-});
-
-const DelegatedRun = memo(function DelegatedRun({ delegation }: { delegation: Delegation }) {
-  const label = `Delegated mission · ${delegationStatusLabels[delegation.status]}`;
-  const [opened, onOpenChange] = useOpenedOnce();
-  const items = opened ? delegationItems(delegation) : noActivityItems;
-
-  return (
-    <section
-      id={delegationEntryId(delegation.id)}
-      tabIndex={-1}
-      aria-label="Delegated mission"
-      className="offscreen-entry min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-    >
-      <AgentActivity
-        items={items}
-        contentType="text"
-        status={isActive(delegation.status) ? "working" : "complete"}
-        expandWhileWorking={false}
-        onOpenChange={onOpenChange}
-        activeLabel={label}
-        summary={label}
-      />
-      <RunFailure
-        delegation={delegation}
-        summary={
-          delegation.status === "failed"
-            ? "The delegated mission failed."
-            : "The delegated mission was interrupted."
-        }
-        detailsLabel="Delegated mission error details"
-      />
-    </section>
-  );
-});
-
-const PrimaryRunActivity = memo(function PrimaryRunActivity({
-  activity,
-  bots,
-}: {
-  activity: PrimaryActivity;
-  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>;
-}) {
-  const agent = activity.agent
-    ? {
-        name: activity.agent.name,
-        avatar:
-          activity.agent.botId === null ? piAvatar : botAvatarById(bots, activity.agent.botId),
-      }
-    : null;
-
-  const active =
-    !activity.settled && ["preparing", "running", "awaiting-approval"].includes(activity.status);
-
-  const phrase = useCookingPhrase(activity.runId, active, activity.steps.length);
-  const working = activity.tools.length === 0 ? "Thought process" : "Work log";
-
-  const summary = agent ? (
-    <span className="inline-flex items-baseline gap-1">
-      <AgentName agent={agent} /> · {working}
-    </span>
-  ) : (
-    working
-  );
-
-  const [opened, onOpenChange] = useOpenedOnce();
-  const items = opened ? primaryActivityItems(activity, active) : noActivityItems;
-
-  return (
-    <section
-      aria-label={agent ? `${agent.name} activity` : "Agent activity"}
-      className="offscreen-entry min-w-0"
-    >
-      <AgentActivity
-        items={items}
-        contentType={primaryActivityContent(activity)}
-        status={active ? "working" : "complete"}
-        expandWhileWorking={false}
-        onOpenChange={onOpenChange}
-        maxHeight={208}
-        activeLabel={statusLabels["awaiting-approval"]}
-        renderWorkingStatus={
-          activity.status === "awaiting-approval"
-            ? undefined
-            : () => (
-                <span className="inline-flex items-center gap-1.5">
-                  <CookingPan className="text-muted-foreground" />
-                  <span
-                    key={phrase}
-                    aria-hidden="true"
-                    className="inline-flex transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity"
-                  >
-                    <ThinkingShimmer>{phrase}</ThinkingShimmer>
-                  </span>
-                  <span className="sr-only">{agent?.name ?? "Agent"} working</span>
-                </span>
-              )
-        }
-        summary={summary}
-      />
-    </section>
-  );
-});
-
-function primaryActivityContent(activity: PrimaryActivity): AgentActivityContentType {
-  const tools = activity.steps.filter((step) => step.kind === "tool").length;
-
-  return tools === activity.steps.length ? "step" : tools === 0 ? "text" : "mixed";
-}
-
-function primaryActivityItems(activity: PrimaryActivity, active: boolean): AgentActivityItem[] {
-  const tools = new Map(activity.tools.map((tool) => [tool.callId, tool]));
-
-  return activity.steps.flatMap((step): AgentActivityItem[] => {
-    if (step.kind === "narration")
-      return [
-        {
-          id: step.id,
-          type: "text",
-          content: <ResponseMarkdown text={step.text} />,
-        },
-      ];
-
-    if (step.kind === "thinking")
-      return [
-        {
-          id: step.id,
-          type: "text",
-          content: (
-            <div className="space-y-0.5">
-              <p className="text-xs font-medium">Thinking</p>
-              <p className="whitespace-pre-wrap break-words italic">{step.text}</p>
-            </div>
-          ),
-        },
-      ];
-
-    if (step.kind === "effort") return [effortItem(step.id, step)];
-
-    const tool = tools.get(step.callId);
-
-    if (!tool) return [];
-
-    const terminal = tool.status === "completed" || tool.status === "failed";
-    const label = terminal
-      ? tool.status === "failed"
-        ? "Failed"
-        : "Completed"
-      : Match.value(activity.status).pipe(
-          Match.when("cancelled", () => "Stopped"),
-          Match.when("interrupted", () => "Interrupted"),
-          Match.whenOr("failed", "completed", () => "Result unavailable"),
-          Match.orElse(() =>
-            tool.awaitingApproval
-              ? "Waiting for your approval"
-              : tool.status === "pending"
-                ? "Receiving input"
-                : "Running",
-          ),
-        );
-
-    const detail = [
-      tool.operation.command,
-      tool.operation.path,
-      tool.operation.pattern ? `Search: ${tool.operation.pattern}` : undefined,
-    ]
-      .filter(Boolean)
-      .join("\n");
-
-    return [
-      {
-        id: tool.callId,
-        type: "step",
-        status:
-          tool.status === "completed" ? "complete" : active && !terminal ? "active" : "pending",
-        label: (
-          <div className="min-w-0">
-            <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <span className="break-words">{tool.toolName}</span>
-              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                {tool.status === "failed" && (
-                  <IconExclamationTriangle aria-hidden="true" className="size-3.5" />
-                )}
-                {label}
-              </span>
-            </span>
-            {detail && (
-              <p className="font-mono text-xs whitespace-pre-wrap break-words text-muted-foreground">
-                {detail}
-              </p>
-            )}
-          </div>
-        ),
-      },
-    ];
-  });
-}
 
 function AssistantMarkdown({
   missionId,
@@ -958,7 +402,13 @@ const ThreadTranscript = memo(function ThreadTranscript({
           Match.discriminatorsExhaustive("kind")({
             activity: (activity) =>
               activity.steps.length > 0 ? (
-                <PrimaryRunActivity key={activity.id} activity={activity} bots={bots} />
+                <PrimaryRunTrace
+                  key={activity.id}
+                  activity={activity}
+                  agentLabel={agentLabel}
+                  bots={bots}
+                  previous={thread.entries[index - 1]?.id ?? null}
+                />
               ) : null,
             delegation: (delegation) =>
               isConsult(delegation) ? (

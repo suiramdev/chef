@@ -7,12 +7,12 @@
     "#*": "./src/*"
   },
   "exports": {
-    "./agentui/agent-activity": "./src/components/agentui/components/agents/agent-activity/index.tsx",
     "./agentui/message-scroller": "./src/components/agentui/components/agents/message-scroller.tsx",
     "./agentui/streaming-response": "./src/components/agentui/components/agents/streaming-response.tsx",
     "./agentui/thinking-shimmer": "./src/components/agentui/components/agents/loading-states/thinking-shimmer.tsx",
     "./components/accordion": "./src/components/ui/accordion.tsx",
     "./components/alert-dialog": "./src/components/ui/alert-dialog.tsx",
+    "./components/agent-trace": "./src/components/ui/agent-trace.tsx",
     "./components/alert": "./src/components/ui/alert.tsx",
     "./components/aspect-ratio": "./src/components/ui/aspect-ratio.tsx",
     "./components/attachment": "./src/components/ui/attachment.tsx",

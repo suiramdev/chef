@@ -8,9 +8,12 @@ function ScrollArea({
   className,
   children,
   viewportProps,
+  focusRing = "outside",
   ...props
 }: ScrollAreaPrimitive.Root.Props & {
   viewportProps?: Omit<ScrollAreaPrimitive.Viewport.Props, "className">
+  /** Draws the viewport's focus ring inside its edges, for a scroll area inside a container that clips its overflow. */
+  focusRing?: "outside" | "inset"
 }) {
   return (
     <ScrollAreaPrimitive.Root
@@ -21,7 +24,10 @@ function ScrollArea({
       <ScrollAreaPrimitive.Viewport
         {...viewportProps}
         data-slot="scroll-area-viewport"
-        className="size-full overscroll-contain rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1"
+        className={cn(
+          "size-full overscroll-contain rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1",
+          focusRing === "inset" && "focus-visible:ring-inset focus-visible:-outline-offset-1"
+        )}
       >
         {children}
       </ScrollAreaPrimitive.Viewport>

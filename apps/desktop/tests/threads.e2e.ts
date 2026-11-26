@@ -2135,17 +2135,13 @@ test("real Chef delegated activity exposes working, completed and stopped output
       activity.getByRole("region", { name: "Delegated mission · Completed", exact: true }),
     ).toHaveCount(0);
 
-    await expect
-      .poll(() =>
-        activity
-          .getByRole("region", {
-            name: "Delegated mission · Completed",
-            exact: true,
-            includeHidden: true,
-          })
-          .evaluate((element) => element.getBoundingClientRect().height),
-      )
-      .toBe(0);
+    await expect(
+      activity.getByRole("region", {
+        name: "Delegated mission · Completed",
+        exact: true,
+        includeHidden: true,
+      }),
+    ).toHaveCount(0);
 
     await disclosure.press("Enter");
 
@@ -2674,9 +2670,12 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     await openLiveActivity(activity);
 
     await expect(activity.getByRole("listitem")).toHaveCount(1);
-    await expect(activity.getByRole("listitem")).toContainText("bash");
+    await expect(activity.getByRole("listitem")).toContainText("Running a command");
     await expect(activity.getByRole("listitem")).toContainText("cat src/main.ts");
-    await expect(activity.getByRole("listitem")).toContainText("Running");
+    await expect(activity.getByRole("button", { expanded: true })).toContainText(
+      "Running a command",
+    );
+
     await expect(activity.getByText("Completed", { exact: true })).toHaveCount(0);
 
     await window.reload();
@@ -2689,18 +2688,28 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     await writeFile(resultGate, "");
 
-    const edit = activity
-      .getByRole("listitem")
-      .filter({ has: window.getByText("edit", { exact: true }) });
+    const edit = activity.getByRole("listitem").filter({ hasText: "Editing main.ts" });
 
     await expect(activity.getByRole("listitem")).toHaveCount(5);
     await expect(activity.getByText("projectConversation", { exact: false })).toBeVisible();
     await expect(activity.getByText("bun run typecheck", { exact: false })).toBeVisible();
-    await expect(activity.getByText("read", { exact: true })).toBeVisible();
+    await expect(activity.getByText("Read main.ts", { exact: true })).toBeVisible();
     await expect(edit).toContainText("Failed");
     await expect(activity).not.toContainText("private-argument-not-for-activity");
     await expect(activity).not.toContainText("private-source-not-for-activity");
     await expect(activity).not.toContainText("Private tool result");
+
+    const stepsViewport = activity.locator('[data-slot="scroll-area-viewport"]');
+
+    await expect
+      .poll(() =>
+        stepsViewport.evaluate((node) => ({
+          capped: node.clientHeight <= 208 && node.scrollHeight > node.clientHeight,
+          followsTheTail: node.scrollHeight - node.clientHeight - node.scrollTop <= 4,
+          focusable: node.tabIndex === 0,
+        })),
+      )
+      .toEqual({ capped: true, followsTheTail: true, focusable: true });
 
     await desktop.screenshot(proof("primary-tools-live.png"));
 
@@ -2724,7 +2733,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     ]) {
       await desktop.resize(viewport.width, viewport.height, viewport.zoom);
 
-      await expect(activity.getByText("read", { exact: true })).toBeVisible();
+      await expect(activity.getByText("Read main.ts", { exact: true })).toBeVisible();
       await expect
         .poll(() =>
           activity.evaluate((element) => ({
@@ -2747,10 +2756,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     await desktop.screenshot(proof("primary-tool-error-before-answer.png"));
     pi.server.release("primary-answer");
-    const summary = activity.first().getByRole("button", {
-      name: "Work log",
-      exact: true,
-    });
+    const summary = activity.first().getByRole("button", { name: /^Pi worked for / });
 
     await expect(summary).toHaveAttribute("aria-expanded", "true");
     await expect(
@@ -2878,10 +2884,10 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     await openLiveActivity(stopped);
 
     await expect(stopped.getByRole("listitem")).toContainText("sleep 3600");
-    await expect(stopped.getByRole("listitem")).toContainText("Running");
+    await expect(stopped.getByRole("listitem")).toContainText("Running a command");
 
     await window.getByRole("button", { name: "Stop agent", exact: true }).click();
-    const stoppedSummary = stopped.getByRole("button", { name: "Work log", exact: true });
+    const stoppedSummary = stopped.getByRole("button", { name: /^Pi stopped after / });
 
     await expect(stoppedSummary).toBeVisible();
     await expect(stoppedSummary).toHaveAttribute("aria-expanded", "true");
@@ -2907,7 +2913,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     await openLiveActivity(activity.last());
 
-    await expect(activity.last().getByRole("listitem")).toContainText("Running");
+    await expect(activity.last().getByRole("listitem")).toContainText("Running a command");
 
     await desktop.close();
     await desktop.stopDaemon();
@@ -2916,15 +2922,13 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     const restored = reopened.getByRole("region", { name: "Agent activity", exact: true });
 
     await expect(restored).toHaveCount(3);
-    await expect(
-      restored.first().getByRole("button", { name: "Work log", exact: true }),
-    ).toBeVisible();
+    await expect(restored.first().getByRole("button", { name: /^Pi worked for / })).toBeVisible();
+    await expect(restored.nth(1).getByRole("button", { name: /^Pi stopped after / })).toBeVisible();
 
-    await expect(
-      restored.nth(1).getByRole("button", { name: "Work log", exact: true }),
-    ).toBeVisible();
-
-    await restored.last().getByRole("button", { name: "Work log", exact: true }).click();
+    await restored
+      .last()
+      .getByRole("button", { name: /^Pi was interrupted after / })
+      .click();
 
     await expect(restored.last().getByRole("listitem")).toContainText("Interrupted");
     await expect(restored.last().getByRole("listitem")).not.toContainText("Completed");
@@ -2975,9 +2979,9 @@ test("a primary Run folds its narration and tools into one collapsed activity in
     const answers = log.locator('article[data-from="assistant"]');
     const work = [
       "I read the entry point first.",
-      "read",
+      "Read main.ts",
       "Then I search for its callers.",
-      "bash",
+      "grep -rn bootstrap src",
     ];
 
     for (const reload of [false, true]) {
@@ -2989,7 +2993,7 @@ test("a primary Run folds its narration and tools into one collapsed activity in
       await expect(answers).toHaveCount(1);
       await expect(activity.getByRole("listitem")).toHaveCount(0);
 
-      const summary = activity.getByRole("button", { name: "Work log", exact: true });
+      const summary = activity.getByRole("button", { name: /^Pi worked for / });
 
       await expect(summary).toHaveAttribute("aria-expanded", "false");
 
@@ -3009,7 +3013,7 @@ test("a primary Run folds its narration and tools into one collapsed activity in
   });
 });
 
-test("an agent's sent messages are bubbles of their own around its folded work, and its plain text after the last one stays in the work log, also after replay", async () => {
+test("an agent's sent messages are bubbles of their own around one unbroken chain of thought, and its plain text after the last one stays in that work log, also after replay", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     const repository = path.join(desktop.directory, "workspace");
@@ -3057,21 +3061,25 @@ test("an agent's sent messages are bubbles of their own around its folded work, 
     for (const reload of [false, true]) {
       if (reload) await window.reload();
 
-      await expect(sections).toHaveCount(4);
+      await expect(sections).toHaveCount(3);
       await expect(sections.nth(0)).toHaveAttribute("data-from", "assistant");
       await expect(sections.nth(0)).toContainText("On it: reading the entry point.");
       await expect(sections.nth(1)).toHaveAttribute("aria-label", "Agent activity");
       await expect(sections.nth(2)).toContainText("The entry point exports bootstrap.");
-      await expect(sections.nth(3)).toHaveAttribute("aria-label", "Agent activity");
       await expect(log.locator('article[data-from="assistant"]')).toHaveCount(2);
       await expect(log).not.toContainText("I sent the answer.");
 
-      const work = sections.nth(1).getByRole("button", { name: "Work log" });
+      const work = sections.nth(1).getByRole("button", { name: /^Pi worked for / });
 
       await work.click();
 
-      await expect(sections.nth(1).getByRole("listitem")).toHaveCount(2);
-      await expect(sections.nth(1).getByRole("listitem").first()).toContainText("Reading now.");
+      const steps = sections.nth(1).getByRole("listitem");
+
+      await expect(steps).toHaveCount(4);
+      await expect(steps.first()).toContainText("Reading now.");
+      await expect(steps.nth(1)).toContainText("Read main.ts");
+      await expect(steps.nth(2)).toContainText("Sent you a message");
+      await expect(steps.last()).toContainText("I sent the answer.");
       await expect(sections.nth(1)).not.toContainText("send_message");
     }
 
@@ -3217,7 +3225,7 @@ test("primary tool approval shows its correlated wait and denial remains a faile
     }, waiting.activity);
 
     await approval.getByRole("button", { name: "Deny", exact: true }).click();
-    const summary = activity.getByRole("button", { name: "Work log", exact: true });
+    const summary = activity.getByRole("button", { name: /^Pi worked for / });
 
     await expect(summary).toHaveAttribute("aria-expanded", "true");
     await expect(activity.getByRole("listitem")).toContainText("Failed");

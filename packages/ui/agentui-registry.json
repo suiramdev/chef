@@ -33,9 +33,6 @@
       "url": "https://www.agentui.pro/r/agent-activity.json",
       "sha256": "6fad2e59ab963521e6f81f28b2256feca98606ef8f19c9726d21ff636279c1ac",
       "files": [
-        "components/agents/agent-activity/index.tsx",
-        "components/agents/agent-activity/activity-row.tsx",
-        "components/agents/agent-activity/types.ts",
         "components/agents/agent-disclosure.tsx",
         "components/agents/loading-states/thinking-shimmer.tsx",
         "lib/ease.ts",
@@ -110,21 +107,6 @@
       "path": "lib/favicon.ts",
       "sha256": "ffdf23b912e14c58113ca7b4749230ffe2f15594fa21811efa338f05683bce27",
       "local": "src/components/agentui/lib/favicon.ts"
-    },
-    {
-      "path": "components/agents/agent-activity/index.tsx",
-      "sha256": "a595fb1c03c1ec324ce1ae210c20f4824736c41b49debc3bbc352e334a41aa6c",
-      "local": "src/components/agentui/components/agents/agent-activity/index.tsx"
-    },
-    {
-      "path": "components/agents/agent-activity/activity-row.tsx",
-      "sha256": "81eca79e4a921ab1862ff930a4177ba9098bb9f83b7356196cc1094dca2fa511",
-      "local": "src/components/agentui/components/agents/agent-activity/activity-row.tsx"
-    },
-    {
-      "path": "components/agents/agent-activity/types.ts",
-      "sha256": "4e0038a255aead2d9d6aaf9dd9544346570d099928e7d361149ee8ab17ae39d3",
-      "local": "src/components/agentui/components/agents/agent-activity/types.ts"
     },
     {
       "path": "components/agents/loading-states/thinking-shimmer.tsx",

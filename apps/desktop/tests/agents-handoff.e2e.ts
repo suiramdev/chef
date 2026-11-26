@@ -14,7 +14,7 @@ const speaking = (name: string, asked: string) => (request: PiModelRequest) =>
   systemOf(request).includes(`You are ${name}, `) &&
   lastUserText(request).includes(asked);
 
-test("an agent passes work on to another, which passes it on again; the chain folds into one status line that names who is talking to whom, and each conversation opens on demand as chat bubbles inside the one it came from", async () => {
+test("an agent passes work on to another, which passes it on again; the chain folds into one status line that names who is talking to whom, and opens on demand as one flat thread of every exchange", async () => {
   test.setTimeout(150_000);
   await withPiDesktop(async (desktop, pi) => {
     pi.server.script(speaking("Dev", "fixture:handoff"), (_request, step) =>
@@ -25,7 +25,7 @@ test("an agent passes work on to another, which passes it on again; the chain fo
               arguments: { agent: "Reviewer", message: "Review the new shelf." },
             },
           }
-        : { text: "Shelf shipped; Reviewer and Tester signed off." },
+        : { text: "Shelf shipped; Reviewer and Lead signed off." },
     );
 
     pi.server.script(speaking("Reviewer", "Review the new shelf."), (_request, step) =>
@@ -33,13 +33,13 @@ test("an agent passes work on to another, which passes it on again; the chain fo
         ? {
             toolCall: {
               name: "ask_agent",
-              arguments: { agent: "Tester", message: "Test the new shelf." },
+              arguments: { agent: "Lead", message: "Test the new shelf." },
             },
           }
-        : { text: "Approved; Tester says it holds 20 kg." },
+        : { text: "Approved; Lead says it holds 20 kg." },
     );
 
-    pi.server.script(speaking("Tester", "Test the new shelf."), () => ({
+    pi.server.script(speaking("Lead", "Test the new shelf."), () => ({
       chunks: ["Loaded the shelf", { hold: "tester" }, ": it holds 20 kg."],
     }));
 
@@ -74,7 +74,7 @@ test("an agent passes work on to another, which passes it on again; the chain fo
 
     await expect(discussion).toHaveCount(1);
     await expect(discussion.getByRole("status")).toHaveText(
-      "Dev is talking to Reviewer · Reviewer is talking to Tester",
+      "Dev is talking to Reviewer · Reviewer is talking to Lead",
     );
 
     await expect(discussion.getByRole("button")).toHaveAttribute("aria-expanded", "false");
@@ -85,7 +85,7 @@ test("an agent passes work on to another, which passes it on again; the chain fo
 
     const reply = window.getByRole("article", { name: "Dev message", exact: true });
 
-    await expect(reply).toContainText("Shelf shipped; Reviewer and Tester signed off.", {
+    await expect(reply).toContainText("Shelf shipped; Reviewer and Lead signed off.", {
       timeout: 30_000,
     });
 
@@ -95,61 +95,41 @@ test("an agent passes work on to another, which passes it on again; the chain fo
     });
 
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect(window.getByText("Approved; Tester says it holds 20 kg.")).toHaveCount(0);
+    await expect(window.getByText("Approved; Lead says it holds 20 kg.")).toHaveCount(0);
 
     await desktop.screenshot(test.info().outputPath("handoff-folded.png"));
 
     await toggle.click();
 
-    const nested = discussion.getByRole("region", {
-      name: "Conversation between Reviewer and Tester",
+    await expect(discussion.getByRole("region", { name: /^Conversation between/ })).toHaveCount(0);
+
+    const thread = discussion.getByRole("log", {
+      name: "Conversation between Dev and Reviewer",
       exact: true,
     });
 
-    const nestedToggle = nested.getByRole("button", {
-      name: "Reviewer talked to Tester",
-      exact: true,
-    });
+    await expect(thread).toHaveCount(1);
+    await expect(thread.locator('[data-slot="agent-trace-message-author"]')).toHaveText([
+      "Dev",
+      "Reviewer",
+      "Lead",
+      "Reviewer",
+    ]);
 
-    await expect(
-      discussion
-        .getByRole("article", { name: "Dev message", exact: true })
-        .locator('[data-slot="message-content"]'),
-    ).toHaveText("Review the new shelf.");
-
-    await expect(
-      discussion
-        .getByRole("article", { name: "Reviewer message", exact: true })
-        .locator('[data-slot="message-content"]'),
-    ).toContainText("Approved; Tester says it holds 20 kg.");
-
-    await expect(nestedToggle).toHaveAttribute("aria-expanded", "false");
-    await expect(discussion.getByText("Loaded the shelf: it holds 20 kg.")).toHaveCount(0);
+    await expect(thread.locator('[data-slot="agent-trace-message-content"]')).toHaveText([
+      "Review the new shelf.",
+      "Test the new shelf.",
+      /Loaded the shelf: it holds 20 kg\./,
+      /Approved; Lead says it holds 20 kg\./,
+    ]);
 
     await desktop.screenshot(test.info().outputPath("handoff-open.png"));
-
-    await nestedToggle.focus();
-    await window.keyboard.press("Enter");
-
-    await expect(nestedToggle).toHaveAttribute("aria-expanded", "true");
-    await expect(
-      nested
-        .getByRole("article", { name: "Reviewer message", exact: true })
-        .locator('[data-slot="message-content"]'),
-    ).toHaveText("Test the new shelf.");
-
-    await expect(
-      nested
-        .getByRole("article", { name: "Tester message", exact: true })
-        .locator('[data-slot="message-content"]'),
-    ).toContainText("Loaded the shelf: it holds 20 kg.");
-
-    await desktop.screenshot(test.info().outputPath("handoff-nested-open.png"));
+    await desktop.screenshot(test.info().outputPath("handoff-flat-open.png"));
 
     expect(
       pi.server
         .conversationRequests()
-        .every((request) => /You are (Dev|Reviewer|Tester), /.test(systemOf(request))),
+        .every((request) => /You are (Dev|Reviewer|Lead), /.test(systemOf(request))),
       "Pi stays out of a message that mentions another agent",
     ).toBe(true);
   });

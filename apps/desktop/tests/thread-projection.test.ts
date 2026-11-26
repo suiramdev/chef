@@ -271,10 +271,10 @@ describe("thread Run outcome projection", () => {
 
       append("run", { type: "run-status", status: "running", message: null });
 
-      return { append, message, send, tool, shape };
+      return { events, append, message, send, tool, shape };
     };
 
-    test("each sent message stays its own bubble, the work between them folds where it happened, and plain text after the last one is the work log", () => {
+    test("messages sent mid-thought sit above the one chain of thought that folds all the turn's work and marks where each went out, and the final message stays below it", () => {
       const { append, message, send, tool, shape } = sending();
 
       message("run", "log", "Let me acknowledge first.");
@@ -288,13 +288,20 @@ describe("thread Run outcome projection", () => {
       append("run", { type: "message-delta", messageId: "log", text: "I sent the summary." });
 
       expect(shape()).toEqual([
-        ["narration:Let me acknowledge first."],
         "sent:On it: reading the router.",
-        ["read-a", "narration:Router read.", "read-b"],
         "sent:Found the bug in the matcher.",
-        ["read-c"],
+        [
+          "narration:Let me acknowledge first.",
+          "sent:On it: reading the router.",
+          "read-a",
+          "narration:Router read.",
+          "read-b",
+          "sent:Found the bug in the matcher.",
+          "read-c",
+          "sent:Fixed: the matcher now trims slashes.",
+          "narration:I sent the summary.",
+        ],
         "sent:Fixed: the matcher now trims slashes.",
-        ["narration:I sent the summary."],
       ]);
 
       const shown = shape();
@@ -319,6 +326,45 @@ describe("thread Run outcome projection", () => {
         ["read-a"],
         "reply:The matcher drops trailing slashes.",
       ]);
+    });
+
+    test("sending a message mid-thought keeps the chain of thought live, below the message once more work follows it", () => {
+      const { events, append, send, tool, shape } = sending();
+      const fold = () => projectThread(events).entries.find((entry) => entry.kind === "activity");
+
+      append("run", { type: "thinking-delta", text: "Read the router first." });
+      tool("read-a");
+      send("progress", "Found the matcher.");
+
+      expect(shape()).toEqual([
+        ["thinking:Read the router first.", "read-a", "sent:Found the matcher."],
+        "sent:Found the matcher.",
+      ]);
+
+      expect(fold()).toMatchObject({ settled: false, status: "running" });
+
+      append("run", { type: "thinking-delta", text: "Now the fix." });
+      tool("read-b");
+      send("result", "Fixed.");
+
+      expect(shape()).toEqual([
+        "sent:Found the matcher.",
+        [
+          "thinking:Read the router first.",
+          "read-a",
+          "sent:Found the matcher.",
+          "thinking:Now the fix.",
+          "read-b",
+          "sent:Fixed.",
+        ],
+        "sent:Fixed.",
+      ]);
+
+      expect(fold()).toMatchObject({ settled: false, status: "running" });
+
+      append("run", { type: "run-status", status: "completed", message: null });
+
+      expect(fold()).toMatchObject({ status: "completed" });
     });
 
     test("work-log text still streaming keeps its fold working, and a bot's work log names the bot", () => {
@@ -353,7 +399,11 @@ describe("thread Run outcome projection", () => {
 
       const activity = projectThread(events).entries.find((entry) => entry.kind === "activity");
 
-      expect(activity).toMatchObject({ agent: "Dev", settled: false, status: "running" });
+      expect(activity).toMatchObject({
+        agent: { name: "Dev" },
+        settled: false,
+        status: "running",
+      });
 
       append("reply", { type: "message-end", messageId: "log" });
 
@@ -718,7 +768,7 @@ describe("agents in the chat", () => {
         entry.kind === "message"
           ? [[entry.text, entry.author.type, entry.rootRunId, entry.agentReply, entry.complete]]
           : entry.kind === "activity"
-            ? [["activity", entry.agent, entry.tools.length]]
+            ? [["activity", entry.agent?.name, entry.tools.length]]
             : [[entry.kind]],
       ),
     ).toEqual([

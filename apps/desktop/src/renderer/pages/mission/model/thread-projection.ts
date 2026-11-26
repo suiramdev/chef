@@ -61,7 +61,8 @@ export type EffortChange = Pick<
 export type ActivityStep =
   | { kind: "tool"; callId: string }
   | { kind: "narration"; id: string; text: string }
-  | { kind: "thinking"; id: string; text: string }
+  | { kind: "thinking"; id: string; text: string; startedAt: string; endedAt: string }
+  | { kind: "sent"; id: string; text: string }
   | ({ kind: "effort"; id: string } & EffortChange);
 
 export type PrimaryActivity = {
@@ -73,9 +74,17 @@ export type PrimaryActivity = {
   settled: boolean;
   agent: AgentReference | null;
   tools: Array<
-    { -readonly [Key in keyof ToolActivity]: ToolActivity[Key] } & { awaitingApproval: boolean }
+    { -readonly [Key in keyof ToolActivity]: ToolActivity[Key] } & {
+      awaitingApproval: boolean;
+      startedAt: string;
+      endedAt: string | null;
+    }
   >;
   steps: ActivityStep[];
+  // SAFETY: event times, so the trace can say how long the agent and each step took without a clock of its own.
+  startedAt: string;
+  updatedAt: string;
+  endedAt: string | null;
 };
 
 export type ThreadNotice = {
@@ -101,9 +110,6 @@ const terminal = (status: ThreadStatus) =>
   ["completed", "failed", "cancelled", "interrupted"].includes(status);
 
 const failed = (status: ThreadStatus) => status === "failed" || status === "interrupted";
-
-const endsFold = (entry: ThreadProjection["entries"][number]): entry is ThreadMessage =>
-  entry.kind === "message" && entry.sent;
 
 function turnsThatSent(entries: ThreadProjection["entries"]): {
   readonly turns: ReadonlySet<string>;
@@ -147,8 +153,9 @@ function foldWorkIntoOneActivityPerRun(
   );
 
   const sending = turnsThatSent(entries);
-  const endedFolds = new Map<string, number>();
   const folded = new Map<string, PrimaryActivity>();
+  const lastSent = new Map<string, ThreadMessage>();
+  const anchors = new Map<PrimaryActivity, ThreadMessage>();
   const result: ThreadProjection["entries"] = [];
 
   for (const entry of entries) {
@@ -166,16 +173,22 @@ function foldWorkIntoOneActivityPerRun(
         ? entry
         : undefined;
 
-    if (endsFold(entry)) endedFolds.set(entry.turn, (endedFolds.get(entry.turn) ?? 0) + 1);
-
     if (!part) {
+      if (entry.kind === "message" && entry.sent) {
+        lastSent.set(entry.turn, entry);
+        const working = folded.get(`${entry.turn}:activity`);
+
+        // SAFETY: a message sent once work has begun is marked in the chain of thought where it went out; an acknowledgement before any work has nothing to mark.
+        if (working && working.steps.length > 0)
+          working.steps.push({ kind: "sent", id: `${entry.id}:sent`, text: entry.text });
+      }
+
       result.push(entry);
 
       continue;
     }
 
-    const group = endedFolds.get(part.turn) ?? 0;
-    const key = group ? `${part.turn}:activity:${group}` : `${part.turn}:activity`;
+    const key = `${part.turn}:activity`;
     let activity = folded.get(key);
 
     if (!activity) {
@@ -194,11 +207,20 @@ function foldWorkIntoOneActivityPerRun(
               : null,
         tools: [],
         steps: [],
+        startedAt: part.kind === "activity" ? part.startedAt : part.createdAt,
+        updatedAt: part.kind === "activity" ? part.updatedAt : part.createdAt,
+        endedAt: part.kind === "activity" ? part.endedAt : null,
       };
 
       folded.set(key, activity);
+
       result.push(activity);
     }
+
+    const working = part.kind === "activity" && part.steps.length > 0;
+    const sentBefore = lastSent.get(part.turn);
+
+    if (working && sentBefore) anchors.set(activity, sentBefore);
 
     if (part.kind === "message") {
       activity.steps.push({ kind: "narration", id: part.id, text: part.text });
@@ -209,8 +231,16 @@ function foldWorkIntoOneActivityPerRun(
 
     activity.status = part.status;
     activity.settled &&= part.settled;
+    activity.updatedAt = part.updatedAt;
+    activity.endedAt = part.endedAt;
     activity.tools.push(...part.tools);
     activity.steps.push(...part.steps);
+  }
+
+  // SAFETY: a sent message never splits the chain of thought: the turn keeps one fold, placed below the last message sent while work was still going on, so only the final output stays below it.
+  for (const [activity, anchor] of anchors) {
+    result.splice(result.indexOf(activity), 1);
+    result.splice(result.indexOf(anchor) + 1, 0, activity);
   }
 
   return result;
@@ -235,6 +265,13 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
   };
 
   function follow(segment: ThreadMessage | PrimaryActivity) {
+    // SAFETY: sending a message is a step of the chain of thought, not its end, so the work before it stays live until the agent actually moves on.
+    if (segment.kind === "message" && segment.sent) {
+      entries.push(segment);
+
+      return;
+    }
+
     const previous = latest.get(segment.turn);
 
     if (previous?.kind === "message") {
@@ -246,11 +283,16 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
     entries.push(segment);
   }
 
-  function activityFor(runId: string) {
+  function activityFor(runId: string, at: string) {
     const last = entries.at(-1);
     const turn = turnOf(runId);
 
-    if (last?.kind === "activity" && last.turn === turn) return last;
+    if (last?.kind === "activity" && last.turn === turn) {
+      last.updatedAt = at;
+
+      return last;
+    }
+
     const groups = activities.get(runId) ?? [];
     const activity: PrimaryActivity = {
       kind: "activity",
@@ -262,6 +304,9 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
       agent: replies.get(runId)?.agent ?? null,
       tools: [],
       steps: [],
+      startedAt: at,
+      updatedAt: at,
+      endedAt: null,
     };
 
     groups.push(activity);
@@ -271,13 +316,15 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
     return activity;
   }
 
-  function settleRun(runId: string, runStatus: ThreadStatus) {
+  function settleRun(runId: string, runStatus: ThreadStatus, at: string) {
     const groups = activities.get(runId);
 
     if (groups) for (const activity of groups) activity.status = runStatus;
-    else if (!terminal(runStatus)) activityFor(runId).status = runStatus;
+    else if (!terminal(runStatus)) activityFor(runId, at).status = runStatus;
 
     if (!terminal(runStatus)) return;
+
+    for (const activity of groups ?? []) activity.endedAt ??= at;
 
     for (const entry of entries)
       if (entry.kind === "message" && entry.runId === runId) {
@@ -315,9 +362,13 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         const key = `${event.runId}:${event.callId}`;
         const tool = tools.get(key);
 
+        const done = event.status === "completed" || event.status === "failed";
+
         if (tool) {
           tool.status = event.status;
           tool.operation = event.operation;
+
+          if (done) tool.endedAt ??= event.createdAt;
         } else {
           const started = {
             callId: event.callId,
@@ -325,9 +376,11 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
             status: event.status,
             operation: event.operation,
             awaitingApproval: false,
+            startedAt: event.createdAt,
+            endedAt: done ? event.createdAt : null,
           };
 
-          const activity = activityFor(event.runId);
+          const activity = activityFor(event.runId, event.createdAt);
           activity.tools.push(started);
           activity.steps.push({ kind: "tool", callId: event.callId });
           tools.set(key, started);
@@ -337,15 +390,19 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
       }
       case "thinking-delta": {
         if (delegation) break;
-        const activity = activityFor(event.runId);
+        const activity = activityFor(event.runId, event.createdAt);
         const last = activity.steps.at(-1);
 
-        if (last?.kind === "thinking") last.text += event.text;
-        else
+        if (last?.kind === "thinking") {
+          last.text += event.text;
+          last.endedAt = event.createdAt;
+        } else
           activity.steps.push({
             kind: "thinking",
             id: `${activity.id}:${activity.steps.length}`,
             text: event.text,
+            startedAt: event.createdAt,
+            endedAt: event.createdAt,
           });
 
         break;
@@ -364,7 +421,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           break;
         }
 
-        const activity = activityFor(event.runId);
+        const activity = activityFor(event.runId, event.createdAt);
 
         activity.steps.push({
           kind: "effort",
@@ -532,7 +589,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         const reply = replies.get(event.runId);
 
         if (reply) {
-          settleRun(event.runId, event.status);
+          settleRun(event.runId, event.status, event.createdAt);
 
           if (terminal(event.status)) {
             dropApprovals(event.runId);
@@ -561,7 +618,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
 
         status = event.status;
         statusMessage = event.message;
-        settleRun(event.runId, event.status);
+        settleRun(event.runId, event.status, event.createdAt);
 
         if (terminal(event.status)) approvals.clear();
 
