@@ -21,7 +21,6 @@ import { type AgentAvatarId, type AgentReference, type Bot, piAvatar } from "@ch
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import {
   AgentTrace,
-  AgentTraceAgent,
   AgentTraceChip,
   AgentTraceChips,
   AgentTraceCode,
@@ -370,10 +369,6 @@ function TraceSummaryLine({
 
   const live = view.outcome === "working" || view.outcome === "waiting";
 
-  const who = (
-    <AgentTraceAgent avatar={<AgentAvatar avatar={agent.avatar} />}>{agent.name}</AgentTraceAgent>
-  );
-
   // SAFETY: working and waiting share one persistent live region whose content swaps inside it, so moving to an approval wait is announced instead of lost with a remounted region.
   return (
     <AgentTraceSwap value={live ? "live" : view.outcome}>
@@ -412,7 +407,6 @@ function TraceSummaryLine({
 
           return (
             <>
-              {who}
               <AgentTraceOutcome
                 tone={tone}
                 icon={<Icon aria-hidden="true" />}
@@ -423,8 +417,7 @@ function TraceSummaryLine({
         }),
         Match.orElse(() => (
           <>
-            {who}
-            <span>{`${view.thoughtOnly ? "thought" : "worked"} for ${took}`}</span>
+            <span>{`${view.thoughtOnly ? "Thought" : "Worked"} for ${took}`}</span>
             <TraceChips summary={view.summary} identify={identify} />
           </>
         )),

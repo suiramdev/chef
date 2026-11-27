@@ -232,7 +232,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     );
 
     const trace = window.getByRole("region", { name: "Dev activity", exact: true });
-    const toggle = trace.getByRole("button", { name: /^Dev worked for / });
+    const toggle = trace.getByRole("button", { name: /^Worked for / });
 
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(toggle).toContainText("Reviewer");
@@ -304,9 +304,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     const sent = window.getByRole("article", { name: "You message", exact: true }).last();
 
-    await expect(sent.locator('[data-slot="message-recipients"]')).toHaveText("To Dev", {
-      useInnerText: true,
-    });
+    await expect(sent.locator('[data-slot="message-recipients"]')).toHaveCount(0);
 
     await expect(recipient).toHaveAccessibleName("Message to Dev");
 

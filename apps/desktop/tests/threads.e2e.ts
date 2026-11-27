@@ -2756,7 +2756,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     await desktop.screenshot(proof("primary-tool-error-before-answer.png"));
     pi.server.release("primary-answer");
-    const summary = activity.first().getByRole("button", { name: /^Pi worked for / });
+    const summary = activity.first().getByRole("button", { name: /^Worked for / });
 
     await expect(summary).toHaveAttribute("aria-expanded", "true");
     await expect(
@@ -2922,7 +2922,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     const restored = reopened.getByRole("region", { name: "Agent activity", exact: true });
 
     await expect(restored).toHaveCount(3);
-    await expect(restored.first().getByRole("button", { name: /^Pi worked for / })).toBeVisible();
+    await expect(restored.first().getByRole("button", { name: /^Worked for / })).toBeVisible();
     await expect(restored.nth(1).getByRole("button", { name: /^Pi stopped after / })).toBeVisible();
 
     await restored
@@ -2993,7 +2993,7 @@ test("a primary Run folds its narration and tools into one collapsed activity in
       await expect(answers).toHaveCount(1);
       await expect(activity.getByRole("listitem")).toHaveCount(0);
 
-      const summary = activity.getByRole("button", { name: /^Pi worked for / });
+      const summary = activity.getByRole("button", { name: /^Worked for / });
 
       await expect(summary).toHaveAttribute("aria-expanded", "false");
 
@@ -3069,7 +3069,7 @@ test("an agent's sent messages are bubbles of their own around one unbroken chai
       await expect(log.locator('article[data-from="assistant"]')).toHaveCount(2);
       await expect(log).not.toContainText("I sent the answer.");
 
-      const work = sections.nth(1).getByRole("button", { name: /^Pi worked for / });
+      const work = sections.nth(1).getByRole("button", { name: /^Worked for / });
 
       await work.click();
 
@@ -3225,7 +3225,7 @@ test("primary tool approval shows its correlated wait and denial remains a faile
     }, waiting.activity);
 
     await approval.getByRole("button", { name: "Deny", exact: true }).click();
-    const summary = activity.getByRole("button", { name: /^Pi worked for / });
+    const summary = activity.getByRole("button", { name: /^Worked for / });
 
     await expect(summary).toHaveAttribute("aria-expanded", "true");
     await expect(activity.getByRole("listitem")).toContainText("Failed");

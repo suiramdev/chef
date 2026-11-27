@@ -69,7 +69,7 @@ test("the New mission composer picks exactly one agent to talk to, that agent an
       window
         .getByRole("article", { name: "You message", exact: true })
         .locator('[data-slot="message-recipients"]'),
-    ).toContainText("Reviewer");
+    ).toHaveCount(0);
 
     await expect(window.getByRole("button", { name: /^Message to / })).toHaveAccessibleName(
       "Message to Reviewer",

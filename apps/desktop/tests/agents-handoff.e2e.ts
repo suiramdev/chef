@@ -114,7 +114,7 @@ test("an agent passes work on to another, which passes it on again; the exchange
       timeout: 30_000,
     });
 
-    await expect(toggle).toHaveAccessibleName(/^Dev worked for /);
+    await expect(toggle).toHaveAccessibleName(/^Worked for /);
     await expect(toggle).toContainText("Reviewer");
 
     if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();

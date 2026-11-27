@@ -4,7 +4,6 @@ import {
   type AgentAvatarId,
   botAvailableIn,
   type Bot,
-  nameList,
   piAvatar,
   type Recipient,
   replyExcerptLimit,
@@ -72,7 +71,7 @@ import {
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { promptDelivery } from "../model/prompt-delivery";
-import { addressedRecipients, pickedRecipient, replyRecipient } from "../model/recipients";
+import { pickedRecipient, replyRecipient } from "../model/recipients";
 import { rewindBlocker } from "../model/rewind";
 import type {
   ThreadMessage,
@@ -172,40 +171,6 @@ const TranscriptNotice = memo(function TranscriptNotice({ notice }: { notice: Th
   );
 });
 
-function recipientsOf(
-  message: ThreadMessage,
-  bots: ReadonlyArray<Pick<Bot, "id" | "name" | "avatar">>,
-): AgentIdentity[] | null {
-  if (message.role !== "user") return null;
-  const recipients = addressedRecipients(message.context);
-
-  if (!recipients.some((recipient) => recipient.type === "bot")) return null;
-  const names = recipientNames(recipients, bots);
-
-  return recipients.map((recipient, index) => ({
-    name: names[index]!,
-    avatar: agentAvatarFor(recipient, bots),
-  }));
-}
-
-function RecipientsLabel({ recipients }: { recipients: ReadonlyArray<AgentIdentity> }) {
-  return (
-    <p
-      data-slot="message-recipients"
-      aria-label={`To ${nameList(recipients.map((recipient) => recipient.name))}`}
-      className="flex flex-wrap items-baseline gap-x-1 text-xs text-muted-foreground"
-    >
-      To
-      {recipients.map((recipient, index) => (
-        <Fragment key={index}>
-          {index > 0 && (index === recipients.length - 1 ? " and " : ", ")}
-          <AgentName agent={recipient} />
-        </Fragment>
-      ))}
-    </p>
-  );
-}
-
 // SAFETY: props stay identical for a settled message, so a streaming thread re-renders only the message that is still growing.
 const TranscriptMessage = memo(function TranscriptMessage({
   message,
@@ -214,7 +179,6 @@ const TranscriptMessage = memo(function TranscriptMessage({
   showAuthor,
   continued,
   avatar,
-  bots,
   live,
   streaming,
   repositories,
@@ -228,7 +192,6 @@ const TranscriptMessage = memo(function TranscriptMessage({
   showAuthor: boolean;
   continued: boolean;
   avatar: AgentAvatarId | null;
-  bots: ReadonlyArray<Pick<Bot, "id" | "name" | "avatar">>;
   live: boolean;
   streaming: boolean;
   repositories: Project["repositories"];
@@ -236,8 +199,6 @@ const TranscriptMessage = memo(function TranscriptMessage({
   onReply(message: ThreadMessage): void;
   onRewind(message: ThreadMessage): Promise<boolean>;
 }) {
-  const recipients = useMemo(() => recipientsOf(message, bots), [message, bots]);
-
   return (
     <Message
       from={message.role}
@@ -259,7 +220,6 @@ const TranscriptMessage = memo(function TranscriptMessage({
       }
       context={
         <>
-          {recipients && <RecipientsLabel recipients={recipients} />}
           {message.context && (
             <MessageAttachments missionId={missionId} attachments={message.context.attachments} />
           )}
@@ -429,7 +389,6 @@ const ThreadTranscript = memo(function ThreadTranscript({
                   avatar={
                     message.author.type === "person" ? null : agentAvatarFor(message.author, bots)
                   }
-                  bots={bots}
                   live={live}
                   streaming={live && !message.responseError && !thread.loading && !thread.error}
                   repositories={project?.repositories ?? noRepositories}
