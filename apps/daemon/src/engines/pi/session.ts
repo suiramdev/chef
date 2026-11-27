@@ -1,6 +1,6 @@
-import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 
+import { showUiToolName } from "@chef/domain";
 import {
   Cause,
   Data,
@@ -43,7 +43,6 @@ import {
   resultTool,
   resultToolName,
   showTool,
-  showToolName,
   type ChefBridge,
 } from "./chef-tools";
 import { confirmNo, confirmYes, type PiDialogHandler } from "./extension-ui";
@@ -169,40 +168,12 @@ export const openPiSession = (
     let openQuestions = 0;
     const hasOpenQuestion = () => openQuestions > 0;
     const messaging = input.messaging === true && input.tools === undefined && !input.schema;
-    let reservedInterfaces = 0;
-
-    const emitEvent = (event: EngineEvent) => Queue.offerUnsafe(queue, Envelope.Event({ event }));
-
-    // SAFETY: the cap counts per turn, the agent's reply to one prompt; a call reserves its place when it starts streaming, so one past the cap never shows, and a withdrawn call frees its place.
-    const admitInterface = () => {
-      if (!input.interfaces || reservedInterfaces >= input.interfaces.limit) return false;
-
-      reservedInterfaces += 1;
-
-      return true;
-    };
 
     const streamedInterfaces = interfaceStream({
-      toolName: showToolName,
-      admit: admitInterface,
-      emit: emitEvent,
+      toolName: showUiToolName,
+      limit: input.interfaces?.limit ?? 0,
+      emit: (event) => Queue.offerUnsafe(queue, Envelope.Event({ event })),
     });
-
-    const interfaceCalls = {
-      show: (callId: string, title: string, program: string) => {
-        if (!streamedInterfaces.admitted(callId) && !admitInterface()) return false;
-
-        emitEvent({ type: "interface.shown", interfaceId: randomUUID(), callId, title, program });
-
-        return true;
-      },
-      withdraw: (callId: string) => {
-        if (!streamedInterfaces.admitted(callId)) return;
-
-        reservedInterfaces -= 1;
-        emitEvent({ type: "interface.withdrawn", callId });
-      },
-    };
 
     const ask = (request: AgentApprovalRequest) => {
       const requestId = String(++requests);
@@ -303,7 +274,7 @@ export const openPiSession = (
       ...(messaging ? [messageTool({ send: gateSentMessage })] : []),
       ...(input.agents && input.agents.roster.length > 0 ? [consultTool(input.agents)] : []),
       ...(input.interfaces
-        ? [referenceTool(input.interfaces), showTool(input.interfaces, interfaceCalls)]
+        ? [referenceTool(input.interfaces), showTool(input.interfaces, streamedInterfaces)]
         : []),
       ...(effortControl ? [effortTool(effortControl)] : []),
       ...(input.agentManager && extensions ? agentTools(input.agentManager) : []),
@@ -646,7 +617,6 @@ export const openPiSession = (
           state = beginPiTurn(state);
           submitted = Option.none();
           rejected = 0;
-          reservedInterfaces = 0;
           streamedInterfaces.reset();
 
           offer([

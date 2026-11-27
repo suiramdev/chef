@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // SAFETY: lang-core sends runtime telemetry only when opted in; force it off anyway, generation must stay offline.
@@ -7,10 +7,6 @@ process.env.OPENUI_TELEMETRY_DISABLED = "1";
 
 const { generateSystemPrompt } = await import("@openuidev/lang-core");
 const { openuiLibrary, openuiPromptOptions } = await import("@openuidev/react-ui/genui-lib");
-
-// SAFETY: the version is pinned exactly here and in the desktop, so both sides read the same library.
-const version = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"))
-  .devDependencies["@openuidev/react-ui"];
 
 // SAFETY: a coding agent must never invent data; and Chef gives generated UI no Query()/Mutation() tools.
 const unsupportedRule = /plausible data|Query|Mutation|@Run/;
@@ -36,7 +32,7 @@ const schemaFile = fileURLToPath(new URL("../src/threads/openui-library.json", i
 
 writeFileSync(
   referenceFile,
-  `export const openuiReferenceSource =\n  "@openuidev/react-ui@${version} openuiLibrary, via tooling/openui-reference.mjs";\n\nexport const openuiLibraryRoot = ${JSON.stringify(openuiLibrary.root)};\n\nexport const openuiReference = \`${literal}\`;\n`,
+  `export const openuiLibraryRoot = ${JSON.stringify(openuiLibrary.root)};\n\nexport const openuiReference = \`${literal}\`;\n`,
 );
 
 writeFileSync(schemaFile, `${JSON.stringify(openuiLibrary.toJSONSchema(), null, 2)}\n`);

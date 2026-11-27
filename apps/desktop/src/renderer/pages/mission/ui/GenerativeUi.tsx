@@ -21,17 +21,19 @@ const isOpenableUrl = Schema.is(Schema.String.check(Schema.isPattern(/^(https?:|
 // SAFETY: a streaming program reports errors on every chunk, and the daemon validates the finished one; one that still renders nothing falls back to its source.
 const ignoreErrors = () => {};
 
+export interface GenerativeUiProps {
+  title: string;
+  program: string;
+  streaming: boolean;
+  onPrompt?: (prompt: string) => void;
+}
+
 export const GenerativeUi = memo(function GenerativeUi({
   title,
   program,
   streaming,
   onPrompt,
-}: {
-  title: string;
-  program: string;
-  streaming: boolean;
-  onPrompt?: (prompt: string) => void;
-}) {
+}: GenerativeUiProps) {
   const { resolvedTheme } = useTheme();
   const [renderable, setRenderable] = useState(true);
 

@@ -3,6 +3,7 @@ import { Component, lazy, Suspense, type ReactNode } from "react";
 
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import { interfaceSource } from "../lib/interface-source";
+import type { GenerativeUiProps } from "./GenerativeUi";
 
 // SAFETY: OpenUI's runtime and components load only when a thread holds an interface, keeping them out of startup.
 const GenerativeUi = lazy(() =>
@@ -28,17 +29,7 @@ class SourceOnFailure extends Component<
   }
 }
 
-export function GenerativeUiBlock({
-  title,
-  program,
-  streaming,
-  onPrompt,
-}: {
-  title: string;
-  program: string;
-  streaming: boolean;
-  onPrompt?: (prompt: string) => void;
-}) {
+export function GenerativeUiBlock({ title, program, streaming, onPrompt }: GenerativeUiProps) {
   return (
     <SourceOnFailure program={program}>
       <Suspense fallback={<ThinkingShimmer>Loading interface…</ThinkingShimmer>}>

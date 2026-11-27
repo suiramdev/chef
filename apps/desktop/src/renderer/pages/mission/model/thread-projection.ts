@@ -97,7 +97,6 @@ export type ThreadInterface = {
   runId: string;
   title: string;
   program: string;
-  // SAFETY: "streaming" while the agent writes it, "shown" once the daemon accepted it, "withdrawn" when refused or never finished.
   status: "streaming" | "shown" | "withdrawn";
 };
 
@@ -122,6 +121,8 @@ export type ThreadProjection = {
 
 const terminal = (status: ThreadStatus) =>
   ["completed", "failed", "cancelled", "interrupted"].includes(status);
+
+const draftKey = (runId: string, callId: string) => `${runId}:${callId}`;
 
 const failed = (status: ThreadStatus) => status === "failed" || status === "interrupted";
 
@@ -681,7 +682,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         if (delegation) break;
         const draft: ThreadInterface = {
           kind: "interface",
-          id: `${event.runId}:${event.callId}`,
+          id: draftKey(event.runId, event.callId),
           runId: event.runId,
           title: event.title ?? "",
           program: "",
@@ -694,7 +695,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         break;
       }
       case "interface-delta": {
-        const draft = drafts.get(`${event.runId}:${event.callId}`);
+        const draft = drafts.get(draftKey(event.runId, event.callId));
 
         if (draft) draft.program += event.text;
         break;
@@ -702,7 +703,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
       case "interface": {
         if (delegation) break;
         // SAFETY: the accepted program replaces its streamed draft in place, keeping its position and key.
-        const draft = event.callId ? drafts.get(`${event.runId}:${event.callId}`) : undefined;
+        const draft = event.callId ? drafts.get(draftKey(event.runId, event.callId)) : undefined;
 
         if (draft) {
           draft.title = event.title;
@@ -721,7 +722,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         break;
       }
       case "interface-withdrawn": {
-        const draft = drafts.get(`${event.runId}:${event.callId}`);
+        const draft = drafts.get(draftKey(event.runId, event.callId));
 
         if (draft) draft.status = "withdrawn";
         break;

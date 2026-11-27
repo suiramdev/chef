@@ -51,14 +51,17 @@ export interface EventProjector {
   ) => Effect.Effect<boolean, unknown>;
 }
 
-type DeltaType = "message-delta" | "thinking-delta" | "interface-delta";
+type Delta =
+  | { readonly type: "message-delta" }
+  | { readonly type: "thinking-delta" }
+  | { readonly type: "interface-delta"; readonly callId: string };
 
-interface Buffer {
-  readonly type: DeltaType;
-  // SAFETY: an interface delta belongs to one tool call; deltas of different calls never share a buffer.
-  readonly callId: string | undefined;
-  text: string;
-}
+type Buffer = Delta & { text: string };
+
+const sameDelta = (left: Delta, right: Delta) =>
+  left.type === "interface-delta"
+    ? right.type === "interface-delta" && left.callId === right.callId
+    : left.type === right.type;
 
 function slices(text: string): string[] {
   const parts: string[] = [];
@@ -79,12 +82,14 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
   // SAFETY: each flush starts a new epoch, so a stale window timer never persists a later buffer early.
   let epoch = 0;
 
-  const delta = (pending: Buffer, text: string): EventBody =>
-    pending.type === "message-delta"
-      ? { type: "message-delta", messageId, text }
-      : pending.type === "interface-delta" && pending.callId !== undefined
-        ? { type: "interface-delta", callId: pending.callId, text }
-        : { type: "thinking-delta", text };
+  const delta = (pending: Delta, text: string): EventBody =>
+    Match.value(pending).pipe(
+      Match.discriminatorsExhaustive("type")({
+        "message-delta": (): EventBody => ({ type: "message-delta", messageId, text }),
+        "thinking-delta": (): EventBody => ({ type: "thinking-delta", text }),
+        "interface-delta": ({ callId }): EventBody => ({ type: "interface-delta", callId, text }),
+      }),
+    );
 
   const attribution = options.author ? { author: options.author } : undefined;
   const messageStart = (id: string, extra: { sent?: true } = {}): EventBody => ({
@@ -133,20 +138,18 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
     );
 
   const append = (
-    type: DeltaType,
+    kind: Delta,
     text: string,
     scope: Scope.Scope,
     failed: Deferred.Deferred<never, unknown>,
-    callId?: string,
   ) =>
     Semaphore.withPermit(
       lock,
       Effect.gen(function* () {
         if (!text) return;
-        if (buffered && (buffered.type !== type || buffered.callId !== callId))
-          yield* persistBuffer;
+        if (buffered && !sameDelta(buffered, kind)) yield* persistBuffer;
 
-        if (type === "message-delta") {
+        if (kind.type === "message-delta") {
           if (!started) {
             yield* options.emit([messageStart(messageId)]);
 
@@ -161,7 +164,7 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
         else {
           const scheduled = epoch;
 
-          buffered = { type, callId, text };
+          buffered = { ...kind, text };
           yield* Effect.sleep(window).pipe(
             Effect.andThen(
               Semaphore.withPermit(
@@ -193,14 +196,14 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
             ? Effect.andThen(flush, options.checkpoint(sessionId, checkpoint))
             : Effect.void,
         "turn.started": () => flush,
-        "message.delta": ({ text }) => append("message-delta", text, scope, failed),
+        "message.delta": ({ text }) => append({ type: "message-delta" }, text, scope, failed),
         "message.sent": ({ text }) => sendMessage(text),
-        "reasoning.delta": ({ text }) => append("thinking-delta", text, scope, failed),
+        "reasoning.delta": ({ text }) => append({ type: "thinking-delta" }, text, scope, failed),
         "tool.updated": ({ activity }) => emitNow([{ type: "tool-activity", ...activity }]),
         "interface.started": ({ callId, title }) =>
           emitNow([{ type: "interface-started", callId, title }]),
         "interface.delta": ({ callId, text }) =>
-          append("interface-delta", text, scope, failed, callId),
+          append({ type: "interface-delta", callId }, text, scope, failed),
         "interface.shown": ({ interfaceId, callId, title, program }) =>
           emitNow([{ type: "interface", interfaceId, callId, title, program }]),
         "interface.withdrawn": ({ callId }) => emitNow([{ type: "interface-withdrawn", callId }]),

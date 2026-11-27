@@ -81,7 +81,6 @@ export interface AgentManager {
   remove(agent: string): Promise<AgentToolReply>;
 }
 
-// SAFETY: the interfaces a run may show the user: the language reference loaded on demand, a per-reply cap, and a validator whose message tells the agent what to fix.
 export interface AgentInterfaces {
   readonly reference: string;
   readonly limit: number;

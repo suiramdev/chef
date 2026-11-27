@@ -338,8 +338,15 @@ export const interfaceTitleLimit = 120;
 
 export const interfacesPerReply = 2;
 
+export const openuiReferenceToolName = "openui_reference";
+
+export const showUiToolName = "show_ui";
+
 // SAFETY: Chef's own presentation tools; a thread shows what they produce, never them as agent work.
-export const generativeUiToolNames: ReadonlySet<string> = new Set(["openui_reference", "show_ui"]);
+export const generativeUiToolNames: ReadonlySet<string> = new Set([
+  openuiReferenceToolName,
+  showUiToolName,
+]);
 
 export const AgentModel = Schema.Struct({
   id: ModelId,

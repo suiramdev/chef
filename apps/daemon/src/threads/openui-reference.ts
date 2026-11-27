@@ -1,6 +1,3 @@
-export const openuiReferenceSource =
-  "@openuidev/react-ui@0.18.9 openuiLibrary, via tooling/openui-reference.mjs";
-
 export const openuiLibraryRoot = "Stack";
 
 export const openuiReference = `# OpenUI Lang reference

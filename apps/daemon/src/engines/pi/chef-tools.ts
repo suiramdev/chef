@@ -7,6 +7,8 @@ import {
   effortNoteLimit,
   interfaceProgramLimit,
   interfaceTitleLimit,
+  openuiReferenceToolName,
+  showUiToolName,
 } from "@chef/domain";
 import { Effect, Option, Schema } from "effect";
 
@@ -53,8 +55,6 @@ export const resultToolName = "submit_result";
 export const messageToolName = "send_message";
 
 const sentMessageLimit = 32768;
-const referenceToolName = "openui_reference";
-export const showToolName = "show_ui";
 
 const commandTools: ReadonlySet<string> = new Set(["bash", "powershell"]);
 const editTools: ReadonlySet<string> = new Set(["edit", "write"]);
@@ -68,8 +68,8 @@ const answeredTools: ReadonlySet<string> = new Set([
   resultToolName,
   effortToolName,
   messageToolName,
-  referenceToolName,
-  showToolName,
+  openuiReferenceToolName,
+  showUiToolName,
 ]);
 
 const readOnlyTools: ReadonlySet<string> = new Set([listAgentsToolName]);
@@ -343,7 +343,7 @@ export const effortTool = (control: AgentEffortControl): PiTool => ({
 });
 
 export const referenceTool = (interfaces: AgentInterfaces): PiTool => ({
-  name: referenceToolName,
+  name: openuiReferenceToolName,
   label: "OpenUI reference",
   description:
     "Read the OpenUI Lang reference: syntax, every component's signature, actions and examples. Call it once before your first show_ui in a conversation.",
@@ -360,7 +360,7 @@ export interface InterfaceCalls {
 }
 
 export const showTool = (interfaces: AgentInterfaces, calls: InterfaceCalls): PiTool => ({
-  name: showToolName,
+  name: showUiToolName,
   label: "Show interface",
   description: `Show the user an interactive interface written in OpenUI Lang, composed from any OpenUI components, in the chat. Follow Chef's interface rules: default to text, at most ${interfaces.limit} per reply, real data only, and never restate it in your messages. Call openui_reference first.`,
   promptSnippet: "Show the user an interactive interface written in OpenUI Lang.",

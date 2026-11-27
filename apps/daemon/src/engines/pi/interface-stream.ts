@@ -1,6 +1,9 @@
+import { randomUUID } from "node:crypto";
+
 import { Option, Schema } from "effect";
 
 import type { EngineEvent } from "../engine";
+import type { InterfaceCalls } from "./chef-tools";
 import type { PiAgentSession } from "./sdk";
 
 type PiSessionEvent = Parameters<Parameters<PiAgentSession["subscribe"]>[0]>[0];
@@ -36,19 +39,29 @@ interface StreamedCall {
   program: string;
 }
 
-export interface InterfaceStream {
+export interface InterfaceStream extends InterfaceCalls {
   readonly observe: (event: PiSessionEvent) => void;
-  readonly admitted: (callId: string) => boolean;
   readonly reset: () => void;
 }
 
-// SAFETY: a show_ui call streams only when `admit` reserves it a place under the reply's interface cap, so a call Chef will refuse never appears; the program only ever grows, as Pi's partial parse only appends.
+// SAFETY: the cap counts per turn, the agent's reply to one prompt. A show_ui call reserves its place when it starts streaming and streams only then, so one past the cap never appears; a withdrawn call frees its place. The program only ever grows, as Pi's partial parse only appends.
 export function interfaceStream(options: {
   readonly toolName: string;
-  readonly admit: () => boolean;
+  readonly limit: number;
   readonly emit: (event: EngineEvent) => void;
 }): InterfaceStream {
   const calls = new Map<string, StreamedCall>();
+  let reserved = 0;
+
+  const admit = () => {
+    if (reserved >= options.limit) return false;
+
+    reserved += 1;
+
+    return true;
+  };
+
+  const admitted = (callId: string) => calls.get(callId)?.admitted ?? false;
 
   return {
     observe: (event) => {
@@ -62,7 +75,7 @@ export function interfaceStream(options: {
       let state = calls.get(call.id);
 
       if (!state) {
-        state = { admitted: options.admit(), started: false, program: "" };
+        state = { admitted: admit(), started: false, program: "" };
         calls.set(call.id, state);
       }
 
@@ -85,7 +98,22 @@ export function interfaceStream(options: {
         state.program = program;
       }
     },
-    admitted: (callId) => calls.get(callId)?.admitted ?? false,
-    reset: () => calls.clear(),
+    show: (callId, title, program) => {
+      if (!admitted(callId) && !admit()) return false;
+
+      options.emit({ type: "interface.shown", interfaceId: randomUUID(), callId, title, program });
+
+      return true;
+    },
+    withdraw: (callId) => {
+      if (!admitted(callId)) return;
+
+      reserved -= 1;
+      options.emit({ type: "interface.withdrawn", callId });
+    },
+    reset: () => {
+      reserved = 0;
+      calls.clear();
+    },
   };
 }
