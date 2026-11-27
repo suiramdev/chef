@@ -52,8 +52,8 @@ const ended = (text: string): Promise<AgentToolReply> => Promise.resolve({ text,
 const forwardedAgents = (bindings: RunBindings, agents: AgentConsult): AgentConsult => ({
   description: agents.description,
   roster: agents.roster,
-  ask: (agent, message, signal) =>
-    bindings.agents?.ask(agent, message, signal) ??
+  ask: (agent, message, signal, callId) =>
+    bindings.agents?.ask(agent, message, signal, callId) ??
     ended("The run that could ask agents has ended."),
 });
 

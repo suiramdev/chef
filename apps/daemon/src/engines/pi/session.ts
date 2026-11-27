@@ -35,7 +35,6 @@ import {
   consultTool,
   effortTool,
   messageTool,
-  messagingExtension,
   messagingGuidance,
   questionTool,
   resultInstruction,
@@ -164,7 +163,6 @@ export const openPiSession = (
     let rejected = 0;
     let openQuestions = 0;
     const hasOpenQuestion = () => openQuestions > 0;
-    const silence = { quiet: 0 };
     const messaging = input.messaging === true && input.tools === undefined && !input.schema;
 
     const ask = (request: AgentApprovalRequest) => {
@@ -287,12 +285,7 @@ export const openPiSession = (
           tools,
           model,
           thinkingLevel: level,
-          extension: messaging
-            ? async (api) => {
-                await chefExtension(bridge)(api);
-                await messagingExtension(silence)(api);
-              }
-            : chefExtension(bridge),
+          extension: chefExtension(bridge),
           customTools,
           appendSystemPrompt:
             [input.instructions, input.schema ? resultInstruction : undefined]
@@ -609,7 +602,6 @@ export const openPiSession = (
           state = beginPiTurn(state);
           submitted = Option.none();
           rejected = 0;
-          silence.quiet = 0;
 
           offer([
             { type: "turn.started" },

@@ -48,6 +48,12 @@ import {
   useAccountModels,
   type ModelTraits,
 } from "../../../features/select-model";
+import {
+  availableRecipient,
+  RecipientPicker,
+  recipientNames,
+  useMentionedRecipient,
+} from "../../../features/select-recipient";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
 import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
@@ -66,14 +72,7 @@ import {
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { promptDelivery } from "../model/prompt-delivery";
-import {
-  availableRecipients,
-  mentionedRecipients,
-  messageRecipients,
-  recipientKey,
-  recipientNames,
-  replyRecipients,
-} from "../model/recipients";
+import { addressedRecipients, pickedRecipient, replyRecipient } from "../model/recipients";
 import { rewindBlocker } from "../model/rewind";
 import type {
   ThreadMessage,
@@ -96,7 +95,6 @@ import { CookingPan } from "./CookingPan";
 import { MessageActions } from "./MessageActions";
 import { MessageAttachments, useResponseImages } from "./MessageAttachments";
 import { QueuedPrompts, steerUnsupported } from "./QueuedPrompts";
-import { RecipientPicker } from "./RecipientPicker";
 import { RunningSubagents } from "./RunningSubagents";
 import { Message } from "./thread-transcript";
 import { UserMessageText } from "./UserMessageText";
@@ -179,7 +177,7 @@ function recipientsOf(
   bots: ReadonlyArray<Pick<Bot, "id" | "name" | "avatar">>,
 ): AgentIdentity[] | null {
   if (message.role !== "user") return null;
-  const recipients = messageRecipients(message.context);
+  const recipients = addressedRecipients(message.context);
 
   if (!recipients.some((recipient) => recipient.type === "bot")) return null;
   const names = recipientNames(recipients, bots);
@@ -365,11 +363,12 @@ const ThreadTranscript = memo(function ThreadTranscript({
     Match.orElse(() => undefined),
   );
 
+  // SAFETY: the transcript owns one 28px gap between entries. A message with actions already ends in its 28px hover-actions zone, so a trace right after it takes that zone as its gap; the chain of thought then sits 28px from the message above and the entry below.
   return (
     <MessageScroller
       className="h-full"
       navigation="rail"
-      contentClassName="mx-auto w-full max-w-3xl space-y-7 pt-1 pb-10"
+      contentClassName="mx-auto flex w-full max-w-3xl flex-col gap-7 pt-1 pb-10 [&>[data-slot=message]:has([data-slot=message-actions])+[data-slot=run-trace]]:-mt-7"
       smooth={false}
       onFollowChange={onFollowChange}
       viewportRef={viewportRef}
@@ -586,31 +585,20 @@ export function MissionThread({
 
   const lastPromptContext = lastPrompt?.context ?? null;
   const lastPromptKey = `${threadId}:${lastPrompt?.messageId ?? ""}`;
-  const [recipients, setRecipients] = useState<Recipient[]>(() =>
-    messageRecipients(lastPromptContext),
-  );
+  const [recipient, setRecipient] = useState<Recipient>(() => pickedRecipient(lastPromptContext));
 
-  const [recipientsFollow, setRecipientsFollow] = useState(lastPromptKey);
+  const [recipientFollow, setRecipientFollow] = useState(lastPromptKey);
 
-  if (recipientsFollow !== lastPromptKey) {
-    setRecipientsFollow(lastPromptKey);
-    setRecipients(messageRecipients(lastPromptContext));
+  if (recipientFollow !== lastPromptKey) {
+    setRecipientFollow(lastPromptKey);
+    setRecipient(pickedRecipient(lastPromptContext));
   }
 
-  const mentionedAgents = mentionedRecipients(promptContext(prompt, []).mentions);
-  const mentionedKey = mentionedAgents.map(recipientKey).join(",");
-  const [followedMentions, setFollowedMentions] = useState(mentionedKey);
+  useMentionedRecipient(promptContext(prompt, []).mentions, setRecipient);
 
-  if (followedMentions !== mentionedKey) {
-    setFollowedMentions(mentionedKey);
-
-    if (mentionedAgents.length) setRecipients(mentionedAgents);
-  }
-
-  const shownRecipients = availableRecipients(recipients, agents);
-
-  const recipientNamesShown = nameList(recipientNames(shownRecipients, agents));
-  const forBots = shownRecipients.some((recipient) => recipient.type === "bot");
+  const shownRecipient = availableRecipient(recipient, agents);
+  const [recipientName] = recipientNames([shownRecipient], agents);
+  const forBots = shownRecipient.type === "bot";
   const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
@@ -694,9 +682,9 @@ export function MissionThread({
         message.role === "user" ? "you" : harness,
       );
 
-      const continued = replyRecipients(message.author);
+      const continued = replyRecipient(message.author);
 
-      if (continued) setRecipients(continued);
+      if (continued) setRecipient(continued);
       focusComposer.current = true;
       setPrompt((current) => {
         if (current.mentions.some((item) => item.mention.key === mention.key)) return current;
@@ -803,7 +791,7 @@ export function MissionThread({
             prompt: prompt.text,
             context: {
               ...promptContext(prompt, attachments),
-              recipients: shownRecipients,
+              recipients: [shownRecipient],
             },
             model: selection.model,
             effort: selection.traits.effort,
@@ -924,17 +912,17 @@ export function MissionThread({
               onSubmit={() => void send()}
               formLabel="Send message"
               label="Message"
-              placeholder={`Message ${recipientNamesShown}… @ to address another agent`}
+              placeholder={`Message ${recipientName}… @ to address another agent`}
               disabled={sending || !!thread.error}
               blocked={thread.loading}
               error={error}
               controls={
                 <>
                   <RecipientPicker
-                    recipients={shownRecipients}
+                    recipient={shownRecipient}
                     bots={agents}
                     disabled={sending}
-                    onRecipientsChange={setRecipients}
+                    onRecipientChange={setRecipient}
                   />
                   <ComposerControlSeparator />
                   <ModelSelector

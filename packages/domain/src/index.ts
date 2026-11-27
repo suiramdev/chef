@@ -1493,6 +1493,8 @@ export const ThreadEvent = Schema.Union([
     agent: Schema.optional(AgentReference),
     requestedBy: Schema.optional(AgentReference),
     requesterRunId: Schema.optional(UUID),
+    // SAFETY: the requester's ask_agent tool call this consult answers, so the chain of thought shows the exchange in that step.
+    requesterCallId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(256))),
   }),
   Schema.Struct({
     ...ThreadIdentity,

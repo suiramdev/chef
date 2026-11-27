@@ -143,6 +143,7 @@ export function MessageActions({
   return (
     <div
       role="toolbar"
+      data-slot="message-actions"
       aria-label="Message actions"
       className={`flex items-center gap-0.5 opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 motion-reduce:transition-none ${align === "end" ? "flex-row-reverse self-end" : "self-start"}`}
     >

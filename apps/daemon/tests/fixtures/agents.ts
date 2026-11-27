@@ -333,6 +333,20 @@ await runPromise(
             );
 
             assert.deepEqual(
+              relay.map((event) =>
+                threads.events.some(
+                  (tool) =>
+                    tool.type === "tool-activity" &&
+                    tool.runId === event.requesterRunId &&
+                    tool.toolName === "ask_agent" &&
+                    tool.callId === event.requesterCallId,
+                ),
+              ),
+              [true, true, true],
+              "each request records the ask_agent call that made it",
+            );
+
+            assert.deepEqual(
               [builder, ...relay].map((event) => textOf(event.runId)),
               [
                 "Shelf shipped, reviewed and tested.",

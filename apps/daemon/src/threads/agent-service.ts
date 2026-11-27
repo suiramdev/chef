@@ -204,7 +204,7 @@ export class AgentService {
     return {
       description: `Ask another agent of this chat a question, or hand it part of the work, and get its answer back. It works in the same workspaces with the same approvals, reads the chat, and answers you privately; the chat folds the exchange away. The agent you ask may pass part of the work on to another agent in turn, up to ${maxConsultDepth} agents down from the first ask, but never back to an agent waiting on it. At most ${maxActiveConsults} agents answer at once. Agents: ${targets.map(({ reference, bot }) => (bot ? `${bot.name} (${bot.title}: ${bot.description})` : `${reference.name} (the default agent)`)).join("; ")}.`,
       roster: targets.map(({ reference }) => reference.name),
-      ask: async (name, message, signal) => {
+      ask: async (name, message, signal, callId) => {
         const target = targets.find(({ reference }) => sameName(reference.name, name));
 
         if (!target)
@@ -212,7 +212,7 @@ export class AgentService {
             `There is no agent named ${name} in this chat. Ask one of: ${nameList(targets.map(({ reference }) => reference.name))}.`,
           );
 
-        return this.consult(chain, target.bot, message, signal);
+        return this.consult(chain, target.bot, message, signal, callId);
       },
     };
   }
@@ -222,6 +222,7 @@ export class AgentService {
     bot: Bot | null,
     message: string,
     signal: AbortSignal | undefined,
+    callId: string,
   ): Promise<AgentToolReply> {
     const { root, requester, self, stage, waiting } = chain;
     const target = bot ? botReference(bot) : piReference;
@@ -241,13 +242,18 @@ export class AgentService {
         `At most ${maxActiveConsults} agents can answer at once. Wait for an answer, then ask again.`,
       );
 
-    const child = await this.begin(
-      chain,
-      bot,
-      { kind: "consult", agent: target, requestedBy: self, requesterRunId: requester.id },
-      message,
-      signal,
-    );
+    const consult = {
+      kind: "consult",
+      agent: target,
+      requestedBy: self,
+      requesterRunId: requester.id,
+    } as const;
+
+    // SAFETY: the event only holds a 1–256 character call id, so an odd provider id is left out rather than failing the ask.
+    const participation =
+      callId.length > 0 && callId.length <= 256 ? { ...consult, requesterCallId: callId } : consult;
+
+    const child = await this.begin(chain, bot, participation, message, signal);
 
     if (!child) return refuse("Chef couldn't start that agent. Try again.");
 

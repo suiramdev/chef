@@ -50,7 +50,12 @@ export const refuse = (text: string): AgentToolReply => ({ text, isError: true }
 export interface AgentConsult {
   description: string;
   roster: readonly string[];
-  ask(agent: string, message: string, signal: AbortSignal | undefined): Promise<AgentToolReply>;
+  ask(
+    agent: string,
+    message: string,
+    signal: AbortSignal | undefined,
+    callId: string,
+  ): Promise<AgentToolReply>;
 }
 
 export type AgentSettings = Pick<

@@ -1369,7 +1369,7 @@ describe("Pi questions and delegation", () => {
       expect(toolResults(pi.calls[1])).toEqual([expect.stringContaining('"Which flour?"="Rye"')]);
     }));
 
-  test("a messaging session talks through send_message: one message per call, the guidance on its prompt and a reminder after a long silence", () =>
+  test("a messaging session talks through send_message: one message per call, the guidance on its prompt and no progress nudge during a long silence", () =>
     withPi(async (pi) => {
       await writeFile(path.join(pi.cwd, "pantry.txt"), "basil\n");
 
@@ -1408,11 +1408,10 @@ describe("Pi questions and delegation", () => {
       ).toEqual([]);
 
       expect(toolResults(pi.calls[1])).toEqual(["Delivered."]);
-      expect(
-        toolResults(pi.calls[2]).filter((result) =>
-          result.includes("You have made 6 tool calls since you last messaged the user."),
-        ),
-      ).toHaveLength(1);
+      expect(toolResults(pi.calls[2])).toEqual([
+        "Delivered.",
+        ...Array.from({ length: 6 }, () => "basil\n"),
+      ]);
 
       expect(toolResults(pi.calls[3]).at(-1)).toBe("Delivered.");
     }));

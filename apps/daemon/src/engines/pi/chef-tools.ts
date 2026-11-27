@@ -47,8 +47,6 @@ export const messageToolName = "send_message";
 
 const sentMessageLimit = 32768;
 
-const silenceReminderAfterToolCalls = 6;
-
 const commandTools: ReadonlySet<string> = new Set(["bash", "powershell"]);
 const editTools: ReadonlySet<string> = new Set(["edit", "write"]);
 const lookupTools: ReadonlySet<string> = new Set(["read", "ls"]);
@@ -285,11 +283,11 @@ export const consultTool = (agents: AgentConsult): PiTool => ({
       },
     },
   },
-  execute: (_toolCallId, params, signal) =>
+  execute: (toolCallId, params, signal) =>
     runPromise(
       Effect.gen(function* () {
         const { agent, message } = yield* decodeConsultation(params);
-        const result = yield* Effect.promise(() => agents.ask(agent, message, signal));
+        const result = yield* Effect.promise(() => agents.ask(agent, message, signal, toolCallId));
 
         return toolReply(result);
       }),
@@ -357,7 +355,7 @@ export const messageTool = (messenger: ChefMessenger): PiTool => ({
   label: "Message the user",
   description: `Show the user one chat message. This is your only way to talk to the user: text you write outside ${messageToolName} stays in your work log. Each call is one chat bubble, delivered at once.`,
   promptSnippet:
-    "Send the user a chat message: an acknowledgement, a progress update or your result.",
+    "Send the user a chat message: an acknowledgement, your result or a request for their attention.",
   parameters: {
     type: "object",
     additionalProperties: false,
@@ -395,31 +393,10 @@ export const messagingGuidance = `<system_reminder>
 ## Talking to the user
 ${messageToolName} is your only way to talk to the user: each call shows one chat message. Text you write outside it stays in your work log, which the user rarely opens.
 - When the request needs work (reading files, running commands, several steps), first send a short acknowledgement of what you'll do, before any other tool call. When you can answer at once, skip it and send only the answer.
-- While you work, send a short update only at a real milestone, a change of plan or a blocker, then keep working.
+- While you work, do not report progress. Message the user only when you need their attention: a blocker you cannot resolve yourself, or something they must see or do.
 - Finish with your result in ${messageToolName}. Split a long result into a few messages, one topic each. Never repeat what an earlier message already said.
 - After your final message, stop without writing anything else. A successful ${messageToolName} result means the user has the message.
 - To ask the user for a decision, use ${questionToolName} instead.
 </system_reminder>`;
-
-const messageReminder = (calls: number) =>
-  `<system_reminder>You have made ${calls} tool calls since you last messaged the user. If you have progress worth sharing, tell them now with a real ${messageToolName} tool call, not text you write.</system_reminder>`;
-
-export const messagingExtension =
-  (counter: { quiet: number }): PiExtension =>
-  (pi) => {
-    pi.on("tool_result", (event) => {
-      if (event.toolName === messageToolName) {
-        if (!event.isError) counter.quiet = 0;
-
-        return undefined;
-      }
-
-      counter.quiet += 1;
-
-      return counter.quiet % silenceReminderAfterToolCalls === 0
-        ? { content: [...event.content, ...text(messageReminder(counter.quiet))] }
-        : undefined;
-    });
-  };
 
 export const resultInstruction = `Deliver your final result by calling the ${resultToolName} tool once, with arguments that match its schema. Chef reads only that call and discards any other reply. Calling ${resultToolName} is how you return the structured result, even when you are told not to use tools.`;

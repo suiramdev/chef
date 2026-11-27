@@ -2,7 +2,6 @@ import {
   type AgentAvatarId,
   botAvatar,
   defaultAgentName,
-  nameList,
   piAvatar,
   type Bot,
   type Recipient,
@@ -10,29 +9,30 @@ import {
 import { ComposerControl } from "@chef/ui/components/composer";
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
 
 import { AgentAvatarBadge, agentAvatarFor } from "../../../shared/ui/agent-avatar";
 import { piRecipient, recipientKey, recipientNames } from "../model/recipients";
 
+// SAFETY: a message goes to one agent picked here; choosing another replaces it, so the menu is a radio group, never a multi-select.
 export function RecipientPicker({
-  recipients,
+  recipient,
   bots,
   disabled,
-  onRecipientsChange,
+  onRecipientChange,
 }: {
-  recipients: ReadonlyArray<Recipient>;
+  recipient: Recipient;
   bots: ReadonlyArray<Pick<Bot, "id" | "name" | "title" | "avatar">>;
   disabled: boolean;
-  onRecipientsChange(recipients: Recipient[]): void;
+  onRecipientChange(recipient: Recipient): void;
 }) {
-  const names = nameList(recipientNames(recipients, bots));
-  const chosen = new Set(recipients.map(recipientKey));
+  const [name] = recipientNames([recipient], bots);
   const options: Array<{
     recipient: Recipient;
     name: string;
@@ -48,43 +48,42 @@ export function RecipientPicker({
     })),
   ];
 
-  const leadAvatar = agentAvatarFor(recipients[0] ?? piRecipient, bots);
-
-  const toggle = (recipient: Recipient, checked: boolean) => {
-    const next = checked
-      ? [...recipients, recipient]
-      : recipients.filter((item) => recipientKey(item) !== recipientKey(recipient));
-
-    onRecipientsChange(next.length ? next : [piRecipient]);
-  };
-
   return (
     <DropdownMenu>
       <ComposerControl
         render={<DropdownMenuTrigger />}
-        icon={<AgentAvatarBadge avatar={leadAvatar} className="size-5" />}
+        icon={<AgentAvatarBadge avatar={agentAvatarFor(recipient, bots)} className="size-5" />}
         chevron
         disabled={disabled}
-        aria-label={`Message to ${names}`}
+        aria-label={`Message to ${name}`}
       >
-        {`To ${names}`}
+        {`To ${name}`}
       </ComposerControl>
       <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-64">
         <DropdownMenuGroup>
           <DropdownMenuLabel>Send to</DropdownMenuLabel>
-          {options.map(({ recipient, name, title, avatar }) => (
-            <DropdownMenuCheckboxItem
-              key={recipientKey(recipient)}
-              checked={chosen.has(recipientKey(recipient))}
-              onCheckedChange={(checked) => toggle(recipient, checked)}
-            >
-              <AgentAvatarBadge avatar={avatar} className="size-6" />
-              <span className="flex min-w-0 flex-col">
-                <span className="truncate">{name}</span>
-                <span className="truncate text-xs text-muted-foreground">{title}</span>
-              </span>
-            </DropdownMenuCheckboxItem>
-          ))}
+          <DropdownMenuRadioGroup
+            value={recipientKey(recipient)}
+            onValueChange={(key: string) => {
+              const chosen = options.find((option) => recipientKey(option.recipient) === key);
+
+              if (chosen) onRecipientChange(chosen.recipient);
+            }}
+          >
+            {options.map((option) => (
+              <DropdownMenuRadioItem
+                key={recipientKey(option.recipient)}
+                value={recipientKey(option.recipient)}
+                closeOnClick
+              >
+                <AgentAvatarBadge avatar={option.avatar} className="size-6" />
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate">{option.name}</span>
+                  <span className="truncate text-xs text-muted-foreground">{option.title}</span>
+                </span>
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>

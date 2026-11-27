@@ -130,16 +130,13 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     await expect(chosen).toHaveAccessibleName("Cat");
 
-    await adding
-      .getByRole("radiogroup", { name: "Skills", exact: true })
-      .getByRole("radio", { name: /^Selected skills/ })
-      .click();
+    await adding.getByRole("button", { name: /^Skills/ }).click();
 
     await expect(
       adding.getByRole("list", { name: "Skills", exact: true }).getByText("manage-agents"),
     ).toBeVisible();
 
-    await adding.getByRole("checkbox", { name: "manage-agents" }).check();
+    await expect(adding.getByRole("checkbox", { name: "manage-agents" })).toBeChecked();
 
     await desktop.screenshot(test.info().outputPath("agent-new-page.png"));
     await adding.getByRole("button", { name: "Add agent", exact: true }).click();
@@ -151,6 +148,8 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
       "Keep it short and sweet.",
     );
 
+    await settings.getByRole("button", { name: /^Skills/ }).click();
+
     await expect(settings.getByRole("checkbox", { name: "manage-agents" })).toBeChecked();
 
     await settings.getByLabel("Title", { exact: true }).fill("Head baker");
@@ -159,12 +158,16 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     await expect(saved).toBeVisible();
 
     await settings.getByRole("switch", { name: "Always ask before acting" }).click();
-    await settings
-      .getByRole("radiogroup", { name: "Skills", exact: true })
-      .getByRole("radio", { name: /^No skills/ })
-      .click();
+    const checkedSkills = settings
+      .getByRole("list", { name: "Skills", exact: true })
+      .getByRole("checkbox", { checked: true });
 
-    await expect(settings.getByRole("list", { name: "Skills", exact: true })).toHaveCount(0);
+    while ((await checkedSkills.count()) > 0) await checkedSkills.first().uncheck();
+
+    await expect(settings.getByRole("button", { name: /^Skills/ })).toContainText(
+      /0 of \d+ selected$/,
+    );
+
     await expect(saved).toBeVisible();
 
     await desktop.screenshot(test.info().outputPath("agent-settings-page.png"));
@@ -202,6 +205,11 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     await expect(mentions.getByRole("group", { name: "Agents", exact: true })).toBeVisible();
 
     await mentions.getByRole("option", { name: /^Dev/ }).click();
+
+    await expect(window.getByRole("button", { name: /^Message to / })).toHaveAccessibleName(
+      "Message to Dev",
+    );
+
     await window.keyboard.type("check the pantry fixture:agents");
     await window.getByRole("button", { name: "Start thread", exact: true }).click();
 
@@ -223,48 +231,52 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
       (await avatarOf(agentRow("Dev")).getAttribute("data-avatar"))!,
     );
 
-    const discussion = window.getByRole("region", {
-      name: "Conversation between Dev and Reviewer",
-      exact: true,
-    });
-
-    const toggle = discussion.getByRole("button", {
-      name: "Dev talked to Reviewer",
-      exact: true,
-    });
+    const trace = window.getByRole("region", { name: "Dev activity", exact: true });
+    const toggle = trace.getByRole("button", { name: /^Dev worked for / });
 
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect(discussion.getByText("Tidy enough, shelves labelled.")).toHaveCount(0);
+    await expect(toggle).toContainText("Reviewer");
+    await expect(trace.getByText("Tidy enough, shelves labelled.")).toHaveCount(0);
 
     await desktop.screenshot(test.info().outputPath("agents-thread-folded.png"));
 
     await toggle.click();
 
-    await expect(discussion).toHaveCount(1);
-
-    const said = (author: string) =>
-      discussion.locator('[data-slot="agent-trace-message"]').filter({
-        has: window.locator('[data-slot="agent-trace-message-author"]', {
-          hasText: new RegExp(`^${author}$`),
-        }),
-      });
-
-    const questions = said("Dev");
-    const answers = said("Reviewer");
-
-    await expect(questions.locator('[data-slot="agent-trace-message-content"]')).toHaveText([
-      "Is the pantry tidy?",
-      "And the spice rack?",
-    ]);
-
-    await expect(answers.last().locator('[data-slot="agent-trace-message-content"]')).toContainText(
-      "Alphabetised.",
-    );
-
-    await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(
-      answers.first().locator('[data-slot="agent-trace-message-content"]'),
-    ).toContainText("Tidy enough, shelves labelled.");
+      window.getByRole("region", { name: /^Conversation between/ }),
+      "the exchange lives in the chain of thought, not in a fold of its own",
+    ).toHaveCount(0);
+
+    await expect(trace.getByText(/^(Asking|Asked) another agent$/)).toHaveCount(0);
+
+    const conversations = trace.getByRole("log", {
+      name: "Conversation between Dev and Reviewer",
+      exact: true,
+    });
+
+    await expect(conversations).toHaveCount(2);
+
+    await expect(
+      trace.getByRole("button", { name: /^Talked to Reviewer/ }),
+      "each ask is a step of its own",
+    ).toHaveCount(2);
+
+    for (const [index, [question, answer]] of [
+      ["Is the pantry tidy?", /Tidy enough, shelves labelled\./],
+      ["And the spice rack?", /Alphabetised\./],
+    ].entries()) {
+      const conversation = conversations.nth(index);
+
+      await expect(conversation.locator('[data-slot="agent-trace-message-author"]')).toHaveText([
+        "Dev",
+        "Reviewer",
+      ]);
+
+      await expect(conversation.locator('[data-slot="agent-trace-message-content"]')).toHaveText([
+        question!,
+        answer!,
+      ]);
+    }
 
     await desktop.screenshot(test.info().outputPath("agents-thread-open.png"));
 
@@ -292,14 +304,16 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     const sent = window.getByRole("article", { name: "You message", exact: true }).last();
 
-    await expect(sent.locator('[data-slot="message-recipients"]')).toHaveText("To Dev");
+    await expect(sent.locator('[data-slot="message-recipients"]')).toHaveText("To Dev", {
+      useInnerText: true,
+    });
+
     await expect(recipient).toHaveAccessibleName("Message to Dev");
 
     await recipient.click();
-    await window.getByRole("menuitemcheckbox", { name: /^Pi/ }).click();
-    await window.getByRole("menuitemcheckbox", { name: /^Dev/ }).click();
-    await window.keyboard.press("Escape");
+    await window.getByRole("menuitemradio", { name: /^Pi/ }).click();
 
+    await expect(window.getByRole("menuitemradio")).toHaveCount(0);
     await expect(recipient).toHaveAccessibleName("Message to Pi");
 
     await message.click();

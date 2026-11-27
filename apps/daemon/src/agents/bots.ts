@@ -33,7 +33,7 @@ const starterBots: ReadonlyArray<Starter> = [
     instructions: [
       "You are the user's main point of contact. Work out what they want, split it into clear tasks and hand each task to the agent best suited for it with ask_agent: Dev for implementation and bug fixes, Reviewer for code review, Eggbot for designing or changing agents. Give each agent a self-contained request with the goal, the relevant files and what done looks like.",
       "Answer quick questions yourself, and ask the user one short question when the request is ambiguous instead of guessing. Do not write code yourself when Dev can; send finished changes to Reviewer before you report them done.",
-      "Keep the user informed at real milestones. When the work is done, tell them what changed, who did it and what was verified, and pass on anything that is still open.",
+      "Do not send the user progress updates; message them only when you need their attention. When the work is done, tell them what changed, who did it and what was verified, and pass on anything that is still open.",
     ].join("\n\n"),
   },
   {

@@ -43,11 +43,14 @@ export type Delegation = {
   statusMessage: string | null;
   text: string;
   startedAt: string;
+  endedAt: string | null;
   toolCalls: number;
   latestTool: DelegatedTool | null;
   efforts: EffortChange[];
   consult: { agent: AgentReference; requestedBy: AgentReference } | null;
   requesterRunId: string | null;
+  // SAFETY: the requester's ask_agent call this consult answers; such a consult renders inside that step of the chain of thought instead of as an entry of its own.
+  requesterCallId: string | null;
   exchanges: Delegation[];
   // SAFETY: later asks between the same two agents from the same requesting run; the first ask stands for the whole conversation.
   rounds: Delegation[];
@@ -78,6 +81,7 @@ export type PrimaryActivity = {
       awaitingApproval: boolean;
       startedAt: string;
       endedAt: string | null;
+      conversation: Delegation | null;
     }
   >;
   steps: ActivityStep[];
@@ -109,6 +113,25 @@ const terminal = (status: ThreadStatus) =>
   ["completed", "failed", "cancelled", "interrupted"].includes(status);
 
 const failed = (status: ThreadStatus) => status === "failed" || status === "interrupted";
+
+// SAFETY: the first ask between the same two agents from the same requesting run stands for their whole conversation.
+const earlierRound = (siblings: ThreadProjection["entries"], ask: Delegation) =>
+  ask.consult
+    ? siblings.find(
+        (entry): entry is Delegation =>
+          entry.kind === "delegation" &&
+          entry.consult !== null &&
+          entry.requesterRunId === ask.requesterRunId &&
+          entry.consult.requestedBy.botId === ask.consult!.requestedBy.botId &&
+          entry.consult.agent.botId === ask.consult!.agent.botId,
+      )
+    : undefined;
+
+function dropEntry(entries: ThreadProjection["entries"], entry: Delegation) {
+  const at = entries.indexOf(entry);
+
+  if (at >= 0) entries.splice(at, 1);
+}
 
 function turnsThatSent(entries: ThreadProjection["entries"]): {
   readonly turns: ReadonlySet<string>;
@@ -256,6 +279,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
   const tools = new Map<string, PrimaryActivity["tools"][number]>();
   const steers = new Map<string, number>();
   const replies = new Map<string, { agent: AgentReference; parentRunId: string }>();
+  const asks: Delegation[] = [];
   let agents = false;
   const turnOf = (runId: string) => {
     const steered = steers.get(runId) ?? 0;
@@ -377,6 +401,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
             awaitingApproval: false,
             startedAt: event.createdAt,
             endedAt: done ? event.createdAt : null,
+            conversation: null,
           };
 
           const activity = activityFor(event.runId, event.createdAt);
@@ -447,6 +472,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           statusMessage: null,
           text: "",
           startedAt: event.createdAt,
+          endedAt: null,
           toolCalls: 0,
           latestTool: null,
           efforts: [],
@@ -455,6 +481,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
               ? { agent: event.agent, requestedBy: event.requestedBy }
               : null,
           requesterRunId: event.requesterRunId ?? null,
+          requesterCallId: event.requesterCallId ?? null,
           exchanges: [],
           rounds: [],
         };
@@ -470,16 +497,13 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           ? requester.exchanges
           : entries;
 
-        const conversation = started.consult
-          ? siblings.find(
-              (entry): entry is Delegation =>
-                entry.kind === "delegation" &&
-                entry.consult !== null &&
-                entry.requesterRunId === started.requesterRunId &&
-                entry.consult.requestedBy.botId === started.consult!.requestedBy.botId &&
-                entry.consult.agent.botId === started.consult!.agent.botId,
-            )
-          : undefined;
+        // SAFETY: an ask an agent's own Run made can belong to one of its ask_agent calls and then gets a step of its own in the asker's chain of thought, so it waits for the end of the events before folding into an earlier ask's rounds, which it does only when no tool call claims it.
+        const inline = !requester?.consult && event.requesterRunId !== undefined;
+
+        if (started.consult && inline) asks.push(started);
+
+        const conversation =
+          started.consult && !inline ? earlierRound(siblings, started) : undefined;
 
         if (conversation) conversation.rounds.push(started);
         else if (requester?.consult) requester.exchanges.push(started);
@@ -610,7 +634,10 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           delegation.status = event.status;
           delegation.statusMessage = event.message;
 
-          if (terminal(event.status)) dropApprovals(delegation.id);
+          if (terminal(event.status)) {
+            delegation.endedAt ??= event.createdAt;
+            dropApprovals(delegation.id);
+          }
 
           break;
         }
@@ -647,6 +674,46 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
 
     if (tool && (tool.status === "pending" || tool.status === "running"))
       tool.awaitingApproval = true;
+  }
+
+  // SAFETY: a consult recorded before asks named their tool call is matched to the one unclaimed ask_agent call of its asker still open after it started; a refused ask ends no later than the consult it never got, so it is never taken, and parallel asks it cannot tell apart leave the consult as an entry of its own rather than risk a swap.
+  const legacyAsk = (ask: Delegation) => {
+    const open = (activities.get(ask.requesterRunId ?? "") ?? [])
+      .flatMap((activity) => activity.tools)
+      .filter(
+        (tool) =>
+          tool.toolName === "ask_agent" &&
+          !claimed.has(tool) &&
+          tool.startedAt <= ask.startedAt &&
+          (tool.endedAt === null || tool.endedAt > ask.startedAt),
+      );
+
+    return open.length === 1 ? open[0] : undefined;
+  };
+
+  // SAFETY: the consult and the ask_agent call that started it can be recorded in either order, so they are matched once every event is in.
+  const claimed = new Set<PrimaryActivity["tools"][number]>();
+  const unclaimed = asks.filter((ask) => {
+    const tool = ask.requesterCallId
+      ? tools.get(`${ask.requesterRunId}:${ask.requesterCallId}`)
+      : legacyAsk(ask);
+
+    if (!tool || claimed.has(tool)) return true;
+    claimed.add(tool);
+    tool.conversation = ask;
+    dropEntry(entries, ask);
+
+    return false;
+  });
+
+  // SAFETY: an ask no tool call claims (its asker is a delegated mission, say) reads as a round of the conversation it continues, as any other ask does.
+  for (const ask of unclaimed) {
+    const conversation = earlierRound(entries, ask);
+
+    if (!conversation || conversation === ask) continue;
+    conversation.rounds.push(ask);
+    conversation.rounds.sort((left, right) => left.startedAt.localeCompare(right.startedAt));
+    dropEntry(entries, ask);
   }
 
   return {

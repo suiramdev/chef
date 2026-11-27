@@ -1,6 +1,7 @@
+import type { AgentReference } from "@chef/domain";
 import { Match } from "effect";
 
-import type { ActivityStep, EffortChange, PrimaryActivity } from "./thread-projection";
+import type { ActivityStep, Delegation, EffortChange, PrimaryActivity } from "./thread-projection";
 
 export type TraceStatus = "complete" | "active" | "pending" | "waiting" | "failed";
 
@@ -37,7 +38,17 @@ export type TraceStep =
       pattern: string | null;
       duration: number | null;
     }
-  | { kind: "reads"; id: string; paths: string[]; duration: number | null };
+  | { kind: "reads"; id: string; paths: string[]; duration: number | null }
+  | {
+      kind: "conversation";
+      id: string;
+      agent: AgentReference;
+      status: TraceStatus;
+      title: string;
+      note: string | null;
+      duration: number | null;
+      delegation: Delegation & { consult: NonNullable<Delegation["consult"]> };
+    };
 
 export type TraceSummary = {
   commands: number;
@@ -45,6 +56,8 @@ export type TraceSummary = {
   edits: number;
   searches: number;
   others: number;
+  // SAFETY: every agent asked during the Run, once each, in the order first asked.
+  agents: AgentReference[];
 };
 
 export type TraceOutcome =
@@ -144,7 +157,99 @@ export const formatClock = (duration: number) => {
 
 type Tool = PrimaryActivity["tools"][number];
 
-function toolStep(tool: Tool, activity: PrimaryActivity, active: boolean): TraceStep {
+export type NameAgent = (agent: AgentReference) => string;
+
+const asking = (status: Delegation["status"]) =>
+  ["preparing", "running", "awaiting-approval"].includes(status);
+
+// SAFETY: an approval asked anywhere down the exchange (the asked agent, or one it handed off to) holds the asker's step, while the asker's own Run still reads as running.
+export const awaitsApproval = (delegation: Delegation): boolean =>
+  delegation.status === "awaiting-approval" ||
+  [...delegation.exchanges, ...delegation.rounds].some(
+    (entry) => entry.kind === "delegation" && awaitsApproval(entry),
+  );
+
+// SAFETY: an ask tied to its consult reads as the exchange itself, led by the asked agent; its state is the consult's, which outlives the tool call only when the asker stopped waiting.
+function conversationStep(
+  tool: Tool,
+  delegation: Delegation & { consult: NonNullable<Delegation["consult"]> },
+  activity: PrimaryActivity,
+  active: boolean,
+  name: NameAgent,
+): TraceStep {
+  const agent = delegation.consult.agent;
+  const who = name(agent);
+  const live = active && asking(delegation.status);
+  const waiting = live && awaitsApproval(delegation);
+
+  const status: TraceStatus = Match.value(delegation.status).pipe(
+    Match.when("completed", () => "complete" as const),
+    Match.when("failed", () => "failed" as const),
+    Match.whenOr("preparing", "running", "awaiting-approval", () =>
+      waiting ? ("waiting" as const) : live ? ("active" as const) : ("pending" as const),
+    ),
+    Match.orElse(() => "pending" as const),
+  );
+
+  const note = Match.value(delegation.status).pipe(
+    Match.when("failed", () => "Failed"),
+    Match.when("cancelled", () => "Stopped"),
+    Match.when("interrupted", () => "Interrupted"),
+    Match.orElse(() =>
+      !live && asking(delegation.status)
+        ? activity.status === "interrupted"
+          ? "Interrupted"
+          : "Stopped"
+        : null,
+    ),
+  );
+
+  return {
+    kind: "conversation",
+    id: tool.callId,
+    agent,
+    status,
+    // SAFETY: as in the Live story, a live step says what it waits on and an approval wait names the approval.
+    title: waiting ? "Waiting for your approval" : live ? `Waiting for ${who}` : `Talked to ${who}`,
+    note,
+    duration: seconds(delegation.startedAt, delegation.endedAt ?? tool.endedAt),
+    delegation,
+  };
+}
+
+// SAFETY: as in the Live story, a live or waiting step shows no meta; a finished one reads "2 messages · 38s", led by how it ended when it did not finish.
+export function conversationMeta(
+  step: Extract<TraceStep, { kind: "conversation" }>,
+  messages: number,
+): string | undefined {
+  if (step.status === "active" || step.status === "waiting") return undefined;
+
+  return [
+    step.note,
+    messages > 0 ? `${messages} ${messages === 1 ? "message" : "messages"}` : null,
+    step.duration === null ? null : formatDuration(step.duration),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function toolStep(
+  tool: Tool,
+  activity: PrimaryActivity,
+  active: boolean,
+  name: NameAgent,
+): TraceStep {
+  const conversation = tool.conversation;
+
+  if (conversation?.consult)
+    return conversationStep(
+      tool,
+      { ...conversation, consult: conversation.consult },
+      activity,
+      active,
+      name,
+    );
+
   const kind = traceToolKind(tool.toolName);
   const { command, path, pattern } = tool.operation;
   const target = path ? baseName(path) : null;
@@ -229,7 +334,7 @@ function groupReads(steps: TraceStep[]): TraceStep[] {
 
 const currentLabel = (step: TraceStep) =>
   Match.value(step).pipe(
-    Match.when({ kind: "tool" }, (tool) => tool.title),
+    Match.whenOr({ kind: "tool" }, { kind: "conversation" }, (tool) => tool.title),
     Match.when({ kind: "thought" }, () => "Thinking"),
     Match.when({ kind: "narration" }, () => "Writing notes"),
     Match.orElse(() => null),
@@ -238,7 +343,10 @@ const currentLabel = (step: TraceStep) =>
 const isActive = (activity: PrimaryActivity) =>
   !activity.settled && ["preparing", "running", "awaiting-approval"].includes(activity.status);
 
-export function agentTrace(activity: PrimaryActivity): AgentTraceView {
+export function agentTrace(
+  activity: PrimaryActivity,
+  name: NameAgent = (agent) => agent.name,
+): AgentTraceView {
   const active = isActive(activity);
   const tools = new Map(activity.tools.map((tool) => [tool.callId, tool]));
   const last = activity.steps.findLast((step) => step.kind !== "sent");
@@ -249,7 +357,7 @@ export function agentTrace(activity: PrimaryActivity): AgentTraceView {
         tool: ({ callId }) => {
           const tool = tools.get(callId);
 
-          return tool ? [toolStep(tool, activity, active)] : [];
+          return tool ? [toolStep(tool, activity, active, name)] : [];
         },
         thinking: (thinking) => [
           {
@@ -286,7 +394,15 @@ export function agentTrace(activity: PrimaryActivity): AgentTraceView {
     ),
   );
 
-  const summary: TraceSummary = { commands: 0, reads: 0, edits: 0, searches: 0, others: 0 };
+  const summary: TraceSummary = {
+    commands: 0,
+    reads: 0,
+    edits: 0,
+    searches: 0,
+    others: 0,
+    agents: [],
+  };
+
   const touched = { reads: new Set<string>(), edits: new Set<string>() };
 
   // SAFETY: a failed read or edit never touched the file, so only completed ones count as files read or edited.
@@ -294,8 +410,11 @@ export function agentTrace(activity: PrimaryActivity): AgentTraceView {
     const completed = tool.status === "completed";
     const kind = traceToolKind(tool.toolName);
     const key = tool.operation.path ?? tool.callId;
+    const asked = tool.conversation?.consult?.agent;
 
-    if (kind === "command") summary.commands += 1;
+    if (asked) {
+      if (!summary.agents.some((agent) => agent.botId === asked.botId)) summary.agents.push(asked);
+    } else if (kind === "command") summary.commands += 1;
     else if (kind === "read") {
       if (completed) touched.reads.add(key);
     } else if (kind === "edit" || kind === "write") {
@@ -309,6 +428,7 @@ export function agentTrace(activity: PrimaryActivity): AgentTraceView {
 
   const outcome: TraceOutcome = active
     ? activity.status === "awaiting-approval" ||
+      steps.some((step) => step.kind === "conversation" && step.status === "waiting") ||
       activity.tools.some((tool) => tool.awaitingApproval)
       ? "waiting"
       : "working"
@@ -321,7 +441,10 @@ export function agentTrace(activity: PrimaryActivity): AgentTraceView {
 
   const current = steps.findLast(
     (step) =>
-      (step.kind === "tool" || step.kind === "thought" || step.kind === "narration") &&
+      (step.kind === "tool" ||
+        step.kind === "conversation" ||
+        step.kind === "thought" ||
+        step.kind === "narration") &&
       (step.status === "active" || step.status === "waiting"),
   );
 

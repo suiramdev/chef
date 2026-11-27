@@ -32,7 +32,7 @@ export function Message({
       data-slot={embedded ? "embedded-message" : "message"}
       data-from={from}
       aria-label={`${label} message`}
-      className={`group/message flex w-full flex-col gap-1.5 ${embedded ? "" : "offscreen-entry"} ${from === "user" ? "items-end" : "items-start"} ${author?.continued ? "-mt-5" : ""}`}
+      className={`group/message flex w-full flex-col gap-1 ${embedded ? "" : "offscreen-entry"} ${from === "user" ? "items-end" : "items-start"} ${author?.continued ? "-mt-5" : ""}`}
     >
       {context}
       {author ? (

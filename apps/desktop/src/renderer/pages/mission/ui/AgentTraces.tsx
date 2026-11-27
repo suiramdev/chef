@@ -56,6 +56,7 @@ import { AgentAvatar, botAvatarById } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import {
   agentTrace,
+  conversationMeta,
   formatClock,
   formatDuration,
   type AgentTraceView,
@@ -179,7 +180,7 @@ const toolIcons: Record<TraceToolKind, ReactNode> = {
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
-function TraceChips({ summary }: { summary: TraceSummary }) {
+function TraceChips({ summary, identify }: { summary: TraceSummary; identify: Identify }) {
   const chips = [
     summary.commands > 0 && (
       <AgentTraceChip key="commands" icon={<IconConsole />}>
@@ -206,6 +207,18 @@ function TraceChips({ summary }: { summary: TraceSummary }) {
         {plural(summary.others, "other tool", "other tools")}
       </AgentTraceChip>
     ),
+    ...summary.agents.map((reference) => {
+      const agent = identify(reference);
+
+      return (
+        <AgentTraceChip
+          key={`agent-${reference.botId ?? "pi"}`}
+          icon={<AgentAvatar avatar={agent.avatar} className="size-3" />}
+        >
+          {agent.name}
+        </AgentTraceChip>
+      );
+    }),
   ].filter(Boolean);
 
   return chips.length > 0 ? <AgentTraceChips>{chips}</AgentTraceChips> : null;
@@ -238,7 +251,40 @@ function toolMeta(step: Extract<TraceStep, { kind: "tool" }>): ReactNode {
   return duration;
 }
 
-function TraceStepItem({ step }: { step: TraceStep }) {
+// SAFETY: an agent asked during the Run shows the exchange right in its step, as in the Agent Trace stories: the asked agent's avatar leads it and the thread holds every message, nested hand-offs included.
+function ConversationStep({
+  step,
+  identify,
+}: {
+  step: Extract<TraceStep, { kind: "conversation" }>;
+  identify: Identify;
+}) {
+  const agent = identify(step.agent);
+  const requester = identify(step.delegation.consult.requestedBy);
+  const messages = conversationMessages(step.delegation, identify);
+  const failure =
+    (step.delegation.status === "failed" || step.delegation.status === "interrupted") &&
+    step.delegation.statusMessage;
+
+  return (
+    <AgentTraceStep
+      avatar={<AgentAvatar avatar={agent.avatar} />}
+      status={step.status}
+      title={step.title}
+      meta={conversationMeta(step, said(messages))}
+      collapsible
+      defaultOpen
+    >
+      <ConversationThread
+        label={`Conversation between ${requester.name} and ${agent.name}`}
+        messages={messages}
+      />
+      {failure ? <AgentTraceThought>{failure}</AgentTraceThought> : null}
+    </AgentTraceStep>
+  );
+}
+
+function TraceStepItem({ step, identify }: { step: TraceStep; identify: Identify }) {
   return Match.value(step).pipe(
     Match.discriminatorsExhaustive("kind")({
       thought: (thought) => (
@@ -280,6 +326,7 @@ function TraceStepItem({ step }: { step: TraceStep }) {
           <StepCodes step={tool} />
         </AgentTraceStep>
       ),
+      conversation: (conversation) => <ConversationStep step={conversation} identify={identify} />,
       reads: (reads) => (
         <AgentTraceStep
           icon={<IconFolderOpen />}
@@ -310,10 +357,12 @@ function TraceSummaryLine({
   view,
   agent,
   phrase,
+  identify,
 }: {
   view: AgentTraceView;
   agent: AgentIdentity;
   phrase: string;
+  identify: Identify;
 }) {
   const took = formatDuration(
     view.endedAt === null ? 0 : Math.max(0, (view.endedAt - view.startedAt) / 1000),
@@ -368,7 +417,7 @@ function TraceSummaryLine({
                 tone={tone}
                 icon={<Icon aria-hidden="true" />}
               >{`${verb} after ${took}`}</AgentTraceOutcome>
-              <TraceChips summary={view.summary} />
+              <TraceChips summary={view.summary} identify={identify} />
             </>
           );
         }),
@@ -376,7 +425,7 @@ function TraceSummaryLine({
           <>
             {who}
             <span>{`${view.thoughtOnly ? "thought" : "worked"} for ${took}`}</span>
-            <TraceChips summary={view.summary} />
+            <TraceChips summary={view.summary} identify={identify} />
           </>
         )),
       )}
@@ -414,7 +463,11 @@ export const PrimaryRunTrace = memo(function PrimaryRunTrace({
 
   const identify = useIdentify(agentLabel, bots);
   const agent = identify(activity.agent ?? { botId: null, name: agentLabel });
-  const view = useMemo(() => agentTrace(activity), [activity]);
+  const view = useMemo(
+    () => agentTrace(activity, (reference) => identify(reference).name),
+    [activity, identify],
+  );
+
   const active = view.outcome === "working" || view.outcome === "waiting";
   const phrase = useCookingPhrase(activity.runId, active, activity.steps.length);
   // SAFETY: the opened steps of a long Run scroll inside a 208px viewport, like the fold it replaced, so they never take over the transcript.
@@ -423,12 +476,13 @@ export const PrimaryRunTrace = memo(function PrimaryRunTrace({
   return (
     <section
       ref={section}
+      data-slot="run-trace"
       aria-label={activity.agent ? `${agent.name} activity` : "Agent activity"}
       className="offscreen-entry min-w-0"
     >
       <AgentTrace aria-busy={active}>
         <AgentTraceTrigger>
-          <TraceSummaryLine view={view} agent={agent} phrase={phrase} />
+          <TraceSummaryLine view={view} agent={agent} phrase={phrase} identify={identify} />
         </AgentTraceTrigger>
         <AgentTraceContent>
           {/* SAFETY: the panel clips anything outside it, so the scroll viewport draws its focus ring inside its edges. */}
@@ -442,7 +496,7 @@ export const PrimaryRunTrace = memo(function PrimaryRunTrace({
           >
             <AgentTraceSteps ref={content}>
               {view.steps.map((step) => (
-                <TraceStepItem key={step.id} step={step} />
+                <TraceStepItem key={step.id} step={step} identify={identify} />
               ))}
             </AgentTraceSteps>
           </ScrollArea>
@@ -519,44 +573,85 @@ const roundsOf = (delegation: ConsultDelegation): ConsultDelegation[] => [
 type Said = {
   id: string;
   speaker: AgentIdentity;
-  to: AgentIdentity;
+  meta: string;
   text: string;
-  answer: boolean;
   live: boolean;
+  nested: boolean;
 };
 
-// SAFETY: an agent's own asks are spliced in where they happened, so every exchange between agents reads as one flat thread instead of nested folds.
-function conversationMessages(delegation: ConsultDelegation, identify: Identify): Said[] {
+// SAFETY: like the stories' "2 messages", the count is the conversation's own messages said so far; hand-offs inside it and an answer still being written are not counted.
+const said = (messages: Said[]) =>
+  messages.filter((message) => !message.nested && !message.live).length;
+
+const clockTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+
+const elapsed = (from: string, to: string | null) =>
+  to ? formatDuration(Math.max(0, (Date.parse(to) - Date.parse(from)) / 1000)) : null;
+
+// SAFETY: an agent's own asks are spliced in where they happened, so every exchange between agents reads as one flat thread instead of nested folds. The conversation's own two agents go unnamed in the meta ("asked · 10:42", "answered · 38s"); a hand-off names who it went to ("asked Dev", "answered Reviewer · 9s"), as in the Agent Trace stories.
+function conversationMessages(
+  delegation: ConsultDelegation,
+  identify: Identify,
+  nested = false,
+): Said[] {
   return roundsOf(delegation).flatMap((round) => {
     const asker = identify(round.consult.requestedBy);
     const asked = identify(round.consult.agent);
+    const live = isActive(round.status);
+    const took = elapsed(round.startedAt, round.endedAt);
     const messages: Said[] = [
       {
         id: `${round.id}-question`,
         speaker: asker,
-        to: asked,
+        meta: nested
+          ? `asked ${asked.name}`
+          : `asked · ${clockTime.format(Date.parse(round.startedAt))}`,
         text: round.mission,
-        answer: false,
         live: false,
+        nested,
       },
       ...round.exchanges
         .filter(isConsult)
-        .flatMap((exchange) => conversationMessages(exchange, identify)),
+        .flatMap((exchange) => conversationMessages(exchange, identify, true)),
     ];
 
-    // SAFETY: like an agent bubble in the thread, the answer appears once text arrives; until then the status line says the agent is still working.
-    if (round.text || round.status === "completed")
+    // SAFETY: a live answer shows as soon as the agent is asked, shimmering while it works and streaming its text in; a cut-short ask with nothing said shows no answer.
+    if (round.text || round.status === "completed" || live)
       messages.push({
         id: `${round.id}-answer`,
         speaker: asked,
-        to: asker,
+        meta: live
+          ? "is working…"
+          : [nested ? `answered ${asker.name}` : "answered", took].filter(Boolean).join(" · "),
         text: round.text,
-        answer: true,
-        live: isActive(round.status),
+        live,
+        nested,
       });
 
     return messages;
   });
+}
+
+function ConversationThread({ label, messages }: { label: string; messages: Said[] }) {
+  return (
+    <AgentTraceConversation aria-label={label}>
+      {messages.map((message) => (
+        <AgentTraceMessage
+          key={message.id}
+          author={message.speaker.name}
+          avatar={<AgentAvatar avatar={message.speaker.avatar} />}
+          meta={message.meta}
+          live={message.live}
+        >
+          {message.text ? (
+            <ResponseMarkdown text={message.text} streaming={message.live} />
+          ) : message.live ? null : (
+            <p className="text-muted-foreground">No response text was returned.</p>
+          )}
+        </AgentTraceMessage>
+      ))}
+    </AgentTraceConversation>
+  );
 }
 
 function activeHandOff(delegation: Delegation): ConsultDelegation | undefined {
@@ -658,6 +753,7 @@ export const AgentConversation = memo(function AgentConversation({
 
   return (
     <section
+      data-slot="run-trace"
       aria-label={`Conversation between ${requester} and ${agent}`}
       className="offscreen-entry min-w-0"
     >
@@ -673,27 +769,14 @@ export const AgentConversation = memo(function AgentConversation({
               avatar={<AgentAvatar avatar={agentIdentity.avatar} />}
               status={conversationStepStatus(status)}
               title={active ? `Talking to ${agent}` : `Talked to ${agent}`}
-              meta={[conversationStepNotes[status], plural(messages.length, "message", "messages")]
+              meta={[conversationStepNotes[status], plural(said(messages), "message", "messages")]
                 .filter(Boolean)
                 .join(" · ")}
             >
-              <AgentTraceConversation aria-label={`Conversation between ${requester} and ${agent}`}>
-                {messages.map((message) => (
-                  <AgentTraceMessage
-                    key={message.id}
-                    author={message.speaker.name}
-                    avatar={<AgentAvatar avatar={message.speaker.avatar} />}
-                    meta={`${message.answer ? "answered" : "asked"} ${message.to.name}`}
-                    live={message.live}
-                  >
-                    {message.text ? (
-                      <ResponseMarkdown text={message.text} streaming={message.live} />
-                    ) : (
-                      <p className="text-muted-foreground">No response text was returned.</p>
-                    )}
-                  </AgentTraceMessage>
-                ))}
-              </AgentTraceConversation>
+              <ConversationThread
+                label={`Conversation between ${requester} and ${agent}`}
+                messages={messages}
+              />
             </AgentTraceStep>
           </AgentTraceSteps>
         </AgentTraceContent>
@@ -721,6 +804,7 @@ export const DelegatedRun = memo(function DelegatedRun({ delegation }: { delegat
   return (
     <section
       id={delegationEntryId(delegation.id)}
+      data-slot="run-trace"
       tabIndex={-1}
       aria-label="Delegated mission"
       className="offscreen-entry min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"

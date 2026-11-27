@@ -1,4 +1,10 @@
-import { botAvailableIn, mentionedRepositoryId, threadApprovalMode, type Bot } from "@chef/domain";
+import {
+  botAvailableIn,
+  mentionedRepositoryId,
+  threadApprovalMode,
+  type Bot,
+  type Recipient,
+} from "@chef/domain";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
@@ -25,6 +31,12 @@ import {
   useAccountModels,
   type ModelTraits,
 } from "../../../features/select-model";
+import {
+  availableRecipient,
+  piRecipient,
+  RecipientPicker,
+  useMentionedRecipient,
+} from "../../../features/select-recipient";
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore, usePageTab } from "../../../shared/model";
 import {
@@ -86,13 +98,20 @@ export function NewMissionComposer({
   const { accountStatuses, loadAccounts, refreshAccounts } = useEnvironmentStore();
   const [model, setModel] = useState<string | null>(null);
   const [traits, setTraits] = useState<ModelTraits>(defaultTraits);
+  const [recipient, setRecipient] = useState<Recipient>(piRecipient);
+  const mentions = promptContext(prompt, attachments).mentions;
+
+  useMentionedRecipient(mentions, setRecipient);
+
+  const recipientBots =
+    view.status === "ready"
+      ? view.snapshot.bots.filter((bot) => botAvailableIn(bot, project?.id ?? null))
+      : [];
+
+  const shownRecipient = availableRecipient(recipient, recipientBots);
 
   const mentionedRepositoryIds = [
-    ...new Set(
-      promptContext(prompt, attachments).mentions.flatMap(
-        ({ target }) => mentionedRepositoryId(target) ?? [],
-      ),
-    ),
+    ...new Set(mentions.flatMap(({ target }) => mentionedRepositoryId(target) ?? [])),
   ];
 
   const preparedRepositoryIds =
@@ -205,6 +224,15 @@ export function NewMissionComposer({
     if (value === projectId) return;
     setPrompt(projectIndependentValue);
     setProjectId(value);
+    setRecipient((current) =>
+      availableRecipient(
+        current,
+        view.status === "ready"
+          ? view.snapshot.bots.filter((bot) => botAvailableIn(bot, value))
+          : [],
+      ),
+    );
+
     setDraftId(null);
     setBaseBranches({});
     setExistingBranches({});
@@ -276,9 +304,10 @@ export function NewMissionComposer({
         .map(([repositoryId, branch]) => ({ repositoryId, branch }));
 
     const written = promptContext(prompt, attachments);
-    const context = agent
-      ? { ...written, recipients: [{ type: "bot" as const, botId: agent.id }] }
-      : written;
+    const context = {
+      ...written,
+      recipients: [agent ? { type: "bot" as const, botId: agent.id } : shownRecipient],
+    };
 
     submitting.current = true;
     setBusy(true);
@@ -305,6 +334,7 @@ export function NewMissionComposer({
       if (agent) {
         setPrompt(emptyComposerValue);
         setAttachments([]);
+        setRecipient(piRecipient);
       }
 
       if (current.current)
@@ -316,6 +346,7 @@ export function NewMissionComposer({
       else {
         setPrompt(emptyComposerValue);
         setAttachments([]);
+        setRecipient(piRecipient);
         setDraftId(null);
         toast.success("Thread started", {
           action: {
@@ -414,6 +445,13 @@ export function NewMissionComposer({
           controls={
             agent ? undefined : (
               <>
+                <RecipientPicker
+                  recipient={shownRecipient}
+                  bots={recipientBots}
+                  disabled={busy}
+                  onRecipientChange={setRecipient}
+                />
+                <ComposerControlSeparator />
                 <ModelSelector
                   value={agentAccountId ? { agentAccountId, model } : null}
                   onValueChange={(choice, entry) => {
