@@ -1,15 +1,55 @@
 import { execFile } from "node:child_process";
 import { readFile, readdir } from "node:fs/promises";
+import { availableParallelism } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
-import { Effect, Result, Option } from "effect";
+import { Cause, Effect, Exit, Result, Option, Semaphore } from "effect";
 
 import { attempt, hasErrorCode, noneOnErrorCode, runPromise } from "./errors";
 
 const execute = promisify(execFile);
 
 export class ProcessTreeError extends Error {}
+
+export type ProcessPool = "git" | "forge";
+
+const permits: Record<ProcessPool, Semaphore.Semaphore> = {
+  git: Semaphore.makeUnsafe(Math.min(8, Math.max(2, availableParallelism()))),
+  forge: Semaphore.makeUnsafe(4),
+};
+
+// SAFETY: opening Missions fires Git and forge CLI lookups for each one; spawning them all at once blocked the daemon's event loop for seconds, so short tool runs queue for a few slots. Quick local Git and forge CLI lookups use separate pools so a slow network call never holds up the Git reads refresh-mission waits on. Wrap only a single process, never work that starts another limited one, or the slots can deadlock. An aborted signal also stops the wait for a slot.
+export function limitedProcess<A>(
+  pool: ProcessPool,
+  start: () => Promise<A>,
+  signal?: AbortSignal,
+): Promise<A> {
+  if (signal?.aborted) return Promise.reject(signal.reason);
+
+  return Effect.runPromiseExit(permits[pool].withPermits(1)(attempt(start)), { signal }).then(
+    Exit.match({
+      onSuccess: (value) => value,
+      onFailure: (cause) => Promise.reject(signal?.aborted ? signal.reason : Cause.squash(cause)),
+    }),
+  );
+}
+
+const unpooledGitCommands = new Set(["push", "fetch", "pull", "clone", "ls-remote", "commit"]);
+
+// SAFETY: network Git, worktree checkouts and removals, and commits (which run hooks) can take minutes, so they skip the local Git pool rather than hold one of its slots.
+export function gitProcess<A>(
+  args: ReadonlyArray<string>,
+  start: () => Promise<A>,
+  signal?: AbortSignal,
+): Promise<A> {
+  const [command = "", subcommand] = args;
+
+  return unpooledGitCommands.has(command) ||
+    (command === "worktree" && (subcommand === "add" || subcommand === "remove"))
+    ? start()
+    : limitedProcess("git", start, signal);
+}
 
 // SAFETY: an inherited GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE would point child Git commands at another repository.
 export function withoutGitEnvironment(

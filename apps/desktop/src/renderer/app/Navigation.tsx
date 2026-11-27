@@ -64,6 +64,7 @@ import { ProjectIcon } from "../entities/project";
 import { RepositoryIcon } from "../entities/repository";
 import { DeleteAgentDialog } from "../features/manage-agent";
 import { ProjectDrawer } from "../features/manage-project";
+import { observeWorkspaceRefreshes } from "../pages/mission";
 import { SettingsNavigation } from "../pages/settings";
 import type { DesktopView } from "../shared/api";
 import {
@@ -866,10 +867,11 @@ export function Navigation({ view }: { view: DesktopView }) {
 
   useEffect(() => {
     if (!snapshot) return;
-    usePullRequestStore.getState().observeMissions(
-      snapshot.missions.map((mission) => mission.id),
-      new Set(snapshot.activity.map((entry) => entry.missionId)),
-    );
+    const missionIds = snapshot.missions.map((mission) => mission.id);
+    const active = new Set(snapshot.activity.map((entry) => entry.missionId));
+
+    usePullRequestStore.getState().observeMissions(missionIds, active);
+    observeWorkspaceRefreshes(missionIds, active);
   }, [snapshot]);
 
   useEffect(() => {

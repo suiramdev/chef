@@ -13,10 +13,13 @@ export interface MissionPullRequestsLoad {
 }
 
 const freshFor = 60_000;
+// SAFETY: a failed lookup (offline, gh signed out) stands only briefly, so the next visit asks again instead of showing the error for a full freshFor.
+const failureFreshFor = 5_000;
 
 let run = 0;
 const generation = new Map<string, number>();
 const readAt = new Map<string, number>();
+const failed = new Set<string>();
 let activeMissions: ReadonlySet<string> = new Set();
 
 type PullRequestState = {
@@ -68,7 +71,11 @@ export const usePullRequestStore = create<PullRequestState>()((set, get) => {
 
       if (current && current.workspaces === workspaces && !current.stale) {
         if (current.loading) return;
-        if (read !== undefined && Date.now() - read < maxAge) return;
+        if (
+          read !== undefined &&
+          Date.now() - read < (failed.has(missionId) ? Math.min(maxAge, failureFreshFor) : maxAge)
+        )
+          return;
       }
 
       const request = ++run;
@@ -90,11 +97,13 @@ export const usePullRequestStore = create<PullRequestState>()((set, get) => {
         (pullRequests) => {
           if (generation.get(missionId) !== request) return;
           readAt.set(missionId, Date.now());
+          failed.delete(missionId);
           update(missionId, () => ({ pullRequests, loading: false, error: undefined }));
         },
         (failure) => {
           if (generation.get(missionId) !== request) return;
           readAt.set(missionId, Date.now());
+          failed.add(missionId);
           update(missionId, () => ({ loading: false, error: userMessage(failure) }));
         },
       );
@@ -122,6 +131,7 @@ export const usePullRequestStore = create<PullRequestState>()((set, get) => {
         if (!known.has(missionId)) {
           generation.delete(missionId);
           readAt.delete(missionId);
+          failed.delete(missionId);
         }
 
       const forgotten = Object.keys(missions).some((missionId) => !known.has(missionId));
@@ -145,7 +155,11 @@ export const usePullRequestStore = create<PullRequestState>()((set, get) => {
       const expired = Object.keys(missions).filter((missionId) => {
         const read = readAt.get(missionId);
 
-        return !missions[missionId]?.loading && read !== undefined && now - read >= freshFor;
+        return (
+          !missions[missionId]?.loading &&
+          read !== undefined &&
+          now - read >= (failed.has(missionId) ? failureFreshFor : freshFor)
+        );
       });
 
       for (const missionId of expired) update(missionId, () => ({ stale: true }));

@@ -168,6 +168,7 @@ function checkFrom(check: typeof CheckRun.Type | typeof StatusContext.Type): Pul
 export function allChecks(
   hostname: string,
   node: typeof PullRequestNode.Type,
+  { pooled = true }: { pooled?: boolean } = {},
 ): Effect.Effect<ReadonlyArray<PullRequestCheck>, unknown> {
   return Effect.gen(function* () {
     let contexts = node.commits.nodes[0]?.commit.statusCheckRollup?.contexts;
@@ -175,11 +176,11 @@ export function allChecks(
 
     for (let page = 1; contexts?.pageInfo.hasNextPage && page < maxCheckPages; page += 1) {
       const after = contexts.pageInfo.endCursor ?? "";
-      const stdout = yield* graphql(hostname, [
-        `query=${checksQuery}`,
-        `id=${node.id}`,
-        `after=${after}`,
-      ]);
+      const stdout = yield* graphql(
+        hostname,
+        [`query=${checksQuery}`, `id=${node.id}`, `after=${after}`],
+        { pooled },
+      );
 
       contexts = (yield* Schema.decodeUnknownEffect(ChecksPage)(stdout)).data.node.commits.nodes[0]
         ?.commit.statusCheckRollup?.contexts;

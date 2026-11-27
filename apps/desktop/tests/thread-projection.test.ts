@@ -5,7 +5,10 @@ import { describe, expect, test } from "bun:test";
 import type { ThreadEvent, ThreadStatus } from "@chef/domain";
 
 import { effortStepText } from "../src/renderer/pages/mission/model/effort-step";
-import { projectThread } from "../src/renderer/pages/mission/model/thread-projection";
+import {
+  appendThreadEvent,
+  projectThread,
+} from "../src/renderer/pages/mission/model/thread-projection";
 
 type EventBody<Event = ThreadEvent> = Event extends ThreadEvent
   ? Omit<Event, "missionId" | "runId" | "sequence" | "createdAt">
@@ -923,5 +926,87 @@ describe("agents in the chat", () => {
       ["Reviewer", "Tester", "Test the shelf.", "completed", "It holds."],
       ["Reviewer", "Writer", "Log the review.", "running", ""],
     ]);
+  });
+});
+
+describe("streamed thread history", () => {
+  test("merging each stream's consecutive deltas projects the same thread as replaying every chunk", () => {
+    const events: ThreadEvent[] = [];
+    const append = (runId: string, body: EventBody) =>
+      events.push({
+        missionId: "mission",
+        runId,
+        sequence: events.length + 1,
+        createdAt: new Date(Date.UTC(2026, 9, 6, 0, 0, events.length)).toISOString(),
+        ...body,
+      });
+
+    const chunks = (count: number, send: (index: number) => void) =>
+      Array.from({ length: count }, (_, index) => send(index));
+
+    append("run", { type: "message-start", messageId: "prompt", role: "user" });
+    append("run", { type: "message-delta", messageId: "prompt", text: "Ship the release." });
+    append("run", { type: "run-status", status: "running", message: null });
+    chunks(5, (index) => append("run", { type: "thinking-delta", text: `thought ${index} ` }));
+    append("run", { type: "message-start", messageId: "notes", role: "assistant" });
+    chunks(4, (index) =>
+      append("run", { type: "message-delta", messageId: "notes", text: `note ${index} ` }),
+    );
+
+    append("run", {
+      type: "tool-activity",
+      callId: "read",
+      toolName: "Read",
+      status: "running",
+      operation: { path: "/workspace/a.ts" },
+    });
+
+    chunks(3, (index) => append("run", { type: "thinking-delta", text: `again ${index} ` }));
+    append("run", {
+      type: "tool-activity",
+      callId: "read",
+      toolName: "Read",
+      status: "completed",
+      operation: { path: "/workspace/a.ts" },
+    });
+
+    append("child", {
+      type: "run-started",
+      parentRunId: "run",
+      mission: "Check the changelog.",
+      tools: ["Read"],
+    });
+
+    append("run", { type: "interface-started", callId: "chart", title: "Chart" });
+    chunks(6, (index) => {
+      append("run", { type: "interface-delta", callId: "chart", text: `<p>${index}</p>` });
+
+      if (index % 2 === 0)
+        append("child", { type: "message-delta", messageId: "child-answer", text: `${index} ` });
+    });
+
+    append("run", { type: "message-start", messageId: "answer", role: "assistant" });
+    chunks(8, (index) =>
+      append("run", { type: "message-delta", messageId: "answer", text: `word${index} ` }),
+    );
+
+    append("run", { type: "message-end", messageId: "answer" });
+    append("run", { type: "run-status", status: "completed", message: null });
+
+    const compacted: ThreadEvent[] = [];
+
+    for (const [index, event] of events.entries()) {
+      appendThreadEvent(compacted, event);
+
+      expect(projectThread(compacted)).toEqual(projectThread(events.slice(0, index + 1)));
+    }
+
+    expect(
+      compacted.filter((event) => event.type === "message-delta" && event.messageId === "answer"),
+    ).toHaveLength(2);
+
+    expect(
+      events.filter((event) => event.type === "message-delta" && event.messageId === "answer"),
+    ).toHaveLength(8);
   });
 });

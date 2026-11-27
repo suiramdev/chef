@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import { execute } from "../forge/cli-tools";
 import { RepositoryError } from "../projects/repositories";
 import { attempt, runPromise } from "../shared/errors";
-import { withoutGitEnvironment } from "../shared/processes";
+import { gitProcess, withoutGitEnvironment } from "../shared/processes";
 
 export const maxFileBytes = 2 * 1024 * 1024;
 export const maxStatusBytes = 16 * 1024 * 1024;
@@ -18,22 +18,27 @@ export async function git(
   maxBuffer = maxFileBytes,
   timeout = 5000,
 ): Promise<Buffer> {
-  const { stdout } = await execute(
-    "git",
-    ["--literal-pathspecs", "-C", workspacePath, "-c", "core.fsmonitor=false", ...args],
-    {
-      encoding: "buffer",
-      timeout,
-      maxBuffer,
-      signal,
-      killSignal: "SIGKILL",
-      env: {
-        ...withoutGitEnvironment(process.env),
-        GIT_OPTIONAL_LOCKS: "0",
-        GIT_TERMINAL_PROMPT: "0",
-        GCM_INTERACTIVE: "never",
-      },
-    },
+  const { stdout } = await gitProcess(
+    args,
+    () =>
+      execute(
+        "git",
+        ["--literal-pathspecs", "-C", workspacePath, "-c", "core.fsmonitor=false", ...args],
+        {
+          encoding: "buffer",
+          timeout,
+          maxBuffer,
+          signal,
+          killSignal: "SIGKILL",
+          env: {
+            ...withoutGitEnvironment(process.env),
+            GIT_OPTIONAL_LOCKS: "0",
+            GIT_TERMINAL_PROMPT: "0",
+            GCM_INTERACTIVE: "never",
+          },
+        },
+      ),
+    signal,
   );
 
   return stdout;

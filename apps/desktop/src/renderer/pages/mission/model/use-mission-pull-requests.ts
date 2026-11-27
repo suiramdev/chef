@@ -12,7 +12,8 @@ export type MissionPullRequests = {
   refresh(): void;
 };
 
-export function useMissionPullRequests(mission: Mission, maxAge = 0): MissionPullRequests {
+// SAFETY: a Mission tab re-runs this each time it is shown; within maxAge the stored lookup stands, and runs ending or the window regaining focus mark it stale. refresh() always asks again.
+export function useMissionPullRequests(mission: Mission, maxAge = 60_000): MissionPullRequests {
   const workspaces = workspacesKey(mission);
   const load = usePullRequestStore((store) => store.missions[mission.id]);
   const current = load?.workspaces === workspaces ? load : undefined;

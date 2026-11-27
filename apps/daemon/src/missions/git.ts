@@ -2,9 +2,13 @@ import { spawn } from "node:child_process";
 
 import { Effect } from "effect";
 
-import { withoutGitEnvironment } from "../shared/processes";
+import { gitProcess, withoutGitEnvironment } from "../shared/processes";
 
 export function git(directory: string, args: string[], signal?: AbortSignal): Promise<string> {
+  return gitProcess(args, () => run(directory, args, signal), signal);
+}
+
+function run(directory: string, args: string[], signal?: AbortSignal): Promise<string> {
   signal?.throwIfAborted();
   const { promise, resolve, reject } = Promise.withResolvers<string>();
   const child = spawn("git", ["-C", directory, ...args], {

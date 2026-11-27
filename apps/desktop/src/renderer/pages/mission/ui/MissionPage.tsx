@@ -45,6 +45,7 @@ import {
 import { useMissionPrompt } from "../model/use-mission-prompt";
 import { missionForge } from "../model/use-mission-pull-requests";
 import { useThread } from "../model/use-thread";
+import { refreshMissionWorkspaces } from "../model/workspace-refresh";
 import { MissionPullRequests } from "./MissionPullRequests";
 import { statusLabels, MissionThread } from "./MissionThread";
 import { MissionUsage } from "./MissionUsage";
@@ -66,7 +67,7 @@ export function MissionPage({ missionId }: { missionId: string }) {
   useEffect(() => {
     if (!exists) return;
     void desktop
-      .request({ type: "select-mission", missionId })
+      .navigate({ type: "select-mission", missionId })
       .catch(() => toast.error("Couldn't save your last destination."));
   }, [missionId, exists]);
 
@@ -79,7 +80,7 @@ export function MissionPage({ missionId }: { missionId: string }) {
 
     if (!unread) return;
     void desktop
-      .request({ type: "set-mission-read", missionId, read: true })
+      .navigate({ type: "set-mission-read", missionId, read: true })
       .catch(() => toast.error("Couldn't mark this mission as read."));
   }, [missionId, lastActivityAt, unread]);
 
@@ -262,7 +263,7 @@ function ChatPane({
     if (!readKey || marked.current === readKey) return;
     marked.current = readKey;
     void desktop
-      .request({ type: "set-thread-read", missionId: mission.id, threadId, read: true })
+      .navigate({ type: "set-thread-read", missionId: mission.id, threadId, read: true })
       .catch(() => toast.error("Couldn't mark this thread as read."));
   }, [readKey, mission.id, threadId]);
 
@@ -384,6 +385,7 @@ function WorkspaceSummary({ mission, project }: { mission: Mission; project: Pro
   const repositories = project?.repositories ?? [];
   const forge = missionForge(mission, repositories, pullRequests);
   const [refresh, setRefresh] = useState(0);
+  const forceRefresh = useRef(false);
   const [inspection, setInspection] = useState<{
     pending: boolean;
     error?: string;
@@ -397,8 +399,17 @@ function WorkspaceSummary({ mission, project }: { mission: Mission; project: Pro
 
   useEffect(() => {
     let current = true;
+    const refreshing = refreshMissionWorkspaces(mission.id, forceRefresh.current);
+    forceRefresh.current = false;
+
+    if (!refreshing) {
+      setInspection((state) => (state.pending ? { pending: false } : state));
+
+      return;
+    }
+
     setInspection({ pending: true });
-    void desktop.refreshMission(mission.id).then(
+    void refreshing.then(
       () => {
         if (current) setInspection({ pending: false });
       },
@@ -467,7 +478,10 @@ function WorkspaceSummary({ mission, project }: { mission: Mission; project: Pro
                 aria-label="Refresh"
                 aria-busy={inspection.pending}
                 disabled={inspection.pending || connectionLost}
-                onClick={() => setRefresh((value) => value + 1)}
+                onClick={() => {
+                  forceRefresh.current = true;
+                  setRefresh((value) => value + 1);
+                }}
               >
                 {inspection.pending ? "Refreshing…" : "Refresh"}
               </Button>

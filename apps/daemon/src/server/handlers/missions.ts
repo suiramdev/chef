@@ -4,7 +4,8 @@ import { Effect, Match } from "effect";
 import { busyMissionIds } from "../../missions/deletion";
 import { RepositoryError } from "../../projects/repositories";
 import { attempt } from "../../shared/errors";
-import { changed, commandsOf, type CommandOf, type Handler } from "../exchange";
+import { changed, commandsOf, sent, type CommandOf, type Handler } from "../exchange";
+import { reportError } from "../report-error";
 
 const types = [
   "refresh-mission",
@@ -24,8 +25,8 @@ const types = [
 export const isMissionCommand = commandsOf(types);
 
 export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
-  { store, threads, terminals, deletion, refreshMission, readSnapshot },
-  _exchange,
+  { store, threads, terminals, deletion, refreshMission, readSnapshot, snapshotChanged },
+  { id, send },
   command,
 ) =>
   Effect.gen(function* () {
@@ -49,8 +50,45 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
       );
 
     if (command.type === "refresh-mission") {
-      yield* refreshMission(command.missionId);
-    } else if (command.type === "prune-archived-missions") {
+      if (yield* refreshMission(command.missionId)) yield* attempt(snapshotChanged);
+      send({ id, type: "ack" });
+
+      return sent;
+    }
+
+    // SAFETY: the last destination is read only when the app starts, so selecting a Mission publishes nothing.
+    if (command.type === "select-mission") {
+      yield* attempt(() => store.selectMission(command.missionId));
+      send({ id, type: "ack" });
+
+      return sent;
+    }
+
+    // SAFETY: the reply only confirms the write; the read state reaches clients in a snapshot published afterwards, and only when it changed. A failed snapshot read is logged, not returned, since the mark itself was saved.
+    if (command.type === "set-mission-read" || command.type === "set-thread-read") {
+      const marked = yield* attempt(async () =>
+        command.type === "set-mission-read"
+          ? store.setMissionRead(command.missionId, command.read)
+          : store.setThreadRead(
+              await threads.target(command.missionId, command.threadId),
+              command.read,
+            ),
+      );
+
+      if (marked === "missing")
+        return yield* Effect.fail(new RepositoryError("This Mission no longer exists."));
+
+      send({ id, type: "ack" });
+
+      if (marked === "changed")
+        void snapshotChanged().catch((cause: unknown) =>
+          reportError("read_mark_publish_failed", cause),
+        );
+
+      return sent;
+    }
+
+    if (command.type === "prune-archived-missions") {
       const snapshot = yield* attempt(readSnapshot);
       const cutoff = new Date(Date.now() - command.olderThanHours * 60 * 60_000).toISOString();
 
@@ -85,13 +123,9 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
       yield* deleteIdleArchivedMissions(snapshot, (mission) => requested.has(mission.id));
     } else if (command.type === "restore-archived-missions") {
       yield* attempt(() => store.restoreArchivedMissions(command.missionIds));
-    } else if (command.type === "select-mission") {
-      yield* attempt(() => store.selectMission(command.missionId));
     } else if (
       command.type === "rename-mission" ||
       command.type === "set-mission-archived" ||
-      command.type === "set-mission-read" ||
-      command.type === "set-thread-read" ||
       command.type === "rename-thread"
     ) {
       const updated = yield* Match.value(command).pipe(
@@ -100,12 +134,6 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
         ),
         Match.when({ type: "set-mission-archived" }, ({ missionId, archived }) =>
           attempt(() => store.setMissionArchived(missionId, archived)),
-        ),
-        Match.when({ type: "set-mission-read" }, ({ missionId, read }) =>
-          attempt(() => store.setMissionRead(missionId, read)),
-        ),
-        Match.when({ type: "set-thread-read" }, ({ missionId, threadId, read }) =>
-          attempt(async () => store.setThreadRead(await threads.target(missionId, threadId), read)),
         ),
         Match.when({ type: "rename-thread" }, ({ missionId, threadId, name }) =>
           attempt(async () => store.renameThread(await threads.target(missionId, threadId), name)),

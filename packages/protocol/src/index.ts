@@ -249,7 +249,6 @@ export const SnapshotCommand = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("delete-project"), projectId: ProjectId }),
   Schema.Struct({ type: Schema.Literal("select-project"), projectId: Schema.NullOr(ProjectId) }),
-  Schema.Struct({ type: Schema.Literal("select-mission"), missionId: MissionId }),
   Schema.Struct({
     type: Schema.Literal("rename-mission"),
     missionId: MissionId,
@@ -274,21 +273,10 @@ export const SnapshotCommand = Schema.Union([
     missionIds: Schema.NonEmptyArray(MissionId),
   }),
   Schema.Struct({
-    type: Schema.Literal("set-mission-read"),
-    missionId: MissionId,
-    read: Schema.Boolean,
-  }),
-  Schema.Struct({
     type: Schema.Literal("rename-thread"),
     missionId: MissionId,
     threadId: ThreadId,
     name: ThreadName,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("set-thread-read"),
-    missionId: MissionId,
-    threadId: ThreadId,
-    read: Schema.Boolean,
   }),
   Schema.Struct({
     type: Schema.Literal("set-mission-layout"),
@@ -351,6 +339,24 @@ export const SnapshotCommand = Schema.Union([
 ]);
 
 export type SnapshotCommand = typeof SnapshotCommand.Type;
+
+// SAFETY: these writes only record where the user is and what they have read; they reply with an ack, and any visible change follows as a coalesced snapshot-changed push, so switching Missions never reads or sends a full snapshot per request.
+export const NavigationCommand = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("select-mission"), missionId: MissionId }),
+  Schema.Struct({
+    type: Schema.Literal("set-mission-read"),
+    missionId: MissionId,
+    read: Schema.Boolean,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("set-thread-read"),
+    missionId: MissionId,
+    threadId: ThreadId,
+    read: Schema.Boolean,
+  }),
+]);
+
+export type NavigationCommand = typeof NavigationCommand.Type;
 
 export const CreateProjectCommand = Schema.Struct({
   type: Schema.Literal("create-project"),
@@ -649,7 +655,7 @@ export const PiExtensionCommand = Schema.Union([
 
 export type PiExtensionCommand = typeof PiExtensionCommand.Type;
 
-export const protocolVersion = 4;
+export const protocolVersion = 5;
 
 export const CommandScope = Schema.Literals(["read", "operate", "git", "terminal", "admin"]);
 
@@ -864,6 +870,7 @@ export type ErrorDetails = typeof ErrorDetails.Type;
 export const Command = Schema.Union([
   HelloCommand,
   SnapshotCommand,
+  NavigationCommand,
   RemoteAccessCommand,
   SkillCommand,
   PiExtensionCommand,
@@ -1345,6 +1352,7 @@ export const Response = Schema.Union([
     replay: TerminalReplay,
   }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("terminal-ack") }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("ack") }),
   Schema.Struct({ type: Schema.Literal("terminal-event"), event: TerminalEvent }),
   Schema.Struct({ type: Schema.Literal("snapshot-changed"), snapshot: Snapshot }),
   Schema.Struct({

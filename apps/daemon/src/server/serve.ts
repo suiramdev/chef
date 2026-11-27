@@ -190,6 +190,7 @@ export const serve = (
       ),
       refreshMission: missionRefresher(store, shutdownController.signal),
       broadcast,
+      snapshotChanged: () => snapshots.changed(),
       readSnapshot,
     };
 

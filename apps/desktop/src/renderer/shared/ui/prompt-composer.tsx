@@ -592,7 +592,7 @@ export function PromptComposer({
   useEffect(() => {
     let current = true;
 
-    desktop.listSkills().then(
+    desktop.listSkills(30_000).then(
       (listed) => {
         if (current) setSkills(listed);
       },

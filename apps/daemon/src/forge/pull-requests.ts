@@ -4,6 +4,7 @@ import { Effect, Result, Match, Option, Schema } from "effect";
 import { inspectMissionCheckout } from "../missions/worktrees";
 import { RepositoryError } from "../projects/repositories";
 import { attempt, runPromise } from "../shared/errors";
+import { limitedProcess } from "../shared/processes";
 import { execute } from "./cli-tools";
 import { graphql, failureKind } from "./github/graphql";
 import { headQuery, HeadPullRequests, allChecks, pullRequestMetadata } from "./github/lookup";
@@ -29,14 +30,15 @@ export const unavailable = (
   message,
 });
 
-const gitSetting = (workspacePath: string, key: string) =>
+const runGit = (workspacePath: string, args: ReadonlyArray<string>) =>
   attempt(() =>
-    execute("git", ["-C", workspacePath, "config", "--get", key], {
-      encoding: "utf8",
-      timeout: 5000,
-    }),
-  ).pipe(
-    Effect.map(({ stdout }) => stdout.trim()),
+    limitedProcess("git", () =>
+      execute("git", ["-C", workspacePath, ...args], { encoding: "utf8", timeout: 5000 }),
+    ),
+  ).pipe(Effect.map(({ stdout }) => stdout.trim()));
+
+const gitSetting = (workspacePath: string, key: string) =>
+  runGit(workspacePath, ["config", "--get", key]).pipe(
     Effect.option,
     Effect.map(Option.filter((value) => value !== "" && value !== ".")),
   );
@@ -47,20 +49,12 @@ function branchHead(
   repository: Repository | undefined,
 ): Effect.Effect<Option.Option<Head>> {
   return Effect.gen(function* () {
-    const [pushRemote = "", pushRef = ""] = yield* attempt(() =>
-      execute(
-        "git",
-        [
-          "-C",
-          workspacePath,
-          "for-each-ref",
-          "--format=%(push:remotename)%00%(push:remoteref)",
-          `refs/heads/${branch}`,
-        ],
-        { encoding: "utf8", timeout: 5000 },
-      ),
-    ).pipe(
-      Effect.map(({ stdout }) => stdout.trim().split("\0")),
+    const [pushRemote = "", pushRef = ""] = yield* runGit(workspacePath, [
+      "for-each-ref",
+      "--format=%(push:remotename)%00%(push:remoteref)",
+      `refs/heads/${branch}`,
+    ]).pipe(
+      Effect.map((stdout) => stdout.split("\0")),
       Effect.orElseSucceed(() => []),
     );
 
@@ -76,18 +70,13 @@ function branchHead(
         ? merge.value
         : `refs/heads/${branch}`);
 
-    const url = yield* attempt(() =>
-      execute("git", ["-C", workspacePath, "remote", "get-url", remote], {
-        encoding: "utf8",
-        timeout: 5000,
-      }),
-    ).pipe(Effect.option);
+    const url = yield* runGit(workspacePath, ["remote", "get-url", remote]).pipe(Effect.option);
 
     const glab = yield* attempt(() => readGlabHosts()).pipe(Effect.orElseSucceed(() => []));
     const glabHosts = glab.map((host) => host.hostname);
     const subfolders = glabSubfolders(glab);
 
-    return Option.flatMap(url, ({ stdout }) => parseForgeRemote(stdout.trim(), subfolders)).pipe(
+    return Option.flatMap(url, (stdout) => parseForgeRemote(stdout, subfolders)).pipe(
       Option.flatMap((target) =>
         Option.map(
           Option.fromNullishOr(
@@ -168,17 +157,12 @@ type ResolvedWorkspace =
   | { kind: "published"; branch: string; changed: boolean; head: Head }
   | { kind: "stopped"; branch: string | null; changed: boolean; result: Result };
 
-const gitOutput = (workspacePath: string, args: ReadonlyArray<string>) =>
-  attempt(() =>
-    execute("git", ["-C", workspacePath, ...args], { encoding: "utf8", timeout: 5000 }),
-  ).pipe(Effect.map(({ stdout }) => stdout.trim()));
-
 function workspaceChanged(workspacePath: string, branch: string | null): Effect.Effect<boolean> {
   return Effect.gen(function* () {
-    if ((yield* gitOutput(workspacePath, ["status", "--porcelain=v1"])) !== "") return true;
+    if ((yield* runGit(workspacePath, ["status", "--porcelain=v1"])) !== "") return true;
     if (!branch) return false;
 
-    const start = (yield* gitOutput(workspacePath, [
+    const start = (yield* runGit(workspacePath, [
       "reflog",
       "show",
       "--format=%H",
@@ -189,7 +173,7 @@ function workspaceChanged(workspacePath: string, branch: string | null): Effect.
 
     if (!start) return true;
 
-    return (yield* gitOutput(workspacePath, ["rev-list", "--count", `${start}..HEAD`])) !== "0";
+    return (yield* runGit(workspacePath, ["rev-list", "--count", `${start}..HEAD`])) !== "0";
   }).pipe(Effect.orElseSucceed(() => true));
 }
 

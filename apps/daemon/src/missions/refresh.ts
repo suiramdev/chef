@@ -1,76 +1,88 @@
 import type { Database } from "@chef/database";
 import type { MissionWorkspace } from "@chef/domain";
-import { Effect, Semaphore } from "effect";
+import { Effect } from "effect";
 
 import { RepositoryError } from "../projects/repositories";
-import { attempt } from "../shared/errors";
+import { attempt, runPromise } from "../shared/errors";
 import { inspectMissionCheckout } from "./worktrees";
 
+const sameWorkspaces = (
+  left: ReadonlyArray<MissionWorkspace>,
+  right: ReadonlyArray<MissionWorkspace>,
+) =>
+  left.length === right.length &&
+  left.every(
+    (workspace, index) =>
+      workspace.repositoryId === right[index]?.repositoryId &&
+      workspace.branch === right[index]?.branch &&
+      workspace.workspacePath === right[index]?.workspacePath,
+  );
+
+// SAFETY: resolves true only when the stored workspaces changed, so callers publish a snapshot only then. Refreshes of one Mission run one at a time; a request that arrives while another waits its turn joins it, since that one has not inspected anything yet.
 export function missionRefresher(
   store: Pick<Database, "snapshot" | "updateMission">,
   shutdown: AbortSignal,
 ) {
-  const missionRefreshes = new Map<string, { semaphore: Semaphore.Semaphore; pending: number }>();
+  const missionRefreshes = new Map<string, { started: boolean; done: Promise<boolean> }>();
 
-  return (missionId: string): Effect.Effect<void, unknown> =>
-    Effect.gen(function* () {
-      const mission = (yield* attempt(() => store.snapshot())).missions.find(
-        (item) => item.id === missionId,
-      );
+  const inspect = (missionId: string): Promise<boolean> =>
+    runPromise(
+      Effect.gen(function* () {
+        const latest = (yield* attempt(() => store.snapshot())).missions.find(
+          (item) => item.id === missionId,
+        );
 
-      if (!mission)
-        return yield* Effect.fail(new RepositoryError("This Mission no longer exists."));
+        if (!latest)
+          return yield* Effect.fail(new RepositoryError("This Mission no longer exists."));
 
-      let refresh = missionRefreshes.get(mission.id);
+        const workspaces: MissionWorkspace[] = [];
 
-      if (!refresh) {
-        refresh = { semaphore: Semaphore.makeUnsafe(1), pending: 0 };
-        missionRefreshes.set(mission.id, refresh);
-      }
+        for (const workspace of latest.workspaces) {
+          const checkout = yield* attempt(() =>
+            inspectMissionCheckout(workspace.workspacePath, shutdown),
+          );
 
-      refresh.pending += 1;
-      const operation = refresh;
-      yield* operation.semaphore
-        .withPermits(1)(
-          Effect.gen(function* () {
-            const latest = (yield* attempt(() => store.snapshot())).missions.find(
-              (item) => item.id === mission.id,
+          if (checkout.workspacePath !== workspace.workspacePath)
+            return yield* Effect.fail(
+              new RepositoryError(
+                "This Mission checkout has moved. Restore its original path, then refresh.",
+              ),
             );
 
-            if (!latest)
-              return yield* Effect.fail(new RepositoryError("This Mission no longer exists."));
+          workspaces.push({ repositoryId: workspace.repositoryId, ...checkout });
+        }
 
-            const workspaces: MissionWorkspace[] = [];
+        if (sameWorkspaces(latest.workspaces, workspaces)) return false;
 
-            for (const workspace of latest.workspaces) {
-              const checkout = yield* attempt(() =>
-                inspectMissionCheckout(workspace.workspacePath, shutdown),
-              );
+        yield* attempt(() => store.updateMission({ ...latest, workspaces }));
 
-              if (checkout.workspacePath !== workspace.workspacePath)
-                return yield* Effect.fail(
-                  new RepositoryError(
-                    "This Mission checkout has moved. Restore its original path, then refresh.",
-                  ),
-                );
+        return true;
+      }),
+    );
 
-              workspaces.push({ repositoryId: workspace.repositoryId, ...checkout });
-            }
+  const refresh = (missionId: string): Promise<boolean> => {
+    const previous = missionRefreshes.get(missionId);
 
-            yield* attempt(() => store.updateMission({ ...latest, workspaces }));
-          }),
-        )
-        .pipe(
-          Effect.ensuring(
-            Effect.sync(() => {
-              operation.pending -= 1;
+    if (previous && !previous.started) return previous.done;
 
-              if (operation.pending === 0 && missionRefreshes.get(mission.id) === operation)
-                missionRefreshes.delete(mission.id);
-            }),
-          ),
-        );
-    });
+    const operation = { started: false, done: Promise.resolve(false) };
+    operation.done = (previous?.done ?? Promise.resolve(false))
+      .catch(() => false)
+      .then(() => {
+        operation.started = true;
+
+        return inspect(missionId);
+      })
+      .finally(() => {
+        if (missionRefreshes.get(missionId) === operation) missionRefreshes.delete(missionId);
+      });
+
+    missionRefreshes.set(missionId, operation);
+
+    return operation.done;
+  };
+
+  return (missionId: string): Effect.Effect<boolean, unknown> => attempt(() => refresh(missionId));
 }
 
 export type MissionRefresher = ReturnType<typeof missionRefresher>;

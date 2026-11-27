@@ -26,12 +26,25 @@ function truncateMessageText(text: string, limit: number) {
   return `${excerpt.slice(0, boundary > limit * 0.65 ? boundary : limit).trim()}…`;
 }
 
+// Previews read at most the title, a separator and one description past it, plus a
+// character that tells whether the text goes on.
+const PREVIEW_TEXT_LENGTH = PREVIEW_TITLE_LENGTH + PREVIEW_DESCRIPTION_LENGTH + 2;
+
+// Reads only the start of a message, so a long or still-streaming message costs the
+// same to preview as a short one. The prefix collapses whitespace like the full text.
 function getMessageText(message: HTMLElement) {
   const surface =
     message.querySelector<HTMLElement>('[data-slot="message-bubble-content"]') ??
     message.querySelector<HTMLElement>('[data-slot="message-content"]') ??
     message;
-  return (surface.textContent ?? "").replace(/\s+/g, " ").trim();
+  const walker = surface.ownerDocument.createTreeWalker(surface, NodeFilter.SHOW_TEXT);
+  let raw = "";
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    raw += (node as Text).data;
+    const text = raw.replace(/\s+/g, " ").trimStart();
+    if (text.length > PREVIEW_TEXT_LENGTH) return text.slice(0, PREVIEW_TEXT_LENGTH + 1);
+  }
+  return raw.replace(/\s+/g, " ").trim();
 }
 
 function getMessagePreview(message: HTMLElement, assistantResponse?: HTMLElement) {
@@ -203,6 +216,11 @@ export function MessageScroller({
 
     const messages = Array.from(content.querySelectorAll<HTMLElement>('[data-slot="message"]'));
     const targets = new Map<string, HTMLElement>();
+    const nextAssistant: Array<HTMLElement | undefined> = [];
+    for (let index = messages.length - 1, next: HTMLElement | undefined; index >= 0; index--) {
+      nextAssistant[index] = next;
+      if (messages[index]?.dataset.from === "assistant") next = messages[index];
+    }
     const nextItems = messages.map((message, index) => {
       let id = railIdRef.current.get(message);
       if (!id) {
@@ -212,10 +230,7 @@ export function MessageScroller({
       }
       targets.set(id, message);
       const sender = message.dataset.from ?? "thread";
-      const assistantResponse =
-        sender === "user"
-          ? messages.slice(index + 1).find((candidate) => candidate.dataset.from === "assistant")
-          : undefined;
+      const assistantResponse = sender === "user" ? nextAssistant[index] : undefined;
       const preview = getMessagePreview(message, assistantResponse);
 
       return {

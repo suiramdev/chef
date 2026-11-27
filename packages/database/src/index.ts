@@ -182,6 +182,8 @@ export type ThreadRunContext = Omit<MessageContext, "attachments"> & {
 
 export type DraftContent = Pick<Draft, "title" | "body">;
 
+export type ReadMark = "missing" | "unchanged" | "changed";
+
 export type StoredDevice = {
   readonly id: string;
   readonly name: string;
@@ -345,8 +347,9 @@ export interface Database {
     missionIds: ReadonlyArray<string>,
     scope: "archived" | "any",
   ): Promise<{ missionIds: ReadonlyArray<string>; attachmentIds: ReadonlyArray<string> }>;
-  setMissionRead(missionId: string, read: boolean): Promise<boolean>;
-  setThreadRead(threadId: string, read: boolean): Promise<boolean>;
+  // SAFETY: "unchanged" means the row exists and already had that read state, so callers publish nothing.
+  setMissionRead(missionId: string, read: boolean): Promise<ReadMark>;
+  setThreadRead(threadId: string, read: boolean): Promise<ReadMark>;
   renameThread(threadId: string, name: string): Promise<boolean>;
   nameThread(threadId: string, name: string): Promise<boolean>;
   setMissionLayout(missionId: string, layout: MissionLayout): Promise<void>;
@@ -2666,18 +2669,24 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
-              const rows = read
-                ? yield* sql`UPDATE missions SET last_read_at = last_activity_at WHERE id = ${missionId} RETURNING id`
-                : yield* sql`UPDATE missions SET last_read_at = NULL WHERE id = ${missionId} RETURNING id`;
+              const missions = read
+                ? yield* sql`UPDATE missions SET last_read_at = last_activity_at
+                    WHERE id = ${missionId} AND last_read_at IS NOT last_activity_at RETURNING id`
+                : yield* sql`UPDATE missions SET last_read_at = NULL
+                    WHERE id = ${missionId} AND last_read_at IS NOT NULL RETURNING id`;
 
-              if (read)
-                yield* sql`UPDATE threads SET last_read_at = last_activity_at WHERE mission_id = ${missionId}`;
-              else
-                yield* sql`UPDATE threads SET last_read_at = NULL WHERE id = (
-                  SELECT id FROM threads WHERE mission_id = ${missionId}
-                  ORDER BY last_activity_at DESC, id LIMIT 1)`;
+              const threads = read
+                ? yield* sql`UPDATE threads SET last_read_at = last_activity_at
+                    WHERE mission_id = ${missionId} AND last_read_at IS NOT last_activity_at RETURNING id`
+                : yield* sql`UPDATE threads SET last_read_at = NULL WHERE id = (
+                    SELECT id FROM threads WHERE mission_id = ${missionId}
+                    ORDER BY last_activity_at DESC, id LIMIT 1) AND last_read_at IS NOT NULL RETURNING id`;
 
-              return rows.length !== 0;
+              if (missions.length !== 0 || threads.length !== 0) return "changed" as const;
+
+              const exists = yield* sql`SELECT 1 FROM missions WHERE id = ${missionId}`;
+
+              return exists.length !== 0 ? ("unchanged" as const) : ("missing" as const);
             }),
           );
         }),
@@ -2687,10 +2696,16 @@ export async function openDatabase(filename: string): Promise<Database> {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const rows = read
-            ? yield* sql`UPDATE threads SET last_read_at = last_activity_at WHERE id = ${threadId} RETURNING id`
-            : yield* sql`UPDATE threads SET last_read_at = NULL WHERE id = ${threadId} RETURNING id`;
+            ? yield* sql`UPDATE threads SET last_read_at = last_activity_at
+                WHERE id = ${threadId} AND last_read_at IS NOT last_activity_at RETURNING id`
+            : yield* sql`UPDATE threads SET last_read_at = NULL
+                WHERE id = ${threadId} AND last_read_at IS NOT NULL RETURNING id`;
 
-          return rows.length !== 0;
+          if (rows.length !== 0) return "changed" as const;
+
+          const exists = yield* sql`SELECT 1 FROM threads WHERE id = ${threadId}`;
+
+          return exists.length !== 0 ? ("unchanged" as const) : ("missing" as const);
         }),
       ),
     renameThread: (threadId, input) =>

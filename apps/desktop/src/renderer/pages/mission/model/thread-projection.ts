@@ -280,6 +280,42 @@ function foldWorkIntoOneActivityPerRun(
   return result;
 }
 
+type StreamedDelta = Extract<
+  ThreadEvent,
+  { type: "message-delta" | "thinking-delta" | "interface-delta" }
+>;
+
+const streamedDelta = (event: ThreadEvent | undefined): StreamedDelta | undefined =>
+  event?.type === "message-delta" ||
+  event?.type === "thinking-delta" ||
+  event?.type === "interface-delta"
+    ? event
+    : undefined;
+
+const sameStream = (left: StreamedDelta | undefined, right: StreamedDelta) =>
+  left !== undefined &&
+  left.type === right.type &&
+  left.runId === right.runId &&
+  (left.type !== "message-delta" ||
+    (right.type === "message-delta" && left.messageId === right.messageId)) &&
+  (left.type !== "interface-delta" ||
+    (right.type === "interface-delta" && left.callId === right.callId));
+
+// SAFETY: a run of consecutive deltas of one stream is kept as its first delta plus one delta holding the rest, carrying the last delta's time and sequence; `projectThread` folds that pair exactly as it folds every delta one by one, so the projection costs grow with the structure of the thread, not with how many chunks it streamed. Merged deltas are new objects; recorded events are never mutated.
+export function appendThreadEvent(log: ThreadEvent[], event: ThreadEvent) {
+  const delta = streamedDelta(event);
+  const last = streamedDelta(log.at(-1));
+
+  if (delta && last && sameStream(last, delta) && sameStream(streamedDelta(log.at(-2)), delta))
+    log[log.length - 1] = {
+      ...last,
+      text: last.text + delta.text,
+      sequence: delta.sequence,
+      createdAt: delta.createdAt,
+    };
+  else log.push(event);
+}
+
 export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProjection {
   const entries: ThreadProjection["entries"] = [];
   const segments = new Map<string, ThreadMessage[]>();

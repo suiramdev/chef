@@ -3,11 +3,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
 import { reuseEqual } from "../../../shared/lib/reuse-equal";
-import { projectThread, type ThreadProjection } from "./thread-projection";
+import { appendThreadEvent, projectThread, type ThreadProjection } from "./thread-projection";
 
 const noEvents: ReadonlyArray<ThreadEvent> = [];
 const emptyProjection = projectThread(noEvents);
 const rememberedThreadLimit = 12;
+const publishFallbackMs = 100;
 const rememberedThreads = new Map<string, RememberedThread>();
 
 // SAFETY: thread events are append-only while Chef runs, so a reopened thread renders the history it last showed and reads only the events after its cursor; least recently shown threads are dropped past the limit.
@@ -73,7 +74,7 @@ export function useThread(missionId: string, threadId: string): ThreadState {
         cursor++;
         const event = pending.get(cursor);
 
-        if (event) committed.push(event);
+        if (event) appendThreadEvent(committed, event);
         pending.delete(cursor);
         state.unpublished = true;
       }
@@ -83,6 +84,8 @@ export function useThread(missionId: string, threadId: string): ThreadState {
 
     // SAFETY: entries equal to the previous projection keep their identity, so a new event re-renders only the transcript rows it changes.
     function publish() {
+      cancelScheduledPublish();
+
       if (!active || !state.unpublished) return;
       state.unpublished = false;
       const events = [...committed];
@@ -90,6 +93,22 @@ export function useThread(missionId: string, threadId: string): ThreadState {
       state.projection = reuseEqual(state.projection, projectThread(events));
       setHistory({ events, projection: state.projection });
       rememberThread(key, { cursor: state.cursor, events, projection: state.projection });
+    }
+
+    let frame: number | undefined;
+    let fallback: ReturnType<typeof setTimeout> | undefined;
+
+    function cancelScheduledPublish() {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      if (fallback !== undefined) clearTimeout(fallback);
+      frame = fallback = undefined;
+    }
+
+    // SAFETY: streamed events render at most once per frame, so a fast stream cannot queue more transcript renders than the screen draws; the timer still publishes, and keeps the remembered thread current, while frames are paused.
+    function schedulePublish() {
+      if (frame !== undefined || fallback !== undefined) return;
+      frame = requestAnimationFrame(publish);
+      fallback = setTimeout(publish, publishFallbackMs);
     }
 
     async function replay() {
@@ -153,7 +172,7 @@ export function useThread(missionId: string, threadId: string): ThreadState {
 
       if (!reading) {
         commit();
-        publish();
+        schedulePublish();
       }
 
       if (pending.size > 0) void replay();
@@ -173,6 +192,7 @@ export function useThread(missionId: string, threadId: string): ThreadState {
 
     return () => {
       active = false;
+      cancelScheduledPublish();
       unsubscribe();
       disconnect();
     };

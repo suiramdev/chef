@@ -305,7 +305,11 @@ function TraceStepItem({ step, identify }: { step: TraceStep; identify: Identify
           title={narration.status === "active" ? "Writing notes" : "Notes"}
         >
           <div className="min-w-0 text-muted-foreground">
-            <ResponseMarkdown text={narration.text} />
+            <ResponseMarkdown
+              text={narration.text}
+              streaming={narration.status === "active"}
+              animated={false}
+            />
           </div>
         </AgentTraceStep>
       ),

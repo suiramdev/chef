@@ -3931,9 +3931,7 @@ test("controlled CLI: checkout threads preserve dirty/unborn/detached checkouts 
 
     git(repository, "checkout", "--detach");
 
-    expect((await request(window, { type: "refresh-mission", missionId: id })).type).toBe(
-      "snapshot",
-    );
+    expect((await request(window, { type: "refresh-mission", missionId: id })).type).toBe("ack");
 
     expect(
       (await snapshot(window)).missions.find((mission) => mission.id === id)?.workspaces[0]?.branch,

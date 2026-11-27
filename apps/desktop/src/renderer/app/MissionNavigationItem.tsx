@@ -268,7 +268,7 @@ export function MissionNavigationItem({
       Icon: unread ? IconEmail2Check : IconEmail2Unread,
       onSelect: () =>
         void desktop
-          .request({ type: "set-mission-read", missionId: mission.id, read: unread })
+          .navigate({ type: "set-mission-read", missionId: mission.id, read: unread })
           .catch(() =>
             toast.error(
               unread

@@ -12,6 +12,7 @@ import {
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@chef/ui/components/sidebar";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { forgetWorkspaceRefreshes } from "../pages/mission";
 import { desktop, DesktopStateContext, type DesktopView } from "../shared/api";
 import { reuseEqual } from "../shared/lib/reuse-equal";
 import { useEnvironmentStore } from "../shared/model";
@@ -78,6 +79,7 @@ export function Layout() {
         setView((current) => (current.status === "ready" ? current : { status: "error" }));
       } else if (disconnected.current) {
         disconnected.current = false;
+        forgetWorkspaceRefreshes();
         void refresh();
         useEnvironmentStore.getState().revalidate();
       }

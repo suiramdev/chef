@@ -66,7 +66,7 @@ export function MissionChanges({
   onShowPullRequest(): void;
 }) {
   const [counts, setCounts] = useState<Readonly<Record<string, number>>>({});
-  const pullRequests = useMissionPullRequests(mission, 60_000);
+  const pullRequests = useMissionPullRequests(mission);
   const active = mission.workspaces.some((workspace) => workspace.repositoryId === selected)
     ? selected
     : (mission.workspaces[0]?.repositoryId ?? null);

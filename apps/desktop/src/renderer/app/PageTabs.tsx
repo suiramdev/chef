@@ -22,7 +22,11 @@ import { PageIcon, pageKey, pageTitle, renderPage } from "./pages";
 
 export function usePageTabsSync(view: DesktopView) {
   const router = useRouter();
-  const location = useRouterState({ select: (state) => state.resolvedLocation });
+  // SAFETY: the tab follows the location as soon as its matches are committed, not `resolvedLocation`, which waits for the router's transition and starves while a visible transcript streams urgent updates; redirects never commit matches, so a redirected-away location opens no tab.
+  const location = useRouterState({
+    select: (state) => (state.isLoading ? undefined : state.location),
+  });
+
   const activeId = usePageTabsStore((state) => state.activeId);
 
   useLayoutEffect(() => {
