@@ -294,6 +294,9 @@ test("an interface Pi shows between the messages it sends stays in place in the 
     await expect(log).not.toContainText("show_ui");
     await expect(log).not.toContainText("openui_reference");
 
+    await replies.first().scrollIntoViewIfNeeded();
+    await desktop.screenshot(test.info().outputPath("interface-after-acknowledgement.png"));
+    await replies.last().scrollIntoViewIfNeeded();
     await desktop.screenshot(test.info().outputPath("interface-between-messages.png"));
   });
 });
