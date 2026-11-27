@@ -4,6 +4,7 @@ import { Effect, Match, Schema } from "effect";
 
 import { RepositoryError } from "../projects/repositories";
 import { attempt, runPromise } from "../shared/errors";
+import { PooledForgeCalls } from "../shared/processes";
 import { execute } from "./cli-tools";
 import {
   repositoryQuery,
@@ -37,9 +38,6 @@ const mergeLabels: Record<PullRequestMergeMethod, string> = {
 };
 
 const busy = new Set<string>();
-
-// SAFETY: these run only when the user acts on a pull request, so they skip the forge pool rather than wait behind background lookups.
-const unpooled = { pooled: false };
 
 function missionWorkspace(mission: Mission, repositoryId: string): Mission["workspaces"][number] {
   const workspace = mission.workspaces.find((item) => item.repositoryId === repositoryId);
@@ -111,11 +109,12 @@ function publishedHead(
 
 function currentPullRequest(head: Head, number: number) {
   return Effect.gen(function* () {
-    const { data } = yield* graphql(
-      head.hostname,
-      [`query=${headQuery}`, `owner=${head.owner}`, `name=${head.name}`, `ref=${head.ref}`],
-      unpooled,
-    ).pipe(Effect.flatMap((stdout) => Schema.decodeUnknownEffect(HeadPullRequests)(stdout)));
+    const { data } = yield* graphql(head.hostname, [
+      `query=${headQuery}`,
+      `owner=${head.owner}`,
+      `name=${head.name}`,
+      `ref=${head.ref}`,
+    ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknownEffect(HeadPullRequests)(stdout)));
 
     const node = data.repository.ref?.open.nodes[0] ?? data.repository.ref?.latest.nodes[0];
 
@@ -227,11 +226,11 @@ export function createPullRequest(
       if (head.forge === "gitlab")
         return yield* gitlabCreate(head, { branch, baseBranch, title, body: command.body }, push);
 
-      const target = yield* graphql(
-        head.hostname,
-        [`query=${repositoryQuery}`, `owner=${head.owner}`, `name=${head.name}`],
-        unpooled,
-      ).pipe(Effect.flatMap((stdout) => Schema.decodeUnknownEffect(RepositoryTarget)(stdout)));
+      const target = yield* graphql(head.hostname, [
+        `query=${repositoryQuery}`,
+        `owner=${head.owner}`,
+        `name=${head.name}`,
+      ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknownEffect(RepositoryTarget)(stdout)));
 
       const { repository } = target.data;
       const base = repository.parent ?? repository;
@@ -252,22 +251,19 @@ export function createPullRequest(
 
       yield* push;
 
-      const created = yield* graphql(
-        head.hostname,
-        [
-          `query=${createMutation}`,
-          `repositoryId=${base.id}`,
-          `baseRefName=${baseRefName}`,
-          `headRefName=${head.ref.replace(/^refs\/heads\//, "")}`,
-          ...(repository.parent ? [`headRepositoryId=${repository.id}`] : []),
-          `title=${title}`,
-          `body=${command.body}`,
-        ],
-        unpooled,
-      ).pipe(Effect.flatMap((stdout) => Schema.decodeUnknownEffect(CreatedPullRequest)(stdout)));
+      const created = yield* graphql(head.hostname, [
+        `query=${createMutation}`,
+        `repositoryId=${base.id}`,
+        `baseRefName=${baseRefName}`,
+        `headRefName=${head.ref.replace(/^refs\/heads\//, "")}`,
+        ...(repository.parent ? [`headRepositoryId=${repository.id}`] : []),
+        `title=${title}`,
+        `body=${command.body}`,
+      ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknownEffect(CreatedPullRequest)(stdout)));
 
       return yield* pullRequestMetadata(created.data.createPullRequest.pullRequest, []);
     }).pipe(
+      Effect.provideService(PooledForgeCalls, false),
       Effect.catch((cause) => Effect.fail(actionFailure(cause, failure, "create"))),
       Effect.ensuring(Effect.sync(() => busy.delete(key))),
     ),
@@ -293,24 +289,21 @@ export function updatePullRequest(
       if (head.forge === "gitlab") return yield* gitlabUpdate(head, { ...command, title });
       const current = yield* currentPullRequest(head, command.number);
 
-      const updated = yield* graphql(
-        head.hostname,
-        [
-          `query=${updateMutation}`,
-          `id=${current.id}`,
-          `title=${title}`,
-          `body=${command.body}`,
-          `base=${command.base}`,
-        ],
-        unpooled,
-      ).pipe(Effect.flatMap((stdout) => Schema.decodeUnknownEffect(UpdatedPullRequest)(stdout)));
+      const updated = yield* graphql(head.hostname, [
+        `query=${updateMutation}`,
+        `id=${current.id}`,
+        `title=${title}`,
+        `body=${command.body}`,
+        `base=${command.base}`,
+      ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknownEffect(UpdatedPullRequest)(stdout)));
 
       const node = updated.data.updatePullRequest.pullRequest;
 
-      return yield* allChecks(head.hostname, node, unpooled).pipe(
+      return yield* allChecks(head.hostname, node).pipe(
         Effect.flatMap((checks) => pullRequestMetadata(node, checks)),
       );
     }).pipe(
+      Effect.provideService(PooledForgeCalls, false),
       Effect.catch((cause) => Effect.fail(actionFailure(cause, failure, "update"))),
       Effect.ensuring(Effect.sync(() => busy.delete(key))),
     ),
@@ -362,23 +355,20 @@ export function mergePullRequest(
           ),
         );
 
-      const merged = yield* graphql(
-        head.hostname,
-        [
-          `query=${mergeMutation}`,
-          `id=${current.id}`,
-          `method=${command.method.toUpperCase()}`,
-          `expected=${command.headCommit}`,
-        ],
-        unpooled,
-      ).pipe(Effect.flatMap((stdout) => Schema.decodeUnknownEffect(MergedPullRequest)(stdout)));
+      const merged = yield* graphql(head.hostname, [
+        `query=${mergeMutation}`,
+        `id=${current.id}`,
+        `method=${command.method.toUpperCase()}`,
+        `expected=${command.headCommit}`,
+      ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknownEffect(MergedPullRequest)(stdout)));
 
       const node = merged.data.mergePullRequest.pullRequest;
 
-      return yield* allChecks(head.hostname, node, unpooled).pipe(
+      return yield* allChecks(head.hostname, node).pipe(
         Effect.flatMap((checks) => pullRequestMetadata(node, checks)),
       );
     }).pipe(
+      Effect.provideService(PooledForgeCalls, false),
       Effect.catch((cause) => Effect.fail(actionFailure(cause, failure, "merge"))),
       Effect.ensuring(Effect.sync(() => busy.delete(key))),
     ),
@@ -412,11 +402,11 @@ export function pullRequestBranches(
           ),
         );
 
-      const { repository } = (yield* graphql(
-        head.hostname,
-        [`query=${branchesQuery}`, `owner=${owner}`, `name=${name}`],
-        unpooled,
-      ).pipe(Effect.flatMap((stdout) => Schema.decodeUnknownEffect(BaseBranches)(stdout)))).data;
+      const { repository } = (yield* graphql(head.hostname, [
+        `query=${branchesQuery}`,
+        `owner=${owner}`,
+        `name=${name}`,
+      ]).pipe(Effect.flatMap((stdout) => Schema.decodeUnknownEffect(BaseBranches)(stdout)))).data;
 
       const sameRepository = owner === head.owner && name === head.name;
 
@@ -427,6 +417,9 @@ export function pullRequestBranches(
           ...repository.refs.nodes.map((ref) => ref.name),
         ]),
       ].filter((branch) => !(sameRepository && branch === node.headRefName));
-    }).pipe(Effect.catch((cause) => Effect.fail(actionFailure(cause, failure, "load")))),
+    }).pipe(
+      Effect.provideService(PooledForgeCalls, false),
+      Effect.catch((cause) => Effect.fail(actionFailure(cause, failure, "load"))),
+    ),
   );
 }

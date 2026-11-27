@@ -63,6 +63,8 @@ import {
 } from "@chef/protocol";
 import { Schema } from "effect";
 
+import { requestCache } from "../lib/request-cache";
+
 export { DesktopStateContext, useBusyMissionIds, useDesktopState, type DesktopView } from "./state";
 
 export type ConnectionState = {
@@ -136,9 +138,7 @@ async function send(command: Command): Promise<Reply> {
 // SAFETY: a Mission tab re-selects itself each time it is shown; the last destination is written only when it changes. Snapshot commands can clear it (select-project, archive, delete), so any of them forgets what was written, as does a pushed snapshot whose last destination differs, such as one written by another client.
 let selectedMissionId: string | undefined;
 
-type SkillListing = { readAt: number | null; skills: Promise<ReadonlyArray<Skill>> };
-
-let skillListing: SkillListing | undefined;
+const skillListing = requestCache<ReadonlyArray<Skill>>();
 
 async function acknowledge(command: Command): Promise<MessageDelivery> {
   const response = await send(command);
@@ -184,15 +184,14 @@ export const desktop = {
       selectedMissionId = command.missionId;
     }
 
-    const response = await send(command).then(
-      (reply) => reply,
-      (failure) => {
-        if (command.type === "select-mission" && selectedMissionId === command.missionId)
-          selectedMissionId = undefined;
+    const sending = send(command);
 
-        return Promise.reject(failure);
-      },
-    );
+    sending.catch(() => {
+      if (command.type === "select-mission" && selectedMissionId === command.missionId)
+        selectedMissionId = undefined;
+    });
+
+    const response = await sending;
 
     if (response.type !== "ack") throw new Error("Unexpected response from the local service");
   },
@@ -499,32 +498,13 @@ export const desktop = {
     return response.files;
   },
   // SAFETY: a maxAge reuses a listing read within that many milliseconds, or one still in flight; changing skills through Chef drops it.
-  listSkills: (maxAge = 0): Promise<ReadonlyArray<Skill>> => {
-    if (skillListing && (skillListing.readAt === null || Date.now() - skillListing.readAt < maxAge))
-      return skillListing.skills;
+  listSkills: (maxAge = 0): Promise<ReadonlyArray<Skill>> =>
+    skillListing.read("skills", maxAge, async () => {
+      const response = await send({ type: "list-skills" });
 
-    const listing: SkillListing = {
-      readAt: null,
-      skills: send({ type: "list-skills" }).then((response) => {
-        if (response.type !== "skills")
-          throw new Error("Unexpected response from the local service");
-
-        return response.skills;
-      }),
-    };
-
-    skillListing = listing;
-    listing.skills.then(
-      () => {
-        listing.readAt = Date.now();
-      },
-      () => {
-        if (skillListing === listing) skillListing = undefined;
-      },
-    );
-
-    return listing.skills;
-  },
+      if (response.type !== "skills") throw new Error("Unexpected response from the local service");
+      return response.skills;
+    }),
   skillCatalog: async (): Promise<SkillCatalog> => {
     const response = await send({ type: "skill-catalog" });
 
@@ -546,9 +526,7 @@ export const desktop = {
   changeSkills: async (
     command: Exclude<SkillCommand, { type: "skill-catalog" | "read-skill" }>,
   ): Promise<SkillCatalog> => {
-    const response = await send(command).finally(() => {
-      skillListing = undefined;
-    });
+    const response = await send(command).finally(() => skillListing.clear());
 
     if (response.type !== "skill-catalog")
       throw new Error("Unexpected response from the local service");

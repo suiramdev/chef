@@ -4,7 +4,7 @@ import { availableParallelism } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
-import { Cause, Effect, Exit, Result, Option, Semaphore } from "effect";
+import { Cause, Context, Effect, Exit, Result, Option, Semaphore } from "effect";
 
 import { attempt, hasErrorCode, noneOnErrorCode, runPromise } from "./errors";
 
@@ -34,6 +34,18 @@ export function limitedProcess<A>(
     }),
   );
 }
+
+// SAFETY: user-triggered pull request actions provide false so they skip the forge pool rather than wait behind background lookups for a slot.
+export const PooledForgeCalls = Context.Reference<boolean>("chef/PooledForgeCalls", {
+  defaultValue: () => true,
+});
+
+export const forgeProcess = <A>(start: () => Promise<A>) =>
+  Effect.gen(function* () {
+    const pooled = yield* PooledForgeCalls;
+
+    return yield* attempt(() => (pooled ? limitedProcess("forge", start) : start()));
+  });
 
 const unpooledGitCommands = new Set(["push", "fetch", "pull", "clone", "ls-remote", "commit"]);
 

@@ -21,7 +21,7 @@ const mergeLabels: Record<PullRequestMergeMethod, string> = {
 
 function currentMergeRequest(head: Head, number: number) {
   return Effect.gen(function* () {
-    const { source, target, found } = yield* branchMergeRequest(head, false);
+    const { source, target, found } = yield* branchMergeRequest(head);
 
     if (found?.iid !== number)
       return yield* Effect.fail(
@@ -35,7 +35,6 @@ function currentMergeRequest(head: Head, number: number) {
       MergeRequest,
       head.hostname,
       `projects/${target.id}/merge_requests/${number}`,
-      { pooled: false },
     );
 
     return { source, target, node };
@@ -48,7 +47,7 @@ export function gitlabCreate(
   push: Effect.Effect<unknown, RepositoryError>,
 ) {
   return Effect.gen(function* () {
-    const { source, target } = yield* projects(head, false);
+    const { source, target } = yield* projects(head);
     const forked = source.id !== target.id;
     const base = command.baseBranch ?? target.default_branch;
 
@@ -80,10 +79,10 @@ export function gitlabCreate(
       MergeRequest,
       head.hostname,
       `projects/${source.id}/merge_requests`,
-      { method: "POST", fields, pooled: false },
+      { method: "POST", fields },
     );
 
-    return yield* pullRequestFrom(head.hostname, node, target, false);
+    return yield* pullRequestFrom(head.hostname, node, target);
   });
 }
 
@@ -100,11 +99,10 @@ export function gitlabUpdate(
       {
         method: "PUT",
         fields: { title: command.title, description: command.body, target_branch: command.base },
-        pooled: false,
       },
     );
 
-    return yield* pullRequestFrom(head.hostname, node, target, false);
+    return yield* pullRequestFrom(head.hostname, node, target);
   });
 }
 
@@ -118,7 +116,6 @@ function awaitMergeable(hostname: string, projectId: number, number: number) {
         MergeRequest,
         hostname,
         `projects/${projectId}/merge_requests/${number}`,
-        { pooled: false },
       );
 
       const status = node.detailed_merge_status ?? "";
@@ -162,11 +159,10 @@ export function gitlabMerge(
       {
         method: "PUT",
         fields: { sha: command.headCommit, squash: String(command.method === "squash") },
-        pooled: false,
       },
     );
 
-    return yield* pullRequestFrom(head.hostname, node, target, false);
+    return yield* pullRequestFrom(head.hostname, node, target);
   });
 }
 
@@ -177,7 +173,7 @@ export function gitlabBranches(head: Head, number: number) {
       Schema.Array(Schema.Struct({ name: Schema.String })),
       head.hostname,
       `projects/${target.id}/repository/branches?per_page=100`,
-      { paginate: true, pooled: false },
+      { paginate: true },
     );
 
     return [

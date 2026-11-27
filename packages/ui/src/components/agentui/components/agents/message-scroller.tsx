@@ -26,12 +26,8 @@ function truncateMessageText(text: string, limit: number) {
   return `${excerpt.slice(0, boundary > limit * 0.65 ? boundary : limit).trim()}…`;
 }
 
-// Previews read at most the title, a separator and one description past it, plus a
-// character that tells whether the text goes on.
 const PREVIEW_TEXT_LENGTH = PREVIEW_TITLE_LENGTH + PREVIEW_DESCRIPTION_LENGTH + 2;
 
-// Reads only the start of a message, so a long or still-streaming message costs the
-// same to preview as a short one. The prefix collapses whitespace like the full text.
 function getMessageText(message: HTMLElement) {
   const surface =
     message.querySelector<HTMLElement>('[data-slot="message-bubble-content"]') ??

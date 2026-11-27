@@ -4,7 +4,7 @@ import { Effect, Result, Match, Option, Schema } from "effect";
 import { inspectMissionCheckout } from "../missions/worktrees";
 import { RepositoryError } from "../projects/repositories";
 import { attempt, runPromise } from "../shared/errors";
-import { limitedProcess } from "../shared/processes";
+import { gitProcess } from "../shared/processes";
 import { execute } from "./cli-tools";
 import { graphql, failureKind } from "./github/graphql";
 import { headQuery, HeadPullRequests, allChecks, pullRequestMetadata } from "./github/lookup";
@@ -32,7 +32,7 @@ export const unavailable = (
 
 const runGit = (workspacePath: string, args: ReadonlyArray<string>) =>
   attempt(() =>
-    limitedProcess("git", () =>
+    gitProcess(args, () =>
       execute("git", ["-C", workspacePath, ...args], { encoding: "utf8", timeout: 5000 }),
     ),
   ).pipe(Effect.map(({ stdout }) => stdout.trim()));

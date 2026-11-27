@@ -12,8 +12,8 @@ export interface MissionPullRequestsLoad {
   created: ReadonlyArray<string>;
 }
 
-const freshFor = 60_000;
-// SAFETY: a failed lookup (offline, gh signed out) stands only briefly, so the next visit asks again instead of showing the error for a full freshFor.
+export const pullRequestsFreshFor = 60_000;
+// SAFETY: a failed lookup (offline, gh signed out) stands only briefly, so the next visit asks again instead of showing the error for a full pullRequestsFreshFor.
 const failureFreshFor = 5_000;
 
 let run = 0;
@@ -21,6 +21,9 @@ const generation = new Map<string, number>();
 const readAt = new Map<string, number>();
 const failed = new Set<string>();
 let activeMissions: ReadonlySet<string> = new Set();
+
+const freshness = (missionId: string, maxAge = pullRequestsFreshFor) =>
+  failed.has(missionId) ? Math.min(maxAge, failureFreshFor) : maxAge;
 
 type PullRequestState = {
   missions: Partial<Record<string, MissionPullRequestsLoad>>;
@@ -71,11 +74,7 @@ export const usePullRequestStore = create<PullRequestState>()((set, get) => {
 
       if (current && current.workspaces === workspaces && !current.stale) {
         if (current.loading) return;
-        if (
-          read !== undefined &&
-          Date.now() - read < (failed.has(missionId) ? Math.min(maxAge, failureFreshFor) : maxAge)
-        )
-          return;
+        if (read !== undefined && Date.now() - read < freshness(missionId, maxAge)) return;
       }
 
       const request = ++run;
@@ -156,9 +155,7 @@ export const usePullRequestStore = create<PullRequestState>()((set, get) => {
         const read = readAt.get(missionId);
 
         return (
-          !missions[missionId]?.loading &&
-          read !== undefined &&
-          now - read >= (failed.has(missionId) ? failureFreshFor : freshFor)
+          !missions[missionId]?.loading && read !== undefined && now - read >= freshness(missionId)
         );
       });
 

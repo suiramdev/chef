@@ -2,8 +2,8 @@ import { tmpdir } from "node:os";
 
 import { Effect, Option, Schema } from "effect";
 
-import { attempt, hasErrorCode } from "../../shared/errors";
-import { limitedProcess } from "../../shared/processes";
+import { hasErrorCode } from "../../shared/errors";
+import { forgeProcess } from "../../shared/processes";
 import { execute } from "../cli-tools";
 
 export const CommandOutput = Schema.Struct({
@@ -15,16 +15,14 @@ type GlabRequest = {
   method?: "GET" | "POST" | "PUT";
   fields?: Readonly<Record<string, string>>;
   paginate?: boolean;
-  pooled?: boolean;
 };
 
-// SAFETY: background lookups share the forge pool; user-triggered merge request actions pass pooled: false so they never wait behind slow lookups for a slot.
 export const glabApi = (
   hostname: string,
   endpoint: string,
-  { method = "GET", fields = {}, paginate = false, pooled = true }: GlabRequest = {},
-) => {
-  const run = () =>
+  { method = "GET", fields = {}, paginate = false }: GlabRequest = {},
+) =>
+  forgeProcess(() =>
     execute(
       "glab",
       [
@@ -44,12 +42,8 @@ export const glabApi = (
         cwd: tmpdir(),
         env: { ...process.env, GLAB_CHECK_UPDATE: "false", GLAB_NO_PROMPT: "1", NO_COLOR: "1" },
       },
-    );
-
-  return attempt(() => (pooled ? limitedProcess("forge", run) : run())).pipe(
-    Effect.map(({ stdout }) => stdout),
-  );
-};
+    ),
+  ).pipe(Effect.map(({ stdout }) => stdout));
 
 export function parseGlabNdjson(stdout: string): ReadonlyArray<unknown> {
   return stdout

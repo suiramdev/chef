@@ -385,7 +385,6 @@ function LongReplyThread() {
   );
 }
 
-// SAFETY: the previews the rail showed when it read the whole text of every message, the reference its prefix reads must match.
 function fullTextPreview(text: string, response?: string) {
   const truncate = (value: string, limit: number) => {
     if (value.length <= limit) return value;

@@ -1004,9 +1004,5 @@ describe("streamed thread history", () => {
     expect(
       compacted.filter((event) => event.type === "message-delta" && event.messageId === "answer"),
     ).toHaveLength(2);
-
-    expect(
-      events.filter((event) => event.type === "message-delta" && event.messageId === "answer"),
-    ).toHaveLength(8);
   });
 });

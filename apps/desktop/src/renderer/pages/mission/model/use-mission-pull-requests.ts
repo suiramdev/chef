@@ -2,7 +2,7 @@ import type { Repository, Mission, WorkspacePullRequest } from "@chef/domain";
 import { useEffect } from "react";
 
 import { forgeKindOf, type ForgeCopyKind } from "../../../shared/lib/forge-copy";
-import { usePullRequestStore, workspacesKey } from "../../../shared/model";
+import { pullRequestsFreshFor, usePullRequestStore, workspacesKey } from "../../../shared/model";
 
 export type MissionPullRequests = {
   loading: boolean;
@@ -12,15 +12,16 @@ export type MissionPullRequests = {
   refresh(): void;
 };
 
-// SAFETY: a Mission tab re-runs this each time it is shown; within maxAge the stored lookup stands, and runs ending or the window regaining focus mark it stale. refresh() always asks again.
-export function useMissionPullRequests(mission: Mission, maxAge = 60_000): MissionPullRequests {
+// SAFETY: a Mission tab re-runs this each time it is shown; within pullRequestsFreshFor the stored lookup stands, and runs ending or the window regaining focus mark it stale. refresh() always asks again.
+export function useMissionPullRequests(mission: Mission): MissionPullRequests {
   const workspaces = workspacesKey(mission);
   const load = usePullRequestStore((store) => store.missions[mission.id]);
   const current = load?.workspaces === workspaces ? load : undefined;
 
   useEffect(() => {
-    if (workspaces) usePullRequestStore.getState().load(mission.id, workspaces, maxAge);
-  }, [mission.id, workspaces, maxAge]);
+    if (workspaces)
+      usePullRequestStore.getState().load(mission.id, workspaces, pullRequestsFreshFor);
+  }, [mission.id, workspaces]);
 
   return {
     loading: current?.loading ?? true,

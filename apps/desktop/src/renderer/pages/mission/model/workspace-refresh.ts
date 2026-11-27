@@ -1,33 +1,18 @@
 import { desktop } from "../../../shared/api";
+import { requestCache } from "../../../shared/lib/request-cache";
 
 const freshFor = 30_000;
 
-type Refresh = { readAt: number | null; done: Promise<void> };
+const refreshes = requestCache<void>();
 
-const refreshes = new Map<string, Refresh>();
-
-// SAFETY: a Mission tab re-runs its effects each time it is shown, and each refresh spawns Git per workspace; a refresh that succeeded within freshFor is reused and one in flight is joined. Returns undefined when the last refresh is still fresh; force skips that, as the Refresh button does.
+// SAFETY: a Mission tab re-runs its effects each time it is shown, and each refresh spawns Git per workspace, so a recent or in-flight refresh is reused. Returns undefined when the last refresh is still fresh; force skips that, as the Refresh button does.
 export function refreshMissionWorkspaces(
   missionId: string,
   force: boolean,
 ): Promise<void> | undefined {
-  const current = refreshes.get(missionId);
+  if (!force && refreshes.fresh(missionId, freshFor)) return undefined;
 
-  if (current?.readAt === null) return current.done;
-  if (current && !force && Date.now() - current.readAt < freshFor) return undefined;
-
-  const refresh: Refresh = { readAt: null, done: desktop.refreshMission(missionId) };
-  refreshes.set(missionId, refresh);
-  refresh.done.then(
-    () => {
-      refresh.readAt = Date.now();
-    },
-    () => {
-      if (refreshes.get(missionId) === refresh) refreshes.delete(missionId);
-    },
-  );
-
-  return refresh.done;
+  return refreshes.read(missionId, force ? 0 : freshFor, () => desktop.refreshMission(missionId));
 }
 
 let activeMissions: ReadonlySet<string> = new Set();

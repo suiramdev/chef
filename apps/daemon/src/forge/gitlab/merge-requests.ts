@@ -166,7 +166,6 @@ function mergeRequestMetadata(
 function pipelineChecks(
   hostname: string,
   node: typeof MergeRequest.Type,
-  pooled: boolean,
 ): Effect.Effect<ReadonlyArray<PullRequestCheck>, unknown> {
   const pipeline = node.head_pipeline;
 
@@ -181,7 +180,7 @@ function pipelineChecks(
     Schema.Array(Job),
     hostname,
     `projects/${pipeline.project_id ?? node.target_project_id}/pipelines/${pipeline.id}/jobs?per_page=100`,
-    { paginate: true, pooled },
+    { paginate: true },
   ).pipe(
     Effect.map((jobs) =>
       jobs.length === 0
@@ -204,12 +203,10 @@ function lineStats(
   hostname: string,
   target: typeof Project.Type,
   node: typeof MergeRequest.Type,
-  pooled: boolean,
 ): Effect.Effect<LineStats> {
   return glabJson(DiffStats, hostname, "graphql", {
     method: "POST",
     fields: { query: diffStatsQuery, path: target.path_with_namespace, iid: String(node.iid) },
-    pooled,
   }).pipe(
     Effect.map(
       ({ data }) => data.project?.mergeRequest?.diffStatsSummary ?? { additions: 0, deletions: 0 },
@@ -223,32 +220,27 @@ const unavailable = (
   message: string,
 ): Result => ({ status: "unavailable", reason, message });
 
-export function projects(head: Head, pooled = true) {
+export function projects(head: Head) {
   return Effect.gen(function* () {
-    const source = yield* glabJson(Project, head.hostname, project(`${head.owner}/${head.name}`), {
-      pooled,
-    });
-
+    const source = yield* glabJson(Project, head.hostname, project(`${head.owner}/${head.name}`));
     const target = source.forked_from_project
-      ? yield* glabJson(Project, head.hostname, `projects/${source.forked_from_project.id}`, {
-          pooled,
-        })
+      ? yield* glabJson(Project, head.hostname, `projects/${source.forked_from_project.id}`)
       : source;
 
     return { source, target };
   });
 }
 
-export function branchMergeRequest(head: Head, pooled = true) {
+export function branchMergeRequest(head: Head) {
   const branch = head.ref.replace(/^refs\/heads\//, "");
 
   return Effect.gen(function* () {
-    const { source, target } = yield* projects(head, pooled);
+    const { source, target } = yield* projects(head);
     const requests = yield* glabJson(
       Schema.Array(MergeRequestSummary),
       head.hostname,
       `projects/${target.id}/merge_requests?source_branch=${encodeURIComponent(branch)}&state=all&order_by=created_at&sort=desc&per_page=100`,
-      { paginate: true, pooled },
+      { paginate: true },
     );
 
     const own = requests.filter((item) => item.source_project_id === source.id);
@@ -266,12 +258,10 @@ export function pullRequestFrom(
   hostname: string,
   node: typeof MergeRequest.Type,
   target: typeof Project.Type,
-  pooled = true,
 ) {
-  return Effect.all(
-    [pipelineChecks(hostname, node, pooled), lineStats(hostname, target, node, pooled)],
-    { concurrency: "unbounded" },
-  ).pipe(
+  return Effect.all([pipelineChecks(hostname, node), lineStats(hostname, target, node)], {
+    concurrency: "unbounded",
+  }).pipe(
     Effect.flatMap(([checks, stats]) =>
       Option.match(mergeRequestMetadata(node, target, checks, stats), {
         onNone: () =>
