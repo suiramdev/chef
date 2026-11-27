@@ -8,6 +8,7 @@ import type { AuthProvider } from "@earendil-works/pi-mcp";
 import { Duration, Effect, Schema } from "effect";
 import { log } from "evlog";
 
+import { narrowDefaultsBotName } from "../agents/bots";
 import {
   chefMcpTransport,
   loadPiMcp,
@@ -96,12 +97,15 @@ export class McpServers implements PiMcpHost {
         "name-taken",
       );
 
-    if (existing.length > 0)
-      for (const bot of await this.options.database.bots())
-        if (existing.every((name) => bot.mcpServers.includes(name)))
-          await this.options.database.updateBot(bot.id, {
-            mcpServers: [...bot.mcpServers, settings.name],
-          });
+    for (const bot of await this.options.database.bots())
+      if (
+        existing.length > 0
+          ? existing.every((name) => bot.mcpServers.includes(name))
+          : bot.name !== narrowDefaultsBotName
+      )
+        await this.options.database.updateBot(bot.id, {
+          mcpServers: [...bot.mcpServers, settings.name],
+        });
 
     log.info({
       action: "mcp_server_created",

@@ -804,36 +804,53 @@ function CheckList({
   checked,
   disabled,
   onCheckedChange,
+  onCheckAll,
 }: {
   label: string;
   items: ReadonlyArray<CheckItem>;
   checked: ReadonlyArray<string>;
   disabled: boolean;
   onCheckedChange(key: string, checked: boolean): void;
+  onCheckAll(checked: boolean): void;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const count = items.filter((item) => checked.includes(item.key)).length;
+  const allChecked = items.length > 0 && count === items.length;
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} className={settingsCard}>
-      <CollapsibleTrigger
-        render={
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      <div className="flex items-center gap-2 pr-4">
+        <CollapsibleTrigger
+          render={
+            <button
+              type="button"
+              className="flex min-w-0 flex-1 items-center gap-2 py-3 pl-4 text-left text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            />
+          }
+        >
+          <IconChevronRight
+            aria-hidden="true"
+            className={`size-4 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
           />
-        }
-      >
-        <IconChevronRight
-          aria-hidden="true"
-          className={`size-4 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
-        />
-        <span className="min-w-0 flex-1">{label}</span>
-        <span className="text-muted-foreground">
-          {count} of {items.length} selected
-        </span>
-      </CollapsibleTrigger>
+          <span className="min-w-0 flex-1">{label}</span>
+        </CollapsibleTrigger>
+        <label className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
+          <span>
+            {count} of {items.length} selected
+          </span>
+          <Checkbox
+            aria-label={
+              allChecked
+                ? `Deselect all ${label.toLowerCase()}`
+                : `Select all ${label.toLowerCase()}`
+            }
+            checked={allChecked}
+            disabled={disabled}
+            onCheckedChange={() => onCheckAll(!allChecked)}
+          />
+        </label>
+      </div>
       <CollapsibleContent>
         <ul aria-label={label} className="border-t">
           {items.map((item, index) => (
@@ -917,6 +934,9 @@ function AvailabilitySection({ editor }: { editor: AgentEditor }) {
           checked={picked}
           disabled={editor.disabled}
           onCheckedChange={pick}
+          onCheckAll={(on) =>
+            editor.change({ availability: { type: on ? "everywhere" : "outside-projects" } })
+          }
         />
       )}
     </SettingsSection>
@@ -1012,6 +1032,7 @@ function SkillsSection({ editor }: { editor: AgentEditor }) {
           checked={picked}
           disabled={editor.disabled}
           onCheckedChange={pick}
+          onCheckAll={(on) => editor.change({ skills: on ? allSkills : { type: "none" } })}
         />
       )}
     </SettingsSection>
@@ -1066,6 +1087,9 @@ function McpSection({ editor }: { editor: AgentEditor }) {
           disabled={editor.disabled}
           onCheckedChange={(name, on) =>
             editor.change({ mcpServers: toggled(mcpServers, name, on) })
+          }
+          onCheckAll={(on) =>
+            editor.change({ mcpServers: on ? items.map((item) => item.key) : [] })
           }
         />
       )}

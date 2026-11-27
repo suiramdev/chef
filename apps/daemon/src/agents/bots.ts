@@ -86,6 +86,8 @@ export function resolveDefaultBotId(
   return bots.find((bot) => bot.id === stored)?.id ?? bots[0]?.id ?? null;
 }
 
+export const narrowDefaultsBotName = "Eggbot";
+
 const botDefaults = () => ({
   image: null,
   avatar: null,
@@ -103,12 +105,14 @@ export class Bots {
     return this.database.bots();
   }
 
-  seed(): Promise<boolean> {
+  async seed(): Promise<boolean> {
+    const servers = (await this.database.mcpServers()).map(({ settings }) => settings.name);
     const createdAt = new Date().toISOString();
 
     return this.database.seedBots(
       starterBots.map((starter) => ({
         ...botDefaults(),
+        mcpServers: starter.name === narrowDefaultsBotName ? [] : servers,
         ...starter,
         id: randomUUID(),
         harnessId: "pi",
