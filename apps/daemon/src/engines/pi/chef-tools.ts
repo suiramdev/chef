@@ -362,7 +362,7 @@ export interface InterfaceCalls {
 export const showTool = (interfaces: AgentInterfaces, calls: InterfaceCalls): PiTool => ({
   name: showToolName,
   label: "Show interface",
-  description: `Show the user an interactive interface written in OpenUI Lang, composed from any OpenUI components, above your final reply. Follow Chef's interface rules: default to text, at most ${interfaces.limit} per reply, real data only, and never restate it in your text. Call openui_reference first.`,
+  description: `Show the user an interactive interface written in OpenUI Lang, composed from any OpenUI components, in the chat. Follow Chef's interface rules: default to text, at most ${interfaces.limit} per reply, real data only, and never restate it in your messages. Call openui_reference first.`,
   promptSnippet: "Show the user an interactive interface written in OpenUI Lang.",
   parameters: {
     type: "object",
@@ -414,9 +414,7 @@ export const showTool = (interfaces: AgentInterfaces, calls: InterfaceCalls): Pi
       };
 
     return {
-      content: text(
-        "Shown to the user above your reply. Don't describe or repeat it in your text.",
-      ),
+      content: text("Shown to the user in the chat. Don't describe or repeat it in your messages."),
       details: undefined,
     };
   },

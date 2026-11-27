@@ -232,3 +232,68 @@ test("interfaces default to when asked, and off removes the tools and the instru
     expect(instructions(off)).not.toContain("Interfaces in Chef threads");
   });
 });
+
+test("an interface Pi shows between the messages it sends stays in place in the chat, outside its chain of thought", async () => {
+  test.setTimeout(120_000);
+  await withPiDesktop(async (desktop, pi) => {
+    const chart =
+      'root = Stack([c])\nc = BarChart(["api", "desktop"], [Series("Failures", [0, 2])])';
+
+    pi.server.script(
+      "Chart the failures",
+      steps(
+        {
+          toolCall: { name: "send_message", arguments: { text: "On it: charting the failures." } },
+        },
+        { toolCall: { name: "openui_reference", arguments: {} } },
+        { toolCall: { name: "show_ui", arguments: { title: "Failures chart", program: chart } } },
+        {
+          toolCall: {
+            name: "send_message",
+            arguments: { text: "Only the desktop suite failed." },
+          },
+        },
+        { text: "" },
+      ),
+    );
+
+    const { window } = await pi.launch();
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    await startMission(window, "Chart the failures");
+
+    const log = window
+      .getByRole("region", { name: "Thread transcript", exact: true })
+      .getByRole("log");
+
+    const replies = log.locator('article[data-from="assistant"]');
+    const chartRegion = log.getByRole("region", { name: "Failures chart", exact: true });
+
+    await expect(replies).toHaveCount(2, { timeout: 30_000 });
+    await expect(chartRegion.getByText("Failures", { exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
+
+    // SAFETY: the interface sits after the acknowledgement and before the final message, in the order Pi showed it.
+    const order = await log.evaluate((element) => {
+      const nodes = Array.from(
+        element.querySelectorAll(
+          'article[data-from="assistant"], section[aria-label="Failures chart"]',
+        ),
+      );
+
+      return nodes.map((node) =>
+        node.getAttribute("aria-label") === "Failures chart" ? "chart" : (node.textContent ?? ""),
+      );
+    });
+
+    expect(order).toHaveLength(3);
+    expect(order[0]).toContain("On it: charting the failures.");
+    expect(order[1]).toBe("chart");
+    expect(order[2]).toContain("Only the desktop suite failed.");
+    await expect(log).not.toContainText("show_ui");
+    await expect(log).not.toContainText("openui_reference");
+
+    await desktop.screenshot(test.info().outputPath("interface-between-messages.png"));
+  });
+});

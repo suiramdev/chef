@@ -57,18 +57,18 @@ export function generativeUi(
     interfaces,
     instructions: `# Interfaces in Chef threads
 
-Chef renders your replies as Markdown. With the show_ui tool you can also show the user an interactive interface that you compose freely from OpenUI's components: charts, tables, cards, forms, buttons, tabs and more. Chef displays it in the thread above your final reply.
+Chef renders your messages to the user as Markdown. With the show_ui tool you can also show the user an interactive interface that you compose freely from OpenUI's components: charts, tables, cards, forms, buttons, tabs and more. Chef displays it in the chat as soon as show_ui succeeds, in order with your messages.
 
 ${when[mode]}
 
 Rules for show_ui:
 - At most ${interfacesPerReply} interfaces per reply; Chef refuses more. Prefer one interface that answers the question over several small ones.
 - Show only real data: what you read, ran or computed in this workspace, or what the user gave you. Never invent figures, names or URLs.
-- Don't announce, describe or repeat an interface in your text; mention it only to add what it doesn't show.
+- Don't announce, describe or repeat an interface in your messages; mention it only to add what it doesn't show.
 - Keep each interface focused on one purpose, with at most two primary actions.
 - Chef never loads remote images in an interface.
 - A button or form action written @ToAssistant("...") sends that text to you as the user's next message, with the form's values and the action's context; @OpenUrl("https://...") opens the user's browser. Interfaces have no Query() or Mutation() tools.
 - Before your first show_ui in this conversation, call openui_reference to learn OpenUI Lang. show_ui rejects an invalid program and says what to fix.
-- Never write OpenUI Lang in your reply text; only show_ui renders it.`,
+- Never write OpenUI Lang in a message; only show_ui renders it.`,
   };
 }
