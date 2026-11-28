@@ -1749,13 +1749,15 @@ export async function openDatabase(filename: string): Promise<Database> {
       if (event.type === "run-status") {
         yield* sql`UPDATE thread_runs SET status = ${event.status} WHERE id = ${event.runId}`;
 
-        if (
-          run.parentRunId === null &&
-          !["preparing", "running", "awaiting-approval"].includes(event.status)
-        )
+        // SAFETY: activity marks a thread unread and drives the update sound and notification, so only a finished root run's output or a pending decision counts; starting, thinking, cancelling and child runs ending stay silent.
+        const produced =
+          run.parentRunId === null && (event.status === "completed" || event.status === "failed");
+
+        if (produced)
           yield* sql`UPDATE missions SET last_activity_at = ${event.createdAt} WHERE id = ${event.missionId}`;
 
-        yield* sql`UPDATE threads SET last_activity_at = ${event.createdAt} WHERE id = ${run.threadId}`;
+        if (produced || event.status === "awaiting-approval")
+          yield* sql`UPDATE threads SET last_activity_at = ${event.createdAt} WHERE id = ${run.threadId}`;
       }
 
       return event;
