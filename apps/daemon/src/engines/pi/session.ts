@@ -36,6 +36,7 @@ import {
   consultTool,
   effortTool,
   messageTool,
+  messageToolName,
   messagingGuidance,
   questionTool,
   referenceTool,
@@ -368,6 +369,38 @@ export const openPiSession = (
         ).length;
 
         return rejected >= resultAttempts ? { action: "end" } : finishTurn?.(finished, signal);
+      };
+    }
+
+    // SAFETY: a reply ends the run without another model call once a batch holds only delivered send_message calls and one is marked final, so a reply split over several messages ends as a single message does. Any other tool result, a refused message, a user message queued meanwhile or an extension's turn_end continue still gets its model call. Pi's own turn-end hook always runs first.
+    if (messaging) {
+      const agent = session.agent;
+      const finishTurn = agent.finishTurn;
+
+      agent.finishTurn = async (finished, signal) => {
+        const decision = await finishTurn?.(finished, signal);
+
+        if (decision?.action === "continue") return decision;
+
+        const finals = new Set(
+          finished.message.content.flatMap((block) =>
+            block.type === "toolCall" &&
+            block.name === messageToolName &&
+            block.arguments["final"] === true
+              ? [block.id]
+              : [],
+          ),
+        );
+
+        const ends =
+          !agent.hasQueuedMessages() &&
+          finished.toolResults.length > 0 &&
+          finished.toolResults.every(
+            (result) => result.toolName === messageToolName && !result.isError,
+          ) &&
+          finished.toolResults.some((result) => finals.has(result.toolCallId));
+
+        return ends || decision?.action === "end" ? { action: "end" } : undefined;
       };
     }
 

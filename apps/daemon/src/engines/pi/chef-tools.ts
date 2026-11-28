@@ -443,14 +443,17 @@ export interface ChefMessenger {
   readonly send: (text: string) => string | undefined;
 }
 
-const SentMessage = Schema.Struct({ text: Schema.String });
+const SentMessage = Schema.Struct({
+  text: Schema.String,
+  final: Schema.optional(Schema.Boolean),
+});
 
 const decodeSentMessage = Schema.decodeUnknownEffect(SentMessage);
 
 export const messageTool = (messenger: ChefMessenger): PiTool => ({
   name: messageToolName,
   label: "Message the user",
-  description: `Show the user one chat message. This is your only way to talk to the user: text you write outside ${messageToolName} stays in your work log. Each call is one chat bubble, delivered at once.`,
+  description: `Show the user one chat message. This is your only way to talk to the user: text you write outside ${messageToolName} stays in your work log. Each call is one chat bubble, delivered at once. Set final on your last message of the reply: the run ends right after it.`,
   promptSnippet:
     "Send the user a chat message: an acknowledgement, your result or a request for their attention.",
   parameters: {
@@ -464,6 +467,11 @@ export const messageTool = (messenger: ChefMessenger): PiTool => ({
         maxLength: sentMessageLimit,
         description:
           "The message, in Markdown. To show a local image, such as a screenshot, embed it as Markdown with its absolute path.",
+      },
+      final: {
+        type: "boolean",
+        description:
+          "true for your last message of this reply; the run ends right after it. Leave it out for an acknowledgement or a message mid-task.",
       },
     },
   },
@@ -479,6 +487,7 @@ export const messageTool = (messenger: ChefMessenger): PiTool => ({
             ? `The message is longer than ${sentMessageLimit} characters, so nothing was sent. Split it into several ${messageToolName} calls, one topic each.`
             : messenger.send(trimmed);
 
+        // SAFETY: final is read where the batch finishes (openPiSession), which ends the run once every message of the batch is delivered.
         return refusal === undefined
           ? { content: text("Delivered."), details: undefined }
           : { content: text(refusal), details: undefined, isError: true };
@@ -489,10 +498,11 @@ export const messageTool = (messenger: ChefMessenger): PiTool => ({
 export const messagingGuidance = `<system_reminder>
 ## Talking to the user
 ${messageToolName} is your only way to talk to the user: each call shows one chat message. Text you write outside it stays in your work log, which the user rarely opens.
-- When the request needs work (reading files, running commands, several steps), first send a short acknowledgement of what you'll do, before any other tool call. When you can answer at once, skip it and send only the answer.
+- Calling ${messageToolName} is how you reply, not a tool use: call it even when you are told not to use tools.
+- When the request needs work (reading files, running commands, several steps), send a short acknowledgement of what you'll do in the same response as your first other tool call, not as a step of its own. When you can answer at once, skip it and send only the answer.
 - While you work, do not report progress. Message the user only when you need their attention: a blocker you cannot resolve yourself, or something they must see or do.
 - Finish with your result in ${messageToolName}. Split a long result into a few messages, one topic each. Never repeat what an earlier message already said.
-- After your final message, stop without writing anything else. A successful ${messageToolName} result means the user has the message.
+- Send your last message with final set to true: the run ends right after it, so nothing you write afterwards is read.
 - To ask the user for a decision, use ${questionToolName} instead.
 </system_reminder>`;
 

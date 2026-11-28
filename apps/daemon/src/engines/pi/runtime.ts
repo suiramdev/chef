@@ -8,6 +8,7 @@ import { PiAccountRuntime } from "./account-runtime";
 import { type PiCredentialDatabase, ChefCredentialStore } from "./credential-store";
 import type { PiMcpHost } from "./mcp";
 import { openPiDirectory, PiUnavailableError } from "./sdk";
+import { defaultStallWatch, type StallWatch } from "./stream-watchdog";
 
 export interface PiRuntimeOptions {
   readonly dataDirectory: string;
@@ -16,6 +17,7 @@ export interface PiRuntimeOptions {
   readonly nativeProviders?: ReadonlyArray<Provider>;
   readonly mcp?: PiMcpHost;
   readonly extensions?: PiExtensionsHost;
+  readonly stallWatch?: StallWatch;
 }
 
 // SAFETY: structural host (satisfied by the daemon's PiExtensions service) so the runtime never imports the service that imports it.
@@ -37,6 +39,7 @@ export class PiRuntime {
   readonly nativeProviders: ReadonlyArray<Provider>;
   readonly mcp: PiMcpHost | undefined;
   readonly extensions: PiExtensionsHost | undefined;
+  readonly stallWatch: StallWatch;
   private readonly accounts = new Map<string, PiAccountRuntime>();
 
   constructor(private readonly options: PiRuntimeOptions) {
@@ -56,6 +59,7 @@ export class PiRuntime {
     this.nativeProviders = options.nativeProviders ?? [];
     this.mcp = options.mcp;
     this.extensions = options.extensions;
+    this.stallWatch = options.stallWatch ?? defaultStallWatch;
   }
 
   // SAFETY: Pi keeps one account, so the daemon holds one model runtime; it is created on first use and kept for the daemon's life.

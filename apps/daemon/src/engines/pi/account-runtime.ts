@@ -25,6 +25,7 @@ import {
   type PiTool,
   loadPiSdk,
 } from "./sdk";
+import { type StallWatch, watchStalls } from "./stream-watchdog";
 
 // SAFETY: pi-anthropic-auth ships only TypeScript source (pi.extensions -> "src/index.ts", no compiled main), so importing its factory would drag third-party TS into Chef's typecheck and bundle; Chef instead hands the SDK the package's on-disk entry and the SDK's own loader transpiles it, so its import("@earendil-works/pi-ai/compat") reaches the same node_modules copy the SDK uses. As an additionalExtensionPath it bypasses noExtensions, so its OAuth shaping also reaches restricted sessions; it is Chef-vendored, not user code.
 const anthropicAuthExtensionPath = createRequire(import.meta.url).resolve(
@@ -107,6 +108,21 @@ const scopeSkills =
     ...loaded,
     skills: loaded.skills.filter((skill) => botUsesSkill(scope, skill.name)),
   });
+
+// SAFETY: every model request of a session (turns, compaction, summaries, cache warming) goes through the runtime's streamSimple, so the stall watchdog wraps it here instead of replacing the agent's stream function, whose identity Pi uses to resolve OAuth for summaries.
+function watchRuntimeStalls(runtime: ModelRuntime, watch: StallWatch): void {
+  const streamSimple = runtime.streamSimple.bind(runtime);
+
+  runtime.streamSimple = (model, context, options) =>
+    watch.apis.has(model.api)
+      ? watchStalls(
+          model,
+          options?.signal,
+          (signal) => streamSimple(model, context, { ...options, signal }),
+          watch,
+        )
+      : streamSimple(model, context, options);
+}
 
 export class PiAccountRuntime {
   private modelRuntime: Promise<ModelRuntime> | undefined;
@@ -341,6 +357,7 @@ export class PiAccountRuntime {
     });
 
     discovery.capture(modelRuntime);
+    watchRuntimeStalls(modelRuntime, this.runtime.stallWatch);
 
     for (const provider of this.runtime.nativeProviders)
       modelRuntime.registerNativeProvider(provider);
