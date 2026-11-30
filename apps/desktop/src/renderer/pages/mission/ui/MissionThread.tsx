@@ -1,3 +1,5 @@
+import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
+import { IconChevronRightSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRightSmall";
 import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo";
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import {
@@ -18,9 +20,15 @@ import { StreamingResponse } from "@chef/ui/agentui/streaming-response";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@chef/ui/components/collapsible";
 import { ComposerControlSeparator } from "@chef/ui/components/composer";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
+import { Marker, MarkerContent, MarkerIcon } from "@chef/ui/components/marker";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Separator } from "@chef/ui/components/separator";
 import { Effect, Match } from "effect";
@@ -212,18 +220,48 @@ const TranscriptInterface = memo(function TranscriptInterface({
   );
 });
 
+function noticeParts(text: string): { source: string | null; body: string } {
+  const match = /^([\w.@/-]+(?: [\w.@/-]+){0,2}): (.+)$/s.exec(text);
+
+  const [, source, body] = match ?? [];
+
+  return source && body ? { source, body } : { source: null, body: text };
+}
+
 const TranscriptNotice = memo(function TranscriptNotice({ notice }: { notice: ThreadNotice }) {
-  return (
-    <Alert variant={notice.level === "error" ? "destructive" : "default"}>
-      {notice.level === "info" ? (
-        <IconCircleInfo aria-hidden="true" />
-      ) : (
+  const [open, setOpen] = useState(false);
+
+  if (notice.level === "error")
+    return (
+      <Alert variant="destructive">
         <IconExclamationTriangle aria-hidden="true" />
-      )}
-      <AlertDescription>
-        <p className="whitespace-pre-wrap break-words">{notice.text}</p>
-      </AlertDescription>
-    </Alert>
+        <AlertDescription>
+          <p className="whitespace-pre-wrap break-words">{notice.text}</p>
+        </AlertDescription>
+      </Alert>
+    );
+
+  const { source, body } = noticeParts(notice.text);
+  const kind = notice.level === "warning" ? "a warning" : "a note";
+
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} role="status">
+      <Marker render={<CollapsibleTrigger />}>
+        <MarkerIcon>
+          {notice.level === "warning" ? <IconExclamationTriangle /> : <IconCircleInfo />}
+        </MarkerIcon>
+        <MarkerContent>
+          {source ?? "An extension"} reported {kind}
+        </MarkerContent>
+        <MarkerIcon>{open ? <IconChevronDownSmall /> : <IconChevronRightSmall />}</MarkerIcon>
+      </Marker>
+      <CollapsibleContent>
+        <Marker>
+          <MarkerIcon />
+          <MarkerContent className="whitespace-pre-wrap">{body}</MarkerContent>
+        </Marker>
+      </CollapsibleContent>
+    </Collapsible>
   );
 });
 

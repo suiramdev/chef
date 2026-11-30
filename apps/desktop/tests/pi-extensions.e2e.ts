@@ -99,7 +99,22 @@ test("Settings > Extensions lists and toggles Pi extensions, and a conversation 
 
     const transcript = window.getByRole("log", { name: "Messages", exact: true });
 
-    await expect(transcript.getByText("Kitchen: Brigade", { exact: true })).toBeVisible();
+    const note = transcript.getByRole("button", { name: "Kitchen reported a note", exact: true });
+    const warning = transcript.getByRole("button", {
+      name: "An extension reported a warning",
+      exact: true,
+    });
+
+    await expect(note).toBeVisible();
+    await expect(transcript.getByText("Brigade", { exact: true })).toBeHidden();
+
+    await note.press("Enter");
+
+    await expect(note).toHaveAttribute("aria-expanded", "true");
+    await expect(transcript.getByText("Brigade", { exact: true })).toBeVisible();
+
+    await warning.click();
+
     await expect(transcript.getByText("Tallied 12 orders", { exact: true })).toBeVisible();
     await expect(approval).toHaveCount(0);
 
