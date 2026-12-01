@@ -66,6 +66,10 @@ export interface ModelPickerProps {
   /** Shows a "+" button at the end of the provider rail. The picker closes before it runs. */
   onAddProvider?(): void
   addProviderLabel?: string
+  /** Muted text after the model name in the trigger, e.g. the reasoning level. */
+  triggerDetail?: string
+  /** Pane beside the list for the highlighted row (e.g. its reasoning settings). Return null to hide it. */
+  renderDetail?(row: ModelPickerValue): React.ReactNode
 }
 
 const FAVORITES = "favorites"
@@ -114,8 +118,11 @@ function ModelPicker({
   triggerProps,
   onAddProvider,
   addProviderLabel = "Add provider",
+  triggerDetail,
+  renderDetail,
 }: ModelPickerProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false)
+  const detailId = React.useId()
   const open = openProp ?? uncontrolledOpen
   const searchRef = React.useRef<HTMLInputElement>(null)
   const setOpen = React.useCallback(
@@ -152,6 +159,11 @@ function ModelPicker({
       <ComposerControl
         aria-label={accessibleName}
         {...triggerProps}
+        aria-describedby={
+          [triggerProps?.["aria-describedby"], triggerDetail ? detailId : undefined]
+            .filter(Boolean)
+            .join(" ") || undefined
+        }
         render={<PopoverTrigger />}
         disabled={disabled}
         icon={provider?.icon}
@@ -159,6 +171,12 @@ function ModelPicker({
         data-slot="model-picker-trigger"
       >
         {modelLabel}
+        {triggerDetail ? (
+          <span className="font-normal text-muted-foreground">
+            <span aria-hidden="true"> · </span>
+            <span id={detailId}>{triggerDetail}</span>
+          </span>
+        ) : null}
       </ComposerControl>
       <PopoverContent
         aria-label="Choose model"
@@ -186,6 +204,8 @@ function ModelPicker({
               : undefined
           }
           searchRef={searchRef}
+          renderDetail={renderDetail}
+          onDismiss={() => setOpen(false)}
           onFavoriteChange={onFavoriteChange}
           onSelect={(next) => {
             onValueChange(next)
@@ -208,6 +228,8 @@ interface PanelProps {
   addProviderLabel: string
   onAddProvider?(): void
   searchRef: React.RefObject<HTMLInputElement | null>
+  renderDetail?(row: ModelPickerValue): React.ReactNode
+  onDismiss(): void
   onFavoriteChange?(model: ModelPickerModel, favorite: boolean): void
   onSelect(value: ModelPickerValue): void
 }
@@ -223,6 +245,8 @@ function ModelPickerPanel({
   addProviderLabel,
   onAddProvider,
   searchRef,
+  renderDetail,
+  onDismiss,
   onFavoriteChange,
   onSelect,
 }: PanelProps) {
@@ -466,6 +490,12 @@ function ModelPickerPanel({
   }
 
   const onPanelKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    // SAFETY: while the detail card is open the picker's own Escape handling defers to it, so the panel closes the picker and claims the key before surfaces around the composer (e.g. Ask AI) see it.
+    if (event.key === "Escape") {
+      event.preventDefault()
+      onDismiss()
+      return
+    }
     if (event.target === searchRef.current) return
     if (event.ctrlKey || event.metaKey || event.altKey) return
     if (event.key.length === 1 && event.key !== " ") {
@@ -498,7 +528,34 @@ function ModelPickerPanel({
   }
 
   const searching = query.trim().length > 0
+  const activeRow = enabledRows.find((row) => row.key === activeKey)
+  const detail =
+    renderDetail && activeRow
+      ? renderDetail({ providerId: activeRow.providerId, modelId: activeRow.modelId })
+      : null
   const activeOptionId = activeKey ? optionId(activeKey) : undefined
+
+  // SAFETY: the detail card lines up with the highlighted row but clears the whole picker horizontally, so it never covers the list on either side it flips to.
+  const [detailAnchor, setDetailAnchor] = React.useState<{
+    getBoundingClientRect(): DOMRect
+    contextElement: Element
+  } | null>(null)
+  React.useLayoutEffect(() => {
+    const row = activeOptionId ? document.getElementById(activeOptionId) : null
+    const picker = row?.closest("[data-slot=popover-content]")
+    setDetailAnchor(
+      row && picker
+        ? {
+            contextElement: row,
+            getBoundingClientRect() {
+              const rowRect = row.getBoundingClientRect()
+              const pickerRect = picker.getBoundingClientRect()
+              return new DOMRect(pickerRect.x, rowRect.y, pickerRect.width, rowRect.height)
+            },
+          }
+        : null
+    )
+  }, [activeOptionId, groups])
 
   return (
     <div
@@ -699,6 +756,29 @@ function ModelPickerPanel({
           </div>
         ) : null}
       </div>
+      <Popover
+        open={detail !== null && detailAnchor !== null}
+        modal={false}
+        onOpenChange={(next, details) => {
+          // SAFETY: the card only closes with the picker; Escape it claims (focus outside the panel) dismisses the picker too. Outside presses stay with the picker, which knows clicks inside the list are not outside.
+          if (!next && details.reason === "escape-key") onDismiss()
+        }}
+      >
+        <PopoverContent
+          aria-label="Model details"
+          data-slot="model-picker-detail"
+          anchor={detailAnchor}
+          side="inline-end"
+          align="start"
+          sideOffset={8}
+          alignOffset={-6}
+          initialFocus={false}
+          finalFocus={false}
+          className="max-h-(--available-height) w-64 gap-0 overflow-y-auto overscroll-contain rounded-xl p-0 motion-reduce:animate-none"
+        >
+          {detail}
+        </PopoverContent>
+      </Popover>
     </div>
   )
 }

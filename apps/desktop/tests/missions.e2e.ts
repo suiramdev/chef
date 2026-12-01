@@ -5149,14 +5149,6 @@ test("Mission header controls preparation, hidden approvals, real Git refresh an
 
     await expect(accountChoice).toBeFocused();
 
-    const traitsChoice = window.getByRole("button", { name: /^Model options: / });
-
-    await expect(traitsChoice).toBeVisible();
-
-    await window.keyboard.press("Tab");
-
-    await expect(traitsChoice).toBeFocused();
-
     await window.keyboard.press("Tab");
 
     await expect(startButton).toBeFocused();
@@ -5745,14 +5737,6 @@ test("New Mission onboarding and restored empty Mission offer real recovery dest
     await window.keyboard.press("Tab");
 
     await expect(thread.getByRole("button", { name: /^Model: / })).toBeFocused();
-
-    const traits = thread.getByRole("button", { name: /^Model options: / });
-
-    await expect(traits).toBeVisible();
-
-    await window.keyboard.press("Tab");
-
-    await expect(traits).toBeFocused();
 
     await window.keyboard.press("Tab");
 

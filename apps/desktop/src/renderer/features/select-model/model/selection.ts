@@ -35,7 +35,10 @@ export function supportedTraits(
   };
 }
 
-function withEngineOptions(account: EngineAccount | undefined, model: VisibleModel): VisibleModel {
+export function withEngineOptions(
+  account: EngineAccount | undefined,
+  model: VisibleModel,
+): VisibleModel {
   return {
     ...model,
     effortLevels: engineSupports(account, "options.effort") ? model.effortLevels : [],

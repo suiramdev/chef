@@ -26,8 +26,6 @@ import { toast } from "sonner";
 import {
   defaultTraits,
   ModelSelector,
-  supportedTraits,
-  TraitsControl,
   useAccountModels,
   type ModelTraits,
 } from "../../../features/select-model";
@@ -454,10 +452,11 @@ export function NewMissionComposer({
                 <ComposerControlSeparator />
                 <ModelSelector
                   value={agentAccountId ? { agentAccountId, model } : null}
-                  onValueChange={(choice, entry) => {
+                  traits={traits}
+                  onValueChange={(choice, _entry, nextTraits) => {
                     setAgentAccountId(choice.agentAccountId);
                     setModel(choice.model);
-                    setTraits((current) => supportedTraits(entry, current, catalog.hasClassifier));
+                    setTraits(nextTraits);
                     setError(undefined);
                   }}
                   placeholder={accountsLoading ? "Checking providers…" : "No available provider"}
@@ -467,16 +466,6 @@ export function NewMissionComposer({
                     "aria-invalid": error?.field === "account",
                     "aria-describedby": prerequisite ? `${id}-account-error` : undefined,
                   }}
-                />
-                <ComposerControlSeparator />
-                <TraitsControl
-                  model={selectedModel}
-                  value={traits}
-                  defaultEffort={model === null ? catalog.default.effort : null}
-                  defaultAuto={model === null && catalog.default.effortAuto}
-                  autoAvailable={catalog.hasClassifier}
-                  onValueChange={setTraits}
-                  disabled={busy}
                 />
               </>
             )

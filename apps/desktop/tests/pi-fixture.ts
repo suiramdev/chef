@@ -162,6 +162,38 @@ export async function choosePi(
   await expect(harness).toHaveAccessibleName(`Model: ${providerName}, ${modelName}`);
 }
 
+// SAFETY: the model picker's detail pane owns reasoning; level is the slider's visible stop label, or "Auto" for the switch.
+export async function chooseReasoning(
+  window: Page,
+  scope: Page | Locator,
+  level: string,
+): Promise<void> {
+  await scope.getByRole("button", { name: /^Model: / }).click();
+
+  const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
+  const details = window.getByRole("dialog", { name: "Model details", exact: true });
+
+  if (level === "Auto") {
+    await details.getByRole("switch", { name: "Auto", exact: true }).click();
+  } else {
+    const slider = details.getByRole("slider");
+
+    await slider.focus();
+    await slider.press("Home");
+
+    for (let step = 0; step < 8; step += 1) {
+      if ((await slider.getAttribute("aria-valuetext")) === level) break;
+      await slider.press("ArrowRight");
+    }
+
+    await expect(slider).toHaveAttribute("aria-valuetext", level);
+  }
+
+  await window.keyboard.press("Escape");
+
+  await expect(picker).toHaveCount(0);
+}
+
 export interface PiFixture {
   readonly server: PiModelServer;
   readonly model: string;

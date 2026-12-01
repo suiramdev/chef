@@ -5,6 +5,7 @@ import {
   type ModelPickerModel,
   type ModelPickerProvider,
   type ModelPickerTriggerProps,
+  type ModelPickerValue,
 } from "@chef/ui/components/model-picker";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -27,10 +28,19 @@ import {
   providerEntryId,
 } from "../model/provider-entries";
 import { harnessName, providerState } from "../model/provider-state";
-import type { ModelChoice } from "../model/selection";
+import {
+  defaultTraits,
+  supportedTraits,
+  withEngineOptions,
+  type ModelChoice,
+  type ModelTraits,
+} from "../model/selection";
+import { ReasoningPane, reasoningLabel } from "./ReasoningPane";
 
 export function ModelSelector({
   value,
+  traits,
+  allowAuto = true,
   onValueChange,
   lockedAccountId,
   placeholder,
@@ -39,7 +49,11 @@ export function ModelSelector({
   accountFilter,
 }: {
   value: ModelChoice | null;
-  onValueChange(choice: ModelChoice, model: VisibleModel | undefined): void;
+  // SAFETY: surfaces that set reasoning elsewhere (agent settings) omit traits, so the picker shows no reasoning pane.
+  traits?: ModelTraits;
+  // SAFETY: a surface that cannot apply Auto (e.g. Ask AI drafts, which store no effortAuto) sets this false so Auto is never offered or kept.
+  allowAuto?: boolean;
+  onValueChange(choice: ModelChoice, model: VisibleModel | undefined, traits: ModelTraits): void;
   lockedAccountId?: string | null;
   placeholder: string;
   disabled?: boolean;
@@ -72,7 +86,7 @@ export function ModelSelector({
       visibleModels(
         accountModels[account.id]?.models,
         settings.find((item) => item.agentAccountId === account.id)?.models ?? [],
-      ),
+      ).map((model) => withEngineOptions(account, model)),
     ]),
   );
 
@@ -200,22 +214,96 @@ export function ModelSelector({
     }
   }
 
+  const autoAvailable = (agentAccountId: string) =>
+    allowAuto && (accountModels[agentAccountId]?.models?.hasClassifier ?? false);
+
+  // SAFETY: Default carries the account's default level only on the Default row; an explicit model starts from no level.
+  const reasoningDefaults = (choice: ModelChoice) => {
+    const fallback = defaults.get(choice.agentAccountId);
+
+    return choice.model === null && fallback
+      ? { effort: fallback.effort, auto: fallback.effortAuto }
+      : { effort: null, auto: false };
+  };
+
+  const resolve = (providerId: string, modelId: string | null) => {
+    const agentAccountId = entryById.get(providerId)?.agentAccountId;
+
+    if (!agentAccountId) return undefined;
+    const choice: ModelChoice = { agentAccountId, model: modelId };
+
+    return {
+      choice,
+      model:
+        modelId === null
+          ? defaults.get(agentAccountId)?.model
+          : catalogs.get(agentAccountId)?.find((item) => item.id === modelId),
+    };
+  };
+
+  const isSelected = (choice: ModelChoice) =>
+    value?.agentAccountId === choice.agentAccountId && value.model === choice.model;
+
+  const selected = value ? resolve(choiceEntryId(value, entries), value.model) : undefined;
+
   return (
     <ModelPicker
       providers={providers}
       models={models}
       value={value ? { providerId: choiceEntryId(value, entries), modelId: value.model } : null}
       onValueChange={(next) => {
-        const agentAccountId = entryById.get(next.providerId)?.agentAccountId;
+        const row = resolve(next.providerId, next.modelId);
 
-        if (!agentAccountId) return;
+        if (!row) return;
         onValueChange(
-          { agentAccountId, model: next.modelId },
-          next.modelId === null
-            ? defaults.get(agentAccountId)?.model
-            : catalogs.get(agentAccountId)?.find((item) => item.id === next.modelId),
+          row.choice,
+          row.model,
+          supportedTraits(
+            row.model,
+            traits ?? defaultTraits,
+            autoAvailable(row.choice.agentAccountId),
+          ),
         );
       }}
+      triggerDetail={
+        selected && traits
+          ? reasoningLabel(
+              selected.model,
+              traits,
+              reasoningDefaults(selected.choice),
+              autoAvailable(selected.choice.agentAccountId),
+            )
+          : undefined
+      }
+      renderDetail={
+        traits
+          ? (next: ModelPickerValue) => {
+              const row = resolve(next.providerId, next.modelId);
+
+              if (!row) return null;
+              const auto = autoAvailable(row.choice.agentAccountId);
+              const rowTraits = isSelected(row.choice)
+                ? traits
+                : supportedTraits(row.model, traits, auto);
+
+              const providerEntry = providers.find((entry) => entry.id === next.providerId);
+
+              return (
+                <ReasoningPane
+                  name={row.model?.name ?? (next.modelId === null ? "Default model" : next.modelId)}
+                  icon={providerEntry?.icon}
+                  model={row.model}
+                  value={rowTraits}
+                  defaults={reasoningDefaults(row.choice)}
+                  autoAvailable={auto}
+                  allowAuto={allowAuto}
+                  disabled={disabled}
+                  onValueChange={(nextTraits) => onValueChange(row.choice, row.model, nextTraits)}
+                />
+              );
+            }
+          : undefined
+      }
       onFavoriteChange={(model, next) => void favorite(model, next)}
       lockedProviderIds={
         lockedAccountId

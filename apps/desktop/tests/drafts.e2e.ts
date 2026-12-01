@@ -767,14 +767,34 @@ test("Ask AI runs with the model, effort and attachments chosen in its composer"
 
       await choosePi(window, ask, "Fixture Sonnet");
 
-      const traits = ask.getByRole("button", { name: /^Model options: / });
+      await expect(selector).toHaveAccessibleDescription("Default");
 
-      await expect(traits).toHaveAccessibleName("Model options: Default effort");
+      await selector.click();
 
-      await traits.click();
-      await window.getByRole("menuitemradio", { name: "High", exact: true }).click();
+      const reasoning = window
+        .getByRole("dialog", { name: "Model details", exact: true })
+        .getByRole("slider");
 
-      await expect(traits).toHaveAccessibleName("Model options: High effort");
+      await expect(
+        window
+          .getByRole("dialog", { name: "Model details", exact: true })
+          .getByRole("switch", { name: "Auto", exact: true }),
+      ).toHaveCount(0);
+
+      await reasoning.focus();
+      await reasoning.press("End");
+
+      for (let step = 0; step < 8; step += 1) {
+        if ((await reasoning.getAttribute("aria-valuetext")) === "High") break;
+        await reasoning.press("ArrowLeft");
+      }
+
+      await expect(reasoning).toHaveAttribute("aria-valuetext", "High");
+
+      await window.keyboard.press("Escape");
+
+      await expect(picker).toHaveCount(0);
+      await expect(selector).toHaveAccessibleDescription("High");
 
       const instruction = ask.getByRole("combobox", { name: "Instruction", exact: true });
       await instruction.fill("List the jars ");

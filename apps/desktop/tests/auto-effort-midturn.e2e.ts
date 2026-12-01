@@ -10,6 +10,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { withDesktop } from "./desktop-fixture";
 import { recordModelWire, type WireRequest } from "./model-wire-recorder";
+import { chooseReasoning } from "./pi-fixture";
 
 const JEV_API_KEY = process.env.JEV_API_KEY;
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
@@ -418,13 +419,10 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
           `Model: ${route.providerName}, ${route.modelName}`,
         );
 
-        const effort = form.getByRole("button", { name: /^Model options:/ });
-
-        await effort.click();
+        await chooseReasoning(window, form, "Auto");
         await capture();
-        await window.getByRole("menuitemradio", { name: "Auto", exact: true }).click();
 
-        await expect(effort).toHaveText("Auto");
+        await expect(harness).toHaveAccessibleDescription("Auto");
 
         await form.getByLabel("Prompt", { exact: true }).fill(prompt);
         await capture();

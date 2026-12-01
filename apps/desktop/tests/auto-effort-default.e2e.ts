@@ -54,17 +54,17 @@ test("An Auto account default effort shows as Auto on the New mission composer",
     await window.getByRole("tab", { name: "New mission" }).click();
 
     const form = window.getByRole("form", { name: "New mission", exact: true });
-    const effort = form.getByRole("button", { name: /^Model options:/ });
+    const model = form.getByRole("button", { name: /^Model: / });
 
-    await expect(effort).toHaveText("Auto");
+    await expect(model).toHaveAccessibleDescription("Auto");
 
     await pause(window);
 
-    await effort.click();
+    await model.click();
 
     await expect(
-      window.getByRole("menuitemradio", { name: "Default (Auto)", exact: true }),
-    ).toBeChecked();
+      window.getByRole("dialog", { name: "Model details", exact: true }).getByRole("slider"),
+    ).toHaveAttribute("aria-valuetext", "Default (Auto)");
 
     await pause(window);
     await window.keyboard.press("Escape");

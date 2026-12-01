@@ -6,17 +6,11 @@ import type { Project } from "@chef/domain";
 import type { ImproveDraftCommand } from "@chef/protocol";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
-import { Composer, ComposerControl, ComposerControlSeparator } from "@chef/ui/components/composer";
+import { Composer, ComposerControl } from "@chef/ui/components/composer";
 import { Kbd } from "@chef/ui/components/kbd";
 import { useEffect, useRef, useState } from "react";
 
-import {
-  hasTraits,
-  ModelSelector,
-  supportedTraits,
-  TraitsControl,
-  useAccountModels,
-} from "../../../features/select-model";
+import { ModelSelector } from "../../../features/select-model";
 import {
   emptyComposerValue,
   promptContext,
@@ -67,11 +61,6 @@ export function AskAiBar({
 
   const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
   const target = selection === null ? "the whole draft" : "the selection";
-  const catalog = useAccountModels(assistant?.agentAccountId ?? null);
-  const selected =
-    assistant?.model == null
-      ? catalog.default.model
-      : catalog.all.find((item) => item.id === assistant.model);
 
   const working = phase.kind === "working";
   const previous = useRef(phase.kind);
@@ -179,28 +168,13 @@ export function AskAiBar({
             <>
               <ModelSelector
                 value={assistant}
-                onValueChange={(choice, entry) =>
-                  onAssistantChange({
-                    ...choice,
-                    effort: supportedTraits(entry, {
-                      effort: assistant?.effort ?? null,
-                      auto: false,
-                    }).effort,
-                  })
+                traits={{ effort: assistant?.effort ?? null, auto: false }}
+                allowAuto={false}
+                onValueChange={(choice, _entry, traits) =>
+                  onAssistantChange({ ...choice, effort: traits.effort })
                 }
                 accountFilter={assistsDrafts}
                 placeholder="No available provider"
-                disabled={working}
-              />
-              {hasTraits(selected) && <ComposerControlSeparator />}
-              <TraitsControl
-                model={selected}
-                value={{ effort: assistant?.effort ?? null, auto: false }}
-                defaultEffort={assistant?.model == null ? catalog.default.effort : null}
-                allowAuto={false}
-                onValueChange={(traits) =>
-                  assistant && onAssistantChange({ ...assistant, effort: traits.effort })
-                }
                 disabled={working}
               />
             </>

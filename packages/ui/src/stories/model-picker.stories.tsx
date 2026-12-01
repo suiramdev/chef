@@ -15,6 +15,7 @@ import {
   type ModelPickerProvider,
   type ModelPickerValue,
 } from "@chef/ui/components/model-picker";
+import { Slider } from "@chef/ui/components/slider";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
@@ -84,9 +85,18 @@ interface DemoProps {
   initialValue: ModelPickerValue | null;
   lockedProviderIds?: ReadonlyArray<string> | null;
   loadingProviderIds?: ReadonlyArray<string>;
+  detail?: boolean;
 }
 
-function ModelPickerDemo({ initialValue, lockedProviderIds, loadingProviderIds }: DemoProps) {
+const levels = ["Low", "Medium", "High"];
+
+function ModelPickerDemo({
+  initialValue,
+  lockedProviderIds,
+  loadingProviderIds,
+  detail = false,
+}: DemoProps) {
+  const [level, setLevel] = useState(1);
   const [value, setValue] = useState(initialValue);
   const [models, setModels] = useState(initialModels);
   const [submits, setSubmits] = useState(0);
@@ -130,6 +140,34 @@ function ModelPickerDemo({ initialValue, lockedProviderIds, loadingProviderIds }
               lockedProviderIds={lockedProviderIds}
               loadingProviderIds={loadingProviderIds}
               onAddProvider={() => setAddRequests((count) => count + 1)}
+              triggerDetail={detail ? levels[level] : undefined}
+              renderDetail={
+                detail
+                  ? (row) => (
+                      <div className="flex flex-col gap-3 p-3 text-sm">
+                        <span className="font-medium">
+                          {models.find(
+                            (entry) =>
+                              entry.providerId === row.providerId && entry.id === row.modelId,
+                          )?.name ?? "Default"}
+                        </span>
+                        <span id="demo-reasoning">Reasoning · {levels[level]}</span>
+                        <Slider
+                          aria-labelledby="demo-reasoning"
+                          min={0}
+                          max={levels.length - 1}
+                          step={1}
+                          value={[level]}
+                          getAriaValueText={(_formatted, next) => levels[next] ?? ""}
+                          onValueChange={(next) => {
+                            setValue(row);
+                            setLevel([next].flat()[0] ?? 0);
+                          }}
+                        />
+                      </div>
+                    )
+                  : undefined
+              }
               footer={
                 <Button variant="ghost" size="xs">
                   Manage providers
@@ -335,6 +373,47 @@ export const LockedProvider: Story = {
       expect(
         within(canvasElement).getByRole("button", { name: "Model: Codex, GPT-5" }),
       ).toHaveFocus(),
+    );
+  },
+};
+
+export const DetailPane: Story = {
+  args: { detail: true },
+  play: async ({ canvasElement }) => {
+    const trigger = within(canvasElement).getByRole("button", {
+      name: "Model: Anthropic, Claude Sonnet 4.5",
+    });
+
+    await expect(trigger).toHaveAccessibleDescription("Medium");
+
+    const { page } = await openPicker(canvasElement, "Model: Anthropic, Claude Sonnet 4.5");
+    const pane = () =>
+      within(
+        canvasElement.ownerDocument.querySelector<HTMLElement>("[data-slot=model-picker-detail]")!,
+      );
+
+    await waitFor(() => expect(pane().getByText("Claude Sonnet 4.5")).toBeVisible());
+    await userEvent.keyboard("{ArrowDown}");
+    await waitFor(() => expect(pane().getByText("Claude Haiku 4.5")).toBeVisible());
+
+    const slider = pane().getByRole("slider");
+    await userEvent.click(slider);
+    await userEvent.keyboard("{End}");
+    await expect(slider).toHaveAttribute("aria-valuetext", "High");
+    await expect(page.getByRole("dialog", { name: "Choose model" })).toBeVisible();
+    await expect(within(canvasElement).getByRole("status")).toHaveTextContent(
+      "Selected: anthropic / claude-haiku-4-5",
+    );
+
+    await userEvent.click(pane().getByText("Claude Haiku 4.5"));
+    await userEvent.click(page.getByRole("button", { name: "Favorite Claude Opus 4.1" }));
+
+    await expect(page.getByRole("dialog", { name: "Choose model" })).toBeVisible();
+
+    await userEvent.keyboard("{Escape}");
+
+    await waitFor(() =>
+      expect(page.queryByRole("dialog", { name: "Choose model" })).not.toBeInTheDocument(),
     );
   },
 };

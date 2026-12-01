@@ -49,10 +49,7 @@ import { toast } from "sonner";
 import { TeaserFruit } from "../../../features/fruit-easter-egg";
 import {
   harnessName,
-  hasTraits,
   ModelSelector,
-  supportedTraits,
-  TraitsControl,
   useAccountModels,
   type ModelTraits,
 } from "../../../features/select-model";
@@ -689,10 +686,6 @@ export function MissionThread({
       : mission.approvalMode;
 
   const catalog = useAccountModels(mission.agentAccountId);
-  const selectedModel =
-    selection.model === null
-      ? catalog.default.model
-      : catalog.all.find((item) => item.id === selection.model);
 
   const active = isActive(thread.status);
   const canSteer = engineSupports(account, "turns.steer");
@@ -1039,32 +1032,14 @@ export function MissionThread({
                           }
                         : null
                     }
-                    onValueChange={(choice, entry) =>
-                      setSelection((current) => ({
-                        model: choice.model,
-                        traits: supportedTraits(entry, current.traits, catalog.hasClassifier),
-                      }))
+                    traits={selection.traits}
+                    onValueChange={(choice, _entry, traits) =>
+                      setSelection({ model: choice.model, traits })
                     }
                     lockedAccountId={mission.agentAccountId}
                     placeholder="Account unavailable"
                     disabled={sending || !mission.agentAccountId}
                   />
-                  {hasTraits(selectedModel) && (
-                    <>
-                      <ComposerControlSeparator />
-                      <TraitsControl
-                        model={selectedModel}
-                        value={selection.traits}
-                        defaultEffort={selection.model === null ? catalog.default.effort : null}
-                        defaultAuto={selection.model === null && catalog.default.effortAuto}
-                        autoAvailable={catalog.hasClassifier}
-                        onValueChange={(traits) =>
-                          setSelection((current) => ({ ...current, traits }))
-                        }
-                        disabled={sending}
-                      />
-                    </>
-                  )}
                 </>
               }
               submit={

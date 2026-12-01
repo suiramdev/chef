@@ -5,7 +5,7 @@ import path from "node:path";
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { piAccount, piFixtureModel, withPiDesktop } from "./pi-fixture";
+import { chooseReasoning, piAccount, piFixtureModel, withPiDesktop } from "./pi-fixture";
 import {
   images,
   isResumed,
@@ -262,18 +262,15 @@ test("The provider default model and effort drive runs that keep Default", async
         "Model: Fixture Lab, Default (Fixture Opus)",
       );
 
-      const traits = form.getByRole("button", { name: /^Model options: / });
+      const trigger = form.getByRole("button", { name: /^Model: / });
 
-      await expect(traits).toHaveAccessibleName("Model options: High effort");
+      await expect(trigger).toHaveAccessibleDescription("High");
 
-      await traits.click();
+      await trigger.click();
 
       await expect(
-        window.getByRole("menuitemradio", {
-          name: "Default (High)",
-          exact: true,
-        }),
-      ).toBeChecked();
+        window.getByRole("dialog", { name: "Model details", exact: true }).getByRole("slider"),
+      ).toHaveAttribute("aria-valuetext", "Default (High)");
 
       await window.keyboard.press("Escape");
       await form.getByLabel("Prompt", { exact: true }).fill("Use the provider default");
@@ -310,7 +307,7 @@ test("The provider default model and effort drive runs that keep Default", async
         "Model: Fixture Lab, Default (Fixture Haiku)",
       );
 
-      await expect(chat.getByRole("button", { name: /^Model options: / })).toHaveCount(0);
+      await expect(chat.getByRole("button", { name: /^Model: / })).toHaveAccessibleDescription("");
 
       await chat.getByLabel("Message", { exact: true }).fill("Follow the new default");
       await chat.getByLabel("Message", { exact: true }).press("Enter");
@@ -528,8 +525,8 @@ test("A Pi reasoning model's minimal and off effort persist and reach each Run",
       await window.getByRole("link", { name: "New mission", exact: true }).click();
       const form = window.getByRole("form", { name: "New mission", exact: true });
 
-      await expect(form.getByRole("button", { name: /^Model options: / })).toHaveAccessibleName(
-        "Model options: Minimal effort",
+      await expect(form.getByRole("button", { name: /^Model: / })).toHaveAccessibleDescription(
+        "Minimal",
       );
 
       await form.getByLabel("Prompt", { exact: true }).fill("Use the default effort");
@@ -598,7 +595,8 @@ test("The composer picks model and effort, then locks the provider for follow-up
             document
               .getAnimations()
               .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
-              .map((animation) => animation.finished),
+              // SAFETY: a resize can cancel an in-flight transition; a cancelled animation has settled for the screenshot.
+              .map((animation) => animation.finished.catch(() => undefined)),
           ),
         );
 
@@ -645,10 +643,9 @@ test("The composer picks model and effort, then locks the provider for follow-up
       });
 
       const picker = form.getByRole("button", { name: /^Model: / });
-      const traits = form.getByRole("button", { name: /^Model options: / });
 
       await expect(picker).toHaveAccessibleName("Model: Fixture Lab, Default (Fixture Opus)");
-      await expect(traits).toHaveAccessibleName("Model options: Default effort");
+      await expect(picker).toHaveAccessibleDescription("Default");
 
       await shot("composer-new-mission-light");
 
@@ -685,19 +682,20 @@ test("The composer picks model and effort, then locks the provider for follow-up
 
       await chooseOpus(form);
 
-      await expect(traits).toHaveAccessibleName("Model options: Default effort");
+      await expect(picker).toHaveAccessibleDescription("Default");
 
-      await traits.click();
-      await window.getByRole("menuitemradio", { name: "High", exact: true }).click();
-      await traits.click();
+      await chooseReasoning(window, form, "High");
+      await picker.click();
 
-      await expect(window.getByRole("menuitemradio", { name: "High", exact: true })).toBeChecked();
+      await expect(
+        window.getByRole("dialog", { name: "Model details", exact: true }).getByRole("slider"),
+      ).toHaveAttribute("aria-valuetext", "High");
 
       await shot("composer-traits-menu-light");
       await window.keyboard.press("Escape");
 
-      await expect(traits).toHaveAccessibleName("Model options: High effort");
-      await expect(traits).toHaveText("High");
+      await expect(picker).toHaveAccessibleDescription("High");
+      await expect(picker).toContainText("Fixture Opus · High");
 
       await form.getByLabel("Prompt", { exact: true }).fill("Plan the composer work");
       await form.getByRole("button", { name: "Start thread", exact: true }).click();
@@ -721,12 +719,9 @@ test("The composer picks model and effort, then locks the provider for follow-up
       });
 
       const followUp = chat.getByRole("button", { name: /^Model: / });
-      const followUpTraits = chat.getByRole("button", {
-        name: /^Model options: /,
-      });
 
       await expect(followUp).toHaveAccessibleName("Model: Fixture Lab, Fixture Opus");
-      await expect(followUpTraits).toHaveAccessibleName("Model options: High effort");
+      await expect(followUp).toHaveAccessibleDescription("High");
 
       await followUp.click();
 
@@ -734,7 +729,7 @@ test("The composer picks model and effort, then locks the provider for follow-up
       await window.keyboard.press("Enter");
 
       await expect(followUp).toHaveAccessibleName("Model: Fixture Lab, Fixture Haiku");
-      await expect(followUpTraits).toHaveCount(0);
+      await expect(followUp).toHaveAccessibleDescription("");
 
       await chat.getByLabel("Message", { exact: true }).fill("Keep going");
       await chat.getByLabel("Message", { exact: true }).press("Enter");
@@ -783,11 +778,11 @@ test("The composer picks model and effort, then locks the provider for follow-up
       await window.keyboard.press("Escape");
       await desktop.resize(1280, 860);
       await chooseOpus(form);
-      await traits.click();
+      await picker.click();
 
       await expect(
-        window.getByRole("menuitemradio", { name: "Default", exact: true }),
-      ).toBeChecked();
+        window.getByRole("dialog", { name: "Model details", exact: true }).getByRole("slider"),
+      ).toHaveAttribute("aria-valuetext", "Default");
 
       await shot("composer-traits-menu-dark");
       await window.keyboard.press("Escape");
