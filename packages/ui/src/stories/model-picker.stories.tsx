@@ -153,6 +153,7 @@ function ModelPickerDemo({
                         </span>
                         <span id="demo-reasoning">Reasoning · {levels[level]}</span>
                         <Slider
+                          size="lg"
                           aria-labelledby="demo-reasoning"
                           min={0}
                           max={levels.length - 1}

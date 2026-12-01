@@ -114,3 +114,45 @@ export const Disabled: Story = {
 export const Vertical: Story = { args: { orientation: "vertical" } };
 
 export const Range: Story = { render: () => <PriceRange /> };
+
+const levels = ["Default", "Low", "Medium", "High", "Max"];
+
+function Reasoning() {
+  const labelId = useId();
+  const [level, setLevel] = useState(2);
+
+  return (
+    <div className="flex w-64 flex-col gap-3">
+      <p className="flex justify-between text-sm">
+        <span id={labelId} className="text-muted-foreground">
+          Reasoning
+        </span>
+        <span className="font-medium">{levels[level]}</span>
+      </p>
+      <Slider
+        size="lg"
+        aria-labelledby={labelId}
+        min={0}
+        max={levels.length - 1}
+        value={[level]}
+        getAriaValueText={(_formatted, value) => levels[value] ?? ""}
+        onValueChange={(value) => setLevel([value].flat()[0] ?? 0)}
+      />
+    </div>
+  );
+}
+
+export const SteppedTall: StoryObj = {
+  render: () => <Reasoning />,
+  play: async ({ canvas }) => {
+    const slider = canvas.getByRole("slider", { name: "Reasoning" });
+
+    await expect(canvas.getAllByText("", { selector: "[data-slot=slider-tick]" })).toHaveLength(5);
+    await expect(slider).toHaveAttribute("aria-valuetext", "Medium");
+
+    await userEvent.click(slider);
+    await userEvent.keyboard("{ArrowRight}");
+
+    await expect(slider).toHaveAttribute("aria-valuetext", "High");
+  },
+};

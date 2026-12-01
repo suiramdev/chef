@@ -99,6 +99,7 @@ export function ReasoningPane({
             <span className="font-medium text-popover-foreground">{current}</span>
           </div>
           <Slider
+            size="lg"
             aria-labelledby={`${id}-label`}
             min={0}
             max={stops.length - 1}
