@@ -206,8 +206,8 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     await mentions.getByRole("option", { name: /^Dev/ }).click();
 
-    await expect(window.getByRole("button", { name: /^Message to / })).toHaveAccessibleName(
-      "Message to Dev",
+    await expect(window.getByRole("button", { name: /^Agent: / })).toHaveAccessibleName(
+      "Agent: Dev",
     );
 
     await window.keyboard.type("check the pantry fixture:agents");
@@ -287,10 +287,10 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
       "Pi stays out of a message that mentions another agent",
     ).toBe(true);
 
-    const recipient = window.getByRole("button", { name: /^Message to / });
+    const recipient = window.getByRole("button", { name: /^Agent: / });
     const message = window.getByRole("combobox", { name: "Message", exact: true });
 
-    await expect(recipient).toHaveAccessibleName("Message to Dev");
+    await expect(recipient).toHaveAccessibleName("Agent: Dev");
     await expect(message).toHaveAttribute("aria-placeholder", /^Message Dev…/);
 
     await message.click();
@@ -306,13 +306,13 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     await expect(sent.locator('[data-slot="message-recipients"]')).toHaveCount(0);
 
-    await expect(recipient).toHaveAccessibleName("Message to Dev");
+    await expect(recipient).toHaveAccessibleName("Agent: Dev");
 
     await recipient.click();
-    await window.getByRole("menuitemradio", { name: /^Pi/ }).click();
+    await window.getByRole("menuitemradio", { name: /^No agent/ }).click();
 
     await expect(window.getByRole("menuitemradio")).toHaveCount(0);
-    await expect(recipient).toHaveAccessibleName("Message to Pi");
+    await expect(recipient).toHaveAccessibleName("Agent: No agent");
 
     await message.click();
     await window.keyboard.type("Pi, take over");
@@ -324,19 +324,20 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     const dividers = window.getByRole("separator", { name: /^Now talking with / });
 
-    await expect(dividers.last()).toHaveAccessibleName(/^Now talking with Pi/);
+    await expect(dividers.last()).not.toHaveAccessibleName(/^Now talking with Pi/);
+    await expect(piReply.getByText("Pi", { exact: true })).toHaveCount(0);
 
     await piReply.scrollIntoViewIfNeeded();
     await desktop.screenshot(test.info().outputPath("agents-divider-pi.png"));
 
-    await expect(recipient).toHaveAccessibleName("Message to Pi");
+    await expect(recipient).toHaveAccessibleName("Agent: No agent");
 
     const devReply = window.getByRole("article", { name: "Dev message" }).last();
 
     await devReply.hover();
     await devReply.getByRole("button", { name: "Reply", exact: true }).click();
 
-    await expect(recipient).toHaveAccessibleName("Message to Dev");
+    await expect(recipient).toHaveAccessibleName("Agent: Dev");
     await expect(message).toBeFocused();
     await expect(message).toContainText("The fridge is cold.");
 

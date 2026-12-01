@@ -1,8 +1,8 @@
+import { IconCircleDashed } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDashed";
 import {
   type AgentAvatarId,
   botAvatar,
-  defaultAgentName,
-  piAvatar,
+  noAgentLabel,
   type Bot,
   type Recipient,
 } from "@chef/domain";
@@ -37,9 +37,9 @@ export function RecipientPicker({
     recipient: Recipient;
     name: string;
     title: string;
-    avatar: AgentAvatarId;
+    avatar: AgentAvatarId | null;
   }> = [
-    { recipient: piRecipient, name: defaultAgentName, title: "Default agent", avatar: piAvatar },
+    { recipient: piRecipient, name: noAgentLabel, title: "Chat without a persona", avatar: null },
     ...bots.map((bot) => ({
       recipient: { type: "bot" as const, botId: bot.id },
       name: bot.name,
@@ -52,12 +52,18 @@ export function RecipientPicker({
     <DropdownMenu>
       <ComposerControl
         render={<DropdownMenuTrigger />}
-        icon={<AgentAvatarBadge avatar={agentAvatarFor(recipient, bots)} className="size-5" />}
+        icon={
+          recipient.type === "pi" ? (
+            <IconCircleDashed />
+          ) : (
+            <AgentAvatarBadge avatar={agentAvatarFor(recipient, bots)} className="size-5" />
+          )
+        }
         chevron
         disabled={disabled}
-        aria-label={`Message to ${name}`}
+        aria-label={`Agent: ${name}`}
       >
-        {`To ${name}`}
+        {recipient.type === "pi" ? noAgentLabel : `To ${name}`}
       </ComposerControl>
       <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-64">
         <DropdownMenuGroup>
@@ -76,7 +82,16 @@ export function RecipientPicker({
                 value={recipientKey(option.recipient)}
                 closeOnClick
               >
-                <AgentAvatarBadge avatar={option.avatar} className="size-6" />
+                {option.avatar ? (
+                  <AgentAvatarBadge avatar={option.avatar} className="size-6" />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className="grid size-6 shrink-0 place-items-center text-muted-foreground [&_svg]:size-4"
+                  >
+                    <IconCircleDashed />
+                  </span>
+                )}
                 <span className="flex min-w-0 flex-col">
                   <span className="truncate">{option.name}</span>
                   <span className="truncate text-xs text-muted-foreground">{option.title}</span>

@@ -167,12 +167,10 @@ function AssistantMarkdown({
 // SAFETY: an interface is Pi's, not a message: it sits in Pi's column with its avatar and name like a message, but in its own frame at the column's full width, since a chart or form needs the room a bubble lacks.
 const TranscriptInterface = memo(function TranscriptInterface({
   entry,
-  agentName,
   continued,
   onPrompt,
 }: {
   entry: ThreadInterface;
-  agentName: string;
   continued: boolean;
   onPrompt(prompt: string): void;
 }) {
@@ -180,7 +178,7 @@ const TranscriptInterface = memo(function TranscriptInterface({
 
   if (entry.status === "withdrawn")
     return (
-      <p className="offscreen-entry pl-10.5 text-sm text-muted-foreground">
+      <p className="offscreen-entry text-sm text-muted-foreground">
         {entry.title ? `“${entry.title}” couldn't be shown.` : "This interface couldn't be shown."}
       </p>
     );
@@ -189,14 +187,10 @@ const TranscriptInterface = memo(function TranscriptInterface({
     <div
       className={`offscreen-entry flex w-full min-w-0 items-start gap-2.5 ${continued ? "-mt-3" : ""}`}
     >
-      <span aria-hidden="true" className={`mt-0.5 shrink-0 ${continued ? "invisible" : ""}`}>
-        <AgentAvatarBadge avatar={piAvatar} className="size-8" />
-      </span>
       <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-        <p className="text-xs font-medium text-muted-foreground">
-          {continued ? null : <>{agentName} · </>}
-          <span className="font-normal">{entry.title || "Interface"}</span>
-        </p>
+        {continued ? null : (
+          <p className="text-xs font-normal text-muted-foreground">{entry.title || "Interface"}</p>
+        )}
         <div className="relative w-full min-w-0 rounded-2xl border border-border bg-card p-3 shadow-xs">
           <div className={expanded ? "" : "max-h-112 overflow-y-auto"}>
             <GenerativeUiBlock
@@ -468,7 +462,6 @@ const ThreadTranscript = memo(function ThreadTranscript({
               <TranscriptInterface
                 key={entry.id}
                 entry={entry}
-                agentName={agentLabel}
                 continued={followsPi(thread.entries[index - 1], entry)}
                 onPrompt={onPrompt}
               />
@@ -484,7 +477,8 @@ const ThreadTranscript = memo(function ThreadTranscript({
                   missionId={mission.id}
                   label={authorLabel(message)}
                   showAuthor={
-                    message.role === "assistant" ||
+                    // SAFETY: "No agent" has no persona, so its bubbles show no avatar or name; Pi still writes them.
+                    message.author.type === "bot" ||
                     (message.author.type === "person" && message.author.name !== null)
                   }
                   continued={continuesBurst(thread.entries[index - 1], message)}
@@ -1010,7 +1004,11 @@ export function MissionThread({
               onSubmit={() => void send()}
               formLabel="Send message"
               label="Message"
-              placeholder={`Message ${recipientName}… @ to address another agent`}
+              placeholder={
+                forBots
+                  ? `Message ${recipientName}… @ to address another agent`
+                  : "Message… @ to address an agent"
+              }
               disabled={sending || !!thread.error}
               blocked={thread.loading}
               error={error}
@@ -1139,7 +1137,10 @@ function interlocutorSwitches(
     const interlocutor = interlocutorOf(entry, piLabel, bots);
 
     if (interlocutor === null) continue;
-    if (current !== null && interlocutor.name !== current) switches.set(entry.id, interlocutor);
+    // SAFETY: "No agent" is not announced; returning to it shows in the bubbles losing their author.
+    if (current !== null && interlocutor.name !== current && interlocutor.name !== piLabel)
+      switches.set(entry.id, interlocutor);
+
     current = interlocutor.name;
   }
 

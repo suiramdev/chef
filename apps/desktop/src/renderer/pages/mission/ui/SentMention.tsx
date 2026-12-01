@@ -6,7 +6,7 @@ import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke
 import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
 import { IconImages1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImages1";
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
-import { defaultAgentName, piAvatar, type MentionTarget } from "@chef/domain";
+import { noAgentLabel, type MentionTarget } from "@chef/domain";
 import type { ComposerMentionData } from "@chef/ui/components/composer";
 import { MessageMention } from "@chef/ui/components/message-mention";
 import type { ReactNode } from "react";
@@ -47,13 +47,8 @@ export function AgentMention({ target, text }: { target: AgentTarget; text: stri
 
   if (target.type === "pi")
     return (
-      <MessageMention
-        data-kind="agent"
-        avatar={<AgentAvatar avatar={piAvatar} className="size-full" />}
-        title={defaultAgentName}
-        description="Default agent"
-      >
-        {defaultAgentName}
+      <MessageMention data-kind="agent" title={noAgentLabel} description="Chat without a persona">
+        {noAgentLabel}
       </MessageMention>
     );
 

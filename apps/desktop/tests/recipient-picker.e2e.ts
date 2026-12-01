@@ -33,16 +33,16 @@ test("the New mission composer picks exactly one agent to talk to, that agent an
     await choosePi(window);
 
     const composer = window.getByRole("form", { name: "New mission", exact: true });
-    const recipient = composer.getByRole("button", { name: /^Message to / });
+    const recipient = composer.getByRole("button", { name: /^Agent: / });
     const choices = window.getByRole("menuitemradio");
     const pick = async (name: string) => {
       await recipient.click();
       await window.getByRole("menuitemradio", { name: new RegExp(`^${name}`) }).click();
 
-      await expect(recipient).toHaveAccessibleName(`Message to ${name}`);
+      await expect(recipient).toHaveAccessibleName(`Agent: ${name}`);
     };
 
-    await expect(recipient).toHaveAccessibleName("Message to Pi");
+    await expect(recipient).toHaveAccessibleName("Agent: No agent");
 
     await pick("Dev");
     await pick("Reviewer");
@@ -71,8 +71,8 @@ test("the New mission composer picks exactly one agent to talk to, that agent an
         .locator('[data-slot="message-recipients"]'),
     ).toHaveCount(0);
 
-    await expect(window.getByRole("button", { name: /^Message to / })).toHaveAccessibleName(
-      "Message to Reviewer",
+    await expect(window.getByRole("button", { name: /^Agent: / })).toHaveAccessibleName(
+      "Agent: Reviewer",
     );
 
     expect(

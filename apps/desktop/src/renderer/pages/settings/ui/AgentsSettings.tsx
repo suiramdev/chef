@@ -46,7 +46,7 @@ export function AgentsSettings() {
     <SettingsPage
       eyebrow="Agents"
       title="Agents"
-      description="Specialists you mention with @ in a mission. Messages without a mention go to Pi."
+      description="Specialists you mention with @ in a mission."
       actions={agents.length > 0 && addAgent}
     >
       {agents.length === 0 ? (

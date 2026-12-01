@@ -92,6 +92,8 @@ export const BotName = Schema.String.check(
 );
 
 export const defaultAgentName = "Pi";
+// SAFETY: the product presents the default agent as an absence of agent; Pi still runs behind it and keeps defaultAgentName in prompts and the daemon.
+export const noAgentLabel = "No agent";
 
 export const nameList = (names: ReadonlyArray<string>): string =>
   names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)!}`;

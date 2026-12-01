@@ -83,8 +83,8 @@ test("an agent's page shows who it is, starts a mission addressed to it in a Pro
     const reply = window.getByRole("article", { name: "Dev message", exact: true });
 
     await expect(reply).toContainText("Dish plated.", { timeout: 30_000 });
-    await expect(window.getByRole("button", { name: /^Message to / })).toHaveAccessibleName(
-      "Message to Dev",
+    await expect(window.getByRole("button", { name: /^Agent: / })).toHaveAccessibleName(
+      "Agent: Dev",
     );
 
     expect(

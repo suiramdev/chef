@@ -668,7 +668,7 @@ export function PromptComposer({
     const query = current.query.toLocaleLowerCase();
 
     if (current.character === "@") {
-      for (const agent of [null, ...mentionableAgents]) {
+      for (const agent of mentionableAgents) {
         const mention = agentMention(agent);
 
         if (!mentioned.has(mention.key) && mention.label.toLocaleLowerCase().includes(query))
@@ -1136,8 +1136,8 @@ export function PromptComposer({
       />
       <p id={`${id}-help`} className="sr-only">
         {repositories.length > 0
-          ? "Type @ to address an agent or mention a repository, folder or file, # to mention another mission, or / to mention a skill. A message that addresses no agent goes to Pi. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line."
-          : "Type @ to address an agent, # to mention another mission, or / to mention a skill. A message that addresses no agent goes to Pi. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line. You can add repositories to this Project in Settings."}
+          ? "Type @ to address an agent or mention a repository, folder or file, # to mention another mission, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line."
+          : "Type @ to address an agent, # to mention another mission, or / to mention a skill. Attach files with the paperclip button, by dropping them, or by pasting them. Enter to send, Shift+Enter for a new line. You can add repositories to this Project in Settings."}
         {rephraseAvailable &&
           " Type /rephrase or use the Rephrase button to rewrite your prompt with AI."}
       </p>

@@ -383,7 +383,7 @@ function AgentsGroup({ view }: { view: DesktopView }) {
       <CollapsibleContent render={<SidebarGroupContent />}>
         {view.status === "ready" && agents.length === 0 ? (
           <p className="py-1 pr-2 pl-2 text-xs text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">
-            No agents yet. Messages go to Pi.
+            No agents yet.
           </p>
         ) : (
           <SidebarMenu>
