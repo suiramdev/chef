@@ -112,10 +112,6 @@ export function ReasoningPane({
               onValueChange({ auto: false, effort: stop === "default" ? null : stop });
             }}
           />
-          <div aria-hidden="true" className="flex justify-between text-xs text-muted-foreground">
-            <span>Default</span>
-            <span>{effortLabels[levels.at(-1)!]}</span>
-          </div>
           {allowAuto ? (
             <div className="flex items-center justify-between gap-3">
               <span className="flex flex-col">
