@@ -1554,7 +1554,6 @@ export const ThreadEvent = Schema.Union([
     type: Schema.Literal("interface-withdrawn"),
     callId: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
   }),
-  // SAFETY: an agent of this thread started another Mission with create_mission; the thread links to it.
   Schema.Struct({
     ...ThreadIdentity,
     type: Schema.Literal("mission-started"),

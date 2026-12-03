@@ -84,7 +84,6 @@ import { usePullRequestStore, workspacesKey, type MissionPullRequestsLoad } from
 import { AgentAvatarBadge } from "../shared/ui/agent-avatar";
 import { MissionNavigationItem } from "./MissionNavigationItem";
 
-// SAFETY: a Mission nests under the Mission that started it when both are in the same list; otherwise (its parent archived, deleted, in another Project or another section) it stands at the top level.
 function MissionTree({
   missions,
   activity,

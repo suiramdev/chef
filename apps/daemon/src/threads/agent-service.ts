@@ -74,7 +74,7 @@ export interface AgentHost {
   readonly coalescing?: Coalescing;
   readonly runTurn: typeof runEngineTurn;
   readonly agentManager?: AgentManager;
-  missions?(run: LiveRun): AgentMissions;
+  missions(run: LiveRun): AgentMissions;
   closing(): boolean;
   permission(run: LiveRun, policy: ApprovalPolicy): AgentRequest["onApproval"];
   emit(run: LiveRun, events: readonly EventBody[]): Promise<void>;
@@ -326,7 +326,7 @@ export class AgentService {
       mcp,
       skills,
       agentManager: agentManagerFor(skills, this.host.agentManager),
-      missions: this.host.missions?.(run),
+      missions: this.host.missions(run),
     };
   }
 

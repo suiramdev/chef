@@ -9,10 +9,10 @@ import {
 } from "@chef/domain";
 import { Effect, Schema } from "effect";
 
-import type { AgentManager, AgentToolReply } from "../../agents/request";
+import type { AgentManager } from "../../agents/request";
 import { runPromise } from "../../shared/errors";
 import type { PiTool } from "./sdk";
-import { toolReply } from "./tool-reply";
+import { answer } from "./tool-reply";
 
 export const listAgentsToolName = "list_agents";
 
@@ -127,12 +127,6 @@ const agentProperty = {
   type: "string",
   description: "The agent's current name, as list_agents shows it.",
 };
-
-const answer = (reply: Promise<AgentToolReply>) =>
-  Effect.map(
-    Effect.promise(() => reply),
-    toolReply,
-  );
 
 export const agentTools = (manager: AgentManager): PiTool[] => [
   {

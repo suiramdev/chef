@@ -171,7 +171,7 @@ export class ThreadManager {
         agentAccountId: parent.agentAccountId,
         model: parent.model,
         effort: parent.effort,
-        effortAuto: parent.effortAuto ?? false,
+        effortAuto: parent.effortAuto,
         approvalMode: parent.approvalMode,
         mode: "worktree",
         prompt,
