@@ -54,6 +54,8 @@ export const serve = (
     yield* attempt(() => chmod(join(dataDir, "chef.sqlite"), 0o600));
     yield* attempt(() => database.interruptTerminalSessions());
     yield* attempt(() => database.interruptThreadRuns());
+    // SAFETY: tasks the stopped daemon left running go back to ready, marked interrupted; they wait for the user to restart them.
+    yield* attempt(() => database.recoverTasks());
     // SAFETY: leftover Claude profiles are best-effort cleanup; a folder that can't be removed must not keep the daemon from starting.
     yield* attempt(() => removeClaudeProfileDirectories(dataDir)).pipe(
       Effect.catch((cause) =>
