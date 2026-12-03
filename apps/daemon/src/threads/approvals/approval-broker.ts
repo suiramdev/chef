@@ -39,6 +39,8 @@ export interface ApprovalHost<Run> {
   readonly database: Pick<Database, "approvalRules" | "addApprovalRule">;
   run(threadId: string): Run | undefined;
   emit(run: Run, events: readonly EventBody[]): Promise<void>;
+  // SAFETY: the workspace lease; returns why the run may not run a command or edit a file now, or null when it may.
+  lease(run: Run): string | null;
 }
 
 export class ApprovalBroker<Run extends ApprovalRun<Run>> {
@@ -53,6 +55,11 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
 
       if (run.controller.signal.aborted || signal.aborted)
         return { decision: "deny", message: "This run has stopped.", interrupt: true };
+
+      // SAFETY: the workspace lease comes before every shortcut, YOLO and auto mode included: a run that may not change the workspace now is refused at once, never asked.
+      const refused = action ? this.host.lease(run) : null;
+
+      if (refused !== null) return { decision: "deny", message: refused };
 
       // SAFETY: YOLO is the developer's explicit choice to skip every permission, guards included, like --dangerously-skip-permissions; questions are the developer's own decisions, so they still ask.
       if (mode === "yolo" && !questions) return { decision: "allow" };

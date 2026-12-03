@@ -9,7 +9,7 @@ import type {
   Mission,
   MissionActivity,
 } from "@chef/domain";
-import { messageContext } from "@chef/domain";
+import { defaultAgentName, messageContext } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
 import { Effect } from "effect";
 
@@ -59,6 +59,8 @@ export class RunService {
   private readonly reserving = new Set<string>();
   // SAFETY: chats of one Mission share its workspaces, so they may run in parallel; only workspace preparation is serialized per Mission.
   private readonly preparing = new Map<string, Promise<void>>();
+  // SAFETY: the workspace lease: one run per Mission may change its workspace (commands and file edits) at a time, from its first such action until the run ends, approvals included. Held in memory: no run outlives the daemon.
+  private readonly leases = new Map<string, LiveRun>();
   private stopping = false;
   private readonly database: Database;
   private readonly dataDirectory: string;
@@ -93,6 +95,7 @@ export class RunService {
       database: this.database,
       run: (threadId) => this.runs.get(threadId),
       emit: (run, events) => this.emit(run, events),
+      lease: (run) => this.lease(run),
     });
 
     this.agentManager = botManager(new Bots(this.database), () => this.callbacks.snapshotChanged());
@@ -413,7 +416,30 @@ export class RunService {
     const before = this.activityOf(root);
     update();
 
+    if (run.ended && this.leases.get(run.mission.id) === run) this.leases.delete(run.mission.id);
+
     if (this.activityOf(root) !== before) await this.callbacks.snapshotChanged();
+  }
+
+  private lease(run: LiveRun): string | null {
+    if (run.readOnly || run.parent?.readOnly)
+      return "This run is read-only: Chef refuses its commands and file edits. Read files with the read tools, and report what should change instead.";
+
+    const missionId = run.mission.id;
+    const holder = this.leases.get(missionId);
+
+    if (holder === run) return null;
+    if (holder === undefined && !run.ended) {
+      this.leases.set(missionId, run);
+
+      return null;
+    }
+
+    const who = holder
+      ? `${holder.agentName ?? defaultAgentName} ${holder.threadId === run.threadId ? "in this thread" : "in another thread of this Mission"}`
+      : "Another run";
+
+    return `${who} is changing this Mission's workspace right now, and only one run may change it at a time. Wait until it finishes, or ask the user to stop it, then try again. You can still read files meanwhile.`;
   }
 
   private exclusively<T>(missionId: string, work: () => Promise<T>): Promise<T> {

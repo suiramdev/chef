@@ -20,6 +20,8 @@ export interface LiveRun extends ApprovalRun<LiveRun> {
   status: ThreadStatus;
   readonly threadId: string;
   readonly kind?: ChildRunKind;
+  // SAFETY: a read-only run never gets a command or a file edit; its children inherit it.
+  readonly readOnly?: boolean;
   steering?: { session: EngineSession; projector: EventProjector; autoEffort?: AutoEffortMonitor };
 }
 

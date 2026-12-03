@@ -72,6 +72,7 @@ function harness(approvalMode: Mission["approvalMode"]) {
       },
     },
     run: (missionId) => (missionId === root.mission.id ? root : undefined),
+    lease: () => null,
     emit: async (_run, events) => {
       emitted.push(...events);
     },
