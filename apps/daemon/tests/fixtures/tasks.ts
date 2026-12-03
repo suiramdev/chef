@@ -1,0 +1,478 @@
+import assert from "node:assert/strict";
+import { access, mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { type Database, openDatabase } from "@chef/database";
+import type { ApprovalMode, Mission, MissionTask } from "@chef/domain";
+import {
+  contentText,
+  fauxToolCall,
+  type Context,
+  type FauxResponseStep,
+} from "@earendil-works/pi-ai";
+import { Effect } from "effect";
+
+import { attempt, runPromise } from "../../src/shared/errors";
+import {
+  act,
+  bash,
+  createPantry,
+  fauxModel,
+  held,
+  isolate,
+  piAccounts,
+  reply,
+  said,
+  scriptedPi,
+  terminal,
+  Threads,
+  write,
+} from "../controlled-pi";
+
+type Step = Extract<FauxResponseStep, Function>;
+
+const createTask = (
+  id: string,
+  args: { title: string; brief: string; assignee?: string; access?: "edit" | "read" },
+) => fauxToolCall("create_task", { assignee: "Pi", ...args }, { id });
+
+const results = (context: Context) =>
+  context.messages.flatMap((message) =>
+    message.role === "toolResult"
+      ? [
+          {
+            callId: message.toolCallId,
+            text: contentText(message.content),
+            isError: message.isError,
+          },
+        ]
+      : [],
+  );
+
+const asks = (context: Context) =>
+  context.messages.flatMap((message) => (message.role === "user" ? [said(message)] : []));
+
+const lastAsk = (context: Context) => asks(context).at(-1) ?? "";
+
+const delivered = (context: Context) => /handed off ha(s|ve) ended/.test(lastAsk(context));
+
+await runPromise(
+  Effect.acquireUseRelease(
+    attempt(async () => realpath(await mkdtemp(path.join(tmpdir(), "chef-tasks-")))),
+    (directory) =>
+      attempt(async () => {
+        await isolate(directory);
+
+        const repository = await createPantry(directory);
+        const pantry = repository.repositoryPath;
+        const dataDirectory = path.join(directory, "data");
+        const databasePath = path.join(directory, "chef.sqlite");
+        await mkdir(dataDirectory, { mode: 0o700 });
+
+        const pi = scriptedPi();
+        const handlers = new Map<string, Step>();
+
+        // SAFETY: each engine session is routed by its first prompt, which holds the scenario's token: a Mission's own prompt or a task's brief.
+        const route: Step = (context, ...rest) => {
+          const first = asks(context)[0] ?? "";
+
+          for (const [token, step] of handlers)
+            if (first.includes(token)) return step(context, ...rest);
+
+          throw new Error(`No scripted handler for: ${first.slice(-400)}`);
+        };
+
+        pi.script(...Array.from({ length: 400 }, () => route));
+
+        let database: Database = await openDatabase(databasePath);
+        let projectId = "";
+        let agentAccountId = "";
+        let survivor: MissionTask | undefined;
+        let four: Mission | undefined;
+        const crashHold = held();
+        let resumed: Context | undefined;
+
+        handlers.set("MAIN-FOUR", (context) =>
+          delivered(context)
+            ? reply("Noted the survivor.")
+            : results(context).length === 0
+              ? act(createTask("crash", { title: "Survive", brief: "TASK-CRASH: write crash.txt" }))
+              : reply("Handed off."),
+        );
+
+        handlers.set("TASK-CRASH", (context, ...rest) => {
+          if (!/interrupted/.test(lastAsk(context))) return crashHold.step(context, ...rest);
+
+          resumed = context;
+
+          return reply("Recovered the crash work.");
+        });
+
+        await runPromise(
+          attempt(async () => {
+            projectId = await database.createProject("Pantry", [repository]);
+            const accounts = await piAccounts(database, dataDirectory, pi);
+            agentAccountId = accounts.agentAccountId;
+            const threads = new Threads(database, dataDirectory, accounts.accounts);
+            const db = database;
+
+            const tasks = async () => (await db.snapshot()).tasks;
+            const named = async (title: string) => {
+              const found = (await tasks()).find((task) => task.title === title);
+
+              assert.ok(found, `There is a task named ${title}.`);
+
+              return found;
+            };
+
+            const statusIs = (title: string, status: MissionTask["status"]) =>
+              threads.settle(
+                async () => (await tasks()).find((task) => task.title === title)?.status === status,
+              );
+
+            const children = () =>
+              new Set(
+                threads.events.flatMap((event) =>
+                  event.type === "run-started" ? [event.runId] : [],
+                ),
+              );
+
+            const outcomesIn = (threadId: string) => {
+              const nested = children();
+
+              return threads.events.flatMap((event) =>
+                event.type === "run-status" &&
+                terminal.has(event.status) &&
+                !nested.has(event.runId) &&
+                threads.threadOf.get(event.runId) === threadId
+                  ? [event.status]
+                  : [],
+              );
+            };
+
+            const endedIn = async (threadId: string, count: number) => {
+              await threads.until(() => outcomesIn(threadId).length >= count);
+
+              return outcomesIn(threadId);
+            };
+
+            const idle = () =>
+              threads.settle(
+                async () =>
+                  threads.manager.activity().length === 0 &&
+                  (await db.undeliveredTasks()).length === 0 &&
+                  (await tasks()).every(
+                    (task) => task.status !== "running" && task.status !== "awaiting-approval",
+                  ),
+              );
+
+            const promptsIn = (threadId: string) => {
+              const starts = new Set(
+                threads.events.flatMap((event) =>
+                  event.type === "message-start" &&
+                  event.role === "user" &&
+                  threads.threadOf.get(event.runId) === threadId
+                    ? [event.messageId]
+                    : [],
+                ),
+              );
+
+              return threads.events.flatMap((event) =>
+                event.type === "message-delta" && starts.has(event.messageId) ? [event.text] : [],
+              );
+            };
+
+            // SAFETY: the creator's turn ends before the task runs, so create_task returned without waiting for it; the result then comes back to the creator as a new turn.
+            const order: string[] = [];
+            const creatorEnded = Promise.withResolvers<void>();
+
+            handlers.set("MAIN-ONE", (context) => {
+              if (delivered(context)) {
+                order.push("creator-turn");
+
+                return reply("Got the shelf result.");
+              }
+
+              if (results(context).length === 0)
+                return act(
+                  createTask("shelf", { title: "Shelf", brief: "TASK-SHELF: write shelf.txt" }),
+                );
+
+              order.push("creator-returned");
+
+              return reply("Handed off.");
+            });
+
+            handlers.set("TASK-SHELF", async (context) => {
+              if (results(context).length > 0) return reply("Shelf built from oak.");
+
+              await creatorEnded.promise;
+              order.push("task-ran");
+
+              return act(write("shelf-write", "shelf.txt", "oak"));
+            });
+
+            const one = await threads.start(projectId, agentAccountId, "auto", "MAIN-ONE plan");
+
+            assert.deepEqual(await endedIn(one.id, 1), ["completed"]);
+            const created = threads.events.find((event) => event.type === "task-created");
+
+            assert.ok(created?.type === "task-created", "the creator's thread records the task");
+            assert.equal(threads.threadOf.get(created.runId), one.id);
+            const shelf = await named("Shelf");
+
+            assert.deepEqual(
+              {
+                id: shelf.id,
+                threadId: shelf.threadId,
+                creatorThreadId: shelf.creatorThreadId,
+                assignee: shelf.assignee,
+                access: shelf.access,
+              },
+              {
+                id: created.taskId,
+                threadId: created.taskThreadId,
+                creatorThreadId: one.id,
+                assignee: { botId: null, name: "Pi" },
+                access: "edit",
+              },
+            );
+
+            creatorEnded.resolve();
+            await statusIs("Shelf", "done");
+            assert.equal((await named("Shelf")).result, "Shelf built from oak.");
+            assert.equal(await readFile(path.join(pantry, "shelf.txt"), "utf8"), "oak");
+            assert.deepEqual(await endedIn(one.id, 2), ["completed", "completed"]);
+            assert.deepEqual(order, ["creator-returned", "task-ran", "creator-turn"]);
+            assert.match(promptsIn(one.id).at(-1) ?? "", /Task "Shelf" by Pi: done\n\nShelf built/);
+            assert.match(promptsIn(shelf.threadId)[0] ?? "", /TASK-SHELF/);
+            await idle();
+
+            // SAFETY: edit tasks run one after another while a read task runs beside them, and the lease the running edit task holds refuses every other run's commands, in YOLO and auto mode alike.
+            const firstEdit = Promise.withResolvers<void>();
+            let firstEditDone = false;
+            let secondAfterFirst: boolean | undefined;
+            let readRefusal: ReturnType<typeof results>[number] | undefined;
+
+            handlers.set("MAIN-TWO", (context) => {
+              if (delivered(context)) return reply("Noted.");
+
+              const made = results(context).length;
+
+              if (made === 0)
+                return act(createTask("e1", { title: "Edit one", brief: "TASK-E1: write e1.txt" }));
+
+              if (made === 1)
+                return act(createTask("e2", { title: "Edit two", brief: "TASK-E2: write e2.txt" }));
+
+              if (made === 2)
+                return act(
+                  createTask("r1", {
+                    title: "Read one",
+                    brief: "TASK-R1: list the pantry",
+                    access: "read",
+                  }),
+                );
+
+              return reply("Three tasks.");
+            });
+
+            handlers.set("TASK-E1", async (context) => {
+              if (results(context).length > 0) {
+                assert.equal(results(context)[0]?.isError, false, results(context)[0]?.text);
+                firstEditDone = true;
+
+                return reply("E1 done.");
+              }
+
+              await firstEdit.promise;
+
+              return act(bash("e1-bash", "echo one > e1.txt"));
+            });
+
+            handlers.set("TASK-E2", (context) => {
+              if (results(context).length > 0) return reply("E2 done.");
+              secondAfterFirst = firstEditDone;
+
+              return act(bash("e2-bash", "echo two > e2.txt"));
+            });
+
+            handlers.set("TASK-R1", (context) => {
+              if (results(context).length === 0) return act(bash("r1-bash", "ls"));
+              readRefusal = results(context)[0];
+
+              return reply("R1 read.");
+            });
+
+            const two = await threads.start(projectId, agentAccountId, "auto", "MAIN-TWO split");
+
+            await statusIs("Read one", "done");
+            assert.equal((await named("Edit one")).status, "running");
+            assert.equal((await named("Edit two")).status, "ready", "one edit task at a time");
+            assert.equal(readRefusal?.isError, true);
+            assert.match(readRefusal?.text ?? "", /read-only/);
+
+            for (const [token, mode] of [
+              ["USER-YOLO", "yolo"],
+              ["USER-AUTO", "auto"],
+            ] as const satisfies ReadonlyArray<readonly [string, ApprovalMode]>) {
+              let refusal: ReturnType<typeof results>[number] | undefined;
+
+              handlers.set(token, (context) => {
+                if (results(context).length === 0)
+                  return act(bash(`${token}-bash`, "touch side.txt"));
+
+                refusal = results(context)[0];
+
+                return reply("Blocked.");
+              });
+
+              const threadId = await threads.manager.create(two.id);
+
+              await threads.manager.send({
+                type: "send-message",
+                missionId: two.id,
+                threadId,
+                prompt: `${token} touch a file`,
+                model: fauxModel,
+                effort: null,
+                approvalMode: mode,
+                context: { mentions: [], attachmentIds: [] },
+              });
+
+              assert.deepEqual(await endedIn(threadId, 1), ["completed"]);
+              assert.equal(refusal?.isError, true, `${mode}: the command was refused`);
+              assert.match(refusal?.text ?? "", /working on the task "Edit one"/);
+            }
+
+            await assert.rejects(access(path.join(pantry, "side.txt")));
+            firstEdit.resolve();
+            await statusIs("Edit two", "done");
+            assert.equal((await named("Edit one")).status, "done");
+            assert.equal(secondAfterFirst, true, "the second edit task waited for the first");
+            assert.equal(await readFile(path.join(pantry, "e2.txt"), "utf8"), "two\n");
+            await idle();
+
+            // SAFETY: Stop on a task's thread stops only that task, stopping the creator stops none of its tasks, and a stopped task restarts in its saved session.
+            const creatorHold = held();
+            const stopHold = held();
+            const keepGo = Promise.withResolvers<void>();
+            let restarted: Context | undefined;
+
+            handlers.set("MAIN-THREE", (context, ...rest) => {
+              if (delivered(context)) return reply("Noted.");
+
+              const made = results(context).length;
+
+              if (made === 0)
+                return act(
+                  createTask("a", { title: "Stop me", brief: "TASK-STOP: read", access: "read" }),
+                );
+
+              if (made === 1)
+                return act(
+                  createTask("b", { title: "Keep me", brief: "TASK-KEEP: read", access: "read" }),
+                );
+
+              return creatorHold.step(context, ...rest);
+            });
+
+            handlers.set("TASK-STOP", (context, ...rest) => {
+              if (!/interrupted/.test(lastAsk(context))) return stopHold.step(context, ...rest);
+              restarted = context;
+
+              return reply("Restarted and finished.");
+            });
+
+            handlers.set("TASK-KEEP", async () => {
+              await keepGo.promise;
+
+              return reply("Kept going.");
+            });
+
+            const three = await threads.start(projectId, agentAccountId, "auto", "MAIN-THREE go");
+
+            await creatorHold.reached;
+            await stopHold.reached;
+            await statusIs("Keep me", "running");
+            await threads.manager.cancel(three.id);
+            assert.deepEqual(outcomesIn(three.id), ["cancelled"]);
+            assert.equal((await named("Stop me")).status, "running");
+            assert.equal((await named("Keep me")).status, "running");
+
+            const stopped = await named("Stop me");
+
+            await threads.manager.cancel(stopped.threadId);
+            await statusIs("Stop me", "stopped");
+            assert.equal((await named("Keep me")).status, "running");
+            keepGo.resolve();
+            await statusIs("Keep me", "done");
+            await assert.rejects(
+              threads.manager.restartTask(three.id, (await named("Keep me")).id),
+              /Only a stopped, failed or interrupted task/,
+            );
+
+            await threads.manager.restartTask(three.id, stopped.id);
+            await statusIs("Stop me", "done");
+            assert.equal((await named("Stop me")).result, "Restarted and finished.");
+            assert.ok(restarted);
+            assert.match(asks(restarted)[0] ?? "", /TASK-STOP/, "the restart resumed the session");
+            await idle();
+
+            // SAFETY: the daemon closes while a task runs.
+            four = await threads.start(projectId, agentAccountId, "auto", "MAIN-FOUR go");
+            await crashHold.reached;
+            await endedIn(four.id, 1);
+            survivor = await named("Survive");
+            assert.equal(survivor.status, "running");
+            await threads.manager.close();
+          }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
+        );
+
+        // SAFETY: the boot steps serve runs, on the reopened database.
+        database = await openDatabase(databasePath);
+
+        await runPromise(
+          attempt(async () => {
+            assert.ok(survivor && four);
+            await database.interruptThreadRuns();
+            await database.recoverTasks();
+
+            const { accounts } = await piAccounts(database, dataDirectory, pi);
+            const threads = new Threads(database, dataDirectory, accounts);
+            const db = database;
+            const current = async () =>
+              (await db.snapshot()).tasks.find((task) => task.id === survivor!.id);
+
+            await threads.manager.recover();
+            assert.deepEqual(
+              { status: (await current())?.status, interrupted: (await current())?.interrupted },
+              { status: "ready", interrupted: true },
+            );
+
+            assert.equal(
+              await db.claimTask(four.id, true, 3),
+              null,
+              "an interrupted task waits for the user",
+            );
+
+            await threads.manager.restartTask(four.id, survivor.id);
+            await threads.settle(async () => (await current())?.status === "done");
+            assert.equal((await current())?.result, "Recovered the crash work.");
+            assert.ok(resumed);
+            assert.match(asks(resumed)[0] ?? "", /TASK-CRASH/, "the task kept its engine session");
+            assert.match(lastAsk(resumed), /check the current state of the files/i);
+            await threads.settle(async () => (await db.undeliveredTasks()).length === 0);
+            await threads.until(() => threads.manager.activity().length === 0);
+            assert.deepEqual(threads.failures, []);
+            await threads.manager.close();
+          }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
+        );
+
+        console.log("tasks: ok");
+      }),
+    (directory) =>
+      attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),
+  ),
+);

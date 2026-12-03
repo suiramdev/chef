@@ -25,6 +25,7 @@ import {
   type AgentManager,
   type AgentMissions,
   type AgentRequest,
+  type AgentTasks,
   type AgentToolReply,
   refuse,
 } from "../agents/request";
@@ -75,6 +76,7 @@ export interface AgentHost {
   readonly runTurn: typeof runEngineTurn;
   readonly agentManager?: AgentManager;
   missions(run: LiveRun): AgentMissions;
+  tasks(run: LiveRun): AgentTasks;
   closing(): boolean;
   permission(run: LiveRun, policy: ApprovalPolicy): AgentRequest["onApproval"];
   emit(run: LiveRun, events: readonly EventBody[]): Promise<void>;
@@ -172,6 +174,7 @@ export class AgentService {
       await this.host.runTurn(
         {
           ...this.launch(child.run, stage, bot),
+          tasks: this.host.tasks(child.run),
           resume,
           keep: {
             sessions: this.host.sessions,
@@ -356,6 +359,7 @@ export class AgentService {
       status: "running",
       threadId: root.threadId,
       agentName: participation.agent.name,
+      agent: participation.agent,
       kind: participation.kind,
     };
 

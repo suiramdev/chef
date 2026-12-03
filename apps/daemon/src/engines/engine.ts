@@ -20,6 +20,7 @@ import type {
   AgentInterfaces,
   AgentManager,
   AgentMissions,
+  AgentTasks,
   AgentRequest,
 } from "../agents/request";
 import type { EngineOptionUnsupported } from "./options";
@@ -147,6 +148,7 @@ export interface OpenSessionInput {
   readonly skills?: BotSkills;
   readonly agentManager?: AgentManager;
   readonly missions?: AgentMissions;
+  readonly tasks?: AgentTasks;
   readonly systemPrompt?: string;
   readonly instructions?: string;
   readonly tools?: readonly string[];

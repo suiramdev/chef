@@ -2,28 +2,43 @@ import { randomUUID } from "node:crypto";
 
 import { AttachmentUnavailableError, ThreadRewindError, type Database } from "@chef/database";
 import type {
+  AgentReference,
   ThreadEvent,
   ThreadStatus,
   MessageContext,
   Project,
   Mission,
   MissionActivity,
+  MissionTask,
 } from "@chef/domain";
-import { defaultAgentName, messageContext } from "@chef/domain";
+import {
+  botAvailableIn,
+  defaultAgentName,
+  messageContext,
+  missionTaskDepthLimit,
+  nameList,
+} from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
 import { Effect } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
 import { botManager } from "../agents/agent-manager";
+import { sameName } from "../agents/agent-manager";
 import { Bots } from "../agents/bots";
 import { LiveSessions } from "../agents/live-sessions";
-import { type AgentManager, type AgentMissions, refuse } from "../agents/request";
+import {
+  type AgentManager,
+  type AgentMissions,
+  type AgentTaskRequest,
+  type AgentTasks,
+  refuse,
+} from "../agents/request";
 import type { runEngineTurn } from "../agents/run";
 import type { Generate } from "../generation/generation";
 import type { BranchChoice } from "../missions/branches";
 import { attempt, runPromise } from "../shared/errors";
 import type { LocatedSkill } from "../skills/locate";
-import { AgentService } from "./agent-service";
+import { AgentService, botReference, piReference } from "./agent-service";
 import { ApprovalBroker } from "./approvals/approval-broker";
 import type { AttachmentService } from "./attachment-service";
 import { ThreadError } from "./errors";
@@ -36,6 +51,15 @@ import { executeRun } from "./run-execution";
 const activeRunMessage =
   "This thread already has an active run. Wait for it to finish or stop it first.";
 
+// SAFETY: an edit task found another run changing the workspace when it was about to start; it goes back to ready and starts once that run ends.
+export class WorkspaceBusyError extends ThreadError {
+  constructor() {
+    super("Another run is changing this Mission's workspace.");
+  }
+}
+
+const sameAgent = (left: AgentReference, right: AgentReference) => left.botId === right.botId;
+
 export interface RunServiceDependencies {
   readonly database: Database;
   readonly dataDirectory: string;
@@ -47,6 +71,7 @@ export interface RunServiceDependencies {
   readonly sessions?: LiveSessions;
   readonly coalescing?: Coalescing;
   readonly settled?: (threadId: string, status: ThreadStatus) => void;
+  readonly taskCreated?: (task: MissionTask) => void;
   readonly startMission: (
     parent: Mission,
     prompt: string,
@@ -72,6 +97,7 @@ export class RunService {
   private readonly sessions: LiveSessions;
   private readonly coalescing?: Coalescing;
   private readonly settled?: (threadId: string, status: ThreadStatus) => void;
+  private readonly taskCreated?: (task: MissionTask) => void;
   private readonly startMission: RunServiceDependencies["startMission"];
   private readonly approvals: ApprovalBroker<LiveRun>;
   private readonly agents: AgentService;
@@ -89,6 +115,7 @@ export class RunService {
     this.sessions = dependencies.sessions ?? new LiveSessions();
     this.coalescing = dependencies.coalescing;
     this.settled = dependencies.settled;
+    this.taskCreated = dependencies.taskCreated;
     this.startMission = dependencies.startMission;
 
     this.approvals = new ApprovalBroker({
@@ -103,6 +130,7 @@ export class RunService {
     this.agents = new AgentService({
       agentManager: this.agentManager,
       missions: (run) => this.missionsFor(run),
+      tasks: (run) => this.tasksFor(run),
       database: this.database,
       sessions: this.sessions,
       coalescing: this.coalescing,
@@ -130,6 +158,7 @@ export class RunService {
       agents: this.agents,
       agentManager: this.agentManager,
       missions: (run) => this.missionsFor(run),
+      tasks: (run) => this.tasksFor(run),
       closing: () => this.stopping,
       emit: (run, events) => this.emit(run, events),
       endResponse: (run, messageId, text) => this.endResponse(run, messageId, text),
@@ -139,6 +168,10 @@ export class RunService {
 
   get closing(): boolean {
     return this.stopping;
+  }
+
+  workspaceFree(missionId: string): boolean {
+    return !this.leases.has(missionId);
   }
 
   busy(threadId: string): boolean {
@@ -314,11 +347,11 @@ export class RunService {
     create: boolean,
     branches: ReadonlyMap<string, BranchChoice>,
     threadId = mission.id,
+    { task, delivers }: { task?: MissionTask; delivers?: ReadonlyArray<string> } = {},
   ): Promise<void> {
     if (this.stopping) throw new ThreadError("The local service is shutting down.");
     if (this.runs.has(threadId)) throw new ThreadError(activeRunMessage);
 
-    const located = await this.validate(mission, project, prompt, requested);
     const reservation = Promise.withResolvers<void>();
     const run: LiveRun = {
       id: randomUUID(),
@@ -331,24 +364,40 @@ export class RunService {
       ended: false,
       status: "preparing",
       threadId,
+      task,
+      readOnly: task?.access === "read",
     };
 
-    const events = await this.database
-      .beginThreadRun(mission, run.id, prompt, create, requested, threadId)
+    // SAFETY: an edit task takes the workspace lease before it starts, so it is never refused partway through; the lease goes with the run, or right away if it never starts.
+    if (task?.access === "edit") {
+      if (this.leases.has(mission.id)) throw new WorkspaceBusyError();
+      this.leases.set(mission.id, run);
+    }
+
+    const events = await this.validate(mission, project, prompt, requested)
+      .then((located) =>
+        this.database
+          .beginThreadRun(mission, run.id, prompt, create, requested, threadId, delivers)
+          .then((recorded) => ({ located, recorded })),
+      )
       .catch((cause: unknown) => {
+        if (this.leases.get(mission.id) === run) this.leases.delete(mission.id);
+
         throw cause instanceof AttachmentUnavailableError
           ? new ThreadError(cause.message, cause.field)
           : cause;
       });
 
+    const { located } = events;
+
     this.runs.set(threadId, run);
-    const start = events.find((event) => event.type === "message-start");
+    const start = events.recorded.find((event) => event.type === "message-start");
     const context: MessageContext = messageContext(
       requested,
       (start?.type === "message-start" && start.context?.attachments) || [],
     );
 
-    for (const event of events) this.callbacks.publish(event, threadId);
+    for (const event of events.recorded) this.callbacks.publish(event, threadId);
     void executeRun(this.execution, run, project, agent, prompt, context, located, branches)
       .then(reservation.resolve, reservation.reject)
       .finally(() =>
@@ -387,6 +436,98 @@ export class RunService {
     };
   }
 
+  // SAFETY: posts a message in a thread with no agent turn, as a run that completes at once; `delivers` marks the task results it carries delivered in the same transaction.
+  async post(mission: Mission, threadId: string, prompt: string, delivers: ReadonlyArray<string>) {
+    if (this.stopping) throw new ThreadError("The local service is shutting down.");
+
+    await this.claim(threadId, async () => {
+      const runId = randomUUID();
+      const events = await this.database.beginThreadRun(
+        mission,
+        runId,
+        prompt,
+        false,
+        { mentions: [], attachmentIds: [] },
+        threadId,
+        delivers,
+      );
+
+      const ended = await this.database.appendThreadEvent({
+        missionId: mission.id,
+        runId,
+        type: "run-status",
+        status: "completed",
+        message: null,
+      });
+
+      for (const event of [...events, ended]) this.callbacks.publish(event, threadId);
+    });
+  }
+
+  private tasksFor(run: LiveRun): AgentTasks {
+    return { create: (task) => this.createTask(run, task) };
+  }
+
+  // SAFETY: the creator's run records the task and goes on; the task runs later, in a thread of its own, when the scheduler claims it.
+  private async createTask(run: LiveRun, request: AgentTaskRequest) {
+    if (this.stopping) return refuse("The local service is shutting down.");
+    if (run.ended || run.controller.signal.aborted) return refuse("This run has stopped.");
+
+    const creator = run.agent ?? piReference;
+    const chain = await this.database.threadTask(run.threadId);
+    const above = chain ? [...chain.above, chain.creator] : [];
+
+    if (above.length >= missionTaskDepthLimit)
+      return refuse(
+        `Tasks nest at most ${missionTaskDepthLimit} deep, and this one is already that deep. Do the work yourself, or report back what remains.`,
+      );
+
+    const bots = (await this.database.bots()).filter((bot) =>
+      botAvailableIn(bot, run.mission.projectId),
+    );
+
+    const candidates = [piReference, ...bots.map(botReference)];
+    const assignee = candidates.find((agent) => sameName(agent.name, request.assignee));
+
+    if (!assignee)
+      return refuse(
+        `There is no agent named ${request.assignee} in this chat. Assign the task to one of: ${nameList(candidates.map((agent) => agent.name))}.`,
+      );
+
+    if (above.some((agent) => sameAgent(agent, assignee)))
+      return refuse(
+        `${assignee.name} is above you in this chain of tasks and can't be assigned one of its tasks. Assign it to another agent, or do it yourself.`,
+      );
+
+    const { task } = await this.serialize(run, async () => {
+      const created = await this.database.createTask(
+        {
+          id: randomUUID(),
+          missionId: run.mission.id,
+          creatorThreadId: run.threadId,
+          creator,
+          assignee,
+          above,
+          title: request.title,
+          brief: request.brief,
+          access: request.access,
+        },
+        run.id,
+      );
+
+      this.callbacks.publish(created.event, run.threadId);
+
+      return created;
+    });
+
+    this.taskCreated?.(task);
+
+    return {
+      text: `${JSON.stringify({ id: task.id, threadId: task.threadId, status: task.status })}\nThe task is saved and runs on its own; its result comes back to you in this thread when it ends. Don't wait for it.`,
+      isError: false,
+    };
+  }
+
   private async endResponse(run: LiveRun, messageId: string, text: string) {
     const images = await this.attachments.keepEmbeddedImages(run.mission.id, text);
 
@@ -417,8 +558,15 @@ export class RunService {
     update();
 
     if (run.ended && this.leases.get(run.mission.id) === run) this.leases.delete(run.mission.id);
+    const after = this.activityOf(root);
 
-    if (this.activityOf(root) !== before) await this.callbacks.snapshotChanged();
+    if (after === before) return;
+
+    // SAFETY: a task's status is saved before the snapshot that shows it; how it ends is saved by the settled hook.
+    if (root.task && (after === "running" || after === "awaiting-approval"))
+      await this.database.setTaskStatus(root.task.id, after);
+
+    await this.callbacks.snapshotChanged();
   }
 
   private lease(run: LiveRun): string | null {
@@ -427,17 +575,21 @@ export class RunService {
 
     const missionId = run.mission.id;
     const holder = this.leases.get(missionId);
+    // SAFETY: a task's assignee answers in a child run of the task's run, under the lease the task reserved.
+    const owner = run.parent?.task ? run.parent : run;
 
-    if (holder === run) return null;
-    if (holder === undefined && !run.ended) {
+    if (holder === owner) return null;
+    if (holder === undefined && !owner.task && !run.ended) {
       this.leases.set(missionId, run);
 
       return null;
     }
 
-    const who = holder
-      ? `${holder.agentName ?? defaultAgentName} ${holder.threadId === run.threadId ? "in this thread" : "in another thread of this Mission"}`
-      : "Another run";
+    const who = !holder
+      ? "Another run"
+      : holder.task
+        ? `${holder.task.assignee.name}, working on the task "${holder.task.title}",`
+        : `${holder.agentName ?? defaultAgentName} ${holder.threadId === run.threadId ? "in this thread" : "in another thread of this Mission"}`;
 
     return `${who} is changing this Mission's workspace right now, and only one run may change it at a time. Wait until it finishes, or ask the user to stop it, then try again. You can still read files meanwhile.`;
   }

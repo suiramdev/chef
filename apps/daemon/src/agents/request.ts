@@ -6,6 +6,7 @@ import type {
   EffortDirection,
   EffortLevel,
   HarnessId,
+  MissionTaskAccess,
   RunUsage,
   ToolActivity,
 } from "@chef/domain";
@@ -86,6 +87,18 @@ export interface AgentMissions {
   start(prompt: string, projectId: string | null | undefined): Promise<AgentToolReply>;
 }
 
+export interface AgentTaskRequest {
+  readonly title: string;
+  readonly brief: string;
+  readonly assignee: string;
+  readonly access: MissionTaskAccess;
+}
+
+// SAFETY: saves a task on behalf of the run that holds it and returns before the task runs; the task's result comes back to that run's thread as a new turn.
+export interface AgentTasks {
+  create(task: AgentTaskRequest): Promise<AgentToolReply>;
+}
+
 export interface AgentInterfaces {
   readonly reference: string;
   readonly limit: number;
@@ -137,6 +150,7 @@ export interface AgentRequest {
   skills?: BotSkills;
   agentManager?: AgentManager;
   missions?: AgentMissions;
+  tasks?: AgentTasks;
   // SAFETY: a thread's run keeps its engine session open for the thread's next run; any other run closes its session when it ends.
   keep?: SessionKeep;
 }

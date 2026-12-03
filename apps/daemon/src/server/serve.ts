@@ -260,6 +260,11 @@ export const serve = (
 
     log.info({ action: "Chef daemon ready" });
 
+    // SAFETY: starts the tasks left ready and delivers results that never reached their creator, once the snapshot and the listeners exist.
+    yield* attempt(() => threads.recover()).pipe(
+      Effect.catch((cause) => Effect.sync(() => reportError("task_recovery_failed", cause))),
+    );
+
     let stopping: Promise<void> | undefined;
     const shutdown = () => (stopping ??= Effect.runPromise(Scope.close(scope, Exit.void)));
 

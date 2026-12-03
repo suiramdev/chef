@@ -130,6 +130,7 @@ export function runEngineTurn<A, E>(
           skills: request.skills,
           agentManager: request.agentManager,
           missions: request.missions,
+          tasks: request.tasks,
         };
 
         const session = yield* (

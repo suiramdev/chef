@@ -4,6 +4,10 @@ import type { Database } from "@chef/database";
 import {
   addressedAgents,
   defaultMissionName,
+  type AgentReference,
+  type MissionTask,
+  missionTaskResultLimit,
+  type Recipient,
   type ThreadStatus,
   type MessageAttachment,
   type Project,
@@ -27,7 +31,44 @@ import type { Coalescing } from "./event-projector";
 import type { ThreadCallbacks } from "./live-run";
 import { PromptAssembler } from "./prompt-assembler";
 import { PromptQueue } from "./prompt-queue";
-import { RunService } from "./run-service";
+import { RunService, WorkspaceBusyError } from "./run-service";
+
+// SAFETY: at most this many tasks of one Mission run at once; edit tasks take one of them at a time.
+const maxRunningTasks = 3;
+
+const taskOutcomes: Partial<Record<ThreadStatus, "done" | "failed" | "stopped">> = {
+  completed: "done",
+  failed: "failed",
+  cancelled: "stopped",
+};
+
+const recipientOf = (agent: AgentReference): Recipient =>
+  agent.botId === null ? { type: "pi" } : { type: "bot", botId: agent.botId };
+
+function taskBrief(task: MissionTask): string {
+  return [
+    `${task.creator.name} handed you this task, "${task.title}". It runs in a thread of its own; when you finish, end with your result, which Chef passes back to ${task.creator.name}.`,
+    task.access === "read"
+      ? "This is a read task: read files and report back, but run no commands and change no files; Chef refuses them."
+      : "",
+    task.brief,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+const resumedBrief =
+  "This task was interrupted before it finished. Check the current state of the files before you go on, since part of the work may already be done, then finish the task and end with your result.";
+
+function resultsPrompt(tasks: ReadonlyArray<MissionTask>): string {
+  return [
+    `${tasks.length === 1 ? "A task you handed off has" : "Tasks you handed off have"} ended. Carry on with the work using ${tasks.length === 1 ? "its result" : "their results"}.`,
+    ...tasks.map(
+      (task) =>
+        `## Task "${task.title}" by ${task.assignee.name}: ${task.status}\n\n${task.result ?? "(No result.)"}`,
+    ),
+  ].join("\n\n");
+}
 
 function assertEngineOptions(
   account: ResolvedAgentAccount["account"],
@@ -46,6 +87,8 @@ export class ThreadManager {
   private readonly attachments: AttachmentService;
   private readonly runs: RunService;
   private readonly queue = new PromptQueue();
+  private readonly prompts: PromptAssembler;
+  private readonly scheduling = new Map<string, Promise<void>>();
 
   constructor(
     private readonly database: Database,
@@ -55,17 +98,19 @@ export class ThreadManager {
     options: { readonly coalescing?: Coalescing; readonly sessions?: LiveSessions } = {},
   ) {
     this.attachments = new AttachmentService(database, dataDirectory);
+    this.prompts = new PromptAssembler(database, dataDirectory);
     this.runs = new RunService({
       database,
       dataDirectory,
       callbacks,
       generate: makeGenerate(database),
       attachments: this.attachments,
-      prompts: new PromptAssembler(database, dataDirectory),
+      prompts: this.prompts,
       runTurn: runEngineTurn,
       sessions: options.sessions,
       coalescing: options.coalescing,
       settled: (threadId, status) => this.settled(threadId, status),
+      taskCreated: (task) => this.taskCreated(task),
       startMission: (parent, prompt, projectId) => this.startChild(parent, prompt, projectId),
     });
   }
@@ -366,6 +411,215 @@ export class ThreadManager {
       void this.callbacks
         .snapshotChanged()
         .catch((cause: unknown) => this.callbacks.reportError(cause));
+
+    void this.ended(threadId, status).catch((cause: unknown) => this.callbacks.reportError(cause));
+  }
+
+  // SAFETY: a run ended: save how its task ended, deliver the results waiting for this thread and for the task's creator, and start what the freed workspace lease allows.
+  private async ended(threadId: string, status: ThreadStatus): Promise<void> {
+    const task = await this.database.threadTask(threadId);
+    const outcome = taskOutcomes[status];
+
+    if (task && outcome && (task.status === "running" || task.status === "awaiting-approval")) {
+      const result = outcome === "stopped" ? null : await this.taskResult(threadId);
+
+      if (await this.database.finishTask(task.id, outcome, result))
+        await this.callbacks.snapshotChanged();
+    }
+
+    await this.deliver(threadId);
+
+    if (task) await this.deliver(task.creatorThreadId);
+
+    const missionId = task?.missionId ?? (await this.database.threadMission(threadId));
+
+    if (missionId) this.schedule(missionId);
+  }
+
+  private async taskResult(threadId: string): Promise<string | null> {
+    const { messages } = await this.prompts.chatLog(threadId);
+    const last = messages.findLastIndex((message) => message.author.type === "person");
+    const replies = messages.slice(last + 1).map((message) => message.text.trim());
+    const text = replies.join("\n\n");
+
+    return text
+      ? text.length > missionTaskResultLimit
+        ? `${text.slice(0, missionTaskResultLimit - 20)}\n\n(Result cut short.)`
+        : text
+      : null;
+  }
+
+  private taskCreated(task: MissionTask): void {
+    void this.callbacks
+      .snapshotChanged()
+      .catch((cause: unknown) => this.callbacks.reportError(cause));
+
+    this.schedule(task.missionId);
+  }
+
+  async restartTask(missionId: string, taskId: string): Promise<void> {
+    if (this.runs.closing) throw new ThreadError("The local service is shutting down.");
+    const task = await this.database.task(taskId);
+
+    if (!task || task.missionId !== missionId) throw new ThreadError("This task no longer exists.");
+    if (this.runs.busy(task.threadId))
+      throw new ThreadError(
+        "This task's thread has an active run. Wait for it to finish or stop it first.",
+      );
+
+    if (!(await this.database.restartTask(missionId, taskId)))
+      throw new ThreadError("Only a stopped, failed or interrupted task can be restarted.");
+
+    await this.callbacks.snapshotChanged();
+    this.schedule(missionId);
+  }
+
+  // SAFETY: at boot, ready tasks start and results that never reached their creator are delivered; interrupted tasks wait for the user.
+  async recover(): Promise<void> {
+    for (const missionId of await this.database.readyMissions()) this.schedule(missionId);
+
+    for (const threadId of new Set(
+      (await this.database.undeliveredTasks()).map((task) => task.creatorThreadId),
+    ))
+      await this.deliver(threadId);
+  }
+
+  // SAFETY: one scheduler pass per Mission at a time; claims are atomic in the database, so a pass never starts a task twice.
+  private schedule(missionId: string): void {
+    const pass = (this.scheduling.get(missionId) ?? Promise.resolve())
+      .then(() => this.startReady(missionId))
+      .catch((cause: unknown) => this.callbacks.reportError(cause));
+
+    this.scheduling.set(missionId, pass);
+    void pass.then(() => {
+      if (this.scheduling.get(missionId) === pass) this.scheduling.delete(missionId);
+    });
+  }
+
+  private async startReady(missionId: string): Promise<void> {
+    while (!this.runs.closing) {
+      const task = await this.database.claimTask(
+        missionId,
+        this.runs.workspaceFree(missionId),
+        maxRunningTasks,
+      );
+
+      if (!task || !(await this.startTask(task))) return;
+    }
+  }
+
+  // SAFETY: a task runs in its own thread as its assignee, with the Mission's saved settings; a resumed task continues its saved engine session.
+  private async startTask(task: MissionTask): Promise<boolean> {
+    try {
+      const snapshot = await this.database.snapshot();
+      const mission = snapshot.missions.find((item) => item.id === task.missionId);
+      const project =
+        mission?.projectId === null
+          ? null
+          : snapshot.projects.find((item) => item.id === mission?.projectId);
+
+      if (!mission || project === undefined)
+        throw new ThreadError("This Mission no longer exists.");
+
+      if (!mission.agentAccountId)
+        throw new ThreadError("This Mission's agent account is unavailable.", "account");
+
+      if (
+        task.assignee.botId !== null &&
+        !snapshot.bots.some((bot) => bot.id === task.assignee.botId)
+      )
+        throw new ThreadError(`${task.assignee.name} no longer exists.`);
+
+      const agent = await this.accounts.resolve(mission.agentAccountId);
+      const resumed = (await this.database.threadReplay(task.threadId, 0)).watermark > 0;
+
+      await this.runs.claim(task.threadId, () =>
+        this.runs.reserve(
+          mission,
+          project,
+          agent,
+          resumed ? resumedBrief : taskBrief(task),
+          { mentions: [], attachmentIds: [], recipients: [recipientOf(task.assignee)] },
+          false,
+          new Map(),
+          task.threadId,
+          { task },
+        ),
+      );
+
+      await this.callbacks.snapshotChanged();
+
+      return true;
+    } catch (cause) {
+      // SAFETY: the workspace or the task's thread is busy; the task waits, ready, until that run ends and schedules again.
+      if (cause instanceof WorkspaceBusyError || this.runs.busy(task.threadId)) {
+        await this.database.setTaskStatus(task.id, "ready");
+        await this.callbacks.snapshotChanged();
+
+        return false;
+      }
+
+      const message = cause instanceof Error ? cause.message : "The task couldn't start.";
+
+      await this.database.finishTask(task.id, "failed", `The task couldn't start: ${message}`);
+      await this.callbacks.snapshotChanged();
+      await this.deliver(task.creatorThreadId);
+
+      return true;
+    }
+  }
+
+  // SAFETY: results reach the creator's thread as one message, saved with their delivered mark, and start the creator's turn; a busy creator gets them grouped into its next turn, and a creator that no longer exists gets them without a turn.
+  private async deliver(threadId: string): Promise<void> {
+    if (this.runs.closing || this.runs.busy(threadId)) return;
+    const waiting = await this.database.undeliveredTasks(threadId);
+    const creator = waiting[0]?.creator;
+
+    if (!creator) return;
+
+    const tasks = waiting.filter((task) => task.creator.botId === creator.botId);
+    const snapshot = await this.database.snapshot();
+    const mission = snapshot.missions.find((item) => item.id === tasks[0]!.missionId);
+    const project =
+      mission?.projectId === null
+        ? null
+        : snapshot.projects.find((item) => item.id === mission?.projectId);
+
+    if (!mission || project === undefined) return;
+
+    const prompt = resultsPrompt(tasks);
+    const ids = tasks.map((task) => task.id);
+    const present = creator.botId === null || snapshot.bots.some((bot) => bot.id === creator.botId);
+
+    try {
+      if (!present || !mission.agentAccountId) {
+        await this.runs.post(mission, threadId, prompt, ids);
+        await this.deliver(threadId);
+
+        return;
+      }
+
+      const agent = await this.accounts.resolve(mission.agentAccountId);
+
+      await this.runs.claim(threadId, () =>
+        this.runs.reserve(
+          mission,
+          project,
+          agent,
+          prompt,
+          { mentions: [], attachmentIds: [], recipients: [recipientOf(creator)] },
+          false,
+          new Map(),
+          threadId,
+          { delivers: ids },
+        ),
+      );
+
+      await this.callbacks.snapshotChanged();
+    } catch (cause) {
+      // SAFETY: another run took the thread first; the results go with the turn after it.
+      if (!this.runs.busy(threadId)) this.callbacks.reportError(cause);
+    }
   }
 
   private drainIfIdle(threadId: string): void {

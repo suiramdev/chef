@@ -1312,6 +1312,50 @@ export const ChildRunKind = Schema.Literals(["delegation", "reply", "consult"]);
 
 export type ChildRunKind = typeof ChildRunKind.Type;
 
+export const missionTaskTitleLimit = 120;
+
+export const missionTaskBriefLimit = 16_000;
+
+export const missionTaskResultLimit = 16_000;
+
+// SAFETY: how deep tasks may nest: a task's agent may create tasks until the chain is this long.
+export const missionTaskDepthLimit = 3;
+
+export const MissionTaskAccess = Schema.Literals(["edit", "read"]);
+
+export type MissionTaskAccess = typeof MissionTaskAccess.Type;
+
+export const MissionTaskStatus = Schema.Literals([
+  "ready",
+  "running",
+  "awaiting-approval",
+  "done",
+  "failed",
+  "stopped",
+]);
+
+export type MissionTaskStatus = typeof MissionTaskStatus.Type;
+
+// SAFETY: work an agent hands off to run on its own in a thread of the same Mission; `above` lists the agents up the chain of tasks that led to it, who can't be assigned another task of this chain, and `interrupted` marks a task the daemon stopped, which waits for the user to restart it.
+export const MissionTask = Schema.Struct({
+  id: UUID,
+  missionId: MissionId,
+  threadId: ThreadId,
+  creatorThreadId: ThreadId,
+  creator: AgentReference,
+  assignee: AgentReference,
+  above: Schema.Array(AgentReference),
+  title: Schema.NonEmptyString.check(Schema.isMaxLength(missionTaskTitleLimit)),
+  brief: Schema.NonEmptyString.check(Schema.isMaxLength(missionTaskBriefLimit)),
+  access: MissionTaskAccess,
+  status: MissionTaskStatus,
+  interrupted: Schema.Boolean,
+  result: Schema.NullOr(Schema.String.check(Schema.isMaxLength(missionTaskResultLimit))),
+  createdAt: Schema.String,
+});
+
+export type MissionTask = typeof MissionTask.Type;
+
 export function messageAuthor(event: {
   readonly role: "user" | "assistant";
   readonly author?: Author;
@@ -1443,6 +1487,15 @@ export const ThreadEvent = Schema.Union([
     ...ThreadIdentity,
     type: Schema.Literal("mission-started"),
     startedMissionId: MissionId,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("task-created"),
+    taskId: UUID,
+    taskThreadId: ThreadId,
+    title: Schema.NonEmptyString.check(Schema.isMaxLength(missionTaskTitleLimit)),
+    assignee: AgentReference,
+    access: MissionTaskAccess,
   }),
   Schema.Struct({
     ...ThreadIdentity,
