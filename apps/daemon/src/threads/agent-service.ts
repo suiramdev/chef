@@ -46,7 +46,8 @@ const consultReplyLimit = 8000;
 
 const maxActiveConsults = 3;
 
-const maxConsultDepth = 3;
+// SAFETY: a consult is a quick, read-only question: the agent asked can't ask another one in turn.
+const maxConsultDepth = 1;
 
 export interface AgentStage {
   readonly account: ResolvedAgentAccount;
@@ -112,7 +113,7 @@ function rosterLine(roster: ReadonlyArray<Bot>): string {
 }
 
 const consultLine =
-  "When another agent's knowledge or skills would help, ask it with the ask_agent tool, or hand it part of the work; it can pass work on to other agents in turn. Those exchanges stay private: the chat folds them away, and only your own messages answer the user.";
+  "Quick questions that need an answer now go to another agent with ask_agent; it answers privately, reading but changing nothing, and the chat folds the exchange away. Work that changes files, takes long or must survive restarts goes to an agent as a task with create_task. Work that can ship as its own pull request goes to create_mission. Only your own messages answer the user.";
 
 function botInstructions(bot: Bot, roster: ReadonlyArray<Bot>, consulted: boolean): string {
   return [
@@ -207,7 +208,7 @@ export class AgentService {
         : everyone.filter(({ reference }) => !waiting.some((agent) => sameAgent(agent, reference)));
 
     return {
-      description: `Ask another agent of this chat a question, or hand it part of the work, and get its answer back. It works in the same workspaces with the same approvals, reads the chat, and answers you privately; the chat folds the exchange away. The agent you ask may pass part of the work on to another agent in turn, up to ${maxConsultDepth} agents down from the first ask, but never back to an agent waiting on it. At most ${maxActiveConsults} agents answer at once. Agents: ${targets.map(({ reference, bot }) => (bot ? `${bot.name} (${bot.title}: ${bot.description})` : `${reference.name} (the default agent)`)).join("; ")}.`,
+      description: `Ask another agent of this chat a quick question and get its answer back now. It reads the chat and the workspaces and answers you privately; the chat folds the exchange away. It only reads: Chef refuses its commands and file edits, and it can't ask other agents in turn. At most ${maxActiveConsults} agents answer at once. For work that changes files, takes long or must survive restarts, create a task instead; for work that can ship as its own pull request, start a Mission. Agents: ${targets.map(({ reference, bot }) => (bot ? `${bot.name} (${bot.title}: ${bot.description})` : `${reference.name} (the default agent)`)).join("; ")}.`,
       roster: targets.map(({ reference }) => reference.name),
       ask: async (name, message, signal, callId) => {
         const target = targets.find(({ reference }) => sameName(reference.name, name));
@@ -280,10 +281,6 @@ export class AgentService {
       waiting: [...waiting, target],
     });
 
-    const passOn = relay.roster.length
-      ? `\n\nIf part of this calls for another agent's skills, hand it over with the ask_agent tool and use its answer in yours. ${nameList(waiting.map((agent) => agent.name))} ${waiting.length === 1 ? "is" : "are"} waiting on your answer and can't be asked.`
-      : "";
-
     const ok = await this.drive(child, projector, async () => {
       const chat = chatContext(await stage.chat(), participantOf(target), root.id, true);
 
@@ -293,7 +290,7 @@ export class AgentService {
           resume: null,
           instructions: bot ? botInstructions(bot, stage.roster, true) : undefined,
           agents: relay,
-          prompt: `${stage.context}${chatSection(chat, true)}\n\nThe user's latest message, which ${waiting[0]!.name} is working on:\n${stage.prompt}\n\n${self.name} asks you privately:\n${message}${passOn}\n\nReply with your answer for ${self.name}; it goes back to ${self.name}, not to the user.`,
+          prompt: `${stage.context}${chatSection(chat, true)}\n\nThe user's latest message, which ${waiting[0]!.name} is working on:\n${stage.prompt}\n\n${self.name} asks you privately:\n${message}\n\nYou may read files, but Chef refuses your commands and file edits here. Reply with your answer for ${self.name}; it goes back to ${self.name}, not to the user.`,
         },
         (session) => projector.run(session),
       );
@@ -361,6 +358,7 @@ export class AgentService {
       agentName: participation.agent.name,
       agent: participation.agent,
       kind: participation.kind,
+      readOnly: participation.kind === "consult",
     };
 
     const stop = () =>
