@@ -57,7 +57,14 @@ import {
 } from "@chef/ui/components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { Link, useLocation } from "@tanstack/react-router";
-import { type ComponentType, type ReactElement, type ReactNode, useEffect, useState } from "react";
+import {
+  type ComponentType,
+  Fragment,
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useState,
+} from "react";
 
 import chefLogo from "../../../assets/chef.svg";
 import { ProjectIcon } from "../entities/project";
@@ -76,6 +83,52 @@ import {
 import { usePullRequestStore, workspacesKey, type MissionPullRequestsLoad } from "../shared/model";
 import { AgentAvatarBadge } from "../shared/ui/agent-avatar";
 import { MissionNavigationItem } from "./MissionNavigationItem";
+
+// SAFETY: a Mission nests under the Mission that started it when both are in the same list; otherwise (its parent archived, deleted, in another Project or another section) it stands at the top level.
+function MissionTree({
+  missions,
+  activity,
+  pathname,
+  projectLabel,
+}: {
+  missions: ReadonlyArray<Mission>;
+  activity: ReadonlyMap<string, MissionActivity["status"]>;
+  pathname: string;
+  projectLabel?: (mission: Mission) => string | undefined;
+}) {
+  const listed = new Set(missions.map((mission) => mission.id));
+  const nested = (mission: Mission) =>
+    mission.parentMissionId !== null && listed.has(mission.parentMissionId);
+
+  const children = Map.groupBy(missions.filter(nested), (mission) => mission.parentMissionId);
+
+  const entry = (mission: Mission): ReactNode => {
+    const started = children.get(mission.id);
+
+    return (
+      <Fragment key={mission.id}>
+        <MissionNavigationItem
+          mission={mission}
+          activity={activity.get(mission.id)}
+          current={pathname === `/missions/${mission.id}`}
+          projectLabel={projectLabel?.(mission)}
+        />
+        {started && (
+          <li>
+            <SidebarMenuSub
+              className="mr-0 ml-2.5"
+              aria-label={`Missions started by ${mission.name}`}
+            >
+              {started.map(entry)}
+            </SidebarMenuSub>
+          </li>
+        )}
+      </Fragment>
+    );
+  };
+
+  return missions.filter((mission) => !nested(mission)).map(entry);
+}
 
 type ProjectMenuAction = {
   label: string;
@@ -239,14 +292,7 @@ function ProjectEntry({
           <p className="py-1 pr-2 pl-7 text-xs text-sidebar-foreground/60">No missions yet</p>
         ) : (
           <SidebarMenuSub>
-            {missions.map((mission) => (
-              <MissionNavigationItem
-                key={mission.id}
-                mission={mission}
-                activity={activity.get(mission.id)}
-                current={pathname === `/missions/${mission.id}`}
-              />
-            ))}
+            <MissionTree missions={missions} activity={activity} pathname={pathname} />
           </SidebarMenuSub>
         )}
       </CollapsibleContent>
@@ -700,19 +746,16 @@ function MissionsSection({
                         open={!collapsedSections.has(key)}
                         onOpenChange={(open) => setSectionOpen(key, open)}
                       >
-                        {entries.map((mission) => (
-                          <MissionNavigationItem
-                            key={mission.id}
-                            mission={mission}
-                            activity={activity.get(mission.id)}
-                            current={pathname === `/missions/${mission.id}`}
-                            projectLabel={
-                              mission.projectId === null
-                                ? noProjectLabel
-                                : projectNames.get(mission.projectId)
-                            }
-                          />
-                        ))}
+                        <MissionTree
+                          missions={entries}
+                          activity={activity}
+                          pathname={pathname}
+                          projectLabel={(mission) =>
+                            mission.projectId === null
+                              ? noProjectLabel
+                              : projectNames.get(mission.projectId)
+                          }
+                        />
                       </MissionSectionEntry>,
                     ]
                   : [];

@@ -49,6 +49,7 @@ function mission(approvalMode: Mission["approvalMode"]): Mission {
     lastActivityAt: new Date(0).toISOString(),
     lastReadAt: null,
     archivedAt: null,
+    parentMissionId: null,
   };
 }
 

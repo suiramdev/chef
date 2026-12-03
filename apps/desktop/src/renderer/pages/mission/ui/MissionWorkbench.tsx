@@ -139,6 +139,11 @@ export function MissionWorkbench({
   const pullRequests = usePullRequestStore((store) => store.missions[mission.id]?.pullRequests);
   const repositories = project?.repositories ?? [];
   const forge = forgeCopy(missionForge(mission, repositories, pullRequests));
+  const parent =
+    mission.parentMissionId === null || view.status !== "ready"
+      ? undefined
+      : view.snapshot.missions.find((item) => item.id === mission.parentMissionId);
+
   const threadNames = new Map(
     view.status === "ready"
       ? view.snapshot.threads.flatMap((thread) =>
@@ -726,6 +731,22 @@ export function MissionWorkbench({
               </>
             ) : (
               <span className="min-w-0 truncate">No project</span>
+            )}
+            {parent && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="max-w-1/3 min-w-0 shrink-0 truncate">
+                  Started by{" "}
+                  <Link
+                    to="/missions/$missionId"
+                    params={{ missionId: parent.id }}
+                    title={parent.name}
+                    className="underline-offset-4 hover:text-foreground hover:underline"
+                  >
+                    {parent.name}
+                  </Link>
+                </span>
+              </>
             )}
           </div>
         </div>

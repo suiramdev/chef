@@ -120,6 +120,7 @@ await runPromise(
               lastActivityAt: new Date().toISOString(),
               lastReadAt: null,
               archivedAt: null,
+              parentMissionId: null,
             });
 
             const reserve = (target: Mission, prompt: string, create = true, threadId?: string) =>

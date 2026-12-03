@@ -2,7 +2,7 @@ import type { Database } from "@chef/database";
 import type { ChildRunKind, ThreadEvent, ThreadStatus } from "@chef/domain";
 
 import type { LiveSessions } from "../agents/live-sessions";
-import type { AgentManager } from "../agents/request";
+import type { AgentManager, AgentMissions } from "../agents/request";
 import type { runEngineTurn } from "../agents/run";
 import type { EngineSession } from "../engines/engine";
 import type { Generate } from "../generation/generation";
@@ -41,6 +41,7 @@ export interface RunHost {
   readonly approvals: ApprovalBroker<LiveRun>;
   readonly agents: AgentService;
   readonly agentManager: AgentManager;
+  missions(run: LiveRun): AgentMissions;
   closing(): boolean;
   emit(run: LiveRun, events: readonly EventBody[]): Promise<void>;
   endResponse(run: LiveRun, messageId: string, text: string): Promise<EventBody>;

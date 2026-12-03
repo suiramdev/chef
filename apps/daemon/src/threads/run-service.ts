@@ -17,7 +17,7 @@ import type { ResolvedAgentAccount } from "../agents/accounts";
 import { botManager } from "../agents/agent-manager";
 import { Bots } from "../agents/bots";
 import { LiveSessions } from "../agents/live-sessions";
-import type { AgentManager } from "../agents/request";
+import { type AgentManager, type AgentMissions, refuse } from "../agents/request";
 import type { runEngineTurn } from "../agents/run";
 import type { Generate } from "../generation/generation";
 import type { BranchChoice } from "../missions/branches";
@@ -47,6 +47,11 @@ export interface RunServiceDependencies {
   readonly sessions?: LiveSessions;
   readonly coalescing?: Coalescing;
   readonly settled?: (threadId: string, status: ThreadStatus) => void;
+  readonly startMission: (
+    parent: Mission,
+    prompt: string,
+    projectId: string | null | undefined,
+  ) => Promise<Mission>;
 }
 
 export class RunService {
@@ -65,6 +70,7 @@ export class RunService {
   private readonly sessions: LiveSessions;
   private readonly coalescing?: Coalescing;
   private readonly settled?: (threadId: string, status: ThreadStatus) => void;
+  private readonly startMission: RunServiceDependencies["startMission"];
   private readonly approvals: ApprovalBroker<LiveRun>;
   private readonly agents: AgentService;
   private readonly agentManager: AgentManager;
@@ -81,6 +87,7 @@ export class RunService {
     this.sessions = dependencies.sessions ?? new LiveSessions();
     this.coalescing = dependencies.coalescing;
     this.settled = dependencies.settled;
+    this.startMission = dependencies.startMission;
 
     this.approvals = new ApprovalBroker({
       database: this.database,
@@ -92,6 +99,7 @@ export class RunService {
 
     this.agents = new AgentService({
       agentManager: this.agentManager,
+      missions: (run) => this.missionsFor(run),
       database: this.database,
       sessions: this.sessions,
       coalescing: this.coalescing,
@@ -118,6 +126,7 @@ export class RunService {
       approvals: this.approvals,
       agents: this.agents,
       agentManager: this.agentManager,
+      missions: (run) => this.missionsFor(run),
       closing: () => this.stopping,
       emit: (run, events) => this.emit(run, events),
       endResponse: (run, messageId, text) => this.endResponse(run, messageId, text),
@@ -351,6 +360,28 @@ export class RunService {
       );
 
     void run.finished.catch((cause: unknown) => this.callbacks.reportError(cause));
+  }
+
+  // SAFETY: the new Mission takes the settings its parent's run uses now, which a later message may change, and the thread records it so the user can follow it.
+  private missionsFor(run: LiveRun): AgentMissions {
+    return {
+      start: async (prompt, projectId) => {
+        if (this.stopping) return refuse("The local service is shutting down.");
+        const parent = (run.parent ?? run).mission;
+        const started = await this.startMission(parent, prompt, projectId).catch(
+          (cause: unknown) => {
+            if (cause instanceof ThreadError) return cause;
+
+            throw cause;
+          },
+        );
+
+        if (started instanceof ThreadError) return refuse(started.message);
+        await this.emit(run, [{ type: "mission-started", startedMissionId: started.id }]);
+
+        return { text: JSON.stringify({ id: started.id, name: started.name }), isError: false };
+      },
+    };
   }
 
   private async endResponse(run: LiveRun, messageId: string, text: string) {

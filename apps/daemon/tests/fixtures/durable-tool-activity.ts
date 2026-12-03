@@ -97,6 +97,7 @@ function replay() {
                   lastActivityAt: new Date().toISOString(),
                   lastReadAt: null,
                   archivedAt: null,
+                  parentMissionId: null,
                 } satisfies Mission;
 
                 const oldRunId = randomUUID();

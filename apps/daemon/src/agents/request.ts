@@ -81,6 +81,11 @@ export interface AgentManager {
   remove(agent: string): Promise<AgentToolReply>;
 }
 
+// SAFETY: starts a Mission on behalf of the run that holds it, which becomes the new Mission's parent; projectId undefined keeps the parent's Project and null starts it without one.
+export interface AgentMissions {
+  start(prompt: string, projectId: string | null | undefined): Promise<AgentToolReply>;
+}
+
 export interface AgentInterfaces {
   readonly reference: string;
   readonly limit: number;
@@ -131,6 +136,7 @@ export interface AgentRequest {
   mcp?: McpScope;
   skills?: BotSkills;
   agentManager?: AgentManager;
+  missions?: AgentMissions;
   // SAFETY: a thread's run keeps its engine session open for the thread's next run; any other run closes its session when it ends.
   keep?: SessionKeep;
 }

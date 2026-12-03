@@ -129,6 +129,7 @@ export function runEngineTurn<A, E>(
           mcp: request.mcp,
           skills: request.skills,
           agentManager: request.agentManager,
+          missions: request.missions,
         };
 
         const session = yield* (

@@ -1,0 +1,103 @@
+import type { Command, Reply } from "@chef/protocol";
+import { expect, test } from "@playwright/test";
+import type { Page } from "playwright";
+
+import { choosePi, withPiDesktop } from "./pi-fixture";
+import { firstUserText, submit } from "./pi-model-server";
+
+async function request(window: Page, command: Command): Promise<Reply> {
+  return window.evaluate((value) => globalThis.window.chef.request(value), command);
+}
+
+async function snapshot(window: Page) {
+  const reply = await request(window, { type: "snapshot" });
+
+  if (reply.type !== "snapshot") throw new Error("Expected snapshot");
+
+  return reply.snapshot;
+}
+
+test("a Mission an agent starts with create_mission nests under its parent in the sidebar, links back to it, and the parent's thread links to it", async () => {
+  test.setTimeout(120_000);
+  await withPiDesktop(async (_desktop, pi) => {
+    const parentPrompt = "fixture:split-work";
+    const childPrompt = "fixture:child-task";
+
+    pi.server.generate("title", (sent) =>
+      firstUserText(sent).includes(childPrompt)
+        ? submit({ title: "Child task", type: "fix", branch: "child-task" })
+        : submit({ title: "Split work", type: "feat", branch: "split-work" }),
+    );
+
+    pi.server.script(parentPrompt, (_sent, step) =>
+      step === 0
+        ? { toolCall: { name: "create_mission", arguments: { prompt: childPrompt } } }
+        : { text: "Started the child mission." },
+    );
+
+    pi.server.script(childPrompt, () => ({ text: "Child task done." }));
+
+    const { window } = await pi.launch();
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    const created = await request(window, {
+      type: "create-project",
+      name: "Sub-missions",
+      sources: [],
+    });
+
+    if (created.type !== "project-created") throw new Error("Expected a real Project");
+
+    await window.getByRole("link", { name: "New mission", exact: true }).click();
+    const form = window.getByRole("form", { name: "New mission", exact: true });
+
+    await choosePi(window, form);
+    await form.getByLabel("Prompt", { exact: true }).fill(parentPrompt);
+    await form.getByRole("button", { name: "Start thread", exact: true }).click();
+
+    await expect(window).toHaveURL(/#\/missions\//);
+    await expect(
+      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+    ).toContainText("Started the child mission.", { timeout: 20_000 });
+
+    await expect
+      .poll(async () => (await snapshot(window)).missions.map((mission) => mission.name).sort())
+      .toEqual(["Child task", "Split work"]);
+
+    const missions = (await snapshot(window)).missions;
+    const parent = missions.find((mission) => mission.name === "Split work")!;
+    const child = missions.find((mission) => mission.name === "Child task")!;
+
+    expect(parent.parentMissionId).toBeNull();
+    expect(child.parentMissionId).toBe(parent.id);
+    expect(child.mode).toBe("worktree");
+    expect(child.projectId).toBe(created.projectId);
+
+    const sidebar = window.getByRole("navigation", { name: "Main", exact: true });
+    const nested = sidebar.getByRole("list", {
+      name: "Missions started by Split work",
+      exact: true,
+    });
+
+    await expect(nested.getByRole("link", { name: /^Child task/ })).toBeVisible();
+    await expect(nested.getByRole("link", { name: /^Split work/ })).toHaveCount(0);
+
+    const transcript = window.getByRole("log", { name: "Messages", exact: true });
+    const entry = transcript.getByRole("link", { name: "Child task", exact: true });
+
+    await expect(entry).toBeVisible();
+
+    await entry.click();
+
+    await expect(window).toHaveURL(new RegExp(`#/missions/${child.id}`));
+    await expect(window.getByRole("heading", { name: "Child task", exact: true })).toBeVisible();
+    await expect(
+      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+    ).toContainText("Child task done.", { timeout: 20_000 });
+
+    await window.locator("header").getByRole("link", { name: "Split work", exact: true }).click();
+
+    await expect(window).toHaveURL(new RegExp(`#/missions/${parent.id}`));
+    await expect(window.getByRole("heading", { name: "Split work", exact: true })).toBeVisible();
+  });
+});

@@ -267,6 +267,7 @@ export async function executeRun(
             mcp,
             skills,
             agentManager: agentManagerFor(skills, host.agentManager),
+            missions: host.missions(run),
             messaging: true,
             keep: { sessions: host.sessions, threadId: run.threadId, missionId: run.mission.id },
             // SAFETY: only Pi's own reply in the thread can show interfaces; a mentioned or consulted agent replies through its own session.

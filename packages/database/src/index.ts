@@ -1624,13 +1624,17 @@ export async function openDatabase(filename: string): Promise<Database> {
             }
 
             // SAFETY: YOLO is stored beside approval_mode as a boolean, with approval_mode kept at 'auto', so the column's CHECK (ask, auto) stays as it is and a build without YOLO reads the mission as auto. Idempotent and outside user_version, so it never competes for a version number with another branch.
-            const approvalColumns = (yield* sql<{
+            const missionColumns = (yield* sql<{
               name: string;
             }>`PRAGMA table_info(missions)`).map((column) => column.name);
 
-            if (!approvalColumns.includes("approval_yolo"))
+            if (!missionColumns.includes("approval_yolo"))
               yield* sql`ALTER TABLE missions ADD COLUMN approval_yolo INTEGER NOT NULL DEFAULT 0
                 CHECK (approval_yolo IN (0, 1))`;
+
+            // SAFETY: the Mission whose agent started this one. No foreign key: deleting the parent clears the column by hand, so its children stay as top-level Missions. Additive, nullable, idempotent and outside user_version, so a build without it ignores the column and it never competes for a version number with another branch.
+            if (!missionColumns.includes("parent_mission_id"))
+              yield* sql`ALTER TABLE missions ADD COLUMN parent_mission_id TEXT`;
 
             // SAFETY: a run's checkpoint is where its engine session stood when it ended, so rewinding the thread can resume the session there. Version 13 dropped the column with the engines that wrote it; Pi writes it again. Idempotent and after every versioned step, so no earlier step drops it again and it never competes for a version number with another branch.
             const runColumnsNow = (yield* sql<{
@@ -1971,12 +1975,14 @@ export async function openDatabase(filename: string): Promise<Database> {
             lastActivityAt: string;
             lastReadAt: string | null;
             archivedAt: string | null;
+            parentMissionId: string | null;
           }>`
             SELECT id, project_id AS projectId, name, mode, harness_id AS harnessId,
               agent_account_id AS agentAccountId, model, effort, effort_auto AS effortAuto,
               approval_mode AS approvalMode, approval_yolo AS approvalYolo,
               layout_json AS layout, last_activity_at AS lastActivityAt,
-              last_read_at AS lastReadAt, archived_at AS archivedAt
+              last_read_at AS lastReadAt, archived_at AS archivedAt,
+              parent_mission_id AS parentMissionId
             FROM missions ORDER BY name, id`;
 
           const threads =
@@ -2522,6 +2528,9 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`DELETE FROM attachments WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM mission_workspaces WHERE project_id = ${projectId}`;
               yield* sql`DELETE FROM drafts WHERE project_id = ${projectId}`;
+              yield* sql`UPDATE missions SET parent_mission_id = NULL
+                WHERE parent_mission_id IN (${missions})`;
+
               yield* sql`DELETE FROM missions WHERE project_id = ${projectId}`;
               yield* sql`DELETE FROM repositories WHERE project_id = ${projectId}`;
               yield* sql`DELETE FROM projects WHERE id = ${projectId}`;
@@ -2656,6 +2665,9 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`DELETE FROM mission_workspaces WHERE mission_id IN ${missions}`;
               yield* sql`UPDATE drafts SET launched_mission_id = NULL
                 WHERE launched_mission_id IN ${missions}`;
+
+              yield* sql`UPDATE missions SET parent_mission_id = NULL
+                WHERE parent_mission_id IN ${missions}`;
 
               yield* sql`DELETE FROM missions WHERE id IN ${missions}`;
 
@@ -2814,12 +2826,12 @@ export async function openDatabase(filename: string): Promise<Database> {
                 if (create) {
                   yield* sql`INSERT INTO missions
                 (id, project_id, name, mode, harness_id, agent_account_id, model, effort, effort_auto, approval_mode,
-                  approval_yolo, layout_json, last_activity_at, last_read_at, archived_at)
+                  approval_yolo, layout_json, last_activity_at, last_read_at, archived_at, parent_mission_id)
               VALUES (${mission.id}, ${mission.projectId}, ${mission.name}, ${mission.mode}, ${mission.harnessId},
                 ${mission.agentAccountId}, ${mission.model}, ${mission.effort}, ${mission.effortAuto ? 1 : 0},
                 ${yolo ? "auto" : mission.approvalMode}, ${yolo ? 1 : 0},
                 ${JSON.stringify(mission.layout)}, ${mission.lastActivityAt}, ${mission.lastReadAt},
-                ${mission.archivedAt})`;
+                ${mission.archivedAt}, ${mission.parentMissionId})`;
 
                   yield* saveWorkspaces(mission);
                 } else {

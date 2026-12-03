@@ -1,3 +1,4 @@
+import { IconArrowCornerDownRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowCornerDownRight";
 import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
 import { IconChevronRightSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRightSmall";
 import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo";
@@ -31,6 +32,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/compo
 import { Marker, MarkerContent, MarkerIcon } from "@chef/ui/components/marker";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Separator } from "@chef/ui/components/separator";
+import { Link } from "@tanstack/react-router";
 import { Effect, Match } from "effect";
 import {
   Fragment,
@@ -85,6 +87,7 @@ import type {
   Delegation,
   ThreadProjection,
   ThreadInterface,
+  StartedMission,
 } from "../model/thread-projection";
 import type { ThreadState } from "../model/use-thread";
 import {
@@ -253,6 +256,38 @@ const TranscriptNotice = memo(function TranscriptNotice({ notice }: { notice: Th
         </Marker>
       </CollapsibleContent>
     </Collapsible>
+  );
+});
+
+const TranscriptStartedMission = memo(function TranscriptStartedMission({
+  entry,
+}: {
+  entry: StartedMission;
+}) {
+  const { view } = useDesktopState();
+  const started =
+    view.status === "ready"
+      ? view.snapshot.missions.find((mission) => mission.id === entry.missionId)
+      : undefined;
+
+  return (
+    <Marker data-slot="started-mission">
+      <MarkerIcon>
+        <IconArrowCornerDownRight />
+      </MarkerIcon>
+      <MarkerContent>
+        {started ? (
+          <>
+            Started mission{" "}
+            <Link to="/missions/$missionId" params={{ missionId: started.id }}>
+              {started.name}
+            </Link>
+          </>
+        ) : (
+          "Started a mission that was deleted"
+        )}
+      </MarkerContent>
+    </Marker>
   );
 });
 
@@ -467,6 +502,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
               />
             ),
             notice: (notice) => <TranscriptNotice key={notice.id} notice={notice} />,
+            "started-mission": (entry) => <TranscriptStartedMission key={entry.id} entry={entry} />,
             message: (message) => {
               const live = active && !message.complete;
 

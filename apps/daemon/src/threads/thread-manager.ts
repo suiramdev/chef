@@ -67,10 +67,14 @@ export class ThreadManager {
       sessions: options.sessions,
       coalescing: options.coalescing,
       settled: (threadId, status) => this.settled(threadId, status),
+      startMission: (parent, prompt, projectId) => this.startChild(parent, prompt, projectId),
     });
   }
 
-  async start(command: StartMissionCommand): Promise<Mission> {
+  async start(
+    command: StartMissionCommand,
+    parentMissionId: string | null = null,
+  ): Promise<Mission> {
     const snapshot = await this.database.snapshot();
     const project =
       command.projectId === null
@@ -100,6 +104,7 @@ export class ThreadManager {
       lastActivityAt: createdAt,
       lastReadAt: createdAt,
       archivedAt: null,
+      parentMissionId,
     };
 
     const requested = [
@@ -138,6 +143,44 @@ export class ThreadManager {
       true,
       branches,
     );
+
+    return mission;
+  }
+
+  // SAFETY: an agent starts a Mission through the same path as the user, in a worktree with its parent's agent account and settings; the snapshot broadcast is what start-mission sends after it.
+  private async startChild(
+    parent: Mission,
+    prompt: string,
+    projectId: string | null | undefined,
+  ): Promise<Mission> {
+    if (!parent.agentAccountId)
+      throw new ThreadError("This Mission's agent account is unavailable.", "account");
+
+    const target = projectId === undefined ? parent.projectId : projectId;
+
+    if (
+      target !== null &&
+      !(await this.database.snapshot()).projects.some((item) => item.id === target)
+    )
+      throw new ThreadError(`There is no Project with id ${target}.`, "project");
+
+    const mission = await this.start(
+      {
+        type: "start-mission",
+        projectId: target,
+        agentAccountId: parent.agentAccountId,
+        model: parent.model,
+        effort: parent.effort,
+        effortAuto: parent.effortAuto ?? false,
+        approvalMode: parent.approvalMode,
+        mode: "worktree",
+        prompt,
+        context: { mentions: [], attachmentIds: [] },
+      },
+      parent.id,
+    );
+
+    await this.callbacks.snapshotChanged();
 
     return mission;
   }

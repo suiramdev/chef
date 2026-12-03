@@ -107,6 +107,7 @@ await runPromise(
                 lastActivityAt: new Date().toISOString(),
                 lastReadAt: null,
                 archivedAt: null,
+                parentMissionId: null,
               };
 
               const runId = randomUUID();

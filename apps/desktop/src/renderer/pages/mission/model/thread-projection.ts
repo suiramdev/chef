@@ -108,10 +108,19 @@ export type ThreadNotice = {
   text: string;
 };
 
+export type StartedMission = {
+  kind: "started-mission";
+  id: string;
+  runId: string;
+  missionId: string;
+};
+
 type Approval = Extract<ThreadEvent, { type: "approval-requested" }>;
 
 export type ThreadProjection = {
-  entries: Array<ThreadMessage | Delegation | PrimaryActivity | ThreadInterface | ThreadNotice>;
+  entries: Array<
+    ThreadMessage | Delegation | PrimaryActivity | ThreadInterface | ThreadNotice | StartedMission
+  >;
   approvals: Approval[];
   status: ThreadStatus | "idle";
   statusMessage: string | null;
@@ -763,6 +772,14 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         if (draft) draft.status = "withdrawn";
         break;
       }
+      case "mission-started":
+        entries.push({
+          kind: "started-mission",
+          id: `${event.runId}:mission:${event.sequence}`,
+          runId: event.runId,
+          missionId: event.startedMissionId,
+        });
+        break;
       case "notice":
         entries.push({
           kind: "notice",

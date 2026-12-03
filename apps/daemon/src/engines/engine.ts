@@ -19,6 +19,7 @@ import type {
   AgentImage,
   AgentInterfaces,
   AgentManager,
+  AgentMissions,
   AgentRequest,
 } from "../agents/request";
 import type { EngineOptionUnsupported } from "./options";
@@ -145,6 +146,7 @@ export interface OpenSessionInput {
   readonly mcp?: McpScope;
   readonly skills?: BotSkills;
   readonly agentManager?: AgentManager;
+  readonly missions?: AgentMissions;
   readonly systemPrompt?: string;
   readonly instructions?: string;
   readonly tools?: readonly string[];

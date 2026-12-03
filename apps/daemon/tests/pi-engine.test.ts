@@ -277,6 +277,7 @@ const piMission = (approvalMode: Mission["approvalMode"]): Mission => ({
   lastActivityAt: new Date(0).toISOString(),
   lastReadAt: null,
   archivedAt: null,
+  parentMissionId: null,
 });
 
 const generation = (pi: PiHarness): GenerateInput => ({

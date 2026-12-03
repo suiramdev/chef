@@ -68,6 +68,7 @@ const mission = (): Mission => ({
   lastActivityAt: new Date(0).toISOString(),
   lastReadAt: null,
   archivedAt: null,
+  parentMissionId: null,
 });
 
 const project = (remoteUrl: string, provider: Repository["provider"]): Project => ({

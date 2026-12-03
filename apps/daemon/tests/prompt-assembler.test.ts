@@ -46,6 +46,7 @@ function mission(name: string, workspaces: Mission["workspaces"] = []): Mission 
     lastActivityAt: new Date(0).toISOString(),
     lastReadAt: null,
     archivedAt: null,
+    parentMissionId: null,
   };
 }
 

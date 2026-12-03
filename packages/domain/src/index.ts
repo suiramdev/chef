@@ -597,6 +597,8 @@ export const Mission = Schema.Struct({
   lastActivityAt: Schema.String,
   lastReadAt: Schema.NullOr(Schema.String),
   archivedAt: Schema.NullOr(Schema.String),
+  // SAFETY: the Mission whose agent started this one with create_mission; null for a Mission the user started, or once its parent is deleted.
+  parentMissionId: Schema.NullOr(MissionId),
 });
 
 export type Mission = typeof Mission.Type;
@@ -1551,6 +1553,12 @@ export const ThreadEvent = Schema.Union([
     ...ThreadIdentity,
     type: Schema.Literal("interface-withdrawn"),
     callId: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+  }),
+  // SAFETY: an agent of this thread started another Mission with create_mission; the thread links to it.
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("mission-started"),
+    startedMissionId: MissionId,
   }),
   Schema.Struct({
     ...ThreadIdentity,

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { Effect, Exit, Option, Scope } from "effect";
 
 import type { EngineDriver, EngineError, EngineSession, OpenSessionInput } from "../engines/engine";
-import type { AgentConsult, AgentEffortControl, AgentToolReply } from "./request";
+import type { AgentConsult, AgentEffortControl, AgentMissions, AgentToolReply } from "./request";
 
 // SAFETY: an unused session still holds its MCP server processes and its transcript in memory, so it closes after this long without a turn.
 const defaultIdleMs = 10 * 60_000;
@@ -24,6 +24,7 @@ export interface SessionKeep extends SessionOwner {
 interface RunBindings {
   agents?: AgentConsult;
   effortControl?: AgentEffortControl;
+  missions?: AgentMissions;
 }
 
 interface Entry {
@@ -48,13 +49,19 @@ const tokenOf = (session: EngineSession) =>
 
 const ended = (text: string): Promise<AgentToolReply> => Promise.resolve({ text, isError: true });
 
-// SAFETY: the ask_agent and effort tools are built once per session, but each run brings its own; they forward to whichever run holds the session now.
+// SAFETY: the ask_agent, effort and create_mission tools are built once per session, but each run brings its own; they forward to whichever run holds the session now.
 const forwardedAgents = (bindings: RunBindings, agents: AgentConsult): AgentConsult => ({
   description: agents.description,
   roster: agents.roster,
   ask: (agent, message, signal, callId) =>
     bindings.agents?.ask(agent, message, signal, callId) ??
     ended("The run that could ask agents has ended."),
+});
+
+const forwardedMissions = (bindings: RunBindings): AgentMissions => ({
+  start: (prompt, projectId) =>
+    bindings.missions?.start(prompt, projectId) ??
+    ended("The run that could start Missions has ended."),
 });
 
 const keyOf = (owner: SessionOwner) =>
@@ -81,6 +88,7 @@ const fingerprintOf = (driver: EngineDriver, input: OpenSessionInput) =>
         mcp: input.mcp ?? null,
         skills: input.skills ?? null,
         agentManager: input.agentManager !== undefined,
+        missions: input.missions !== undefined,
         systemPrompt: input.systemPrompt ?? null,
         instructions: input.instructions ?? null,
         interfaces: input.interfaces
@@ -171,6 +179,7 @@ export class LiveSessions {
           ...input,
           agents: input.agents && forwardedAgents(entry.bindings, input.agents),
           effortControl: input.effortControl && forwardedEffortControl(entry.bindings),
+          missions: input.missions && forwardedMissions(entry.bindings),
         })
         .pipe(Scope.provide(entry.scope));
 
@@ -207,6 +216,7 @@ export class LiveSessions {
     entry.leased = true;
     entry.bindings.agents = input.agents;
     entry.bindings.effortControl = input.effortControl;
+    entry.bindings.missions = input.missions;
   }
 
   private usable(entry: Entry): Effect.Effect<EngineSession | undefined> {
@@ -224,6 +234,7 @@ export class LiveSessions {
       entry.leased = false;
       entry.bindings.agents = undefined;
       entry.bindings.effortControl = undefined;
+      entry.bindings.missions = undefined;
 
       const keep =
         !this.closed &&
