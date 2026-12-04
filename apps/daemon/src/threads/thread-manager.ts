@@ -25,6 +25,7 @@ import { unsupportedEngineOption, type RequestedEngineOptions } from "../engines
 import { EngineRegistry } from "../engines/registry";
 import { makeGenerate } from "../generation/generation";
 import { assertBranchAvailable, type BranchChoice } from "../missions/branches";
+import { authorOf } from "./agent-service";
 import { AttachmentService } from "./attachment-service";
 import { ThreadError } from "./errors";
 import type { Coalescing } from "./event-projector";
@@ -421,7 +422,7 @@ export class ThreadManager {
     const outcome = taskOutcomes[status];
 
     if (task && outcome && (task.status === "running" || task.status === "awaiting-approval")) {
-      const result = outcome === "stopped" ? null : await this.taskResult(threadId);
+      const result = outcome === "stopped" ? null : await this.taskResult(task);
 
       if (await this.database.finishTask(task.id, outcome, result))
         await this.callbacks.snapshotChanged();
@@ -436,9 +437,10 @@ export class ThreadManager {
     if (missionId) this.schedule(missionId);
   }
 
-  private async taskResult(threadId: string): Promise<string | null> {
-    const { messages } = await this.prompts.chatLog(threadId);
-    const last = messages.findLastIndex((message) => message.author.type === "person");
+  // SAFETY: the result is what the assignee replied since the last prompt, whoever wrote that prompt (the creator's brief or the user).
+  private async taskResult(task: MissionTask): Promise<string | null> {
+    const { messages } = await this.prompts.chatLog(task.threadId);
+    const last = messages.findLastIndex((message) => message.role === "user");
     const replies = messages.slice(last + 1).map((message) => message.text.trim());
     const text = replies.join("\n\n");
 
@@ -543,7 +545,7 @@ export class ThreadManager {
           false,
           new Map(),
           task.threadId,
-          { task },
+          { task, author: authorOf(task.creator) },
         ),
       );
 
@@ -577,7 +579,13 @@ export class ThreadManager {
 
     if (!creator) return;
 
-    const tasks = waiting.filter((task) => task.creator.botId === creator.botId);
+    // SAFETY: one delivery carries one assignee's results, so its message is authored by that agent.
+    const assignee = waiting[0]!.assignee;
+    const tasks = waiting.filter(
+      (task) => task.creator.botId === creator.botId && task.assignee.botId === assignee.botId,
+    );
+
+    const author = authorOf(assignee);
     const snapshot = await this.database.snapshot();
     const mission = snapshot.missions.find((item) => item.id === tasks[0]!.missionId);
     const project =
@@ -593,7 +601,7 @@ export class ThreadManager {
 
     try {
       if (!present || !mission.agentAccountId) {
-        await this.runs.post(mission, threadId, prompt, ids);
+        await this.runs.post(mission, threadId, prompt, ids, author);
         await this.deliver(threadId);
 
         return;
@@ -611,7 +619,7 @@ export class ThreadManager {
           false,
           new Map(),
           threadId,
-          { delivers: ids },
+          { delivers: ids, author },
         ),
       );
 

@@ -247,6 +247,28 @@ await runPromise(
             assert.deepEqual(order, ["creator-returned", "task-ran", "creator-turn"]);
             assert.match(promptsIn(one.id).at(-1) ?? "", /Task "Shelf" by Pi: done\n\nShelf built/);
             assert.match(promptsIn(shelf.threadId)[0] ?? "", /TASK-SHELF/);
+
+            const promptAuthors = (threadId: string) =>
+              threads.events.flatMap((event) =>
+                event.type === "message-start" &&
+                event.role === "user" &&
+                threads.threadOf.get(event.runId) === threadId
+                  ? [event.author ?? null]
+                  : [],
+              );
+
+            assert.deepEqual(
+              promptAuthors(shelf.threadId),
+              [{ type: "pi" }],
+              "a task's brief is authored by the agent that created it, not the user",
+            );
+
+            assert.deepEqual(
+              promptAuthors(one.id).at(-1),
+              { type: "pi" },
+              "a delivered result is authored by the task's assignee",
+            );
+
             await idle();
 
             // SAFETY: edit tasks run one after another while a read task runs beside them, and the lease the running edit task holds refuses every other run's commands, in YOLO and auto mode alike.

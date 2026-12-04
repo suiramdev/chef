@@ -38,6 +38,8 @@ export interface PromptDatabase {
 
 export interface ChatMessage {
   readonly runId: string;
+  // SAFETY: a prompt (role user) may be written by an agent, such as a task's brief; the role tells it from a reply.
+  readonly role: "user" | "assistant";
   readonly author: Author;
   readonly context: MessageContext | undefined;
   text: string;
@@ -83,6 +85,7 @@ export function chatMessages(events: ReadonlyArray<ThreadEvent>): ChatLog {
     if (event.type === "message-start")
       messages.set(event.messageId, {
         runId: event.runId,
+        role: event.role,
         author: messageAuthor(event),
         context: event.context,
         text: "",

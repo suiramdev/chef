@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { AttachmentUnavailableError, ThreadRewindError, type Database } from "@chef/database";
 import type {
   AgentReference,
+  Author,
   ThreadEvent,
   ThreadStatus,
   MessageContext,
@@ -347,7 +348,11 @@ export class RunService {
     create: boolean,
     branches: ReadonlyMap<string, BranchChoice>,
     threadId = mission.id,
-    { task, delivers }: { task?: MissionTask; delivers?: ReadonlyArray<string> } = {},
+    {
+      task,
+      delivers,
+      author,
+    }: { task?: MissionTask; delivers?: ReadonlyArray<string>; author?: Author } = {},
   ): Promise<void> {
     if (this.stopping) throw new ThreadError("The local service is shutting down.");
     if (this.runs.has(threadId)) throw new ThreadError(activeRunMessage);
@@ -377,7 +382,7 @@ export class RunService {
     const events = await this.validate(mission, project, prompt, requested)
       .then((located) =>
         this.database
-          .beginThreadRun(mission, run.id, prompt, create, requested, threadId, delivers)
+          .beginThreadRun(mission, run.id, prompt, create, requested, threadId, delivers, author)
           .then((recorded) => ({ located, recorded })),
       )
       .catch((cause: unknown) => {
@@ -437,7 +442,13 @@ export class RunService {
   }
 
   // SAFETY: posts a message in a thread with no agent turn, as a run that completes at once; `delivers` marks the task results it carries delivered in the same transaction.
-  async post(mission: Mission, threadId: string, prompt: string, delivers: ReadonlyArray<string>) {
+  async post(
+    mission: Mission,
+    threadId: string,
+    prompt: string,
+    delivers: ReadonlyArray<string>,
+    author: Author,
+  ) {
     if (this.stopping) throw new ThreadError("The local service is shutting down.");
 
     await this.claim(threadId, async () => {
@@ -450,6 +461,7 @@ export class RunService {
         { mentions: [], attachmentIds: [] },
         threadId,
         delivers,
+        author,
       );
 
       const ended = await this.database.appendThreadEvent({

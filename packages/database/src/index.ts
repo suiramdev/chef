@@ -16,6 +16,7 @@ import {
   Machine,
   MessageAttachment,
   AgentAvatarId,
+  type Author,
   type MessageContext,
   messageContext,
   Project,
@@ -375,6 +376,8 @@ export interface Database {
     context: ThreadRunContext,
     threadId?: string,
     delivers?: ReadonlyArray<string>,
+    // SAFETY: who wrote the prompt when it isn't the user: an agent's task brief or task result.
+    author?: Author,
   ): Promise<ReadonlyArray<ThreadEvent>>;
   appendUserMessage(
     missionId: string,
@@ -1866,6 +1869,7 @@ export async function openDatabase(filename: string): Promise<Database> {
     runId: string,
     prompt: string,
     requested: ThreadRunContext,
+    author?: Author,
   ) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -1896,7 +1900,13 @@ export async function openDatabase(filename: string): Promise<Database> {
         { type: "message-delta" as const, messageId, text: prompt },
         { type: "message-end" as const, messageId },
       ])
-        events.push(yield* insertThreadEvent({ ...event, missionId, runId }));
+        events.push(
+          yield* insertThreadEvent(
+            author && event.type === "message-start"
+              ? { ...event, author, missionId, runId }
+              : { ...event, missionId, runId },
+          ),
+        );
 
       return events;
     });
@@ -2902,7 +2912,16 @@ export async function openDatabase(filename: string): Promise<Database> {
           return rows.length !== 0;
         }),
       ),
-    beginThreadRun: (input, runId, prompt, create, requested, threadId = input.id, delivers = []) =>
+    beginThreadRun: (
+      input,
+      runId,
+      prompt,
+      create,
+      requested,
+      threadId = input.id,
+      delivers = [],
+      author,
+    ) =>
       runtime
         .runPromiseExit(
           Effect.gen(function* () {
@@ -2982,7 +3001,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                     WHERE id IN ${sql.in(delivers)} AND creator_thread_id = ${threadId}`;
 
                 return [
-                  ...(yield* insertUserMessage(mission.id, runId, prompt, requested)),
+                  ...(yield* insertUserMessage(mission.id, runId, prompt, requested, author)),
                   yield* insertThreadEvent({
                     type: "run-status",
                     status: "preparing",
