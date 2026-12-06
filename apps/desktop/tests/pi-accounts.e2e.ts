@@ -86,7 +86,7 @@ test("Pi runs on its own providers and answers a Mission in auto", async () => {
 
     await expect(window).toHaveURL(/#\/missions\//);
     await expect(
-      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+      window.getByRole("article", { name: "Chef message", exact: true }).last(),
     ).toContainText("Hi from Pi.", { timeout: 30_000 });
 
     const turns = server

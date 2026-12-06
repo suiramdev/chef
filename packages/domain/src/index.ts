@@ -92,8 +92,8 @@ export const BotName = Schema.String.check(
 );
 
 export const defaultAgentName = "Pi";
-// SAFETY: the product presents the default agent as an absence of agent; Pi still runs behind it and keeps defaultAgentName in prompts and the daemon.
-export const noAgentLabel = "No agent";
+// SAFETY: the product presents the default agent as Chef, with the Chef logo as its avatar; Pi still runs behind it and keeps defaultAgentName in prompts and the daemon, but never shows in the interface.
+export const chefAgentLabel = "Chef";
 
 export const nameList = (names: ReadonlyArray<string>): string =>
   names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)!}`;
@@ -465,120 +465,6 @@ export type MissionWorkspace = typeof MissionWorkspace.Type;
 
 export const ThreadId = UUID;
 
-// SAFETY: a thread pane without a threadId shows the Mission's primary thread, whose id is the Mission id.
-export const MissionPane = Schema.Struct({
-  id: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
-  kind: Schema.Literals(["thread", "terminal", "changes", "pull-request"]),
-  repositoryId: Schema.NullOr(UUID),
-  sessionId: Schema.NullOr(UUID),
-  threadId: Schema.optional(ThreadId),
-});
-
-export type MissionPane = typeof MissionPane.Type;
-
-export function paneThreadId(pane: MissionPane, missionId: string): string {
-  return pane.threadId ?? missionId;
-}
-
-export const MissionPaneGroup = Schema.Struct({
-  id: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
-  tabIds: Schema.Array(Schema.NonEmptyString.check(Schema.isMaxLength(64))).check(
-    Schema.isMaxLength(32),
-  ),
-  activeTabId: Schema.NullOr(Schema.NonEmptyString.check(Schema.isMaxLength(64))),
-});
-
-export type MissionPaneGroup = typeof MissionPaneGroup.Type;
-
-export const MissionSplit = Schema.Struct({
-  id: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
-  orientation: Schema.Literals(["horizontal", "vertical"]),
-  first: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
-  second: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
-  ratio: Schema.Number.check(Schema.isBetween({ minimum: 10, maximum: 90 })),
-});
-
-export type MissionSplit = typeof MissionSplit.Type;
-
-export const MissionLayout = Schema.Struct({
-  rootId: Schema.NullOr(Schema.NonEmptyString.check(Schema.isMaxLength(64))),
-  panes: Schema.Array(MissionPane).check(Schema.isMinLength(1), Schema.isMaxLength(32)),
-  groups: Schema.Array(MissionPaneGroup).check(Schema.isMaxLength(32)),
-  splits: Schema.Array(MissionSplit).check(Schema.isMaxLength(31)),
-}).check(
-  Schema.makeFilter(
-    (layout) => {
-      const nodes = new Set([...layout.groups, ...layout.splits].map((node) => node.id));
-      const tabs = new Set(layout.panes.map((pane) => pane.id));
-      const grouped = layout.groups.flatMap((group) => group.tabIds);
-
-      if (nodes.size !== layout.groups.length + layout.splits.length) return false;
-      if (tabs.size !== layout.panes.length || new Set(grouped).size !== grouped.length)
-        return false;
-
-      if (grouped.some((id) => !tabs.has(id))) return false;
-      if (
-        layout.groups.some(
-          (group) => group.activeTabId !== null && !group.tabIds.includes(group.activeTabId),
-        )
-      )
-        return false;
-
-      const threads = layout.panes.flatMap((pane) =>
-        pane.kind === "thread" ? [pane.threadId ?? null] : [],
-      );
-
-      if (new Set(threads).size !== threads.length) return false;
-      const sessions = layout.panes.flatMap((pane) => (pane.sessionId ? [pane.sessionId] : []));
-
-      if (new Set(sessions).size !== sessions.length) return false;
-      const changes = layout.panes.flatMap((pane) =>
-        pane.kind === "changes" && pane.repositoryId ? [pane.repositoryId] : [],
-      );
-
-      if (new Set(changes).size !== changes.length) return false;
-      if (
-        layout.panes.some(
-          (pane) =>
-            (pane.kind === "thread" && (pane.repositoryId !== null || pane.sessionId !== null)) ||
-            (pane.kind !== "thread" && pane.threadId !== undefined) ||
-            (pane.kind !== "terminal" && pane.sessionId !== null) ||
-            (pane.sessionId !== null && pane.repositoryId === null),
-        )
-      )
-        return false;
-
-      const visited = new Set<string>();
-      const splits = new Map(layout.splits.map((split) => [split.id, split]));
-      const visit = (id: string): boolean => {
-        const split = splits.get(id);
-
-        if (!nodes.has(id) || visited.has(id)) return false;
-        visited.add(id);
-
-        return !split || (visit(split.first) && visit(split.second));
-      };
-
-      return (
-        (layout.rootId === null || visit(layout.rootId)) &&
-        layout.splits.every((split) => visited.has(split.id))
-      );
-    },
-    {
-      message: "Expected a valid Mission pane tree with unique Session and thread identities",
-    },
-  ),
-);
-
-export type MissionLayout = typeof MissionLayout.Type;
-
-export const defaultMissionLayout: MissionLayout = {
-  rootId: "thread",
-  panes: [{ id: "thread", kind: "thread", repositoryId: null, sessionId: null }],
-  groups: [{ id: "thread", tabIds: ["thread"], activeTabId: "thread" }],
-  splits: [],
-};
-
 export const Mission = Schema.Struct({
   id: MissionId,
   // SAFETY: null marks a Mission started outside any Project; it has no Repositories, so it never gets workspaces.
@@ -593,7 +479,6 @@ export const Mission = Schema.Struct({
   name: Schema.NonEmptyString,
   mode: Schema.Literals(["worktree", "checkout"]),
   workspaces: Schema.Array(MissionWorkspace),
-  layout: MissionLayout,
   lastActivityAt: Schema.String,
   lastReadAt: Schema.NullOr(Schema.String),
   archivedAt: Schema.NullOr(Schema.String),

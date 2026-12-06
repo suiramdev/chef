@@ -176,7 +176,7 @@ test("Pi model providers are set up, used and signed out entirely from Chef Sett
     await form.getByRole("button", { name: "Start thread", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\//);
-    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toContainText(
+    await expect(window.getByRole("article", { name: "Chef message", exact: true })).toContainText(
       "Local Lab answered through Pi.",
       { timeout: 20_000 },
     );

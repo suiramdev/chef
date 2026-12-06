@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase, type Database } from "@chef/database";
-import { defaultMissionLayout, type ThreadEvent, type Mission } from "@chef/domain";
+import { type ThreadEvent, type Mission } from "@chef/domain";
 import { Effect } from "effect";
 
 import { runEngineTurn } from "../../src/agents/run";
@@ -116,7 +116,6 @@ await runPromise(
               effort: null,
               approvalMode: "ask",
               workspaces: [],
-              layout: defaultMissionLayout,
               lastActivityAt: new Date().toISOString(),
               lastReadAt: null,
               archivedAt: null,

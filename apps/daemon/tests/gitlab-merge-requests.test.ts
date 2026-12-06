@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { defaultMissionLayout, type Project, type Repository, type Mission } from "@chef/domain";
+import { type Project, type Repository, type Mission } from "@chef/domain";
 import { Schema } from "effect";
 
 import { forgeItems } from "../src/forge/items";
@@ -64,7 +64,6 @@ const mission = (): Mission => ({
   name: "Login",
   mode: "checkout",
   workspaces: [{ repositoryId, workspacePath: workspace, branch: "feature/login" }],
-  layout: defaultMissionLayout,
   lastActivityAt: new Date(0).toISOString(),
   lastReadAt: null,
   archivedAt: null,

@@ -11,7 +11,7 @@ import { expect, test } from "@playwright/test";
 import { Schema } from "effect";
 import type { ElectronApplication, Locator, Page } from "playwright";
 
-import { withDesktop } from "./desktop-fixture";
+import { withDesktop, openMoreLink } from "./desktop-fixture";
 
 async function freePort(): Promise<number> {
   const server = createServer();
@@ -29,7 +29,7 @@ async function freePort(): Promise<number> {
 }
 
 async function openDevices(window: Page) {
-  await window.getByRole("link", { name: "Settings", exact: true }).click();
+  await openMoreLink(window, "Settings");
   await window.getByRole("link", { name: "Devices", exact: true }).click();
 
   await expect(window.getByRole("heading", { name: "Devices", level: 1 })).toBeVisible();
@@ -247,7 +247,7 @@ test("a phone pairs, is renamed and revoked through the real daemon on loopback"
     };
 
     await desktop.resize(1440, 900);
-    await window.getByRole("link", { name: "Settings", exact: true }).click();
+    await openMoreLink(window, "Settings");
     await window.getByRole("link", { name: "Appearance", exact: true }).click();
     await window
       .getByRole("group", { name: "Color theme" })

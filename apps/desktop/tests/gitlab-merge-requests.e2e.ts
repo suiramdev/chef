@@ -371,6 +371,11 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
           const branch = workspaces.find((item) => item.repositoryId === billingId)?.branch;
 
           if (!branch) throw new Error("Expected the billing Mission branch");
+          await window
+            .getByRole("navigation", { name: "Side panels", exact: true })
+            .getByRole("button", { name: /^Changes(, \d+)?$/ })
+            .click();
+
           const section = window.getByRole("region", { name: "Merge requests", exact: true });
 
           await expect(
@@ -427,7 +432,7 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
           ).toHaveText([/^lint\s*Passed$/, /^test\s*Passed$/]);
 
           await expect(
-            window.getByRole("tab", { name: "Merge request", exact: true }),
+            window.getByRole("complementary", { name: "Merge request", exact: true }),
           ).toBeVisible();
 
           await desktop.screenshot(test.info().outputPath("gitlab-mr-detail.png"));

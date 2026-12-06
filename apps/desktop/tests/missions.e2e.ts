@@ -15,13 +15,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 
-import type {
-  ThreadEvent,
-  DiffSession,
-  Project,
-  TerminalSession,
-  MissionLayout,
-} from "@chef/domain";
+import type { ThreadEvent, Project, TerminalSession } from "@chef/domain";
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import { Effect, Exit, Schema } from "effect";
@@ -30,8 +24,8 @@ import type { Locator, Page } from "playwright";
 import {
   expectNoPaneScrollAbove,
   expectReachableWithoutScrolling,
-  setApprovalMode,
   withDesktop,
+  openMoreLink,
 } from "./desktop-fixture";
 import { runEffect } from "./effect-runner";
 import { legacyNamesScript } from "./legacy-names";
@@ -240,14 +234,20 @@ function delegateScript(
 }
 
 // SAFETY: a running delegated mission is a collapsed disclosure; its output is shown only once the reader opens it, and it is closed again so later steps find it as a reader would.
-async function expectLiveDelegatedOutput(region: Locator, text: string) {
-  await region.getByRole("button", { expanded: false }).click();
+// SAFETY: each delegated mission is one hand-off row under its turn; its output is read by opening it in the Activity panel.
+function delegatedRows(window: Page) {
+  return window.locator('[data-slot="hand-offs"]').getByRole("listitem");
+}
 
-  await expect(region.getByText(text, { exact: true })).toBeVisible();
+async function expectLiveDelegatedOutput(row: Locator, text: string) {
+  await row.getByRole("button").click();
+  const conversation = row
+    .page()
+    .getByRole("complementary", { name: "Agent conversation", exact: true });
 
-  await region.getByRole("button", { expanded: true }).click();
+  await expect(conversation.getByText(text, { exact: true })).toBeVisible();
 
-  await expect(region.getByRole("button", { expanded: false })).toBeVisible();
+  await conversation.getByRole("button", { name: "Back to Activity", exact: true }).click();
 }
 
 async function start(
@@ -312,24 +312,13 @@ function workspaceEntries(directory: string) {
   );
 }
 
-async function addPane(window: Page, title: string) {
-  await window.getByRole("button", { name: "Add pane", exact: true }).click();
+// SAFETY: Changes and Terminal open in the mission's side panel from the rail on its right edge.
+async function addPane(window: Page, title: "Changes" | "Terminal") {
+  const button = window
+    .getByRole("navigation", { name: "Side panels", exact: true })
+    .getByRole("button", { name: new RegExp(`^${title}(, \\d+)?$`) });
 
-  if (title.startsWith("Reopen ")) {
-    await window.getByRole("button", { name: "Reopen closed tab", exact: true }).click();
-    await window.getByRole("menuitem", { name: title, exact: true }).click();
-  } else {
-    await window.getByRole("button", { name: `Add ${title} tab`, exact: true }).click();
-  }
-}
-
-async function paneAction(window: Page, title: string, action: string) {
-  const menuName = `Pane actions for ${title}`;
-  await window.getByRole("button", { name: menuName, exact: true }).click();
-  const menu = window.getByRole("menu", { name: menuName, exact: true });
-  await menu.getByRole("menuitem", { name: action, exact: true }).click();
-
-  await expect(menu).toBeHidden();
+  if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
 }
 
 function fileDisclosure(scope: Locator, filename: string, staged = false) {
@@ -383,16 +372,6 @@ async function workspaceChanges(window: Page, missionId: string, repositoryId: s
   return reply.changes.files;
 }
 
-async function terminalInput(pane: Locator, command: string) {
-  const textbox = pane.getByRole("textbox", { name: "Terminal input", exact: true });
-
-  await expect(textbox).toBeEnabled();
-
-  await textbox.focus();
-  await textbox.pressSequentially(command);
-  await textbox.press("Enter");
-}
-
 async function startNewShell(scope: Locator) {
   await expect(scope.locator(".xterm-accessibility-tree")).toContainText(
     "Press Enter to start a new shell.",
@@ -409,19 +388,6 @@ async function stopTerminal(window: Page, scope: Locator) {
   expect(await request(window, { type: "terminate-terminal", sessionId })).toMatchObject({
     type: "terminal-ack",
   });
-}
-
-async function beginPaneDrag(window: Page, title: string) {
-  const handle = window.getByRole("button", { name: `Drag pane: ${title}`, exact: true });
-  await handle.scrollIntoViewIfNeeded();
-  const bounds = await handle.boundingBox();
-
-  if (!bounds) throw new Error("Expected a visible pane drag handle");
-  const x = bounds.x + bounds.width / 2;
-  const y = bounds.y + bounds.height / 2;
-  await window.mouse.move(x, y);
-  await window.mouse.down();
-  await window.mouse.move(x + 12, y, { steps: 3 });
 }
 
 async function isolatedBin(directory: string) {
@@ -533,11 +499,13 @@ test("Mission header identifies only its actual workspaces, never its Project as
       await expect(stop).toHaveCount(0);
 
       if (count === 0) {
-        await expect(
-          header.getByText("This Project has no repositories.", { exact: true }),
-        ).toBeVisible();
+        await header.getByRole("button", { name: "Mission details", exact: true }).click();
+
+        await expect(workspaces).toHaveCount(0);
+
+        await window.keyboard.press("Escape");
       } else {
-        await header.getByRole("button", { name: /^Mission workspaces:/ }).click();
+        await header.getByRole("button", { name: "Mission details", exact: true }).click();
 
         for (const workspace of mission.workspaces) {
           const branch = git(workspace.workspacePath, "branch", "--show-current");
@@ -586,130 +554,6 @@ test("Mission header identifies only its actual workspaces, never its Project as
   });
 });
 
-test("Mission header offers Stop agent only while no Thread composer is visible, and stops the run once", async () => {
-  test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
-  await withPiDesktop(async (desktop, pi) => {
-    const hanging = pi.server.script("Keep working until stopped", () => ({
-      chunks: ["Working until stopped."],
-      end: "hangUntilAborted",
-    }));
-
-    const window = await desktop.launch();
-
-    const selected = await project(window, []);
-    const missionId = await start(window, selected, "Keep working until stopped", []);
-
-    await window.evaluate((id) => {
-      location.hash = `/missions/${id}`;
-    }, missionId);
-
-    const header = window.locator("header").filter({
-      has: window.getByRole("button", { name: "Add pane", exact: true }),
-    });
-
-    const headerStop = header.getByRole("button", { name: "Stop agent", exact: true });
-    const stops = window.getByRole("button", { name: "Stop agent", exact: true });
-    const thread = window.getByRole("region", { name: "Mission thread", exact: true });
-    const composerStop = thread.getByRole("button", { name: "Stop agent", exact: true });
-    const addPaneButton = header.getByRole("button", { name: "Add pane", exact: true });
-    const shot = (name: string) => desktop.screenshot(test.info().outputPath(`${name}.png`));
-    const expectHeaderStop = async () => {
-      await expect(headerStop).toBeEnabled();
-      await expect(stops).toHaveCount(1);
-      await expect
-        .poll(() =>
-          headerStop.evaluate((node) => {
-            const wrapper = getComputedStyle(node.parentElement!);
-
-            return [wrapper.opacity, wrapper.transitionProperty, wrapper.transitionDuration];
-          }),
-        )
-        .toEqual(["1", "all", "0.15s"]);
-    };
-
-    const expectComposerStop = async () => {
-      await expect(composerStop).toBeEnabled();
-      await expect(headerStop).toHaveCount(0);
-      await expect(stops).toHaveCount(1);
-    };
-
-    await expect(thread).toBeVisible();
-
-    await expectComposerStop();
-    await shot("header-stop-thread-open");
-
-    const anchor = await addPaneButton.boundingBox();
-    const fade = header
-      .getByRole("button", { name: "Stop agent", exact: true, includeHidden: true })
-      .locator("..");
-
-    const watchFade = () =>
-      fade.evaluate((node) => {
-        node.dataset.fade = "";
-        node.addEventListener("transitionrun", (event) => {
-          // SAFETY: the DOM dispatches transitionrun as a TransitionEvent.
-          node.dataset.fade += ` ${(event as TransitionEvent).propertyName}`;
-        });
-      });
-
-    await watchFade();
-
-    const closeChat = window.getByRole("button", { name: "Close tab: Thread", exact: true });
-
-    await closeChat.focus();
-    await closeChat.press("Enter");
-
-    await expect(thread).toHaveCount(0);
-
-    await expectHeaderStop();
-
-    await expect(fade).toHaveAttribute("data-fade", /\bopacity\b/);
-    expect(await addPaneButton.boundingBox()).toEqual(anchor);
-
-    await shot("header-stop-thread-closed");
-    await watchFade();
-    await window.getByRole("button", { name: "Reopen closed tab", exact: true }).click();
-    await window.getByRole("menuitem", { name: "Reopen Thread", exact: true }).click();
-    await expectComposerStop();
-
-    await expect(fade).toHaveAttribute("data-fade", /\bopacity\b/);
-    expect(await addPaneButton.boundingBox()).toEqual(anchor);
-
-    await paneAction(window, "Thread", "Split right");
-
-    await expect(window.getByRole("region", { name: /pane$/ })).toHaveCount(2);
-
-    await expectComposerStop();
-    await shot("header-stop-split");
-    await paneAction(window, "Thread", "Close pane");
-
-    await expect(window.getByRole("region", { name: /pane$/ })).toHaveCount(1);
-    await expect(thread).toHaveCount(0);
-
-    await expectHeaderStop();
-    await shot("header-stop-pane-closed");
-
-    await headerStop.click({ clickCount: 3 });
-
-    await finished(window, missionId, "cancelled");
-
-    await expect.poll(() => hanging.requests.map((item) => item.aborted)).toEqual([true]);
-
-    await expect(stops).toHaveCount(0);
-    expect(
-      (await events(window, missionId)).filter(
-        (event) => event.type === "run-status" && event.status === "cancelled",
-      ),
-    ).toHaveLength(1);
-
-    await window.getByRole("button", { name: "Reopen closed tab", exact: true }).click();
-    await window.getByRole("menuitem", { name: "Reopen Thread", exact: true }).click();
-
-    await expect(stops).toHaveCount(0);
-    await expect(thread.getByRole("button", { name: "Send message", exact: true })).toBeVisible();
-  });
-});
-
 test("a Mission holds independent threads that are named, renamed, run, stop and survive closing, reopening and a restart", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
@@ -747,59 +591,56 @@ test("a Mission holds independent threads that are named, renamed, run, stop and
         location.hash = `/missions/${id}`;
       }, missionId);
 
-    const pane = (title: string) =>
-      window.getByRole("region", { name: `${title} pane`, exact: true });
+    const picker = () => window.getByRole("button", { name: /^Conversation: / });
+    const transcript = () => window.getByRole("region", { name: "Thread transcript", exact: true });
 
-    const tab = (title: string) =>
-      window
-        .getByRole("tablist", { name: /^Tabs for / })
-        .getByRole("tab", { name: title, exact: true });
+    const renameDialog = () =>
+      window.getByRole("dialog", { name: "Rename conversation", exact: true });
 
-    const transcript = (title: string) =>
-      pane(title).getByRole("region", { name: "Thread transcript", exact: true });
+    const show = async (name: string) => {
+      await picker().click();
+      await window.getByRole("menuitemradio", { name: new RegExp(`^${name}`) }).click();
 
-    const renameDialog = () => window.getByRole("dialog", { name: "Rename thread", exact: true });
+      await expect(picker()).toHaveAccessibleName(`Conversation: ${name}`);
+    };
 
-    const send = async (title: string, text: string) => {
-      await pane(title).getByLabel("Message", { exact: true }).fill(text);
-      await pane(title).getByRole("button", { name: "Send message", exact: true }).click();
+    const send = async (text: string) => {
+      await window.getByLabel("Message", { exact: true }).fill(text);
+      await window.getByRole("button", { name: "Send message", exact: true }).click();
     };
 
     const chats = async () =>
-      (await snapshot(window)).missions
-        .find((mission) => mission.id === missionId)!
-        .layout.panes.filter((item) => item.kind === "thread");
+      (await snapshot(window)).threads.filter((thread) => thread.missionId === missionId);
 
     await openMission();
 
-    await expect(transcript("Thread")).toContainText("Native stored marker: alpha");
+    await expect(transcript()).toContainText("Native stored marker: alpha");
 
-    await window.getByRole("button", { name: "Add tab to Thread", exact: true }).click();
-    await window.getByRole("button", { name: "Add Thread tab", exact: true }).click();
+    await picker().click();
+    await window.getByRole("menuitem", { name: "New conversation", exact: true }).click();
 
-    await expect(tab("Thread 2")).toHaveAttribute("aria-selected", "true");
-    await expect(tab("Thread 1")).toHaveAttribute("aria-selected", "false");
+    await expect(picker()).toHaveAccessibleName("Conversation: Conversation 2");
     await expect(
-      pane("Thread 2").getByText("Send a message to continue this thread.", { exact: true }),
+      window.getByText("Send a message to continue this thread.", { exact: true }),
     ).toBeVisible();
 
-    await expect(transcript("Thread 2")).not.toContainText("Native stored marker: alpha");
+    await expect(transcript()).not.toContainText("Native stored marker: alpha");
     await expect.poll(async () => (await chats()).length).toBe(2);
 
-    const secondId = (await chats())[1]!.threadId!;
+    const secondId = (await chats())[1]!.id;
 
     expect(secondId).not.toBe(missionId);
 
-    await send("Thread 2", "Remember marker: beta");
+    await send("Remember marker: beta");
     await finished(window, missionId, "completed", secondId);
 
-    await expect(tab("Marker beta")).toHaveAttribute("aria-selected", "true");
+    await expect(picker()).toHaveAccessibleName("Conversation: Marker beta");
     expect((await snapshot(window)).missions.find((item) => item.id === missionId)?.name).toBe(
       "Marker alpha",
     );
 
-    await tab("Marker beta").click({ button: "right" });
-    await window.getByRole("menuitem", { name: "Rename", exact: true }).click();
+    await picker().click();
+    await window.getByRole("menuitem", { name: "Rename conversation", exact: true }).click();
 
     await expect(renameDialog().getByLabel("Name", { exact: true })).toHaveValue("Marker beta");
 
@@ -807,17 +648,17 @@ test("a Mission holds independent threads that are named, renamed, run, stop and
     await renameDialog().getByRole("button", { name: "Save", exact: true }).click();
 
     await expect(renameDialog()).toBeHidden();
-    await expect(tab("Beta work")).toHaveAttribute("aria-selected", "true");
+    await expect(picker()).toHaveAccessibleName("Conversation: Beta work");
 
-    await send("Beta work", "Repeat marker");
+    await send("Repeat marker");
 
-    await expect(
-      transcript("Beta work").getByText("Native stored marker: beta", { exact: true }),
-    ).toHaveCount(2);
+    await expect(transcript().getByText("Native stored marker: beta", { exact: true })).toHaveCount(
+      2,
+    );
 
-    await expect(transcript("Beta work")).not.toContainText("alpha");
+    await expect(transcript()).not.toContainText("alpha");
 
-    await send("Beta work", "fixture:wait");
+    await send("fixture:wait");
 
     await expect
       .poll(async () =>
@@ -825,19 +666,18 @@ test("a Mission holds independent threads that are named, renamed, run, stop and
       )
       .toEqual([[secondId, "running"]]);
 
-    await tab("Thread 1").click();
-    await send("Thread 1", "Repeat marker");
+    await show("Conversation 1");
+    await send("Repeat marker");
 
     await expect(
-      transcript("Thread 1").getByText("Native stored marker: alpha", { exact: true }),
+      transcript().getByText("Native stored marker: alpha", { exact: true }),
     ).toHaveCount(2);
 
-    await expect(transcript("Thread 1")).not.toContainText("beta");
-    await expect(
-      pane("Thread 1").getByRole("button", { name: "Stop agent", exact: true }),
-    ).toHaveCount(0);
+    await expect(transcript()).not.toContainText("beta");
+    await expect(window.getByRole("button", { name: "Stop agent", exact: true })).toHaveCount(0);
 
-    await window.getByRole("button", { name: "Stop agent in Beta work", exact: true }).click();
+    await show("Beta work");
+    await window.getByRole("button", { name: "Stop agent", exact: true }).click();
     await finished(window, missionId, "cancelled", secondId);
 
     expect(
@@ -846,48 +686,34 @@ test("a Mission holds independent threads that are named, renamed, run, stop and
       ),
     ).toHaveLength(0);
 
-    await tab("Beta work").click();
-    await window.getByRole("button", { name: "Close tab: Beta work", exact: true }).click();
-
-    await expect(tab("Beta work")).toHaveCount(0);
-
-    await window.getByRole("button", { name: "Add tab to Thread 1", exact: true }).click();
-    await window.getByRole("button", { name: "Reopen closed tab", exact: true }).click();
-    await window.getByRole("menuitem", { name: "Reopen Beta work", exact: true }).click();
-
-    await expect(
-      transcript("Beta work").getByText("Native stored marker: beta", { exact: true }),
-    ).toHaveCount(2);
-
     await desktop.close();
     await desktop.stopDaemon();
     window = await desktop.launch();
     await openMission();
+    await show("Beta work");
 
-    await expect(tab("Thread 1")).toBeVisible();
+    await expect(transcript().getByText("Native stored marker: beta", { exact: true })).toHaveCount(
+      2,
+    );
+
+    await show("Conversation 1");
+
     await expect(
-      transcript("Beta work").getByText("Native stored marker: beta", { exact: true }),
+      transcript().getByText("Native stored marker: alpha", { exact: true }),
     ).toHaveCount(2);
 
-    await tab("Thread 1").click();
+    expect((await chats()).map((item) => item.id)).toEqual([missionId, secondId]);
 
-    await expect(
-      transcript("Thread 1").getByText("Native stored marker: alpha", { exact: true }),
-    ).toHaveCount(2);
+    await picker().click();
+    await window.getByRole("menuitem", { name: "Rename conversation", exact: true }).click();
 
-    expect((await chats()).map((item) => item.threadId)).toEqual([undefined, secondId]);
-
-    await window.getByRole("button", { name: "Pane actions for Thread 1", exact: true }).click();
-    await window.getByRole("menuitem", { name: "Rename thread", exact: true }).click();
-
-    await expect(renameDialog().getByLabel("Name", { exact: true })).toHaveValue("Thread 1");
+    await expect(renameDialog().getByLabel("Name", { exact: true })).toHaveValue("Conversation 1");
 
     await renameDialog().getByLabel("Name", { exact: true }).fill("Alpha work");
     await renameDialog().getByLabel("Name", { exact: true }).press("Enter");
 
     await expect(renameDialog()).toBeHidden();
-    await expect(tab("Alpha work")).toHaveAttribute("aria-selected", "true");
-    await expect(tab("Beta work")).toBeVisible();
+    await expect(picker()).toHaveAccessibleName("Conversation: Alpha work");
     expect((await snapshot(window)).missions.find((item) => item.id === missionId)?.name).toBe(
       "Marker alpha",
     );
@@ -912,7 +738,7 @@ test("reopening a closed Mission tab shows the Thread history it already read wi
       }, missionId);
 
     const transcript = window
-      .getByRole("region", { name: "Thread pane", exact: true })
+      .getByRole("region", { name: "Mission thread", exact: true })
       .getByRole("region", { name: "Thread transcript", exact: true });
 
     await open(first);
@@ -945,7 +771,7 @@ test("reopening a closed Mission tab shows the Thread history it already read wi
     await expect(transcript).not.toContainText("Second mission marker");
     await expect(transcript.getByText("First mission marker", { exact: true })).toHaveCount(1);
 
-    const pane = window.getByRole("region", { name: "Thread pane", exact: true });
+    const pane = window.getByRole("region", { name: "Mission thread", exact: true });
 
     await pane.getByLabel("Message", { exact: true }).fill("Follow-up marker");
     await pane.getByRole("button", { name: "Send message", exact: true }).click();
@@ -1245,9 +1071,9 @@ test("Mission changes read external edits from the selected workspace and never 
     await changes.getByRole("button", { name: "Refresh changes", exact: true }).click();
     diff = await openFileDiff(changes, "scroll-boundary.txt");
 
-    const changesPane = window.getByRole("region", { name: "Changes 1 pane", exact: true });
+    const changesPane = window.getByRole("complementary", { name: "Changes", exact: true });
     const gitChanges = changesPane.getByRole("region", { name: "Git changes", exact: true });
-    const chatPane = window.getByRole("region", { name: "Thread pane", exact: true });
+    const chatPane = window.getByRole("region", { name: "Mission thread", exact: true });
     const transcript = chatPane.getByRole("region", {
       name: "Thread transcript",
       exact: true,
@@ -2027,12 +1853,13 @@ for (const repositoryCount of [1, 2]) {
       await expect(window.getByRole("heading", { name: mission.name, exact: true })).toBeVisible();
 
       async function showTerminal() {
-        const pane = window.getByRole("region", { name: "Terminal 1 pane", exact: true });
+        await addPane(window, "Terminal");
+        const pane = window.getByRole("complementary", { name: "Terminal", exact: true });
 
         await expect(pane).toBeVisible();
 
         const choice = pane.getByRole("combobox", {
-          name: "Workspace for Terminal 1",
+          name: "Workspace for Terminal",
           exact: true,
         });
 
@@ -2052,11 +1879,10 @@ for (const repositoryCount of [1, 2]) {
         await textbox.press("Enter");
       }
 
-      await addPane(window, "Terminal");
       await showTerminal();
       const terminal = () => window.getByRole("textbox", { name: "Terminal input", exact: true });
       const terminalPane = () =>
-        window.getByRole("region", { name: "Terminal 1 pane", exact: true });
+        window.getByRole("complementary", { name: "Terminal", exact: true });
 
       await expect(terminal()).toBeEnabled();
 
@@ -2080,9 +1906,6 @@ for (const repositoryCount of [1, 2]) {
       await addPane(window, "Changes");
 
       await expect(window.getByRole("region", { name: "Git changes", exact: true })).toBeVisible();
-      await expect(
-        window.getByRole("textbox", { name: "Terminal input", exact: true }),
-      ).toBeEnabled();
 
       expect(await terminalSessions()).toEqual([session]);
 
@@ -2194,881 +2017,6 @@ for (const repositoryCount of [1, 2]) {
     });
   });
 }
-
-test("Mission workspace keeps independent shells and thread while splitting, moving, closing and restoring panes", async () => {
-  test.skip(process.platform === "win32", "Uses a real POSIX shell");
-  test.setTimeout(120_000);
-  await withPiDesktop(async (desktop) => {
-    const repositories = ["engine", "docs"].map((name) => path.join(desktop.directory, name));
-
-    for (const repository of repositories) await commitFixture(repository);
-    const environment = {
-      SHELL: "/bin/sh",
-      ENV: "/dev/null",
-    };
-
-    let window = await desktop.launch(environment);
-    await desktop.resize(1600, 760);
-    const selected = await project(window, repositories);
-    const engine = selected.repositories.find((item) => item.name === "engine")!;
-    const docs = selected.repositories.find((item) => item.name === "docs")!;
-    const first = await finished(
-      window,
-      await start(window, selected, "Work in @engine and @docs", [engine.id, docs.id]),
-    );
-
-    const second = await finished(window, await start(window, selected, "Only @docs", [docs.id]));
-    const layoutOf = async (missionId = first.id) =>
-      (await snapshot(window)).missions.find((item) => item.id === missionId)!.layout;
-
-    const pane = (title: string) =>
-      window.getByRole("region", { name: `${title} pane`, exact: true });
-
-    const output = (title: string) => pane(title).locator(".xterm-accessibility-tree");
-    const choose = async (title: string, repository: string) => {
-      await pane(title)
-        .getByRole("combobox", { name: `Workspace for ${title}`, exact: true })
-        .click();
-
-      await window.getByRole("option", { name: repository, exact: true }).click();
-    };
-
-    await window.evaluate((id) => {
-      location.hash = `/missions/${id}`;
-    }, first.id);
-
-    await expect(pane("Thread")).toBeVisible();
-
-    await paneAction(window, "Thread", "Split below");
-    await window.getByRole("button", { name: "Add Terminal tab", exact: true }).click();
-
-    await expect(
-      pane("Terminal 1").getByRole("textbox", { name: "Terminal input", exact: true }),
-    ).toHaveCount(0);
-
-    await choose("Terminal 1", "engine");
-    await terminalInput(
-      pane("Terminal 1"),
-      'CHEF_PANEL=first; printf \'identity:%s:%s\\n\' "$$" "$CHEF_PANEL"',
-    );
-
-    await expect(output("Terminal 1")).toContainText(/identity:\d+:first/);
-
-    const firstPid = /identity:(\d+):first/.exec(await output("Terminal 1").innerText())![1]!;
-
-    await paneAction(window, "Terminal 1", "Split right");
-    await window.getByRole("button", { name: "Add Terminal tab", exact: true }).click();
-    await choose("Terminal 2", "engine");
-    await terminalInput(
-      pane("Terminal 2"),
-      'printf \'inherited:%s\\n\' "${CHEF_PANEL:-unset}"; CHEF_PANEL=second; printf \'identity:%s:%s\\n\' "$$" "$CHEF_PANEL"',
-    );
-
-    await expect(output("Terminal 2")).toContainText("inherited:unset");
-    await expect(output("Terminal 2")).toContainText(/identity:\d+:second/);
-
-    const secondPid = /identity:(\d+):second/.exec(await output("Terminal 2").innerText())![1]!;
-
-    expect(secondPid).not.toBe(firstPid);
-
-    await paneAction(window, "Terminal 2", "Split below");
-    await window.getByRole("button", { name: "Add Terminal tab", exact: true }).click();
-    await choose("Terminal 3", "docs");
-    await terminalInput(pane("Terminal 3"), "printf 'workspace:%s\\n' \"$PWD\"");
-
-    await expect(output("Terminal 3")).toContainText(
-      `workspace:${first.workspaces.find((item) => item.repositoryId === docs.id)!.workspacePath}`,
-    );
-
-    const terminals = (await snapshot(window)).sessions.filter(
-      (item): item is TerminalSession => item.kind === "terminal" && item.missionId === first.id,
-    );
-
-    expect(terminals).toHaveLength(3);
-    expect(new Set(terminals.map((item) => item.id)).size).toBe(3);
-    expect(new Set(terminals.map((item) => item.executionId)).size).toBe(3);
-    expect(terminals.filter((item) => item.repositoryId === engine.id)).toHaveLength(2);
-    expect(terminals.filter((item) => item.repositoryId === docs.id)).toHaveLength(1);
-    await expect
-      .poll(async () => new Set((await layoutOf()).splits.map((split) => split.orientation)).size)
-      .toBe(2);
-
-    const left = await pane("Terminal 1").boundingBox();
-    const right = await pane("Terminal 2").boundingBox();
-    const below = await pane("Terminal 3").boundingBox();
-
-    expect(right!.x).toBeGreaterThan(left!.x);
-    expect(below!.y).toBeGreaterThan(right!.y);
-
-    await terminalInput(pane("Terminal 1"), "printf 'size-before:%s\\n' \"$(stty size)\"");
-
-    await expect(output("Terminal 1")).toContainText(/size-before:\d+ \d+/);
-
-    const beforeSize = /size-before:(\d+ \d+)/.exec(await output("Terminal 1").innerText())![1]!;
-    const divider = window
-      .getByRole("separator", { name: "Resize panes", exact: true })
-      .and(window.locator('[aria-orientation="vertical"]'));
-
-    const dividerBounds = await divider.boundingBox();
-    const dividerX = dividerBounds!.x + dividerBounds!.width / 2;
-    const dividerY = dividerBounds!.y + dividerBounds!.height / 2;
-    const pointerLayout = await layoutOf();
-    await window.mouse.move(dividerX, dividerY);
-    await window.mouse.down();
-    await window.mouse.move(dividerX + 100, dividerY, { steps: 6 });
-    await window.mouse.up();
-
-    await expect
-      .poll(async () => (await layoutOf()).splits.map((split) => split.ratio))
-      .not.toEqual(pointerLayout.splits.map((split) => split.ratio));
-
-    await terminalInput(pane("Terminal 1"), "printf 'size-after:%s\\n' \"$(stty size)\"");
-
-    await expect(output("Terminal 1")).toContainText(/size-after:\d+ \d+/);
-    expect(/size-after:(\d+ \d+)/.exec(await output("Terminal 1").innerText())![1]).not.toBe(
-      beforeSize,
-    );
-
-    const draft = "Keep this unsent draft while rearranging";
-    await pane("Thread").getByLabel("Message", { exact: true }).fill(draft);
-    const beforeDrag = await layoutOf();
-    await beginPaneDrag(window, "Thread");
-    await window.mouse.move(1, 1);
-    await window.mouse.up();
-
-    expect(await layoutOf()).toEqual(beforeDrag);
-    await expect(pane("Thread").getByLabel("Message", { exact: true })).toHaveText(draft);
-
-    await beginPaneDrag(window, "Thread");
-    const ownBounds = await pane("Thread").boundingBox();
-    await window.mouse.move(
-      ownBounds!.x + ownBounds!.width - 24,
-      ownBounds!.y + ownBounds!.height / 2,
-    );
-
-    await window.mouse.up();
-
-    expect(await layoutOf()).toEqual(beforeDrag);
-
-    await beginPaneDrag(window, "Thread");
-    let targetBounds = await pane("Terminal 1").boundingBox();
-    await window.mouse.move(
-      targetBounds!.x + targetBounds!.width - 24,
-      targetBounds!.y + targetBounds!.height / 2,
-      { steps: 6 },
-    );
-
-    await window.mouse.move(
-      targetBounds!.x + targetBounds!.width - 25,
-      targetBounds!.y + targetBounds!.height / 2,
-    );
-
-    const movement = window.getByRole("status", { name: "Pane movement", exact: true });
-
-    await expect(movement).toHaveText(
-      "Thread: right of Terminal 1. Enter to drop, Escape to cancel.",
-    );
-
-    await window.keyboard.press("Escape");
-    await window.mouse.up();
-
-    expect(await layoutOf()).toEqual(beforeDrag);
-
-    await beginPaneDrag(window, "Thread");
-    targetBounds = await pane("Terminal 1").boundingBox();
-    await window.mouse.move(
-      targetBounds!.x + targetBounds!.width - 24,
-      targetBounds!.y + targetBounds!.height / 2,
-      { steps: 6 },
-    );
-
-    await window.mouse.move(
-      targetBounds!.x + targetBounds!.width - 25,
-      targetBounds!.y + targetBounds!.height / 2,
-    );
-
-    await expect(movement).toHaveText(
-      "Thread: right of Terminal 1. Enter to drop, Escape to cancel.",
-    );
-
-    await desktop.screenshot(test.info().outputPath("mission-workspace-drag-preview.png"));
-    const preview = pane("Terminal 1").getByText("Drop right", { exact: true });
-
-    await expect(preview).toBeInViewport();
-
-    const previewBounds = await preview.boundingBox();
-
-    expect(previewBounds!.y).toBeGreaterThanOrEqual(targetBounds!.y);
-    expect(previewBounds!.y + previewBounds!.height).toBeLessThanOrEqual(
-      targetBounds!.y + targetBounds!.height,
-    );
-
-    await window.mouse.up();
-
-    await expect
-      .poll(async () => (await pane("Thread").boundingBox())!.x)
-      .toBeGreaterThan((await pane("Terminal 1").boundingBox())!.x);
-
-    expect(await layoutOf()).not.toEqual(beforeDrag);
-    await expect(pane("Thread").getByLabel("Message", { exact: true })).toHaveText(draft);
-
-    await paneAction(window, "Thread", "Close pane");
-
-    await expect(pane("Thread")).toHaveCount(0);
-
-    await addPane(window, "Reopen Thread");
-
-    await expect(pane("Thread").getByLabel("Message", { exact: true })).toHaveText(draft);
-
-    const dragHandle = window.getByRole("button", { name: "Drag pane: Thread", exact: true });
-    const beforeKeyboard = await layoutOf();
-    await dragHandle.focus();
-    await dragHandle.press("Space");
-    await dragHandle.press("ArrowRight");
-
-    await expect(movement).toHaveText(
-      "Thread: above of Terminal 1. Enter to drop, Escape to cancel.",
-    );
-
-    await dragHandle.press("Escape");
-
-    await expect(dragHandle).toBeFocused();
-    expect(await layoutOf()).toEqual(beforeKeyboard);
-
-    await dragHandle.press("Space");
-    await dragHandle.press("ArrowRight");
-    await dragHandle.press("Enter");
-
-    await expect
-      .poll(async () => (await pane("Thread").boundingBox())!.y)
-      .toBeLessThan((await pane("Terminal 1").boundingBox())!.y);
-
-    await expect(dragHandle).toBeFocused();
-
-    await expect(pane("Thread").getByLabel("Message", { exact: true })).toHaveText(draft);
-
-    await paneAction(window, "Terminal 2", "Close pane");
-
-    await expect(pane("Terminal 2")).toHaveCount(0);
-    expect((await snapshot(window)).sessions.filter((item) => item.missionId === first.id)).toEqual(
-      terminals,
-    );
-
-    await addPane(window, "Reopen Terminal 2");
-    await terminalInput(pane("Terminal 2"), 'printf \'reopened:%s:%s\\n\' "$$" "$CHEF_PANEL"');
-
-    await expect(output("Terminal 2")).toContainText(`reopened:${secondPid}:second`);
-
-    await terminalInput(pane("Terminal 1"), 'printf \'independent:%s:%s\\n\' "$$" "$CHEF_PANEL"');
-
-    await expect(output("Terminal 1")).toContainText(`independent:${firstPid}:first`);
-
-    await window.keyboard.press("Shift+Escape");
-
-    await expect(
-      pane("Terminal 1").getByRole("region", { name: "Terminal", exact: true }),
-    ).toBeFocused();
-
-    const separator = window.getByRole("separator", { name: "Resize panes", exact: true }).first();
-    const before = await layoutOf();
-    const beforeValue = await separator.getAttribute("aria-valuenow");
-    await separator.focus();
-    await separator.press(
-      (await separator.getAttribute("aria-orientation")) === "vertical"
-        ? "ArrowRight"
-        : "ArrowDown",
-    );
-
-    await expect(separator).not.toHaveAttribute("aria-valuenow", beforeValue!);
-    await expect
-      .poll(async () => (await layoutOf()).splits.map((split) => split.ratio))
-      .not.toEqual(before.splits.map((split) => split.ratio));
-
-    await writeFile(
-      path.join(
-        first.workspaces.find((item) => item.repositoryId === engine.id)!.workspacePath,
-        "README.txt",
-      ),
-      "Panel edit\n",
-    );
-
-    await addPane(window, "Changes");
-    const engineChanges = pane("Changes 1").getByRole("region", {
-      name: "engine changes",
-      exact: true,
-    });
-
-    const docsChanges = pane("Changes 1").getByRole("region", {
-      name: "docs changes",
-      exact: true,
-    });
-
-    const diff = () =>
-      fileDisclosure(
-        pane("Changes 1").getByRole("region", { name: "engine changes", exact: true }),
-        "README.txt",
-      ).diff;
-
-    const tab = (name: string) =>
-      pane("Changes 1").getByRole("tab", { name: new RegExp(`^${name}`) });
-
-    await tab("engine").click();
-    await openFileDiff(engineChanges, "README.txt");
-
-    await expect(diff()).toContainText(/Panel\sedit/);
-
-    await tab("docs").click();
-
-    await expect(diff()).toBeHidden();
-    await expect(fileDisclosure(docsChanges, "README.txt").diff).toHaveCount(0);
-    await expect(
-      docsChanges.getByText("No changes in this workspace.", { exact: true }),
-    ).toBeVisible();
-
-    await tab("engine").click();
-
-    await expect(diff()).toContainText(/Panel\sedit/);
-    await expect(
-      pane("Terminal 1").getByRole("combobox", { name: "Workspace for Terminal 1", exact: true }),
-    ).toHaveText("engine");
-
-    const reviewTrigger = fileDisclosure(engineChanges, "README.txt").trigger;
-    await openFileDiff(engineChanges, "README.txt");
-    await reviewTrigger.click();
-
-    await expect(reviewTrigger).toHaveAttribute("aria-expanded", "false");
-
-    await openFileDiff(engineChanges, "README.txt");
-
-    const review = (await snapshot(window)).sessions.find(
-      (item): item is DiffSession =>
-        item.kind === "diff" && item.missionId === first.id && item.repositoryId === engine.id,
-    )!;
-
-    expect(review.file).toEqual({ path: "README.txt", staged: false });
-
-    await paneAction(window, "Changes 1", "Close pane");
-    await addPane(window, "Reopen Changes 1");
-
-    await expect(diff()).toContainText(/Panel\sedit/);
-
-    const saved = await layoutOf();
-    await desktop.screenshot(test.info().outputPath("mission-workspace-split.png"));
-
-    for (const [width, height, zoom] of [
-      [720, 600, 1],
-      [1280, 900, 2],
-    ] as const) {
-      await desktop.resize(width, height, zoom);
-
-      for (const title of ["Thread", "Terminal 1", "Terminal 2", "Terminal 3", "Changes 1"]) {
-        await expect
-          .poll(() => pane(title).evaluate((element) => element.scrollWidth <= element.clientWidth))
-          .toBe(true);
-
-        const controls = [
-          pane(title).getByRole("button", { name: `Drag pane: ${title}`, exact: true }),
-          pane(title).getByRole("button", { name: `Pane actions for ${title}`, exact: true }),
-        ];
-
-        for (const control of controls) {
-          await control.scrollIntoViewIfNeeded();
-
-          await expect(control).toBeInViewport();
-          await expect
-            .poll(() =>
-              control.evaluate((element) => {
-                const rect = element.getBoundingClientRect();
-
-                return element.contains(
-                  document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2),
-                );
-              }),
-            )
-            .toBe(true);
-        }
-      }
-
-      expect(await layoutOf()).toEqual(saved);
-
-      await desktop.screenshot(
-        test.info().outputPath(`mission-workspace-${zoom === 2 ? "zoom" : "narrow"}.png`),
-      );
-    }
-
-    await desktop.resize(1600, 760);
-
-    expect(await layoutOf()).toEqual(saved);
-
-    await window.evaluate((id) => {
-      location.hash = `/missions/${id}`;
-    }, second.id);
-
-    await expect(window.getByRole("heading", { name: second.name, exact: true })).toBeVisible();
-    await expect(window.locator(".xterm")).toHaveCount(0);
-    await expect(pane("Terminal 2")).toHaveCount(0);
-
-    await addPane(window, "Changes");
-
-    await expect(
-      pane("Changes 1").getByText("No changes in this workspace.", { exact: true }),
-    ).toBeVisible();
-
-    await expect(diff()).toHaveCount(0);
-
-    await window.evaluate((id) => {
-      location.hash = `/missions/${id}`;
-    }, first.id);
-
-    await expect(diff()).toContainText(/Panel\sedit/);
-    expect(await layoutOf()).toEqual(saved);
-
-    await window.reload();
-
-    await expect(diff()).toContainText(/Panel\sedit/);
-    expect(await layoutOf()).toEqual(saved);
-
-    await desktop.close();
-    window = await desktop.launch(environment);
-
-    await expect(window).toHaveURL(new RegExp(`#/missions/${first.id}$`));
-    await expect(diff()).toContainText(/Panel\sedit/);
-    expect(await layoutOf()).toEqual(saved);
-
-    for (const [title, pid, variable] of [
-      ["Terminal 1", firstPid, "first"],
-      ["Terminal 2", secondPid, "second"],
-    ] as const) {
-      await terminalInput(pane(title), 'printf \'restored:%s:%s\\n\' "$$" "$CHEF_PANEL"');
-
-      await expect(output(title)).toContainText(`restored:${pid}:${variable}`);
-    }
-
-    expect(
-      (await snapshot(window)).sessions.filter(
-        (item) => item.kind === "terminal" && item.missionId === first.id,
-      ),
-    ).toEqual(terminals);
-
-    await stopTerminal(window, pane("Terminal 2"));
-
-    await expect(pane("Terminal 2").locator(".xterm-accessibility-tree")).toContainText(
-      "Press Enter to start a new shell.",
-    );
-
-    await terminalInput(pane("Terminal 1"), "printf 'sibling:%s\\n' \"$CHEF_PANEL\"");
-
-    await expect(output("Terminal 1")).toContainText("sibling:first");
-
-    await window.getByRole("link", { name: "New mission", exact: true }).click();
-
-    await expect(window).toHaveURL(/#\/(\?.*)?$/);
-
-    await window.evaluate((id) => {
-      location.hash = `/missions/${id}`;
-    }, first.id);
-
-    await expect(pane("Thread")).toBeVisible();
-
-    await window.evaluate(() => {
-      location.hash = "/settings/general";
-    });
-
-    await window.reload();
-
-    await expect(window).toHaveURL(/#\/settings\/general$/);
-
-    await desktop.close();
-    await desktop.stopDaemon();
-    window = await desktop.launch(environment);
-
-    await expect(window).toHaveURL(new RegExp(`#/missions/${first.id}$`));
-    await expect(output("Terminal 1")).toContainText("sibling:first");
-
-    let history = "";
-    let cursor = 0;
-    let watermark: number | undefined;
-
-    do {
-      const replay = await request(window, {
-        type: "attach-terminal",
-        sessionId: terminals[0]!.id,
-        after: cursor,
-        through: watermark,
-      });
-
-      if (replay.type !== "terminal-replay") throw new Error("Expected durable shell history");
-      watermark ??= replay.replay.watermark;
-      cursor = replay.replay.cursor;
-      history += replay.replay.events
-        .flatMap((event) => (event.type === "data" ? [event.data] : []))
-        .join("");
-    } while (cursor < watermark);
-
-    expect(history).toContain(`independent:${firstPid}:first`);
-    expect(
-      (await snapshot(window)).sessions.find(
-        (item): item is TerminalSession => item.kind === "terminal" && item.id === terminals[0]!.id,
-      )?.status,
-    ).toBe("interrupted");
-
-    await startNewShell(pane("Terminal 1"));
-
-    await terminalInput(
-      pane("Terminal 1"),
-      'printf \'fresh:%s:%s\\n\' "$$" "${CHEF_PANEL:-unset}"',
-    );
-
-    await expect(output("Terminal 1")).toContainText(/fresh:\d+:unset/);
-    await expect(output("Terminal 1")).not.toContainText(`fresh:${firstPid}:`);
-
-    await stopTerminal(window, pane("Terminal 1"));
-  });
-});
-
-test("Mission layout rejects malformed trees and foreign workspace or Session references without changing the saved workspace", async () => {
-  test.skip(process.platform === "win32", "Uses a real POSIX shell");
-  await withPiDesktop(async (desktop) => {
-    const repositories = ["engine", "docs"].map((name) => path.join(desktop.directory, name));
-
-    for (const repository of repositories) await commitFixture(repository);
-    const window = await desktop.launch({
-      SHELL: "/bin/sh",
-      ENV: "/dev/null",
-    });
-
-    const selected = await project(window, repositories);
-    const [engine, docs] = selected.repositories;
-    const first = await finished(
-      window,
-      await start(window, selected, "Both workspaces", [engine!.id, docs!.id]),
-    );
-
-    const second = await finished(
-      window,
-      await start(window, selected, "Only engine", [engine!.id]),
-    );
-
-    const opened = await request(window, {
-      type: "open-terminal",
-      missionId: first.id,
-      repositoryId: engine!.id,
-      rows: 24,
-      cols: 80,
-    });
-
-    if (opened.type !== "terminal-opened") throw new Error("Expected real terminal");
-    const baseline: MissionLayout = {
-      rootId: "split",
-      panes: [
-        { id: "thread", kind: "thread", repositoryId: null, sessionId: null },
-        {
-          id: "terminal",
-          kind: "terminal",
-          repositoryId: engine!.id,
-          sessionId: opened.session.id,
-        },
-      ],
-      groups: [
-        { id: "thread", tabIds: ["thread"], activeTabId: "thread" },
-        { id: "terminal", tabIds: ["terminal"], activeTabId: "terminal" },
-      ],
-      splits: [
-        { id: "split", orientation: "horizontal", first: "thread", second: "terminal", ratio: 55 },
-      ],
-    };
-
-    const saved = await request(window, {
-      type: "set-mission-layout",
-      missionId: first.id,
-      layout: baseline,
-    });
-
-    expect(saved.type).not.toBe("error");
-
-    const malformed: MissionLayout[] = [
-      { ...baseline, rootId: "missing" },
-      { ...baseline, splits: [{ ...baseline.splits[0]!, second: "split" }] },
-      { ...baseline, splits: [{ ...baseline.splits[0]!, second: "thread" }] },
-      {
-        ...baseline,
-        splits: [
-          ...baseline.splits,
-          { id: "orphan", orientation: "vertical", first: "thread", second: "terminal", ratio: 50 },
-        ],
-      },
-      {
-        ...baseline,
-        panes: [...baseline.panes, { ...baseline.panes[1]!, id: "another-terminal" }],
-      },
-      { ...baseline, panes: [...baseline.panes, { ...baseline.panes[0]!, id: "second-thread" }] },
-      {
-        ...baseline,
-        panes: [
-          ...baseline.panes,
-          { id: "thread", kind: "terminal", repositoryId: null, sessionId: null },
-        ],
-      },
-      { ...baseline, splits: [{ ...baseline.splits[0]!, ratio: 0 }] },
-      {
-        ...baseline,
-        panes: [
-          ...baseline.panes,
-          ...Array.from({ length: 31 }, (_, index) => ({
-            id: `extra-${index}`,
-            kind: "terminal" as const,
-            repositoryId: null,
-            sessionId: null,
-          })),
-        ],
-      },
-      {
-        ...baseline,
-        panes: [
-          ...baseline.panes,
-          { id: "changes-a", kind: "changes", repositoryId: engine!.id, sessionId: null },
-          { id: "changes-b", kind: "changes", repositoryId: engine!.id, sessionId: null },
-        ],
-      },
-    ];
-
-    for (const layout of malformed) {
-      await expect(
-        request(window, { type: "set-mission-layout", missionId: first.id, layout }),
-      ).rejects.toThrow();
-
-      expect(
-        (await snapshot(window)).missions.find((item) => item.id === first.id)!.layout,
-      ).toEqual(baseline);
-    }
-
-    const foreignSession = await request(window, {
-      type: "set-mission-layout",
-      missionId: second.id,
-      layout: baseline,
-    });
-
-    expect(foreignSession).toMatchObject({ type: "error" });
-
-    const wrongRepository = await request(window, {
-      type: "set-mission-layout",
-      missionId: first.id,
-      layout: {
-        ...baseline,
-        panes: baseline.panes.map((pane) =>
-          pane.kind === "terminal" ? { ...pane, repositoryId: docs!.id } : pane,
-        ),
-      },
-    });
-
-    expect(wrongRepository).toMatchObject({ type: "error" });
-
-    const foreignWorkspace = await request(window, {
-      type: "set-mission-layout",
-      missionId: second.id,
-      layout: {
-        ...baseline,
-        panes: baseline.panes.map((pane) =>
-          pane.kind === "terminal" ? { ...pane, repositoryId: docs!.id, sessionId: null } : pane,
-        ),
-      },
-    });
-
-    expect(foreignWorkspace).toMatchObject({ type: "error" });
-    expect((await snapshot(window)).missions.find((item) => item.id === second.id)!.layout).toEqual(
-      second.layout,
-    );
-
-    await window.evaluate((id) => {
-      location.hash = `/missions/${id}`;
-    }, first.id);
-
-    await window.reload();
-
-    expect((await snapshot(window)).missions.find((item) => item.id === first.id)!.layout).toEqual(
-      baseline,
-    );
-
-    await expect(
-      window
-        .getByRole("region", { name: "Terminal 1 pane", exact: true })
-        .getByRole("textbox", { name: "Terminal input", exact: true }),
-    ).toBeEnabled();
-  });
-});
-
-test("previous fixed Mission layout migrates its selected Changes, size and older terminal histories once", async () => {
-  test.skip(process.platform === "win32", "Uses a real POSIX shell");
-  await withPiDesktop(async (desktop) => {
-    const repositories = ["engine", "docs"].map((name) => path.join(desktop.directory, name));
-
-    for (const repository of repositories) await commitFixture(repository);
-    const environment = {
-      SHELL: "/bin/sh",
-      ENV: "/dev/null",
-    };
-
-    let window = await desktop.launch(environment);
-    const selected = await project(window, repositories);
-    const engine = selected.repositories.find((item) => item.name === "engine")!;
-    const mission = await finished(
-      window,
-      await start(
-        window,
-        selected,
-        "Both workspaces",
-        selected.repositories.map((item) => item.id),
-      ),
-    );
-
-    const sessionIds: string[] = [];
-
-    for (const marker of ["older-shell", "latest-shell"]) {
-      const opened = await request(window, {
-        type: "open-terminal",
-        missionId: mission.id,
-        repositoryId: engine.id,
-        rows: 24,
-        cols: 80,
-      });
-
-      if (opened.type !== "terminal-opened") throw new Error("Expected real terminal");
-      sessionIds.push(opened.session.id);
-      await request(window, {
-        type: "terminal-input",
-        sessionId: opened.session.id,
-        data: `printf '%s%s\\n' '${marker.split("-")[0]}-' 'shell'\r`,
-      });
-
-      await expect
-        .poll(async () => {
-          const replay = await request(window, {
-            type: "attach-terminal",
-            sessionId: opened.session.id,
-            after: 0,
-          });
-
-          if (replay.type !== "terminal-replay") throw new Error("Expected replay");
-          return replay.replay.events
-            .filter((event) => event.type === "data")
-            .map((event) => event.data)
-            .join("");
-        })
-        .toContain(marker);
-
-      await request(window, { type: "terminate-terminal", sessionId: opened.session.id });
-    }
-
-    await writeFile(
-      path.join(
-        mission.workspaces.find((item) => item.repositoryId === engine.id)!.workspacePath,
-        "README.txt",
-      ),
-      "Migrated diff\n",
-    );
-
-    await window.evaluate((id) => {
-      location.hash = `/missions/${id}`;
-    }, mission.id);
-
-    await addPane(window, "Changes");
-    await window.getByRole("tab", { name: /^engine/ }).click();
-    const changes = () => window.getByRole("region", { name: "engine changes", exact: true });
-    const diff = () => fileDisclosure(changes(), "README.txt").diff;
-    const reviewTrigger = fileDisclosure(changes(), "README.txt").trigger;
-    await openFileDiff(changes(), "README.txt");
-    await reviewTrigger.click();
-
-    await expect(reviewTrigger).toHaveAttribute("aria-expanded", "false");
-
-    await openFileDiff(changes(), "README.txt");
-
-    await expect(diff()).toContainText(/Migrated\sdiff/);
-
-    await desktop.close();
-    await desktop.stopDaemon();
-    execFileSync("node", [
-      "--input-type=module",
-      "-e",
-      `
-      import { DatabaseSync } from 'node:sqlite';
-      const [filename, missionId, repositoryId] = process.argv.slice(1);
-      const db = new DatabaseSync(filename);
-      ${legacyNamesScript}
-      db.exec('BEGIN; ALTER TABLE threads DROP COLUMN layout_json;');
-      db.exec("ALTER TABLE threads ADD COLUMN layout_panel TEXT NOT NULL DEFAULT 'terminal';");
-      db.exec('ALTER TABLE threads ADD COLUMN layout_size REAL NOT NULL DEFAULT 40;');
-      db.exec('ALTER TABLE threads ADD COLUMN layout_repository_id TEXT;');
-      db.prepare("UPDATE threads SET layout_panel = 'changes', layout_size = 37, layout_repository_id = ? WHERE id = ?").run(repositoryId, missionId);
-      db.exec('COMMIT'); db.close();
-      `,
-      path.join(desktop.dataDirectory, "chef.sqlite"),
-      mission.id,
-      engine.id,
-    ]);
-
-    window = await desktop.launch(environment);
-
-    await expect(window).toHaveURL(new RegExp(`#/missions/${mission.id}$`));
-    await expect(diff()).toContainText(/Migrated\sdiff/);
-
-    const migrated = (await snapshot(window)).missions.find(
-      (item) => item.id === mission.id,
-    )!.layout;
-
-    expect(migrated.splits).toEqual([
-      expect.objectContaining({ orientation: "vertical", ratio: 63 }),
-    ]);
-
-    expect(
-      migrated.panes
-        .filter((pane) => pane.kind === "terminal")
-        .map((pane) => pane.sessionId)
-        .sort(),
-    ).toEqual([...sessionIds].sort());
-
-    await addPane(window, "Reopen Terminal 1");
-
-    await expect(
-      window
-        .getByRole("region", { name: "Terminal 1 pane", exact: true })
-        .locator(".xterm-accessibility-tree"),
-    ).toContainText("latest-shell");
-
-    await addPane(window, "Reopen Terminal 2");
-
-    await expect(
-      window
-        .getByRole("region", { name: "Terminal 2 pane", exact: true })
-        .locator(".xterm-accessibility-tree"),
-    ).toContainText("older-shell");
-
-    const restored = (await snapshot(window)).missions.find(
-      (item) => item.id === mission.id,
-    )!.layout;
-
-    await desktop.close();
-    await desktop.stopDaemon();
-    window = await desktop.launch(environment);
-
-    await expect(
-      window
-        .getByRole("region", { name: "Terminal 2 pane", exact: true })
-        .locator(".xterm-accessibility-tree"),
-    ).toContainText("older-shell");
-
-    expect(
-      (await snapshot(window)).missions.find((item) => item.id === mission.id)!.layout,
-    ).toEqual(restored);
-
-    expect(
-      (await snapshot(window)).sessions
-        .filter((item) => item.kind === "terminal" && item.missionId === mission.id)
-        .map((item) => item.id)
-        .sort(),
-    ).toEqual([...sessionIds].sort());
-  });
-});
 
 test("controlled CLI: multiple mentions acquire distinct real worktrees, preserve dirty original checkouts and resume the same thread", async () => {
   await withPiDesktop(async (desktop, pi) => {
@@ -4219,18 +3167,13 @@ ${task}`,
     }
 
     await window.reload();
-    const delegated = window.getByRole("region", { name: "Delegated mission", exact: true });
+    const delegated = delegatedRows(window);
 
     await expect(delegated).toHaveCount(2);
 
-    for (const [index, region] of (await delegated.all()).entries()) {
-      const disclosure = region.getByRole("button", { name: /^.*Delegated mission.*Completed/ });
-
-      await expect(disclosure).toBeVisible();
-
-      await disclosure.click();
-
-      await expect(region.getByText(delegations[index]!.task, { exact: true })).toBeVisible();
+    for (const [index, row] of (await delegated.all()).entries()) {
+      await expect(row).toContainText("Completed");
+      await expect(row).toContainText(delegations[index]!.task);
     }
 
     expect(await events(window, missionId)).toEqual(transcript);
@@ -4278,12 +3221,10 @@ ${task}`,
       location.hash = `/missions/${id}`;
     }, missionId);
 
-    const delegated = window.getByRole("region", { name: "Delegated mission", exact: true });
+    const delegated = delegatedRows(window);
 
     await expect(delegated).toHaveCount(2);
-    await expect(
-      delegated.getByRole("status").filter({ hasText: /^Delegated mission · Running$/ }),
-    ).toHaveCount(2);
+    await expect(delegated.filter({ hasText: "In progress" })).toHaveCount(2);
 
     for (const region of await delegated.all())
       await expectLiveDelegatedOutput(region, "Child working until stopped.");
@@ -4314,28 +3255,18 @@ ${task}`,
 
     expect(order.at(-1)).toBe(parentRunId);
 
-    await expect(
-      delegated.getByRole("button", { name: /^.*Delegated mission.*Stopped/ }),
-    ).toHaveCount(2);
+    await expect(delegated.filter({ hasText: "Stopped" })).toHaveCount(2);
 
     await expect(window.getByRole("status").filter({ hasText: /^Agent stopped$/ })).toBeVisible();
 
     for (const region of await delegated.all()) {
-      await region
-        .getByRole("button", { name: "Delegated mission · Stopped", exact: true })
-        .click();
-
-      await expect(region.getByText("Child working until stopped.", { exact: true })).toBeVisible();
+      await expectLiveDelegatedOutput(region, "Child working until stopped.");
     }
 
     await window.reload();
 
     for (const region of await delegated.all()) {
-      await region
-        .getByRole("button", { name: "Delegated mission · Stopped", exact: true })
-        .click();
-
-      await expect(region.getByText("Child working until stopped.", { exact: true })).toBeVisible();
+      await expectLiveDelegatedOutput(region, "Child working until stopped.");
     }
 
     await request(window, {
@@ -4442,12 +3373,10 @@ ${delegations[1]!.task}`,
       location.hash = `/missions/${id}`;
     }, missionId);
 
-    const delegated = window.getByRole("region", { name: "Delegated mission", exact: true });
+    const delegated = delegatedRows(window);
 
     await expect(delegated).toHaveCount(2);
-    await expect(
-      delegated.getByRole("status").filter({ hasText: /^Delegated mission · Running$/ }),
-    ).toHaveCount(0);
+    await expect(delegated.filter({ hasText: "In progress" })).toHaveCount(0);
 
     await expect(window.getByRole("region", { name: "Agent approval" })).toHaveCount(0);
     await expect(window.getByRole("status").filter({ hasText: /^Agent stopped$/ })).toBeVisible();
@@ -4619,13 +3548,9 @@ ${task}`,
       location.hash = `/missions/${id}`;
     }, missionId);
 
-    const delegated = () => window.getByRole("region", { name: "Delegated mission", exact: true });
+    const delegated = () => delegatedRows(window);
 
-    await expect(
-      delegated()
-        .getByRole("status")
-        .filter({ hasText: /^Delegated mission · Running$/ }),
-    ).toBeVisible();
+    await expect(delegated().filter({ hasText: "In progress" })).toBeVisible();
 
     await expectLiveDelegatedOutput(delegated(), "before-close");
 
@@ -4665,11 +3590,7 @@ ${task}`,
       location.hash = `/missions/${id}`;
     }, missionId);
 
-    await expect(
-      delegated()
-        .getByRole("status")
-        .filter({ hasText: /^Delegated mission · Running$/ }),
-    ).toBeVisible();
+    await expect(delegated().filter({ hasText: "In progress" })).toBeVisible();
 
     await expectLiveDelegatedOutput(delegated(), "before-close while-closed");
 
@@ -4677,19 +3598,14 @@ ${task}`,
 
     pi.server.release("reopened");
 
-    await expect(
-      delegated().getByRole("button", { name: /^.*Delegated mission.*Completed/ }),
-    ).toBeVisible();
+    await expect(delegated().filter({ hasText: "Completed" })).toBeVisible();
 
     await finished(window, missionId);
 
-    await delegated()
-      .getByRole("button", { name: "Delegated mission · Completed", exact: true })
-      .click();
-
     const expected = "before-close while-closed after-reopen gated-done";
 
-    await expect(delegated().getByText(expected, { exact: true })).toBeVisible();
+    await expectLiveDelegatedOutput(delegated(), expected);
+
     await expect(
       window.getByRole("status").filter({ hasText: /^Response complete$/ }),
     ).toBeVisible();
@@ -4710,11 +3626,8 @@ ${task}`,
     ).toBe(expected);
 
     await window.reload();
-    await delegated()
-      .getByRole("button", { name: "Delegated mission · Completed", exact: true })
-      .click();
+    await expectLiveDelegatedOutput(delegated(), expected);
 
-    await expect(delegated().getByText(expected, { exact: true })).toBeVisible();
     expect(await events(window, missionId)).toEqual(transcript);
   });
 });
@@ -4791,18 +3704,11 @@ ${task}`,
               ).toHaveLength(1);
             }
 
-            const delegated = window.getByRole("region", {
-              name: "Delegated mission",
-              exact: true,
-            });
+            const delegated = delegatedRows(window);
 
-            await expect(
-              delegated.getByRole("button", { name: /^.*Delegated mission.*Interrupted/ }),
-            ).toBeVisible();
+            await expect(delegated.filter({ hasText: "Stopped" })).toBeVisible();
 
-            await expect(
-              delegated.getByRole("status").filter({ hasText: /^Delegated mission · Running$/ }),
-            ).toHaveCount(0);
+            await expect(delegated.filter({ hasText: "In progress" })).toHaveCount(0);
 
             await expect(
               window.getByRole("status").filter({ hasText: /^Agent interrupted$/ }),
@@ -5066,585 +3972,6 @@ test("released historical Mission migration preserves Project, route, Session id
   });
 });
 
-test("Mission header controls preparation, hidden approvals, real Git refresh and the existing terminal without losing drafts", async () => {
-  test.skip(
-    process.platform === "win32",
-    "Uses the isolated POSIX controlled native CLI and shell",
-  );
-
-  test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    const bin = await isolatedBin(desktop.directory);
-    const { directory: gitDirectory, gate: gitGate } = await gatedGit(
-      desktop.directory,
-      "preparation",
-    );
-
-    const repository = path.join(desktop.directory, "header-repository");
-    await commitFixture(repository);
-    const secondRepository = path.join(desktop.directory, "header-secondary");
-    await commitFixture(secondRepository);
-    await writeFile(path.join(repository, "README.txt"), "Uncommitted work stays here\n");
-    await writeFile(path.join(repository, "untracked.txt"), "Untracked work stays here\n");
-    const dirty = git(repository, "status", "--porcelain");
-    pi.server.script("fixture:approval-gated", (turn, step) =>
-      step === 0
-        ? {
-            chunks: [{ hold: isResumed(turn) ? "followup-approval" : "approval" }],
-            toolCall: { name: "bash", arguments: { command: "printf controlled-fixture" } },
-          }
-        : approvalScript("printf controlled-fixture")(turn, step),
-    );
-
-    const window = await desktop.launch({
-      PATH: `${gitDirectory}${path.delimiter}${bin}`,
-      CHEF_NODE_EXECUTABLE: process.execPath,
-      SHELL: "/bin/sh",
-      ENV: "/dev/null",
-    });
-
-    await piAccount(window);
-
-    await window.emulateMedia({ reducedMotion: "reduce" });
-    const selected = await project(window, [repository, secondRepository]);
-    await setApprovalMode(window, "ask");
-    await window.getByRole("link", { name: "New mission", exact: true }).click();
-    const projectChoice = window.getByRole("combobox", {
-      name: "Project",
-      exact: true,
-    });
-
-    const prompt = window.getByRole("combobox", {
-      name: "Prompt",
-      exact: true,
-    });
-
-    const workspaceChoice = window.getByRole("button", { name: /^Workspace: / });
-    const accountChoice = window.getByRole("button", { name: /^Model: / });
-    const startButton = window.getByRole("button", {
-      name: "Start thread",
-      exact: true,
-    });
-
-    await expect(accountChoice).toHaveAccessibleName(/^Model: Fixture Lab/);
-
-    await projectChoice.focus();
-    await window.keyboard.press("Tab");
-
-    await expect(prompt).toBeFocused();
-
-    await prompt.fill("fixture:approval-gated");
-
-    await window.keyboard.press("Tab");
-
-    await expect(window.getByRole("button", { name: "Attach files", exact: true })).toBeFocused();
-
-    await window.keyboard.press("Tab");
-
-    await expect(
-      window.getByRole("button", { name: "Rephrase prompt", exact: true }),
-    ).toBeFocused();
-
-    await window.keyboard.press("Tab");
-
-    await expect(accountChoice).toBeFocused();
-
-    await window.keyboard.press("Tab");
-
-    await expect(startButton).toBeFocused();
-
-    await window.keyboard.press("Tab");
-
-    await expect(workspaceChoice).toBeFocused();
-
-    await workspaceChoice.press("Enter");
-    await window.getByRole("menuitemradio", { name: "Existing checkout", exact: true }).click();
-
-    await expect(workspaceChoice).toHaveAccessibleName("Workspace: Existing checkout");
-
-    await workspaceChoice.focus();
-    await window.keyboard.press("Shift+Tab");
-
-    await expect(startButton).toBeFocused();
-
-    await runEffect(
-      Effect.tryPromise({
-        try: async () => {
-          await writeFile(`${gitGate}.armed`, "");
-          await startButton.press("Enter");
-
-          await expect
-            .poll(async () => readFile(`${gitGate}.waiting`, "utf8").catch(() => null))
-            .toMatch(/^\d+$/);
-
-          const [preparing] = (await snapshot(window)).missions;
-
-          expect(preparing).toMatchObject({ mode: "checkout", workspaces: [] });
-          expect(
-            (await events(window, preparing!.id))
-              .filter((event) => event.type === "run-status")
-              .map((event) => event.status),
-          ).toEqual(["preparing"]);
-
-          expect(pi.server.conversationRequests()).toEqual([]);
-
-          await desktop.screenshot(test.info().outputPath("mission-ui-native-start-pending.png"));
-          await writeFile(`${gitGate}.released`, "");
-
-          const stop = window.getByRole("button", {
-            name: "Stop agent",
-            exact: true,
-          });
-
-          await expect(stop).toBeEnabled();
-
-          const liveStatus = window
-            .locator("header")
-            .filter({ has: window.getByRole("button", { name: "Add pane", exact: true }) })
-            .getByRole("status");
-
-          await expect(liveStatus).toHaveCount(1);
-
-          const liveOwner = await liveStatus.elementHandle();
-
-          if (!liveOwner) throw new Error("Expected the native header live status before approval");
-          const draft = window.getByRole("combobox", {
-            name: "Message",
-            exact: true,
-          });
-
-          await expect(liveStatus).toHaveText("Agent responding…");
-
-          await draft.fill("Preserve my hidden Thread draft");
-          await window
-            .getByRole("button", { name: "Pane actions for Thread", exact: true })
-            .click();
-
-          await window.getByRole("menuitem", { name: "Close pane", exact: true }).click();
-
-          await expect(
-            window.getByRole("region", { name: "Mission thread", exact: true }),
-          ).toHaveCount(0);
-
-          const parkedChat = window.getByRole("region", {
-            name: "Mission thread",
-            exact: true,
-            includeHidden: true,
-          });
-
-          await expect(parkedChat).toHaveCount(1);
-          expect(
-            await parkedChat.evaluate((node) => Boolean(node.closest("[hidden][inert]"))),
-          ).toBe(true);
-
-          pi.server.release("approval");
-
-          await expect(liveStatus).toHaveText("Waiting for your approval");
-          expect(await liveOwner.evaluate((node) => node.isConnected)).toBe(true);
-
-          const approval = window.getByRole("region", {
-            name: "Agent approval",
-            exact: true,
-          });
-
-          await expect(approval).toHaveCount(0);
-
-          const mission = (await snapshot(window)).missions[0]!;
-          const workspace = window.getByRole("region", {
-            name: "Mission workspaces",
-            exact: true,
-          });
-
-          const workspacesTrigger = window
-            .locator("header")
-            .getByRole("button", { name: /^Mission workspaces:/ });
-
-          await workspacesTrigger.click();
-
-          await expect(
-            workspace.getByRole("note").getByText("Existing checkout", { exact: true }),
-          ).toBeVisible();
-
-          await window.keyboard.press("Escape");
-
-          await expect(workspace).toHaveCount(0);
-          expect(git(repository, "status", "--porcelain")).toBe(dirty);
-
-          await addPane(window, "Terminal");
-
-          expect(
-            (await snapshot(window)).sessions.filter((session) => session.kind === "terminal"),
-          ).toHaveLength(0);
-
-          const terminalWorkspace = window.getByRole("combobox", {
-            name: "Workspace for Terminal 1",
-            exact: true,
-          });
-
-          await expect(terminalWorkspace).toBeEnabled();
-
-          await terminalWorkspace.click();
-          await window.getByRole("option", { name: "header-repository", exact: true }).click();
-          const terminal = window.getByRole("region", {
-            name: "Terminal",
-            exact: true,
-          });
-
-          const showTerminal = async () => {
-            const tab = window.getByRole("tab", { name: "Terminal 1", exact: true });
-
-            if ((await tab.count()) > 0) await tab.click();
-            else await addPane(window, "Reopen Terminal 1");
-
-            await expect(terminal).toBeVisible();
-          };
-
-          await terminalInput(
-            terminal,
-            'printf \'\\nHEADER_SHELL_%s\\nHEADER_CWD_%s\\n\' "$$" "$PWD"',
-          );
-
-          await expect(terminal).toContainText(/HEADER_SHELL_\d+/);
-          await expect(terminal).toContainText(`HEADER_CWD_${await realpath(repository)}`);
-
-          const shellPid = (await terminal.innerText()).match(/HEADER_SHELL_(\d+)/)?.[1];
-
-          if (!shellPid) throw new Error("Expected the actual owned shell PID in terminal output");
-          const shell = (await snapshot(window)).sessions.find(
-            (session) => session.kind === "terminal",
-          )!;
-
-          const review = window.getByRole("button", {
-            name: "Review pending approval",
-            exact: true,
-          });
-
-          await expectReachableWithoutScrolling(review);
-          await review.focus();
-          await review.press("Enter");
-
-          await expect(approval).toBeFocused();
-          await expect(draft).toHaveText("Preserve my hidden Thread draft");
-
-          await window
-            .getByRole("button", { name: "Pane actions for Thread", exact: true })
-            .click();
-
-          await window.getByRole("menuitem", { name: "Close pane", exact: true }).click();
-
-          for (const theme of ["Light", "Dark"]) {
-            await desktop.resize(1280, 900);
-            await window.getByRole("link", { name: "Settings", exact: true }).click();
-            await window.getByRole("link", { name: "Appearance", exact: true }).click();
-            await window
-              .getByRole("group", { name: "Color theme" })
-              .getByRole("button", { name: theme, exact: true })
-              .click();
-
-            await window.evaluate((id) => {
-              location.hash = `/missions/${id}`;
-            }, mission.id);
-
-            for (const zoom of [1, 2]) {
-              await desktop.resize(720, 600, zoom);
-              await expectReachableWithoutScrolling(
-                window.getByRole("heading", { name: mission.name, exact: true }),
-              );
-
-              await expectReachableWithoutScrolling(
-                window.getByRole("link", { name: selected.name, exact: true }),
-              );
-
-              await desktop.screenshot(
-                test
-                  .info()
-                  .outputPath(
-                    `mission-ui-header-${theme.toLowerCase()}-${zoom === 2 ? "200-percent" : "narrow"}.png`,
-                  ),
-              );
-
-              for (const control of [review, stop, workspacesTrigger]) {
-                await expectReachableWithoutScrolling(control);
-              }
-
-              if (zoom === 2) {
-                await workspacesTrigger.focus();
-                await workspacesTrigger.press("Enter");
-
-                await expect(workspace).toBeVisible();
-
-                await expectReachableWithoutScrolling(
-                  workspace.getByRole("button", { name: "Refresh", exact: true }),
-                );
-
-                await desktop.screenshot(
-                  test
-                    .info()
-                    .outputPath(`mission-ui-workspaces-${theme.toLowerCase()}-200-percent.png`),
-                );
-
-                for (const [name, directory] of [
-                  ["header-repository", repository],
-                  ["header-secondary", secondRepository],
-                ] as const) {
-                  const input = workspace.getByRole("textbox", {
-                    name: `Workspace path for ${name}`,
-                    exact: true,
-                  });
-
-                  await input.focus();
-
-                  await expect(input).toHaveAttribute("readonly", "");
-                  await expect(input).toHaveValue(await realpath(directory));
-                  await expect
-                    .poll(() =>
-                      input.evaluate((element: HTMLInputElement) =>
-                        element.value.slice(element.selectionStart ?? 0, element.selectionEnd ?? 0),
-                      ),
-                    )
-                    .toBe(await realpath(directory));
-
-                  await expectReachableWithoutScrolling(input);
-
-                  await expect
-                    .poll(() =>
-                      workspace.evaluate(
-                        (element) =>
-                          element.getBoundingClientRect().right <= innerWidth &&
-                          element.scrollWidth <= element.clientWidth,
-                      ),
-                    )
-                    .toBe(true);
-                }
-
-                await window.keyboard.press("Escape");
-
-                await expect(workspace).toHaveCount(0);
-                await expect(workspacesTrigger).toBeFocused();
-              }
-
-              await expect
-                .poll(() =>
-                  window
-                    .locator("#main-content")
-                    .evaluate((element) => element.scrollWidth <= element.clientWidth),
-                )
-                .toBe(true);
-
-              await showTerminal();
-
-              await expect(terminal).toBeInViewport();
-
-              const marker = `SMALL_${theme}_${zoom}_`;
-              await terminalInput(terminal, `printf '\\n${marker}%s\\n' "$$"`);
-
-              await expect(terminal).toContainText(`${marker}${shellPid}`);
-
-              await desktop.screenshot(
-                test.info().outputPath(`mission-ui-terminal-${theme.toLowerCase()}-${zoom}.png`),
-              );
-            }
-          }
-
-          await desktop.resize(1280, 900);
-          await review.focus();
-          await expectReachableWithoutScrolling(review);
-          await review.press("Enter");
-
-          await expect(approval).toBeFocused();
-
-          await expectReachableWithoutScrolling(
-            approval.getByRole("heading", { name: "Run command", exact: true }),
-          );
-
-          await desktop.screenshot(
-            test.info().outputPath("mission-ui-hidden-approval-request.png"),
-          );
-
-          const transcript = window.getByRole("region", {
-            name: "Thread transcript",
-            exact: true,
-          });
-
-          await transcript.focus();
-          await transcript.press("PageDown");
-          await expectReachableWithoutScrolling(approval.getByText("Bash", { exact: true }));
-
-          await desktop.screenshot(test.info().outputPath("mission-ui-hidden-approval-tool.png"));
-          await transcript.press("PageDown");
-          await transcript.press("PageDown");
-          await expectReachableWithoutScrolling(approval.locator("pre").first());
-          await desktop.screenshot(
-            test.info().outputPath("mission-ui-hidden-approval-command.png"),
-          );
-
-          await approval.focus();
-          await approval.press("Tab");
-          await window.keyboard.press("Tab");
-          const deny = approval.getByRole("button", { name: "Deny", exact: true });
-
-          await expect(deny).toBeFocused();
-
-          await expectReachableWithoutScrolling(deny);
-          await expectReachableWithoutScrolling(
-            approval.getByRole("button", { name: "Allow once", exact: true }),
-          );
-
-          await desktop.screenshot(
-            test.info().outputPath("mission-ui-hidden-approval-control.png"),
-          );
-
-          git(repository, "checkout", "-b", "changed-outside-chef");
-          await workspacesTrigger.focus();
-          await expectReachableWithoutScrolling(workspacesTrigger);
-          await workspacesTrigger.press("Enter");
-          const refresh = workspace.getByRole("button", {
-            name: "Refresh",
-            exact: true,
-          });
-
-          await expect(refresh).toBeEnabled();
-
-          await refresh.focus();
-          await expectReachableWithoutScrolling(refresh);
-          await refresh.press("Enter");
-
-          await expect(workspace.getByText("changed-outside-chef", { exact: true })).toBeVisible();
-          await expect(workspacesTrigger).toContainText("header-repository: changed-outside-chef");
-
-          const checkoutPath = await realpath(repository);
-
-          await expect
-            .poll(
-              async () =>
-                (await snapshot(window)).missions
-                  .find((item) => item.id === mission.id)
-                  ?.workspaces.find((item) => item.workspacePath === checkoutPath)?.branch,
-            )
-            .toBe("changed-outside-chef");
-
-          const pathInput = workspace.getByRole("textbox", {
-            name: "Workspace path for header-repository",
-            exact: true,
-          });
-
-          await expect(pathInput).toHaveAttribute("readonly", "");
-
-          await pathInput.focus();
-
-          await expect
-            .poll(() =>
-              pathInput.evaluate((input: HTMLInputElement) =>
-                input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0),
-              ),
-            )
-            .toBe(await realpath(repository));
-
-          await window.keyboard.press("Escape");
-
-          await expect(workspace).toHaveCount(0);
-
-          await stop.focus();
-          await expectReachableWithoutScrolling(stop);
-          await stop.press("Enter");
-          await finished(window, mission.id, "cancelled");
-
-          await expect(stop).toHaveCount(0);
-          expect(
-            (await snapshot(window)).sessions.find((session) => session.id === shell.id),
-          ).toMatchObject({
-            kind: "terminal",
-            status: "running",
-          });
-
-          await showTerminal();
-          await terminalInput(terminal, "printf '\\nALIVE_%s\\n' \"$$\"");
-
-          await expect(terminal).toContainText(`ALIVE_${shellPid}`);
-          expect(
-            (await snapshot(window)).sessions
-              .filter((session) => session.kind === "terminal")
-              .map((session) => session.id),
-          ).toEqual([shell.id]);
-
-          expect(git(repository, "status", "--porcelain")).toBe(dirty);
-
-          await window.getByRole("tab", { name: "Thread", exact: true }).click();
-          const followupLiveOwner = await liveStatus.elementHandle();
-
-          if (!followupLiveOwner)
-            throw new Error("Expected the returned Mission view live status before followup");
-
-          await draft.fill("fixture:approval-gated");
-          await draft.press("Enter");
-          await finished(window, mission.id, "running");
-
-          await expect(liveStatus).toHaveText("Agent responding…");
-
-          await window
-            .getByRole("button", { name: "Pane actions for Thread", exact: true })
-            .click();
-
-          await window.getByRole("menuitem", { name: "Close pane", exact: true }).click();
-
-          await expect(
-            window.getByRole("region", { name: "Mission thread", exact: true }),
-          ).toHaveCount(0);
-
-          await expect(parkedChat).toHaveCount(1);
-          expect(
-            await parkedChat.evaluate((node) => Boolean(node.closest("[hidden][inert]"))),
-          ).toBe(true);
-
-          pi.server.release("followup-approval");
-
-          await expect(liveStatus).toHaveText("Waiting for your approval");
-          expect(await followupLiveOwner.evaluate((node) => node.isConnected)).toBe(true);
-
-          await desktop.screenshot(test.info().outputPath("mission-ui-parked-approval-live.png"));
-          await expectReachableWithoutScrolling(review);
-          await review.focus();
-          await review.press("Enter");
-
-          await expect(approval).toBeFocused();
-
-          await deny.focus();
-          await expectReachableWithoutScrolling(deny);
-          await deny.press("Enter");
-          await finished(window, mission.id);
-
-          await expect(approval).toHaveCount(0);
-          await expect(liveStatus).toHaveText("Response complete");
-          expect(await followupLiveOwner.evaluate((node) => node.isConnected)).toBe(true);
-
-          await desktop.screenshot(
-            test.info().outputPath("mission-ui-denied-approval-complete.png"),
-          );
-
-          const resolved = (await events(window, mission.id)).filter(
-            (event) => event.type === "approval-resolved",
-          );
-
-          expect(resolved.at(-1)?.decision).toBe("deny");
-
-          await desktop.resize(1280, 900);
-          await showTerminal();
-          await stopTerminal(window, terminal);
-        },
-        catch: (error) => error,
-      }).pipe(
-        Effect.ensuring(
-          Effect.promise(async () => {
-            await writeFile(`${gitGate}.released`, "");
-            pi.server.release("approval");
-            pi.server.release("followup-approval");
-          }),
-        ),
-      ),
-    );
-  });
-});
-
 test("New Mission onboarding and restored empty Mission offer real recovery destinations", async () => {
   test.skip(process.platform === "win32", "Uses the isolated POSIX controlled native CLI");
   await withPiDesktop(async (desktop) => {
@@ -5752,7 +4079,7 @@ test("New Mission onboarding and restored empty Mission offer real recovery dest
       received.some((event) => event.type === "message-start" && event.role === "assistant"),
     ).toBe(true);
 
-    await expect(thread.getByRole("article", { name: "Pi message", exact: true })).toBeVisible();
+    await expect(thread.getByRole("article", { name: "Chef message", exact: true })).toBeVisible();
 
     await window.evaluate((id) => {
       location.hash = `/missions/${id}`;
@@ -5782,7 +4109,7 @@ test("New Mission onboarding and restored empty Mission offer real recovery dest
 
     for (const theme of ["Light", "Dark"]) {
       await desktop.resize(1280, 900);
-      await window.getByRole("link", { name: "Settings", exact: true }).click();
+      await openMoreLink(window, "Settings");
       await window.getByRole("link", { name: "Appearance", exact: true }).click();
       await window
         .getByRole("group", { name: "Color theme" })
@@ -5887,7 +4214,7 @@ test("Mission Refresh preserves Git inspection errors but uses only global Recon
     const workspace = window.getByRole("region", { name: "Mission workspaces", exact: true });
     const workspacesTrigger = window
       .locator("header")
-      .getByRole("button", { name: /^Mission workspaces:/ });
+      .getByRole("button", { name: "Mission details", exact: true });
 
     const refresh = workspace.getByRole("button", { name: "Refresh", exact: true });
     const draft = window.getByRole("combobox", { name: "Message", exact: true });
@@ -5911,7 +4238,6 @@ test("Mission Refresh preserves Git inspection errors but uses only global Recon
           await refresh.press("Enter");
 
           await expect(workspace.getByRole("alert")).toBeVisible();
-          await expect(workspacesTrigger).toContainText("Refresh failed");
 
           await desktop.stopDaemon();
 
@@ -5930,7 +4256,6 @@ test("Mission Refresh preserves Git inspection errors but uses only global Recon
           await window.keyboard.press("Enter");
 
           await expect(service).toBeHidden();
-          await expect(workspacesTrigger).toContainText("Refresh failed");
 
           await workspacesTrigger.click();
 
@@ -5940,7 +4265,6 @@ test("Mission Refresh preserves Git inspection errors but uses only global Recon
           await refresh.press("Enter");
 
           await expect(workspace.getByRole("alert")).toHaveCount(0);
-          await expect(workspacesTrigger).not.toContainText("Refresh failed");
           await expect(refresh).toBeEnabled();
 
           await writeFile(`${gitGate}.armed`, "");
@@ -5972,7 +4296,6 @@ test("Mission Refresh preserves Git inspection errors but uses only global Recon
           await window.keyboard.press("Enter");
 
           await expect(service).toBeHidden();
-          await expect(workspacesTrigger).not.toContainText("Refresh failed");
 
           await workspacesTrigger.click();
 
@@ -6000,181 +4323,6 @@ test("Mission Refresh preserves Git inspection errors but uses only global Recon
           }),
         ),
       ),
-    );
-  });
-});
-
-test("parked Thread announces a delegated child approval without changing its running parent's status", async () => {
-  test.skip(process.platform === "win32", "Uses the isolated POSIX controlled native CLI");
-  await withPiDesktop(async (desktop, pi) => {
-    const repository = path.join(desktop.directory, "child-approval-repository");
-    await commitFixture(repository);
-    const task = "Inspect the controlled child";
-    delegateScript(pi.server, "Delegate the child that asks", [{ task, tools: ["Bash"] }]);
-    pi.server.script(
-      `Delegated mission:
-${task}`,
-      (turn, step) =>
-        step === 0
-          ? {
-              chunks: [{ hold: "child-approval" }],
-              toolCall: { name: "bash", arguments: { command: "printf controlled-child-fixture" } },
-            }
-          : approvalScript("printf controlled-child-fixture")(turn, step),
-    );
-
-    const window = await desktop.launch();
-
-    const selected = await project(window, [repository]);
-    const missionId = await start(window, selected, "Delegate the child that asks", [
-      selected.repositories[0]!.id,
-    ]);
-
-    await window.evaluate((id) => {
-      location.hash = `/missions/${id}`;
-    }, missionId);
-
-    const approval = window.getByRole("region", { name: "Agent approval", exact: true });
-    const allow = approval.getByRole("button", { name: "Allow once", exact: true });
-
-    await expect(approval.getByText(task, { exact: true })).toBeVisible();
-
-    await allow.focus();
-    await expectReachableWithoutScrolling(allow);
-    await allow.press("Enter");
-
-    const durableRuns = (): Array<{ id: string; parentRunId: string | null; status: string }> =>
-      JSON.parse(
-        execFileSync(
-          process.execPath,
-          [
-            "--input-type=module",
-            "-e",
-            `import { DatabaseSync } from "node:sqlite";
-            const db = new DatabaseSync(process.argv[1], { readOnly: true });
-            const rows = db.prepare("SELECT id, parent_run_id AS parentRunId, status FROM thread_runs WHERE mission_id = ?").all(process.argv[2]);
-            db.close();
-            process.stdout.write(JSON.stringify(rows));`,
-            path.join(desktop.dataDirectory, "chef.sqlite"),
-            missionId,
-          ],
-          { encoding: "utf8" },
-        ),
-      );
-
-    await runEffect(
-      Effect.tryPromise({
-        try: async () => {
-          await expect
-            .poll(() => durableRuns().filter((run) => run.parentRunId !== null))
-            .toHaveLength(1);
-
-          const parent = durableRuns().find((run) => run.parentRunId === null)!;
-          const child = durableRuns().find((run) => run.parentRunId === parent.id)!;
-
-          await expect
-            .poll(() => durableRuns().map((run) => run.status))
-            .toEqual(["running", "running"]);
-
-          const liveStatus = window
-            .locator("header")
-            .filter({ has: window.getByRole("button", { name: "Add pane", exact: true }) })
-            .getByRole("status");
-
-          await expect(liveStatus).toHaveCount(1);
-          await expect(liveStatus).toHaveText("Agent responding…");
-
-          const liveOwner = await liveStatus.elementHandle();
-
-          if (!liveOwner)
-            throw new Error("Expected the parent header live owner before child approval");
-
-          await window
-            .getByRole("button", { name: "Pane actions for Thread", exact: true })
-            .click();
-
-          await window.getByRole("menuitem", { name: "Close pane", exact: true }).click();
-
-          await expect(
-            window.getByRole("region", { name: "Mission thread", exact: true }),
-          ).toHaveCount(0);
-
-          const parked = window.getByRole("region", {
-            name: "Mission thread",
-            exact: true,
-            includeHidden: true,
-          });
-
-          expect(await parked.evaluate((node) => Boolean(node.closest("[hidden][inert]")))).toBe(
-            true,
-          );
-
-          pi.server.release("child-approval");
-
-          await expect
-            .poll(() => durableRuns().find((run) => run.id === child.id)?.status)
-            .toBe("awaiting-approval");
-
-          expect(durableRuns().find((run) => run.id === parent.id)?.status).toBe("running");
-
-          const review = window.getByRole("button", {
-            name: "Review pending approval",
-            exact: true,
-          });
-
-          await expectReachableWithoutScrolling(review);
-          await writeFile(
-            test.info().outputPath("mission-ui-child-approval-live.json"),
-            JSON.stringify({
-              runs: durableRuns(),
-              liveText: await liveStatus.textContent(),
-              liveOwnerConnected: await liveOwner.evaluate((node) => node.isConnected),
-            }),
-          );
-
-          await desktop.screenshot(test.info().outputPath("mission-ui-child-approval-parked.png"));
-
-          await expect(liveStatus).toHaveText("Waiting for your approval");
-          expect(await liveOwner.evaluate((node) => node.isConnected)).toBe(true);
-
-          await review.focus();
-          await review.press("Enter");
-
-          await expect(approval).toBeFocused();
-
-          const deny = approval.getByRole("button", { name: "Deny", exact: true });
-          await deny.focus();
-          await expectReachableWithoutScrolling(deny);
-          await desktop.screenshot(test.info().outputPath("mission-ui-child-approval-deny.png"));
-          await deny.press("Enter");
-          await finished(window, missionId);
-          const completed = durableRuns();
-
-          expect(completed.find((run) => run.id === parent.id)).toMatchObject({
-            parentRunId: null,
-            status: "completed",
-          });
-
-          expect(completed.find((run) => run.id === child.id)).toMatchObject({
-            parentRunId: parent.id,
-            status: "completed",
-          });
-
-          expect(
-            (await events(window, missionId)).find(
-              (event) => event.type === "approval-resolved" && event.runId === child.id,
-            ),
-          ).toMatchObject({ decision: "deny" });
-
-          await expect(liveStatus).toHaveText("Response complete");
-          expect(await liveOwner.evaluate((node) => node.isConnected)).toBe(true);
-
-          await desktop.screenshot(
-            test.info().outputPath("mission-ui-child-approval-complete.png"),
-          );
-        },
-        catch: (error) => error,
-      }).pipe(Effect.ensuring(Effect.sync(() => pi.server.release("child-approval")))),
     );
   });
 });
@@ -6210,12 +4358,13 @@ test("sidebar Missions show last activity and unread state, rename from the cont
 
     await expect(
       sidebar.getByRole("link", { name: opened.name, exact: true }),
-    ).toHaveAccessibleDescription(/^Last activity /);
+    ).toHaveAccessibleDescription(`${opened.name} · Completed · No pull request`);
 
     const row = sidebar.getByRole("link", { name: other.name, exact: true });
 
-    await expect(row).toHaveAccessibleDescription(/^Unread\. Last activity /);
-    await expect(row).toContainText("now");
+    await expect(row).toHaveAccessibleDescription(
+      `${other.name} · Completed · No pull request · Finished since you last looked`,
+    );
 
     await row.hover();
     await window
@@ -6225,7 +4374,7 @@ test("sidebar Missions show last activity and unread state, rename from the cont
     await window.getByRole("menuitem", { name: "Mark as read", exact: true }).click();
 
     await expect.poll(async () => (await mission(otherId)).lastReadAt).toBe(other.lastActivityAt);
-    await expect(row).toHaveAccessibleDescription(/^Last activity /);
+    await expect(row).toHaveAccessibleDescription(`${other.name} · Completed · No pull request`);
 
     await row.click({ button: "right" });
     await window.getByRole("menuitem", { name: "Rename", exact: true }).click();
@@ -6893,275 +5042,5 @@ test("a sidebar Mission is deleted permanently from its context menu and leaves 
 
     expect(missions).toContain(keptId);
     expect(missions).not.toContain(doomedId);
-  });
-});
-
-test("Mission pane tabs reorder by drag and by keyboard and keep their order after a reload", async () => {
-  test.skip(process.platform === "win32", "Uses POSIX Git fixtures");
-  await withPiDesktop(async (desktop) => {
-    const repository = path.join(desktop.directory, "engine");
-
-    await commitFixture(repository);
-    const window = await desktop.launch();
-
-    const selected = await project(window, [repository]);
-    const engine = selected.repositories[0]!;
-    const mission = await finished(
-      window,
-      await start(window, selected, "Reorder tabs", [engine.id]),
-    );
-
-    const saved = await request(window, {
-      type: "set-mission-layout",
-      missionId: mission.id,
-      layout: {
-        rootId: "main",
-        panes: [
-          { id: "thread", kind: "thread", repositoryId: null, sessionId: null },
-          { id: "changes", kind: "changes", repositoryId: engine.id, sessionId: null },
-          { id: "terminal", kind: "terminal", repositoryId: engine.id, sessionId: null },
-        ],
-        groups: [{ id: "main", tabIds: ["thread", "changes", "terminal"], activeTabId: "thread" }],
-        splits: [],
-      },
-    });
-
-    expect(saved.type).not.toBe("error");
-
-    await window.evaluate((id) => {
-      location.hash = `/missions/${id}`;
-    }, mission.id);
-
-    const tabs = window.getByRole("tablist", { name: "Tabs for Thread", exact: true });
-    const tab = (name: string) => tabs.getByRole("tab", { name, exact: true });
-    const order = () => tabs.getByRole("tab").allInnerTexts();
-    const savedOrder = async () =>
-      (await snapshot(window)).missions.find((item) => item.id === mission.id)!.layout.groups[0]!
-        .tabIds;
-
-    await expect.poll(order).toEqual(["Thread", "Changes 1", "Terminal 1"]);
-
-    await tab("Thread").dragTo(tab("Terminal 1"), { targetPosition: { x: 50, y: 10 } });
-
-    await expect.poll(order).toEqual(["Changes 1", "Terminal 1", "Thread"]);
-    await expect(tab("Thread")).toHaveAttribute("aria-selected", "true");
-    await expect.poll(savedOrder).toEqual(["changes", "terminal", "thread"]);
-
-    await tab("Changes 1").focus();
-    await tab("Changes 1").press("Alt+Shift+ArrowRight");
-
-    await expect.poll(order).toEqual(["Terminal 1", "Changes 1", "Thread"]);
-    await expect(tab("Changes 1")).toBeFocused();
-    await expect(tab("Thread")).toHaveAttribute("aria-selected", "true");
-    await expect(window.getByRole("status", { name: "Pane tab movement", exact: true })).toHaveText(
-      "Changes 1 moved to position 2 of 3.",
-    );
-
-    await expect.poll(savedOrder).toEqual(["terminal", "changes", "thread"]);
-
-    await window.reload();
-
-    await expect.poll(order).toEqual(["Terminal 1", "Changes 1", "Thread"]);
-    await expect(tab("Thread")).toHaveAttribute("aria-selected", "true");
-  });
-});
-
-test("Mission workspace moves tabs between panes and into new panes without restarting their sessions", async () => {
-  test.skip(process.platform === "win32", "Uses a real POSIX shell");
-  test.setTimeout(120_000);
-  await withPiDesktop(async (desktop) => {
-    const repository = path.join(desktop.directory, "engine");
-    await commitFixture(repository);
-    const environment = {
-      SHELL: "/bin/sh",
-      ENV: "/dev/null",
-    };
-
-    let window = await desktop.launch(environment);
-    const selected = await project(window, [repository]);
-    const mission = await finished(
-      window,
-      await start(window, selected, "Work in @engine", [selected.repositories[0]!.id]),
-    );
-
-    const layoutOf = async () =>
-      (await snapshot(window)).missions.find((item) => item.id === mission.id)!.layout;
-
-    const pane = (title: string) =>
-      window.getByRole("region", { name: `${title} pane`, exact: true });
-
-    const tab = (title: string) => window.getByRole("tab", { name: title, exact: true });
-    const output = () => window.locator(".xterm-accessibility-tree");
-    const movement = window.getByRole("status", { name: "Pane tab movement", exact: true });
-    const paneMovement = window.getByRole("status", { name: "Pane movement", exact: true });
-    const terminalSessions = async () =>
-      (await snapshot(window)).sessions.filter(
-        (item) => item.kind === "terminal" && item.missionId === mission.id,
-      );
-
-    const dragTabTo = async (title: string, point: () => Promise<{ x: number; y: number }>) => {
-      const bounds = (await tab(title).boundingBox())!;
-      const x = bounds.x + bounds.width / 2;
-      const y = bounds.y + bounds.height / 2;
-      await window.mouse.move(x, y);
-      await window.mouse.down();
-      await window.mouse.move(x + 12, y, { steps: 3 });
-      const target = await point();
-      await window.mouse.move(target.x, target.y, { steps: 8 });
-      await window.mouse.move(target.x + 1, target.y);
-    };
-
-    await window.evaluate((id) => {
-      location.hash = `/missions/${id}`;
-    }, mission.id);
-
-    await expect(pane("Thread")).toBeVisible();
-
-    await paneAction(window, "Thread", "Split below");
-    await window.getByRole("button", { name: "Add Terminal tab", exact: true }).click();
-    await terminalInput(
-      pane("Terminal 1"),
-      'CHEF_PANEL=moved; printf \'identity:%s:%s\\n\' "$$" "$CHEF_PANEL"',
-    );
-
-    await expect(output()).toContainText(/identity:\d+:moved/);
-
-    const pid = /identity:(\d+):moved/.exec(await output().innerText())![1]!;
-    const sessions = await terminalSessions();
-
-    expect(sessions).toHaveLength(1);
-
-    await dragTabTo("Terminal 1", async () => {
-      const chat = (await tab("Thread").boundingBox())!;
-
-      return { x: chat.x + chat.width - 4, y: chat.y + chat.height / 2 };
-    });
-
-    await expect(pane("Thread").locator("[data-tab][data-drop]")).toHaveCount(1);
-
-    await window.mouse.up();
-
-    await expect(movement).toHaveText("Terminal 1 moved to Thread pane.");
-    await expect(pane("Terminal 1")).toBeVisible();
-    await expect(pane("Thread")).toHaveCount(0);
-    await expect(tab("Terminal 1")).toBeFocused();
-    await expect
-      .poll(async () => (await layoutOf()).groups.map((group) => group.tabIds.length))
-      .toEqual([2]);
-
-    const merged = await layoutOf();
-
-    expect(merged.splits).toEqual([]);
-    expect(merged.groups[0]!.tabIds[0]).toBe(
-      merged.panes.find((item) => item.kind === "thread")!.id,
-    );
-
-    expect(merged.groups[0]!.activeTabId).toBe(merged.groups[0]!.tabIds[1]);
-
-    await terminalInput(pane("Terminal 1"), 'printf \'attached:%s:%s\\n\' "$$" "$CHEF_PANEL"');
-
-    await expect(output()).toContainText(`attached:${pid}:moved`);
-
-    await dragTabTo("Terminal 1", async () => {
-      const bounds = (await pane("Terminal 1").boundingBox())!;
-
-      return { x: bounds.x + bounds.width - 24, y: bounds.y + bounds.height / 2 };
-    });
-
-    const preview = pane("Terminal 1").getByText("Drop right", { exact: true });
-
-    await expect(preview).toBeInViewport();
-
-    await window.mouse.up();
-
-    await expect(movement).toHaveText("Terminal 1 moved to a new pane right of Thread.");
-    await expect
-      .poll(async () => (await pane("Terminal 1").boundingBox())?.x ?? 0)
-      .toBeGreaterThan((await pane("Thread").boundingBox())!.x);
-
-    const split = await layoutOf();
-
-    expect(split.groups.map((group) => group.tabIds.length)).toEqual([1, 1]);
-    expect(split.splits).toHaveLength(1);
-    expect(split.splits[0]!.orientation).toBe("horizontal");
-
-    await dragTabTo("Terminal 1", async () => {
-      const bounds = (await pane("Terminal 1").boundingBox())!;
-
-      return { x: bounds.x + bounds.width - 24, y: bounds.y + bounds.height / 2 };
-    });
-
-    await expect(pane("Terminal 1").locator("[data-pane-drop-preview]")).toHaveCount(0);
-
-    await window.mouse.up();
-
-    expect(await layoutOf()).toEqual(split);
-
-    await window.getByRole("button", { name: "Pane actions for Terminal 1", exact: true }).click();
-    await window.getByRole("menuitem", { name: "Move tab", exact: true }).click();
-    await window.getByRole("menuitem", { name: "To Thread pane", exact: true }).click();
-
-    await expect(movement).toHaveText("Terminal 1 moved to Thread pane.");
-    await expect(pane("Thread")).toHaveCount(0);
-    await expect
-      .poll(async () => (await layoutOf()).groups.map((group) => group.tabIds.length))
-      .toEqual([2]);
-
-    await window.getByRole("button", { name: "Pane actions for Terminal 1", exact: true }).click();
-    await window.getByRole("menuitem", { name: "Move tab", exact: true }).click();
-    await window.getByRole("menuitem", { name: "To new pane below", exact: true }).click();
-
-    await expect(movement).toHaveText("Terminal 1 moved to a new pane below Thread.");
-    await expect
-      .poll(async () => (await pane("Terminal 1").boundingBox())?.y ?? 0)
-      .toBeGreaterThan((await pane("Thread").boundingBox())!.y);
-
-    await pane("Terminal 1").scrollIntoViewIfNeeded();
-    await beginPaneDrag(window, "Thread");
-    const terminalBounds = (await pane("Terminal 1").boundingBox())!;
-    await window.mouse.move(terminalBounds.x + terminalBounds.width - 24, terminalBounds.y + 60, {
-      steps: 6,
-    });
-
-    await window.mouse.move(terminalBounds.x + terminalBounds.width - 25, terminalBounds.y + 60);
-
-    await expect(paneMovement).toHaveText(
-      "Thread: right of Terminal 1. Enter to drop, Escape to cancel.",
-    );
-
-    await window.mouse.up();
-
-    await expect
-      .poll(async () => (await pane("Thread").boundingBox())!.x)
-      .toBeGreaterThan((await pane("Terminal 1").boundingBox())!.x);
-
-    await expect
-      .poll(async () => (await layoutOf()).splits.map((item) => item.orientation))
-      .toEqual(["horizontal"]);
-
-    const saved = await layoutOf();
-
-    await window.reload();
-
-    await expect(pane("Terminal 1")).toBeVisible();
-    await expect(pane("Thread")).toBeVisible();
-    expect(await layoutOf()).toEqual(saved);
-    expect((await pane("Thread").boundingBox())!.x).toBeGreaterThan(
-      (await pane("Terminal 1").boundingBox())!.x,
-    );
-
-    await terminalInput(pane("Terminal 1"), 'printf \'reloaded:%s:%s\\n\' "$$" "$CHEF_PANEL"');
-
-    await expect(output()).toContainText(`reloaded:${pid}:moved`);
-    expect(await terminalSessions()).toEqual(sessions);
-
-    await desktop.close();
-    window = await desktop.launch(environment);
-
-    await expect(window).toHaveURL(new RegExp(`#/missions/${mission.id}$`));
-    await expect(pane("Terminal 1")).toBeVisible();
-    expect(await layoutOf()).toEqual(saved);
-
-    await stopTerminal(window, pane("Terminal 1"));
   });
 });

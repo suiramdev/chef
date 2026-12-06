@@ -18,7 +18,6 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import {
-  defaultMissionLayout,
   type ApprovalRule,
   type Mission,
   type ToolActivity,
@@ -273,7 +272,6 @@ const piMission = (approvalMode: Mission["approvalMode"]): Mission => ({
   name: "Pantry",
   mode: "checkout",
   workspaces: [],
-  layout: defaultMissionLayout,
   lastActivityAt: new Date(0).toISOString(),
   lastReadAt: null,
   archivedAt: null,

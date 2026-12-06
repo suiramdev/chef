@@ -56,6 +56,8 @@ export type TraceSummary = {
   edits: number;
   searches: number;
   others: number;
+  // SAFETY: seconds spent thinking across the Run's finished thoughts; null when the agent never thought aloud.
+  thought: number | null;
   // SAFETY: every agent asked during the Run, once each, in the order first asked.
   agents: AgentReference[];
 };
@@ -73,6 +75,8 @@ export type AgentTraceView = {
   steps: TraceStep[];
   summary: TraceSummary;
   current: string | null;
+  // SAFETY: the latest thought while the Run works, streamed under the live status line.
+  thinking: string | null;
   startedAt: number;
   endedAt: number | null;
   thoughtOnly: boolean;
@@ -400,8 +404,13 @@ export function agentTrace(
     edits: 0,
     searches: 0,
     others: 0,
+    thought: null,
     agents: [],
   };
+
+  for (const step of steps)
+    if (step.kind === "thought" && step.duration !== null)
+      summary.thought = (summary.thought ?? 0) + step.duration;
 
   const touched = { reads: new Set<string>(), edits: new Set<string>() };
 
@@ -459,6 +468,13 @@ export function agentTrace(
     steps: groupReads(steps),
     summary,
     current: active && current ? currentLabel(current) : null,
+    thinking: active
+      ? steps
+          .findLast(
+            (step): step is Extract<TraceStep, { kind: "thought" }> => step.kind === "thought",
+          )
+          ?.text.trim() || null
+      : null,
     startedAt: Date.parse(activity.startedAt),
     endedAt: active ? null : Math.max(...ends),
     thoughtOnly: activity.tools.length === 0,

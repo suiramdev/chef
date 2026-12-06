@@ -66,7 +66,6 @@ import {
   UUID,
   MissionActivity,
   MissionId,
-  MissionLayout,
   PullRequest,
   PullRequestMergeMethod,
   RephraseSettings,
@@ -277,11 +276,6 @@ export const SnapshotCommand = Schema.Union([
     missionId: MissionId,
     threadId: ThreadId,
     name: ThreadName,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("set-mission-layout"),
-    missionId: MissionId,
-    layout: MissionLayout,
   }),
   Schema.Struct({
     type: Schema.Literal("open-diff"),
@@ -1029,7 +1023,6 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "set-mission-read": "operate",
   "rename-thread": "operate",
   "set-thread-read": "operate",
-  "set-mission-layout": "operate",
   "open-diff": "operate",
   "select-diff-file": "operate",
   "select-project": "operate",

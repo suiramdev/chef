@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase, type Database } from "@chef/database";
-import { defaultMissionLayout, type ThreadEvent, type Mission } from "@chef/domain";
+import type { ThreadEvent, Mission } from "@chef/domain";
 import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
 
@@ -244,11 +244,6 @@ await runPromise(
           (item) => item.id === missionId,
         )!;
 
-        assert.deepEqual(mission.layout, {
-          ...legacyLayout,
-          panes: [{ id: "chat", kind: "thread", repositoryId: null, sessionId: null }],
-        });
-
         const second = await database.createThread(missionId);
         assert.equal(await database.threadSession(second), null);
         assert.deepEqual(await history(database, second), []);
@@ -291,37 +286,6 @@ await runPromise(
           resumeAt: null,
         });
 
-        await database.setMissionLayout(missionId, {
-          ...defaultMissionLayout,
-          panes: [
-            ...defaultMissionLayout.panes,
-            {
-              id: "thread-2",
-              kind: "thread",
-              repositoryId: null,
-              sessionId: null,
-              threadId: second,
-            },
-          ],
-        });
-
-        await assert.rejects(
-          database.setMissionLayout(missionId, {
-            ...defaultMissionLayout,
-            panes: [
-              ...defaultMissionLayout.panes,
-              {
-                id: "thread-3",
-                kind: "thread",
-                repositoryId: null,
-                sessionId: null,
-                threadId: randomUUID(),
-              },
-            ],
-          }),
-          /does not belong to this Mission/,
-        );
-
         await database.interruptThreadRuns();
         await database.close();
 
@@ -346,12 +310,6 @@ await runPromise(
           cwd: sessionCwd,
           resumeAt: null,
         });
-
-        assert.equal(
-          (await reopened.snapshot()).missions.find((item) => item.id === missionId)?.layout.panes
-            .length,
-          2,
-        );
 
         await reopened.close();
         assert.deepEqual(inspect(filename).foreignKeyViolations, []);

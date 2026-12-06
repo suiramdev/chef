@@ -153,13 +153,21 @@ test("a reopened Thread or terminal shows its latest content from its first fram
     }
 
     const missionRoute = await window.evaluate(() => location.hash);
-    const threadTab = () => window.getByRole("tab", { name: /^Thread/ });
-    const terminalTab = () => window.getByRole("tab", { name: /^Terminal/ });
+    // SAFETY: the conversation always shows; the terminal opens and closes in the side panel.
+    const rail = () => window.getByRole("navigation", { name: "Side panels", exact: true });
+    const threadTab = () => ({
+      click: async () => {
+        const close = window.getByRole("button", { name: "Close Terminal", exact: true });
+
+        if ((await close.count()) > 0) await close.click();
+      },
+    });
+
+    const terminalTab = () => rail().getByRole("button", { name: "Terminal", exact: true });
     const terminalInput = () =>
       window.getByRole("textbox", { name: "Terminal input", exact: true });
 
-    await window.getByRole("button", { name: /^Add tab to / }).click();
-    await window.getByRole("button", { name: "Add Terminal tab", exact: true }).click();
+    await terminalTab().click();
 
     await expect(terminalInput()).toBeEnabled();
 

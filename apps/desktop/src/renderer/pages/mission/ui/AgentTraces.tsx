@@ -1,11 +1,16 @@
 import { IconAgents } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgents";
+import { IconArrowRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRight";
 import { IconBubbleText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleText";
 import { IconChecklist } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChecklist";
+import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
+import { IconCircleCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleCheck";
+import { IconCircleDotted } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDotted";
 import { IconConsole } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconConsole";
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import { IconFileEdit } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileEdit";
 import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText";
 import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
+import { IconForkCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconForkCode";
 import { IconGauge } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconGauge";
 import { IconGlobe } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconGlobe";
 import { IconHammer } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconHammer";
@@ -17,8 +22,13 @@ import { IconShieldCheck } from "@central-icons-react/round-outlined-radius-3-st
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import { IconStopCircle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconStopCircle";
 import { IconThinkingBubble } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconThinkingBubble";
-import { type AgentAvatarId, type AgentReference, type Bot, piAvatar } from "@chef/domain";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
+import {
+  type AgentAvatarId,
+  type AgentReference,
+  type Bot,
+  type ThreadStatus,
+  piAvatar,
+} from "@chef/domain";
 import {
   AgentTrace,
   AgentTraceChip,
@@ -36,13 +46,22 @@ import {
   AgentTraceSwap,
   AgentTraceThought,
   AgentTraceTrigger,
-  type AgentTraceStepStatus,
 } from "@chef/ui/components/agent-trace";
+import { Button } from "@chef/ui/components/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@chef/ui/components/collapsible";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
+import { Spinner } from "@chef/ui/components/spinner";
+import { Link } from "@tanstack/react-router";
 import { Match } from "effect";
 import {
+  createContext,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -51,23 +70,20 @@ import {
   type ReactNode,
 } from "react";
 
+import { missionStatus, MissionStatusIcon } from "../../../entities/mission";
+import { useDesktopState } from "../../../shared/api";
 import { AgentAvatar, botAvatarById } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import {
   agentTrace,
-  conversationMeta,
-  formatClock,
   formatDuration,
   type AgentTraceView,
   type TraceStep,
   type TraceSummary,
   type TraceToolKind,
 } from "../model/agent-trace";
-import { useCookingPhrase } from "../model/cooking-phrases";
 import { effortStepText } from "../model/effort-step";
-import type { Delegation, PrimaryActivity } from "../model/thread-projection";
-import { CookingPan } from "./CookingPan";
-import { delegationEntryId } from "./RunningSubagents";
+import type { Delegation, PrimaryActivity, StartedMission } from "../model/thread-projection";
 
 type Bots = ReadonlyArray<Pick<Bot, "id" | "avatar">>;
 
@@ -75,18 +91,18 @@ export type AgentIdentity = { readonly name: string; readonly avatar: AgentAvata
 
 type Identify = (agent: AgentReference) => AgentIdentity;
 
-type ConsultDelegation = Delegation & { consult: NonNullable<Delegation["consult"]> };
+export type ConsultDelegation = Delegation & { consult: NonNullable<Delegation["consult"]> };
 
 export const isConsult = (delegation: Delegation): delegation is ConsultDelegation =>
   delegation.consult !== null;
 
-const isActive = (status: Delegation["status"]) =>
+const isActive = (status: ThreadStatus) =>
   ["preparing", "running", "awaiting-approval"].includes(status);
 
-// SAFETY: the default agent is named like its bubbles (the harness name), so the status line and the conversation agree with the rest of the thread.
-export function agentIdentity(agent: AgentReference, piLabel: string, bots: Bots): AgentIdentity {
+// SAFETY: the default agent is named Chef everywhere, so the status line and the conversations agree with the rest of the thread.
+export function agentIdentity(agent: AgentReference, chefLabel: string, bots: Bots): AgentIdentity {
   return agent.botId === null
-    ? { name: piLabel, avatar: piAvatar }
+    ? { name: chefLabel, avatar: piAvatar }
     : { name: agent.name, avatar: botAvatarById(bots, agent.botId) };
 }
 
@@ -103,7 +119,51 @@ export function AgentName({ agent }: { agent: AgentIdentity }) {
   );
 }
 
-// SAFETY: the live clock is its own leaf, so its one-second tick re-renders only the clock, never the opened steps; a settled trace reads its duration from event times.
+const working = <Spinner aria-hidden="true" role={undefined} className="size-3" />;
+const waiting = <IconCircleDotted aria-hidden="true" className="size-3.5" />;
+const stopped = <IconExclamationTriangle aria-hidden="true" className="size-3.5" />;
+
+// SAFETY: work handed to another agent uses one set of words everywhere: "In progress" with a spinner or "Waiting" with a dotted circle while it runs, then how it ended.
+const workStatuses: Record<ThreadStatus, { label: string; tone: string; icon: ReactNode }> = {
+  preparing: { label: "In progress", tone: "text-primary", icon: working },
+  running: { label: "In progress", tone: "text-primary", icon: working },
+  "awaiting-approval": { label: "Waiting", tone: "text-muted-foreground", icon: waiting },
+  completed: {
+    label: "Completed",
+    tone: "text-muted-foreground",
+    icon: <IconCircleCheck aria-hidden="true" className="size-3.5" />,
+  },
+  failed: { label: "Failed", tone: "text-destructive", icon: stopped },
+  cancelled: { label: "Stopped", tone: "text-muted-foreground", icon: stopped },
+  interrupted: { label: "Stopped", tone: "text-muted-foreground", icon: stopped },
+};
+
+export const workStatusLabel = (status: ThreadStatus) => workStatuses[status].label;
+
+export function WorkStatus({ status }: { status: ThreadStatus }) {
+  const { label, tone, icon } = workStatuses[status];
+
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1.5 text-xs ${tone}`}>
+      {icon}
+      {label}
+    </span>
+  );
+}
+
+// SAFETY: hand-off rows and Activity open the side panel through this; it takes the id of the item to show, or nothing for the whole list.
+export const ActivityLinkContext = createContext<(itemId?: string) => void>(() => undefined);
+
+// SAFETY: the conversation's state is its latest ask, so a later ask still running keeps the whole conversation in progress.
+export const roundsOf = (delegation: ConsultDelegation): ConsultDelegation[] => [
+  delegation,
+  ...delegation.rounds.filter(isConsult),
+];
+
+export const handOffStatus = (delegation: Delegation): ThreadStatus =>
+  isConsult(delegation) ? roundsOf(delegation).at(-1)!.status : delegation.status;
+
+// SAFETY: the live clock is its own leaf, so its one-second tick re-renders only the clock, never the opened steps.
 function LiveClock({ startedAt }: { startedAt: number }) {
   const [now, setNow] = useState(() => Date.now());
 
@@ -115,12 +175,12 @@ function LiveClock({ startedAt }: { startedAt: number }) {
 
   return (
     <AgentTraceDetail aria-hidden="true">
-      {formatClock(Math.max(0, (now - startedAt) / 1000))}
+      {formatDuration(Math.max(0, (now - startedAt) / 1000))}
     </AgentTraceDetail>
   );
 }
 
-// SAFETY: while the agent works, a viewport scrolled to its end follows the steps as they grow in, frame by frame; scrolling up stops following until the reader comes back to the end. The steps mount only while the trace is open, so the viewport and list arrive through callback refs.
+// SAFETY: while the agent works, a viewport scrolled to its end follows the steps as they grow in; scrolling up stops following until the reader comes back to the end. The steps mount only while the trace is open, so the viewport and list arrive through callback refs.
 function useFollowTail(active: boolean) {
   const [node, viewport] = useState<HTMLDivElement | null>(null);
   const [list, content] = useState<HTMLOListElement | null>(null);
@@ -179,16 +239,17 @@ const toolIcons: Record<TraceToolKind, ReactNode> = {
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
+// SAFETY: a finished turn folds into "Worked for …" and these chips: thinking time, commands, files edited and the agents asked.
 function TraceChips({ summary, identify }: { summary: TraceSummary; identify: Identify }) {
   const chips = [
+    summary.thought !== null && (
+      <AgentTraceChip key="thought" icon={<IconThinkingBubble />}>
+        {`Thought for ${formatDuration(summary.thought)}`}
+      </AgentTraceChip>
+    ),
     summary.commands > 0 && (
       <AgentTraceChip key="commands" icon={<IconConsole />}>
         {plural(summary.commands, "command", "commands")}
-      </AgentTraceChip>
-    ),
-    summary.reads > 0 && (
-      <AgentTraceChip key="reads" icon={<IconFileText />}>
-        {plural(summary.reads, "file read", "files read")}
       </AgentTraceChip>
     ),
     summary.edits > 0 && (
@@ -196,22 +257,12 @@ function TraceChips({ summary, identify }: { summary: TraceSummary; identify: Id
         {plural(summary.edits, "file edited", "files edited")}
       </AgentTraceChip>
     ),
-    summary.searches > 0 && (
-      <AgentTraceChip key="searches" icon={<IconMagnifyingGlass />}>
-        {plural(summary.searches, "search", "searches")}
-      </AgentTraceChip>
-    ),
-    summary.others > 0 && (
-      <AgentTraceChip key="others" icon={<IconHammer />}>
-        {plural(summary.others, "other tool", "other tools")}
-      </AgentTraceChip>
-    ),
     ...summary.agents.map((reference) => {
       const agent = identify(reference);
 
       return (
         <AgentTraceChip
-          key={`agent-${reference.botId ?? "pi"}`}
+          key={`agent-${reference.botId ?? "chef"}`}
           icon={<AgentAvatar avatar={agent.avatar} className="size-3" />}
         >
           {agent.name}
@@ -250,39 +301,6 @@ function toolMeta(step: Extract<TraceStep, { kind: "tool" }>): ReactNode {
   return duration;
 }
 
-// SAFETY: an agent asked during the Run shows the exchange right in its step, as in the Agent Trace stories: the asked agent's avatar leads it and the thread holds every message, nested hand-offs included.
-function ConversationStep({
-  step,
-  identify,
-}: {
-  step: Extract<TraceStep, { kind: "conversation" }>;
-  identify: Identify;
-}) {
-  const agent = identify(step.agent);
-  const requester = identify(step.delegation.consult.requestedBy);
-  const messages = conversationMessages(step.delegation, identify);
-  const failure =
-    (step.delegation.status === "failed" || step.delegation.status === "interrupted") &&
-    step.delegation.statusMessage;
-
-  return (
-    <AgentTraceStep
-      avatar={<AgentAvatar avatar={agent.avatar} />}
-      status={step.status}
-      title={step.title}
-      meta={conversationMeta(step, said(messages))}
-      collapsible
-      defaultOpen
-    >
-      <ConversationThread
-        label={`Conversation between ${requester.name} and ${agent.name}`}
-        messages={messages}
-      />
-      {failure ? <AgentTraceThought>{failure}</AgentTraceThought> : null}
-    </AgentTraceStep>
-  );
-}
-
 function TraceStepItem({ step, identify }: { step: TraceStep; identify: Identify }) {
   return Match.value(step).pipe(
     Match.discriminatorsExhaustive("kind")({
@@ -290,8 +308,12 @@ function TraceStepItem({ step, identify }: { step: TraceStep; identify: Identify
         <AgentTraceStep
           icon={<IconThinkingBubble />}
           status={thought.status}
-          title={thought.status === "active" ? "Thinking" : "Thought"}
-          meta={thought.duration === null ? undefined : formatDuration(thought.duration)}
+          title={
+            thought.status === "active" || thought.duration === null
+              ? "Thinking"
+              : `Thought for ${formatDuration(thought.duration)}`
+          }
+          collapsible={thought.text.trim() !== ""}
         >
           {thought.text.trim() ? (
             <AgentTraceThought>{thought.text.trim()}</AgentTraceThought>
@@ -329,7 +351,15 @@ function TraceStepItem({ step, identify }: { step: TraceStep; identify: Identify
           <StepCodes step={tool} />
         </AgentTraceStep>
       ),
-      conversation: (conversation) => <ConversationStep step={conversation} identify={identify} />,
+      // SAFETY: the conversation itself is read in Activity; the step only names who was asked and how it went.
+      conversation: (conversation) => (
+        <AgentTraceStep
+          avatar={<AgentAvatar avatar={identify(conversation.agent).avatar} />}
+          status={conversation.status}
+          title={conversation.title}
+          meta={workStatusLabel(handOffStatus(conversation.delegation))}
+        />
+      ),
       reads: (reads) => (
         <AgentTraceStep
           icon={<IconFolderOpen />}
@@ -351,20 +381,19 @@ function TraceStepItem({ step, identify }: { step: TraceStep; identify: Identify
 }
 
 const cutShort = {
-  failed: { tone: "failed", Icon: IconExclamationTriangle, verb: "failed" },
-  interrupted: { tone: "stopped", Icon: IconExclamationTriangle, verb: "was interrupted" },
-  stopped: { tone: "stopped", Icon: IconStopCircle, verb: "stopped" },
+  failed: { tone: "failed", Icon: IconExclamationTriangle, verb: "Failed" },
+  interrupted: { tone: "stopped", Icon: IconExclamationTriangle, verb: "Interrupted" },
+  stopped: { tone: "stopped", Icon: IconStopCircle, verb: "Stopped" },
 } as const;
 
+// SAFETY: while the agent works the line shows one spinner, the current step and its time; a finished turn reads "Worked for …" with its chips.
 function TraceSummaryLine({
   view,
   agent,
-  phrase,
   identify,
 }: {
   view: AgentTraceView;
   agent: AgentIdentity;
-  phrase: string;
   identify: Identify;
 }) {
   const took = formatDuration(
@@ -383,14 +412,8 @@ function TraceSummaryLine({
               <AgentTraceSwap value={outcome}>
                 {outcome === "working" ? (
                   <>
-                    <CookingPan className="text-muted-foreground" />
-                    <span
-                      key={phrase}
-                      aria-hidden="true"
-                      className="inline-flex transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity"
-                    >
-                      <ThinkingShimmer>{phrase}</ThinkingShimmer>
-                    </span>
+                    <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
+                    <span className="text-foreground">{view.current ?? "Working"}</span>
                     <span className="sr-only">{agent.name} working</span>
                   </>
                 ) : (
@@ -401,9 +424,6 @@ function TraceSummaryLine({
               </AgentTraceSwap>
             </AgentTraceStatus>
             <LiveClock startedAt={view.startedAt} />
-            {outcome === "working" && view.current && (
-              <AgentTraceDetail>{view.current}</AgentTraceDetail>
-            )}
           </>
         )),
         Match.whenOr("failed", "interrupted", "stopped", (outcome) => {
@@ -429,6 +449,12 @@ function TraceSummaryLine({
     </AgentTraceSwap>
   );
 }
+
+// SAFETY: the conversations an agent opened during its turn, in the order it asked.
+export const activityHandOffs = (activity: PrimaryActivity): ConsultDelegation[] =>
+  activity.tools.flatMap((tool) =>
+    tool.conversation && isConsult(tool.conversation) ? [tool.conversation] : [],
+  );
 
 export const PrimaryRunTrace = memo(function PrimaryRunTrace({
   activity,
@@ -465,9 +491,9 @@ export const PrimaryRunTrace = memo(function PrimaryRunTrace({
     [activity, identify],
   );
 
+  const handOffs = useMemo(() => activityHandOffs(activity), [activity]);
   const active = view.outcome === "working" || view.outcome === "waiting";
-  const phrase = useCookingPhrase(activity.runId, active, activity.steps.length);
-  // SAFETY: the opened steps of a long Run scroll inside a 208px viewport, like the fold it replaced, so they never take over the transcript.
+  // SAFETY: the opened steps of a long Run scroll inside a 208px viewport, so they never take over the transcript.
   const { viewport, content, scrollable } = useFollowTail(active);
 
   return (
@@ -475,11 +501,11 @@ export const PrimaryRunTrace = memo(function PrimaryRunTrace({
       ref={section}
       data-slot="run-trace"
       aria-label={activity.agent ? `${agent.name} activity` : "Agent activity"}
-      className="offscreen-entry min-w-0"
+      className="offscreen-entry min-w-0 space-y-2 ps-10.5"
     >
       <AgentTrace aria-busy={active}>
         <AgentTraceTrigger>
-          <TraceSummaryLine view={view} agent={agent} phrase={phrase} identify={identify} />
+          <TraceSummaryLine view={view} agent={agent} identify={identify} />
         </AgentTraceTrigger>
         <AgentTraceContent>
           {/* SAFETY: the panel clips anything outside it, so the scroll viewport draws its focus ring inside its edges. */}
@@ -499,73 +525,149 @@ export const PrimaryRunTrace = memo(function PrimaryRunTrace({
           </ScrollArea>
         </AgentTraceContent>
       </AgentTrace>
+      {view.thinking && (
+        <p
+          aria-hidden="true"
+          className="line-clamp-2 border-l ps-3 text-sm text-muted-foreground italic"
+        >
+          {view.thinking}
+        </p>
+      )}
+      {handOffs.length > 0 && (
+        <HandOffs
+          items={handOffs.map((delegation) => ({ kind: "conversation", delegation }))}
+          agentLabel={agentLabel}
+          bots={bots}
+        />
+      )}
     </section>
   );
 });
 
-function conversationLine(
-  status: Delegation["status"],
-  requesterIdentity: AgentIdentity,
-  agentIdentity: AgentIdentity,
-): ReactNode {
-  const requester = <AgentName agent={requesterIdentity} />;
-  const agent = <AgentName agent={agentIdentity} />;
+export type HandOffItem =
+  | { kind: "conversation"; delegation: Delegation }
+  | { kind: "mission"; entry: StartedMission };
 
-  return Match.value(status).pipe(
-    Match.when("completed", () => (
-      <>
-        {requester} talked to {agent}
-      </>
-    )),
-    Match.when("failed", () => (
-      <>
-        {agent} couldn't answer {requester}
-      </>
-    )),
-    Match.when("cancelled", () => (
-      <>
-        {requester} stopped talking to {agent}
-      </>
-    )),
-    Match.when("interrupted", () => (
-      <>
-        {requester}'s conversation with {agent} was interrupted
-      </>
-    )),
-    Match.when("awaiting-approval", () => (
-      <>
-        {requester} is talking to {agent} · Waiting for your approval
-      </>
-    )),
-    Match.orElse(() => (
-      <>
-        {requester} is talking to {agent}
-      </>
-    )),
-  );
+const handOffId = (item: HandOffItem) =>
+  item.kind === "conversation" ? item.delegation.id : item.entry.id;
+
+function handOffSummary(items: ReadonlyArray<HandOffItem>): string {
+  const conversations = items.filter((item) => item.kind === "conversation").length;
+  const missions = items.length - conversations;
+
+  return [
+    conversations > 0 && plural(conversations, "agent conversation", "agent conversations"),
+    missions > 0 && plural(missions, "sub-mission", "sub-missions"),
+  ]
+    .filter(Boolean)
+    .join(" and ");
 }
 
-// SAFETY: only an agent that could not answer turns the step red; a conversation stopped or interrupted midway reads like a cut-short tool step, matching "stopped talking to…".
-const conversationStepStatus = (status: Delegation["status"]): AgentTraceStepStatus =>
-  Match.value(status).pipe(
-    Match.whenOr("preparing", "running", () => "active" as const),
-    Match.when("awaiting-approval", () => "waiting" as const),
-    Match.when("completed", () => "complete" as const),
-    Match.when("failed", () => "failed" as const),
-    Match.whenOr("cancelled", "interrupted", () => "pending" as const),
-    Match.exhaustive,
+// SAFETY: hand-offs show one line each, on the answer's indent, under a line that folds them and links to Activity, where each one is followed in full.
+export function HandOffs({
+  items,
+  agentLabel,
+  bots,
+}: {
+  items: ReadonlyArray<HandOffItem>;
+  agentLabel: string;
+  bots: Bots;
+}) {
+  const openActivity = useContext(ActivityLinkContext);
+  const { view } = useDesktopState();
+  const identify = useIdentify(agentLabel, bots);
+  const [open, setOpen] = useState(true);
+  const summary = `Started ${handOffSummary(items)}`;
+
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      render={<section aria-label={summary} data-slot="hand-offs" />}
+      className="min-w-0 text-sm"
+    >
+      <div className="flex min-w-0 items-center gap-3 text-xs text-muted-foreground">
+        <CollapsibleTrigger
+          render={<Button type="button" variant="ghost" size="xs" className="-ms-1.5 min-w-0" />}
+        >
+          <IconChecklist aria-hidden="true" data-icon="inline-start" />
+          <span className="truncate">{summary}</span>
+          <IconChevronDownSmall
+            aria-hidden="true"
+            data-icon="inline-end"
+            className={`transition-transform motion-reduce:transition-none ${open ? "" : "-rotate-90"}`}
+          />
+        </CollapsibleTrigger>
+        <Button type="button" variant="link" size="xs" onClick={() => openActivity()}>
+          Open Activity
+          <IconArrowRight aria-hidden="true" data-icon="inline-end" />
+        </Button>
+      </div>
+      <CollapsibleContent>
+        <ul className="mt-2 space-y-1">
+          {items.map((item) => {
+            if (item.kind === "mission") {
+              const started =
+                view.status === "ready"
+                  ? view.snapshot.missions.find((mission) => mission.id === item.entry.missionId)
+                  : undefined;
+
+              const working =
+                view.status === "ready" &&
+                view.snapshot.activity.some((entry) => entry.missionId === item.entry.missionId);
+
+              return (
+                <li key={handOffId(item)} className="flex min-w-0 items-center gap-2.5">
+                  <IconForkCode aria-hidden="true" className="size-4 shrink-0" />
+                  {started ? (
+                    <Link
+                      to="/missions/$missionId"
+                      params={{ missionId: started.id }}
+                      className="min-w-0 flex-1 truncate underline-offset-4 hover:underline"
+                    >
+                      {started.name}
+                    </Link>
+                  ) : (
+                    <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                      A mission that was deleted
+                    </span>
+                  )}
+                  {started && (
+                    <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                      <MissionStatusIcon status={missionStatus(working)} />
+                      {missionStatus(working)}
+                    </span>
+                  )}
+                </li>
+              );
+            }
+
+            const { delegation } = item;
+            const agent = delegation.consult ? identify(delegation.consult.agent) : null;
+
+            return (
+              <li key={handOffId(item)}>
+                <button
+                  type="button"
+                  onClick={() => openActivity(delegation.id)}
+                  className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-sm text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {agent ? (
+                    <AgentAvatar avatar={agent.avatar} className="size-4 shrink-0" />
+                  ) : (
+                    <IconAgents aria-hidden="true" className="size-4 shrink-0" />
+                  )}
+                  <span className="min-w-0 flex-1 truncate">{delegation.mission}</span>
+                  <WorkStatus status={handOffStatus(delegation)} />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
   );
-
-const conversationStepNotes: Partial<Record<Delegation["status"], string>> = {
-  failed: "Failed",
-  cancelled: "Stopped",
-  interrupted: "Interrupted",
-};
-
-const roundsOf = (delegation: ConsultDelegation): ConsultDelegation[] => [
-  delegation,
-  ...delegation.rounds.filter(isConsult),
-];
+}
 
 type Said = {
   id: string;
@@ -573,19 +675,14 @@ type Said = {
   meta: string;
   text: string;
   live: boolean;
-  nested: boolean;
 };
-
-// SAFETY: like the stories' "2 messages", the count is the conversation's own messages said so far; hand-offs inside it and an answer still being written are not counted.
-const said = (messages: Said[]) =>
-  messages.filter((message) => !message.nested && !message.live).length;
 
 const clockTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
 const elapsed = (from: string, to: string | null) =>
   to ? formatDuration(Math.max(0, (Date.parse(to) - Date.parse(from)) / 1000)) : null;
 
-// SAFETY: an agent's own asks are spliced in where they happened, so every exchange between agents reads as one flat thread instead of nested folds. The conversation's own two agents go unnamed in the meta ("asked · 10:42", "answered · 38s"); a hand-off names who it went to ("asked Dev", "answered Reviewer · 9s"), as in the Agent Trace stories.
+// SAFETY: an agent's own asks are spliced in where they happened, so every exchange between agents reads as one flat thread. The conversation's own two agents are labelled "Lead → Dev"; a nested hand-off names who it went to.
 function conversationMessages(
   delegation: ConsultDelegation,
   identify: Identify,
@@ -601,11 +698,10 @@ function conversationMessages(
         id: `${round.id}-question`,
         speaker: asker,
         meta: nested
-          ? `asked ${asked.name}`
-          : `asked · ${clockTime.format(Date.parse(round.startedAt))}`,
+          ? `→ ${asked.name}`
+          : `→ ${asked.name} · ${clockTime.format(Date.parse(round.startedAt))}`,
         text: round.mission,
         live: false,
-        nested,
       },
       ...round.exchanges
         .filter(isConsult)
@@ -617,259 +713,140 @@ function conversationMessages(
       messages.push({
         id: `${round.id}-answer`,
         speaker: asked,
-        meta: live
-          ? "is working…"
-          : [nested ? `answered ${asker.name}` : "answered", took].filter(Boolean).join(" · "),
+        meta: live ? "is working…" : [`→ ${asker.name}`, took].filter(Boolean).join(" · "),
         text: round.text,
         live,
-        nested,
       });
 
     return messages;
   });
 }
 
-function ConversationThread({ label, messages }: { label: string; messages: Said[] }) {
-  return (
-    <AgentTraceConversation aria-label={label}>
-      {messages.map((message) => (
-        <AgentTraceMessage
-          key={message.id}
-          author={message.speaker.name}
-          avatar={<AgentAvatar avatar={message.speaker.avatar} />}
-          meta={message.meta}
-          live={message.live}
-        >
-          {message.text ? (
-            <ResponseMarkdown text={message.text} streaming={message.live} />
-          ) : message.live ? null : (
-            <p className="text-muted-foreground">No response text was returned.</p>
-          )}
-        </AgentTraceMessage>
-      ))}
-    </AgentTraceConversation>
-  );
-}
-
-function activeHandOff(delegation: Delegation): ConsultDelegation | undefined {
-  const working = delegation.exchanges
-    .filter(isConsult)
-    .flatMap(roundsOf)
-    .findLast((item) => isActive(item.status));
-
-  return working && (activeHandOff(working) ?? working);
-}
-
-function RunFailure({
-  delegation,
-  summary,
-  detailsLabel,
-}: {
-  delegation: Delegation;
-  summary: string | null;
-  detailsLabel: string;
-}) {
+function RunFailure({ delegation, label }: { delegation: Delegation; label: string }) {
   if (!delegation.statusMessage) return null;
 
   if (delegation.status !== "failed" && delegation.status !== "interrupted")
-    return (
-      <p className="mt-2 text-sm break-words text-muted-foreground">
-        {isActive(delegation.status) ? (
-          <ThinkingShimmer>{delegation.statusMessage}</ThinkingShimmer>
-        ) : (
-          delegation.statusMessage
-        )}
-      </p>
-    );
+    return <p className="text-sm break-words text-muted-foreground">{delegation.statusMessage}</p>;
 
   return (
-    <div className="mt-2 space-y-2">
-      {summary && (
-        <p role="alert" className="text-xs text-muted-foreground">
-          {summary}
-        </p>
-      )}
-      <details>
-        <summary className="cursor-pointer text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
-          Error details
-        </summary>
-        <div className="mt-2 overflow-hidden rounded-md border border-border bg-muted">
-          <ScrollArea
-            className="flex max-h-40 flex-col"
-            viewportProps={{
-              role: "region",
-              "aria-label": detailsLabel,
-            }}
-          >
-            <pre className="p-2 font-mono text-xs leading-5 whitespace-pre-wrap break-words">
-              {delegation.statusMessage}
-            </pre>
-          </ScrollArea>
-        </div>
-      </details>
-    </div>
+    <details>
+      <summary className="cursor-pointer text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
+        Error details
+      </summary>
+      <div className="mt-2 overflow-hidden rounded-md border border-border bg-muted">
+        <ScrollArea
+          className="flex max-h-40 flex-col"
+          viewportProps={{ role: "region", "aria-label": label }}
+        >
+          <pre className="p-2 font-mono text-xs leading-5 whitespace-pre-wrap break-words">
+            {delegation.statusMessage}
+          </pre>
+        </ScrollArea>
+      </div>
+    </details>
   );
 }
 
-// SAFETY: one agent contacting another reads as a status line naming both; opening it shows one step led by the contacted agent's avatar, holding every exchange of the chain as a single flat thread, in the order it happened.
-export const AgentConversation = memo(function AgentConversation({
+export function handOffAgents(
+  delegation: Delegation,
+  agentLabel: string,
+  bots: Bots,
+): { requester: AgentIdentity; agent: AgentIdentity } | null {
+  return delegation.consult
+    ? {
+        requester: agentIdentity(delegation.consult.requestedBy, agentLabel, bots),
+        agent: agentIdentity(delegation.consult.agent, agentLabel, bots),
+      }
+    : null;
+}
+
+// SAFETY: stepping into a conversation between agents shows every exchange of the chain as one flat thread, in the order it happened; it is read-only until hand-offs become sub-threads (#295, #318).
+export function HandOffConversation({
   delegation,
   agentLabel,
   bots,
 }: {
-  delegation: ConsultDelegation;
+  delegation: Delegation;
   agentLabel: string;
   bots: Bots;
 }) {
   const identify = useIdentify(agentLabel, bots);
-  const requesterIdentity = identify(delegation.consult.requestedBy);
-  const agentIdentity = identify(delegation.consult.agent);
-  const requester = requesterIdentity.name;
-  const agent = agentIdentity.name;
+
+  if (!isConsult(delegation)) return <DelegatedRunSteps delegation={delegation} />;
   const latest = roundsOf(delegation).at(-1)!;
-  // SAFETY: the conversation's state is its latest ask, so a later ask still running keeps the whole fold working.
-  const status = latest.status;
-  const active = isActive(status);
-  const working = active ? activeHandOff(latest) : undefined;
-  const messages = conversationMessages(delegation, identify);
-  const line = (
-    <span className="inline-flex flex-wrap items-baseline gap-x-1">
-      {conversationLine(status, requesterIdentity, agentIdentity)}
-      {working && (
-        <>
-          {" · "}
-          {conversationLine(
-            working.status,
-            identify(working.consult.requestedBy),
-            identify(working.consult.agent),
-          )}
-        </>
-      )}
-    </span>
-  );
+  const agent = identify(delegation.consult.agent);
 
   return (
-    <section
-      data-slot="run-trace"
-      aria-label={`Conversation between ${requester} and ${agent}`}
-      className="offscreen-entry min-w-0"
-    >
-      <AgentTrace aria-busy={active}>
-        <AgentTraceTrigger>
-          <AgentTraceSwap value={active ? "working" : "done"}>
-            {active ? <AgentTraceStatus>{line}</AgentTraceStatus> : line}
-          </AgentTraceSwap>
-        </AgentTraceTrigger>
-        <AgentTraceContent>
-          <AgentTraceSteps>
-            <AgentTraceStep
-              avatar={<AgentAvatar avatar={agentIdentity.avatar} />}
-              status={conversationStepStatus(status)}
-              title={active ? `Talking to ${agent}` : `Talked to ${agent}`}
-              meta={[conversationStepNotes[status], plural(said(messages), "message", "messages")]
-                .filter(Boolean)
-                .join(" · ")}
-            >
-              <ConversationThread
-                label={`Conversation between ${requester} and ${agent}`}
-                messages={messages}
-              />
-            </AgentTraceStep>
-          </AgentTraceSteps>
-        </AgentTraceContent>
-      </AgentTrace>
-      <RunFailure delegation={latest} summary={null} detailsLabel={`Error details for ${agent}`} />
-    </section>
+    <div className="space-y-3">
+      <AgentTraceConversation
+        aria-label={`Conversation between ${identify(delegation.consult.requestedBy).name} and ${agent.name}`}
+      >
+        {conversationMessages(delegation, identify).map((message) => (
+          <AgentTraceMessage
+            key={message.id}
+            author={message.speaker.name}
+            avatar={<AgentAvatar avatar={message.speaker.avatar} />}
+            meta={message.meta}
+            live={message.live}
+          >
+            {message.text ? (
+              <ResponseMarkdown text={message.text} streaming={message.live} />
+            ) : message.live ? null : (
+              <p className="text-muted-foreground">No response text was returned.</p>
+            )}
+          </AgentTraceMessage>
+        ))}
+      </AgentTraceConversation>
+      <RunFailure delegation={latest} label={`Error details for ${agent.name}`} />
+    </div>
   );
-});
+}
 
-const delegationStatusLabels: Record<Delegation["status"], string> = {
-  preparing: "Starting",
-  running: "Running",
-  "awaiting-approval": "Waiting for your approval",
-  completed: "Completed",
-  failed: "Failed",
-  cancelled: "Stopped",
-  interrupted: "Interrupted",
-};
-
-export const DelegatedRun = memo(function DelegatedRun({ delegation }: { delegation: Delegation }) {
-  const label = `Delegated mission · ${delegationStatusLabels[delegation.status]}`;
+function DelegatedRunSteps({ delegation }: { delegation: Delegation }) {
   const active = isActive(delegation.status);
   const latest = delegation.latestTool;
 
   return (
-    <section
-      id={delegationEntryId(delegation.id)}
-      data-slot="run-trace"
-      tabIndex={-1}
-      aria-label="Delegated mission"
-      className="offscreen-entry min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-    >
-      <AgentTrace aria-busy={active}>
-        <AgentTraceTrigger>
-          <AgentTraceSwap value={delegation.status}>
-            {active ? (
-              <AgentTraceStatus>
-                <ThinkingShimmer>{label}</ThinkingShimmer>
-              </AgentTraceStatus>
-            ) : (
-              <span>{label}</span>
-            )}
-          </AgentTraceSwap>
-        </AgentTraceTrigger>
-        <AgentTraceContent>
-          <AgentTraceSteps>
-            <AgentTraceStep icon={<IconAgents />} title="Mission">
-              <AgentTraceThought>{delegation.mission}</AgentTraceThought>
-              <p className="text-xs text-muted-foreground">{`Tools: ${delegation.tools.join(", ")}`}</p>
-            </AgentTraceStep>
-            {delegation.efforts.map((change, index) => (
-              <AgentTraceStep key={`effort-${index}`} icon={<IconGauge />} title="Effort">
-                <AgentTraceThought>{effortStepText(change)}</AgentTraceThought>
-              </AgentTraceStep>
-            ))}
-            {latest && (
-              <AgentTraceStep
-                key="tools"
-                icon={<IconHammer />}
-                status={
-                  latest.status === "failed"
-                    ? "failed"
-                    : active && latest.status !== "completed"
-                      ? "active"
-                      : "complete"
-                }
-                title={
-                  active && latest.status !== "completed"
-                    ? `Using ${latest.toolName}`
-                    : `Used ${latest.toolName}`
-                }
-                meta={plural(delegation.toolCalls, "tool call", "tool calls")}
-              />
-            )}
-            {delegation.text && (
-              <AgentTraceStep
-                key="output"
-                icon={<IconNoteText />}
-                status={active ? "active" : "complete"}
-                title={active ? "Answering" : "Answer"}
-              >
-                <ResponseMarkdown text={delegation.text} streaming={active} />
-              </AgentTraceStep>
-            )}
-          </AgentTraceSteps>
-        </AgentTraceContent>
-      </AgentTrace>
-      <RunFailure
-        delegation={delegation}
-        summary={
-          delegation.status === "failed"
-            ? "The delegated mission failed."
-            : "The delegated mission was interrupted."
-        }
-        detailsLabel="Delegated mission error details"
-      />
-    </section>
+    <div className="space-y-3">
+      <AgentTraceSteps>
+        <AgentTraceStep icon={<IconAgents />} title="Mission">
+          <AgentTraceThought>{delegation.mission}</AgentTraceThought>
+          <p className="text-xs text-muted-foreground">{`Tools: ${delegation.tools.join(", ")}`}</p>
+        </AgentTraceStep>
+        {delegation.efforts.map((change, index) => (
+          <AgentTraceStep key={`effort-${index}`} icon={<IconGauge />} title="Effort">
+            <AgentTraceThought>{effortStepText(change)}</AgentTraceThought>
+          </AgentTraceStep>
+        ))}
+        {latest && (
+          <AgentTraceStep
+            icon={<IconHammer />}
+            status={
+              latest.status === "failed"
+                ? "failed"
+                : active && latest.status !== "completed"
+                  ? "active"
+                  : "complete"
+            }
+            title={
+              active && latest.status !== "completed"
+                ? `Using ${latest.toolName}`
+                : `Used ${latest.toolName}`
+            }
+            meta={plural(delegation.toolCalls, "tool call", "tool calls")}
+          />
+        )}
+        {delegation.text && (
+          <AgentTraceStep
+            icon={<IconNoteText />}
+            status={active ? "active" : "complete"}
+            title={active ? "Answering" : "Answer"}
+          >
+            <ResponseMarkdown text={delegation.text} streaming={active} />
+          </AgentTraceStep>
+        )}
+      </AgentTraceSteps>
+      <RunFailure delegation={delegation} label="Delegated mission error details" />
+    </div>
   );
-});
+}

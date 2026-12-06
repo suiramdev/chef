@@ -223,7 +223,7 @@ export function MissionPullRequests({
 
   return (
     <section aria-labelledby={headingId} className="min-w-0 space-y-1.5">
-      <div className="flex items-center justify-between gap-2 pl-1">
+      <div className="flex items-center justify-between gap-2">
         <h2 id={headingId} className="text-xs font-medium text-muted-foreground">
           {(visible?.length ?? mission.workspaces.length) > 1 ? copy.Requests : copy.Request}
         </h2>

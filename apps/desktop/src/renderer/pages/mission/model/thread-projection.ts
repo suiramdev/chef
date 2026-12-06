@@ -29,6 +29,8 @@ export type ThreadMessage = {
   responseError: boolean;
   interim: boolean;
   sent: boolean;
+  // SAFETY: a user message delivered into a Run already working, which the agent answers in the same turn.
+  steered: boolean;
   context: MessageContext | null;
   images: ReadonlyArray<MessageImage>;
 };
@@ -608,6 +610,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           responseError: false,
           interim: false,
           sent: event.sent === true,
+          steered,
           context: event.role === "user" ? (event.context ?? null) : null,
           images: [],
         };

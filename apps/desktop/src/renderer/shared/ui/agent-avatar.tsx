@@ -2,6 +2,7 @@ import { botAvatar, piAvatar, type AgentAvatarId, type Bot, type Recipient } fro
 import { avatarFrame, type EyeMark, type FrameShape, type Matrix } from "open-bot-avatar";
 import { useId, useMemo } from "react";
 
+import chefLogo from "../../../../assets/chef.svg";
 import { agentAvatarArt, type AgentAvatarArt } from "../lib/agent-avatars";
 
 const matrix = (values: Matrix) => `matrix(${values.join(" ")})`;
@@ -60,6 +61,18 @@ export function AgentAvatar({
   const id = useId().replaceAll(":", "");
   const art = artOf(avatar);
   const frame = useMemo(() => avatarFrame(art.definition, { color: art.color }), [art]);
+
+  // SAFETY: the default agent is presented as Chef, so its avatar is the Chef logo rather than Pi's art.
+  if (avatar === piAvatar)
+    return (
+      <img
+        data-slot="agent-avatar"
+        data-avatar="chef"
+        src={chefLogo}
+        alt={label ?? ""}
+        className={className ?? "size-6 shrink-0"}
+      />
+    );
 
   const draw = (shape: FrameShape) =>
     shape.kind === "slice" ? (

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase, type ThreadRunContext, type Database } from "@chef/database";
-import { defaultMissionLayout, type ThreadEvent, type Mission } from "@chef/domain";
+import { type ThreadEvent, type Mission } from "@chef/domain";
 import { decodeResponse } from "@chef/protocol";
 import { Effect, Schema } from "effect";
 
@@ -93,7 +93,6 @@ function replay() {
                   name: "Replay actual tools",
                   mode: "checkout",
                   workspaces: [],
-                  layout: defaultMissionLayout,
                   lastActivityAt: new Date().toISOString(),
                   lastReadAt: null,
                   archivedAt: null,

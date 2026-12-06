@@ -312,6 +312,11 @@ test("a Mission shows the GitHub pull request of its published branch and all it
             location.hash = `/missions/${id}`;
           }, started.missionId);
 
+          await window
+            .getByRole("navigation", { name: "Side panels", exact: true })
+            .getByRole("button", { name: /^Changes(, \d+)?$/ })
+            .click();
+
           const section = window.getByRole("region", { name: "Pull requests", exact: true });
           const link = section.getByRole("link", { name: "#12 Fixture change 12", exact: true });
 
@@ -322,16 +327,10 @@ test("a Mission shows the GitHub pull request of its published branch and all it
             .getByRole("navigation", { name: "Main", exact: true })
             .getByRole("link", { name: missionName, exact: true });
 
-          const firstBranch = workspaces[0]?.branch ?? "";
-
           await expect(sidebarMission).toHaveAccessibleDescription(
-            new RegExp(
-              `^Branch ${firstBranch} and 1 more repository in a worktree\\. Pull request #12 open\\. Last activity `,
-            ),
+            `${missionName} · Completed · Pull request open`,
           );
 
-          await expect(sidebarMission).toContainText(firstBranch);
-          await expect(sidebarMission).toContainText("+1");
           await expect(sidebarMission).not.toContainText("#12");
 
           const sidebar = window.getByRole("navigation", { name: "Main", exact: true });
@@ -345,7 +344,6 @@ test("a Mission shows the GitHub pull request of its published branch and all it
           await sort.click();
           await window.getByRole("menuitemradio", { name: "Status", exact: true }).click();
 
-          await expect(sort).toHaveText("By status");
           await expect(sort).toHaveAccessibleName("Sort missions: by status");
           await expect(byStatus.getByRole("button", { name: /^Open/ })).toHaveAttribute(
             "aria-expanded",
@@ -354,7 +352,7 @@ test("a Mission shows the GitHub pull request of its published branch and all it
 
           await expect(
             statusSection(/^Open/).getByRole("link", { name: missionName, exact: true }),
-          ).toHaveAccessibleDescription(/^Product\. /);
+          ).toHaveAccessibleDescription(/^Product · /);
 
           await expect(byStatus.getByRole("button", { name: /^No change request/ })).toHaveCount(0);
 
@@ -403,7 +401,7 @@ test("a Mission shows the GitHub pull request of its published branch and all it
           ).toBeEnabled();
 
           await desktop.screenshot(path.join(test.info().outputDir, "pull-request-details.png"));
-          await window.getByRole("tab", { name: "Thread", exact: true }).click();
+          await window.getByRole("button", { name: "Back to Changes", exact: true }).click();
 
           const refresh = section.getByRole("button", {
             name: "Refresh pull request",
@@ -451,7 +449,7 @@ test("a Mission shows the GitHub pull request of its published branch and all it
           await sort.click();
           await window.getByRole("menuitemradio", { name: "Project", exact: true }).click();
 
-          await expect(sort).toHaveText("By project");
+          await expect(sort).toHaveAccessibleName("Sort missions: by project");
           await expect(link).toHaveCount(0);
           expect(lookups.at(-1)).toEqual({
             owner: "ada",
@@ -588,7 +586,12 @@ test("a Mission shows the GitHub pull request of its published branch and all it
             })
             .toBe(0);
 
-          await window.getByRole("tab", { name: "Pull request", exact: true }).click();
+          await window
+            .getByRole("navigation", { name: "Side panels", exact: true })
+            .getByRole("button", { name: /^Changes(, \d+)?$/ })
+            .click();
+
+          await section.getByRole("button", { name: "Details for #12", exact: true }).click();
           await details.getByRole("button", { name: "Edit", exact: true }).click();
           const dialog = window.getByRole("dialog", { name: "Edit pull request #12", exact: true });
           const title = dialog.getByLabel("Title", { exact: true });
@@ -655,7 +658,7 @@ test("a Mission shows the GitHub pull request of its published branch and all it
             { id: "PR_12", method: "MERGE", expected: "c0ffee12" },
           ]);
 
-          const mergedStatus = /Pull request #12 merged\./;
+          const mergedStatus = /Pull request merged$/;
 
           await expect(sidebarMission).toHaveAccessibleDescription(mergedStatus);
 
@@ -707,10 +710,16 @@ test("a Mission shows the GitHub pull request of its published branch and all it
             location.hash = `/missions/${id}`;
           }, started.missionId);
 
+          await window
+            .getByRole("navigation", { name: "Side panels", exact: true })
+            .getByRole("button", { name: /^Changes(, \d+)?$/ })
+            .click();
+
           await expect(
             window
-              .getByRole("region", { name: "Pull request details", exact: true })
-              .getByText("Install GitHub CLI (gh) to see pull requests.", { exact: true }),
+              .getByRole("complementary", { name: "Changes", exact: true })
+              .getByText("Install GitHub CLI (gh) to see pull requests.", { exact: true })
+              .first(),
           ).toBeVisible();
 
           expect(lookups).toHaveLength(offline);

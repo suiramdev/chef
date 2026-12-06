@@ -7,6 +7,7 @@ import {
   type AgentAvatarId,
   botAvailableIn,
   type Bot,
+  chefAgentLabel,
   piAvatar,
   type Recipient,
   replyExcerptLimit,
@@ -26,13 +27,12 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@chef/ui/components/collapsible";
-import { ComposerControlSeparator } from "@chef/ui/components/composer";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
 import { Marker, MarkerContent, MarkerIcon } from "@chef/ui/components/marker";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Separator } from "@chef/ui/components/separator";
-import { Link } from "@tanstack/react-router";
+import { Spinner } from "@chef/ui/components/spinner";
 import { Effect, Match } from "effect";
 import {
   Fragment,
@@ -43,18 +43,12 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
   type RefObject,
 } from "react";
 import { toast } from "sonner";
 
 import { TeaserFruit } from "../../../features/fruit-easter-egg";
-import {
-  harnessName,
-  ModelSelector,
-  useAccountModels,
-  type ModelTraits,
-} from "../../../features/select-model";
+import { ModelSelector, useAccountModels, type ModelTraits } from "../../../features/select-model";
 import {
   availableRecipient,
   RecipientPicker,
@@ -87,38 +81,23 @@ import type {
   Delegation,
   ThreadProjection,
   ThreadInterface,
-  StartedMission,
 } from "../model/thread-projection";
 import type { ThreadState } from "../model/use-thread";
 import {
-  AgentConversation,
   type AgentIdentity,
   agentIdentity,
   AgentName,
-  DelegatedRun,
-  isConsult,
+  HandOffs,
+  type HandOffItem,
   PrimaryRunTrace,
 } from "./AgentTraces";
 import { ApprovalRequest } from "./ApprovalRequest";
-import { CookingPan } from "./CookingPan";
 import { GenerativeUiBlock } from "./GenerativeUiBlock";
 import { MessageActions } from "./MessageActions";
 import { MessageAttachments, useResponseImages } from "./MessageAttachments";
 import { QueuedPrompts, steerUnsupported } from "./QueuedPrompts";
-import { RunningSubagents } from "./RunningSubagents";
 import { Message } from "./thread-transcript";
 import { UserMessageText } from "./UserMessageText";
-
-export const statusLabels = {
-  idle: "No active agent Run",
-  preparing: "Preparing project context…",
-  running: "Agent responding…",
-  "awaiting-approval": "Waiting for your approval",
-  completed: "Response complete",
-  failed: "Agent failed",
-  cancelled: "Agent stopped",
-  interrupted: "Agent interrupted",
-};
 
 const isActive = (status: Delegation["status"] | "idle") =>
   ["preparing", "running", "awaiting-approval"].includes(status);
@@ -259,38 +238,6 @@ const TranscriptNotice = memo(function TranscriptNotice({ notice }: { notice: Th
   );
 });
 
-const TranscriptStartedMission = memo(function TranscriptStartedMission({
-  entry,
-}: {
-  entry: StartedMission;
-}) {
-  const { view } = useDesktopState();
-  const started =
-    view.status === "ready"
-      ? view.snapshot.missions.find((mission) => mission.id === entry.missionId)
-      : undefined;
-
-  return (
-    <Marker data-slot="started-mission">
-      <MarkerIcon>
-        <IconArrowCornerDownRight />
-      </MarkerIcon>
-      <MarkerContent>
-        {started ? (
-          <>
-            Started mission{" "}
-            <Link to="/missions/$missionId" params={{ missionId: started.id }}>
-              {started.name}
-            </Link>
-          </>
-        ) : (
-          "Started a mission that was deleted"
-        )}
-      </MarkerContent>
-    </Marker>
-  );
-});
-
 // SAFETY: props stay identical for a settled message, so a streaming thread re-renders only the message that is still growing.
 const TranscriptMessage = memo(function TranscriptMessage({
   message,
@@ -303,6 +250,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   streaming,
   repositories,
   rewindBlocked,
+  steeredInto,
   onReply,
   onRewind,
 }: {
@@ -316,6 +264,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   streaming: boolean;
   repositories: Project["repositories"];
   rewindBlocked: string | null;
+  steeredInto: string;
   onReply(message: ThreadMessage): void;
   onRewind(message: ThreadMessage): Promise<boolean>;
 }) {
@@ -347,17 +296,25 @@ const TranscriptMessage = memo(function TranscriptMessage({
       }
       actions={
         message.role === "assistant" && live ? null : (
-          <MessageActions
-            text={message.text}
-            createdAt={message.createdAt}
-            align={message.role === "user" ? "end" : "start"}
-            onReply={message.text.trim() ? () => onReply(message) : undefined}
-            rewind={{
-              role: message.role,
-              disabledReason: rewindBlocked,
-              onRewind: () => onRewind(message),
-            }}
-          />
+          <>
+            {message.steered && (
+              <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                <IconArrowCornerDownRight aria-hidden="true" className="size-3.5" />
+                {`Steered into ${steeredInto}'s reply`}
+              </p>
+            )}
+            <MessageActions
+              text={message.text}
+              createdAt={message.createdAt}
+              align={message.role === "user" ? "end" : "start"}
+              onReply={message.text.trim() ? () => onReply(message) : undefined}
+              rewind={{
+                role: message.role,
+                disabledReason: rewindBlocked,
+                onRewind: () => onRewind(message),
+              }}
+            />
+          </>
         )
       }
     >
@@ -403,7 +360,6 @@ const ThreadTranscript = memo(function ThreadTranscript({
   thread,
   active,
   connectionLost,
-  pullRequests,
   account,
   bots,
   onReply,
@@ -419,7 +375,6 @@ const ThreadTranscript = memo(function ThreadTranscript({
   thread: ThreadState;
   active: boolean;
   connectionLost: boolean;
-  pullRequests?: ReactNode;
   account: EngineAccount | undefined;
   onReply(message: ThreadMessage): void;
   onRewind(message: ThreadMessage): Promise<boolean>;
@@ -427,7 +382,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
   onFollowChange(following: boolean): void;
   viewportRef: RefObject<HTMLElement | null>;
 }) {
-  const agentLabel = mission.harnessId ? harnessName(mission.harnessId) : "Agent";
+  const agentLabel = chefAgentLabel;
   const authorLabel = (message: ThreadMessage) =>
     Match.value(message.author).pipe(
       Match.discriminatorsExhaustive("type")({
@@ -467,8 +422,16 @@ const ThreadTranscript = memo(function ThreadTranscript({
         "aria-busy": thread.loading || thread.status === "preparing" || thread.status === "running",
       }}
     >
-      {pullRequests}
-      {thread.entries.map((entry, index) => {
+      {handOffBlocks(thread.entries).map((block) => {
+        if (block.handOffs)
+          return (
+            <div key={block.handOffs.id} className="ps-10.5">
+              <HandOffs items={block.handOffs.items} agentLabel={agentLabel} bots={bots} />
+            </div>
+          );
+
+        const { entry, index } = block;
+
         const switched = switches.get(entry.id);
         const rendered = Match.value(entry).pipe(
           Match.discriminatorsExhaustive("kind")({
@@ -482,17 +445,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
                   previous={thread.entries[index - 1]?.id ?? null}
                 />
               ) : null,
-            delegation: (delegation) =>
-              isConsult(delegation) ? (
-                <AgentConversation
-                  key={delegation.id}
-                  delegation={delegation}
-                  agentLabel={agentLabel}
-                  bots={bots}
-                />
-              ) : (
-                <DelegatedRun key={delegation.id} delegation={delegation} />
-              ),
+            delegation: () => null,
             interface: (entry) => (
               <TranscriptInterface
                 key={entry.id}
@@ -502,7 +455,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
               />
             ),
             notice: (notice) => <TranscriptNotice key={notice.id} notice={notice} />,
-            "started-mission": (entry) => <TranscriptStartedMission key={entry.id} entry={entry} />,
+            "started-mission": () => null,
             message: (message) => {
               const live = active && !message.complete;
 
@@ -513,8 +466,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
                   missionId={mission.id}
                   label={authorLabel(message)}
                   showAuthor={
-                    // SAFETY: "No agent" has no persona, so its bubbles show no avatar or name; Pi still writes them.
-                    message.author.type === "bot" ||
+                    message.role === "assistant" ||
                     (message.author.type === "person" && message.author.name !== null)
                   }
                   continued={continuesBurst(thread.entries[index - 1], message)}
@@ -524,6 +476,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
                   live={live}
                   streaming={live && !message.responseError && !thread.loading && !thread.error}
                   repositories={project?.repositories ?? noRepositories}
+                  steeredInto={steeredInto(thread.entries, index, agentLabel)}
                   rewindBlocked={rewindBlocker(
                     account,
                     {
@@ -570,8 +523,8 @@ const ThreadTranscript = memo(function ThreadTranscript({
         !responseIssue &&
         !thread.error &&
         (thread.status === "preparing" ? (
-          <p className="flex min-h-7 items-center gap-1.5 text-sm break-words text-muted-foreground transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity">
-            <CookingPan />
+          <p className="flex min-h-7 items-center gap-1.5 ps-10.5 text-sm break-words text-muted-foreground transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity">
+            <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
             <ThinkingShimmer>{thread.statusMessage}</ThinkingShimmer>
           </p>
         ) : (
@@ -639,7 +592,6 @@ export function MissionThread({
   threadId,
   project,
   thread,
-  pullRequests,
   stop,
   stopping,
   stopReason,
@@ -649,7 +601,6 @@ export function MissionThread({
   threadId: string;
   project: Project | null;
   thread: ThreadState;
-  pullRequests?: ReactNode;
   stop: () => void;
   stopping: boolean;
   stopReason?: string;
@@ -727,11 +678,6 @@ export function MissionThread({
       ? view.snapshot.promptQueues.find((item) => item.threadId === threadId)
       : undefined;
 
-  const runningDelegations = thread.entries.filter(
-    (entry): entry is Delegation =>
-      entry.kind === "delegation" && entry.consult === null && isActive(entry.status),
-  );
-
   useEffect(() => {
     mounted.current = true;
 
@@ -756,7 +702,7 @@ export function MissionThread({
     return () => cancelAnimationFrame(frame);
   }, [prompt]);
 
-  const harness = mission.harnessId ? harnessName(mission.harnessId) : "Agent";
+  const harness = chefAgentLabel;
   const reply = useCallback(
     (message: ThreadMessage) => {
       const mention = messageMention(
@@ -973,7 +919,6 @@ export function MissionThread({
           thread={thread}
           active={active}
           connectionLost={connectionLost}
-          pullRequests={pullRequests}
           account={account}
           bots={view.status === "ready" ? view.snapshot.bots : agents}
           onReply={reply}
@@ -1008,7 +953,6 @@ export function MissionThread({
               </AlertDescription>
             </Alert>
           )}
-          {runningDelegations.length > 0 && <RunningSubagents delegations={runningDelegations} />}
           {notice && (
             <p role="status" className="mb-2 px-1 text-xs text-muted-foreground">
               {notice}
@@ -1041,22 +985,23 @@ export function MissionThread({
               formLabel="Send message"
               label="Message"
               placeholder={
-                forBots
-                  ? `Message ${recipientName}… @ to address another agent`
-                  : "Message… @ to address an agent"
+                active
+                  ? `${recipientName} is working. Messages queue; steer one in to change course.`
+                  : `Message ${recipientName}… @ to address another agent`
               }
               disabled={sending || !!thread.error}
               blocked={thread.loading}
               error={error}
+              lead={
+                <RecipientPicker
+                  recipient={shownRecipient}
+                  bots={agents}
+                  disabled={sending}
+                  onRecipientChange={setRecipient}
+                />
+              }
               controls={
                 <>
-                  <RecipientPicker
-                    recipient={shownRecipient}
-                    bots={agents}
-                    disabled={sending}
-                    onRecipientChange={setRecipient}
-                  />
-                  <ComposerControlSeparator />
                   <ModelSelector
                     value={
                       mission.agentAccountId
@@ -1202,4 +1147,54 @@ function InterlocutorDivider({ agent }: { agent: AgentIdentity }) {
       <Separator className="flex-1" aria-hidden="true" />
     </div>
   );
+}
+
+type TranscriptBlock =
+  | { entry: ThreadProjection["entries"][number]; index: number; handOffs?: undefined }
+  | { entry?: undefined; index: number; handOffs: { id: string; items: HandOffItem[] } };
+
+// SAFETY: hand-offs that follow each other in the transcript read as one block of rows, one per agent conversation or sub-mission.
+function handOffBlocks(entries: ThreadProjection["entries"]): TranscriptBlock[] {
+  const blocks: TranscriptBlock[] = [];
+
+  entries.forEach((entry, index) => {
+    const item: HandOffItem | null = Match.value(entry).pipe(
+      Match.when({ kind: "delegation" }, (delegation): HandOffItem => ({
+        kind: "conversation",
+        delegation,
+      })),
+      Match.when({ kind: "started-mission" }, (started): HandOffItem => ({
+        kind: "mission",
+        entry: started,
+      })),
+      Match.orElse(() => null),
+    );
+
+    if (!item) return void blocks.push({ entry, index });
+    const last = blocks.at(-1);
+
+    if (last?.handOffs) last.handOffs.items.push(item);
+    else blocks.push({ index, handOffs: { id: `hand-offs-${entry.id}`, items: [item] } });
+  });
+
+  return blocks;
+}
+
+// SAFETY: a steered message goes to the agent already answering, the author of the turn's latest reply, or Chef before it has written anything.
+function steeredInto(
+  entries: ThreadProjection["entries"],
+  index: number,
+  chefLabel: string,
+): string {
+  const message = entries[index];
+
+  if (message?.kind !== "message" || !message.steered) return chefLabel;
+  const reply = entries
+    .slice(0, index)
+    .findLast(
+      (entry): entry is ThreadMessage =>
+        entry.kind === "message" && entry.role === "assistant" && entry.turn === message.turn,
+    );
+
+  return reply?.author.type === "bot" ? reply.author.name : chefLabel;
 }

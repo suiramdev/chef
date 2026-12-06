@@ -355,39 +355,6 @@
     "invalid": true
   },
   {
-    "name": "default layout",
-    "schema": "MissionLayout",
-    "stored": "{\"rootId\":\"thread\",\"panes\":[{\"id\":\"thread\",\"kind\":\"thread\",\"repositoryId\":null,\"sessionId\":null}],\"groups\":[{\"id\":\"thread\",\"tabIds\":[\"thread\"],\"activeTabId\":\"thread\"}],\"splits\":[]}"
-  },
-  {
-    "name": "split layout with every pane kind",
-    "schema": "MissionLayout",
-    "stored": "{\"rootId\":\"split-1\",\"panes\":[{\"id\":\"thread\",\"kind\":\"thread\",\"repositoryId\":null,\"sessionId\":null},{\"id\":\"terminal\",\"kind\":\"terminal\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":\"00000000-0000-4000-8000-000000000910\"},{\"id\":\"changes\",\"kind\":\"changes\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":null},{\"id\":\"pr\",\"kind\":\"pull-request\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":null},{\"id\":\"terminal-2\",\"kind\":\"terminal\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":null}],\"groups\":[{\"id\":\"thread\",\"tabIds\":[\"thread\",\"pr\"],\"activeTabId\":\"pr\"},{\"id\":\"side\",\"tabIds\":[\"terminal\",\"changes\",\"terminal-2\"],\"activeTabId\":null}],\"splits\":[{\"id\":\"split-1\",\"orientation\":\"vertical\",\"first\":\"thread\",\"second\":\"side\",\"ratio\":62.5}]}"
-  },
-  {
-    "name": "layout with no root",
-    "schema": "MissionLayout",
-    "stored": "{\"rootId\":null,\"panes\":[{\"id\":\"thread\",\"kind\":\"thread\",\"repositoryId\":null,\"sessionId\":null}],\"groups\":[],\"splits\":[]}"
-  },
-  {
-    "name": "legacy layout without groups",
-    "schema": "MissionLayout",
-    "stored": "{\"rootId\":\"thread\",\"panes\":[{\"id\":\"thread\",\"kind\":\"thread\",\"repositoryId\":null,\"sessionId\":null}],\"splits\":[]}",
-    "invalid": true
-  },
-  {
-    "name": "layout with two thread panes",
-    "schema": "MissionLayout",
-    "stored": "{\"rootId\":\"thread\",\"panes\":[{\"id\":\"thread\",\"kind\":\"thread\",\"repositoryId\":null,\"sessionId\":null},{\"id\":\"thread-2\",\"kind\":\"thread\",\"repositoryId\":null,\"sessionId\":null}],\"groups\":[{\"id\":\"thread\",\"tabIds\":[\"thread\",\"thread-2\"],\"activeTabId\":\"thread\"}],\"splits\":[]}",
-    "invalid": true
-  },
-  {
-    "name": "layout split ratio out of range",
-    "schema": "MissionLayout",
-    "stored": "{\"rootId\":\"s\",\"panes\":[{\"id\":\"thread\",\"kind\":\"thread\",\"repositoryId\":null,\"sessionId\":null},{\"id\":\"changes\",\"kind\":\"changes\",\"repositoryId\":\"00000000-0000-4000-8000-000000000903\",\"sessionId\":null}],\"groups\":[{\"id\":\"a\",\"tabIds\":[\"thread\"],\"activeTabId\":\"thread\"},{\"id\":\"b\",\"tabIds\":[\"changes\"],\"activeTabId\":\"changes\"}],\"splits\":[{\"id\":\"s\",\"orientation\":\"horizontal\",\"first\":\"a\",\"second\":\"b\",\"ratio\":95}]}",
-    "invalid": true
-  },
-  {
     "name": "terminal data",
     "schema": "TerminalEvent",
     "stored": "{\"sessionId\":\"00000000-0000-4000-8000-000000000910\",\"executionId\":\"00000000-0000-4000-8000-000000000911\",\"sequence\":1,\"type\":\"data\",\"data\":\"\\u001b[32m$\\u001b[0m ls\\r\\n\"}"

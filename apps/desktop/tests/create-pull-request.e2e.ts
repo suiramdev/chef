@@ -233,6 +233,11 @@ test("a Mission creates its branch's GitHub pull request through the real gh, pu
             window.getByRole("region", { name: "Mission thread", exact: true }),
           ).toBeVisible();
 
+          await window
+            .getByRole("navigation", { name: "Side panels", exact: true })
+            .getByRole("button", { name: /^Changes(, \d+)?$/ })
+            .click();
+
           await expect(
             window.getByRole("region", { name: "Pull request", exact: true }),
           ).toHaveCount(0);
@@ -266,6 +271,13 @@ test("a Mission creates its branch's GitHub pull request through the real gh, pu
           await window.evaluate((id) => {
             location.hash = `/missions/${id}`;
           }, started.missionId);
+
+          const changesButton = window
+            .getByRole("navigation", { name: "Side panels", exact: true })
+            .getByRole("button", { name: /^Changes(, \d+)?$/ });
+
+          if ((await changesButton.getAttribute("aria-pressed")) !== "true")
+            await changesButton.click();
 
           const section = window.getByRole("region", { name: "Pull request", exact: true });
 

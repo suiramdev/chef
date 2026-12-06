@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import type { Database } from "@chef/database";
 import {
   addressedAgents,
-  defaultMissionLayout,
   defaultMissionName,
   type ThreadStatus,
   type MessageAttachment,
@@ -100,7 +99,6 @@ export class ThreadManager {
       effortAuto: command.effortAuto ?? false,
       approvalMode: command.approvalMode,
       workspaces: [],
-      layout: defaultMissionLayout,
       lastActivityAt: createdAt,
       lastReadAt: createdAt,
       archivedAt: null,

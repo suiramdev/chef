@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { type ApprovalRule, defaultMissionLayout, type Mission } from "@chef/domain";
+import { type ApprovalRule, type Mission } from "@chef/domain";
 
 import type { AgentApprovalRequest } from "../src/agents/request";
 import {
@@ -45,7 +45,6 @@ function mission(approvalMode: Mission["approvalMode"]): Mission {
     name: "Approvals",
     mode: "checkout",
     workspaces: [],
-    layout: defaultMissionLayout,
     lastActivityAt: new Date(0).toISOString(),
     lastReadAt: null,
     archivedAt: null,

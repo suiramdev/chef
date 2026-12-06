@@ -23,7 +23,7 @@ const types = [
 export const isThreadCommand = commandsOf(types);
 
 export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
-  { store, threads, broadcast, readSnapshot },
+  { store, threads, broadcast, readSnapshot, snapshotChanged },
   { id, send },
   command,
 ) =>
@@ -80,6 +80,8 @@ export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
     if (command.type === "create-thread") {
       const threadId = yield* attempt(() => threads.create(command.missionId));
 
+      // SAFETY: the new conversation is listed in the snapshot, so every client's conversation picker learns about it.
+      yield* attempt(snapshotChanged);
       send({ id, type: "thread-created", missionId: command.missionId, threadId });
 
       return sent;

@@ -5,12 +5,16 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase } from "@chef/database";
-import { defaultMissionLayout, type ThreadEvent } from "@chef/domain";
+import type { ThreadEvent } from "@chef/domain";
 import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
 
 import { attempt, runPromise } from "../../src/shared/errors";
 import { restoreVersion12 } from "./claude-era-database";
+
+// SAFETY: the layout older Chef versions stored with each Mission; only seeded legacy databases carry it.
+const legacyLayout =
+  '{"rootId":"thread","panes":[{"id":"thread","kind":"thread","repositoryId":null,"sessionId":null}],"groups":[{"id":"thread","tabIds":["thread"],"activeTabId":"thread"}],"splits":[]}';
 
 const mode = process.argv[2];
 const withPi = mode === "pi";
@@ -178,7 +182,7 @@ function seedClaudeEra(filename: string) {
       VALUES (?, ?, ?, ?, ?, ?)`,
   );
 
-  const layout = JSON.stringify(defaultMissionLayout);
+  const layout = legacyLayout;
   const claudeToken = (value: string) =>
     JSON.stringify({ engine: "claude", value, cwd: "/tmp/pantry", resumeAt: randomUUID() });
 

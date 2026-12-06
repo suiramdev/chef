@@ -1,4 +1,4 @@
-import { noAgentLabel, type Bot, type MentionTarget, type Recipient } from "@chef/domain";
+import { chefAgentLabel, type Bot, type MentionTarget, type Recipient } from "@chef/domain";
 import { useState } from "react";
 
 export const piRecipient: Recipient = { type: "pi" };
@@ -49,7 +49,7 @@ export function recipientNames(
 ): string[] {
   return recipients.map((recipient) =>
     recipient.type === "pi"
-      ? noAgentLabel
+      ? chefAgentLabel
       : (bots.find((bot) => bot.id === recipient.botId)?.name ?? "a deleted agent"),
   );
 }

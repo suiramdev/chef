@@ -36,6 +36,16 @@ export async function setApprovalMode(window: Page, approvalMode: "ask" | "auto"
   }, approvalMode);
 }
 
+// SAFETY: Analytics and Settings sit under the sidebar's More section, which starts collapsed.
+export async function openMoreLink(scope: Page | Locator, name: "Analytics" | "Settings") {
+  const link = scope.getByRole("link", { name, exact: true });
+
+  if (!(await link.isVisible()))
+    await scope.getByRole("button", { name: "More", exact: true }).click();
+
+  await link.click();
+}
+
 function isErrno(cause: unknown): cause is NodeJS.ErrnoException {
   return cause instanceof Error && Object.hasOwn(cause, "code");
 }

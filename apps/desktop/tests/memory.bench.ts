@@ -343,10 +343,9 @@ async function terminals(n: number) {
 
     for (const missionId of missionIds) {
       await navigate(bench.window, `/missions/${missionId}`);
-      const panel = bench.window.locator("[role=tabpanel]:visible");
+      const panel = bench.window.getByRole("complementary", { name: "Terminal", exact: true });
 
-      await panel.getByRole("button", { name: "Add pane", exact: true }).click();
-      await bench.window.getByRole("button", { name: "Add Terminal tab", exact: true }).click();
+      await bench.window.getByRole("button", { name: /^Terminal(, \d+)?$/ }).click();
 
       await expect(panel.getByRole("textbox", { name: "Terminal input", exact: true })).toBeEnabled(
         { timeout: 60_000 },

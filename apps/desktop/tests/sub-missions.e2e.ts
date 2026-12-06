@@ -57,7 +57,7 @@ test("a Mission an agent starts with create_mission nests under its parent in th
 
     await expect(window).toHaveURL(/#\/missions\//);
     await expect(
-      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+      window.getByRole("article", { name: "Chef message", exact: true }).last(),
     ).toContainText("Started the child mission.", { timeout: 20_000 });
 
     await expect
@@ -92,10 +92,14 @@ test("a Mission an agent starts with create_mission nests under its parent in th
     await expect(window).toHaveURL(new RegExp(`#/missions/${child.id}`));
     await expect(window.getByRole("heading", { name: "Child task", exact: true })).toBeVisible();
     await expect(
-      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+      window.getByRole("article", { name: "Chef message", exact: true }).last(),
     ).toContainText("Child task done.", { timeout: 20_000 });
 
-    await window.locator("header").getByRole("link", { name: "Split work", exact: true }).click();
+    await window.getByRole("button", { name: "Mission details", exact: true }).click();
+    await window
+      .getByRole("dialog", { name: "Mission details" })
+      .getByRole("link", { name: "Split work", exact: true })
+      .click();
 
     await expect(window).toHaveURL(new RegExp(`#/missions/${parent.id}`));
     await expect(window.getByRole("heading", { name: "Split work", exact: true })).toBeVisible();

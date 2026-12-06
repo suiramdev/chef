@@ -9,7 +9,6 @@ import path from "node:path";
 import {
   type Author,
   type ThreadEvent,
-  defaultMissionLayout,
   type MessageContext,
   type Project,
   type Mission,
@@ -42,7 +41,6 @@ function mission(name: string, workspaces: Mission["workspaces"] = []): Mission 
     name,
     mode: "checkout",
     workspaces,
-    layout: defaultMissionLayout,
     lastActivityAt: new Date(0).toISOString(),
     lastReadAt: null,
     archivedAt: null,

@@ -6,7 +6,7 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
-import { setApprovalMode, withDesktop } from "./desktop-fixture";
+import { setApprovalMode, withDesktop, openMoreLink } from "./desktop-fixture";
 import { lastToolResult, lastUserText, startPiModelServer } from "./pi-model-server";
 
 async function request(window: Page, command: Command): Promise<Reply> {
@@ -40,7 +40,7 @@ test("Settings › MCP adds a stdio server whose tool a Pi Thread calls after ap
     const window = await desktop.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
-    await window.getByRole("link", { name: "Settings", exact: true }).click();
+    await openMoreLink(window, "Settings");
     await window.getByRole("link", { name: "MCP servers", exact: true }).click();
 
     await expect(window.getByRole("heading", { name: "MCP servers", level: 1 })).toBeVisible();
@@ -121,7 +121,7 @@ test("Settings › MCP adds a stdio server whose tool a Pi Thread calls after ap
 
     await expect(approval).toHaveCount(0);
     await expect(
-      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+      window.getByRole("article", { name: "Chef message", exact: true }).last(),
     ).toContainText("Plated with MCP.", { timeout: 30_000 });
 
     const turns = server

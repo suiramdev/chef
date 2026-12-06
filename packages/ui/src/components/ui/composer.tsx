@@ -106,7 +106,9 @@ function ComposerControl({
   children,
   ...props
 }: ComposerControlProps) {
-  const iconOnly = children === undefined || children === null || children === false
+  // SAFETY: a chevron is content too; sizing a control with one to the square icon-only box makes it overflow and pushes its icon off its column.
+  const iconOnly =
+    !chevron && (children === undefined || children === null || children === false)
   return useRender({
     defaultTagName: "button",
     render,

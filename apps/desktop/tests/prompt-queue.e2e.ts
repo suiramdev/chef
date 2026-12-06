@@ -281,7 +281,7 @@ test("Messages sent while the agent works queue above the composer, survive a re
 
     await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(4);
     await expect(
-      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+      window.getByRole("article", { name: "Chef message", exact: true }).last(),
     ).toContainText("Fixture resumed reply.");
 
     await expect(window.getByRole("region", { name: /queued/ })).toHaveCount(0);

@@ -6,11 +6,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase, type ThreadRunContext, type Database } from "@chef/database";
-import { defaultMissionLayout, type ThreadEvent, type Mission } from "@chef/domain";
+import type { ThreadEvent, Mission } from "@chef/domain";
 import Sqlite from "better-sqlite3";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../../src/shared/errors";
+
+// SAFETY: the layout older Chef versions stored with each Mission; only seeded legacy databases carry it.
+const legacyLayout =
+  '{"rootId":"thread","panes":[{"id":"thread","kind":"thread","repositoryId":null,"sessionId":null}],"groups":[{"id":"thread","tabIds":["thread"],"activeTabId":"thread"}],"splits":[]}';
 
 type EventBody<T = ThreadEvent> = T extends unknown
   ? Omit<T, "missionId" | "runId" | "sequence" | "createdAt">
@@ -160,14 +164,14 @@ async function seedLegacy(filename: string, workspace: string) {
             removedHarness,
             nativeSessionId,
             workspace,
-            JSON.stringify(defaultMissionLayout),
+            legacyLayout,
           );
 
           db.prepare("INSERT INTO threads VALUES (?, ?, ?, 'checkout', NULL, NULL, NULL, ?)").run(
             terminalMissionId,
             projectId,
             "Existing terminal Mission",
-            JSON.stringify(defaultMissionLayout),
+            legacyLayout,
           );
 
           const addWorkspace = db.prepare("INSERT INTO thread_workspaces VALUES (?, ?, ?, ?, ?)");
@@ -222,7 +226,6 @@ async function seedLegacy(filename: string, workspace: string) {
     executionId,
     cwd: workspace,
     events,
-    layout: defaultMissionLayout,
   };
 }
 
@@ -426,7 +429,6 @@ async function activationProof() {
         effort: null,
         approvalMode: "ask",
         workspaces: [],
-        layout: defaultMissionLayout,
         lastActivityAt: new Date().toISOString(),
         lastReadAt: null,
         archivedAt: null,

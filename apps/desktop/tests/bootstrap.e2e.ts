@@ -9,6 +9,8 @@ import { test, expect } from "@playwright/test";
 import { _electron as electron, type ElectronApplication } from "playwright";
 import WebSocket from "ws";
 
+import { openMoreLink } from "./desktop-fixture";
+
 const desktopRoot = process.cwd();
 const packageName = `Chef-${process.platform}-${process.arch}`;
 
@@ -326,7 +328,7 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
 
     await expect(mobileNavigation).toBeVisible();
 
-    await mobileNavigation.getByRole("link", { name: "Settings", exact: true }).click();
+    await openMoreLink(mobileNavigation, "Settings");
 
     await expect(mobileNavigation).toBeHidden();
 

@@ -1,8 +1,8 @@
-import { IconCircleDashed } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDashed";
 import {
   type AgentAvatarId,
   botAvatar,
-  noAgentLabel,
+  chefAgentLabel,
+  piAvatar,
   type Bot,
   type Recipient,
 } from "@chef/domain";
@@ -20,7 +20,7 @@ import {
 import { AgentAvatarBadge, agentAvatarFor } from "../../../shared/ui/agent-avatar";
 import { piRecipient, recipientKey, recipientNames } from "../model/recipients";
 
-// SAFETY: a message goes to one agent picked here; choosing another replaces it, so the menu is a radio group, never a multi-select.
+// SAFETY: a message goes to one agent picked here; choosing another replaces it, so the menu is a radio group, never a multi-select. The trigger is the recipient's avatar, placed at the start of the message box.
 export function RecipientPicker({
   recipient,
   bots,
@@ -37,9 +37,9 @@ export function RecipientPicker({
     recipient: Recipient;
     name: string;
     title: string;
-    avatar: AgentAvatarId | null;
+    avatar: AgentAvatarId;
   }> = [
-    { recipient: piRecipient, name: noAgentLabel, title: "Chat without a persona", avatar: null },
+    { recipient: piRecipient, name: chefAgentLabel, title: "Default agent", avatar: piAvatar },
     ...bots.map((bot) => ({
       recipient: { type: "bot" as const, botId: bot.id },
       name: bot.name,
@@ -52,19 +52,12 @@ export function RecipientPicker({
     <DropdownMenu>
       <ComposerControl
         render={<DropdownMenuTrigger />}
-        icon={
-          recipient.type === "pi" ? (
-            <IconCircleDashed />
-          ) : (
-            <AgentAvatarBadge avatar={agentAvatarFor(recipient, bots)} className="size-5" />
-          )
-        }
+        icon={<AgentAvatarBadge avatar={agentAvatarFor(recipient, bots)} className="size-5" />}
         chevron
         disabled={disabled}
         aria-label={`Agent: ${name}`}
-      >
-        {recipient.type === "pi" ? noAgentLabel : `To ${name}`}
-      </ComposerControl>
+        title={`To ${name}`}
+      />
       <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-64">
         <DropdownMenuGroup>
           <DropdownMenuLabel>Send to</DropdownMenuLabel>
@@ -82,16 +75,7 @@ export function RecipientPicker({
                 value={recipientKey(option.recipient)}
                 closeOnClick
               >
-                {option.avatar ? (
-                  <AgentAvatarBadge avatar={option.avatar} className="size-6" />
-                ) : (
-                  <span
-                    aria-hidden="true"
-                    className="grid size-6 shrink-0 place-items-center text-muted-foreground [&_svg]:size-4"
-                  >
-                    <IconCircleDashed />
-                  </span>
-                )}
+                <AgentAvatarBadge avatar={option.avatar} className="size-6" />
                 <span className="flex min-w-0 flex-col">
                   <span className="truncate">{option.name}</span>
                   <span className="truncate text-xs text-muted-foreground">{option.title}</span>

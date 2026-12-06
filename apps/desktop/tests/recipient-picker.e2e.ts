@@ -42,7 +42,7 @@ test("the New mission composer picks exactly one agent to talk to, that agent an
       await expect(recipient).toHaveAccessibleName(`Agent: ${name}`);
     };
 
-    await expect(recipient).toHaveAccessibleName("Agent: No agent");
+    await expect(recipient).toHaveAccessibleName("Agent: Chef");
 
     await pick("Dev");
     await pick("Reviewer");

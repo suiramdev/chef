@@ -8,7 +8,6 @@ import {
   Bot,
   ThreadEvent,
   withoutRewoundRuns,
-  defaultMissionLayout,
   defaultMissionName,
   DiffSession,
   Draft,
@@ -36,7 +35,6 @@ import {
   Thread,
   ThreadName,
   MissionId,
-  MissionLayout,
   MissionWorkspace,
 } from "@chef/domain";
 import { Cause, Effect, Exit, ManagedRuntime, Option, Schema, Struct } from "effect";
@@ -98,6 +96,16 @@ const LegacyLayout = Schema.Struct({
 });
 
 type LegacyLayout = typeof LegacyLayout.Type;
+
+// SAFETY: missions.layout_json held the pane layout Missions no longer have. Nothing reads it, but older databases declare it NOT NULL without a default, so new rows still write this frozen value.
+const legacyDefaultLayout = {
+  rootId: "thread",
+  panes: [{ id: "thread", kind: "thread", repositoryId: null, sessionId: null }],
+  groups: [{ id: "thread", tabIds: ["thread"], activeTabId: "thread" }],
+  splits: [],
+};
+
+const legacyLayoutJson = JSON.stringify(legacyDefaultLayout);
 
 // SAFETY: renames happen in two passes, "thread" to "mission" first, so the old conversations table can take the name threads.
 const renameToMissionsAndThreads = Effect.gen(function* () {
@@ -352,7 +360,6 @@ export interface Database {
   setThreadRead(threadId: string, read: boolean): Promise<ReadMark>;
   renameThread(threadId: string, name: string): Promise<boolean>;
   nameThread(threadId: string, name: string): Promise<boolean>;
-  setMissionLayout(missionId: string, layout: MissionLayout): Promise<void>;
   createDraft(draft: DraftContent & { projectId: string }): Promise<string | null>;
   updateDraft(draftId: string, draft: DraftContent): Promise<boolean>;
   deleteDraft(draftId: string): Promise<boolean>;
@@ -943,7 +950,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                 if (!renamed && !threadColumnsNow.some((column) => column.name === "layout_json")) {
                   yield* sql.unsafe(
-                    `ALTER TABLE threads ADD COLUMN layout_json TEXT NOT NULL DEFAULT '${JSON.stringify(defaultMissionLayout)}'`,
+                    `ALTER TABLE threads ADD COLUMN layout_json TEXT NOT NULL DEFAULT '${legacyLayoutJson}'`,
                   );
 
                   const legacyLayouts = threadColumnsNow.some(
@@ -1971,7 +1978,6 @@ export async function openDatabase(filename: string): Promise<Database> {
             effortAuto: number;
             approvalMode: string;
             approvalYolo: number;
-            layout: string;
             lastActivityAt: string;
             lastReadAt: string | null;
             archivedAt: string | null;
@@ -1980,7 +1986,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             SELECT id, project_id AS projectId, name, mode, harness_id AS harnessId,
               agent_account_id AS agentAccountId, model, effort, effort_auto AS effortAuto,
               approval_mode AS approvalMode, approval_yolo AS approvalYolo,
-              layout_json AS layout, last_activity_at AS lastActivityAt,
+              last_activity_at AS lastActivityAt,
               last_read_at AS lastReadAt, archived_at AS archivedAt,
               parent_mission_id AS parentMissionId
             FROM missions ORDER BY name, id`;
@@ -2045,13 +2051,12 @@ export async function openDatabase(filename: string): Promise<Database> {
             machine,
             agentAccounts: Schema.decodeUnknownSync(Schema.Array(AgentAccount))(agentAccounts),
             missions: Schema.decodeUnknownSync(Schema.Array(Mission))(
-              missions.map(({ layout, effortAuto, approvalMode, approvalYolo, ...mission }) => ({
+              missions.map(({ effortAuto, approvalMode, approvalYolo, ...mission }) => ({
                 ...mission,
                 effortAuto: effortAuto === 1,
                 // SAFETY: the flag only widens a mission stored as auto; a build without YOLO that set it back to ask stays ask.
                 approvalMode: approvalYolo === 1 && approvalMode === "auto" ? "yolo" : approvalMode,
                 workspaces: byMission.get(mission.id) ?? [],
-                layout: Schema.decodeUnknownSync(Schema.fromJsonString(MissionLayout))(layout),
               })),
             ),
             threads: Schema.decodeUnknownSync(Schema.Array(Thread))(threads),
@@ -2830,7 +2835,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               VALUES (${mission.id}, ${mission.projectId}, ${mission.name}, ${mission.mode}, ${mission.harnessId},
                 ${mission.agentAccountId}, ${mission.model}, ${mission.effort}, ${mission.effortAuto ? 1 : 0},
                 ${yolo ? "auto" : mission.approvalMode}, ${yolo ? 1 : 0},
-                ${JSON.stringify(mission.layout)}, ${mission.lastActivityAt}, ${mission.lastReadAt},
+                ${legacyLayoutJson}, ${mission.lastActivityAt}, ${mission.lastReadAt},
                 ${mission.archivedAt}, ${mission.parentMissionId})`;
 
                   yield* saveWorkspaces(mission);
@@ -3528,51 +3533,6 @@ export async function openDatabase(filename: string): Promise<Database> {
 
               if (!mission) return yield* Effect.fail(new Error("Mission no longer exists"));
               yield* sql`UPDATE navigation SET project_id = ${mission.projectId}, mission_id = ${missionId} WHERE singleton = 1`;
-            }),
-          );
-        }),
-      ),
-    setMissionLayout: (missionId, input) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const layout = Schema.decodeUnknownSync(MissionLayout)(input);
-          const sql = yield* SqlClient.SqlClient;
-
-          yield* sql.withTransaction(
-            Effect.gen(function* () {
-              for (const pane of layout.panes) {
-                if (pane.repositoryId !== null) {
-                  const workspaces = yield* sql`SELECT repository_id FROM mission_workspaces
-                    WHERE mission_id = ${missionId} AND repository_id = ${pane.repositoryId}`;
-
-                  if (workspaces.length === 0)
-                    return yield* Effect.fail(new Error("This Mission has no such workspace"));
-                }
-
-                if (pane.sessionId !== null) {
-                  const sessions = yield* sql`SELECT id FROM sessions WHERE id = ${pane.sessionId}
-                    AND mission_id = ${missionId} AND repository_id = ${pane.repositoryId}`;
-
-                  if (sessions.length === 0)
-                    return yield* Effect.fail(
-                      new Error("This terminal Session does not belong to this Mission workspace"),
-                    );
-                }
-
-                if (
-                  pane.threadId !== undefined &&
-                  (yield* threadOwner(pane.threadId)) !== missionId
-                )
-                  return yield* Effect.fail(
-                    new Error("This thread does not belong to this Mission"),
-                  );
-              }
-
-              const updated = yield* sql`UPDATE missions SET layout_json = ${JSON.stringify(layout)}
-                WHERE id = ${missionId} RETURNING id`;
-
-              if (updated.length === 0)
-                return yield* Effect.fail(new Error("Mission no longer exists"));
             }),
           );
         }),

@@ -11,7 +11,6 @@ import {
   RephraseSettings,
   RunUsage,
   TerminalEvent,
-  MissionLayout,
 } from "@chef/domain";
 import { Result, Schema } from "effect";
 
@@ -25,7 +24,6 @@ const persistedSchemas: Record<string, Schema.Codec<unknown, unknown>> = {
   RephraseSettings,
   RunUsage,
   TerminalEvent,
-  MissionLayout,
 };
 
 type Entry = { name: string; schema: string; stored: string; invalid?: true };

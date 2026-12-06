@@ -5,12 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase } from "@chef/database";
-import {
-  defaultMissionLayout,
-  type ApprovalMode,
-  type ThreadEvent,
-  type Mission,
-} from "@chef/domain";
+import { type ApprovalMode, type ThreadEvent, type Mission } from "@chef/domain";
 import type { SendMessageCommand } from "@chef/protocol";
 import {
   fauxAssistantMessage,
@@ -103,7 +98,6 @@ await runPromise(
                 effort: null,
                 approvalMode: "auto",
                 workspaces: [],
-                layout: defaultMissionLayout,
                 lastActivityAt: new Date().toISOString(),
                 lastReadAt: null,
                 archivedAt: null,

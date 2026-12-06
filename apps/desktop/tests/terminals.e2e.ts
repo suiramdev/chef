@@ -310,8 +310,7 @@ async function withTerminal(
           ).toBeVisible();
 
           await options.beforeTerminal?.(fixture);
-          await window.getByRole("button", { name: "Add pane", exact: true }).click();
-          await window.getByRole("button", { name: "Add Terminal tab", exact: true }).click();
+          await window.getByRole("button", { name: /^Terminal(, \d+)?$/ }).click();
 
           await run(fixture);
         },
@@ -722,7 +721,7 @@ for (const failure of [
             try: async () => {
               await expect(
                 fixture.window
-                  .getByRole("region", { name: "Terminal 1 pane", exact: true })
+                  .getByRole("complementary", { name: "Terminal", exact: true })
                   .getByRole("alert"),
               ).toHaveText(failure.message);
 
@@ -780,7 +779,7 @@ test("a stored worktree redirected to the primary checkout is rejected without a
           try: async () => {
             await expect(
               fixture.window
-                .getByRole("region", { name: "Terminal 1 pane", exact: true })
+                .getByRole("complementary", { name: "Terminal", exact: true })
                 .getByRole("alert"),
             ).toHaveText(
               "This Mission's workspace is unavailable. Restore it before opening a terminal.",
@@ -829,26 +828,20 @@ test("a stored worktree redirected to the primary checkout is rejected without a
   );
 });
 
-test("a clean shell exit closes its tab and pane while keeping the saved Session", async () => {
+test("a clean shell exit keeps the Terminal panel and its saved Session", async () => {
   await withTerminal(async (fixture) => {
     const session = await openTerminal(fixture);
     await input(fixture.window, "exit");
-
-    await expect(
-      fixture.window.getByRole("region", { name: "Terminal 1 pane", exact: true }),
-    ).toHaveCount(0);
 
     await expect
       .poll(async () => (await sessionFor(fixture.window, fixture.mission.id)).status)
       .toBe("exited");
 
-    const state = await snapshot(fixture.window);
-    const layout = state.missions.find((item) => item.id === fixture.mission.id)!.layout;
-    const tab = layout.panes.find((pane) => pane.sessionId === session.id);
+    await expect(
+      fixture.window.getByRole("complementary", { name: "Terminal", exact: true }),
+    ).toBeVisible();
 
     expect(await sessionFor(fixture.window, fixture.mission.id)).toMatchObject({ exitCode: 0 });
-    expect(tab).toBeDefined();
-    expect(layout.groups.some((group) => group.tabIds.includes(tab!.id))).toBe(false);
     expect(output(await allEvents(fixture.window, session.id))).toContain("CHEF_READY");
   });
 });

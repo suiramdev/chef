@@ -125,6 +125,7 @@ describe("Agent Trace steps", () => {
       edits: 1,
       searches: 1,
       others: 0,
+      thought: 3,
       agents: [],
     });
 

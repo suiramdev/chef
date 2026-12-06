@@ -8,7 +8,6 @@ import {
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
-import { ComposerControlSeparator } from "@chef/ui/components/composer";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
 import {
   Empty,
@@ -440,16 +439,19 @@ export function NewMissionComposer({
           blocked={selectedLoading}
           error={error?.field === "prompt" ? error.message : undefined}
           autoFocus
+          lead={
+            agent ? undefined : (
+              <RecipientPicker
+                recipient={shownRecipient}
+                bots={recipientBots}
+                disabled={busy}
+                onRecipientChange={setRecipient}
+              />
+            )
+          }
           controls={
             agent ? undefined : (
               <>
-                <RecipientPicker
-                  recipient={shownRecipient}
-                  bots={recipientBots}
-                  disabled={busy}
-                  onRecipientChange={setRecipient}
-                />
-                <ComposerControlSeparator />
                 <ModelSelector
                   value={agentAccountId ? { agentAccountId, model } : null}
                   traits={traits}

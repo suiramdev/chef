@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { expect, test } from "@playwright/test";
 
+import { openMoreLink } from "./desktop-fixture";
 import { withPiDesktop } from "./pi-fixture";
 
 test("Settings > Skills creates, edits and deletes a skill the composer can mention", async () => {
@@ -34,7 +35,7 @@ test("Settings > Skills creates, edits and deletes a skill the composer can ment
 
     if (project.type !== "project-created") throw new Error("Expected a real Project");
 
-    await window.getByRole("link", { name: "Settings", exact: true }).click();
+    await openMoreLink(window, "Settings");
     await window.getByRole("link", { name: "Skills", exact: true }).click();
 
     await expect(window.getByRole("heading", { name: "Skills", level: 1 })).toBeVisible();
@@ -109,7 +110,7 @@ test("Settings > Skills creates, edits and deletes a skill the composer can ment
     ).toBeVisible();
 
     await prompt.press("Escape");
-    await window.getByRole("link", { name: "Settings", exact: true }).click();
+    await openMoreLink(window, "Settings");
     await window.getByRole("link", { name: "Skills", exact: true }).click();
     await row.getByRole("button", { name: "More actions for plate-check", exact: true }).click();
     await window.getByRole("menuitem", { name: "Delete…", exact: true }).click();

@@ -80,6 +80,14 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
       row.locator('[data-slot="agent-avatar"]');
 
     const starters = ["Lead", "Dev", "Reviewer", "Eggbot"];
+    const collapsed = sidebar.getByRole("list", { name: "Agents", exact: true });
+
+    await expect(collapsed.getByRole("link")).toHaveCount(3);
+    await expect(collapsed.getByRole("listitem", { name: "1 more agent", exact: true })).toHaveText(
+      "+1",
+    );
+
+    await sidebar.getByRole("button", { name: "Expand agents", exact: true }).click();
 
     for (const name of starters) await expect(agentRow(name)).toBeVisible();
 
@@ -242,40 +250,40 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     await toggle.click();
 
+    await expect(trace.getByText(/^(Asking|Asked) another agent$/)).toHaveCount(0);
     await expect(
-      window.getByRole("region", { name: /^Conversation between/ }),
-      "the exchange lives in the chain of thought, not in a fold of its own",
+      trace.getByText(/^Talked to Reviewer/),
+      "each ask is a step of its own",
+    ).toHaveCount(2);
+
+    await expect(
+      window.getByRole("log", { name: /^Conversation between/ }),
+      "the exchange is read in Activity, not in the chat",
     ).toHaveCount(0);
 
-    await expect(trace.getByText(/^(Asking|Asked) another agent$/)).toHaveCount(0);
-
-    const conversations = trace.getByRole("log", {
+    const panel = window.getByRole("complementary", { name: "Agent conversation", exact: true });
+    const conversation = panel.getByRole("log", {
       name: "Conversation between Dev and Reviewer",
       exact: true,
     });
 
-    await expect(conversations).toHaveCount(2);
+    for (const [question, answer] of [
+      ["Is the pantry tidy?", "Tidy enough, shelves labelled."],
+      ["And the spice rack?", "Alphabetised."],
+    ]) {
+      await trace
+        .locator('[data-slot="hand-offs"]')
+        .getByRole("button", { name: new RegExp(question!.replace("?", "\\?")) })
+        .first()
+        .click();
 
-    await expect(
-      trace.getByRole("button", { name: /^Talked to Reviewer/ }),
-      "each ask is a step of its own",
-    ).toHaveCount(2);
+      await expect(conversation).toContainText(question!);
+      await expect(conversation).toContainText(answer!);
+      await expect(
+        conversation.locator('[data-slot="agent-trace-message-author"]').first(),
+      ).toHaveText("Dev");
 
-    for (const [index, [question, answer]] of [
-      ["Is the pantry tidy?", /Tidy enough, shelves labelled\./],
-      ["And the spice rack?", /Alphabetised\./],
-    ].entries()) {
-      const conversation = conversations.nth(index);
-
-      await expect(conversation.locator('[data-slot="agent-trace-message-author"]')).toHaveText([
-        "Dev",
-        "Reviewer",
-      ]);
-
-      await expect(conversation.locator('[data-slot="agent-trace-message-content"]')).toHaveText([
-        question!,
-        answer!,
-      ]);
+      await panel.getByRole("button", { name: "Back to Activity", exact: true }).click();
     }
 
     await desktop.screenshot(test.info().outputPath("agents-thread-open.png"));
@@ -309,10 +317,10 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     await expect(recipient).toHaveAccessibleName("Agent: Dev");
 
     await recipient.click();
-    await window.getByRole("menuitemradio", { name: /^No agent/ }).click();
+    await window.getByRole("menuitemradio", { name: /^Chef/ }).click();
 
     await expect(window.getByRole("menuitemradio")).toHaveCount(0);
-    await expect(recipient).toHaveAccessibleName("Agent: No agent");
+    await expect(recipient).toHaveAccessibleName("Agent: Chef");
 
     await message.click();
     await window.keyboard.type("Pi, take over");
@@ -330,7 +338,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     await piReply.scrollIntoViewIfNeeded();
     await desktop.screenshot(test.info().outputPath("agents-divider-pi.png"));
 
-    await expect(recipient).toHaveAccessibleName("Agent: No agent");
+    await expect(recipient).toHaveAccessibleName("Agent: Chef");
 
     const devReply = window.getByRole("article", { name: "Dev message" }).last();
 

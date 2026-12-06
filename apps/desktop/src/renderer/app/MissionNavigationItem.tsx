@@ -2,9 +2,6 @@ import { IconArchive } from "@central-icons-react/round-outlined-radius-3-stroke
 import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
 import { IconEmail2Check } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEmail2Check";
 import { IconEmail2Unread } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEmail2Unread";
-import { IconForkCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconForkCode";
-import { IconHome } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconHome";
-import { IconLoader } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLoader";
 import { IconMerged } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMerged";
 import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
 import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
@@ -33,8 +30,7 @@ import {
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
 import { Kbd } from "@chef/ui/components/kbd";
-import { SidebarMenuSubButton, SidebarMenuSubItem, useSidebar } from "@chef/ui/components/sidebar";
-import { Spinner } from "@chef/ui/components/spinner";
+import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "@chef/ui/components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { Link } from "@tanstack/react-router";
 import {
@@ -48,16 +44,12 @@ import {
 } from "react";
 import { toast } from "sonner";
 
+import { missionStatus, MissionStatusIcon } from "../entities/mission";
 import { ArchiveMissionDialog, useArchiveMission } from "../features/archive-mission";
 import { DeleteMissionDialog } from "../features/delete-mission";
 import { RenameMissionDialog } from "../features/rename-mission";
 import { desktop, useDesktopState } from "../shared/api";
-import { changeRequestReference, forgeCopy } from "../shared/lib/forge-copy";
-import {
-  formatCompactRelativeTime,
-  formatFullDate,
-  useMinuteClock,
-} from "../shared/lib/relative-time";
+import { forgeCopy } from "../shared/lib/forge-copy";
 import {
   clickShortcutLabel,
   matchesClickShortcut,
@@ -69,12 +61,6 @@ import {
 
 type ActivityStatus = MissionActivity["status"];
 
-const activityLabels: Record<ActivityStatus, string> = {
-  preparing: "Agent starting",
-  running: "Agent working",
-  "awaiting-approval": "Waiting for your approval",
-};
-
 const pullRequestStates: Record<
   PullRequest["state"],
   { label: string; color: string; Icon: typeof IconPullRequest }
@@ -84,35 +70,10 @@ const pullRequestStates: Record<
   merged: { label: "Merged", color: "text-sidebar-primary", Icon: IconMerged },
   closed: {
     label: "Closed",
-    color: "text-sidebar-foreground/50",
+    color: "text-diff-removed-foreground",
     Icon: IconPullRequestClosedSimple,
   },
 };
-
-const statusChangeFade =
-  "transition-opacity duration-150 ease-out starting:opacity-0 motion-reduce:transition-none";
-
-function ActivityIndicator({ status }: { status: ActivityStatus | undefined }) {
-  const [statusAtMount] = useState(status);
-  const fade = status === statusAtMount ? "" : statusChangeFade;
-
-  if (!status) return null;
-
-  return (
-    <span aria-hidden="true" className="flex size-4 shrink-0 items-center justify-center">
-      {status === "awaiting-approval" ? (
-        <span key="approval" className={`size-2 rounded-full bg-sidebar-primary ${fade}`} />
-      ) : (
-        <span key="working" className={`flex text-sidebar-foreground/70 ${fade}`}>
-          <span className="flex motion-reduce:hidden">
-            <Spinner className="size-3.5" />
-          </span>
-          <IconLoader className="hidden size-3.5 motion-reduce:block" />
-        </span>
-      )}
-    </span>
-  );
-}
 
 type FoundPullRequest = PullRequest & { provider: WorkspacePullRequest["provider"] };
 
@@ -136,30 +97,11 @@ function useFoundPullRequests(mission: Mission): ReadonlyArray<FoundPullRequest>
   );
 }
 
-function PullRequestIcon({ pullRequests }: { pullRequests: ReadonlyArray<FoundPullRequest> }) {
-  const [first] = pullRequests;
+function PullRequestIcon({ pullRequest }: { pullRequest: FoundPullRequest | undefined }) {
+  if (!pullRequest) return null;
+  const { color, Icon } = pullRequestStates[pullRequest.state];
 
-  if (!first) return null;
-  const { color, Icon } = pullRequestStates[first.state];
-
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={<span aria-hidden="true" className="flex size-3.5 shrink-0 items-center" />}
-      >
-        <Icon key={first.state} className={`size-3.5 ${color} ${statusChangeFade}`} />
-      </TooltipTrigger>
-      <TooltipContent side="right">
-        <div className="space-y-0.5">
-          {pullRequests.map((pullRequest) => (
-            <p key={pullRequest.url}>
-              {`${changeRequestReference(pullRequest.provider, pullRequest.number)} ${pullRequest.title} · ${pullRequestStates[pullRequest.state].label}`}
-            </p>
-          ))}
-        </div>
-      </TooltipContent>
-    </Tooltip>
-  );
+  return <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${color}`} />;
 }
 
 type MissionMenuAction = {
@@ -214,6 +156,7 @@ function MissionMenuItems({
   ));
 }
 
+// SAFETY: a row shows only the Mission's status, its title and its first change request; its tooltip and accessible description spell them out, with the reason it needs attention.
 export function MissionNavigationItem({
   mission,
   activity,
@@ -223,13 +166,12 @@ export function MissionNavigationItem({
   mission: Mission;
   activity: ActivityStatus | undefined;
   current: boolean;
-  // SAFETY: a list mixing Missions of several Projects names each one's Project here, in place of its branch.
+  // SAFETY: a list mixing Missions of several Projects names each one's Project in its tooltip.
   projectLabel?: string;
 }) {
   const { setOpenMobile } = useSidebar();
   const descriptionId = useId();
   const pullRequests = useFoundPullRequests(mission);
-  const now = useMinuteClock();
   const [dialog, setDialog] = useState<"rename" | "archive" | "delete" | null>(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
@@ -243,23 +185,22 @@ export function MissionNavigationItem({
   );
 
   const unread = isMissionUnread(mission, view.status === "ready" ? view.snapshot.threads : []);
-  const showUnread = unread && !current;
-  const [workspace, ...otherWorkspaces] = mission.workspaces;
-  const branch = workspace ? (workspace.branch ?? "Detached HEAD") : undefined;
-  const description = [
-    projectLabel,
-    showUnread && "Unread",
-    activity && activityLabels[activity],
-    branch &&
-      `${workspace?.branch ? `Branch ${branch}` : branch}${otherWorkspaces.length > 0 ? ` and ${otherWorkspaces.length} more ${otherWorkspaces.length === 1 ? "repository" : "repositories"}` : ""} in ${mission.mode === "checkout" ? "your existing checkout" : "a worktree"}`,
-    ...pullRequests.map(
-      (pullRequest) =>
-        `${forgeCopy(pullRequest.provider).Request} ${changeRequestReference(pullRequest.provider, pullRequest.number)} ${pullRequestStates[pullRequest.state].label.toLowerCase()}`,
-    ),
-    `Last activity ${formatFullDate(mission.lastActivityAt)}`,
-  ]
+  const status = missionStatus(activity !== undefined);
+  const attention =
+    activity === "awaiting-approval"
+      ? "Waiting for your approval"
+      : unread && !current && !activity
+        ? "Finished since you last looked"
+        : undefined;
+
+  const [pullRequest] = pullRequests;
+  const pullRequestLabel = pullRequest
+    ? `${forgeCopy(pullRequest.provider).Request} ${pullRequestStates[pullRequest.state].label.toLowerCase()}`
+    : "No pull request";
+
+  const description = [projectLabel, mission.name, status, pullRequestLabel, attention]
     .filter(Boolean)
-    .join(". ");
+    .join(" · ");
 
   const actions: ReadonlyArray<MissionMenuAction> = [
     { label: "Rename", Icon: IconPencil, onSelect: () => setDialog("rename") },
@@ -288,11 +229,15 @@ export function MissionNavigationItem({
   ];
 
   return (
-    <SidebarMenuSubItem data-menu-open={dropdownOpen || contextMenuOpen ? "" : undefined}>
+    <SidebarMenuItem
+      className="group/mission-row"
+      data-menu-open={dropdownOpen || contextMenuOpen ? "" : undefined}
+    >
       <ContextMenu onOpenChange={setContextMenuOpen}>
-        <SidebarMenuSubButton
+        <SidebarMenuButton
           size="sm"
           isActive={current}
+          tooltip={{ children: description, hidden: false, side: "bottom", align: "start" }}
           aria-describedby={descriptionId}
           render={
             <ContextMenuTrigger
@@ -307,51 +252,22 @@ export function MissionNavigationItem({
             />
           }
         >
-          {pullRequests.length > 0 ? (
-            <PullRequestIcon pullRequests={pullRequests} />
-          ) : (
-            <span aria-hidden="true" className="flex size-3.5 shrink-0 items-center">
-              {workspace &&
-                (mission.mode === "checkout" ? (
-                  <IconHome className="size-3.5" />
-                ) : (
-                  <IconForkCode className="size-3.5" />
-                ))}
-            </span>
-          )}
+          <MissionStatusIcon status={status} />
           <span
             className={
-              showUnread ? "min-w-0 flex-auto truncate font-medium" : "min-w-0 flex-auto truncate"
+              attention ? "min-w-0 flex-1 truncate font-semibold" : "min-w-0 flex-1 truncate"
             }
           >
             {mission.name}
           </span>
-          {(projectLabel ?? branch) && (
-            <span
-              aria-hidden="true"
-              className={
-                projectLabel
-                  ? "max-w-2/5 min-w-0 shrink-0 truncate text-sidebar-foreground/60"
-                  : "max-w-2/5 min-w-0 shrink-1000 truncate text-sidebar-foreground/60"
-              }
-            >
-              {projectLabel ??
-                (otherWorkspaces.length > 0 ? `${branch} +${otherWorkspaces.length}` : branch)}
-            </span>
-          )}
           <span
             aria-hidden="true"
-            className="flex shrink-0 items-center justify-end gap-1.5 text-sidebar-foreground/60 tabular-nums group-focus-within/menu-sub-item:invisible group-focus-within/menu-sub-item:w-12 group-hover/menu-sub-item:invisible group-hover/menu-sub-item:w-12 group-data-menu-open/menu-sub-item:invisible group-data-menu-open/menu-sub-item:w-12"
+            className="flex shrink-0 items-center gap-1.5 group-focus-within/mission-row:invisible group-hover/mission-row:invisible group-data-menu-open/mission-row:invisible"
           >
-            <ActivityIndicator status={activity} />
-            {showUnread && <span className="size-1.5 shrink-0 rounded-full bg-sidebar-primary" />}
-            {!activity && (
-              <time dateTime={mission.lastActivityAt}>
-                {formatCompactRelativeTime(mission.lastActivityAt, now)}
-              </time>
-            )}
+            {attention && <span className="size-1.5 shrink-0 rounded-full bg-sidebar-primary" />}
+            <PullRequestIcon pullRequest={pullRequest} />
           </span>
-        </SidebarMenuSubButton>
+        </SidebarMenuButton>
         <ContextMenuContent>
           <MissionMenuItems
             actions={actions}
@@ -363,7 +279,7 @@ export function MissionNavigationItem({
       <span id={descriptionId} hidden>
         {description}
       </span>
-      <div className="absolute top-0.5 right-1 hidden items-center gap-0.5 group-focus-within/menu-sub-item:flex group-hover/menu-sub-item:flex group-data-menu-open/menu-sub-item:flex">
+      <div className="absolute top-0.5 right-1 hidden items-center gap-0.5 group-focus-within/mission-row:flex group-hover/mission-row:flex group-data-menu-open/mission-row:flex">
         <Tooltip>
           <TooltipTrigger
             render={
@@ -383,25 +299,18 @@ export function MissionNavigationItem({
           </TooltipContent>
         </Tooltip>
         <DropdownMenu onOpenChange={setDropdownOpen}>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label={`More actions for ${mission.name}`}
-                    />
-                  }
-                />
-              }
-            >
-              <IconDotGrid1x3Horizontal aria-hidden="true" />
-            </TooltipTrigger>
-            <TooltipContent>More actions</TooltipContent>
-          </Tooltip>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label={`More actions for ${mission.name}`}
+              />
+            }
+          >
+            <IconDotGrid1x3Horizontal aria-hidden="true" />
+          </DropdownMenuTrigger>
           <DropdownMenuContent className="w-44">
             <MissionMenuItems
               actions={actions}
@@ -426,6 +335,6 @@ export function MissionNavigationItem({
         open={dialog === "delete"}
         onOpenChange={(open) => setDialog(open ? "delete" : null)}
       />
-    </SidebarMenuSubItem>
+    </SidebarMenuItem>
   );
 }

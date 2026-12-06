@@ -15,7 +15,7 @@ import { toast } from "sonner";
 import { userMessage } from "../api";
 
 export interface RenameDialogProps {
-  subject: "mission" | "thread";
+  subject: "mission" | "conversation";
   name: string;
   maxLength?: number;
   open: boolean;

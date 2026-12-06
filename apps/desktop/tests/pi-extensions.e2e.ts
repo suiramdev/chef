@@ -5,6 +5,7 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
+import { openMoreLink } from "./desktop-fixture";
 import { choosePi, withPiDesktop } from "./pi-fixture";
 
 async function request(window: Page, command: Command): Promise<Reply> {
@@ -14,6 +15,7 @@ async function request(window: Page, command: Command): Promise<Reply> {
 // SAFETY: a real TypeScript extension: a free-text dialog at startup, a notification, and a slash command.
 const kitchen = `
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { openMoreLink } from "./desktop-fixture";
 
 export default function (pi: ExtensionAPI) {
   pi.on("session_start", async (_event, ctx) => {
@@ -43,7 +45,7 @@ test("Settings > Extensions lists and toggles Pi extensions, and a conversation 
 
     await window.emulateMedia({ reducedMotion: "reduce" });
 
-    await window.getByRole("link", { name: "Settings", exact: true }).click();
+    await openMoreLink(window, "Settings");
     await window.getByRole("link", { name: "Extensions", exact: true }).click();
 
     await expect(window.getByRole("heading", { name: "Extensions", level: 1 })).toBeVisible();

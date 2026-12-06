@@ -1,8 +1,13 @@
 "use client";
 // www.agentui.pro/components/agents/streaming-response
 
+import { IconArrowRotateCounterClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateCounterClockwise";
+import { IconCheckmark1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1";
+import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
+import { IconSquareBehindSquare1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSquareBehindSquare1";
+import { IconThumbsDown } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconThumbsDown";
+import { IconThumbsUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconThumbsUp";
 import { cn } from "cn";
-import { Check, ChevronDown, Copy, RotateCcw, ThumbsDown, ThumbsUp } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 
@@ -174,12 +179,16 @@ export function StreamingResponse({
             <div className={cn("flex items-center gap-0.5", actionsClassName)}>
               {canCopy ? (
                 <ResponseAction label={copied ? "Copied" : "Copy response"} onClick={handleCopy}>
-                  {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                  {copied ? (
+                    <IconCheckmark1 className="size-3.5" />
+                  ) : (
+                    <IconSquareBehindSquare1 className="size-3.5" />
+                  )}
                 </ResponseAction>
               ) : null}
               {onRetry ? (
                 <ResponseAction label="Retry response" onClick={onRetry}>
-                  <RotateCcw className="size-3.5" />
+                  <IconArrowRotateCounterClockwise className="size-3.5" />
                 </ResponseAction>
               ) : null}
               {complete ? (
@@ -189,14 +198,14 @@ export function StreamingResponse({
                     active={currentFeedback === "up"}
                     onClick={() => setFeedback("up")}
                   >
-                    <ThumbsUp className="size-3.5" />
+                    <IconThumbsUp className="size-3.5" />
                   </ResponseAction>
                   <ResponseAction
                     label="Not helpful"
                     active={currentFeedback === "down"}
                     onClick={() => setFeedback("down")}
                   >
-                    <ThumbsDown className="size-3.5" />
+                    <IconThumbsDown className="size-3.5" />
                   </ResponseAction>
                 </>
               ) : null}
@@ -218,7 +227,7 @@ export function StreamingResponse({
                     transition={reduce ? { duration: 0 } : SPRING_SWAP}
                     className="text-muted-foreground/50 group-hover:text-muted-foreground"
                   >
-                    <ChevronDown className="size-3" />
+                    <IconChevronDownSmall className="size-3" />
                   </motion.span>
                 </button>
               ) : null}

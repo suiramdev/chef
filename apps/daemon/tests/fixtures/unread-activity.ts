@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase, type Database, type ThreadRunContext } from "@chef/database";
-import { defaultMissionLayout, isThreadUnread, type Mission } from "@chef/domain";
+import { isThreadUnread, type Mission } from "@chef/domain";
 
 const noContext: ThreadRunContext = { mentions: [], attachmentIds: [] };
 
@@ -43,7 +43,6 @@ try {
       name: "Unread only on output",
       mode: "checkout",
       workspaces: [],
-      layout: defaultMissionLayout,
       lastActivityAt: new Date().toISOString(),
       lastReadAt: new Date().toISOString(),
       archivedAt: null,

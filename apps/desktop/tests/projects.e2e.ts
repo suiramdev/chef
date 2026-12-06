@@ -12,7 +12,7 @@ import { test, expect } from "@playwright/test";
 import { Effect, Schema } from "effect";
 import { type Locator, type Page } from "playwright";
 
-import { withDesktop } from "./desktop-fixture";
+import { withDesktop, openMoreLink } from "./desktop-fixture";
 import { runEffect } from "./effect-runner";
 
 function isErrno(cause: unknown): cause is NodeJS.ErrnoException {
@@ -40,7 +40,7 @@ async function executablePath(binary: string): Promise<string> {
 }
 
 async function openSourceControl(window: Page, service?: string) {
-  await window.getByRole("link", { name: "Settings", exact: true }).click();
+  await openMoreLink(window, "Settings");
   await window.getByRole("link", { name: "Source control", exact: true }).click();
 
   if (service) await window.getByRole("link", { name: service, exact: true }).click();

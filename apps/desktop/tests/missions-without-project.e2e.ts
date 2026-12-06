@@ -103,14 +103,14 @@ test("Missions with and without a Project share one sidebar section sorted by pr
 
     await expect(side.mission(stock.id)).toHaveAttribute("aria-current", "page");
     await expect(side.mission(dinner.id)).toBeVisible();
-    await expect(side.sort).toHaveText("By project");
+    await expect(side.sort).toHaveAccessibleName("Sort missions: by project");
 
     await side.sort.click();
     await window.getByRole("menuitemradio", { name: "Activity", exact: true }).click();
 
     await expect(side.byProject).toHaveCount(0);
     await expect(side.sort).toHaveAccessibleName("Sort missions: by activity");
-    await expect(side.sort).toHaveText("By activity");
+    await expect(side.sort).toHaveAccessibleName("Sort missions: by activity");
 
     const today = side.byActivity.getByRole("button", { name: /^Today/ });
     const ordered = side.byActivity.getByRole("link");
@@ -132,8 +132,8 @@ test("Missions with and without a Project share one sidebar section sorted by pr
     await expect(today).toHaveAttribute("aria-expanded", "true");
     await expect(ordered).toHaveCount(2);
     await expect(ordered.nth(0)).toHaveAttribute("href", `/missions/${stock.id}`);
-    await expect(ordered.nth(0)).toHaveAccessibleDescription(/^Pantry\. /);
-    await expect(ordered.nth(1)).toHaveAccessibleDescription(/^No project\. /);
+    await expect(ordered.nth(0)).toHaveAccessibleDescription(/^Pantry · /);
+    await expect(ordered.nth(1)).toHaveAccessibleDescription(/^No project · /);
 
     await side.mission(dinner.id).click();
     const message = window.getByRole("combobox", { name: "Message", exact: true });
@@ -147,7 +147,7 @@ test("Missions with and without a Project share one sidebar section sorted by pr
 
     await window.getByRole("button", { name: "Send message", exact: true }).click();
 
-    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toHaveCount(2);
+    await expect(window.getByRole("article", { name: "Chef message", exact: true })).toHaveCount(2);
     await expect(ordered.nth(0)).toHaveAttribute("href", `/missions/${dinner.id}`);
 
     await desktop.screenshot(test.info().outputPath("missions-by-activity.png"));
@@ -164,7 +164,7 @@ test("Missions with and without a Project share one sidebar section sorted by pr
     const byStatus = side.navigation.getByRole("list", { name: "Missions by status", exact: true });
     const withoutRequest = byStatus.getByRole("button", { name: /^No change request/ });
 
-    await expect(side.sort).toHaveText("By status");
+    await expect(side.sort).toHaveAccessibleName("Sort missions: by status");
     await expect(side.byActivity).toHaveCount(0);
     await expect(withoutRequest).toHaveAttribute("aria-expanded", "true");
     await expect(byStatus.getByRole("link")).toHaveCount(2);

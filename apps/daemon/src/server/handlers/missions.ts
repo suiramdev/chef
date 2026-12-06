@@ -19,7 +19,6 @@ const types = [
   "set-mission-read",
   "set-thread-read",
   "rename-thread",
-  "set-mission-layout",
 ] as const;
 
 export const isMissionCommand = commandsOf(types);
@@ -123,11 +122,7 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
       yield* deleteIdleArchivedMissions(snapshot, (mission) => requested.has(mission.id));
     } else if (command.type === "restore-archived-missions") {
       yield* attempt(() => store.restoreArchivedMissions(command.missionIds));
-    } else if (
-      command.type === "rename-mission" ||
-      command.type === "set-mission-archived" ||
-      command.type === "rename-thread"
-    ) {
+    } else {
       const updated = yield* Match.value(command).pipe(
         Match.when({ type: "rename-mission" }, ({ missionId, name }) =>
           attempt(() => store.renameMission(missionId, name)),
@@ -143,8 +138,6 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
 
       if (!updated)
         return yield* Effect.fail(new RepositoryError("This Mission no longer exists."));
-    } else {
-      yield* attempt(() => store.setMissionLayout(command.missionId, command.layout));
     }
 
     return changed;
