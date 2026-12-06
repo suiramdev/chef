@@ -252,6 +252,13 @@ await runPromise(
 
             assert.match(promptsIn(shelf.threadId)[0] ?? "", /TASK-SHELF/);
 
+            const savedShelf = (await database.snapshot()).tasks.find(
+              (task) => task.id === shelf.id,
+            );
+
+            assert.ok(savedShelf?.startedAt, "a task records when its run started");
+            assert.ok(savedShelf.startedAt >= savedShelf.createdAt);
+
             const promptAuthors = (threadId: string) =>
               threads.events.flatMap((event) =>
                 event.type === "message-start" &&

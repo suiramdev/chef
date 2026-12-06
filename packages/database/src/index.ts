@@ -419,7 +419,10 @@ export interface Database {
   interruptThreadRuns(): Promise<void>;
   // SAFETY: saves the task with a thread of its own and records it in the creator's run, all at once.
   createTask(
-    task: Omit<MissionTask, "threadId" | "status" | "interrupted" | "result" | "createdAt">,
+    task: Omit<
+      MissionTask,
+      "threadId" | "status" | "interrupted" | "result" | "createdAt" | "startedAt"
+    >,
     creatorRunId: string,
   ): Promise<{ task: MissionTask; event: ThreadEvent }>;
   task(taskId: string): Promise<MissionTask | null>;
@@ -1716,6 +1719,14 @@ export async function openDatabase(filename: string): Promise<Database> {
               created_at TEXT NOT NULL
             )`;
 
+            // SAFETY: when the task's latest run was claimed; additive and idempotent like the table.
+            const taskColumns = (yield* sql<{
+              name: string;
+            }>`PRAGMA table_info(mission_tasks)`).map((column) => column.name);
+
+            if (!taskColumns.includes("started_at"))
+              yield* sql`ALTER TABLE mission_tasks ADD COLUMN started_at TEXT`;
+
             yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS mission_tasks_one_editor
               ON mission_tasks (mission_id)
               WHERE access = 'edit' AND status IN ('running', 'awaiting-approval')`;
@@ -1785,7 +1796,8 @@ export async function openDatabase(filename: string): Promise<Database> {
 
   const taskColumns = `id, mission_id AS missionId, thread_id AS threadId,
     creator_thread_id AS creatorThreadId, creator_json AS creator, assignee_json AS assignee,
-    above_json AS above, title, brief, access, status, interrupted, result, created_at AS createdAt`;
+    above_json AS above, title, brief, access, status, interrupted, result, created_at AS createdAt,
+    started_at AS startedAt`;
 
   type TaskRow = {
     id: string;
@@ -1802,6 +1814,7 @@ export async function openDatabase(filename: string): Promise<Database> {
     interrupted: number;
     result: string | null;
     createdAt: string;
+    startedAt: string | null;
   };
 
   const decodeTask = ({ creator, assignee, above, interrupted, ...row }: TaskRow) =>
@@ -3469,6 +3482,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                 interrupted: false,
                 result: null,
                 createdAt: now,
+                startedAt: null,
               });
 
               yield* sql`INSERT INTO threads (id, mission_id, name, created_at, last_activity_at, last_read_at)
@@ -3538,10 +3552,14 @@ export async function openDatabase(filename: string): Promise<Database> {
 
               if (!next) return null;
 
-              const claimed = yield* sql`UPDATE mission_tasks SET status = 'running'
+              const startedAt = new Date().toISOString();
+              const claimed = yield* sql`UPDATE mission_tasks
+                SET status = 'running', started_at = ${startedAt}
                 WHERE id = ${next.id} AND status = 'ready' RETURNING id`;
 
-              return claimed.length > 0 ? decodeTask({ ...next, status: "running" }) : null;
+              return claimed.length > 0
+                ? decodeTask({ ...next, status: "running", startedAt })
+                : null;
             }),
           );
         }),
@@ -3570,7 +3588,7 @@ export async function openDatabase(filename: string): Promise<Database> {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const restarted = yield* sql`UPDATE mission_tasks
-            SET status = 'ready', interrupted = 0, result = NULL, delivered = 0
+            SET status = 'ready', interrupted = 0, result = NULL, delivered = 0, started_at = NULL
             WHERE id = ${taskId} AND mission_id = ${missionId}
               AND (status IN ('stopped', 'failed') OR (status = 'ready' AND interrupted = 1))
             RETURNING id`;

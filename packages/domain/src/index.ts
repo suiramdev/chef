@@ -1352,6 +1352,8 @@ export const MissionTask = Schema.Struct({
   interrupted: Schema.Boolean,
   result: Schema.NullOr(Schema.String.check(Schema.isMaxLength(missionTaskResultLimit))),
   createdAt: Schema.String,
+  // SAFETY: when the task's latest run started; null while it waits its turn.
+  startedAt: Schema.NullOr(Schema.String),
 });
 
 export type MissionTask = typeof MissionTask.Type;
