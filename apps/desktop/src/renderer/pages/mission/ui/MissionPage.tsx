@@ -31,7 +31,7 @@ import {
 } from "../model/mission-thread-usage";
 import { useThread, type ThreadState } from "../model/use-thread";
 import { refreshMissionWorkspaces } from "../model/workspace-refresh";
-import { ActivityLinkContext } from "./AgentTraces";
+import { ActivityLinkContext, OpenConversationContext } from "./AgentTraces";
 import { missionConversations, MissionHeader } from "./MissionHeader";
 import {
   ActivityPanel,
@@ -165,7 +165,13 @@ function MissionScreen({
   const revision = activity.map((entry) => `${entry.threadId}:${entry.status}`).join();
   const changed = useChangedFileCount(mission, revision);
   const [entries, setEntries] = useState<ThreadState["entries"]>(noEntries);
-  const handOffs = missionActivity(entries, mission, snapshot?.missions ?? []);
+  const handOffs = missionActivity(
+    entries,
+    mission,
+    snapshot?.missions ?? [],
+    snapshot?.tasks ?? [],
+    threadId,
+  );
 
   useEffect(() => {
     void refreshMissionWorkspaces(mission.id, false)?.catch(() => undefined);
@@ -197,81 +203,83 @@ function MissionScreen({
           </>
         }
       />
-      <div className="flex min-h-0 min-w-0 flex-1">
-        <ActivityLinkContext value={openActivity}>
-          {threadId ? (
-            <ConversationPane
-              key={threadId}
+      <OpenConversationContext value={setChosen}>
+        <div className="flex min-h-0 min-w-0 flex-1">
+          <ActivityLinkContext value={openActivity}>
+            {threadId ? (
+              <ConversationPane
+                key={threadId}
+                mission={mission}
+                project={project}
+                threadId={threadId}
+                usage={usage}
+                onEntries={setEntries}
+              />
+            ) : (
+              <Empty className="min-w-0 flex-1">
+                <EmptyHeader>
+                  <EmptyTitle>No conversation</EmptyTitle>
+                  <EmptyDescription>
+                    This mission only holds terminal Sessions. Open its Terminal or Changes on the
+                    right.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            )}
+          </ActivityLinkContext>
+          {conversations
+            .filter((conversation) => mission.harnessId && conversation.id !== threadId)
+            .map((conversation) => (
+              <ThreadUsage
+                key={conversation.id}
+                missionId={mission.id}
+                threadId={conversation.id}
+                usage={usage}
+              />
+            ))}
+          {panel === "activity" && (
+            <ActivityPanel
+              activity={handOffs}
+              selected={handOff}
+              agentLabel={chefAgentLabel}
+              bots={snapshot?.bots ?? []}
+              onSelect={setHandOff}
+              onClose={() => setPanel(null)}
+            />
+          )}
+          {panel === "changes" && (
+            <ChangesPanel
               mission={mission}
               project={project}
+              sessions={sessions}
+              count={changed}
+              revision={revision}
               threadId={threadId}
-              usage={usage}
-              onEntries={setEntries}
+              onPromptSent={() => setPanel(null)}
+              onClose={() => setPanel(null)}
             />
-          ) : (
-            <Empty className="min-w-0 flex-1">
-              <EmptyHeader>
-                <EmptyTitle>No conversation</EmptyTitle>
-                <EmptyDescription>
-                  This mission only holds terminal Sessions. Open its Terminal or Changes on the
-                  right.
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
           )}
-        </ActivityLinkContext>
-        {conversations
-          .filter((conversation) => mission.harnessId && conversation.id !== threadId)
-          .map((conversation) => (
-            <ThreadUsage
-              key={conversation.id}
-              missionId={mission.id}
-              threadId={conversation.id}
-              usage={usage}
+          {panel === "terminal" && (
+            <TerminalPanel
+              mission={mission}
+              project={project}
+              sessions={sessions}
+              onClose={() => setPanel(null)}
             />
-          ))}
-        {panel === "activity" && (
-          <ActivityPanel
-            activity={handOffs}
-            selected={handOff}
-            agentLabel={chefAgentLabel}
-            bots={snapshot?.bots ?? []}
-            onSelect={setHandOff}
-            onClose={() => setPanel(null)}
+          )}
+          <MissionRail
+            panel={panel}
+            counts={{
+              activity: handOffs.conversations.length + handOffs.subMissions.length,
+              changes: changed,
+            }}
+            onPanelChange={(next) => {
+              setPanel(next);
+              setHandOff(null);
+            }}
           />
-        )}
-        {panel === "changes" && (
-          <ChangesPanel
-            mission={mission}
-            project={project}
-            sessions={sessions}
-            count={changed}
-            revision={revision}
-            threadId={threadId}
-            onPromptSent={() => setPanel(null)}
-            onClose={() => setPanel(null)}
-          />
-        )}
-        {panel === "terminal" && (
-          <TerminalPanel
-            mission={mission}
-            project={project}
-            sessions={sessions}
-            onClose={() => setPanel(null)}
-          />
-        )}
-        <MissionRail
-          panel={panel}
-          counts={{
-            activity: handOffs.conversations.length + handOffs.subMissions.length,
-            changes: changed,
-          }}
-          onPanelChange={(next) => {
-            setPanel(next);
-            setHandOff(null);
-          }}
-        />
-      </div>
+        </div>
+      </OpenConversationContext>
     </div>
   );
 }

@@ -245,7 +245,11 @@ await runPromise(
             assert.equal(await readFile(path.join(pantry, "shelf.txt"), "utf8"), "oak");
             assert.deepEqual(await endedIn(one.id, 2), ["completed", "completed"]);
             assert.deepEqual(order, ["creator-returned", "task-ran", "creator-turn"]);
-            assert.match(promptsIn(one.id).at(-1) ?? "", /Task "Shelf" by Pi: done\n\nShelf built/);
+            assert.match(
+              promptsIn(one.id).at(-1) ?? "",
+              /Task "Shelf" by Chef: done\n\nShelf built/,
+            );
+
             assert.match(promptsIn(shelf.threadId)[0] ?? "", /TASK-SHELF/);
 
             const promptAuthors = (threadId: string) =>

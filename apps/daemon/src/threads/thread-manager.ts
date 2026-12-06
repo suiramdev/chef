@@ -46,9 +46,12 @@ const taskOutcomes: Partial<Record<ThreadStatus, "done" | "failed" | "stopped">>
 const recipientOf = (agent: AgentReference): Recipient =>
   agent.botId === null ? { type: "pi" } : { type: "bot", botId: agent.botId };
 
+// SAFETY: the default agent shows as Chef in the interface, so the texts users read name it that way.
+const shownName = (agent: AgentReference) => (agent.botId === null ? "Chef" : agent.name);
+
 function taskBrief(task: MissionTask): string {
   return [
-    `${task.creator.name} handed you this task, "${task.title}". It runs in a thread of its own; when you finish, end with your result, which Chef passes back to ${task.creator.name}.`,
+    `${shownName(task.creator)} handed you this task, "${task.title}". It runs in a thread of its own; when you finish, end with your result, which Chef passes back to ${shownName(task.creator)}.`,
     task.access === "read"
       ? "This is a read task: read files and report back, but run no commands and change no files; Chef refuses them."
       : "",
@@ -66,7 +69,7 @@ function resultsPrompt(tasks: ReadonlyArray<MissionTask>): string {
     `${tasks.length === 1 ? "A task you handed off has" : "Tasks you handed off have"} ended. Carry on with the work using ${tasks.length === 1 ? "its result" : "their results"}.`,
     ...tasks.map(
       (task) =>
-        `## Task "${task.title}" by ${task.assignee.name}: ${task.status}\n\n${task.result ?? "(No result.)"}`,
+        `## Task "${task.title}" by ${shownName(task.assignee)}: ${task.status}\n\n${task.result ?? "(No result.)"}`,
     ),
   ].join("\n\n");
 }

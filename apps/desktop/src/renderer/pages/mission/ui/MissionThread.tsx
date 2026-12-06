@@ -238,6 +238,10 @@ const TranscriptNotice = memo(function TranscriptNotice({ notice }: { notice: Th
   );
 });
 
+// SAFETY: a prompt an agent wrote (a task's brief, a task's result) is styled as its author's, never as the user's own message.
+const sender = (message: ThreadMessage) =>
+  message.role === "user" && message.author.type !== "person" ? "assistant" : message.role;
+
 // SAFETY: props stay identical for a settled message, so a streaming thread re-renders only the message that is still growing.
 const TranscriptMessage = memo(function TranscriptMessage({
   message,
@@ -270,7 +274,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
 }) {
   return (
     <Message
-      from={message.role}
+      from={sender(message)}
       label={label}
       author={
         showAuthor
@@ -306,7 +310,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
             <MessageActions
               text={message.text}
               createdAt={message.createdAt}
-              align={message.role === "user" ? "end" : "start"}
+              align={sender(message) === "user" ? "end" : "start"}
               onReply={message.text.trim() ? () => onReply(message) : undefined}
               rewind={{
                 role: message.role,
@@ -456,6 +460,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
             ),
             notice: (notice) => <TranscriptNotice key={notice.id} notice={notice} />,
             "started-mission": () => null,
+            "started-task": () => null,
             message: (message) => {
               const live = active && !message.complete;
 
@@ -466,7 +471,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
                   missionId={mission.id}
                   label={authorLabel(message)}
                   showAuthor={
-                    message.role === "assistant" ||
+                    sender(message) === "assistant" ||
                     (message.author.type === "person" && message.author.name !== null)
                   }
                   continued={continuesBurst(thread.entries[index - 1], message)}
@@ -1163,6 +1168,10 @@ function handOffBlocks(entries: ThreadProjection["entries"]): TranscriptBlock[] 
       })),
       Match.when({ kind: "started-mission" }, (started): HandOffItem => ({
         kind: "mission",
+        entry: started,
+      })),
+      Match.when({ kind: "started-task" }, (started): HandOffItem => ({
+        kind: "task",
         entry: started,
       })),
       Match.orElse(() => null),

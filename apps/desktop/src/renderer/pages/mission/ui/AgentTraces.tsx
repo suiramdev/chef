@@ -26,6 +26,7 @@ import {
   type AgentAvatarId,
   type AgentReference,
   type Bot,
+  type MissionTask,
   type ThreadStatus,
   piAvatar,
 } from "@chef/domain";
@@ -82,7 +83,12 @@ import {
   type TraceToolKind,
 } from "../model/agent-trace";
 import { effortStepText } from "../model/effort-step";
-import type { Delegation, PrimaryActivity, StartedMission } from "../model/thread-projection";
+import type {
+  Delegation,
+  PrimaryActivity,
+  StartedMission,
+  StartedTask,
+} from "../model/thread-projection";
 import { Message } from "./thread-transcript";
 
 type Bots = ReadonlyArray<Pick<Bot, "id" | "avatar">>;
@@ -153,6 +159,24 @@ export function WorkStatus({ status }: { status: ThreadStatus }) {
 
 // SAFETY: hand-off rows and Activity open the side panel through this; it takes the id of the item to show, or nothing for the whole list.
 export const ActivityLinkContext = createContext<(itemId?: string) => void>(() => undefined);
+
+// SAFETY: a task runs in a conversation of its own; its rows switch the mission to that conversation through this.
+export const OpenConversationContext = createContext<(threadId: string) => void>(() => undefined);
+
+// SAFETY: a task's status reads in the shared words: ready waits its turn, an interrupted task stopped with the daemon.
+export function taskWorkStatus(task: Pick<MissionTask, "status" | "interrupted">): ThreadStatus {
+  return Match.value(task.status).pipe(
+    Match.when("ready", (): ThreadStatus =>
+      task.interrupted ? "interrupted" : "awaiting-approval",
+    ),
+    Match.when("running", (): ThreadStatus => "running"),
+    Match.when("awaiting-approval", (): ThreadStatus => "awaiting-approval"),
+    Match.when("done", (): ThreadStatus => "completed"),
+    Match.when("failed", (): ThreadStatus => "failed"),
+    Match.when("stopped", (): ThreadStatus => "cancelled"),
+    Match.exhaustive,
+  );
+}
 
 // SAFETY: the conversation's state is its latest ask, so a later ask still running keeps the whole conversation in progress.
 export const roundsOf = (delegation: ConsultDelegation): ConsultDelegation[] => [
@@ -535,16 +559,20 @@ export const PrimaryRunTrace = memo(function PrimaryRunTrace({
 
 export type HandOffItem =
   | { kind: "conversation"; delegation: Delegation }
-  | { kind: "mission"; entry: StartedMission };
+  | { kind: "mission"; entry: StartedMission }
+  | { kind: "task"; entry: StartedTask };
 
 const handOffId = (item: HandOffItem) =>
   item.kind === "conversation" ? item.delegation.id : item.entry.id;
 
 function handOffSummary(items: ReadonlyArray<HandOffItem>): string {
-  const conversations = items.filter((item) => item.kind === "conversation").length;
-  const missions = items.length - conversations;
+  const count = (kind: HandOffItem["kind"]) => items.filter((item) => item.kind === kind).length;
+  const tasks = count("task");
+  const conversations = count("conversation");
+  const missions = count("mission");
 
   return [
+    tasks > 0 && plural(tasks, "task", "tasks"),
     conversations > 0 && plural(conversations, "agent conversation", "agent conversations"),
     missions > 0 && plural(missions, "sub-mission", "sub-missions"),
   ]
@@ -563,6 +591,7 @@ export function HandOffs({
   bots: Bots;
 }) {
   const openActivity = useContext(ActivityLinkContext);
+  const openConversation = useContext(OpenConversationContext);
   const { view } = useDesktopState();
   const identify = useIdentify(agentLabel, bots);
   const [open, setOpen] = useState(true);
@@ -599,6 +628,30 @@ export function HandOffs({
       <CollapsibleContent>
         <ul className="mt-2 space-y-1">
           {items.map((item) => {
+            if (item.kind === "task") {
+              const task =
+                view.status === "ready"
+                  ? view.snapshot.tasks.find((saved) => saved.id === item.entry.taskId)
+                  : undefined;
+
+              const agent = identify(item.entry.assignee);
+
+              return (
+                <li key={handOffId(item)}>
+                  <button
+                    type="button"
+                    aria-label={`Open task ${item.entry.title}`}
+                    onClick={() => openConversation(item.entry.threadId)}
+                    className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-sm text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <AgentAvatar avatar={agent.avatar} className="size-4 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate">{item.entry.title}</span>
+                    {task && <WorkStatus status={taskWorkStatus(task)} />}
+                  </button>
+                </li>
+              );
+            }
+
             if (item.kind === "mission") {
               const started =
                 view.status === "ready"

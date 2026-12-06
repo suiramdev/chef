@@ -117,11 +117,28 @@ export type StartedMission = {
   missionId: string;
 };
 
+// SAFETY: a task an agent of this conversation handed off; its live status is read from the snapshot's tasks by taskId.
+export type StartedTask = {
+  kind: "started-task";
+  id: string;
+  runId: string;
+  taskId: string;
+  threadId: string;
+  title: string;
+  assignee: AgentReference;
+};
+
 type Approval = Extract<ThreadEvent, { type: "approval-requested" }>;
 
 export type ThreadProjection = {
   entries: Array<
-    ThreadMessage | Delegation | PrimaryActivity | ThreadInterface | ThreadNotice | StartedMission
+    | ThreadMessage
+    | Delegation
+    | PrimaryActivity
+    | ThreadInterface
+    | ThreadNotice
+    | StartedMission
+    | StartedTask
   >;
   approvals: Approval[];
   status: ThreadStatus | "idle";
@@ -781,6 +798,17 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           id: `${event.runId}:mission:${event.sequence}`,
           runId: event.runId,
           missionId: event.startedMissionId,
+        });
+        break;
+      case "task-created":
+        entries.push({
+          kind: "started-task",
+          id: `${event.runId}:task:${event.taskId}`,
+          runId: event.runId,
+          taskId: event.taskId,
+          threadId: event.taskThreadId,
+          title: event.title,
+          assignee: event.assignee,
         });
         break;
       case "notice":
