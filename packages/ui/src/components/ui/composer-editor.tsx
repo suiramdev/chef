@@ -717,7 +717,7 @@ function ComposerEditor({
           <div
             data-slot="composer-editor-placeholder"
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-4 top-4 truncate text-base leading-relaxed text-muted-foreground/70 select-none md:text-sm"
+            className="pointer-events-none absolute inset-x-4 top-3.5 truncate text-base leading-relaxed text-muted-foreground/70 select-none md:text-sm"
           >
             {placeholder}
           </div>
@@ -755,7 +755,7 @@ function ComposerEditor({
                   ariaControls={ariaControls}
                   ariaActiveDescendant={ariaActiveDescendant}
                   {...placeholderProps}
-                  className="block min-h-16 w-full bg-transparent px-4 pt-4 pb-2 text-base leading-relaxed wrap-break-word whitespace-pre-wrap text-card-foreground outline-none aria-disabled:cursor-not-allowed md:text-sm"
+                  className="block min-h-12 w-full bg-transparent px-4 pt-3.5 pb-1.5 text-base leading-relaxed wrap-break-word whitespace-pre-wrap text-card-foreground outline-none aria-disabled:cursor-not-allowed md:text-sm"
                 />
               </ScrollArea>
             }

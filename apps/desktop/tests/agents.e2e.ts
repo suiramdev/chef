@@ -239,7 +239,6 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     const toggle = trace.getByRole("button", { name: /^Worked for / });
 
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect(toggle).toContainText("Reviewer");
     await expect(trace.getByText("Tidy enough, shelves labelled.")).toHaveCount(0);
 
     await desktop.screenshot(test.info().outputPath("agents-thread-folded.png"));
@@ -275,9 +274,9 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
       await expect(conversation).toContainText(question!);
       await expect(conversation).toContainText(answer!);
-      await expect(
-        conversation.locator('[data-slot="agent-trace-message-author"]').first(),
-      ).toHaveText("Dev");
+      await expect(conversation.locator('[data-slot="message-author"]').first()).toHaveText(
+        "Dev → Reviewer",
+      );
 
       await panel.getByRole("button", { name: "Back to Activity", exact: true }).click();
     }

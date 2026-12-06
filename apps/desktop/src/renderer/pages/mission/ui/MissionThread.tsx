@@ -278,9 +278,9 @@ const TranscriptMessage = memo(function TranscriptMessage({
               name: label,
               continued,
               avatar: avatar ? (
-                <AgentAvatarBadge avatar={avatar} className="size-8" />
+                <AgentAvatarBadge avatar={avatar} className="size-5.5" />
               ) : (
-                <span className="grid size-6 place-items-center rounded-full bg-muted text-muted-foreground">
+                <span className="grid size-5.5 place-items-center rounded-full bg-muted text-muted-foreground">
                   <span className="text-xs font-semibold">{label.slice(0, 1).toUpperCase()}</span>
                 </span>
               ),
@@ -425,7 +425,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
       {handOffBlocks(thread.entries).map((block) => {
         if (block.handOffs)
           return (
-            <div key={block.handOffs.id} className="ps-10.5">
+            <div key={block.handOffs.id} className="ps-8">
               <HandOffs items={block.handOffs.items} agentLabel={agentLabel} bots={bots} />
             </div>
           );
@@ -523,7 +523,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
         !responseIssue &&
         !thread.error &&
         (thread.status === "preparing" ? (
-          <p className="flex min-h-7 items-center gap-1.5 ps-10.5 text-sm break-words text-muted-foreground transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity">
+          <p className="flex min-h-7 items-center gap-1.5 ps-8 text-sm break-words text-muted-foreground transition duration-200 ease-out starting:opacity-0 motion-safe:starting:translate-y-0.5 motion-safe:starting:blur-xs motion-reduce:transition-opacity">
             <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
             <ThinkingShimmer>{thread.statusMessage}</ThinkingShimmer>
           </p>
@@ -992,16 +992,14 @@ export function MissionThread({
               disabled={sending || !!thread.error}
               blocked={thread.loading}
               error={error}
-              lead={
-                <RecipientPicker
-                  recipient={shownRecipient}
-                  bots={agents}
-                  disabled={sending}
-                  onRecipientChange={setRecipient}
-                />
-              }
               controls={
                 <>
+                  <RecipientPicker
+                    recipient={shownRecipient}
+                    bots={agents}
+                    disabled={sending}
+                    onRecipientChange={setRecipient}
+                  />
                   <ModelSelector
                     value={
                       mission.agentAccountId

@@ -439,19 +439,15 @@ export function NewMissionComposer({
           blocked={selectedLoading}
           error={error?.field === "prompt" ? error.message : undefined}
           autoFocus
-          lead={
-            agent ? undefined : (
-              <RecipientPicker
-                recipient={shownRecipient}
-                bots={recipientBots}
-                disabled={busy}
-                onRecipientChange={setRecipient}
-              />
-            )
-          }
           controls={
             agent ? undefined : (
               <>
+                <RecipientPicker
+                  recipient={shownRecipient}
+                  bots={recipientBots}
+                  disabled={busy}
+                  onRecipientChange={setRecipient}
+                />
                 <ModelSelector
                   value={agentAccountId ? { agentAccountId, model } : null}
                   traits={traits}

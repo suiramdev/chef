@@ -1,5 +1,6 @@
 import { IconAgents } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgents";
 import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
+import { IconBubbles } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbles";
 import { IconChecklist } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChecklist";
 import { IconChevronLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronLeft";
 import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
@@ -79,7 +80,7 @@ export function MissionRail({
             key={id}
             type="button"
             variant={pressed ? "secondary" : "ghost"}
-            size="icon-sm"
+            size="icon"
             aria-pressed={pressed}
             aria-label={count ? `${title}, ${count}` : title}
             title={title}
@@ -90,7 +91,7 @@ export function MissionRail({
             {count ? (
               <span
                 aria-hidden="true"
-                className="absolute -top-0.5 -right-0.5 min-w-3.5 rounded-full bg-background px-0.5 text-xs leading-3.5 text-muted-foreground tabular-nums"
+                className="absolute -top-1 -right-1 min-w-4 rounded-full border bg-background px-1 text-xs leading-3.5 font-medium text-muted-foreground tabular-nums"
               >
                 {count}
               </span>
@@ -278,7 +279,7 @@ export function ActivityPanel({
               <ActivitySection
                 title="Agent conversations"
                 count={activity.conversations.length}
-                Icon={IconAgents}
+                Icon={IconBubbles}
               >
                 {activity.conversations.map((delegation) => {
                   const agents = handOffAgents(delegation, agentLabel, bots);

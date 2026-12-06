@@ -29,6 +29,7 @@ import {
   type ThreadStatus,
   piAvatar,
 } from "@chef/domain";
+import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import {
   AgentTrace,
   AgentTraceChip,
@@ -36,9 +37,7 @@ import {
   AgentTraceCode,
   AgentTraceCodes,
   AgentTraceContent,
-  AgentTraceConversation,
   AgentTraceDetail,
-  AgentTraceMessage,
   AgentTraceOutcome,
   AgentTraceStatus,
   AgentTraceStep,
@@ -84,6 +83,7 @@ import {
 } from "../model/agent-trace";
 import { effortStepText } from "../model/effort-step";
 import type { Delegation, PrimaryActivity, StartedMission } from "../model/thread-projection";
+import { Message } from "./thread-transcript";
 
 type Bots = ReadonlyArray<Pick<Bot, "id" | "avatar">>;
 
@@ -239,8 +239,8 @@ const toolIcons: Record<TraceToolKind, ReactNode> = {
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
-// SAFETY: a finished turn folds into "Worked for …" and these chips: thinking time, commands, files edited and the agents asked.
-function TraceChips({ summary, identify }: { summary: TraceSummary; identify: Identify }) {
+// SAFETY: a finished turn folds into "Worked for …" and these chips: thinking time, commands and files edited. The agents it asked show as hand-off rows below, not as chips.
+function TraceChips({ summary }: { summary: TraceSummary }) {
   const chips = [
     summary.thought !== null && (
       <AgentTraceChip key="thought" icon={<IconThinkingBubble />}>
@@ -257,18 +257,6 @@ function TraceChips({ summary, identify }: { summary: TraceSummary; identify: Id
         {plural(summary.edits, "file edited", "files edited")}
       </AgentTraceChip>
     ),
-    ...summary.agents.map((reference) => {
-      const agent = identify(reference);
-
-      return (
-        <AgentTraceChip
-          key={`agent-${reference.botId ?? "chef"}`}
-          icon={<AgentAvatar avatar={agent.avatar} className="size-3" />}
-        >
-          {agent.name}
-        </AgentTraceChip>
-      );
-    }),
   ].filter(Boolean);
 
   return chips.length > 0 ? <AgentTraceChips>{chips}</AgentTraceChips> : null;
@@ -341,16 +329,25 @@ function TraceStepItem({ step, identify }: { step: TraceStep; identify: Identify
         </AgentTraceStep>
       ),
       sent: () => <AgentTraceStep icon={<IconBubbleText />} title="Sent you a message" />,
-      tool: (tool) => (
-        <AgentTraceStep
-          icon={tool.status === "waiting" ? <IconShieldCheck /> : toolIcons[tool.tool]}
-          status={tool.status}
-          title={tool.title}
-          meta={toolMeta(tool)}
-        >
-          <StepCodes step={tool} />
-        </AgentTraceStep>
-      ),
+      // SAFETY: a command reads as the command itself, written out in monospace, as in the opened work summary of the template.
+      tool: (tool) =>
+        tool.tool === "command" && tool.command ? (
+          <AgentTraceStep
+            icon={tool.status === "waiting" ? <IconShieldCheck /> : toolIcons.command}
+            status={tool.status}
+            title={<span className="font-mono text-xs">{tool.command}</span>}
+            meta={toolMeta(tool)}
+          />
+        ) : (
+          <AgentTraceStep
+            icon={tool.status === "waiting" ? <IconShieldCheck /> : toolIcons[tool.tool]}
+            status={tool.status}
+            title={tool.title}
+            meta={toolMeta(tool)}
+          >
+            <StepCodes step={tool} />
+          </AgentTraceStep>
+        ),
       // SAFETY: the conversation itself is read in Activity; the step only names who was asked and how it went.
       conversation: (conversation) => (
         <AgentTraceStep
@@ -387,15 +384,7 @@ const cutShort = {
 } as const;
 
 // SAFETY: while the agent works the line shows one spinner, the current step and its time; a finished turn reads "Worked for …" with its chips.
-function TraceSummaryLine({
-  view,
-  agent,
-  identify,
-}: {
-  view: AgentTraceView;
-  agent: AgentIdentity;
-  identify: Identify;
-}) {
+function TraceSummaryLine({ view, agent }: { view: AgentTraceView; agent: AgentIdentity }) {
   const took = formatDuration(
     view.endedAt === null ? 0 : Math.max(0, (view.endedAt - view.startedAt) / 1000),
   );
@@ -435,14 +424,14 @@ function TraceSummaryLine({
                 tone={tone}
                 icon={<Icon aria-hidden="true" />}
               >{`${verb} after ${took}`}</AgentTraceOutcome>
-              <TraceChips summary={view.summary} identify={identify} />
+              <TraceChips summary={view.summary} />
             </>
           );
         }),
         Match.orElse(() => (
           <>
             <span>{`${view.thoughtOnly ? "Thought" : "Worked"} for ${took}`}</span>
-            <TraceChips summary={view.summary} identify={identify} />
+            <TraceChips summary={view.summary} />
           </>
         )),
       )}
@@ -501,11 +490,11 @@ export const PrimaryRunTrace = memo(function PrimaryRunTrace({
       ref={section}
       data-slot="run-trace"
       aria-label={activity.agent ? `${agent.name} activity` : "Agent activity"}
-      className="offscreen-entry min-w-0 space-y-2 ps-10.5"
+      className="offscreen-entry min-w-0 space-y-2 ps-8"
     >
       <AgentTrace aria-busy={active}>
         <AgentTraceTrigger>
-          <TraceSummaryLine view={view} agent={agent} identify={identify} />
+          <TraceSummaryLine view={view} agent={agent} />
         </AgentTraceTrigger>
         <AgentTraceContent>
           {/* SAFETY: the panel clips anything outside it, so the scroll viewport draws its focus ring inside its edges. */}
@@ -528,7 +517,7 @@ export const PrimaryRunTrace = memo(function PrimaryRunTrace({
       {view.thinking && (
         <p
           aria-hidden="true"
-          className="line-clamp-2 border-l ps-3 text-sm text-muted-foreground italic"
+          className="ms-5 line-clamp-2 border-l ps-3 text-sm text-muted-foreground italic"
         >
           {view.thinking}
         </p>
@@ -588,14 +577,18 @@ export function HandOffs({
     >
       <div className="flex min-w-0 items-center gap-3 text-xs text-muted-foreground">
         <CollapsibleTrigger
-          render={<Button type="button" variant="ghost" size="xs" className="-ms-1.5 min-w-0" />}
+          render={
+            <button
+              type="button"
+              className="inline-flex min-w-0 items-center gap-1.5 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          }
         >
-          <IconChecklist aria-hidden="true" data-icon="inline-start" />
+          <IconChecklist aria-hidden="true" className="size-3.5 shrink-0" />
           <span className="truncate">{summary}</span>
           <IconChevronDownSmall
             aria-hidden="true"
-            data-icon="inline-end"
-            className={`transition-transform motion-reduce:transition-none ${open ? "" : "-rotate-90"}`}
+            className={`size-4 shrink-0 transition-transform motion-reduce:transition-none ${open ? "" : "-rotate-90"}`}
           />
         </CollapsibleTrigger>
         <Button type="button" variant="link" size="xs" onClick={() => openActivity()}>
@@ -672,48 +665,30 @@ export function HandOffs({
 type Said = {
   id: string;
   speaker: AgentIdentity;
-  meta: string;
+  to: AgentIdentity;
   text: string;
   live: boolean;
 };
 
-const clockTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-
-const elapsed = (from: string, to: string | null) =>
-  to ? formatDuration(Math.max(0, (Date.parse(to) - Date.parse(from)) / 1000)) : null;
-
-// SAFETY: an agent's own asks are spliced in where they happened, so every exchange between agents reads as one flat thread. The conversation's own two agents are labelled "Lead → Dev"; a nested hand-off names who it went to.
-function conversationMessages(
-  delegation: ConsultDelegation,
-  identify: Identify,
-  nested = false,
-): Said[] {
+// SAFETY: an agent's own asks are spliced in where they happened, so every exchange between agents reads as one flat thread, each message labelled "From → To".
+function conversationMessages(delegation: ConsultDelegation, identify: Identify): Said[] {
   return roundsOf(delegation).flatMap((round) => {
     const asker = identify(round.consult.requestedBy);
     const asked = identify(round.consult.agent);
     const live = isActive(round.status);
-    const took = elapsed(round.startedAt, round.endedAt);
     const messages: Said[] = [
-      {
-        id: `${round.id}-question`,
-        speaker: asker,
-        meta: nested
-          ? `→ ${asked.name}`
-          : `→ ${asked.name} · ${clockTime.format(Date.parse(round.startedAt))}`,
-        text: round.mission,
-        live: false,
-      },
+      { id: `${round.id}-question`, speaker: asker, to: asked, text: round.mission, live: false },
       ...round.exchanges
         .filter(isConsult)
-        .flatMap((exchange) => conversationMessages(exchange, identify, true)),
+        .flatMap((exchange) => conversationMessages(exchange, identify)),
     ];
 
-    // SAFETY: a live answer shows as soon as the agent is asked, shimmering while it works and streaming its text in; a cut-short ask with nothing said shows no answer.
+    // SAFETY: a live answer shows as soon as the agent is asked, streaming its text in; a cut-short ask with nothing said shows no answer.
     if (round.text || round.status === "completed" || live)
       messages.push({
         id: `${round.id}-answer`,
         speaker: asked,
-        meta: live ? "is working…" : [`→ ${asker.name}`, took].filter(Boolean).join(" · "),
+        to: asker,
         text: round.text,
         live,
       });
@@ -778,25 +753,32 @@ export function HandOffConversation({
 
   return (
     <div className="space-y-3">
-      <AgentTraceConversation
+      <div
+        role="log"
         aria-label={`Conversation between ${identify(delegation.consult.requestedBy).name} and ${agent.name}`}
+        className="flex flex-col gap-4"
       >
         {conversationMessages(delegation, identify).map((message) => (
-          <AgentTraceMessage
+          <Message
             key={message.id}
-            author={message.speaker.name}
-            avatar={<AgentAvatar avatar={message.speaker.avatar} />}
-            meta={message.meta}
-            live={message.live}
+            from="assistant"
+            label={message.speaker.name}
+            embedded
+            author={{
+              name: `${message.speaker.name} → ${message.to.name}`,
+              avatar: <AgentAvatar avatar={message.speaker.avatar} className="size-5.5" />,
+            }}
           >
             {message.text ? (
               <ResponseMarkdown text={message.text} streaming={message.live} />
-            ) : message.live ? null : (
+            ) : message.live ? (
+              <ThinkingShimmer>{`${message.speaker.name} is working…`}</ThinkingShimmer>
+            ) : (
               <p className="text-muted-foreground">No response text was returned.</p>
             )}
-          </AgentTraceMessage>
+          </Message>
         ))}
-      </AgentTraceConversation>
+      </div>
       <RunFailure delegation={latest} label={`Error details for ${agent.name}`} />
     </div>
   );

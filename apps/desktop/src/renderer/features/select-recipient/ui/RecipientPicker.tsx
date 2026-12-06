@@ -20,7 +20,7 @@ import {
 import { AgentAvatarBadge, agentAvatarFor } from "../../../shared/ui/agent-avatar";
 import { piRecipient, recipientKey, recipientNames } from "../model/recipients";
 
-// SAFETY: a message goes to one agent picked here; choosing another replaces it, so the menu is a radio group, never a multi-select. The trigger is the recipient's avatar, placed at the start of the message box.
+// SAFETY: a message goes to one agent picked here; choosing another replaces it, so the menu is a radio group, never a multi-select. The trigger shows the recipient's avatar and name, next to the model button.
 export function RecipientPicker({
   recipient,
   bots,
@@ -57,7 +57,9 @@ export function RecipientPicker({
         disabled={disabled}
         aria-label={`Agent: ${name}`}
         title={`To ${name}`}
-      />
+      >
+        {name}
+      </ComposerControl>
       <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-64">
         <DropdownMenuGroup>
           <DropdownMenuLabel>Send to</DropdownMenuLabel>

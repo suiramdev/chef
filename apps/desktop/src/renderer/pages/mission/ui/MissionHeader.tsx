@@ -41,7 +41,6 @@ import { Link } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 
 import { missionStatus, MissionStatusIcon } from "../../../entities/mission";
-import { ProjectIcon } from "../../../entities/project";
 import { desktop, useDesktopState } from "../../../shared/api";
 import { RenameDialog } from "../../../shared/ui/rename-dialog";
 import { WorkStatus } from "./AgentTraces";
@@ -110,9 +109,7 @@ export function MissionHeader({
                 params={{ projectId: project.id }}
                 className="flex min-w-0 items-center gap-1.5 hover:text-foreground"
               >
-                <ProjectIcon project={project}>
-                  <IconFolder1 aria-hidden="true" className="size-4 shrink-0" />
-                </ProjectIcon>
+                <IconFolder1 aria-hidden="true" className="size-4 shrink-0" />
                 <span className="truncate">{project.name}</span>
               </Link>
             ) : (

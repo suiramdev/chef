@@ -466,7 +466,6 @@ export function PromptComposer({
   error,
   autoFocus = false,
   header,
-  lead,
   controls,
   submit,
 }: {
@@ -488,8 +487,6 @@ export function PromptComposer({
   error?: string;
   autoFocus?: boolean;
   header?: ReactNode;
-  // SAFETY: lead sits at the start of the text field, on the prompt's first line; the mission chat puts the recipient picker there.
-  lead?: ReactNode;
   controls?: ReactNode;
   submit: ReactNode;
 }) {
@@ -1029,45 +1026,39 @@ export function PromptComposer({
             ))}
           </ComposerMenu>
         </ComposerMenuPopover>
-        <div className="flex min-w-0 items-start">
-          {/* SAFETY: the lead control's icon shares the footer controls' column (ps-1.5 + its px-2 centers a 20px avatar on the 28px attach button) and the first text line's center (pt-3.5). */}
-          {lead && <div className="shrink-0 ps-1.5 pt-3.5">{lead}</div>}
-          <div className="min-w-0 flex-1">
-            <ComposerEditor
-              ref={editor}
-              id={`${id}-prompt`}
-              value={value}
-              onChange={(next) => {
-                if (sameValue(next, shown.current)) return;
-                shown.current = next;
-                setNotice(undefined);
-                setRephrased(null);
-                onValueChange(next);
-              }}
-              onTriggerChange={(next) => {
-                latestTrigger.current = next;
-                setTrigger(next);
-                setCursor(0);
+        <ComposerEditor
+          ref={editor}
+          id={`${id}-prompt`}
+          value={value}
+          onChange={(next) => {
+            if (sameValue(next, shown.current)) return;
+            shown.current = next;
+            setNotice(undefined);
+            setRephrased(null);
+            onValueChange(next);
+          }}
+          onTriggerChange={(next) => {
+            latestTrigger.current = next;
+            setTrigger(next);
+            setCursor(0);
 
-                if (next === null) setDismissed(undefined);
-              }}
-              onMenuKey={menuKey}
-              onSubmit={() => form.current?.requestSubmit()}
-              onPasteFiles={attach}
-              placeholder={placeholder}
-              renderMentionIcon={renderMentionIcon}
-              disabled={disabled}
-              busy={rephrasing}
-              autoFocus={autoFocus}
-              aria-label={label}
-              aria-invalid={!!issue}
-              aria-describedby={issue ? `${id}-error` : `${id}-help`}
-              aria-expanded={listed}
-              aria-controls={listed ? `${id}-menu` : undefined}
-              aria-activedescendant={listed ? `${id}-option-${active}` : undefined}
-            />
-          </div>
-        </div>
+            if (next === null) setDismissed(undefined);
+          }}
+          onMenuKey={menuKey}
+          onSubmit={() => form.current?.requestSubmit()}
+          onPasteFiles={attach}
+          placeholder={placeholder}
+          renderMentionIcon={renderMentionIcon}
+          disabled={disabled}
+          busy={rephrasing}
+          autoFocus={autoFocus}
+          aria-label={label}
+          aria-invalid={!!issue}
+          aria-describedby={issue ? `${id}-error` : `${id}-help`}
+          aria-expanded={listed}
+          aria-controls={listed ? `${id}-menu` : undefined}
+          aria-activedescendant={listed ? `${id}-option-${active}` : undefined}
+        />
         {issue && (
           <p id={`${id}-error`} role="alert" className="px-4 pb-1 text-sm text-destructive">
             {issue}
