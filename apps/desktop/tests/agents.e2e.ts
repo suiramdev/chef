@@ -80,14 +80,10 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
       row.locator('[data-slot="agent-avatar"]');
 
     const starters = ["Lead", "Dev", "Reviewer", "Eggbot"];
-    const collapsed = sidebar.getByRole("list", { name: "Agents", exact: true });
 
-    await expect(collapsed.getByRole("link")).toHaveCount(3);
-    await expect(collapsed.getByRole("listitem", { name: "1 more agent", exact: true })).toHaveText(
-      "+1",
-    );
+    await expect(agentRow("Lead")).toHaveCount(0);
 
-    await sidebar.getByRole("button", { name: "Expand agents", exact: true }).click();
+    await sidebar.getByRole("button", { name: "Agents", exact: true }).click();
 
     for (const name of starters) await expect(agentRow(name)).toBeVisible();
 

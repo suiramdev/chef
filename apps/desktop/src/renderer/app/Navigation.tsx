@@ -53,6 +53,8 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   useSidebar,
 } from "@chef/ui/components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
@@ -395,64 +397,27 @@ function AgentEntry({ agent, onDelete }: { agent: Bot; onDelete(): void }) {
   );
 }
 
-const shownAgentAvatars = 3;
-
-// SAFETY: the Agents section starts collapsed to a row of avatars, with "+N" for the rest; the chevron expands the full list in place. The avatars carry no tooltip, only their "Name, role" accessible name.
+// SAFETY: the Agents header toggles the section; collapsed, it renders no agent at all.
 function AgentsGroup({ view }: { view: DesktopView }) {
   const { setOpenMobile } = useSidebar();
-  const pathname = useLocation({ select: (location) => location.pathname });
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState<Bot | null>(null);
   const agents =
     view.status === "ready" ? view.snapshot.bots.filter((bot) => bot.archivedAt === null) : [];
 
-  const hidden = agents.length - shownAgentAvatars;
-
   return (
     <Collapsible open={open} onOpenChange={setOpen} render={<SidebarGroup />}>
-      <div className="flex items-center gap-1 pr-1 group-data-[collapsible=icon]:hidden">
-        <SidebarGroupLabel className="h-7 shrink-0">Agents</SidebarGroupLabel>
-        {!open && agents.length > 0 && (
-          <ul aria-label="Agents" className="flex min-w-0 items-center gap-0.5">
-            {agents.slice(0, shownAgentAvatars).map((agent) => (
-              <li key={agent.id} className="flex">
-                <Link
-                  to="/agents/$agentId"
-                  params={{ agentId: agent.id }}
-                  aria-label={`${agent.name}, ${agent.title}`}
-                  aria-current={pathname === `/agents/${agent.id}` ? "page" : undefined}
-                  onClick={() => setOpenMobile(false)}
-                  className="flex rounded-md p-0.5 outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring"
-                >
-                  <AgentAvatarBadge avatar={botAvatar(agent)} className="size-4" />
-                </Link>
-              </li>
-            ))}
-            {hidden > 0 && (
-              <li
-                aria-label={`${hidden} more ${hidden === 1 ? "agent" : "agents"}`}
-                className="rounded-sm bg-sidebar-accent px-1 text-xs text-sidebar-foreground/70 tabular-nums"
-              >
-                +{hidden}
-              </li>
-            )}
-          </ul>
-        )}
-        <CollapsibleTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label={open ? "Collapse agents" : "Expand agents"}
-            />
-          }
+      <div className="flex items-center justify-between pr-1 group-data-[collapsible=icon]:hidden">
+        <SidebarGroupLabel
+          className="group/agents-trigger h-7 min-w-0 flex-1"
+          render={<CollapsibleTrigger />}
         >
+          Agents
           <IconChevronRight
             aria-hidden="true"
-            className={`transition-transform motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
+            className="ml-1 size-1.5! transition-transform group-data-panel-open/agents-trigger:rotate-90 motion-reduce:transition-none"
           />
-        </CollapsibleTrigger>
+        </SidebarGroupLabel>
         <Tooltip>
           <TooltipTrigger
             render={
@@ -461,7 +426,6 @@ function AgentsGroup({ view }: { view: DesktopView }) {
                 variant="ghost"
                 size="icon-xs"
                 aria-label="Add agent"
-                className="ml-auto"
                 render={<Link to="/settings/agents/new" onClick={() => setOpenMobile(false)} />}
               />
             }
@@ -903,27 +867,27 @@ function MoreNavigation() {
         />
       </SidebarMenuButton>
       <CollapsibleContent className="group-data-[collapsible=icon]:hidden">
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
+        <SidebarMenuSub>
+          <SidebarMenuSubItem>
+            <SidebarMenuSubButton
               size="sm"
               isActive={pathname === "/analytics"}
               render={<Link to="/analytics" onClick={() => setOpenMobile(false)} />}
             >
               <IconPieChart1 aria-hidden="true" />
               <span>Analytics</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton
+            </SidebarMenuSubButton>
+          </SidebarMenuSubItem>
+          <SidebarMenuSubItem>
+            <SidebarMenuSubButton
               size="sm"
               render={<Link to="/settings/general" onClick={() => setOpenMobile(false)} />}
             >
               <IconSettingsGear2 aria-hidden="true" />
               <span>Settings</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
+            </SidebarMenuSubButton>
+          </SidebarMenuSubItem>
+        </SidebarMenuSub>
       </CollapsibleContent>
     </Collapsible>
   );
