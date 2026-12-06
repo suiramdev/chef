@@ -51,7 +51,7 @@ const shownName = (agent: AgentReference) => (agent.botId === null ? "Chef" : ag
 
 function taskBrief(task: MissionTask): string {
   return [
-    `${shownName(task.creator)} handed you this task, "${task.title}". It runs in a thread of its own; when you finish, end with your result, which Chef passes back to ${shownName(task.creator)}.`,
+    `${shownName(task.creator)} handed you this task, "${task.title}". It runs in a thread of its own; when you finish, end with your result, which goes back to ${shownName(task.creator)}.`,
     task.access === "read"
       ? "This is a read task: read files and report back, but run no commands and change no files; Chef refuses them."
       : "",
