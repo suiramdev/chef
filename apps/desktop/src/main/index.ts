@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
@@ -46,6 +46,18 @@ function dataDirectory(): string {
 }
 
 if (!app.isPackaged) app.setPath("userData", path.join(dataDirectory(), "electron"));
+
+const unixSocketPathLimitBytes = 103;
+
+// SAFETY: macOS caps Unix socket paths at 104 bytes (Linux at 108); a data directory nested deep, like a dev checkout inside a Git worktree, would exceed it, so its socket moves to a short temp path that stays unique per data directory.
+function daemonSocketPath(): string {
+  const inside = path.join(dataDirectory(), "daemon.sock");
+
+  if (Buffer.byteLength(inside) <= unixSocketPathLimitBytes) return inside;
+  const digest = createHash("sha256").update(path.resolve(dataDirectory())).digest("hex");
+
+  return path.join("/tmp", `chef-${digest.slice(0, 16)}.sock`);
+}
 
 type ConnectionState = {
   connected: boolean;
@@ -139,7 +151,7 @@ function disconnect(reason: Error): void {
 }
 
 function connectOnce(): Promise<WebSocket> {
-  const address = path.join(dataDirectory(), "daemon.sock");
+  const address = daemonSocketPath();
   const { promise, resolve, reject } = Promise.withResolvers<WebSocket>();
   const client = new WebSocket("ws://localhost/", {
     createConnection: () => createConnection(address),
@@ -321,7 +333,7 @@ async function startDaemon(): Promise<void> {
   const child = spawn(process.env.CHEF_NODE_EXECUTABLE || "node", [daemonEntry()], {
     detached: true,
     stdio: "ignore",
-    env: { ...process.env, CHEF_DATA_DIR: dataDirectory() },
+    env: { ...process.env, CHEF_DATA_DIR: dataDirectory(), CHEF_DAEMON_SOCKET: daemonSocketPath() },
   });
 
   await once(child, "spawn");
@@ -351,7 +363,7 @@ async function stopStaleDaemon(): Promise<void> {
 
   if (!lock || lock.mtimeMs >= entry.mtimeMs) return;
   // SAFETY: only a listening daemon proves the lock's PID is still a Chef daemon; never kill on a stale PID.
-  if (!(await daemonListening(path.join(dataDirectory(), "daemon.sock")))) return;
+  if (!(await daemonListening(daemonSocketPath()))) return;
   const pid = Number(await readFile(lockPath, "utf8"));
 
   if (!Number.isSafeInteger(pid) || pid <= 0) return;

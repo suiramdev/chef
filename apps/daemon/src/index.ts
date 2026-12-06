@@ -17,9 +17,15 @@ const start = Effect.gen(function* () {
   const dataDir = resolve(process.env.CHEF_DATA_DIR ?? join(home, ".chef"));
   const projectsDir = resolve(process.env.CHEF_PROJECTS_DIR ?? join(home, ".chef", "projects"));
 
+  // SAFETY: terminals and agents inherit this environment; a dev Chef started from one of them must use its own checkout's data, not take over this daemon's socket and lock.
+  const socketPath = resolve(process.env.CHEF_DAEMON_SOCKET ?? join(dataDir, "daemon.sock"));
+
+  delete process.env.CHEF_DATA_DIR;
+  delete process.env.CHEF_PROJECTS_DIR;
+  delete process.env.CHEF_DAEMON_SOCKET;
+
   yield* attempt(() => mkdir(dataDir, { recursive: true, mode: 0o700 }));
   yield* attempt(() => chmod(dataDir, 0o700));
-  const socketPath = join(dataDir, "daemon.sock");
   const releaseLock = yield* acquireLock(join(dataDir, "daemon.lock"));
 
   if (Option.isNone(releaseLock)) return;
