@@ -190,6 +190,77 @@ function LiveClock({ startedAt }: { startedAt: number }) {
   );
 }
 
+// SAFETY: the live thought sits on the chain of thought's grid: its rail under the step icons, its text on the step titles. Folded, it keeps two lines; the toggle opens the rest. The thought is read in full from the Thinking step, so this preview stays out of the accessibility tree, all but its toggle.
+function ThinkingPreview({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  // SAFETY: like the trace folds, a toggle from the keyboard snaps; the pointer keeps the animation.
+  const [instant, setInstant] = useState(false);
+  const [overflowing, setOverflowing] = useState(false);
+  const [node, measure] = useState<HTMLParagraphElement | null>(null);
+
+  useEffect(() => {
+    if (!node) return;
+    const lineHeight = parseFloat(getComputedStyle(node).lineHeight);
+    const observer = new ResizeObserver(() =>
+      setOverflowing(node.scrollHeight > lineHeight * 2 + 1),
+    );
+
+    observer.observe(node);
+
+    return () => observer.disconnect();
+  }, [node]);
+
+  const toggle = () => setOpen((value) => !value);
+
+  return (
+    <div data-slot="thinking-preview" className="flex items-stretch gap-x-2.5">
+      <span aria-hidden="true" className="flex w-5 shrink-0 justify-center">
+        <span className="w-px bg-border" />
+      </span>
+      <div
+        aria-hidden="true"
+        data-open={open || undefined}
+        data-instant={instant || undefined}
+        className={
+          "min-w-0 flex-1 self-start overflow-hidden [height:calc-size(auto,min(size,2.5rem))] data-open:h-auto motion-safe:transition-[height] motion-safe:duration-200 motion-safe:ease-out data-instant:transition-none" +
+          (overflowing && !open ? " mask-b-from-50%" : "")
+        }
+        onClick={() => {
+          if (!overflowing || getSelection()?.toString()) return;
+          setInstant(false);
+          toggle();
+        }}
+      >
+        <p
+          ref={measure}
+          className="text-sm leading-5 whitespace-pre-wrap text-muted-foreground italic wrap-anywhere"
+        >
+          {text}
+        </p>
+      </div>
+      {overflowing || open ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          className="shrink-0"
+          aria-expanded={open}
+          aria-label={open ? "Collapse thinking" : "Expand thinking"}
+          onPointerDown={() => setInstant(false)}
+          onKeyDown={() => setInstant(true)}
+          onClick={toggle}
+        >
+          <IconChevronDownSmall
+            aria-hidden="true"
+            data-open={open || undefined}
+            className="motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out data-open:rotate-180"
+          />
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 // SAFETY: while the agent works, a viewport scrolled to its end follows the steps as they grow in; scrolling up stops following until the reader comes back to the end. The steps mount only while the trace is open, so the viewport and list arrive through callback refs.
 function useFollowTail(active: boolean) {
   const [node, viewport] = useState<HTMLDivElement | null>(null);
@@ -504,14 +575,7 @@ export const PrimaryRunTrace = memo(function PrimaryRunTrace({
           </ScrollArea>
         </AgentTraceContent>
       </AgentTrace>
-      {view.thinking && (
-        <p
-          aria-hidden="true"
-          className="ms-5 line-clamp-2 border-l ps-3 text-sm text-muted-foreground italic"
-        >
-          {view.thinking}
-        </p>
-      )}
+      {view.thinking && <ThinkingPreview text={view.thinking} />}
     </section>
   );
 });

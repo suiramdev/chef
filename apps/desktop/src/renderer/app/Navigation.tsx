@@ -296,9 +296,9 @@ function ProjectEntry({
       </div>
       <CollapsibleContent className="group-data-[collapsible=icon]:hidden">
         {missions.length === 0 ? (
-          <p className="py-1 pr-2 pl-8 text-xs text-sidebar-foreground/60">No missions yet</p>
+          <p className="py-1 pr-2 pl-2 text-xs text-sidebar-foreground/60">No missions yet</p>
         ) : (
-          <SidebarMenu className="mt-1 ml-6">
+          <SidebarMenu className="mt-1">
             <MissionTree missions={missions} activity={activity} pathname={pathname} />
           </SidebarMenu>
         )}
@@ -559,7 +559,7 @@ function MissionSectionEntry({
         />
       </SidebarMenuButton>
       <CollapsibleContent>
-        <SidebarMenu className="mt-1 ml-6">{children}</SidebarMenu>
+        <SidebarMenu className="mt-1">{children}</SidebarMenu>
       </CollapsibleContent>
     </Collapsible>
   );

@@ -439,7 +439,7 @@ const gate = ${JSON.stringify(gate)};
   return { directory: gitDirectory, gate };
 }
 
-test("Mission header identifies only its actual workspaces, never its Project as a branch", async () => {
+test("Mission header shows only the conversation and identifies only its actual workspaces, never its Project as a branch", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
   await withPiDesktop(async (desktop) => {
     const bin = await isolatedBin(desktop.directory);
@@ -495,7 +495,9 @@ test("Mission header identifies only its actual workspaces, never its Project as
       });
 
       await expect(header).toBeVisible();
-      await expect(header.getByRole("link", { name: target.name, exact: true })).toBeVisible();
+      await expect(header.getByRole("link")).toHaveCount(0);
+      await expect(header.getByText(target.name, { exact: true })).toHaveCount(0);
+      await expect(header.getByRole("button", { name: /^Conversation: / })).toBeVisible();
       await expect(stop).toHaveCount(0);
 
       if (count === 0) {
@@ -526,30 +528,6 @@ test("Mission header identifies only its actual workspaces, never its Project as
       }
 
       await desktop.screenshot(test.info().outputPath(`mission-header-${count}-workspaces.png`));
-      await header.getByRole("link", { name: target.name, exact: true }).focus();
-      await window.keyboard.press("Enter");
-
-      await expect(window).toHaveURL(new RegExp(`/settings/projects/${target.id}$`));
-      await expect(
-        window.getByRole("heading", {
-          name: target.name,
-          exact: true,
-          level: 1,
-        }),
-      ).toBeVisible();
-
-      const projectRepositories = window.getByRole("list", {
-        name: "Project repositories",
-        exact: true,
-      });
-
-      for (const repository of target.repositories) {
-        await expect(projectRepositories.getByText(repository.name, { exact: true })).toBeVisible();
-      }
-
-      await window.goBack();
-
-      await expect(header).toBeVisible();
     }
   });
 });

@@ -1,21 +1,17 @@
-import { useState } from "react"
+import type { ComponentProps } from "react"
+import { IconPan } from "@central-icons-react/round-filled-radius-3-stroke-2/IconPan"
 import { cn } from "cn"
 
-import { loaders, type DotMatrixRootProps } from "./dot-matrix-loader"
-
-function Spinner({ className, ...props }: DotMatrixRootProps) {
-  // Picked once per mount so a visible spinner never swaps shape mid-load.
-  const [{ Component: Loader }] = useState(() => loaders[Math.floor(Math.random() * loaders.length)]!)
-
+// Chef's loading indicator: the pan tosses its contents (animation in styles/globals.css, still under reduced motion).
+function Spinner({ className, ...props }: ComponentProps<typeof IconPan>) {
   return (
-    <Loader
+    <IconPan
       data-slot="spinner"
       role="status"
+      aria-hidden={false}
       aria-label="Loading"
-      fit
-      dotSize={4}
-      cellPadding={2}
-      className={cn("size-4 shrink-0", className)}
+      mode="raw"
+      className={cn("size-4 shrink-0 overflow-visible", className)}
       {...props}
     />
   )
