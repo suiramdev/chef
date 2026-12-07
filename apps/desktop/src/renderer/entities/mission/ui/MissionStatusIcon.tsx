@@ -9,7 +9,7 @@ export const missionStatus = (active: boolean): MissionStatus =>
 // SAFETY: only work in progress gets an icon; a finished Mission shows none, and its status stays in the text and accessible descriptions.
 export function MissionStatusIcon({ status }: { status: MissionStatus }) {
   return status === "In progress" ? (
-    <span aria-hidden="true" className="flex shrink-0 text-primary">
+    <span aria-hidden="true" className="flex shrink-0 text-sidebar-primary">
       <Spinner role={undefined} className="size-3.5" />
     </span>
   ) : null;
