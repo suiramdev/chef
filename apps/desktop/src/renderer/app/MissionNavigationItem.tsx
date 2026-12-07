@@ -259,7 +259,11 @@ export function MissionNavigationItem({
             }
           >
             <MissionStatusIcon status={status} />
-            {attention && <span className="size-1.5 shrink-0 rounded-full bg-sidebar-primary" />}
+            {attention && (
+              <span aria-hidden="true" className="flex size-4 shrink-0 items-center justify-center">
+                <span className="size-1.5 rounded-full bg-sidebar-primary" />
+              </span>
+            )}
             <span
               className={
                 attention ? "min-w-0 flex-1 truncate font-semibold" : "min-w-0 flex-1 truncate"
