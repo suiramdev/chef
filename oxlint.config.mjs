@@ -1,10 +1,20 @@
+import { readFileSync } from "node:fs";
+
 import { defineConfig } from "oxlint";
 import { oxslop } from "oxslop/config";
 
+const safetyBaseline = JSON.parse(
+  readFileSync(new URL("./tooling/lint/safety-comments-baseline.json", import.meta.url), "utf8"),
+);
+
 export default defineConfig({
-  jsPlugins: ["@shadcn/lint"],
+  jsPlugins: [
+    "@shadcn/lint",
+    { name: "chef-safety", specifier: "./tooling/lint/safety-comments.mjs" },
+  ],
   extends: [oxslop({ rules: { "no-comments": ["error", { allowJsdoc: false }] } })],
   rules: {
+    "chef-safety/safety-needs-unsafe-code": ["error", { baseline: safetyBaseline }],
     "shadcn/no-restyle": [
       "error",
       {
