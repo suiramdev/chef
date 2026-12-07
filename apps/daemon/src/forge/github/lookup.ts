@@ -56,6 +56,7 @@ export const PullRequestFields = {
   headRefOid: Schema.String,
   mergeable: Schema.Literals(["MERGEABLE", "CONFLICTING", "UNKNOWN"]),
   mergeStateStatus: Schema.String,
+  reviewDecision: Schema.NullOr(Schema.String),
   additions: Schema.Int,
   deletions: Schema.Int,
   changedFiles: Schema.Int,
@@ -99,7 +100,7 @@ const contextFields = `nodes {
 pageInfo { hasNextPage endCursor }`;
 
 export const pullRequestFieldList =
-  "id number title body url state isDraft baseRepository { nameWithOwner mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed } baseRefName headRefName headRefOid mergeable mergeStateStatus additions deletions changedFiles";
+  "id number title body url state isDraft baseRepository { nameWithOwner mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed } baseRefName headRefName headRefOid mergeable mergeStateStatus reviewDecision additions deletions changedFiles";
 
 export const pullRequestFragment = `fragment pullRequest on PullRequest {
   ${pullRequestFieldList}
@@ -208,6 +209,12 @@ const mergeStates: Partial<Record<string, PullRequest["mergeState"]>> = {
   DRAFT: "draft",
 };
 
+export const reviewStates: Partial<Record<string, NonNullable<PullRequest["review"]>>> = {
+  APPROVED: "approved",
+  CHANGES_REQUESTED: "changes-requested",
+  REVIEW_REQUIRED: "review-required",
+};
+
 export function pullRequestMetadata(
   node: Omit<typeof PullRequestNode.Type, "commits">,
   checks: ReadonlyArray<PullRequestCheck>,
@@ -250,5 +257,6 @@ export function pullRequestMetadata(
     deletions: node.deletions,
     changedFiles: node.changedFiles,
     checks,
+    review: reviewStates[node.reviewDecision ?? ""] ?? null,
   });
 }

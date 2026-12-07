@@ -3,6 +3,7 @@ import { Effect, Match, Option, Schema } from "effect";
 
 import { runPromise } from "../shared/errors";
 import { failureKind, graphql } from "./github/graphql";
+import { reviewStates } from "./github/lookup";
 import { glabSubfolders, readGlabHosts } from "./gitlab/hosts";
 import { gitlabForgeItems } from "./gitlab/items";
 import { httpsUrl, parseForgeRemote, pullRequestForge, type PullRequestForge } from "./remote";
@@ -98,12 +99,6 @@ const checkStates: Partial<Record<string, NonNullable<ForgeItem["checks"]>>> = {
   ERROR: "failure",
   PENDING: "pending",
   EXPECTED: "pending",
-};
-
-const reviewStates: Partial<Record<string, NonNullable<ForgeItem["review"]>>> = {
-  APPROVED: "approved",
-  CHANGES_REQUESTED: "changes-requested",
-  REVIEW_REQUIRED: "review-required",
 };
 
 type Node = typeof PullRequestNode.Type | typeof IssueNode.Type;

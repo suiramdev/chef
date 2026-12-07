@@ -160,6 +160,7 @@ function mergeRequestMetadata(
     deletions,
     changedFiles: Number.parseInt(node.changes_count ?? "", 10) || 0,
     checks,
+    review: status === "not_approved" ? "review-required" : null,
   }));
 }
 

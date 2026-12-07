@@ -230,6 +230,7 @@ test("a Mission branch on a self-hosted GitLab subgroup finds its open merge req
           { name: "deploy", state: "skipped", url: null },
           { name: "e2e", state: "pending", url: null },
         ],
+        review: null,
       },
     },
   });

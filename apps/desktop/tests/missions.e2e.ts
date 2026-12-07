@@ -5048,9 +5048,7 @@ test("sidebar Mission rows keep hover actions clear of their title and hide a co
 
     await desktop.screenshot(test.info().outputPath("mission-rows.png"));
 
-    const tooltip = window
-      .getByText(`${long} · Completed · No pull request`)
-      .filter({ visible: true });
+    const tooltip = window.getByText("Completed · Finished since you last looked", { exact: true });
 
     await row.hover();
     const archive = window.getByRole("button", { name: `Archive ${long}`, exact: true });

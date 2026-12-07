@@ -536,6 +536,12 @@ export const PullRequestMergeMethod = Schema.Literals(["squash", "merge", "rebas
 
 export type PullRequestMergeMethod = typeof PullRequestMergeMethod.Type;
 
+export const PullRequestReview = Schema.NullOr(
+  Schema.Literals(["approved", "changes-requested", "review-required"]),
+);
+
+export type PullRequestReview = typeof PullRequestReview.Type;
+
 export const PullRequest = Schema.Struct({
   number: Schema.Int,
   title: Schema.String,
@@ -561,6 +567,7 @@ export const PullRequest = Schema.Struct({
   deletions: Schema.Int,
   changedFiles: Schema.Int,
   checks: Schema.Array(PullRequestCheck),
+  review: PullRequestReview,
 });
 
 export type PullRequest = typeof PullRequest.Type;
@@ -611,7 +618,7 @@ export const ForgeItem = Schema.Struct({
   relations: Schema.Array(ForgeItemRelation),
   branch: Schema.NullOr(Schema.String),
   checks: Schema.NullOr(Schema.Literals(["pending", "success", "failure"])),
-  review: Schema.NullOr(Schema.Literals(["approved", "changes-requested", "review-required"])),
+  review: PullRequestReview,
 });
 
 export type ForgeItem = typeof ForgeItem.Type;

@@ -58,6 +58,7 @@ import {
   workspacesKey,
   type ClickShortcut,
 } from "../shared/model";
+import { MissionTodos } from "./MissionTodos";
 
 type ActivityStatus = MissionActivity["status"];
 
@@ -77,7 +78,7 @@ const pullRequestStates: Record<
 
 type FoundPullRequest = PullRequest & { provider: WorkspacePullRequest["provider"] };
 
-function useFoundPullRequests(mission: Mission): ReadonlyArray<FoundPullRequest> {
+function useMissionPullRequests(mission: Mission): ReadonlyArray<WorkspacePullRequest> {
   const workspaces = workspacesKey(mission);
   const load = usePullRequestStore((store) => store.missions[mission.id]);
   const stale = !load || load.workspaces !== workspaces || load.stale;
@@ -86,16 +87,17 @@ function useFoundPullRequests(mission: Mission): ReadonlyArray<FoundPullRequest>
     if (workspaces && stale) usePullRequestStore.getState().load(mission.id, workspaces);
   }, [mission.id, workspaces, stale]);
 
-  if (load?.workspaces !== workspaces) return [];
-
-  return (
-    load.pullRequests?.flatMap((entry) =>
-      entry.result.status === "found"
-        ? [{ ...entry.result.pullRequest, provider: entry.provider }]
-        : [],
-    ) ?? []
-  );
+  return load?.workspaces === workspaces ? (load.pullRequests ?? []) : [];
 }
+
+const foundPullRequests = (
+  entries: ReadonlyArray<WorkspacePullRequest>,
+): ReadonlyArray<FoundPullRequest> =>
+  entries.flatMap((entry) =>
+    entry.result.status === "found"
+      ? [{ ...entry.result.pullRequest, provider: entry.provider }]
+      : [],
+  );
 
 function PullRequestIcon({ pullRequest }: { pullRequest: FoundPullRequest | undefined }) {
   if (!pullRequest) return null;
@@ -171,7 +173,8 @@ export function MissionNavigationItem({
 }) {
   const { setOpenMobile } = useSidebar();
   const descriptionId = useId();
-  const pullRequests = useFoundPullRequests(mission);
+  const workspacePullRequests = useMissionPullRequests(mission);
+  const pullRequests = foundPullRequests(workspacePullRequests);
   const [dialog, setDialog] = useState<"rename" | "archive" | "delete" | null>(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
@@ -277,8 +280,12 @@ export function MissionNavigationItem({
               <PullRequestIcon pullRequest={pullRequest} />
             </span>
           </SidebarMenuButton>
-          <TooltipContent side="bottom" align="start">
-            {description}
+          <TooltipContent side="right" align="start" sideOffset={12}>
+            <MissionTodos
+              mission={mission}
+              summary={[projectLabel, status, attention].filter(Boolean).join(" · ")}
+              pullRequests={workspacePullRequests}
+            />
           </TooltipContent>
         </Tooltip>
         <ContextMenuContent>

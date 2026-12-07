@@ -2,17 +2,21 @@
 
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip"
 import { cn } from "cn"
+import { createContext, useContext, type ReactNode } from "react"
+
+const TooltipDelayContext = createContext<number | undefined>(undefined)
 
 function TooltipProvider({
   delay = 0,
-  ...props
-}: TooltipPrimitive.Provider.Props) {
+  children,
+}: {
+  delay?: number
+  children?: ReactNode
+}) {
   return (
-    <TooltipPrimitive.Provider
-      data-slot="tooltip-provider"
-      delay={delay}
-      {...props}
-    />
+    <TooltipDelayContext.Provider value={delay}>
+      {children}
+    </TooltipDelayContext.Provider>
   )
 }
 
@@ -20,8 +24,16 @@ function Tooltip({ ...props }: TooltipPrimitive.Root.Props) {
   return <TooltipPrimitive.Root data-slot="tooltip" {...props} />
 }
 
-function TooltipTrigger({ ...props }: TooltipPrimitive.Trigger.Props) {
-  return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />
+function TooltipTrigger({ delay, ...props }: TooltipPrimitive.Trigger.Props) {
+  const providerDelay = useContext(TooltipDelayContext)
+
+  return (
+    <TooltipPrimitive.Trigger
+      data-slot="tooltip-trigger"
+      delay={delay ?? providerDelay}
+      {...props}
+    />
+  )
 }
 
 function TooltipContent({

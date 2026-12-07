@@ -61,3 +61,38 @@ export const IconButton: Story = {
     await waitFor(() => expect(page.queryByText("Open settings")).not.toBeInTheDocument());
   },
 };
+
+const providerDelay = 400;
+
+export const AdjacentTriggers: Story = {
+  render: (args) => (
+    <TooltipProvider delay={providerDelay}>
+      <div className="flex gap-2">
+        {["Copy", "Share", "Archive"].map((label) => (
+          <Tooltip key={label}>
+            <TooltipTrigger render={<Button variant="outline">{label}</Button>} />
+            <TooltipContent {...args}>{`${label} this mission`}</TooltipContent>
+          </Tooltip>
+        ))}
+      </div>
+    </TooltipProvider>
+  ),
+  play: async ({ canvas, canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    const opensAfterDelay = async (label: string) => {
+      const hovered = performance.now();
+
+      await userEvent.hover(canvas.getByRole("button", { name: label }));
+      await waitFor(() => expect(page.getByText(`${label} this mission`)).toBeVisible());
+      await expect(performance.now() - hovered, label).toBeGreaterThanOrEqual(providerDelay - 50);
+    };
+
+    await opensAfterDelay("Copy");
+    await opensAfterDelay("Share");
+    await waitFor(() => expect(page.queryByText("Copy this mission")).not.toBeInTheDocument());
+
+    await userEvent.unhover(canvas.getByRole("button", { name: "Share" }));
+    await waitFor(() => expect(page.queryByText("Share this mission")).not.toBeInTheDocument());
+    await opensAfterDelay("Archive");
+  },
+};

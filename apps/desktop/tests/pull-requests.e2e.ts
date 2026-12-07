@@ -94,7 +94,9 @@ function pullRequest(
   state: "OPEN" | "CLOSED" | "MERGED",
   checks: unknown[],
   endCursor: string | null,
-  fields: Partial<Record<"title" | "body" | "mergeable" | "mergeStateStatus", string>> = {},
+  fields: Partial<
+    Record<"title" | "body" | "mergeable" | "mergeStateStatus" | "reviewDecision", string>
+  > = {},
 ) {
   return {
     id: `PR_${number}`,
@@ -115,6 +117,7 @@ function pullRequest(
     headRefOid: "c0ffee12",
     mergeable: "MERGEABLE",
     mergeStateStatus: "CLEAN",
+    reviewDecision: null,
     additions: 12,
     deletions: 3,
     changedFiles: 2,
@@ -303,6 +306,7 @@ test("a Mission shows the GitHub pull request of its published branch and all it
                         check("deploy", null, "javascript:alert(1)"),
                       ],
                       "page-2",
+                      { reviewDecision: "REVIEW_REQUIRED" },
                     ),
                   ],
                   [pullRequest(13, "CLOSED", [], null)],
@@ -332,6 +336,21 @@ test("a Mission shows the GitHub pull request of its published branch and all it
           );
 
           await expect(sidebarMission).not.toContainText("#12");
+
+          await sidebarMission.hover();
+
+          const todos = window.getByRole("list", { name: "To do" }).getByRole("listitem");
+
+          await expect(todos).toHaveCount(3);
+          await expect(todos.first()).toHaveText(/^Fix e2e\s*engine$/);
+          await expect(todos.filter({ hasText: /^Commit 1 file\s*engine$/ })).toHaveCount(1);
+          await expect(todos.filter({ hasText: /^Commit and publish 1 file\s*web$/ })).toHaveCount(
+            1,
+          );
+
+          await expect(window.getByText("#12 review required · Chef worktrees")).toBeVisible();
+
+          await desktop.screenshot(path.join(test.info().outputDir, "sidebar-mission-todos.png"));
 
           const sidebar = window.getByRole("navigation", { name: "Main", exact: true });
           const sort = sidebar.getByRole("button", { name: /^Sort missions: / });

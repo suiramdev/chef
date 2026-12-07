@@ -25,6 +25,7 @@ const openPullRequest: PullRequest = {
   deletions: 3,
   changedFiles: 2,
   checks: [],
+  review: null,
 };
 
 const found: WorkspacePullRequest = {

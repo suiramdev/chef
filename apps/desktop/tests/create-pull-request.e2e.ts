@@ -53,6 +53,7 @@ const createdPullRequest = {
   headRefOid: "c0ffee",
   mergeable: "UNKNOWN",
   mergeStateStatus: "UNKNOWN",
+  reviewDecision: null,
   additions: 1,
   deletions: 0,
   changedFiles: 1,
