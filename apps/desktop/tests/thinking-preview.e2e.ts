@@ -10,7 +10,7 @@ const thought = [
   "Then check the spice rack and note anything running low.",
 ].join("\n");
 
-test("the live thinking preview folds to two lines on the chain of thought's grid and opens from its toggle", async () => {
+test("the live thinking preview types out its thought, folds to two lines on the chain of thought's grid and opens from its toggle", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     pi.server.script(
@@ -27,12 +27,21 @@ test("the live thinking preview folds to two lines on the chain of thought's gri
     await window.keyboard.type("stock the larder fixture:thinking");
     await window.getByRole("button", { name: "Start thread", exact: true }).click();
 
+    const firstShown = await window.waitForFunction(
+      () => document.querySelector('[data-slot="thinking-preview"] p')?.textContent?.length || 0,
+      undefined,
+      { timeout: 30_000 },
+    );
+
+    expect(await firstShown.jsonValue()).toBeLessThan(thought.length);
+
     const trace = window.locator('[data-slot="run-trace"]');
     const preview = trace.locator('[data-slot="thinking-preview"]');
     const text = preview.getByText(/^Counting the jars/);
     const expand = preview.getByRole("button", { name: "Expand thinking", exact: true });
 
     await expect(expand).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => text.textContent()).toBe(thought);
     await expect(expand).toHaveAttribute("aria-expanded", "false");
 
     const folded = (await text.locator("..").boundingBox())!;

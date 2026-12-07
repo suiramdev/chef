@@ -88,6 +88,7 @@ import type {
   StartedMission,
   StartedTask,
 } from "../model/thread-projection";
+import { useRevealedText } from "../model/use-revealed-text";
 
 type Bots = ReadonlyArray<Pick<Bot, "id" | "avatar">>;
 
@@ -191,6 +192,7 @@ function LiveClock({ startedAt }: { startedAt: number }) {
 }
 
 function ThinkingPreview({ text }: { text: string }) {
+  const shown = useRevealedText(text, true);
   const [open, setOpen] = useState(false);
   const [instant, setInstant] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
@@ -233,7 +235,7 @@ function ThinkingPreview({ text }: { text: string }) {
           ref={measure}
           className="text-sm leading-5 whitespace-pre-wrap text-muted-foreground italic wrap-anywhere"
         >
-          {text}
+          {shown}
         </p>
       </div>
       {overflowing || open ? (
@@ -368,6 +370,10 @@ function toolMeta(step: Extract<TraceStep, { kind: "tool" }>): ReactNode {
   return duration;
 }
 
+function ThoughtText({ text, streaming }: { text: string; streaming: boolean }) {
+  return <AgentTraceThought>{useRevealedText(text, streaming)}</AgentTraceThought>;
+}
+
 function TraceStepItem({ step }: { step: TraceStep }) {
   return Match.value(step).pipe(
     Match.discriminatorsExhaustive("kind")({
@@ -383,7 +389,7 @@ function TraceStepItem({ step }: { step: TraceStep }) {
           collapsible={thought.text.trim() !== ""}
         >
           {thought.text.trim() ? (
-            <AgentTraceThought>{thought.text.trim()}</AgentTraceThought>
+            <ThoughtText text={thought.text.trim()} streaming={thought.status === "active"} />
           ) : null}
         </AgentTraceStep>
       ),
