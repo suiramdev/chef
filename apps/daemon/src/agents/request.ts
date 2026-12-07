@@ -48,17 +48,6 @@ export interface AgentToolReply {
 
 export const refuse = (text: string): AgentToolReply => ({ text, isError: true });
 
-export interface AgentConsult {
-  description: string;
-  roster: readonly string[];
-  ask(
-    agent: string,
-    message: string,
-    signal: AbortSignal | undefined,
-    callId: string,
-  ): Promise<AgentToolReply>;
-}
-
 export type AgentSettings = Pick<
   Bot,
   | "name"
@@ -142,7 +131,6 @@ export interface AgentRequest {
   onUsage?(report: RunUsage | null, sessionId: string | null): Promise<void>;
   onApproval(request: AgentApprovalRequest): Promise<AgentApprovalDecision>;
   tools?: readonly string[];
-  agents?: AgentConsult;
   interfaces?: AgentInterfaces;
   effortControl?: AgentEffortControl;
   messaging?: boolean;

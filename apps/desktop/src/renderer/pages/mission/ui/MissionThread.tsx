@@ -1156,14 +1156,14 @@ type TranscriptBlock =
   | { entry: ThreadProjection["entries"][number]; index: number; handOffs?: undefined }
   | { entry?: undefined; index: number; handOffs: { id: string; items: HandOffItem[] } };
 
-// SAFETY: hand-offs that follow each other in the transcript read as one block of rows, one per agent conversation or sub-mission.
+// SAFETY: hand-offs that follow each other in the transcript read as one block of rows, one per task, delegated mission or sub-mission.
 function handOffBlocks(entries: ThreadProjection["entries"]): TranscriptBlock[] {
   const blocks: TranscriptBlock[] = [];
 
   entries.forEach((entry, index) => {
     const item: HandOffItem | null = Match.value(entry).pipe(
       Match.when({ kind: "delegation" }, (delegation): HandOffItem => ({
-        kind: "conversation",
+        kind: "delegation",
         delegation,
       })),
       Match.when({ kind: "started-mission" }, (started): HandOffItem => ({

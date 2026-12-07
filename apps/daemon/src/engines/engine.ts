@@ -14,7 +14,6 @@ import { Data, type Effect, type Option, type Scope, type Stream } from "effect"
 import type {
   AgentApprovalDecision,
   AgentApprovalRequest,
-  AgentConsult,
   AgentEffortControl,
   AgentImage,
   AgentInterfaces,
@@ -140,7 +139,6 @@ export interface OpenSessionInput {
     readonly approvalMode?: ApprovalMode;
   };
   readonly resume: Option.Option<ResumeToken>;
-  readonly agents?: AgentConsult;
   readonly interfaces?: AgentInterfaces;
   readonly effortControl?: AgentEffortControl;
   readonly messaging?: boolean;

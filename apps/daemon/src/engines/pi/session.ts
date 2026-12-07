@@ -33,7 +33,6 @@ import { EngineOptionUnsupported } from "../options";
 import { agentTools } from "./agent-tools";
 import {
   chefExtension,
-  consultTool,
   effortTool,
   messageTool,
   messageToolName,
@@ -274,7 +273,6 @@ export const openPiSession = (
     const customTools = [
       ...(isRestrictedRun ? [] : [questionTool(bridge)]),
       ...(messaging ? [messageTool({ send: gateSentMessage })] : []),
-      ...(input.agents && input.agents.roster.length > 0 ? [consultTool(input.agents)] : []),
       ...(input.interfaces
         ? [referenceTool(input.interfaces), showTool(input.interfaces, streamedInterfaces)]
         : []),

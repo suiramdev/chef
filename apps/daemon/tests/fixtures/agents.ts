@@ -5,7 +5,7 @@ import path from "node:path";
 
 import { openDatabase } from "@chef/database";
 import type { Mission, PromptMention, Recipient, ThreadEvent } from "@chef/domain";
-import { fauxToolCall, type FauxResponseStep } from "@earendil-works/pi-ai";
+import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { Effect, Schema } from "effect";
 
 import { Bots } from "../../src/agents/bots";
@@ -237,39 +237,15 @@ await runPromise(
               /you and to Reviewer, who answer it separately/,
             );
 
-            expect(
-              "Dev",
-              act(fauxToolCall("ask_agent", { agent: "Reviewer", message: "Is the shelf safe?" })),
-              reply("Reviewer says it is safe."),
-            );
+            expect("Dev", reply("The shelf is safe."));
 
-            expect("Reviewer", reply("Safe."));
-
-            const consulted = await send(mission, "@Dev check the shelf with Reviewer", [
+            const checked = await send(mission, "@Dev check the shelf", [
               { start: 0, end: 4, target: { type: "bot", botId: dev.id } },
             ]);
 
-            const [answering, ...others] = replies(consulted).filter(
-              (event) => event.kind === "reply",
-            );
+            assert.equal(textOf(replies(checked)[0]!.runId), "The shelf is safe.");
 
-            assert.equal(others.length, 0);
-            assert.ok(answering);
-
-            const consult = threads.events.find(
-              (event): event is RunStarted =>
-                event.type === "run-started" && event.kind === "consult",
-            );
-
-            assert.ok(consult, "the consulted agent answers in a consult run");
-            assert.equal(consult.parentRunId, consulted);
-            assert.deepEqual(consult.agent, { botId: reviewer.id, name: "Reviewer" });
-            assert.deepEqual(consult.requestedBy, { botId: dev.id, name: "Dev" });
-            assert.equal(consult.mission, "Is the shelf safe?");
-            assert.equal(textOf(consult.runId), "Safe.");
-            assert.equal(textOf(answering.runId), "Reviewer says it is safe.");
-
-            const devPrompt = prompts.get("Dev")?.at(-2) ?? "";
+            const devPrompt = prompts.get("Dev")?.at(-1) ?? "";
 
             assert.match(
               devPrompt,
@@ -278,76 +254,12 @@ await runPromise(
             );
 
             assert.doesNotMatch(devPrompt, /\[Pi\]: Pi here\./);
-
-            // SAFETY: a consult is a quick, read-only question: the agent asked runs no command and edits no file, even in auto mode, and can't ask another agent in turn.
-            expect(
-              "Dev",
-              act(
-                fauxToolCall("ask_agent", { agent: "Reviewer", message: "Review the new shelf." }),
-              ),
-              reply("Shelf shipped and reviewed."),
-            );
-
-            expect(
-              "Reviewer",
-              act(bash("reviewer-touches", "touch reviewed.txt")),
-              reply("Reviewed; I couldn't touch the files."),
-            );
-
-            const chained = await send(mission, "@Dev build a shelf and get it checked", [
-              { start: 0, end: 4, target: { type: "bot", botId: dev.id } },
-            ]);
-
-            const [builder] = replies(chained).filter((event) => event.kind === "reply");
-            const relay = replies(chained).filter((event) => event.kind === "consult");
-
-            assert.ok(builder);
-            assert.deepEqual(
-              relay.map((event) => [
-                event.requestedBy?.name,
-                event.agent?.name,
-                event.mission,
-                event.requesterRunId,
-              ]),
-              [["Dev", "Reviewer", "Review the new shelf.", builder.runId]],
-              "the consult records the run that asked it",
-            );
-
-            assert.ok(
-              threads.events.some(
-                (tool) =>
-                  tool.type === "tool-activity" &&
-                  tool.runId === builder.runId &&
-                  tool.toolName === "ask_agent" &&
-                  tool.callId === relay[0]?.requesterCallId,
-              ),
-              "the consult records the ask_agent call that made it",
-            );
-
-            assert.deepEqual(
-              [builder, ...relay].map((event) => textOf(event.runId)),
-              ["Shelf shipped and reviewed.", "Reviewed; I couldn't touch the files."],
-            );
-
-            const reviewerCalls = Calls(
-              (contexts.get("Reviewer") ?? []).slice(-2).map((call) => JSON.parse(call)),
-            );
-
             assert.equal(
-              reviewerCalls[1]?.messages.find(
-                (message) => message.role === "toolResult" && message.toolName === "bash",
-              )?.isError,
-              true,
-              "a consulted agent's command is refused",
-            );
-
-            assert.match(contexts.get("Reviewer")?.at(-1) ?? "", /read-only/);
-            assert.equal(
-              reviewerCalls[0]?.messages
-                .flatMap((message) => message.toolsAdded ?? [])
+              Calls((contexts.get("Dev") ?? []).map((call) => JSON.parse(call)))
+                .flatMap((call) => call.messages.flatMap((message) => message.toolsAdded ?? []))
                 .some((tool) => tool.name === "ask_agent"),
               false,
-              "a consulted agent can't ask another agent",
+              "agents can't consult each other",
             );
 
             expect("Dev", reply("Dev again."));
@@ -384,8 +296,6 @@ await runPromise(
 
             assert.match(piPrompt, /since you last replied[\s\S]*\[Dev\]: Dev reporting\./);
             assert.match(piPrompt, /\[Reviewer\]: Reviewer reporting\./);
-            assert.doesNotMatch(piPrompt, /\[Reviewer\]: Safe\./, "consults stay private");
-            assert.doesNotMatch(piPrompt, /couldn't touch the files/, "so do read-only reviews");
 
             await new Bots(database).update(dev.id, { approvalMode: "ask" });
 

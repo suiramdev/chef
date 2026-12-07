@@ -60,7 +60,7 @@ export const taskTool = (tasks: AgentTasks): PiTool => ({
   name: "create_task",
   label: "Create task",
   description:
-    "Hand work off as a task that runs on its own, in a thread of its own in this Mission, as the agent you assign; Chef saves it and returns at once, so end your turn instead of waiting. When the task ends, its result comes back to you in this thread as a new message. Tasks survive Stop and restarts. Use a task for work that changes files, takes long or must survive restarts; use ask_agent for quick questions that need an answer now, and create_mission for work that can ship as its own pull request. An edit task may change the shared workspace, and only one edit task runs at a time; a read task only reads files and runs beside them.",
+    "Hand work off as a task that runs on its own, in a thread of its own in this Mission, as the agent you assign; Chef saves it and returns at once, so end your turn instead of waiting. When the task ends, its result comes back to you in this thread as a new message. Tasks survive Stop and restarts. Use create_mission instead for work that can ship as its own pull request. An edit task may change the shared workspace, and only one edit task runs at a time; a read task only reads files and runs beside them.",
   promptSnippet: "Hand work off as a task that runs on its own and reports back.",
   parameters: {
     type: "object",

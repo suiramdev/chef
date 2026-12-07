@@ -1307,7 +1307,7 @@ export const AgentReference = Schema.Struct({ botId: Schema.NullOr(BotId), name:
 
 export type AgentReference = typeof AgentReference.Type;
 
-// SAFETY: a child run is a delegated mission when its kind is absent, a mentioned agent's public reply, or an agent consulting another one, which the chat folds away as an internal discussion.
+// SAFETY: a child run is a delegated mission when its kind is absent, a mentioned agent's public reply, or a consult between agents; consults are no longer started, but older threads still record them.
 export const ChildRunKind = Schema.Literals(["delegation", "reply", "consult"]);
 
 export type ChildRunKind = typeof ChildRunKind.Type;

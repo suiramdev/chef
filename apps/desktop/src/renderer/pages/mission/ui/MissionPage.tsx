@@ -270,7 +270,7 @@ function MissionScreen({
           <MissionRail
             panel={panel}
             counts={{
-              activity: handOffs.conversations.length + handOffs.subMissions.length,
+              activity: handOffs.delegations.length + handOffs.subMissions.length,
               changes: changed,
             }}
             onPanelChange={(next) => {

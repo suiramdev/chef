@@ -118,7 +118,6 @@ export function runEngineTurn<A, E>(
                 : undefined,
             })),
           ),
-          agents: driver.capabilities.tools.delegation ? request.agents : undefined,
           effortControl: request.effortControl,
           messaging: request.messaging,
           systemPrompt: request.systemPrompt,
