@@ -101,10 +101,11 @@ export const botReference = (bot: Pick<Bot, "id" | "name">): AgentReference => (
 export const authorOf = (agent: AgentReference): Author =>
   agent.botId === null ? { type: "pi" } : { type: "bot", botId: agent.botId, name: agent.name };
 
-const participantOf = (agent: AgentReference): Recipient =>
+export const participantOf = (agent: AgentReference): Recipient =>
   agent.botId === null ? { type: "pi" } : { type: "bot", botId: agent.botId };
 
-const sameAgent = (left: AgentReference, right: AgentReference) => left.botId === right.botId;
+export const sameAgent = (left: AgentReference, right: AgentReference) =>
+  left.botId === right.botId;
 
 function rosterLine(roster: ReadonlyArray<Bot>): string {
   return roster.length

@@ -1358,6 +1358,11 @@ export const MissionTask = Schema.Struct({
 
 export type MissionTask = typeof MissionTask.Type;
 
+// SAFETY: what clients see of a task; its brief and result stay in the daemon and the task's thread, so snapshots stay small however many tasks a Mission keeps.
+export const MissionTaskSummary = MissionTask.mapFields(Struct.omit(["brief", "result"]));
+
+export type MissionTaskSummary = typeof MissionTaskSummary.Type;
+
 export function messageAuthor(event: {
   readonly role: "user" | "assistant";
   readonly author?: Author;

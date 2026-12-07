@@ -8,7 +8,14 @@ import { IconConsole } from "@central-icons-react/round-outlined-radius-3-stroke
 import { IconCrossSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossSmall";
 import { IconDifferenceModified } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDifferenceModified";
 import { IconForkCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconForkCode";
-import type { Bot, Mission, MissionTask, Project, Session, TerminalSession } from "@chef/domain";
+import type {
+  Bot,
+  Mission,
+  MissionTaskSummary,
+  Project,
+  Session,
+  TerminalSession,
+} from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
@@ -150,7 +157,7 @@ function PanelTitle({ panel, count }: { panel: MissionPanel; count?: number }) {
 }
 
 export type ActivityState = {
-  tasks: MissionTask[];
+  tasks: MissionTaskSummary[];
   conversations: Delegation[];
   subMissions: Mission[];
 };
@@ -160,7 +167,7 @@ export function missionActivity(
   entries: ThreadProjection["entries"],
   mission: Mission,
   missions: ReadonlyArray<Mission>,
-  tasks: ReadonlyArray<MissionTask>,
+  tasks: ReadonlyArray<MissionTaskSummary>,
   threadId: string | undefined,
 ): ActivityState {
   return {
@@ -273,7 +280,12 @@ export function ActivityPanel({
                 {activity.tasks.map((task) => {
                   const agent = agentIdentity(task.assignee, agentLabel, bots);
                   const status = taskWorkStatus(task);
-                  const live = task.status === "running" || task.status === "awaiting-approval";
+                  // SAFETY: a running task stops its run; a queued or interrupted one stops before it starts.
+                  const live =
+                    task.status === "running" ||
+                    task.status === "awaiting-approval" ||
+                    task.status === "ready";
+
                   const restartable =
                     task.status === "stopped" ||
                     task.status === "failed" ||

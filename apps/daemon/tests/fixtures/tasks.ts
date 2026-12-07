@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { access, mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -34,7 +35,12 @@ type Step = Extract<FauxResponseStep, Function>;
 
 const createTask = (
   id: string,
-  args: { title: string; brief: string; assignee?: string; access?: "edit" | "read" },
+  args: {
+    title: string;
+    brief: string;
+    assignee?: string;
+    access?: "edit" | "read";
+  },
 ) => fauxToolCall("create_task", { assignee: "Pi", ...args }, { id });
 
 const results = (context: Context) =>
@@ -97,7 +103,12 @@ await runPromise(
           delivered(context)
             ? reply("Noted the survivor.")
             : results(context).length === 0
-              ? act(createTask("crash", { title: "Survive", brief: "TASK-CRASH: write crash.txt" }))
+              ? act(
+                  createTask("crash", {
+                    title: "Survive",
+                    brief: "TASK-CRASH: write crash.txt",
+                  }),
+                )
               : reply("Handed off."),
         );
 
@@ -117,7 +128,12 @@ await runPromise(
             const threads = new Threads(database, dataDirectory, accounts.accounts);
             const db = database;
 
-            const tasks = async () => (await db.snapshot()).tasks;
+            // SAFETY: the snapshot carries task summaries; the full task, result included, is read from the database.
+            const tasks = async () =>
+              (
+                await Promise.all((await db.snapshot()).tasks.map((task) => db.task(task.id)))
+              ).flatMap((task) => (task ? [task] : []));
+
             const named = async (title: string) => {
               const found = (await tasks()).find((task) => task.title === title);
 
@@ -196,7 +212,10 @@ await runPromise(
 
               if (results(context).length === 0)
                 return act(
-                  createTask("shelf", { title: "Shelf", brief: "TASK-SHELF: write shelf.txt" }),
+                  createTask("shelf", {
+                    title: "Shelf",
+                    brief: "TASK-SHELF: write shelf.txt",
+                  }),
                 );
 
               order.push("creator-returned");
@@ -294,10 +313,20 @@ await runPromise(
               const made = results(context).length;
 
               if (made === 0)
-                return act(createTask("e1", { title: "Edit one", brief: "TASK-E1: write e1.txt" }));
+                return act(
+                  createTask("e1", {
+                    title: "Edit one",
+                    brief: "TASK-E1: write e1.txt",
+                  }),
+                );
 
               if (made === 1)
-                return act(createTask("e2", { title: "Edit two", brief: "TASK-E2: write e2.txt" }));
+                return act(
+                  createTask("e2", {
+                    title: "Edit two",
+                    brief: "TASK-E2: write e2.txt",
+                  }),
+                );
 
               if (made === 2)
                 return act(
@@ -400,12 +429,20 @@ await runPromise(
 
               if (made === 0)
                 return act(
-                  createTask("a", { title: "Stop me", brief: "TASK-STOP: read", access: "read" }),
+                  createTask("a", {
+                    title: "Stop me",
+                    brief: "TASK-STOP: read",
+                    access: "read",
+                  }),
                 );
 
               if (made === 1)
                 return act(
-                  createTask("b", { title: "Keep me", brief: "TASK-KEEP: read", access: "read" }),
+                  createTask("b", {
+                    title: "Keep me",
+                    brief: "TASK-KEEP: read",
+                    access: "read",
+                  }),
                 );
 
               return creatorHold.step(context, ...rest);
@@ -453,6 +490,91 @@ await runPromise(
             assert.match(asks(restarted)[0] ?? "", /TASK-STOP/, "the restart resumed the session");
             await idle();
 
+            // SAFETY: a task that hands off its own task reports back only after that task's result came in; a read task can hand off only read tasks, and its follow-up turn stays read-only.
+            await db.createBot({
+              name: "Dev",
+              title: "Software Developer",
+              description: "Builds features.",
+              instructions: "You build features.",
+              image: null,
+              avatar: null,
+              harnessId: "pi",
+              agentAccountId,
+              model: null,
+              effort: null,
+              approvalMode: "auto",
+              skills: { type: "all" },
+              mcpServers: [],
+              availability: { type: "everywhere" },
+              id: randomUUID(),
+              createdAt: new Date().toISOString(),
+              archivedAt: null,
+            });
+
+            const creatorHeard: string[] = [];
+            let refusal = "";
+
+            handlers.set("MAIN-NEST", (context) => {
+              if (delivered(context)) {
+                creatorHeard.push(lastAsk(context));
+
+                return reply("Noted the parent.");
+              }
+
+              return results(context).length === 0
+                ? act(
+                    createTask("p", {
+                      title: "Parent",
+                      brief: "TASK-PARENT: survey",
+                      assignee: "Dev",
+                      access: "read",
+                    }),
+                  )
+                : reply("Handed off.");
+            });
+
+            handlers.set("TASK-PARENT", (context) => {
+              if (delivered(context)) return reply("Parent final with child.");
+              const made = results(context);
+
+              if (made.length === 0)
+                return act(
+                  createTask("c1", {
+                    title: "Child",
+                    brief: "TASK-CHILD",
+                    assignee: "Dev",
+                  }),
+                );
+
+              if (made.length === 1) {
+                refusal = made[0]!.text;
+
+                return act(
+                  createTask("c2", {
+                    title: "Child",
+                    brief: "TASK-CHILD",
+                    assignee: "Dev",
+                    access: "read",
+                  }),
+                );
+              }
+
+              return reply("Parent waiting.");
+            });
+
+            handlers.set("TASK-CHILD", () => reply("Child done."));
+
+            await threads.start(projectId, agentAccountId, "auto", "MAIN-NEST go");
+
+            await threads.settle(async () => creatorHeard.length > 0);
+            await idle();
+            assert.match(refusal, /read-only/);
+            assert.equal((await named("Child")).result, "Child done.");
+            assert.equal((await named("Parent")).result, "Parent final with child.");
+            assert.equal(creatorHeard.length, 1, "the creator hears from the parent once");
+            assert.match(creatorHeard[0]!, /Parent final with child/);
+            assert.doesNotMatch(creatorHeard[0]!, /Parent waiting/);
+
             // SAFETY: the daemon closes while a task runs.
             four = await threads.start(projectId, agentAccountId, "auto", "MAIN-FOUR go");
             await crashHold.reached;
@@ -475,12 +597,14 @@ await runPromise(
             const { accounts } = await piAccounts(database, dataDirectory, pi);
             const threads = new Threads(database, dataDirectory, accounts);
             const db = database;
-            const current = async () =>
-              (await db.snapshot()).tasks.find((task) => task.id === survivor!.id);
+            const current = async () => db.task(survivor!.id);
 
             await threads.manager.recover();
             assert.deepEqual(
-              { status: (await current())?.status, interrupted: (await current())?.interrupted },
+              {
+                status: (await current())?.status,
+                interrupted: (await current())?.interrupted,
+              },
               { status: "ready", interrupted: true },
             );
 

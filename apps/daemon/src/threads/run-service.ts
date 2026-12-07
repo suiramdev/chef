@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 
 import { AttachmentUnavailableError, ThreadRewindError, type Database } from "@chef/database";
 import type {
-  AgentReference,
   Author,
   ThreadEvent,
   ThreadStatus,
@@ -39,7 +38,7 @@ import type { Generate } from "../generation/generation";
 import type { BranchChoice } from "../missions/branches";
 import { attempt, runPromise } from "../shared/errors";
 import type { LocatedSkill } from "../skills/locate";
-import { AgentService, botReference, piReference } from "./agent-service";
+import { AgentService, botReference, piReference, sameAgent } from "./agent-service";
 import { ApprovalBroker } from "./approvals/approval-broker";
 import type { AttachmentService } from "./attachment-service";
 import { ThreadError } from "./errors";
@@ -58,8 +57,6 @@ export class WorkspaceBusyError extends ThreadError {
     super("Another run is changing this Mission's workspace.");
   }
 }
-
-const sameAgent = (left: AgentReference, right: AgentReference) => left.botId === right.botId;
 
 export interface RunServiceDependencies {
   readonly database: Database;
@@ -484,6 +481,11 @@ export class RunService {
   private async createTask(run: LiveRun, request: AgentTaskRequest) {
     if (this.stopping) return refuse("The local service is shutting down.");
     if (run.ended || run.controller.signal.aborted) return refuse("This run has stopped.");
+
+    if (request.access === "edit" && (run.readOnly || run.parent?.readOnly))
+      return refuse(
+        "This run is read-only, so it can only hand off read tasks. Create the task with access read, or report what should change instead.",
+      );
 
     const creator = run.agent ?? piReference;
     const chain = await this.database.threadTask(run.threadId);

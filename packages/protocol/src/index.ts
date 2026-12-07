@@ -65,7 +65,7 @@ import {
   Thread,
   UUID,
   MissionActivity,
-  MissionTask,
+  MissionTaskSummary,
   MissionId,
   PullRequest,
   PullRequestMergeMethod,
@@ -98,7 +98,7 @@ export const Snapshot = Schema.Struct({
   drafts: Schema.Array(Draft),
   draftAssists: Schema.Array(DraftAssist),
   activity: Schema.Array(MissionActivity),
-  tasks: Schema.Array(MissionTask),
+  tasks: Schema.Array(MissionTaskSummary),
   lastProjectId: Schema.NullOr(ProjectId),
   lastMissionId: Schema.NullOr(MissionId),
   projectsDirectory: Schema.String,
@@ -652,7 +652,7 @@ export const PiExtensionCommand = Schema.Union([
 
 export type PiExtensionCommand = typeof PiExtensionCommand.Type;
 
-export const protocolVersion = 5;
+export const protocolVersion = 6;
 
 export const CommandScope = Schema.Literals(["read", "operate", "git", "terminal", "admin"]);
 

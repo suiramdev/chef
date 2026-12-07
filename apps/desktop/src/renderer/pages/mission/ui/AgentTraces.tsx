@@ -26,7 +26,7 @@ import {
   type AgentAvatarId,
   type AgentReference,
   type Bot,
-  type MissionTask,
+  type MissionTaskSummary,
   type ThreadStatus,
   piAvatar,
 } from "@chef/domain";
@@ -130,7 +130,11 @@ const waiting = <IconCircleDotted aria-hidden="true" className="size-3.5" />;
 const stopped = <IconExclamationTriangle aria-hidden="true" className="size-3.5" />;
 
 // SAFETY: work handed to another agent uses one set of words everywhere: "In progress" with a spinner or "Waiting" with a dotted circle while it runs, then how it ended.
-const workStatuses: Record<ThreadStatus, { label: string; tone: string; icon: ReactNode }> = {
+// SAFETY: "queued" is a task waiting its turn, told apart from one waiting for the user's approval.
+export type WorkState = ThreadStatus | "queued";
+
+const workStatuses: Record<WorkState, { label: string; tone: string; icon: ReactNode }> = {
+  queued: { label: "Queued", tone: "text-muted-foreground", icon: waiting },
   preparing: { label: "In progress", tone: "text-primary", icon: working },
   running: { label: "In progress", tone: "text-primary", icon: working },
   "awaiting-approval": { label: "Waiting", tone: "text-muted-foreground", icon: waiting },
@@ -144,9 +148,9 @@ const workStatuses: Record<ThreadStatus, { label: string; tone: string; icon: Re
   interrupted: { label: "Stopped", tone: "text-muted-foreground", icon: stopped },
 };
 
-export const workStatusLabel = (status: ThreadStatus) => workStatuses[status].label;
+export const workStatusLabel = (status: WorkState) => workStatuses[status].label;
 
-export function WorkStatus({ status }: { status: ThreadStatus }) {
+export function WorkStatus({ status }: { status: WorkState }) {
   const { label, tone, icon } = workStatuses[status];
 
   return (
@@ -164,16 +168,16 @@ export const ActivityLinkContext = createContext<(itemId?: string) => void>(() =
 export const OpenConversationContext = createContext<(threadId: string) => void>(() => undefined);
 
 // SAFETY: a task's status reads in the shared words: ready waits its turn, an interrupted task stopped with the daemon.
-export function taskWorkStatus(task: Pick<MissionTask, "status" | "interrupted">): ThreadStatus {
+export function taskWorkStatus(
+  task: Pick<MissionTaskSummary, "status" | "interrupted">,
+): WorkState {
   return Match.value(task.status).pipe(
-    Match.when("ready", (): ThreadStatus =>
-      task.interrupted ? "interrupted" : "awaiting-approval",
-    ),
-    Match.when("running", (): ThreadStatus => "running"),
-    Match.when("awaiting-approval", (): ThreadStatus => "awaiting-approval"),
-    Match.when("done", (): ThreadStatus => "completed"),
-    Match.when("failed", (): ThreadStatus => "failed"),
-    Match.when("stopped", (): ThreadStatus => "cancelled"),
+    Match.when("ready", (): WorkState => (task.interrupted ? "interrupted" : "queued")),
+    Match.when("running", (): WorkState => "running"),
+    Match.when("awaiting-approval", (): WorkState => "awaiting-approval"),
+    Match.when("done", (): WorkState => "completed"),
+    Match.when("failed", (): WorkState => "failed"),
+    Match.when("stopped", (): WorkState => "cancelled"),
     Match.exhaustive,
   );
 }

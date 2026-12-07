@@ -210,7 +210,6 @@ export const terminal: ReadonlySet<string> = new Set([
 export class Threads {
   readonly events: ThreadEvent[] = [];
   readonly failures: unknown[] = [];
-  // SAFETY: the thread each run published in, by run id.
   readonly threadOf = new Map<string, string>();
   readonly manager: ThreadManager;
   private waiting: Array<() => void> = [];
