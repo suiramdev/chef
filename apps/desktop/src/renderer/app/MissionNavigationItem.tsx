@@ -234,40 +234,51 @@ export function MissionNavigationItem({
       data-menu-open={dropdownOpen || contextMenuOpen ? "" : undefined}
     >
       <ContextMenu onOpenChange={setContextMenuOpen}>
-        <SidebarMenuButton
-          size="sm"
-          isActive={current}
-          tooltip={{ children: description, hidden: false, side: "bottom", align: "start" }}
-          aria-describedby={descriptionId}
-          render={
-            <ContextMenuTrigger
-              render={
-                <Link
-                  to="/missions/$missionId"
-                  params={{ missionId: mission.id }}
-                  aria-current={current ? "page" : undefined}
-                  onClick={() => setOpenMobile(false)}
-                />
-              }
-            />
-          }
-        >
-          <MissionStatusIcon status={status} />
-          <span
-            className={
-              attention ? "min-w-0 flex-1 truncate font-semibold" : "min-w-0 flex-1 truncate"
+        <Tooltip>
+          <SidebarMenuButton
+            size="sm"
+            isActive={current}
+            aria-describedby={descriptionId}
+            render={
+              // SAFETY: the description repeats the truncated title, so it waits for the pointer to rest instead of opening while it crosses the list.
+              <TooltipTrigger
+                delay={1000}
+                render={
+                  <ContextMenuTrigger
+                    render={
+                      <Link
+                        to="/missions/$missionId"
+                        params={{ missionId: mission.id }}
+                        aria-current={current ? "page" : undefined}
+                        onClick={() => setOpenMobile(false)}
+                      />
+                    }
+                  />
+                }
+              />
             }
           >
-            {mission.name}
-          </span>
-          <span
-            aria-hidden="true"
-            className="flex shrink-0 items-center gap-1.5 group-focus-within/mission-row:invisible group-hover/mission-row:invisible group-data-menu-open/mission-row:invisible"
-          >
-            {attention && <span className="size-1.5 shrink-0 rounded-full bg-sidebar-primary" />}
-            <PullRequestIcon pullRequest={pullRequest} />
-          </span>
-        </SidebarMenuButton>
+            <MissionStatusIcon status={status} />
+            <span
+              className={
+                attention ? "min-w-0 flex-1 truncate font-semibold" : "min-w-0 flex-1 truncate"
+              }
+            >
+              {mission.name}
+            </span>
+            {/* SAFETY: under the hover actions this slot widens to their width, so the title truncates before them instead of running underneath. */}
+            <span
+              aria-hidden="true"
+              className="flex shrink-0 items-center justify-end gap-1.5 group-focus-within/mission-row:invisible group-focus-within/mission-row:w-10 group-hover/mission-row:invisible group-hover/mission-row:w-10 group-data-menu-open/mission-row:invisible group-data-menu-open/mission-row:w-10"
+            >
+              {attention && <span className="size-1.5 shrink-0 rounded-full bg-sidebar-primary" />}
+              <PullRequestIcon pullRequest={pullRequest} />
+            </span>
+          </SidebarMenuButton>
+          <TooltipContent side="bottom" align="start">
+            {description}
+          </TooltipContent>
+        </Tooltip>
         <ContextMenuContent>
           <MissionMenuItems
             actions={actions}
