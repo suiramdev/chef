@@ -44,7 +44,7 @@ export function SettingsSection({
   children,
 }: {
   title: string;
-  description?: string;
+  description?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
 }) {

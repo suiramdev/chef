@@ -1,18 +1,47 @@
-import type { PiExtensionCatalog, PiExtensionEntry } from "@chef/domain";
+import { IconArrowUpCircle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpCircle";
+import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
+import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
+import type { PiExtensionCatalog, PiExtensionEntry, PiPackage } from "@chef/domain";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@chef/ui/components/alert-dialog";
+import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@chef/ui/components/dropdown-menu";
 import { Skeleton } from "@chef/ui/components/skeleton";
+import { Spinner } from "@chef/ui/components/spinner";
 import { Switch } from "@chef/ui/components/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { CommandError } from "./CommandError";
+import { InstallPiPackageButton, InstallPiPackageDialog } from "./InstallPiPackageDialog";
 import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
+import { TruncatedPath } from "./TruncatedPath";
 
 type Load =
   | { status: "loading" }
   | { status: "error"; message: string }
   | { status: "ready"; catalog: PiExtensionCatalog };
+
+type Row =
+  | { kind: "extension"; extension: PiExtensionEntry; pkg: PiPackage | null }
+  | { kind: "package"; pkg: PiPackage };
 
 export function ExtensionsSettings() {
   const { view } = useDesktopState();
@@ -22,15 +51,63 @@ export function ExtensionsSettings() {
   return <ExtensionsCatalog />;
 }
 
+const packageName = (source: string) =>
+  source
+    .replace(/^npm:/, "")
+    .replace(/^(git:|https?:\/\/|ssh:\/\/)/, "")
+    .replace(/(.)@[^/@]+$/, "$1")
+    .replace(/\.git$/, "")
+    .split("/")
+    .filter(Boolean)
+    .pop() ?? source;
+
+const pinnedVersion = (pkg: PiPackage) => /.@([^/@]+)$/.exec(pkg.source)?.[1] ?? pkg.version;
+
+const listNames = (names: ReadonlyArray<string>) =>
+  names.length <= 1
+    ? (names[0] ?? "")
+    : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+
+const checkedAgo = (iso: string) => {
+  const minutes = Math.round((Date.now() - Date.parse(iso)) / 60_000);
+
+  if (minutes < 1) return "just now";
+
+  if (minutes < 60) return `${minutes} min ago`;
+
+  const hours = Math.round(minutes / 60);
+
+  if (hours < 24) return `${hours} h ago`;
+
+  const days = Math.round(hours / 24);
+
+  return days === 1 ? "yesterday" : `${days} days ago`;
+};
+
 function ExtensionsCatalog() {
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [running, setRunning] = useState<string | null>(null);
+  const [installing, setInstalling] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [removing, setRemoving] = useState<PiPackage | null>(null);
 
   const refresh = useCallback(() => {
     desktop.piExtensionCatalog().then(
       (catalog) => setLoad({ status: "ready", catalog }),
       (cause: unknown) => setLoad({ status: "error", message: userMessage(cause) }),
     );
+  }, []);
+
+  const check = useCallback(() => {
+    setChecking(true);
+    desktop
+      .changePiPackages({ type: "check-pi-package-updates" })
+      .then(
+        (catalog) => setLoad({ status: "ready", catalog }),
+        (cause: unknown) => toast.error(userMessage(cause)),
+      )
+      .finally(() => setChecking(false));
   }, []);
 
   useEffect(() => {
@@ -53,21 +130,59 @@ function ExtensionsCatalog() {
     }
   }
 
+  async function update(sources: ReadonlyArray<string>) {
+    setUpdating(true);
+
+    try {
+      setLoad({
+        status: "ready",
+        catalog: await desktop.changePiPackages({ type: "update-pi-packages", sources }),
+      });
+
+      toast.success(`Updated ${listNames(sources.map(packageName))}`);
+    } catch (failure) {
+      toast.error(userMessage(failure));
+      refresh();
+    } finally {
+      setUpdating(false);
+    }
+  }
+
   const catalog = load.status === "ready" ? load.catalog : null;
+  const updates = catalog?.packages.filter((pkg) => pkg.updateAvailable) ?? [];
+  const install = <InstallPiPackageButton onClick={() => setInstalling(true)} />;
 
   return (
     <SettingsPage
       eyebrow="Capabilities"
       title="Extensions"
-      description="Pi extensions add tools, commands and hooks to every new conversation. Changes apply to the next message."
+      description="Extensions add tools, commands and model providers to every new conversation. They run with your permissions; only install ones you trust."
       actions={
         catalog && (
-          <Button type="button" variant="ghost" size="sm" onClick={refresh}>
-            Refresh
-          </Button>
+          <>
+            <Button type="button" variant="ghost" size="sm" onClick={refresh}>
+              Refresh
+            </Button>
+            {install}
+          </>
         )
       }
     >
+      <InstallPiPackageDialog
+        open={installing}
+        onOpenChange={setInstalling}
+        onInstalled={(next) => setLoad({ status: "ready", catalog: next })}
+      />
+      {removing && (
+        <RemovePackageDialog
+          pkg={removing}
+          extensions={
+            catalog?.extensions.filter((extension) => extension.source === removing.source) ?? []
+          }
+          onClose={() => setRemoving(null)}
+          onRemoved={(next) => setLoad({ status: "ready", catalog: next })}
+        />
+      )}
       {load.status === "error" ? (
         <Alert variant="destructive">
           <AlertTitle>Couldn’t load extensions</AlertTitle>
@@ -82,37 +197,61 @@ function ExtensionsCatalog() {
         <SettingsSection
           title="Installed"
           description={
-            catalog
-              ? `Add a .ts or .js file, a folder with an index file, or a package with a pi manifest to ${catalog.directory}. Extensions run with your permissions; only add ones you trust.`
-              : undefined
+            catalog ? (
+              <>
+                Each row is one extension. Files you add to this folder also load:
+                <TruncatedPath path={catalog.directory} mono block />
+              </>
+            ) : undefined
+          }
+          action={
+            catalog && catalog.packages.length > 0 ? (
+              <Button type="button" variant="link" size="sm" disabled={checking} onClick={check}>
+                {checking && <Spinner data-icon="inline-start" aria-hidden />}
+                {checking
+                  ? "Checking…"
+                  : catalog.updatesCheckedAt
+                    ? `Checked ${checkedAgo(catalog.updatesCheckedAt)} · Check now`
+                    : "Check for updates"}
+              </Button>
+            ) : undefined
           }
         >
           {catalog ? (
-            catalog.extensions.length === 0 ? (
-              <div className={settingsCard}>
-                <p className="px-4 py-3 text-sm text-muted-foreground">
-                  No extensions yet. Add one to the folder above, then refresh.
-                </p>
-              </div>
-            ) : (
-              <ul aria-label="Installed extensions" className={settingsCard}>
-                {catalog.extensions.map((extension) => (
-                  <li key={extension.path}>
-                    <SettingsRow
-                      title={<span className="break-all">{extension.name}</span>}
-                      description={<span className="break-all">{extension.path}</span>}
+            <div className="space-y-3">
+              {updates.length > 0 && (
+                <Alert>
+                  <IconArrowUpCircle aria-hidden="true" />
+                  <AlertTitle>
+                    Updates for {listNames(updates.map((pkg) => packageName(pkg.source)))}
+                  </AlertTitle>
+                  <AlertDescription>
+                    Updating reloads open conversations that use them.
+                  </AlertDescription>
+                  <AlertAction>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={updating}
+                      onClick={() => void update(updates.map((pkg) => pkg.source))}
                     >
-                      <Switch
-                        aria-label={`Enable ${extension.name}`}
-                        checked={extension.enabled}
-                        disabled={running !== null}
-                        onCheckedChange={(enabled) => void toggle(extension, enabled)}
-                      />
-                    </SettingsRow>
-                  </li>
-                ))}
-              </ul>
-            )
+                      {updating && <Spinner data-icon="inline-start" aria-hidden />}
+                      {updates.length === 1 ? "Update" : "Update all"}
+                    </Button>
+                  </AlertAction>
+                </Alert>
+              )}
+              <ExtensionList
+                catalog={catalog}
+                running={running}
+                busy={updating}
+                toggle={(extension, enabled) => void toggle(extension, enabled)}
+                update={(pkg) => void update([pkg.source])}
+                remove={setRemoving}
+                install={install}
+              />
+            </div>
           ) : (
             <div className={settingsCard} aria-busy="true" aria-label="Loading extensions">
               {[0, 1].map((index) => (
@@ -129,5 +268,228 @@ function ExtensionsCatalog() {
         </SettingsSection>
       )}
     </SettingsPage>
+  );
+}
+
+function ExtensionList({
+  catalog,
+  running,
+  busy,
+  toggle,
+  update,
+  remove,
+  install,
+}: {
+  catalog: PiExtensionCatalog;
+  running: string | null;
+  busy: boolean;
+  toggle(extension: PiExtensionEntry, enabled: boolean): void;
+  update(pkg: PiPackage): void;
+  remove(pkg: PiPackage): void;
+  install: React.ReactNode;
+}) {
+  const packages = new Map(catalog.packages.map((pkg) => [pkg.source, pkg]));
+  const rows: Row[] = [
+    ...catalog.extensions.map((extension): Row => ({
+      kind: "extension",
+      extension,
+      pkg: extension.source === null ? null : (packages.get(extension.source) ?? null),
+    })),
+    ...catalog.packages
+      .filter((pkg) => !catalog.extensions.some((extension) => extension.source === pkg.source))
+      .map((pkg): Row => ({ kind: "package", pkg })),
+  ];
+
+  if (rows.length === 0)
+    return (
+      <div className={settingsCard}>
+        <div className="flex min-h-14 items-center justify-between gap-3 px-4 py-3">
+          <p className="text-sm text-muted-foreground">
+            No extensions yet. Install a package to add one.
+          </p>
+          {install}
+        </div>
+      </div>
+    );
+
+  return (
+    <ul aria-label="Installed extensions" className={settingsCard}>
+      {rows.map((row) => {
+        const pkg = row.pkg;
+        const name = row.kind === "extension" ? row.extension.name : packageName(row.pkg.source);
+
+        return (
+          <li key={row.kind === "extension" ? row.extension.path : row.pkg.source}>
+            <SettingsRow
+              title={
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="break-all">{name}</span>
+                  {pkg?.updateAvailable && <Badge variant="secondary">Update available</Badge>}
+                  {pkg?.pinned && <PinnedBadge pkg={pkg} />}
+                </span>
+              }
+              description={
+                <span className="flex min-w-0 items-center gap-1">
+                  {pkg ? (
+                    <>
+                      <TruncatedPath path={pkg.source} mono />
+                      <span className="shrink-0">
+                        {!pkg.pinned && pkg.version && ` · ${pkg.version}`}
+                        {row.kind === "package" && " · No extensions"}
+                      </span>
+                    </>
+                  ) : row.kind === "extension" ? (
+                    <>
+                      <span className="shrink-0">Added to the extensions folder ·</span>
+                      <TruncatedPath path={row.extension.path} />
+                    </>
+                  ) : null}
+                </span>
+              }
+            >
+              {pkg && (
+                <PackageMenu
+                  name={name}
+                  pkg={pkg}
+                  busy={busy}
+                  update={() => update(pkg)}
+                  remove={() => remove(pkg)}
+                />
+              )}
+              {row.kind === "extension" && (
+                <Switch
+                  aria-label={`Enable ${row.extension.name}`}
+                  checked={row.extension.enabled}
+                  disabled={running !== null}
+                  onCheckedChange={(enabled) => toggle(row.extension, enabled)}
+                />
+              )}
+            </SettingsRow>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function PinnedBadge({ pkg }: { pkg: PiPackage }) {
+  const version = pinnedVersion(pkg);
+
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<Badge variant="outline" />}>
+        Pinned{version ? ` ${version}` : ""}
+      </TooltipTrigger>
+      <TooltipContent>
+        Pinned, so Chef doesn’t check it for updates. Reinstall without a version to follow new
+        releases.
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+function PackageMenu({
+  name,
+  pkg,
+  busy,
+  update,
+  remove,
+}: {
+  name: string;
+  pkg: PiPackage;
+  busy: boolean;
+  update(): void;
+  remove(): void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button type="button" variant="ghost" size="icon-sm" aria-label={`Actions for ${name}`} />
+        }
+      >
+        <IconDotGrid1x3Horizontal aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        {pkg.updateAvailable && (
+          <>
+            <DropdownMenuItem disabled={busy} onClick={update}>
+              <IconArrowUpCircle aria-hidden="true" />
+              Update {packageName(pkg.source)}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        <DropdownMenuItem variant="destructive" onClick={remove}>
+          <IconTrashCan aria-hidden="true" />
+          Remove package…
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function RemovePackageDialog({
+  pkg,
+  extensions,
+  onClose,
+  onRemoved,
+}: {
+  pkg: PiPackage;
+  extensions: ReadonlyArray<PiExtensionEntry>;
+  onClose(): void;
+  onRemoved(catalog: PiExtensionCatalog): void;
+}) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const name = packageName(pkg.source);
+  const names = extensions.map((extension) => extension.name);
+
+  const confirm = async () => {
+    setPending(true);
+    setError(null);
+
+    try {
+      onRemoved(await desktop.changePiPackages({ type: "remove-pi-package", source: pkg.source }));
+      toast.success(`Removed ${name}`);
+      onClose();
+    } catch (cause) {
+      setError(userMessage(cause));
+      setPending(false);
+    }
+  };
+
+  return (
+    <AlertDialog open onOpenChange={(next) => !pending && !next && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Remove {name}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            {[
+              names.length > 0 &&
+                `Its ${names.length === 1 ? "extension" : `${names.length} extensions`}, ${listNames(names)}, stop loading. Open conversations that use them reload.`,
+              pkg.local
+                ? "Chef stops loading this folder; nothing in it is deleted."
+                : "Chef deletes the package from its Pi folder.",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {error && <CommandError message={error} />}
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={pending}
+            onClick={() => void confirm()}
+          >
+            {pending && <Spinner data-icon="inline-start" aria-hidden />}
+            Remove
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

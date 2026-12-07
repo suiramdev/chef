@@ -14,6 +14,7 @@ import {
   SkillName,
   SkillsSource,
   PiExtensionCatalog,
+  PiPackageSource,
   ThreadEvent,
   ThreadId,
   ThreadName,
@@ -648,6 +649,13 @@ export const PiExtensionCommand = Schema.Union([
     path: Schema.NonEmptyString.check(Schema.isMaxLength(4096)),
     enabled: Schema.Boolean,
   }),
+  Schema.Struct({ type: Schema.Literal("install-pi-package"), source: PiPackageSource }),
+  Schema.Struct({ type: Schema.Literal("remove-pi-package"), source: PiPackageSource }),
+  Schema.Struct({
+    type: Schema.Literal("update-pi-packages"),
+    sources: Schema.Array(PiPackageSource).check(Schema.isMaxLength(200)),
+  }),
+  Schema.Struct({ type: Schema.Literal("check-pi-package-updates") }),
 ]);
 
 export type PiExtensionCommand = typeof PiExtensionCommand.Type;
@@ -999,6 +1007,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "skill-catalog": "read",
   "read-skill": "read",
   "pi-extension-catalog": "read",
+  "check-pi-package-updates": "read",
   tools: "read",
   "forge-status": "read",
   "forge-repositories": "read",
@@ -1094,6 +1103,9 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "update-skills": "admin",
   "remove-skill": "admin",
   "set-pi-extension-enabled": "admin",
+  "install-pi-package": "admin",
+  "remove-pi-package": "admin",
+  "update-pi-packages": "admin",
   "remote-access": "admin",
   "remote-listener": "admin",
   "enable-remote-listener": "admin",

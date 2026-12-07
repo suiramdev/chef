@@ -99,6 +99,12 @@ export const serve = (
 
     const piExtensions = new PiExtensions({ dataDirectory: dataDir, database: store });
 
+    void piExtensions
+      .checkForUpdates()
+      .catch((cause: unknown) =>
+        log.warn({ action: "pi_package_update_check_failed", error: String(cause) }),
+      );
+
     const sessions = new LiveSessions();
     const refreshSessions = () =>
       void sessions

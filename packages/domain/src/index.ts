@@ -977,17 +977,35 @@ export const SkillsSource = Schema.String.check(
   Schema.isMaxLength(2048),
 );
 
+export const PiPackageSource = Schema.String.check(
+  Schema.isPattern(/^\S+$/),
+  Schema.isMaxLength(2048),
+);
+
 export const PiExtensionEntry = Schema.Struct({
   name: Schema.String,
   path: Schema.String,
   enabled: Schema.Boolean,
+  source: Schema.NullOr(Schema.String),
 });
 
 export type PiExtensionEntry = typeof PiExtensionEntry.Type;
 
+export const PiPackage = Schema.Struct({
+  source: Schema.String,
+  local: Schema.Boolean,
+  version: Schema.NullOr(Schema.String),
+  pinned: Schema.Boolean,
+  updateAvailable: Schema.Boolean,
+});
+
+export type PiPackage = typeof PiPackage.Type;
+
 export const PiExtensionCatalog = Schema.Struct({
   directory: Schema.String,
   extensions: Schema.Array(PiExtensionEntry),
+  packages: Schema.Array(PiPackage),
+  updatesCheckedAt: Schema.NullOr(Schema.String),
 });
 
 export type PiExtensionCatalog = typeof PiExtensionCatalog.Type;

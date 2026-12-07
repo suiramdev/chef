@@ -324,6 +324,9 @@ export interface Database {
   deleteMcpOAuthCredential(serverName: string): Promise<void>;
   piExtensions(): Promise<ReadonlyArray<StoredPiExtension>>;
   setPiExtensionEnabled(path: string, enabled: boolean): Promise<void>;
+  piPackages(): Promise<ReadonlyArray<string>>;
+  addPiPackage(source: string, replacing: ReadonlyArray<string>): Promise<void>;
+  removePiPackage(source: string): Promise<void>;
   createProject(name: string, repositories: ReadonlyArray<RepositoryLocation>): Promise<string>;
   renameProject(projectId: string, name: string): Promise<void>;
   attachRepositories(
@@ -1245,6 +1248,11 @@ export async function openDatabase(filename: string): Promise<Database> {
           path TEXT PRIMARY KEY,
           enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
           updated_at TEXT NOT NULL
+        )`;
+
+              yield* sql`CREATE TABLE IF NOT EXISTS pi_packages (
+          source TEXT PRIMARY KEY,
+          installed_at TEXT NOT NULL
         )`;
 
               const draftColumns = yield* sql<{ name: string }>`PRAGMA table_info(drafts)`;
@@ -2516,6 +2524,38 @@ export async function openDatabase(filename: string): Promise<Database> {
             VALUES (${path}, ${enabled ? 1 : 0}, ${new Date().toISOString()})
             ON CONFLICT(path) DO UPDATE SET enabled = excluded.enabled,
               updated_at = excluded.updated_at`;
+        }),
+      ),
+    piPackages: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ source: string }>`SELECT source FROM pi_packages
+            ORDER BY installed_at, source`;
+
+          return rows.map(({ source }) => source);
+        }),
+      ),
+    addPiPackage: (source, replacing) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              for (const replaced of replacing)
+                yield* sql`DELETE FROM pi_packages WHERE source = ${replaced}`;
+
+              yield* sql`INSERT OR IGNORE INTO pi_packages (source, installed_at)
+                VALUES (${source}, ${new Date().toISOString()})`;
+            }),
+          );
+        }),
+      ),
+    removePiPackage: (source) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`DELETE FROM pi_packages WHERE source = ${source}`;
         }),
       ),
     createProject: (name, repositories) =>

@@ -11,7 +11,6 @@
   "apps/daemon/src/engines/pi/chef-tools.ts": 8,
   "apps/daemon/src/engines/pi/credential-store.ts": 2,
   "apps/daemon/src/engines/pi/extension-ui.ts": 4,
-  "apps/daemon/src/engines/pi/extensions.ts": 4,
   "apps/daemon/src/engines/pi/interface-stream.ts": 2,
   "apps/daemon/src/engines/pi/mcp.ts": 6,
   "apps/daemon/src/engines/pi/messages.ts": 3,

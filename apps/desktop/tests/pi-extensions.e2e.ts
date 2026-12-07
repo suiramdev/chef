@@ -123,3 +123,65 @@ test("Settings > Extensions lists and toggles Pi extensions, and a conversation 
     await desktop.screenshot(test.info().outputPath("extensions-conversation.png"));
   });
 });
+
+test("Settings > Extensions installs a Pi package from a folder, explains a failed install, and removes it after confirmation", async () => {
+  test.setTimeout(120_000);
+  await withPiDesktop(async (desktop, pi) => {
+    const kit = test.info().outputPath("pi-shelf-kit");
+
+    await mkdir(kit, { recursive: true });
+    await writeFile(
+      path.join(kit, "package.json"),
+      JSON.stringify({
+        name: "pi-shelf-kit",
+        version: "1.4.0",
+        pi: { extensions: ["./shelf.js"] },
+      }),
+    );
+
+    await writeFile(path.join(kit, "shelf.js"), "module.exports = function () {};\n");
+
+    const { window } = await pi.launch();
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+
+    await openMoreLink(window, "Settings");
+    await window.getByRole("link", { name: "Extensions", exact: true }).click();
+
+    await window.getByRole("button", { name: "Install package", exact: true }).first().click();
+
+    const dialog = window.getByRole("form", { name: "Install package", exact: true });
+    const source = dialog.getByLabel("Source", { exact: true });
+
+    await source.fill(path.join(kit, "missing"));
+    await dialog.getByRole("button", { name: "Install", exact: true }).click();
+
+    await expect(dialog.getByRole("alert")).toContainText("Nothing exists at");
+
+    await source.fill(kit);
+    await dialog.getByRole("button", { name: "Install", exact: true }).click();
+
+    await expect(dialog).toBeHidden();
+
+    const installed = window.getByRole("list", { name: "Installed extensions", exact: true });
+    const toggle = installed.getByRole("switch", { name: "Enable shelf", exact: true });
+
+    await expect(toggle).toBeChecked();
+    await expect(installed).toContainText("1.4.0");
+
+    await desktop.screenshot(test.info().outputPath("extensions-package-installed.png"));
+
+    await installed.getByRole("button", { name: "Actions for shelf", exact: true }).click();
+    await window.getByRole("menuitem", { name: "Remove package…", exact: true }).click();
+
+    const confirm = window.getByRole("alertdialog");
+
+    await expect(confirm).toContainText("Remove pi-shelf-kit?");
+    await expect(confirm).toContainText("nothing in it is deleted");
+
+    await confirm.getByRole("button", { name: "Remove", exact: true }).click();
+
+    await expect(confirm).toBeHidden();
+    await expect(toggle).toHaveCount(0);
+  });
+});

@@ -213,15 +213,20 @@ export class PiAccountRuntime {
         ? await piMcpExtensions(sdk, mcp, request.environment)
         : [];
 
-    // SAFETY: project trust stays off, so no workspace .pi extension, setting, skill, prompt, theme or SYSTEM.md ever loads; when the caller opts into extensions, Pi's own discovery loads what the user dropped into Chef's agent directory (files, folder indexes, package.json manifests), minus Chef's disabled entries injected as Pi's native "-path" overrides, which filter them before any code runs. The only skills are the ones that ship with Chef and the ones Chef installed in its own skills directory, passed as explicit paths (noSkills only drops discovered paths); built-ins come first, so on a name clash Pi keeps the built-in.
-    const disabled = request.extensions
-      ? await (this.runtime.extensions?.disabledPatterns() ?? [])
-      : [];
+    // SAFETY: project trust stays off, so no workspace .pi extension, setting, skill, prompt, theme or SYSTEM.md ever loads; when the caller opts into extensions, Pi's own discovery loads what the user dropped into Chef's agent directory (files, folder indexes, package.json manifests), plus the packages Chef installed and recorded in its database, minus Chef's disabled entries injected as Pi's native "-path" overrides, which filter them before any code runs. The only skills are the ones that ship with Chef and the ones Chef installed in its own skills directory, passed as explicit paths (noSkills only drops discovered paths); built-ins come first, so on a name clash Pi keeps the built-in.
+    const extensionSettings =
+      request.extensions && this.runtime.extensions
+        ? await this.runtime.extensions.sessionSettings()
+        : { extensions: [], packages: [] };
 
-    const settingsManager = sdk.SettingsManager.inMemory(
-      disabled.length > 0 ? { ...chefSettings, extensions: [...disabled] } : chefSettings,
-      { projectTrusted: false },
-    );
+    const settings = { ...chefSettings };
+
+    if (extensionSettings.extensions.length > 0)
+      settings.extensions = [...extensionSettings.extensions];
+
+    if (extensionSettings.packages.length > 0) settings.packages = [...extensionSettings.packages];
+
+    const settingsManager = sdk.SettingsManager.inMemory(settings, { projectTrusted: false });
 
     const resourceLoader = new sdk.DefaultResourceLoader({
       cwd: request.cwd,

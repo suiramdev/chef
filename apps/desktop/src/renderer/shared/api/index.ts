@@ -31,6 +31,7 @@ import {
   isPush,
   Snapshot,
   type Command,
+  type PiExtensionCommand,
   type CommandScope,
   type DaemonEnvironment,
   type Device,
@@ -133,6 +134,17 @@ async function send(command: Command): Promise<Reply> {
   if (isPush(response)) throw new Error("Unexpected response from the local service");
 
   return response;
+}
+
+async function piPackageCommand(
+  command: Exclude<PiExtensionCommand, { type: "pi-extension-catalog" }>,
+): Promise<PiExtensionCatalog> {
+  const response = await send(command);
+
+  if (response.type !== "pi-extension-catalog")
+    throw new Error("Unexpected response from the local service");
+
+  return response.catalog;
 }
 
 // SAFETY: a Mission tab re-selects itself each time it is shown; the last destination is written only when it changes. Snapshot commands can clear it (select-project, archive, delete), so any of them forgets what was written, as does a pushed snapshot whose last destination differs, such as one written by another client.
@@ -544,14 +556,14 @@ export const desktop = {
 
     return response.catalog;
   },
-  setPiExtensionEnabled: async (path: string, enabled: boolean): Promise<PiExtensionCatalog> => {
-    const response = await send({ type: "set-pi-extension-enabled", path, enabled });
-
-    if (response.type !== "pi-extension-catalog")
-      throw new Error("Unexpected response from the local service");
-
-    return response.catalog;
-  },
+  setPiExtensionEnabled: (path: string, enabled: boolean): Promise<PiExtensionCatalog> =>
+    piPackageCommand({ type: "set-pi-extension-enabled", path, enabled }),
+  changePiPackages: (
+    command: Exclude<
+      PiExtensionCommand,
+      { type: "pi-extension-catalog" | "set-pi-extension-enabled" }
+    >,
+  ): Promise<PiExtensionCatalog> => piPackageCommand(command),
   rephrasePrompt: async (
     command: Omit<RephrasePromptCommand, "type">,
   ): Promise<{ prompt: string; mentions: ReadonlyArray<RephrasedMention> }> => {

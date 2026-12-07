@@ -22,7 +22,12 @@ export interface PiRuntimeOptions {
 
 // SAFETY: structural host (satisfied by the daemon's PiExtensions service) so the runtime never imports the service that imports it.
 export interface PiExtensionsHost {
-  readonly disabledPatterns: () => Promise<readonly string[]>;
+  readonly sessionSettings: () => Promise<{
+    readonly extensions: ReadonlyArray<string>;
+    readonly packages: ReadonlyArray<
+      string | { readonly source: string; readonly extensions: string[] }
+    >;
+  }>;
 }
 
 export class PiRuntime {
