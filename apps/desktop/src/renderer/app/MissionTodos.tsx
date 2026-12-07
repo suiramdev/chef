@@ -10,13 +10,13 @@ import { useEffect, useState } from "react";
 import { desktop, useDesktopState } from "../shared/api";
 import { missionMeta, missionTodos, type TodoKind } from "./mission-todos";
 
-const icons: Record<TodoKind, typeof IconCheckCircle2> = {
-  failed: IconCircleX,
-  attention: IconExclamationTriangle,
-  waiting: IconClock,
-  ready: IconCheckCircle2,
-  merged: IconMerged,
-  closed: IconPullRequestClosedSimple,
+const icons: Record<TodoKind, { Icon: typeof IconCheckCircle2; color: string }> = {
+  failed: { Icon: IconCircleX, color: "text-diff-removed-foreground" },
+  attention: { Icon: IconExclamationTriangle, color: "text-diff-modified-foreground" },
+  waiting: { Icon: IconClock, color: "opacity-70" },
+  ready: { Icon: IconCheckCircle2, color: "text-diff-added-foreground" },
+  merged: { Icon: IconMerged, color: "text-sidebar-primary" },
+  closed: { Icon: IconPullRequestClosedSimple, color: "text-diff-removed-foreground" },
 };
 
 function useWorkspaceChanges(mission: Mission) {
@@ -80,11 +80,11 @@ export function MissionTodos({
           className="mt-2 flex flex-col gap-1 border-t border-background/15 pt-2"
         >
           {todos.map(({ kind, label, detail }) => {
-            const Icon = icons[kind];
+            const { Icon, color } = icons[kind];
 
             return (
               <li key={`${label}:${detail}`} className="flex items-center gap-2">
-                <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+                <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${color}`} />
                 <span className="min-w-0 flex-1 truncate">{label}</span>
                 {detail && <span className="shrink-0 opacity-70">{detail}</span>}
               </li>
