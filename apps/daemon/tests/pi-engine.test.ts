@@ -332,6 +332,7 @@ function withBroker(
       },
     },
     run: (missionId) => (missionId === run.mission.id ? run : undefined),
+    lease: () => null,
     emit: async (_run, events) => {
       for (const event of events) {
         if (event.type !== "approval-requested") continue;

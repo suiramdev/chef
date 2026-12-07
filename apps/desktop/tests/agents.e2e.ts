@@ -9,7 +9,7 @@ const systemOf = (request: PiModelRequest) =>
     .map(messageText)
     .join("\n");
 
-test("agents are listed, added, edited and deleted in the sidebar; mentioning one spawns its reply in the chat, its discussion with another agent stays folded until opened, and follow-ups keep going to the same agent until another is picked or replied to", async () => {
+test("agents are listed, added, edited and deleted in the sidebar; mentioning one spawns its reply in the chat, and follow-ups keep going to the same agent until another is picked or replied to", async () => {
   test.setTimeout(150_000);
   await withPiDesktop(async (desktop, pi) => {
     pi.server.script(
@@ -17,36 +17,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
         request.kind === "conversation" &&
         systemOf(request).includes("You are Dev, ") &&
         lastUserText(request).includes("fixture:agents"),
-      (_request, step) =>
-        step === 0
-          ? {
-              toolCall: {
-                name: "ask_agent",
-                arguments: { agent: "Reviewer", message: "Is the pantry tidy?" },
-              },
-            }
-          : step === 1
-            ? {
-                toolCall: {
-                  name: "ask_agent",
-                  arguments: { agent: "Reviewer", message: "And the spice rack?" },
-                },
-              }
-            : { text: "Reviewer checked it: the pantry is tidy." },
-    );
-
-    pi.server.script(
-      (request) =>
-        systemOf(request).includes("You are Reviewer, ") &&
-        lastUserText(request).includes("Is the pantry tidy?"),
-      () => ({ text: "Tidy enough, shelves labelled." }),
-    );
-
-    pi.server.script(
-      (request) =>
-        systemOf(request).includes("You are Reviewer, ") &&
-        lastUserText(request).includes("And the spice rack?"),
-      () => ({ text: "Alphabetised." }),
+      () => ({ text: "The pantry is tidy." }),
     );
 
     pi.server.script(
@@ -219,7 +190,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     const reply = window.getByRole("article", { name: "Dev message", exact: true });
 
-    await expect(reply).toContainText("Reviewer checked it: the pantry is tidy.", {
+    await expect(reply).toContainText("The pantry is tidy.", {
       timeout: 30_000,
     });
 
@@ -235,58 +206,10 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
       (await avatarOf(agentRow("Dev")).getAttribute("data-avatar"))!,
     );
 
-    const trace = window.getByRole("region", { name: "Dev activity", exact: true });
-    const toggle = trace.getByRole("button", { name: /^Worked for / });
-
-    await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect(trace.getByText("Tidy enough, shelves labelled.")).toHaveCount(0);
-
-    await desktop.screenshot(test.info().outputPath("agents-thread-folded.png"));
-
-    await toggle.click();
-
-    await expect(trace.getByText(/^(Asking|Asked) another agent$/)).toHaveCount(0);
-    await expect(
-      trace.getByText(/^Talked to Reviewer/),
-      "each ask is a step of its own",
-    ).toHaveCount(2);
-
-    await expect(
-      window.getByRole("log", { name: /^Conversation between/ }),
-      "the exchange is read in Activity, not in the chat",
-    ).toHaveCount(0);
-
-    const panel = window.getByRole("complementary", { name: "Agent conversation", exact: true });
-    const conversation = panel.getByRole("log", {
-      name: "Conversation between Dev and Reviewer",
-      exact: true,
-    });
-
-    for (const [question, answer] of [
-      ["Is the pantry tidy?", "Tidy enough, shelves labelled."],
-      ["And the spice rack?", "Alphabetised."],
-    ]) {
-      await trace
-        .locator('[data-slot="hand-offs"]')
-        .getByRole("button", { name: new RegExp(question!.replace("?", "\\?")) })
-        .first()
-        .click();
-
-      await expect(conversation).toContainText(question!);
-      await expect(conversation).toContainText(answer!);
-      await expect(conversation.locator('[data-slot="message-author"]').first()).toHaveText(
-        "Dev → Reviewer",
-      );
-
-      await panel.getByRole("button", { name: "Back to Activity", exact: true }).click();
-    }
-
-    await desktop.screenshot(test.info().outputPath("agents-thread-open.png"));
+    await desktop.screenshot(test.info().outputPath("agents-thread.png"));
 
     expect(
-      pi.server
-        .conversationRequests()
-        .every((request) => /You are (Dev|Reviewer), /.test(systemOf(request))),
+      pi.server.conversationRequests().every((request) => /You are Dev, /.test(systemOf(request))),
       "Pi stays out of a message that mentions another agent",
     ).toBe(true);
 

@@ -14,12 +14,12 @@ import { Data, type Effect, type Option, type Scope, type Stream } from "effect"
 import type {
   AgentApprovalDecision,
   AgentApprovalRequest,
-  AgentConsult,
   AgentEffortControl,
   AgentImage,
   AgentInterfaces,
   AgentManager,
   AgentMissions,
+  AgentTasks,
   AgentRequest,
 } from "../agents/request";
 import type { EngineOptionUnsupported } from "./options";
@@ -139,7 +139,6 @@ export interface OpenSessionInput {
     readonly approvalMode?: ApprovalMode;
   };
   readonly resume: Option.Option<ResumeToken>;
-  readonly agents?: AgentConsult;
   readonly interfaces?: AgentInterfaces;
   readonly effortControl?: AgentEffortControl;
   readonly messaging?: boolean;
@@ -147,6 +146,7 @@ export interface OpenSessionInput {
   readonly skills?: BotSkills;
   readonly agentManager?: AgentManager;
   readonly missions?: AgentMissions;
+  readonly tasks?: AgentTasks;
   readonly systemPrompt?: string;
   readonly instructions?: string;
   readonly tools?: readonly string[];

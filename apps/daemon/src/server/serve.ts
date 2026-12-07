@@ -54,6 +54,8 @@ export const serve = (
     yield* attempt(() => chmod(join(dataDir, "chef.sqlite"), 0o600));
     yield* attempt(() => database.interruptTerminalSessions());
     yield* attempt(() => database.interruptThreadRuns());
+    // SAFETY: tasks the stopped daemon left running go back to ready; threads.recover() resumes them in their saved engine sessions.
+    yield* attempt(() => database.recoverTasks());
     // SAFETY: leftover Claude profiles are best-effort cleanup; a folder that can't be removed must not keep the daemon from starting.
     yield* attempt(() => removeClaudeProfileDirectories(dataDir)).pipe(
       Effect.catch((cause) =>
@@ -259,6 +261,11 @@ export const serve = (
       });
 
     log.info({ action: "Chef daemon ready" });
+
+    // SAFETY: starts the tasks left ready and delivers results that never reached their creator, once the snapshot and the listeners exist.
+    yield* attempt(() => threads.recover()).pipe(
+      Effect.catch((cause) => Effect.sync(() => reportError("task_recovery_failed", cause))),
+    );
 
     let stopping: Promise<void> | undefined;
     const shutdown = () => (stopping ??= Effect.runPromise(Scope.close(scope, Exit.void)));

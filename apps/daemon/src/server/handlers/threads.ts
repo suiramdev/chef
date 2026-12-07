@@ -18,6 +18,7 @@ const types = [
   "cancel-run",
   "rewind-thread",
   "respond-approval",
+  "restart-task",
 ] as const;
 
 export const isThreadCommand = commandsOf(types);
@@ -146,6 +147,9 @@ export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
             approval.scope,
           ),
         ),
+      ),
+      Match.when({ type: "restart-task" }, (task) =>
+        attempt(() => threads.restartTask(task.missionId, task.taskId)),
       ),
       Match.exhaustive,
     );

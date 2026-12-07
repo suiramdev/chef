@@ -210,6 +210,7 @@ export const terminal: ReadonlySet<string> = new Set([
 export class Threads {
   readonly events: ThreadEvent[] = [];
   readonly failures: unknown[] = [];
+  readonly threadOf = new Map<string, string>();
   readonly manager: ThreadManager;
   private waiting: Array<() => void> = [];
 
@@ -228,8 +229,9 @@ export class Threads {
       dataDirectory,
       accounts,
       {
-        publish: (event) => {
+        publish: (event, threadId) => {
           this.events.push(event);
+          this.threadOf.set(event.runId, threadId);
 
           if (
             options.answered &&
@@ -259,6 +261,17 @@ export class Threads {
     while (!ready()) {
       assert.deepEqual(this.failures, []);
       await new Promise<void>((resolve) => this.waiting.push(resolve));
+    }
+  }
+
+  // SAFETY: waits for a state only the database holds, checking again after each event or snapshot change.
+  async settle(ready: () => Promise<boolean>): Promise<void> {
+    for (;;) {
+      const woken = new Promise<void>((resolve) => this.waiting.push(resolve));
+
+      if (await ready()) return;
+      assert.deepEqual(this.failures, []);
+      await woken;
     }
   }
 

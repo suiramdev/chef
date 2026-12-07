@@ -1,8 +1,14 @@
 import type { Database } from "@chef/database";
-import type { ChildRunKind, ThreadEvent, ThreadStatus } from "@chef/domain";
+import type {
+  AgentReference,
+  ChildRunKind,
+  MissionTask,
+  ThreadEvent,
+  ThreadStatus,
+} from "@chef/domain";
 
 import type { LiveSessions } from "../agents/live-sessions";
-import type { AgentManager, AgentMissions } from "../agents/request";
+import type { AgentManager, AgentMissions, AgentTasks } from "../agents/request";
 import type { runEngineTurn } from "../agents/run";
 import type { EngineSession } from "../engines/engine";
 import type { Generate } from "../generation/generation";
@@ -20,6 +26,12 @@ export interface LiveRun extends ApprovalRun<LiveRun> {
   status: ThreadStatus;
   readonly threadId: string;
   readonly kind?: ChildRunKind;
+  // SAFETY: a read-only run never gets a command or a file edit; its children inherit it.
+  readonly readOnly?: boolean;
+  // SAFETY: the agent answering in a child run; a root run answers as Pi.
+  readonly agent?: AgentReference;
+  // SAFETY: the task this root run works on, when the scheduler started it.
+  readonly task?: MissionTask;
   steering?: { session: EngineSession; projector: EventProjector; autoEffort?: AutoEffortMonitor };
 }
 
@@ -42,6 +54,7 @@ export interface RunHost {
   readonly agents: AgentService;
   readonly agentManager: AgentManager;
   missions(run: LiveRun): AgentMissions;
+  tasks(run: LiveRun): AgentTasks;
   closing(): boolean;
   emit(run: LiveRun, events: readonly EventBody[]): Promise<void>;
   endResponse(run: LiveRun, messageId: string, text: string): Promise<EventBody>;
