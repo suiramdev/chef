@@ -41,6 +41,9 @@ export function rewindToLegacyNames(db: Sqlite.Database): void {
     ALTER TABLE threads DROP COLUMN last_activity_at;
     ALTER TABLE threads DROP COLUMN last_read_at;`);
 
+  db.exec(`DROP INDEX agent_conversations_one_editor;
+    ALTER TABLE agent_conversations RENAME TO mission_tasks;`);
+
   rename(db, "thread", "conversation");
   rename(db, "mission", "thread");
 }

@@ -86,6 +86,20 @@ const exercise = (filename: string) =>
     assert.deepEqual(fresh.indexes, ["agent_conversations_one_editor"]);
     assert.ok(fresh.columns.includes("started_at"));
 
+    for (const rewound of [19, 18]) {
+      const older = new Sqlite(filename);
+
+      older.exec(`PRAGMA user_version = ${rewound};`);
+      older.close();
+      await (await openDatabase(filename)).close();
+
+      const again = inspect(filename);
+
+      assert.equal(again.version, 20, `a database rewound to ${rewound} migrates again`);
+      assert.deepEqual(again.tables, []);
+      assert.deepEqual(again.indexes, ["agent_conversations_one_editor"]);
+    }
+
     // SAFETY: a version 18 database never had the table; it is created at 19 and renamed at 20.
     const rewound = new Sqlite(filename);
     rewound.exec("DROP TABLE agent_conversations; PRAGMA user_version = 18;");

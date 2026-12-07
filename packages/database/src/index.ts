@@ -1713,12 +1713,6 @@ export async function openDatabase(filename: string): Promise<Database> {
             }
 
             if ((named?.user_version ?? 0) < 20) {
-              yield* sql`ALTER TABLE mission_tasks RENAME TO agent_conversations`;
-              yield* sql`DROP INDEX IF EXISTS mission_tasks_one_editor`;
-              yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS agent_conversations_one_editor
-                ON agent_conversations (mission_id)
-                WHERE access = 'edit' AND status IN ('running', 'awaiting-approval')`;
-
               yield* sql`UPDATE thread_events SET event = json_set(
                   json_remove(event, '$.taskId', '$.taskThreadId'),
                   '$.type', 'conversation-started',
@@ -1732,6 +1726,29 @@ export async function openDatabase(filename: string): Promise<Database> {
 
               yield* sql`PRAGMA user_version = 20`;
             }
+
+            const existing = (yield* sql<{ name: string }>`SELECT name FROM sqlite_master
+              WHERE type = 'table' AND name IN ('mission_tasks', 'agent_conversations')`).map(
+              (table) => table.name,
+            );
+
+            if (!existing.includes("agent_conversations") && existing.includes("mission_tasks"))
+              yield* sql`ALTER TABLE mission_tasks RENAME TO agent_conversations`;
+            else if (existing.includes("mission_tasks")) {
+              yield* sql`INSERT OR IGNORE INTO agent_conversations (id, mission_id, thread_id,
+                  creator_thread_id, creator_json, assignee_json, above_json, title, brief, access,
+                  status, result, delivered, created_at, started_at)
+                SELECT id, mission_id, thread_id, creator_thread_id, creator_json, assignee_json,
+                  above_json, title, brief, access, status, result, delivered, created_at, started_at
+                FROM mission_tasks`;
+
+              yield* sql`DROP TABLE mission_tasks`;
+            }
+
+            yield* sql`DROP INDEX IF EXISTS mission_tasks_one_editor`;
+            yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS agent_conversations_one_editor
+              ON agent_conversations (mission_id)
+              WHERE access = 'edit' AND status IN ('running', 'awaiting-approval')`;
 
             // SAFETY: YOLO is stored beside approval_mode as a boolean, with approval_mode kept at 'auto', so the column's CHECK (ask, auto) stays as it is and a build without YOLO reads the mission as auto. Idempotent and outside user_version, so it never competes for a version number with another branch.
             const missionColumns = (yield* sql<{

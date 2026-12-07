@@ -81,7 +81,7 @@ await runPromise(
 
         const database = await openDatabase(filename);
         assert.deepEqual(inspect(filename), {
-          version: 19,
+          version: 20,
           tables: ["bots", "brigade_settings"],
           foreignKeyViolations: [],
         });
@@ -121,7 +121,7 @@ await runPromise(
 
         assert.deepEqual(after.bots, [bot], "bots survive reopening a migrated database");
         assert.equal(after.defaultBotId, bot.id);
-        assert.equal(inspect(filename).version, 19);
+        assert.equal(inspect(filename).version, 20);
 
         const legacy = new Sqlite(filename);
         legacy
