@@ -1,0 +1,17 @@
+# Runs the same checks as the CI `check` job on what is being committed, so a
+# lint or format failure stops the commit instead of a fix-up commit later.
+# Skip once with `LEFTHOOK=0 git commit`.
+pre-commit:
+  parallel: true
+  jobs:
+    - name: oxlint
+      glob: "*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"
+      run: bun run lint:oxlint --no-error-on-unmatched-pattern {staged_files}
+    - name: oxfmt
+      run: bun run format:check --no-error-on-unmatched-pattern {staged_files}
+    - name: imports
+      glob: "*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"
+      run: bun run check:imports
+    - name: slices
+      glob: "apps/desktop/src/renderer/**"
+      run: bun run check:slices
