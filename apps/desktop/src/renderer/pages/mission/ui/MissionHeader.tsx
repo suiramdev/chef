@@ -80,7 +80,6 @@ export function MissionHeader({
 }) {
   return (
     <header className="flex min-h-11 min-w-0 shrink-0 items-center gap-2 border-b px-4">
-      {/* SAFETY: the page tab and the sidebar already name the Mission and its Project, so the bar shows only the conversation; the heading stays for screen readers. */}
       <h1 className="sr-only">{mission.name}</h1>
       <div className="flex min-w-0 flex-1 items-center">
         {conversationId && (

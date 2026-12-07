@@ -190,10 +190,8 @@ function LiveClock({ startedAt }: { startedAt: number }) {
   );
 }
 
-// SAFETY: the live thought sits on the chain of thought's grid: its rail under the step icons, its text on the step titles. Folded, it keeps two lines; the toggle opens the rest. The thought is read in full from the Thinking step, so this preview stays out of the accessibility tree, all but its toggle.
 function ThinkingPreview({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
-  // SAFETY: like the trace folds, a toggle from the keyboard snaps; the pointer keeps the animation.
   const [instant, setInstant] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
   const [node, measure] = useState<HTMLParagraphElement | null>(null);

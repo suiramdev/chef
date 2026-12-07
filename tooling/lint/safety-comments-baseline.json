@@ -198,6 +198,5 @@
   "packages/database/src/index.ts": 53,
   "packages/domain/src/index.ts": 29,
   "packages/protocol/src/index.ts": 2,
-  "packages/ui/src/stories/agent-trace.stories.tsx": 1,
   "packages/ui/src/stories/agentui-message-scroller.stories.tsx": 1
 }
