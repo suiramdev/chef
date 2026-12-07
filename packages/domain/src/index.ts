@@ -1336,7 +1336,7 @@ export const MissionTaskStatus = Schema.Literals([
 
 export type MissionTaskStatus = typeof MissionTaskStatus.Type;
 
-// SAFETY: work an agent hands off to run on its own in a thread of the same Mission; `above` lists the agents up the chain of tasks that led to it, who can't be assigned another task of this chain, and `interrupted` marks a task the daemon stopped, which waits for the user to restart it.
+// SAFETY: work an agent hands off to run on its own in a thread of the same Mission; `above` lists the agents up the chain of tasks that led to it, who can't be assigned another task of this chain.
 export const MissionTask = Schema.Struct({
   id: UUID,
   missionId: MissionId,
@@ -1349,7 +1349,6 @@ export const MissionTask = Schema.Struct({
   brief: Schema.NonEmptyString.check(Schema.isMaxLength(missionTaskBriefLimit)),
   access: MissionTaskAccess,
   status: MissionTaskStatus,
-  interrupted: Schema.Boolean,
   result: Schema.NullOr(Schema.String.check(Schema.isMaxLength(missionTaskResultLimit))),
   createdAt: Schema.String,
   // SAFETY: when the task's latest run started; null while it waits its turn.

@@ -480,7 +480,7 @@ await runPromise(
             await statusIs("Keep me", "done");
             await assert.rejects(
               threads.manager.restartTask(three.id, (await named("Keep me")).id),
-              /Only a stopped, failed or interrupted task/,
+              /Only a stopped or failed task/,
             );
 
             await threads.manager.restartTask(three.id, stopped.id);
@@ -599,22 +599,10 @@ await runPromise(
             const db = database;
             const current = async () => db.task(survivor!.id);
 
+            assert.equal((await current())?.status, "ready", "a task the daemon stopped is ready");
+
+            // SAFETY: the boot step resumes it with no click from the user.
             await threads.manager.recover();
-            assert.deepEqual(
-              {
-                status: (await current())?.status,
-                interrupted: (await current())?.interrupted,
-              },
-              { status: "ready", interrupted: true },
-            );
-
-            assert.equal(
-              await db.claimTask(four.id, true, 3),
-              null,
-              "an interrupted task waits for the user",
-            );
-
-            await threads.manager.restartTask(four.id, survivor.id);
             await threads.settle(async () => (await current())?.status === "done");
             assert.equal((await current())?.result, "Recovered the crash work.");
             assert.ok(resumed);

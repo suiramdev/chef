@@ -105,7 +105,7 @@ function inspect(filename: string) {
   db.close();
 
   assert.doesNotMatch(accountsSql, /CHECK \(harness_id/);
-  assert.equal(shape.version, 18);
+  assert.equal(shape.version, 19);
   assert.ok(
     !Names(shape.accountColumns)
       .map(({ name }) => name)

@@ -160,12 +160,10 @@ export const ActivityLinkContext = createContext<(itemId?: string) => void>(() =
 // SAFETY: a task runs in a conversation of its own; its rows switch the mission to that conversation through this.
 export const OpenConversationContext = createContext<(threadId: string) => void>(() => undefined);
 
-// SAFETY: a task's status reads in the shared words: ready waits its turn, an interrupted task stopped with the daemon.
-export function taskWorkStatus(
-  task: Pick<MissionTaskSummary, "status" | "interrupted">,
-): WorkState {
+// SAFETY: a task's status reads in the shared words: ready waits its turn.
+export function taskWorkStatus(task: Pick<MissionTaskSummary, "status">): WorkState {
   return Match.value(task.status).pipe(
-    Match.when("ready", (): WorkState => (task.interrupted ? "interrupted" : "queued")),
+    Match.when("ready", (): WorkState => "queued"),
     Match.when("running", (): WorkState => "running"),
     Match.when("awaiting-approval", (): WorkState => "awaiting-approval"),
     Match.when("done", (): WorkState => "completed"),

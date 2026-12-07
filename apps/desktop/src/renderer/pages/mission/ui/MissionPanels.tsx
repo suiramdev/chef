@@ -268,16 +268,13 @@ export function ActivityPanel({
                 {activity.tasks.map((task) => {
                   const agent = agentIdentity(task.assignee, agentLabel, bots);
                   const status = taskWorkStatus(task);
-                  // SAFETY: a running task stops its run; a queued or interrupted one stops before it starts.
+                  // SAFETY: a running task stops its run; a queued one stops before it starts.
                   const live =
                     task.status === "running" ||
                     task.status === "awaiting-approval" ||
                     task.status === "ready";
 
-                  const restartable =
-                    task.status === "stopped" ||
-                    task.status === "failed" ||
-                    (task.status === "ready" && task.interrupted);
+                  const restartable = task.status === "stopped" || task.status === "failed";
 
                   return (
                     <li key={task.id} className="flex min-w-0 items-center gap-1 pr-2">

@@ -490,7 +490,7 @@ export class ThreadManager {
         (child) =>
           child.status === "running" ||
           child.status === "awaiting-approval" ||
-          (child.status === "ready" && !child.interrupted),
+          child.status === "ready",
       )
     );
   }
@@ -528,13 +528,13 @@ export class ThreadManager {
       );
 
     if (!(await this.database.restartTask(missionId, taskId)))
-      throw new ThreadError("Only a stopped, failed or interrupted task can be restarted.");
+      throw new ThreadError("Only a stopped or failed task can be restarted.");
 
     await this.callbacks.snapshotChanged();
     this.schedule(missionId);
   }
 
-  // SAFETY: at boot, ready tasks start and results that never reached their creator are delivered; interrupted tasks wait for the user.
+  // SAFETY: at boot, ready tasks start, those the stopped daemon interrupted included, and results that never reached their creator are delivered.
   async recover(): Promise<void> {
     for (const missionId of await this.database.readyMissions()) this.schedule(missionId);
 
