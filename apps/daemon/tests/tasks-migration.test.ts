@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/shared/errors";
+import { externalFlags } from "./node-externals";
 
 test("a version 18 database gains the mission_tasks table at version 19, and a pre-release tasks table carries over with its rows", async () => {
   const execute = promisify(execFile);
@@ -27,10 +28,7 @@ test("a version 18 database gains the mission_tasks table at version 19, and a p
             "--target=node",
             "--format=esm",
             `--outfile=${outfile}`,
-            "--external",
-            "better-sqlite3",
-            "--external",
-            "@napi-rs/keyring",
+            ...externalFlags(),
           ]);
 
           await symlink(
