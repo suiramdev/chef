@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/shared/errors";
+import { externalFlags } from "./node-externals";
 
 test("Auto re-judges a running turn on a failure streak or a steer, the agent sets its own effort, and the change reaches the running turn only where the model keeps its prompt cache", async () => {
   const execute = promisify(execFile);
@@ -27,16 +28,7 @@ test("Auto re-judges a running turn on a failure streak or a steer, the agent se
             "--target=node",
             "--format=esm",
             `--outfile=${outfile}`,
-            "--external",
-            "better-sqlite3",
-            "--external",
-            "@napi-rs/keyring",
-            "--external",
-            "@earendil-works/pi-coding-agent",
-            "--external",
-            "@earendil-works/pi-ai",
-            "--external",
-            "@earendil-works/pi-mcp",
+            ...externalFlags(),
           ]);
 
           await symlink(

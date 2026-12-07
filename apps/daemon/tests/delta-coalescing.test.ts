@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { Effect, Schema } from "effect";
 
 import { attempt, runPromise } from "../src/shared/errors";
+import { externalFlags } from "./node-externals";
 
 const Measure = Schema.Struct({
   text: Schema.String,
@@ -35,16 +36,7 @@ test("a reply streamed as 200 token deltas persists in a handful of rows instead
             "--target=node",
             "--format=esm",
             `--outfile=${outfile}`,
-            "--external",
-            "better-sqlite3",
-            "--external",
-            "@napi-rs/keyring",
-            "--external",
-            "@earendil-works/pi-coding-agent",
-            "--external",
-            "@earendil-works/pi-ai",
-            "--external",
-            "@earendil-works/pi-mcp",
+            ...externalFlags(),
           ]);
 
           await symlink(

@@ -12,6 +12,7 @@ import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/shared/errors";
 import { rememberableApproval } from "../src/threads/approvals/rules";
+import { externalFlags } from "./node-externals";
 
 test("always-allowed requests stay remembered per Repository while unsafe or unmatched requests still ask", async () => {
   const execute = promisify(execFile);
@@ -28,16 +29,7 @@ test("always-allowed requests stay remembered per Repository while unsafe or unm
             "--target=node",
             "--format=esm",
             `--outfile=${outfile}`,
-            "--external",
-            "better-sqlite3",
-            "--external",
-            "@napi-rs/keyring",
-            "--external",
-            "@earendil-works/pi-coding-agent",
-            "--external",
-            "@earendil-works/pi-ai",
-            "--external",
-            "@earendil-works/pi-mcp",
+            ...externalFlags(),
           ]);
 
           await symlink(

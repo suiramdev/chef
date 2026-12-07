@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/shared/errors";
+import { externalFlags } from "./node-externals";
 
 const runFixture = async (mode: "fresh" | "migrated") => {
   const execute = promisify(execFile);
@@ -27,10 +28,7 @@ const runFixture = async (mode: "fresh" | "migrated") => {
             "--target=node",
             "--format=esm",
             `--outfile=${outfile}`,
-            "--external",
-            "better-sqlite3",
-            "--external",
-            "@napi-rs/keyring",
+            ...externalFlags(),
           ]);
 
           await symlink(

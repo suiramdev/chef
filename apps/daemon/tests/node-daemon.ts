@@ -8,21 +8,9 @@ import { promisify } from "node:util";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/shared/errors";
+import { externalFlags, onlyExternal } from "./node-externals";
 
 const execute = promisify(execFile);
-
-const externals = [
-  "--external",
-  "better-sqlite3",
-  "--external",
-  "node-pty",
-  "--external",
-  "@napi-rs/keyring",
-  "--external",
-  "@earendil-works/pi-coding-agent",
-  "--external",
-  "@earendil-works/pi-mcp",
-];
 
 export function runNodeDaemonFixture(fixture: string): Promise<void> {
   return runPromise(
@@ -36,7 +24,7 @@ export function runNodeDaemonFixture(fixture: string): Promise<void> {
             fileURLToPath(new URL("../src/index.ts", import.meta.url)),
             "--target=node",
             `--outfile=${daemon}`,
-            ...externals,
+            ...externalFlags(),
           ]);
 
           const outfile = path.join(directory, `${fixture}.mjs`);
@@ -46,8 +34,7 @@ export function runNodeDaemonFixture(fixture: string): Promise<void> {
             "--target=node",
             "--format=esm",
             `--outfile=${outfile}`,
-            "--external",
-            "ws",
+            ...onlyExternal("ws"),
           ]);
 
           await symlink(

@@ -19,6 +19,7 @@ import {
 import { Effect, Schema } from "effect";
 
 import { attempt, runPromise } from "../src/shared/errors";
+import { externalFlags } from "./node-externals";
 
 const Refusal = Schema.NullOr(
   Schema.Struct({
@@ -110,14 +111,7 @@ beforeAll(async () => {
             "--target=node",
             "--format=esm",
             `--outfile=${outfile}`,
-            "--external",
-            "better-sqlite3",
-            "--external",
-            "@napi-rs/keyring",
-            "--external",
-            "@earendil-works/pi-coding-agent",
-            "--external",
-            "@earendil-works/pi-ai",
+            ...externalFlags(),
           ]);
 
           await symlink(

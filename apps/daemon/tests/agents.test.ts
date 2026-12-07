@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/shared/errors";
+import { externalFlags } from "./node-externals";
 
 test("a message with no agent goes to Pi, mentioned agents each answer in a run of their own, read the chat they missed, consult each other in folded runs and pass work along a chain of agents", async () => {
   const execute = promisify(execFile);
@@ -27,16 +28,7 @@ test("a message with no agent goes to Pi, mentioned agents each answer in a run 
             "--target=node",
             "--format=esm",
             `--outfile=${outfile}`,
-            "--external",
-            "better-sqlite3",
-            "--external",
-            "@napi-rs/keyring",
-            "--external",
-            "@earendil-works/pi-coding-agent",
-            "--external",
-            "@earendil-works/pi-ai",
-            "--external",
-            "@earendil-works/pi-mcp",
+            ...externalFlags(),
           ]);
 
           await symlink(

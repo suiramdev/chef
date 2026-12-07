@@ -16,6 +16,7 @@ import { Effect, Schema, Struct } from "effect";
 import { removeClaudeProfileDirectories } from "../src/agents/accounts";
 import { attempt, runPromise } from "../src/shared/errors";
 import { runNodeDaemonFixture } from "./node-daemon";
+import { externalFlags } from "./node-externals";
 
 const StoredSnapshot = Snapshot.mapFields(
   Struct.omit([
@@ -95,8 +96,7 @@ beforeAll(async () => {
             "--target=node",
             "--format=esm",
             `--outfile=${path.join(directory, "agent-accounts.mjs")}`,
-            "--external",
-            "better-sqlite3",
+            ...externalFlags(),
           ]);
 
           await symlink(

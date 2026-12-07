@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/shared/errors";
+import { externalFlags } from "./node-externals";
 
 test("a thread keeps one Pi session across its messages and closes it on a model change, rewind, deletion, idle timeout, Stop while opening and shutdown", async () => {
   const execute = promisify(execFile);
@@ -27,16 +28,7 @@ test("a thread keeps one Pi session across its messages and closes it on a model
             "--target=node",
             "--format=esm",
             `--outfile=${outfile}`,
-            "--external",
-            "better-sqlite3",
-            "--external",
-            "@napi-rs/keyring",
-            "--external",
-            "@earendil-works/pi-coding-agent",
-            "--external",
-            "@earendil-works/pi-ai",
-            "--external",
-            "@earendil-works/pi-mcp",
+            ...externalFlags(),
           ]);
 
           await symlink(

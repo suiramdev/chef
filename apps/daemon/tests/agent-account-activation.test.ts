@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/shared/errors";
+import { externalFlags } from "./node-externals";
 
 test("v2 migration and durable activation keep the Pi account while guarding parent reservations, not accepted children", async () => {
   const execute = promisify(execFile);
@@ -26,8 +27,7 @@ test("v2 migration and durable activation keep the Pi account while guarding par
             "--target=node",
             "--format=esm",
             `--outfile=${outfile}`,
-            "--external",
-            "better-sqlite3",
+            ...externalFlags(),
           ]);
 
           await symlink(

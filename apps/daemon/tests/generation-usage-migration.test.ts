@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/shared/errors";
+import { externalFlags } from "./node-externals";
 
 test("a version 4 database keeps its rephrase usage, now as generation usage, with unchanged totals", async () => {
   const execute = promisify(execFile);
@@ -27,10 +28,7 @@ test("a version 4 database keeps its rephrase usage, now as generation usage, wi
             "--target=node",
             "--format=esm",
             `--outfile=${outfile}`,
-            "--external",
-            "better-sqlite3",
-            "--external",
-            "@napi-rs/keyring",
+            ...externalFlags(),
           ]);
 
           await symlink(

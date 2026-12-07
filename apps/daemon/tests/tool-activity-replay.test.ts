@@ -13,6 +13,7 @@ import { decodeResponse } from "@chef/protocol";
 import { Effect, Schema } from "effect";
 
 import { attempt, runPromise } from "../src/shared/errors";
+import { externalFlags } from "./node-externals";
 
 const ReplayProof = Schema.Struct({
   mission: Mission,
@@ -45,16 +46,7 @@ function readNodeReplay(): Promise<typeof ReplayProof.Type> {
             "--target=node",
             "--format=esm",
             `--outfile=${path.join(directory, "durable-replay.mjs")}`,
-            "--external",
-            "better-sqlite3",
-            "--external",
-            "@napi-rs/keyring",
-            "--external",
-            "@earendil-works/pi-coding-agent",
-            "--external",
-            "@earendil-works/pi-ai",
-            "--external",
-            "@earendil-works/pi-mcp",
+            ...externalFlags(),
           ]);
 
           await symlink(

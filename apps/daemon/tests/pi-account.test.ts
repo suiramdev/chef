@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/shared/errors";
+import { externalFlags } from "./node-externals";
 
 test("the seeded Pi account runs in the daemon without a pi binary: status, models and a titled thread in ask mode, and refuses runs once disabled", async () => {
   const execute = promisify(execFile);
@@ -28,14 +29,7 @@ test("the seeded Pi account runs in the daemon without a pi binary: status, mode
             "--target=node",
             "--format=esm",
             `--outfile=${outfile}`,
-            "--external",
-            "better-sqlite3",
-            "--external",
-            "@napi-rs/keyring",
-            "--external",
-            "@earendil-works/pi-coding-agent",
-            "--external",
-            "@earendil-works/pi-ai",
+            ...externalFlags(),
           ]);
 
           await symlink(

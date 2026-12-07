@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { Effect, Schema } from "effect";
 
 import { attempt, runPromise } from "../src/shared/errors";
+import { externalFlags } from "./node-externals";
 
 const Proof = Schema.Struct({
   failure: Schema.NullOr(Schema.String),
@@ -42,14 +43,7 @@ test("Pi neither runs nor puts on bash's PATH the rg and fd planted in ~/.pi/age
             "--target=node",
             "--format=esm",
             `--outfile=${outfile}`,
-            "--external",
-            "better-sqlite3",
-            "--external",
-            "@napi-rs/keyring",
-            "--external",
-            "@earendil-works/pi-coding-agent",
-            "--external",
-            "@earendil-works/pi-ai",
+            ...externalFlags(),
           ]);
 
           await symlink(

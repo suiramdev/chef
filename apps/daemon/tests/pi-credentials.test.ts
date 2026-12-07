@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/shared/errors";
+import { externalFlags } from "./node-externals";
 
 test("Pi credentials are sealed in SQLite, serialized per provider, and configure Pi's providers", async () => {
   const execute = promisify(execFile);
@@ -28,14 +29,7 @@ test("Pi credentials are sealed in SQLite, serialized per provider, and configur
             "--target=node",
             "--format=esm",
             `--outfile=${outfile}`,
-            "--external",
-            "better-sqlite3",
-            "--external",
-            "@napi-rs/keyring",
-            "--external",
-            "@earendil-works/pi-coding-agent",
-            "--external",
-            "@earendil-works/pi-ai",
+            ...externalFlags(),
           ]);
 
           await symlink(

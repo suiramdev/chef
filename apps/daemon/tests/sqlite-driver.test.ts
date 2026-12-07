@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/shared/errors";
+import { externalFlags } from "./node-externals";
 
 test("the daemon stores data through better-sqlite3 and never imports node:sqlite", async () => {
   const execute = promisify(execFile);
@@ -26,14 +27,7 @@ test("the daemon stores data through better-sqlite3 and never imports node:sqlit
             fileURLToPath(new URL("../src/index.ts", import.meta.url)),
             "--target=node",
             `--outfile=${daemon}`,
-            "--external",
-            "better-sqlite3",
-            "--external",
-            "node-pty",
-            "--external",
-            "@napi-rs/keyring",
-            "--external",
-            "@earendil-works/pi-coding-agent",
+            ...externalFlags(),
           ]);
 
           const outfile = path.join(directory, "sqlite-driver.mjs");
@@ -43,8 +37,7 @@ test("the daemon stores data through better-sqlite3 and never imports node:sqlit
             "--target=node",
             "--format=esm",
             `--outfile=${outfile}`,
-            "--external",
-            "better-sqlite3",
+            ...externalFlags(),
           ]);
 
           for (const bundle of [daemon, outfile])

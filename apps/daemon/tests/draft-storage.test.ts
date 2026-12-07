@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/shared/errors";
+import { externalFlags } from "./node-externals";
 
 test("saving a draft with unchanged content keeps its edit time and still succeeds", async () => {
   const execute = promisify(execFile);
@@ -27,10 +28,7 @@ test("saving a draft with unchanged content keeps its edit time and still succee
             "--target=node",
             "--format=esm",
             `--outfile=${outfile}`,
-            "--external",
-            "better-sqlite3",
-            "--external",
-            "@napi-rs/keyring",
+            ...externalFlags(),
           ]);
 
           await symlink(
