@@ -1,10 +1,7 @@
-import { syncSpinners } from "@chef/ui/components/spinner";
 import { withThemeByClassName } from "@storybook/addon-themes";
-
-import "@chef/ui/styles.css";
 import type { Preview } from "@storybook/react-vite";
 
-syncSpinners(document);
+import "@chef/ui/styles.css";
 
 const preview: Preview = {
   decorators: [

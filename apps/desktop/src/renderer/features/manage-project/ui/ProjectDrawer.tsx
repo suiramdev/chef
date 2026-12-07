@@ -1,6 +1,5 @@
 import { IconCrossSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossSmall";
 import { IconImages1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImages1";
-import { IconLoader } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLoader";
 import { cloneFolderName, projectFolderName, remoteKey, type Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
@@ -14,6 +13,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@chef/ui/components/sheet";
+import { SpinningLoader } from "@chef/ui/components/spinner";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { toast } from "sonner";
@@ -397,7 +397,7 @@ function ProjectForm({
           </p>
         )}
         <Button type="submit" disabled={busy || unchanged} size="lg" className="w-full">
-          {busy && <IconLoader aria-hidden="true" className="motion-safe:animate-spin" />}
+          {busy && <SpinningLoader aria-hidden="true" />}
           {submitLabel}
         </Button>
         {busy && (
