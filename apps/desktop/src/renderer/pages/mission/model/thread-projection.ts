@@ -1,8 +1,9 @@
 import {
   type AgentReference,
+  type AgentTask,
   type Author,
   messageAuthor,
-  generativeUiToolNames,
+  presentationToolNames,
   type ThreadEvent,
   type ThreadStatus,
   type MessageContext,
@@ -109,15 +110,22 @@ export type StartedMission = {
   missionId: string;
 };
 
-// SAFETY: a task an agent of this conversation handed off; its live status is read from the snapshot's tasks by taskId.
-export type StartedTask = {
-  kind: "started-task";
+// SAFETY: a conversation an agent of this thread started and delegated; its live status is read from the snapshot's agentConversations by conversationId.
+export type StartedConversation = {
+  kind: "started-conversation";
   id: string;
   runId: string;
-  taskId: string;
+  conversationId: string;
   threadId: string;
   title: string;
   assignee: AgentReference;
+};
+
+export type ThreadTasks = {
+  kind: "tasks";
+  id: string;
+  runId: string;
+  tasks: ReadonlyArray<AgentTask>;
 };
 
 type Approval = Extract<ThreadEvent, { type: "approval-requested" }>;
@@ -130,7 +138,8 @@ export type ThreadProjection = {
     | ThreadInterface
     | ThreadNotice
     | StartedMission
-    | StartedTask
+    | StartedConversation
+    | ThreadTasks
   >;
   approvals: Approval[];
   status: ThreadStatus | "idle";
@@ -420,8 +429,8 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
 
     switch (event.type) {
       case "tool-activity": {
-        // SAFETY: Chef's interface tools are presentation, not work; what they show arrives as its own interface event.
-        if (generativeUiToolNames.has(event.toolName)) break;
+        // SAFETY: Chef's presentation tools are not work; what they show arrives as its own interface or tasks event.
+        if (presentationToolNames.has(event.toolName)) break;
 
         if (delegation) {
           const { callId, toolName, status, operation } = event;
@@ -751,17 +760,28 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
           missionId: event.startedMissionId,
         });
         break;
-      case "task-created":
+      case "conversation-started":
         entries.push({
-          kind: "started-task",
-          id: `${event.runId}:task:${event.taskId}`,
+          kind: "started-conversation",
+          id: `${event.runId}:conversation:${event.conversationId}`,
           runId: event.runId,
-          taskId: event.taskId,
-          threadId: event.taskThreadId,
+          conversationId: event.conversationId,
+          threadId: event.conversationThreadId,
           title: event.title,
           assignee: event.assignee,
         });
         break;
+      case "tasks-updated": {
+        if (delegation) break;
+        const previous = entries.findIndex((entry) => entry.kind === "tasks");
+
+        if (previous !== -1) entries.splice(previous, 1);
+
+        if (event.tasks.length > 0)
+          entries.push({ kind: "tasks", id: "tasks", runId: event.runId, tasks: event.tasks });
+
+        break;
+      }
       case "notice":
         entries.push({
           kind: "notice",

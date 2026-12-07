@@ -13,18 +13,18 @@ import { Effect } from "effect";
 import { attempt, runPromise } from "../src/shared/errors";
 import { externalFlags } from "./node-externals";
 
-test("agents hand off work as tasks that run in threads of their own, one editor at a time, survive Stop and restarts, and report back to their creator", async () => {
+test("version 20 renames tasks to agent conversations: the table, its index, recorded events and the starter Lead's instructions, from version 18, 19 and pre-release databases", async () => {
   const execute = promisify(execFile);
 
   await runPromise(
     Effect.acquireUseRelease(
-      attempt(() => mkdtemp(path.join(tmpdir(), "chef-tasks-node-"))),
+      attempt(() => mkdtemp(path.join(tmpdir(), "chef-conversations-migration-node-"))),
       (directory) =>
         attempt(async () => {
-          const outfile = path.join(directory, "tasks.mjs");
+          const outfile = path.join(directory, "conversations-migration.mjs");
           await execute(process.execPath, [
             "build",
-            fileURLToPath(new URL("./fixtures/tasks.ts", import.meta.url)),
+            fileURLToPath(new URL("./fixtures/conversations-migration.ts", import.meta.url)),
             "--target=node",
             "--format=esm",
             `--outfile=${outfile}`,
@@ -38,7 +38,7 @@ test("agents hand off work as tasks that run in threads of their own, one editor
           );
 
           const { stdout } = await execute("node", [outfile], {
-            timeout: 90_000,
+            timeout: 60_000,
             maxBuffer: 1024 * 1024,
           });
 
@@ -48,4 +48,4 @@ test("agents hand off work as tasks that run in threads of their own, one editor
         attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),
     ),
   );
-}, 100_000);
+}, 70_000);

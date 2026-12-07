@@ -26,7 +26,7 @@ import {
   type AgentAvatarId,
   type AgentReference,
   type Bot,
-  type MissionTaskSummary,
+  type AgentConversationSummary,
   type ThreadStatus,
   piAvatar,
 } from "@chef/domain";
@@ -86,7 +86,7 @@ import type {
   Delegation,
   PrimaryActivity,
   StartedMission,
-  StartedTask,
+  StartedConversation,
 } from "../model/thread-projection";
 import { useRevealedText } from "../model/use-revealed-text";
 
@@ -124,7 +124,7 @@ const waiting = <IconCircleDotted aria-hidden="true" className="size-3.5" />;
 const stopped = <IconExclamationTriangle aria-hidden="true" className="size-3.5" />;
 
 // SAFETY: work handed to another agent uses one set of words everywhere: "In progress" with a spinner or "Waiting" with a dotted circle while it runs, then how it ended.
-// SAFETY: "queued" is a task waiting its turn, told apart from one waiting for the user's approval.
+// SAFETY: "queued" is a conversation waiting its turn, told apart from one waiting for the user's approval.
 export type WorkState = ThreadStatus | "queued";
 
 const workStatuses: Record<WorkState, { label: string; tone: string; icon: ReactNode }> = {
@@ -158,12 +158,14 @@ export function WorkStatus({ status }: { status: WorkState }) {
 // SAFETY: hand-off rows and Activity open the side panel through this; it takes the id of the item to show, or nothing for the whole list.
 export const ActivityLinkContext = createContext<(itemId?: string) => void>(() => undefined);
 
-// SAFETY: a task runs in a conversation of its own; its rows switch the mission to that conversation through this.
+// SAFETY: an agent conversation runs in a thread of its own; its rows switch the mission to that thread through this.
 export const OpenConversationContext = createContext<(threadId: string) => void>(() => undefined);
 
-// SAFETY: a task's status reads in the shared words: ready waits its turn.
-export function taskWorkStatus(task: Pick<MissionTaskSummary, "status">): WorkState {
-  return Match.value(task.status).pipe(
+// SAFETY: a conversation's status reads in the shared words: ready waits its turn.
+export function conversationWorkStatus(
+  conversation: Pick<AgentConversationSummary, "status">,
+): WorkState {
+  return Match.value(conversation.status).pipe(
     Match.when("ready", (): WorkState => "queued"),
     Match.when("running", (): WorkState => "running"),
     Match.when("awaiting-approval", (): WorkState => "awaiting-approval"),
@@ -587,19 +589,19 @@ export const PrimaryRunTrace = memo(function PrimaryRunTrace({
 export type HandOffItem =
   | { kind: "delegation"; delegation: Delegation }
   | { kind: "mission"; entry: StartedMission }
-  | { kind: "task"; entry: StartedTask };
+  | { kind: "conversation"; entry: StartedConversation };
 
 const handOffId = (item: HandOffItem) =>
   item.kind === "delegation" ? item.delegation.id : item.entry.id;
 
 function handOffSummary(items: ReadonlyArray<HandOffItem>): string {
   const count = (kind: HandOffItem["kind"]) => items.filter((item) => item.kind === kind).length;
-  const tasks = count("task");
+  const conversations = count("conversation");
   const delegations = count("delegation");
   const missions = count("mission");
 
   return [
-    tasks > 0 && plural(tasks, "task", "tasks"),
+    conversations > 0 && plural(conversations, "conversation", "conversations"),
     delegations > 0 && plural(delegations, "delegated mission", "delegated missions"),
     missions > 0 && plural(missions, "sub-mission", "sub-missions"),
   ]
@@ -655,10 +657,12 @@ export function HandOffs({
       <CollapsibleContent>
         <ul className="mt-2 space-y-1">
           {items.map((item) => {
-            if (item.kind === "task") {
-              const task =
+            if (item.kind === "conversation") {
+              const conversation =
                 view.status === "ready"
-                  ? view.snapshot.tasks.find((saved) => saved.id === item.entry.taskId)
+                  ? view.snapshot.agentConversations.find(
+                      (saved) => saved.id === item.entry.conversationId,
+                    )
                   : undefined;
 
               const agent = identify(item.entry.assignee);
@@ -667,13 +671,13 @@ export function HandOffs({
                 <li key={handOffId(item)}>
                   <button
                     type="button"
-                    aria-label={`Open task ${item.entry.title}`}
+                    aria-label={`Open conversation ${item.entry.title}`}
                     onClick={() => openConversation(item.entry.threadId)}
                     className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-sm text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <AgentAvatar avatar={agent.avatar} className="size-4 shrink-0" />
                     <span className="min-w-0 flex-1 truncate">{item.entry.title}</span>
-                    {task && <WorkStatus status={taskWorkStatus(task)} />}
+                    {conversation && <WorkStatus status={conversationWorkStatus(conversation)} />}
                   </button>
                 </li>
               );

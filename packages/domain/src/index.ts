@@ -344,11 +344,31 @@ export const openuiReferenceToolName = "openui_reference";
 
 export const showUiToolName = "show_ui";
 
+export const updateTasksToolName = "update_tasks";
+
 // SAFETY: Chef's own presentation tools; a thread shows what they produce, never them as agent work.
-export const generativeUiToolNames: ReadonlySet<string> = new Set([
+export const presentationToolNames: ReadonlySet<string> = new Set([
   openuiReferenceToolName,
   showUiToolName,
+  updateTasksToolName,
 ]);
+
+export const agentTaskTitleLimit = 200;
+
+export const agentTaskLimit = 50;
+
+export const AgentTaskStatus = Schema.Literals(["pending", "in-progress", "done"]);
+
+export type AgentTaskStatus = typeof AgentTaskStatus.Type;
+
+export const AgentTask = Schema.Struct({
+  title: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(agentTaskTitleLimit)),
+  status: AgentTaskStatus,
+});
+
+export type AgentTask = typeof AgentTask.Type;
+
+export const AgentTasks = Schema.Array(AgentTask).check(Schema.isMaxLength(agentTaskLimit));
 
 export const AgentModel = Schema.Struct({
   id: ModelId,
@@ -1319,20 +1339,20 @@ export const ChildRunKind = Schema.Literals(["delegation", "reply", "consult"]);
 
 export type ChildRunKind = typeof ChildRunKind.Type;
 
-export const missionTaskTitleLimit = 120;
+export const agentConversationTitleLimit = 120;
 
-export const missionTaskBriefLimit = 16_000;
+export const agentConversationBriefLimit = 16_000;
 
-export const missionTaskResultLimit = 16_000;
+export const agentConversationResultLimit = 16_000;
 
-// SAFETY: how deep tasks may nest: a task's agent may create tasks until the chain is this long.
-export const missionTaskDepthLimit = 3;
+// SAFETY: how deep conversations may nest: a conversation's agent may start conversations until the chain is this long.
+export const agentConversationDepthLimit = 3;
 
-export const MissionTaskAccess = Schema.Literals(["edit", "read"]);
+export const AgentConversationAccess = Schema.Literals(["edit", "read"]);
 
-export type MissionTaskAccess = typeof MissionTaskAccess.Type;
+export type AgentConversationAccess = typeof AgentConversationAccess.Type;
 
-export const MissionTaskStatus = Schema.Literals([
+export const AgentConversationStatus = Schema.Literals([
   "ready",
   "running",
   "awaiting-approval",
@@ -1341,10 +1361,10 @@ export const MissionTaskStatus = Schema.Literals([
   "stopped",
 ]);
 
-export type MissionTaskStatus = typeof MissionTaskStatus.Type;
+export type AgentConversationStatus = typeof AgentConversationStatus.Type;
 
-// SAFETY: work an agent hands off to run on its own in a thread of the same Mission; `above` lists the agents up the chain of tasks that led to it, who can't be assigned another task of this chain.
-export const MissionTask = Schema.Struct({
+// SAFETY: a conversation an agent starts in a thread of the same Mission and hands to the agent it assigns, which works on its own and reports back; `above` lists the agents up the chain of conversations that led to it, who can't be assigned another conversation of this chain.
+export const AgentConversation = Schema.Struct({
   id: UUID,
   missionId: MissionId,
   threadId: ThreadId,
@@ -1352,22 +1372,24 @@ export const MissionTask = Schema.Struct({
   creator: AgentReference,
   assignee: AgentReference,
   above: Schema.Array(AgentReference),
-  title: Schema.NonEmptyString.check(Schema.isMaxLength(missionTaskTitleLimit)),
-  brief: Schema.NonEmptyString.check(Schema.isMaxLength(missionTaskBriefLimit)),
-  access: MissionTaskAccess,
-  status: MissionTaskStatus,
-  result: Schema.NullOr(Schema.String.check(Schema.isMaxLength(missionTaskResultLimit))),
+  title: Schema.NonEmptyString.check(Schema.isMaxLength(agentConversationTitleLimit)),
+  brief: Schema.NonEmptyString.check(Schema.isMaxLength(agentConversationBriefLimit)),
+  access: AgentConversationAccess,
+  status: AgentConversationStatus,
+  result: Schema.NullOr(Schema.String.check(Schema.isMaxLength(agentConversationResultLimit))),
   createdAt: Schema.String,
-  // SAFETY: when the task's latest run started; null while it waits its turn.
+  // SAFETY: when the conversation's latest run started; null while it waits its turn.
   startedAt: Schema.NullOr(Schema.String),
 });
 
-export type MissionTask = typeof MissionTask.Type;
+export type AgentConversation = typeof AgentConversation.Type;
 
-// SAFETY: what clients see of a task; its brief and result stay in the daemon and the task's thread, so snapshots stay small however many tasks a Mission keeps.
-export const MissionTaskSummary = MissionTask.mapFields(Struct.omit(["brief", "result"]));
+// SAFETY: what clients see of a conversation; its brief and result stay in the daemon and the conversation's thread, so snapshots stay small however many conversations a Mission keeps.
+export const AgentConversationSummary = AgentConversation.mapFields(
+  Struct.omit(["brief", "result"]),
+);
 
-export type MissionTaskSummary = typeof MissionTaskSummary.Type;
+export type AgentConversationSummary = typeof AgentConversationSummary.Type;
 
 export function messageAuthor(event: {
   readonly role: "user" | "assistant";
@@ -1503,12 +1525,17 @@ export const ThreadEvent = Schema.Union([
   }),
   Schema.Struct({
     ...ThreadIdentity,
-    type: Schema.Literal("task-created"),
-    taskId: UUID,
-    taskThreadId: ThreadId,
-    title: Schema.NonEmptyString.check(Schema.isMaxLength(missionTaskTitleLimit)),
+    type: Schema.Literal("conversation-started"),
+    conversationId: UUID,
+    conversationThreadId: ThreadId,
+    title: Schema.NonEmptyString.check(Schema.isMaxLength(agentConversationTitleLimit)),
     assignee: AgentReference,
-    access: MissionTaskAccess,
+    access: AgentConversationAccess,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("tasks-updated"),
+    tasks: AgentTasks,
   }),
   Schema.Struct({
     ...ThreadIdentity,

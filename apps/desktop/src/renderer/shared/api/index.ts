@@ -270,8 +270,8 @@ export const desktop = {
   cancelRun: async (missionId: string, threadId: string): Promise<void> => {
     await acknowledge({ type: "cancel-run", missionId, threadId });
   },
-  restartTask: async (missionId: string, taskId: string): Promise<void> => {
-    await acknowledge({ type: "restart-task", missionId, taskId });
+  restartConversation: async (missionId: string, conversationId: string): Promise<void> => {
+    await acknowledge({ type: "restart-conversation", missionId, conversationId });
   },
   rewindThread: async (missionId: string, threadId: string, messageId: string): Promise<void> => {
     const response = await send({ type: "rewind-thread", missionId, threadId, messageId });

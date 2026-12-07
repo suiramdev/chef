@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 
-import { showUiToolName } from "@chef/domain";
+import { showUiToolName, type AgentTask } from "@chef/domain";
 import {
   Cause,
   Data,
@@ -43,6 +43,7 @@ import {
   resultTool,
   resultToolName,
   showTool,
+  tasksTool,
   type ChefBridge,
 } from "./chef-tools";
 import { confirmNo, confirmYes, type PiDialogHandler } from "./extension-ui";
@@ -58,7 +59,7 @@ import {
   piUsage,
   PiTurnOutcome,
 } from "./messages";
-import { missionTool, taskTool } from "./mission-tools";
+import { missionTool, conversationTool } from "./mission-tools";
 import type { PiAgentSession, PiImage, PiModel } from "./sdk";
 import { piToolNames, findModel, thinkingLevel } from "./session-models";
 
@@ -216,6 +217,15 @@ export const openPiSession = (
       return undefined;
     };
 
+    const updateTasks = (tasks: ReadonlyArray<AgentTask>): string | undefined => {
+      if (closed || !turn || turn.finishing || turn.interrupted)
+        return "This turn has ended, so the task list was not updated.";
+
+      Queue.offerUnsafe(queue, Envelope.Event({ event: { type: "tasks.updated", tasks } }));
+
+      return undefined;
+    };
+
     const guidedTurnPrompt = (prompt: string) =>
       messaging ? `${prompt}\n\n${messagingGuidance}` : prompt;
 
@@ -277,9 +287,10 @@ export const openPiSession = (
         ? [referenceTool(input.interfaces), showTool(input.interfaces, streamedInterfaces)]
         : []),
       ...(effortControl ? [effortTool(effortControl)] : []),
+      ...(extensions ? [tasksTool(updateTasks)] : []),
       ...(input.agentManager && extensions ? agentTools(input.agentManager) : []),
       ...(input.missions && extensions ? [missionTool(input.missions)] : []),
-      ...(input.tasks && extensions ? [taskTool(input.tasks)] : []),
+      ...(input.conversations && extensions ? [conversationTool(input.conversations)] : []),
       ...(input.schema
         ? [
             resultTool(input.schema, (value) => {

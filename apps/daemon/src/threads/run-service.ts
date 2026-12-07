@@ -9,13 +9,13 @@ import type {
   Project,
   Mission,
   MissionActivity,
-  MissionTask,
+  AgentConversation,
 } from "@chef/domain";
 import {
   botAvailableIn,
   defaultAgentName,
   messageContext,
-  missionTaskDepthLimit,
+  agentConversationDepthLimit,
   nameList,
 } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
@@ -28,9 +28,10 @@ import { Bots } from "../agents/bots";
 import { LiveSessions } from "../agents/live-sessions";
 import {
   type AgentManager,
+  type AgentMissionRequest,
   type AgentMissions,
-  type AgentTaskRequest,
-  type AgentTasks,
+  type AgentConversationRequest,
+  type AgentConversations,
   refuse,
 } from "../agents/request";
 import type { runEngineTurn } from "../agents/run";
@@ -51,7 +52,7 @@ import { executeRun } from "./run-execution";
 const activeRunMessage =
   "This thread already has an active run. Wait for it to finish or stop it first.";
 
-// SAFETY: an edit task found another run changing the workspace when it was about to start; it goes back to ready and starts once that run ends.
+// SAFETY: an edit conversation found another run changing the workspace when it was about to start; it goes back to ready and starts once that run ends.
 export class WorkspaceBusyError extends ThreadError {
   constructor() {
     super("Another run is changing this Mission's workspace.");
@@ -69,12 +70,8 @@ export interface RunServiceDependencies {
   readonly sessions?: LiveSessions;
   readonly coalescing?: Coalescing;
   readonly settled?: (threadId: string, status: ThreadStatus) => void;
-  readonly taskCreated?: (task: MissionTask) => void;
-  readonly startMission: (
-    parent: Mission,
-    prompt: string,
-    projectId: string | null | undefined,
-  ) => Promise<Mission>;
+  readonly conversationStarted?: (conversation: AgentConversation) => void;
+  readonly startMission: (from: Mission, request: AgentMissionRequest) => Promise<Mission>;
 }
 
 export class RunService {
@@ -95,7 +92,7 @@ export class RunService {
   private readonly sessions: LiveSessions;
   private readonly coalescing?: Coalescing;
   private readonly settled?: (threadId: string, status: ThreadStatus) => void;
-  private readonly taskCreated?: (task: MissionTask) => void;
+  private readonly conversationStarted?: (conversation: AgentConversation) => void;
   private readonly startMission: RunServiceDependencies["startMission"];
   private readonly approvals: ApprovalBroker<LiveRun>;
   private readonly agents: AgentService;
@@ -113,7 +110,7 @@ export class RunService {
     this.sessions = dependencies.sessions ?? new LiveSessions();
     this.coalescing = dependencies.coalescing;
     this.settled = dependencies.settled;
-    this.taskCreated = dependencies.taskCreated;
+    this.conversationStarted = dependencies.conversationStarted;
     this.startMission = dependencies.startMission;
 
     this.approvals = new ApprovalBroker({
@@ -128,7 +125,7 @@ export class RunService {
     this.agents = new AgentService({
       agentManager: this.agentManager,
       missions: (run) => this.missionsFor(run),
-      tasks: (run) => this.tasksFor(run),
+      conversations: (run) => this.conversationsFor(run),
       database: this.database,
       sessions: this.sessions,
       coalescing: this.coalescing,
@@ -156,7 +153,7 @@ export class RunService {
       agents: this.agents,
       agentManager: this.agentManager,
       missions: (run) => this.missionsFor(run),
-      tasks: (run) => this.tasksFor(run),
+      conversations: (run) => this.conversationsFor(run),
       closing: () => this.stopping,
       emit: (run, events) => this.emit(run, events),
       endResponse: (run, messageId, text) => this.endResponse(run, messageId, text),
@@ -346,10 +343,10 @@ export class RunService {
     branches: ReadonlyMap<string, BranchChoice>,
     threadId = mission.id,
     {
-      task,
+      conversation,
       delivers,
       author,
-    }: { task?: MissionTask; delivers?: ReadonlyArray<string>; author?: Author } = {},
+    }: { conversation?: AgentConversation; delivers?: ReadonlyArray<string>; author?: Author } = {},
   ): Promise<void> {
     if (this.stopping) throw new ThreadError("The local service is shutting down.");
     if (this.runs.has(threadId)) throw new ThreadError(activeRunMessage);
@@ -366,12 +363,12 @@ export class RunService {
       ended: false,
       status: "preparing",
       threadId,
-      task,
-      readOnly: task?.access === "read",
+      conversation,
+      readOnly: conversation?.access === "read",
     };
 
-    // SAFETY: an edit task takes the workspace lease before it starts, so it is never refused partway through; the lease goes with the run, or right away if it never starts.
-    if (task?.access === "edit") {
+    // SAFETY: an edit conversation takes the workspace lease before it starts, so it is never refused partway through; the lease goes with the run, or right away if it never starts.
+    if (conversation?.access === "edit") {
       if (this.leases.has(mission.id)) throw new WorkspaceBusyError();
       this.leases.set(mission.id, run);
     }
@@ -416,13 +413,12 @@ export class RunService {
     void run.finished.catch((cause: unknown) => this.callbacks.reportError(cause));
   }
 
-  // SAFETY: the new Mission takes the settings its parent's run uses now, which a later message may change, and the thread records it so the user can follow it.
+  // SAFETY: the new Mission takes the settings the starting run uses now, which a later message may change, and the thread records it so the user can follow it.
   private missionsFor(run: LiveRun): AgentMissions {
     return {
-      start: async (prompt, projectId) => {
+      start: async (request) => {
         if (this.stopping) return refuse("The local service is shutting down.");
-        const parent = (run.parent ?? run).mission;
-        const started = await this.startMission(parent, prompt, projectId).catch(
+        const started = await this.startMission((run.parent ?? run).mission, request).catch(
           (cause: unknown) => {
             if (cause instanceof ThreadError) return cause;
 
@@ -438,7 +434,7 @@ export class RunService {
     };
   }
 
-  // SAFETY: posts a message in a thread with no agent turn, as a run that completes at once; `delivers` marks the task results it carries delivered in the same transaction.
+  // SAFETY: posts a message in a thread with no agent turn, as a run that completes at once; `delivers` marks the conversation results it carries delivered in the same transaction.
   async post(
     mission: Mission,
     threadId: string,
@@ -473,27 +469,27 @@ export class RunService {
     });
   }
 
-  private tasksFor(run: LiveRun): AgentTasks {
-    return { create: (task) => this.createTask(run, task) };
+  private conversationsFor(run: LiveRun): AgentConversations {
+    return { create: (conversation) => this.createConversation(run, conversation) };
   }
 
-  // SAFETY: the creator's run records the task and goes on; the task runs later, in a thread of its own, when the scheduler claims it.
-  private async createTask(run: LiveRun, request: AgentTaskRequest) {
+  // SAFETY: the creator's run records the conversation and goes on; the conversation runs later, in a thread of its own, when the scheduler claims it.
+  private async createConversation(run: LiveRun, request: AgentConversationRequest) {
     if (this.stopping) return refuse("The local service is shutting down.");
     if (run.ended || run.controller.signal.aborted) return refuse("This run has stopped.");
 
     if (request.access === "edit" && (run.readOnly || run.parent?.readOnly))
       return refuse(
-        "This run is read-only, so it can only hand off read tasks. Create the task with access read, or report what should change instead.",
+        "This run is read-only, so it can only hand off read conversations. Create the conversation with access read, or report what should change instead.",
       );
 
     const creator = run.agent ?? piReference;
-    const chain = await this.database.threadTask(run.threadId);
+    const chain = await this.database.threadConversation(run.threadId);
     const above = chain ? [...chain.above, chain.creator] : [];
 
-    if (above.length >= missionTaskDepthLimit)
+    if (above.length >= agentConversationDepthLimit)
       return refuse(
-        `Tasks nest at most ${missionTaskDepthLimit} deep, and this one is already that deep. Do the work yourself, or report back what remains.`,
+        `Conversations nest at most ${agentConversationDepthLimit} deep, and this one is already that deep. Do the work yourself, or report back what remains.`,
       );
 
     const bots = (await this.database.bots()).filter((bot) =>
@@ -505,16 +501,16 @@ export class RunService {
 
     if (!assignee)
       return refuse(
-        `There is no agent named ${request.assignee} in this chat. Assign the task to one of: ${nameList(candidates.map((agent) => agent.name))}.`,
+        `There is no agent named ${request.assignee} in this chat. Assign the conversation to one of: ${nameList(candidates.map((agent) => agent.name))}.`,
       );
 
     if (above.some((agent) => sameAgent(agent, assignee)))
       return refuse(
-        `${assignee.name} is above you in this chain of tasks and can't be assigned one of its tasks. Assign it to another agent, or do it yourself.`,
+        `${assignee.name} is above you in this chain of conversations and can't be assigned one of its conversations. Assign it to another agent, or do it yourself.`,
       );
 
-    const { task } = await this.serialize(run, async () => {
-      const created = await this.database.createTask(
+    const { conversation } = await this.serialize(run, async () => {
+      const created = await this.database.createConversation(
         {
           id: randomUUID(),
           missionId: run.mission.id,
@@ -534,10 +530,10 @@ export class RunService {
       return created;
     });
 
-    this.taskCreated?.(task);
+    this.conversationStarted?.(conversation);
 
     return {
-      text: `${JSON.stringify({ id: task.id, threadId: task.threadId, status: task.status })}\nThe task is saved and runs on its own; its result comes back to you in this thread when it ends. Don't wait for it.`,
+      text: `${JSON.stringify({ id: conversation.id, threadId: conversation.threadId, status: conversation.status })}\nThe conversation is saved and runs on its own; its result comes back to you in this thread when it ends. Don't wait for it.`,
       isError: false,
     };
   }
@@ -576,9 +572,9 @@ export class RunService {
 
     if (after === before) return;
 
-    // SAFETY: a task's status is saved before the snapshot that shows it; how it ends is saved by the settled hook.
-    if (root.task && (after === "running" || after === "awaiting-approval"))
-      await this.database.setTaskStatus(root.task.id, after);
+    // SAFETY: a conversation's status is saved before the snapshot that shows it; how it ends is saved by the settled hook.
+    if (root.conversation && (after === "running" || after === "awaiting-approval"))
+      await this.database.setConversationStatus(root.conversation.id, after);
 
     await this.callbacks.snapshotChanged();
   }
@@ -589,11 +585,11 @@ export class RunService {
 
     const missionId = run.mission.id;
     const holder = this.leases.get(missionId);
-    // SAFETY: a task's assignee answers in a child run of the task's run, under the lease the task reserved.
-    const owner = run.parent?.task ? run.parent : run;
+    // SAFETY: a conversation's assignee answers in a child run of the conversation's run, under the lease the conversation reserved.
+    const owner = run.parent?.conversation ? run.parent : run;
 
     if (holder === owner) return null;
-    if (holder === undefined && !owner.task && !run.ended) {
+    if (holder === undefined && !owner.conversation && !run.ended) {
       this.leases.set(missionId, run);
 
       return null;
@@ -601,8 +597,8 @@ export class RunService {
 
     const who = !holder
       ? "Another run"
-      : holder.task
-        ? `${holder.task.assignee.name}, working on the task "${holder.task.title}",`
+      : holder.conversation
+        ? `${holder.conversation.assignee.name}, working on the conversation "${holder.conversation.title}",`
         : `${holder.agentName ?? defaultAgentName} ${holder.threadId === run.threadId ? "in this thread" : "in another thread of this Mission"}`;
 
     return `${who} is changing this Mission's workspace right now, and only one run may change it at a time. Wait until it finishes, or ask the user to stop it, then try again. You can still read files meanwhile.`;

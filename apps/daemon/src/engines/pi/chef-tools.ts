@@ -2,6 +2,10 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 import {
+  AgentTasks,
+  agentTaskLimit,
+  agentTaskTitleLimit,
+  type AgentTask,
   ApprovalQuestion,
   EffortDirection,
   effortNoteLimit,
@@ -9,6 +13,7 @@ import {
   interfaceTitleLimit,
   openuiReferenceToolName,
   showUiToolName,
+  updateTasksToolName,
 } from "@chef/domain";
 import { Effect, Option, Schema } from "effect";
 
@@ -67,6 +72,7 @@ const answeredTools: ReadonlySet<string> = new Set([
   messageToolName,
   openuiReferenceToolName,
   showUiToolName,
+  updateTasksToolName,
 ]);
 
 const readOnlyTools: ReadonlySet<string> = new Set([listAgentsToolName]);
@@ -396,6 +402,63 @@ export const resultTool = (
 
         return { content: text("Result received."), details: undefined, terminate: true };
       }),
+    ),
+});
+
+const decodeTasks = Schema.decodeUnknownEffect(Schema.Struct({ tasks: AgentTasks }));
+
+export const tasksTool = (
+  update: (tasks: ReadonlyArray<AgentTask>) => string | undefined,
+): PiTool => ({
+  name: updateTasksToolName,
+  label: "Update tasks",
+  description: `Show your task list as a checklist in this thread. A task is a step of your own work, checked off as you finish it; it runs nothing and starts no conversation. Send the whole list each time, in order, with each task's status: pending, in-progress (one at a time) or done. Use it for work of three or more steps, update it as soon as a step changes, and leave it out for quick answers. At most ${agentTaskLimit} tasks.`,
+  promptSnippet: "Track the steps of your own work as a checklist the user sees.",
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    required: ["tasks"],
+    properties: {
+      tasks: {
+        type: "array",
+        maxItems: agentTaskLimit,
+        description: "The whole task list, in order. An empty list clears it.",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["title", "status"],
+          properties: {
+            title: {
+              type: "string",
+              maxLength: agentTaskTitleLimit,
+              description: "What the step does, in a few words, like Add the settings toggle.",
+            },
+            status: { type: "string", enum: ["pending", "in-progress", "done"] },
+          },
+        },
+      },
+    },
+  },
+  execute: (_toolCallId, params) =>
+    runPromise(
+      decodeTasks(params).pipe(
+        Effect.map(({ tasks }) => {
+          const refusal = update(tasks.map((task) => ({ ...task, title: task.title.trim() })));
+
+          return refusal === undefined
+            ? { content: text("Task list updated."), details: undefined }
+            : { content: text(refusal), details: undefined, isError: true };
+        }),
+        Effect.catch(() =>
+          Effect.succeed({
+            content: text(
+              `Pass tasks: a list of at most ${agentTaskLimit} items, each with a title of 1 to ${agentTaskTitleLimit} characters and a status of pending, in-progress or done.`,
+            ),
+            details: undefined,
+            isError: true,
+          }),
+        ),
+      ),
     ),
 });
 

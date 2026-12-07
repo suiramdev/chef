@@ -13,7 +13,7 @@ import { Effect } from "effect";
 import { attempt, runPromise } from "../src/shared/errors";
 import { externalFlags } from "./node-externals";
 
-test("an agent starts child Missions with create_mission and the parent link persists", async () => {
+test("an agent starts sub-missions and Missions of their own with create_mission, and the parent link persists", async () => {
   const execute = promisify(execFile);
 
   await runPromise(

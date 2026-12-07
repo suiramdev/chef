@@ -44,6 +44,7 @@ function dispatch(
       "interface.delta": () => Effect.void,
       "interface.shown": () => Effect.void,
       "interface.withdrawn": () => Effect.void,
+      "tasks.updated": () => Effect.void,
       // SAFETY: a pending decision must not hold back the stream, or other tool updates and the denial of this request on cancel would wait on the user.
       "approval.requested": ({ requestId, request: approval }) =>
         Effect.sync(() => {
@@ -129,7 +130,7 @@ export function runEngineTurn<A, E>(
           skills: request.skills,
           agentManager: request.agentManager,
           missions: request.missions,
-          tasks: request.tasks,
+          conversations: request.conversations,
         };
 
         const session = yield* (

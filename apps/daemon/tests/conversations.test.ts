@@ -13,18 +13,18 @@ import { Effect } from "effect";
 import { attempt, runPromise } from "../src/shared/errors";
 import { externalFlags } from "./node-externals";
 
-test("a version 18 database gains the mission_tasks table at version 19, and a pre-release tasks table carries over with its rows", async () => {
+test("agents hand off work as conversations that run in threads of their own, one editor at a time, survive Stop and restarts, and report back to their creator", async () => {
   const execute = promisify(execFile);
 
   await runPromise(
     Effect.acquireUseRelease(
-      attempt(() => mkdtemp(path.join(tmpdir(), "chef-tasks-migration-node-"))),
+      attempt(() => mkdtemp(path.join(tmpdir(), "chef-conversations-node-"))),
       (directory) =>
         attempt(async () => {
-          const outfile = path.join(directory, "tasks-migration.mjs");
+          const outfile = path.join(directory, "conversations.mjs");
           await execute(process.execPath, [
             "build",
-            fileURLToPath(new URL("./fixtures/tasks-migration.ts", import.meta.url)),
+            fileURLToPath(new URL("./fixtures/conversations.ts", import.meta.url)),
             "--target=node",
             "--format=esm",
             `--outfile=${outfile}`,
@@ -38,7 +38,7 @@ test("a version 18 database gains the mission_tasks table at version 19, and a p
           );
 
           const { stdout } = await execute("node", [outfile], {
-            timeout: 60_000,
+            timeout: 90_000,
             maxBuffer: 1024 * 1024,
           });
 
@@ -48,4 +48,4 @@ test("a version 18 database gains the mission_tasks table at version 19, and a p
         attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),
     ),
   );
-}, 70_000);
+}, 100_000);

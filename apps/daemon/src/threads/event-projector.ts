@@ -207,6 +207,7 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
         "interface.shown": ({ interfaceId, callId, title, program }) =>
           emitNow([{ type: "interface", interfaceId, callId, title, program }]),
         "interface.withdrawn": ({ callId }) => emitNow([{ type: "interface-withdrawn", callId }]),
+        "tasks.updated": ({ tasks }) => emitNow([{ type: "tasks-updated", tasks }]),
         // SAFETY: a pending decision must not hold back the stream, or other tool updates and the denial of this request on cancel would wait on the user.
         "approval.requested": ({ requestId, request }) =>
           flush.pipe(

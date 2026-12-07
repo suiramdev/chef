@@ -1,8 +1,8 @@
-import { MissionTask, ProjectId } from "@chef/domain";
+import { AgentConversation, ProjectId } from "@chef/domain";
 import { StartMissionCommand } from "@chef/protocol";
 import { Effect, Schema } from "effect";
 
-import type { AgentMissions, AgentTasks } from "../../agents/request";
+import type { AgentMissions, AgentConversations } from "../../agents/request";
 import { runPromise } from "../../shared/errors";
 import type { PiTool } from "./sdk";
 import { answer } from "./tool-reply";
@@ -11,6 +11,7 @@ const decodeCreate = Schema.decodeUnknownEffect(
   Schema.Struct({
     prompt: StartMissionCommand.fields.prompt,
     projectId: Schema.optionalKey(Schema.NullOr(ProjectId)),
+    subMission: Schema.optionalKey(Schema.Boolean),
   }),
 );
 
@@ -19,7 +20,7 @@ export const missionTool = (missions: AgentMissions): PiTool => ({
   name: "create_mission",
   label: "Start mission",
   description:
-    "Start a new Chef Mission that works on its own, in a worktree, with this Mission's agent account, model, effort and approval mode. It returns the new Mission's id and name as soon as it starts; the name is provisional until the Mission gets its title. You get no result back from its run. Use it to split independent work, like one Mission per repository or per bug.",
+    "Start a new Chef Mission that works on its own, in a worktree, with this Mission's agent account, model, effort and approval mode. It returns the new Mission's id and name as soon as it starts; the name is provisional until the Mission gets its title. You get no result back from its run. Use it to split independent work, like one Mission per repository or per bug; set subMission to keep it under this Mission. To delegate work that reports back to you, use start_conversation instead.",
   promptSnippet: "Start a new Chef Mission for independent work.",
   parameters: {
     type: "object",
@@ -36,38 +37,44 @@ export const missionTool = (missions: AgentMissions): PiTool => ({
         description:
           "The Project to run it in. Leave it out to use this Mission's Project; null starts a Mission without a Project.",
       },
+      subMission: {
+        type: "boolean",
+        description:
+          "true makes it a sub-mission of this Mission, listed under it in the sidebar. Leave it out for a Mission of its own.",
+      },
     },
   },
   execute: (_toolCallId, params) =>
     runPromise(
-      Effect.flatMap(decodeCreate(params), ({ prompt, projectId }) =>
-        answer(missions.start(prompt, projectId)),
+      Effect.flatMap(decodeCreate(params), ({ subMission, ...request }) =>
+        answer(missions.start({ ...request, subMission: subMission ?? false })),
       ),
     ),
 });
 
-const decodeTask = Schema.decodeUnknownEffect(
+const decodeConversation = Schema.decodeUnknownEffect(
   Schema.Struct({
-    title: MissionTask.fields.title,
-    brief: MissionTask.fields.brief,
+    title: AgentConversation.fields.title,
+    brief: AgentConversation.fields.brief,
     assignee: Schema.String,
-    access: Schema.optionalKey(MissionTask.fields.access),
+    access: Schema.optionalKey(AgentConversation.fields.access),
   }),
 );
 
-// SAFETY: a task starts a run of its own, so the tool follows the chat's approval mode like create_mission; keep it out of the answered and read-only tools.
-export const taskTool = (tasks: AgentTasks): PiTool => ({
-  name: "create_task",
-  label: "Create task",
+// SAFETY: a conversation starts a run of its own, so the tool follows the chat's approval mode like create_mission; keep it out of the answered and read-only tools.
+export const conversationTool = (conversations: AgentConversations): PiTool => ({
+  name: "start_conversation",
+  label: "Start conversation",
   description:
-    "Hand work off as a task that runs on its own, in a thread of its own in this Mission, as the agent you assign; Chef saves it and returns at once, so end your turn instead of waiting. When the task ends, its result comes back to you in this thread as a new message. Tasks survive Stop and restarts. Use create_mission instead for work that can ship as its own pull request. An edit task may change the shared workspace, and only one edit task runs at a time; a read task only reads files and runs beside them.",
-  promptSnippet: "Hand work off as a task that runs on its own and reports back.",
+    "Start a new conversation in this Mission and delegate it to an agent: the agent you assign works in it on its own, from your brief, while the user can follow and join it. Chef saves it and returns at once, so end your turn instead of waiting. When the agent finishes, its result comes back to you in this thread as a new message. Conversations survive Stop and restarts. This is not a to-do list: track your own steps with update_tasks. Use create_mission instead for work that can ship as its own pull request. An edit conversation may change the shared workspace, and only one runs at a time; a read conversation only reads files and runs beside them.",
+  promptSnippet:
+    "Start a conversation in this Mission and delegate it to an agent, who reports back.",
   parameters: {
     type: "object",
     additionalProperties: false,
     required: ["title", "brief", "assignee"],
     properties: {
-      title: { type: "string", description: "A short title for the task, a few words." },
+      title: { type: "string", description: "The conversation's name, a few words." },
       brief: {
         type: "string",
         description:
@@ -75,20 +82,21 @@ export const taskTool = (tasks: AgentTasks): PiTool => ({
       },
       assignee: {
         type: "string",
-        description: "Who does the task: Pi, or one of this chat's agents, by name.",
+        description:
+          "The agent who works in the conversation: Pi, or one of this chat's agents, by name.",
       },
       access: {
         type: "string",
-        enum: [...MissionTask.fields.access.literals],
+        enum: [...AgentConversation.fields.access.literals],
         description:
-          "edit (the default) lets the task run commands and change files; read only lets it read.",
+          "edit (the default) lets the agent run commands and change files; read only lets it read.",
       },
     },
   },
   execute: (_toolCallId, params) =>
     runPromise(
-      Effect.flatMap(decodeTask(params), ({ access, ...task }) =>
-        answer(tasks.create({ ...task, access: access ?? "edit" })),
+      Effect.flatMap(decodeConversation(params), ({ access, ...conversation }) =>
+        answer(conversations.create({ ...conversation, access: access ?? "edit" })),
       ),
     ),
 });

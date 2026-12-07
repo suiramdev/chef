@@ -17,7 +17,7 @@ async function snapshot(window: Page) {
   return reply.snapshot;
 }
 
-test("a Mission an agent starts with create_mission nests under its parent in the sidebar, links back to it, and the parent's thread links to it", async () => {
+test("a sub-mission an agent starts with create_mission nests under its parent in the sidebar, links back to it, and the parent's thread links to it", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (_desktop, pi) => {
     const parentPrompt = "fixture:split-work";
@@ -31,7 +31,12 @@ test("a Mission an agent starts with create_mission nests under its parent in th
 
     pi.server.script(parentPrompt, (_sent, step) =>
       step === 0
-        ? { toolCall: { name: "create_mission", arguments: { prompt: childPrompt } } }
+        ? {
+            toolCall: {
+              name: "create_mission",
+              arguments: { prompt: childPrompt, subMission: true },
+            },
+          }
         : { text: "Started the child mission." },
     );
 

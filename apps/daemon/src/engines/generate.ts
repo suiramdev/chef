@@ -54,6 +54,7 @@ const step = (
       "interface.delta": () => Effect.succeed(generated),
       "interface.shown": () => Effect.succeed(generated),
       "interface.withdrawn": () => Effect.succeed(generated),
+      "tasks.updated": () => Effect.succeed(generated),
       notice: () => Effect.succeed(generated),
     }),
   );

@@ -96,6 +96,7 @@ import { GenerativeUiBlock } from "./GenerativeUiBlock";
 import { MessageActions } from "./MessageActions";
 import { MessageAttachments, useResponseImages } from "./MessageAttachments";
 import { QueuedPrompts, steerUnsupported } from "./QueuedPrompts";
+import { TaskList } from "./TaskList";
 import { Message } from "./thread-transcript";
 import { UserMessageText } from "./UserMessageText";
 
@@ -238,7 +239,7 @@ const TranscriptNotice = memo(function TranscriptNotice({ notice }: { notice: Th
   );
 });
 
-// SAFETY: a prompt an agent wrote (a task's brief, a task's result) is styled as its author's, never as the user's own message.
+// SAFETY: a prompt an agent wrote (a conversation's brief, a conversation's result) is styled as its author's, never as the user's own message.
 const sender = (message: ThreadMessage) =>
   message.role === "user" && message.author.type !== "person" ? "assistant" : message.role;
 
@@ -460,7 +461,8 @@ const ThreadTranscript = memo(function ThreadTranscript({
             ),
             notice: (notice) => <TranscriptNotice key={notice.id} notice={notice} />,
             "started-mission": () => null,
-            "started-task": () => null,
+            "started-conversation": () => null,
+            tasks: (tasks) => <TaskList key={tasks.id} entry={tasks} />,
             message: (message) => {
               const live = active && !message.complete;
 
@@ -1156,7 +1158,7 @@ type TranscriptBlock =
   | { entry: ThreadProjection["entries"][number]; index: number; handOffs?: undefined }
   | { entry?: undefined; index: number; handOffs: { id: string; items: HandOffItem[] } };
 
-// SAFETY: hand-offs that follow each other in the transcript read as one block of rows, one per task, delegated mission or sub-mission.
+// SAFETY: hand-offs that follow each other in the transcript read as one block of rows, one per conversation, delegated mission or sub-mission.
 function handOffBlocks(entries: ThreadProjection["entries"]): TranscriptBlock[] {
   const blocks: TranscriptBlock[] = [];
 
@@ -1170,8 +1172,8 @@ function handOffBlocks(entries: ThreadProjection["entries"]): TranscriptBlock[] 
         kind: "mission",
         entry: started,
       })),
-      Match.when({ kind: "started-task" }, (started): HandOffItem => ({
-        kind: "task",
+      Match.when({ kind: "started-conversation" }, (started): HandOffItem => ({
+        kind: "conversation",
         entry: started,
       })),
       Match.orElse(() => null),

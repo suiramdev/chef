@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { type Database, openDatabase } from "@chef/database";
-import type { ApprovalMode, Mission, MissionTask } from "@chef/domain";
+import type { ApprovalMode, Mission, AgentConversation } from "@chef/domain";
 import {
   contentText,
   fauxToolCall,
@@ -33,7 +33,7 @@ import {
 
 type Step = Extract<FauxResponseStep, Function>;
 
-const createTask = (
+const createConversation = (
   id: string,
   args: {
     title: string;
@@ -41,7 +41,7 @@ const createTask = (
     assignee?: string;
     access?: "edit" | "read";
   },
-) => fauxToolCall("create_task", { assignee: "Pi", ...args }, { id });
+) => fauxToolCall("start_conversation", { assignee: "Pi", ...args }, { id });
 
 const results = (context: Context) =>
   context.messages.flatMap((message) =>
@@ -65,7 +65,7 @@ const delivered = (context: Context) => /handed off ha(s|ve) ended/.test(lastAsk
 
 await runPromise(
   Effect.acquireUseRelease(
-    attempt(async () => realpath(await mkdtemp(path.join(tmpdir(), "chef-tasks-")))),
+    attempt(async () => realpath(await mkdtemp(path.join(tmpdir(), "chef-conversations-")))),
     (directory) =>
       attempt(async () => {
         await isolate(directory);
@@ -79,7 +79,7 @@ await runPromise(
         const pi = scriptedPi();
         const handlers = new Map<string, Step>();
 
-        // SAFETY: each engine session is routed by its first prompt, which holds the scenario's token: a Mission's own prompt or a task's brief.
+        // SAFETY: each engine session is routed by its first prompt, which holds the scenario's token: a Mission's own prompt or a conversation's brief.
         const route: Step = (context, ...rest) => {
           const first = asks(context)[0] ?? "";
 
@@ -94,7 +94,7 @@ await runPromise(
         let database: Database = await openDatabase(databasePath);
         let projectId = "";
         let agentAccountId = "";
-        let survivor: MissionTask | undefined;
+        let survivor: AgentConversation | undefined;
         let four: Mission | undefined;
         const crashHold = held();
         let resumed: Context | undefined;
@@ -104,7 +104,7 @@ await runPromise(
             ? reply("Noted the survivor.")
             : results(context).length === 0
               ? act(
-                  createTask("crash", {
+                  createConversation("crash", {
                     title: "Survive",
                     brief: "TASK-CRASH: write crash.txt",
                   }),
@@ -128,23 +128,31 @@ await runPromise(
             const threads = new Threads(database, dataDirectory, accounts.accounts);
             const db = database;
 
-            // SAFETY: the snapshot carries task summaries; the full task, result included, is read from the database.
-            const tasks = async () =>
+            // SAFETY: the snapshot carries conversation summaries; the full conversation, result included, is read from the database.
+            const conversations = async () =>
               (
-                await Promise.all((await db.snapshot()).tasks.map((task) => db.task(task.id)))
-              ).flatMap((task) => (task ? [task] : []));
+                await Promise.all(
+                  (await db.snapshot()).agentConversations.map((conversation) =>
+                    db.conversation(conversation.id),
+                  ),
+                )
+              ).flatMap((conversation) => (conversation ? [conversation] : []));
 
             const named = async (title: string) => {
-              const found = (await tasks()).find((task) => task.title === title);
+              const found = (await conversations()).find(
+                (conversation) => conversation.title === title,
+              );
 
-              assert.ok(found, `There is a task named ${title}.`);
+              assert.ok(found, `There is a conversation named ${title}.`);
 
               return found;
             };
 
-            const statusIs = (title: string, status: MissionTask["status"]) =>
+            const statusIs = (title: string, status: AgentConversation["status"]) =>
               threads.settle(
-                async () => (await tasks()).find((task) => task.title === title)?.status === status,
+                async () =>
+                  (await conversations()).find((conversation) => conversation.title === title)
+                    ?.status === status,
               );
 
             const children = () =>
@@ -177,9 +185,11 @@ await runPromise(
               threads.settle(
                 async () =>
                   threads.manager.activity().length === 0 &&
-                  (await db.undeliveredTasks()).length === 0 &&
-                  (await tasks()).every(
-                    (task) => task.status !== "running" && task.status !== "awaiting-approval",
+                  (await db.undeliveredConversations()).length === 0 &&
+                  (await conversations()).every(
+                    (conversation) =>
+                      conversation.status !== "running" &&
+                      conversation.status !== "awaiting-approval",
                   ),
               );
 
@@ -199,7 +209,7 @@ await runPromise(
               );
             };
 
-            // SAFETY: the creator's turn ends before the task runs, so create_task returned without waiting for it; the result then comes back to the creator as a new turn.
+            // SAFETY: the creator's turn ends before the conversation runs, so start_conversation returned without waiting for it; the result then comes back to the creator as a new turn.
             const order: string[] = [];
             const creatorEnded = Promise.withResolvers<void>();
 
@@ -212,7 +222,7 @@ await runPromise(
 
               if (results(context).length === 0)
                 return act(
-                  createTask("shelf", {
+                  createConversation("shelf", {
                     title: "Shelf",
                     brief: "TASK-SHELF: write shelf.txt",
                   }),
@@ -227,7 +237,7 @@ await runPromise(
               if (results(context).length > 0) return reply("Shelf built from oak.");
 
               await creatorEnded.promise;
-              order.push("task-ran");
+              order.push("conversation-ran");
 
               return act(write("shelf-write", "shelf.txt", "oak"));
             });
@@ -235,9 +245,13 @@ await runPromise(
             const one = await threads.start(projectId, agentAccountId, "auto", "MAIN-ONE plan");
 
             assert.deepEqual(await endedIn(one.id, 1), ["completed"]);
-            const created = threads.events.find((event) => event.type === "task-created");
+            const created = threads.events.find((event) => event.type === "conversation-started");
 
-            assert.ok(created?.type === "task-created", "the creator's thread records the task");
+            assert.ok(
+              created?.type === "conversation-started",
+              "the creator's thread records the conversation",
+            );
+
             assert.equal(threads.threadOf.get(created.runId), one.id);
             const shelf = await named("Shelf");
 
@@ -250,8 +264,8 @@ await runPromise(
                 access: shelf.access,
               },
               {
-                id: created.taskId,
-                threadId: created.taskThreadId,
+                id: created.conversationId,
+                threadId: created.conversationThreadId,
                 creatorThreadId: one.id,
                 assignee: { botId: null, name: "Pi" },
                 access: "edit",
@@ -263,19 +277,19 @@ await runPromise(
             assert.equal((await named("Shelf")).result, "Shelf built from oak.");
             assert.equal(await readFile(path.join(pantry, "shelf.txt"), "utf8"), "oak");
             assert.deepEqual(await endedIn(one.id, 2), ["completed", "completed"]);
-            assert.deepEqual(order, ["creator-returned", "task-ran", "creator-turn"]);
+            assert.deepEqual(order, ["creator-returned", "conversation-ran", "creator-turn"]);
             assert.match(
               promptsIn(one.id).at(-1) ?? "",
-              /Task "Shelf" by Chef: done\n\nShelf built/,
+              /Conversation "Shelf" by Chef: done\n\nShelf built/,
             );
 
             assert.match(promptsIn(shelf.threadId)[0] ?? "", /TASK-SHELF/);
 
-            const savedShelf = (await database.snapshot()).tasks.find(
-              (task) => task.id === shelf.id,
+            const savedShelf = (await database.snapshot()).agentConversations.find(
+              (conversation) => conversation.id === shelf.id,
             );
 
-            assert.ok(savedShelf?.startedAt, "a task records when its run started");
+            assert.ok(savedShelf?.startedAt, "a conversation records when its run started");
             assert.ok(savedShelf.startedAt >= savedShelf.createdAt);
 
             const promptAuthors = (threadId: string) =>
@@ -290,18 +304,18 @@ await runPromise(
             assert.deepEqual(
               promptAuthors(shelf.threadId),
               [{ type: "pi" }],
-              "a task's brief is authored by the agent that created it, not the user",
+              "a conversation's brief is authored by the agent that created it, not the user",
             );
 
             assert.deepEqual(
               promptAuthors(one.id).at(-1),
               { type: "pi" },
-              "a delivered result is authored by the task's assignee",
+              "a delivered result is authored by the conversation's assignee",
             );
 
             await idle();
 
-            // SAFETY: edit tasks run one after another while a read task runs beside them, and the lease the running edit task holds refuses every other run's commands, in YOLO and auto mode alike.
+            // SAFETY: edit conversations run one after another while a read conversation runs beside them, and the lease the running edit conversation holds refuses every other run's commands, in YOLO and auto mode alike.
             const firstEdit = Promise.withResolvers<void>();
             let firstEditDone = false;
             let secondAfterFirst: boolean | undefined;
@@ -314,7 +328,7 @@ await runPromise(
 
               if (made === 0)
                 return act(
-                  createTask("e1", {
+                  createConversation("e1", {
                     title: "Edit one",
                     brief: "TASK-E1: write e1.txt",
                   }),
@@ -322,7 +336,7 @@ await runPromise(
 
               if (made === 1)
                 return act(
-                  createTask("e2", {
+                  createConversation("e2", {
                     title: "Edit two",
                     brief: "TASK-E2: write e2.txt",
                   }),
@@ -330,14 +344,14 @@ await runPromise(
 
               if (made === 2)
                 return act(
-                  createTask("r1", {
+                  createConversation("r1", {
                     title: "Read one",
                     brief: "TASK-R1: list the pantry",
                     access: "read",
                   }),
                 );
 
-              return reply("Three tasks.");
+              return reply("Three conversations.");
             });
 
             handlers.set("TASK-E1", async (context) => {
@@ -371,7 +385,12 @@ await runPromise(
 
             await statusIs("Read one", "done");
             assert.equal((await named("Edit one")).status, "running");
-            assert.equal((await named("Edit two")).status, "ready", "one edit task at a time");
+            assert.equal(
+              (await named("Edit two")).status,
+              "ready",
+              "one edit conversation at a time",
+            );
+
             assert.equal(readRefusal?.isError, true);
             assert.match(readRefusal?.text ?? "", /read-only/);
 
@@ -405,18 +424,23 @@ await runPromise(
 
               assert.deepEqual(await endedIn(threadId, 1), ["completed"]);
               assert.equal(refusal?.isError, true, `${mode}: the command was refused`);
-              assert.match(refusal?.text ?? "", /working on the task "Edit one"/);
+              assert.match(refusal?.text ?? "", /working on the conversation "Edit one"/);
             }
 
             await assert.rejects(access(path.join(pantry, "side.txt")));
             firstEdit.resolve();
             await statusIs("Edit two", "done");
             assert.equal((await named("Edit one")).status, "done");
-            assert.equal(secondAfterFirst, true, "the second edit task waited for the first");
+            assert.equal(
+              secondAfterFirst,
+              true,
+              "the second edit conversation waited for the first",
+            );
+
             assert.equal(await readFile(path.join(pantry, "e2.txt"), "utf8"), "two\n");
             await idle();
 
-            // SAFETY: Stop on a task's thread stops only that task, stopping the creator stops none of its tasks, and a stopped task restarts in its saved session.
+            // SAFETY: Stop on a conversation's thread stops only that conversation, stopping the creator stops none of its conversations, and a stopped conversation restarts in its saved session.
             const creatorHold = held();
             const stopHold = held();
             const keepGo = Promise.withResolvers<void>();
@@ -429,7 +453,7 @@ await runPromise(
 
               if (made === 0)
                 return act(
-                  createTask("a", {
+                  createConversation("a", {
                     title: "Stop me",
                     brief: "TASK-STOP: read",
                     access: "read",
@@ -438,7 +462,7 @@ await runPromise(
 
               if (made === 1)
                 return act(
-                  createTask("b", {
+                  createConversation("b", {
                     title: "Keep me",
                     brief: "TASK-KEEP: read",
                     access: "read",
@@ -479,18 +503,18 @@ await runPromise(
             keepGo.resolve();
             await statusIs("Keep me", "done");
             await assert.rejects(
-              threads.manager.restartTask(three.id, (await named("Keep me")).id),
-              /Only a stopped or failed task/,
+              threads.manager.restartConversation(three.id, (await named("Keep me")).id),
+              /Only a stopped or failed conversation/,
             );
 
-            await threads.manager.restartTask(three.id, stopped.id);
+            await threads.manager.restartConversation(three.id, stopped.id);
             await statusIs("Stop me", "done");
             assert.equal((await named("Stop me")).result, "Restarted and finished.");
             assert.ok(restarted);
             assert.match(asks(restarted)[0] ?? "", /TASK-STOP/, "the restart resumed the session");
             await idle();
 
-            // SAFETY: a task that hands off its own task reports back only after that task's result came in; a read task can hand off only read tasks, and its follow-up turn stays read-only.
+            // SAFETY: a conversation that hands off its own conversation reports back only after that conversation's result came in; a read conversation can hand off only read conversations, and its follow-up turn stays read-only.
             await db.createBot({
               name: "Dev",
               title: "Software Developer",
@@ -523,7 +547,7 @@ await runPromise(
 
               return results(context).length === 0
                 ? act(
-                    createTask("p", {
+                    createConversation("p", {
                       title: "Parent",
                       brief: "TASK-PARENT: survey",
                       assignee: "Dev",
@@ -539,7 +563,7 @@ await runPromise(
 
               if (made.length === 0)
                 return act(
-                  createTask("c1", {
+                  createConversation("c1", {
                     title: "Child",
                     brief: "TASK-CHILD",
                     assignee: "Dev",
@@ -550,7 +574,7 @@ await runPromise(
                 refusal = made[0]!.text;
 
                 return act(
-                  createTask("c2", {
+                  createConversation("c2", {
                     title: "Child",
                     brief: "TASK-CHILD",
                     assignee: "Dev",
@@ -575,7 +599,7 @@ await runPromise(
             assert.match(creatorHeard[0]!, /Parent final with child/);
             assert.doesNotMatch(creatorHeard[0]!, /Parent waiting/);
 
-            // SAFETY: the daemon closes while a task runs.
+            // SAFETY: the daemon closes while a conversation runs.
             four = await threads.start(projectId, agentAccountId, "auto", "MAIN-FOUR go");
             await crashHold.reached;
             await endedIn(four.id, 1);
@@ -592,30 +616,39 @@ await runPromise(
           attempt(async () => {
             assert.ok(survivor && four);
             await database.interruptThreadRuns();
-            await database.recoverTasks();
+            await database.recoverConversations();
 
             const { accounts } = await piAccounts(database, dataDirectory, pi);
             const threads = new Threads(database, dataDirectory, accounts);
             const db = database;
-            const current = async () => db.task(survivor!.id);
+            const current = async () => db.conversation(survivor!.id);
 
-            assert.equal((await current())?.status, "ready", "a task the daemon stopped is ready");
+            assert.equal(
+              (await current())?.status,
+              "ready",
+              "a conversation the daemon stopped is ready",
+            );
 
             // SAFETY: the boot step resumes it with no click from the user.
             await threads.manager.recover();
             await threads.settle(async () => (await current())?.status === "done");
             assert.equal((await current())?.result, "Recovered the crash work.");
             assert.ok(resumed);
-            assert.match(asks(resumed)[0] ?? "", /TASK-CRASH/, "the task kept its engine session");
+            assert.match(
+              asks(resumed)[0] ?? "",
+              /TASK-CRASH/,
+              "the conversation kept its engine session",
+            );
+
             assert.match(lastAsk(resumed), /check the current state of the files/i);
-            await threads.settle(async () => (await db.undeliveredTasks()).length === 0);
+            await threads.settle(async () => (await db.undeliveredConversations()).length === 0);
             await threads.until(() => threads.manager.activity().length === 0);
             assert.deepEqual(threads.failures, []);
             await threads.manager.close();
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 
-        console.log("tasks: ok");
+        console.log("conversations: ok");
       }),
     (directory) =>
       attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),

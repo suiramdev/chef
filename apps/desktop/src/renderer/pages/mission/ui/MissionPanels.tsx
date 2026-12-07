@@ -1,5 +1,6 @@
 import { IconAgents } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgents";
 import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
+import { IconBubbles } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbles";
 import { IconChecklist } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChecklist";
 import { IconChevronLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronLeft";
 import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
@@ -10,7 +11,7 @@ import { IconForkCode } from "@central-icons-react/round-outlined-radius-3-strok
 import type {
   Bot,
   Mission,
-  MissionTaskSummary,
+  AgentConversationSummary,
   Project,
   Session,
   TerminalSession,
@@ -40,7 +41,7 @@ import {
   agentIdentity,
   DelegatedRunSteps,
   OpenConversationContext,
-  taskWorkStatus,
+  conversationWorkStatus,
   WorkStatus,
 } from "./AgentTraces";
 import { MissionChanges } from "./MissionChanges";
@@ -153,7 +154,7 @@ function PanelTitle({ panel, count }: { panel: MissionPanel; count?: number }) {
 }
 
 export type ActivityState = {
-  tasks: MissionTaskSummary[];
+  conversations: AgentConversationSummary[];
   delegations: Delegation[];
   subMissions: Mission[];
 };
@@ -163,13 +164,14 @@ export function missionActivity(
   entries: ThreadProjection["entries"],
   mission: Mission,
   missions: ReadonlyArray<Mission>,
-  tasks: ReadonlyArray<MissionTaskSummary>,
+  conversations: ReadonlyArray<AgentConversationSummary>,
   threadId: string | undefined,
 ): ActivityState {
   return {
-    // SAFETY: the tasks this conversation handed off, in the order they were created.
-    tasks: tasks.filter(
-      (task) => task.missionId === mission.id && task.creatorThreadId === threadId,
+    // SAFETY: the conversations started from the one shown, in the order they were started.
+    conversations: conversations.filter(
+      (conversation) =>
+        conversation.missionId === mission.id && conversation.creatorThreadId === threadId,
     ),
     delegations: entries.flatMap((entry) => (entry.kind === "delegation" ? [entry] : [])),
     subMissions: missions.filter((item) => item.parentMissionId === mission.id),
@@ -194,16 +196,16 @@ export function ActivityPanel({
   const { view } = useDesktopState();
   const openConversation = useContext(OpenConversationContext);
   const [pending, setPending] = useState<string>();
-  const [taskError, setTaskError] = useState<string>();
+  const [conversationError, setConversationError] = useState<string>();
 
-  async function act(taskId: string, work: () => Promise<void>) {
-    setPending(taskId);
-    setTaskError(undefined);
+  async function act(conversationId: string, work: () => Promise<void>) {
+    setPending(conversationId);
+    setConversationError(undefined);
 
     try {
       await work();
     } catch (cause) {
-      setTaskError(userMessage(cause));
+      setConversationError(userMessage(cause));
     } finally {
       setPending(undefined);
     }
@@ -244,7 +246,9 @@ export function ActivityPanel({
     );
   }
 
-  const count = activity.tasks.length + activity.delegations.length + activity.subMissions.length;
+  const count =
+    activity.conversations.length + activity.delegations.length + activity.subMissions.length;
+
   const running = (missionId: string) =>
     view.status === "ready" &&
     view.snapshot.activity.some((entry) => entry.missionId === missionId);
@@ -256,38 +260,46 @@ export function ActivityPanel({
           <EmptyHeader>
             <EmptyTitle>Nothing handed off yet</EmptyTitle>
             <EmptyDescription>
-              Tasks and the missions this one starts show up here.
+              Conversations its agents start and the missions this one starts show up here.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
         <ScrollArea className="min-h-0 flex-1">
           <div className="space-y-5 p-3">
-            {activity.tasks.length > 0 && (
-              <ActivitySection title="Tasks" count={activity.tasks.length} Icon={IconChecklist}>
-                {activity.tasks.map((task) => {
-                  const agent = agentIdentity(task.assignee, agentLabel, bots);
-                  const status = taskWorkStatus(task);
-                  // SAFETY: a running task stops its run; a queued one stops before it starts.
+            {activity.conversations.length > 0 && (
+              <ActivitySection
+                title="Conversations"
+                count={activity.conversations.length}
+                Icon={IconBubbles}
+              >
+                {activity.conversations.map((conversation) => {
+                  const agent = agentIdentity(conversation.assignee, agentLabel, bots);
+                  const status = conversationWorkStatus(conversation);
+                  // SAFETY: a running conversation stops its run; a queued one stops before it starts.
                   const live =
-                    task.status === "running" ||
-                    task.status === "awaiting-approval" ||
-                    task.status === "ready";
+                    conversation.status === "running" ||
+                    conversation.status === "awaiting-approval" ||
+                    conversation.status === "ready";
 
-                  const restartable = task.status === "stopped" || task.status === "failed";
+                  const restartable =
+                    conversation.status === "stopped" || conversation.status === "failed";
 
                   return (
-                    <li key={task.id} className="flex min-w-0 items-center gap-1 pr-2">
+                    <li key={conversation.id} className="flex min-w-0 items-center gap-1 pr-2">
                       <button
                         type="button"
-                        aria-label={`Open task ${task.title}`}
-                        onClick={() => openConversation(task.threadId)}
+                        aria-label={`Open conversation ${conversation.title}`}
+                        onClick={() => openConversation(conversation.threadId)}
                         className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 px-3 py-2.5 text-left outline-none hover:bg-accent focus-visible:bg-accent"
                       >
                         <AgentAvatar avatar={agent.avatar} className="size-5 shrink-0" />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium" title={task.title}>
-                            {task.title}
+                          <span
+                            className="block truncate text-sm font-medium"
+                            title={conversation.title}
+                          >
+                            {conversation.title}
                           </span>
                           <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                             <span className="truncate">{agent.name} ·</span>
@@ -300,11 +312,11 @@ export function ActivityPanel({
                           type="button"
                           variant="outline"
                           size="xs"
-                          aria-label={`Stop task ${task.title}`}
-                          disabled={pending === task.id}
+                          aria-label={`Stop conversation ${conversation.title}`}
+                          disabled={pending === conversation.id}
                           onClick={() =>
-                            void act(task.id, () =>
-                              desktop.cancelRun(task.missionId, task.threadId),
+                            void act(conversation.id, () =>
+                              desktop.cancelRun(conversation.missionId, conversation.threadId),
                             )
                           }
                         >
@@ -316,10 +328,12 @@ export function ActivityPanel({
                           type="button"
                           variant="outline"
                           size="xs"
-                          aria-label={`Restart task ${task.title}`}
-                          disabled={pending === task.id}
+                          aria-label={`Restart conversation ${conversation.title}`}
+                          disabled={pending === conversation.id}
                           onClick={() =>
-                            void act(task.id, () => desktop.restartTask(task.missionId, task.id))
+                            void act(conversation.id, () =>
+                              desktop.restartConversation(conversation.missionId, conversation.id),
+                            )
                           }
                         >
                           Restart
@@ -330,9 +344,9 @@ export function ActivityPanel({
                 })}
               </ActivitySection>
             )}
-            {taskError && (
+            {conversationError && (
               <p role="alert" className="text-sm text-destructive">
-                {taskError}
+                {conversationError}
               </p>
             )}
             {activity.subMissions.length > 0 && (

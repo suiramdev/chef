@@ -29,8 +29,10 @@ import {
   Threads,
 } from "../controlled-pi";
 
-const spawn = (id: string, args: { prompt: string; projectId?: string | null }) =>
-  act(fauxToolCall("create_mission", args, { id }));
+const spawn = (
+  id: string,
+  args: { prompt: string; projectId?: string | null; subMission?: boolean },
+) => act(fauxToolCall("create_mission", args, { id }));
 
 const toolResult = (context: Context, callId: string) => {
   const result = context.messages.find(
@@ -108,7 +110,7 @@ await runPromise(
               }
 
               if (!context.messages.some((message) => message.role === "toolResult"))
-                return spawn("spawn", { prompt: childPrompt });
+                return spawn("spawn", { prompt: childPrompt, subMission: true });
 
               spawnResult = toolResult(context, "spawn");
 
@@ -188,7 +190,7 @@ await runPromise(
               );
 
               if (answered.length === 0)
-                return spawn("loose", { prompt: loosePrompt, projectId: null });
+                return spawn("loose", { prompt: loosePrompt, projectId: null, subMission: true });
 
               if (answered.length === 1)
                 return spawn("cellar", { prompt: cellarPrompt, projectId: cellarId });
@@ -229,10 +231,15 @@ await runPromise(
             assert.equal(loose.projectId, null);
             assert.equal(cellar.projectId, cellarId);
 
-            for (const spawnedChild of [loose, cellar]) {
-              assert.equal(spawnedChild.parentMissionId, splitter.id);
-              assert.equal(spawnedChild.effortAuto, true, "the child inherits Auto effort");
-            }
+            assert.equal(loose.parentMissionId, splitter.id, "a sub-mission links to its parent");
+            assert.equal(
+              cellar.parentMissionId,
+              null,
+              "without subMission it is a Mission of its own",
+            );
+
+            for (const spawnedChild of [loose, cellar])
+              assert.equal(spawnedChild.effortAuto, true, "the new Mission inherits Auto effort");
 
             assert.equal(
               (await missions()).length,
@@ -254,9 +261,10 @@ await runPromise(
               const answered = context.messages.filter((message) => message.role === "toolResult");
 
               if (answered.length === 0)
-                return spawn("ask-spawn-denied", { prompt: "Denied work." });
+                return spawn("ask-spawn-denied", { prompt: "Denied work.", subMission: true });
 
-              if (answered.length === 1) return spawn("ask-spawn", { prompt: askPrompt });
+              if (answered.length === 1)
+                return spawn("ask-spawn", { prompt: askPrompt, subMission: true });
 
               return reply("Asked twice.");
             };
@@ -336,7 +344,7 @@ await runPromise(
         );
 
         process.stdout.write(
-          "create_mission started child Missions with their parent's settings without waiting for their runs, asked first in ask mode, inherited Auto effort, refused an unknown Project, and the parent link survived a restart, archiving and the deletion of the parent and its Project.\n",
+          "create_mission started sub-missions and Missions of their own with their parent's settings without waiting for their runs, asked first in ask mode, inherited Auto effort, refused an unknown Project, and the parent link survived a restart, archiving and the deletion of the parent and its Project.\n",
         );
       }),
     (directory) =>

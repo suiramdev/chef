@@ -169,7 +169,7 @@ function MissionScreen({
     entries,
     mission,
     snapshot?.missions ?? [],
-    snapshot?.tasks ?? [],
+    snapshot?.agentConversations ?? [],
     threadId,
   );
 

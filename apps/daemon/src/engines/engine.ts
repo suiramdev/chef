@@ -2,6 +2,7 @@ import type {
   AgentAccount,
   AgentAccountStatus,
   AgentModel,
+  AgentTask,
   ApprovalMode,
   BotSkills,
   EffortLevel,
@@ -19,7 +20,7 @@ import type {
   AgentInterfaces,
   AgentManager,
   AgentMissions,
-  AgentTasks,
+  AgentConversations,
   AgentRequest,
 } from "../agents/request";
 import type { EngineOptionUnsupported } from "./options";
@@ -83,6 +84,7 @@ export type EngineEvent =
       readonly program: string;
     }
   | { readonly type: "interface.withdrawn"; readonly callId: string }
+  | { readonly type: "tasks.updated"; readonly tasks: ReadonlyArray<AgentTask> }
   | { readonly type: "tool.updated"; readonly activity: ToolActivity; readonly kind?: ToolKind }
   | {
       readonly type: "approval.requested";
@@ -146,7 +148,7 @@ export interface OpenSessionInput {
   readonly skills?: BotSkills;
   readonly agentManager?: AgentManager;
   readonly missions?: AgentMissions;
-  readonly tasks?: AgentTasks;
+  readonly conversations?: AgentConversations;
   readonly systemPrompt?: string;
   readonly instructions?: string;
   readonly tools?: readonly string[];

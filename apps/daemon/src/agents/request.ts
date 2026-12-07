@@ -6,7 +6,7 @@ import type {
   EffortDirection,
   EffortLevel,
   HarnessId,
-  MissionTaskAccess,
+  AgentConversationAccess,
   RunUsage,
   ToolActivity,
 } from "@chef/domain";
@@ -71,21 +71,27 @@ export interface AgentManager {
   remove(agent: string): Promise<AgentToolReply>;
 }
 
-// SAFETY: starts a Mission on behalf of the run that holds it, which becomes the new Mission's parent; projectId undefined keeps the parent's Project and null starts it without one.
-export interface AgentMissions {
-  start(prompt: string, projectId: string | null | undefined): Promise<AgentToolReply>;
+export interface AgentMissionRequest {
+  readonly prompt: string;
+  readonly projectId?: string | null;
+  readonly subMission: boolean;
 }
 
-export interface AgentTaskRequest {
+// SAFETY: starts a Mission on behalf of the run that holds it; a sub-mission takes that run's Mission as its parent. projectId undefined keeps the starting Mission's Project and null starts it without one.
+export interface AgentMissions {
+  start(request: AgentMissionRequest): Promise<AgentToolReply>;
+}
+
+export interface AgentConversationRequest {
   readonly title: string;
   readonly brief: string;
   readonly assignee: string;
-  readonly access: MissionTaskAccess;
+  readonly access: AgentConversationAccess;
 }
 
-// SAFETY: saves a task on behalf of the run that holds it and returns before the task runs; the task's result comes back to that run's thread as a new turn.
-export interface AgentTasks {
-  create(task: AgentTaskRequest): Promise<AgentToolReply>;
+// SAFETY: saves a conversation on behalf of the run that holds it and returns before the conversation runs; the conversation's result comes back to that run's thread as a new turn.
+export interface AgentConversations {
+  create(conversation: AgentConversationRequest): Promise<AgentToolReply>;
 }
 
 export interface AgentInterfaces {
@@ -138,7 +144,7 @@ export interface AgentRequest {
   skills?: BotSkills;
   agentManager?: AgentManager;
   missions?: AgentMissions;
-  tasks?: AgentTasks;
+  conversations?: AgentConversations;
   // SAFETY: a thread's run keeps its engine session open for the thread's next run; any other run closes its session when it ends.
   keep?: SessionKeep;
 }

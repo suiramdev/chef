@@ -36,8 +36,8 @@ import {
   Thread,
   ThreadName,
   MissionId,
-  MissionTask,
-  MissionTaskSummary,
+  AgentConversation,
+  AgentConversationSummary,
   MissionWorkspace,
 } from "@chef/domain";
 import { Cause, Effect, Exit, ManagedRuntime, Option, Schema, Struct } from "effect";
@@ -282,7 +282,7 @@ export interface Database {
     threadSettings: ThreadSettings;
     bots: ReadonlyArray<Bot>;
     defaultBotId: string | null;
-    tasks: ReadonlyArray<MissionTaskSummary>;
+    agentConversations: ReadonlyArray<AgentConversationSummary>;
   }>;
   setRephraseSettings(settings: RephraseSettings): Promise<void>;
   setThreadSettings(settings: ThreadSettings): Promise<void>;
@@ -368,7 +368,7 @@ export interface Database {
   updateDraft(draftId: string, draft: DraftContent): Promise<boolean>;
   deleteDraft(draftId: string): Promise<boolean>;
   markDraftLaunched(draftId: string, missionId: string): Promise<boolean>;
-  // SAFETY: omitting threadId runs in the Mission's primary thread, whose id is the Mission id. The run's first message delivers the results of `delivers`, the tasks marked delivered with it.
+  // SAFETY: omitting threadId runs in the Mission's primary thread, whose id is the Mission id. The run's first message delivers the results of `delivers`, the conversations marked delivered with it.
   beginThreadRun(
     mission: Mission,
     runId: string,
@@ -377,7 +377,7 @@ export interface Database {
     context: ThreadRunContext,
     threadId?: string,
     delivers?: ReadonlyArray<string>,
-    // SAFETY: who wrote the prompt when it isn't the user: an agent's task brief or task result.
+    // SAFETY: who wrote the prompt when it isn't the user: an agent's conversation brief or conversation result.
     author?: Author,
   ): Promise<ReadonlyArray<ThreadEvent>>;
   appendUserMessage(
@@ -418,35 +418,45 @@ export interface Database {
   setRunCheckpoint(runId: string, sessionId: string, checkpoint: string): Promise<void>;
   rewindThread(threadId: string, messageId: string): Promise<ThreadRewound>;
   interruptThreadRuns(): Promise<void>;
-  // SAFETY: saves the task with a thread of its own and records it in the creator's run, all at once.
-  createTask(
-    task: Omit<MissionTask, "threadId" | "status" | "result" | "createdAt" | "startedAt">,
+  // SAFETY: saves the conversation with a thread of its own and records it in the creator's run, all at once.
+  createConversation(
+    conversation: Omit<
+      AgentConversation,
+      "threadId" | "status" | "result" | "createdAt" | "startedAt"
+    >,
     creatorRunId: string,
-  ): Promise<{ task: MissionTask; event: ThreadEvent }>;
-  task(taskId: string): Promise<MissionTask | null>;
-  threadTask(threadId: string): Promise<MissionTask | null>;
-  // SAFETY: the tasks handed off from this thread, in the order they were created.
-  tasksCreatedIn(threadId: string): Promise<ReadonlyArray<MissionTask>>;
-  // SAFETY: atomically starts the Mission's next ready task, if fewer than the limit run; an edit task only when `edit` allows one and none runs.
-  claimTask(missionId: string, edit: boolean, limit: number): Promise<MissionTask | null>;
-  setTaskStatus(taskId: string, status: "ready" | "running" | "awaiting-approval"): Promise<void>;
-  finishTask(
-    taskId: string,
+  ): Promise<{ conversation: AgentConversation; event: ThreadEvent }>;
+  conversation(conversationId: string): Promise<AgentConversation | null>;
+  threadConversation(threadId: string): Promise<AgentConversation | null>;
+  // SAFETY: the conversations handed off from this thread, in the order they were created.
+  conversationsStartedIn(threadId: string): Promise<ReadonlyArray<AgentConversation>>;
+  // SAFETY: atomically starts the Mission's next ready conversation, if fewer than the limit run; an edit conversation only when `edit` allows one and none runs.
+  claimConversation(
+    missionId: string,
+    edit: boolean,
+    limit: number,
+  ): Promise<AgentConversation | null>;
+  setConversationStatus(
+    conversationId: string,
+    status: "ready" | "running" | "awaiting-approval",
+  ): Promise<void>;
+  finishConversation(
+    conversationId: string,
     status: "done" | "failed" | "stopped",
     result: string | null,
   ): Promise<boolean>;
-  // SAFETY: a finished task's thread took another turn (its own tasks reported back); that turn's answer becomes the task's result, to deliver again.
-  refreshTaskResult(taskId: string, result: string | null): Promise<boolean>;
-  // SAFETY: stops a task still waiting its turn; a running task stops through its run.
-  stopTask(missionId: string, taskId: string): Promise<boolean>;
-  restartTask(missionId: string, taskId: string): Promise<boolean>;
-  // SAFETY: the daemon stopped while these tasks ran; they go back to ready and resume in their saved engine session.
-  recoverTasks(): Promise<void>;
-  // SAFETY: finished tasks whose result hasn't reached their creator's thread yet.
-  undeliveredTasks(scope?: {
+  // SAFETY: a finished conversation's thread took another turn (its own conversations reported back); that turn's answer becomes the conversation's result, to deliver again.
+  refreshConversationResult(conversationId: string, result: string | null): Promise<boolean>;
+  // SAFETY: stops a conversation still waiting its turn; a running conversation stops through its run.
+  stopConversation(missionId: string, conversationId: string): Promise<boolean>;
+  restartConversation(missionId: string, conversationId: string): Promise<boolean>;
+  // SAFETY: the daemon stopped while these conversations ran; they go back to ready and resume in their saved engine session.
+  recoverConversations(): Promise<void>;
+  // SAFETY: finished conversations whose result hasn't reached their creator's thread yet.
+  undeliveredConversations(scope?: {
     readonly missionId?: string;
     readonly creatorThreadId?: string;
-  }): Promise<ReadonlyArray<MissionTask>>;
+  }): Promise<ReadonlyArray<AgentConversation>>;
   readyMissions(): Promise<ReadonlyArray<string>>;
   createTerminalSession(session: TerminalSession): Promise<void>;
   openDiffSession(missionId: string, repositoryId: string): Promise<DiffSession>;
@@ -624,7 +634,7 @@ function storedDevice(row: DeviceRow): StoredDevice {
 }
 
 // SAFETY: the highest user_version this build's migrations write; bump it with every new versioned step.
-export const schemaVersion = 19;
+export const schemaVersion = 20;
 
 export class NewerDatabaseError extends Error {
   override readonly name = "NewerDatabaseError";
@@ -1702,6 +1712,27 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`PRAGMA user_version = 19`;
             }
 
+            if ((named?.user_version ?? 0) < 20) {
+              yield* sql`ALTER TABLE mission_tasks RENAME TO agent_conversations`;
+              yield* sql`DROP INDEX IF EXISTS mission_tasks_one_editor`;
+              yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS agent_conversations_one_editor
+                ON agent_conversations (mission_id)
+                WHERE access = 'edit' AND status IN ('running', 'awaiting-approval')`;
+
+              yield* sql`UPDATE thread_events SET event = json_set(
+                  json_remove(event, '$.taskId', '$.taskThreadId'),
+                  '$.type', 'conversation-started',
+                  '$.conversationId', json_extract(event, '$.taskId'),
+                  '$.conversationThreadId', json_extract(event, '$.taskThreadId'))
+                WHERE json_extract(event, '$.type') = 'task-created'`;
+
+              yield* sql`UPDATE bots SET instructions = replace(instructions,
+                'Work for another agent goes out as a task with create_task; work that can ship as its own pull request goes to create_mission. Give each agent a self-contained brief with the goal, the relevant files and what done looks like, then end your turn: each task''s result comes back to you when it ends.',
+                'Work for another agent goes out as a conversation you start with start_conversation; work that can ship as its own pull request goes to create_mission. Give each agent a self-contained brief with the goal, the relevant files and what done looks like, then end your turn: each conversation''s result comes back to you when it ends.')`;
+
+              yield* sql`PRAGMA user_version = 20`;
+            }
+
             // SAFETY: YOLO is stored beside approval_mode as a boolean, with approval_mode kept at 'auto', so the column's CHECK (ask, auto) stays as it is and a build without YOLO reads the mission as auto. Idempotent and outside user_version, so it never competes for a version number with another branch.
             const missionColumns = (yield* sql<{
               name: string;
@@ -1804,12 +1835,12 @@ export async function openDatabase(filename: string): Promise<Database> {
       return row?.missionId ?? null;
     });
 
-  const taskColumns = `id, mission_id AS missionId, thread_id AS threadId,
+  const conversationColumns = `id, mission_id AS missionId, thread_id AS threadId,
     creator_thread_id AS creatorThreadId, creator_json AS creator, assignee_json AS assignee,
     above_json AS above, title, brief, access, status, result, created_at AS createdAt,
     started_at AS startedAt`;
 
-  type TaskRow = {
+  type ConversationRow = {
     id: string;
     missionId: string;
     threadId: string;
@@ -1826,21 +1857,22 @@ export async function openDatabase(filename: string): Promise<Database> {
     startedAt: string | null;
   };
 
-  const decodeTask = ({ creator, assignee, above, ...row }: TaskRow) =>
-    Schema.decodeUnknownSync(MissionTask)({
+  const decodeConversation = ({ creator, assignee, above, ...row }: ConversationRow) =>
+    Schema.decodeUnknownSync(AgentConversation)({
       ...row,
       creator: JSON.parse(creator),
       assignee: JSON.parse(assignee),
       above: JSON.parse(above),
     });
 
-  const readTasks = (where: Statement.Fragment) =>
+  const readConversations = (where: Statement.Fragment) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const rows = yield* sql<TaskRow>`SELECT ${sql.unsafe(taskColumns)} FROM mission_tasks
+      const rows =
+        yield* sql<ConversationRow>`SELECT ${sql.unsafe(conversationColumns)} FROM agent_conversations
         WHERE ${where} ORDER BY created_at, rowid`;
 
-      return rows.map(decodeTask);
+      return rows.map(decodeConversation);
     });
 
   const insertThreadEvent = (input: ThreadEventInput) =>
@@ -2162,12 +2194,14 @@ export async function openDatabase(filename: string): Promise<Database> {
             defaultBotId: string | null;
           }>`SELECT default_bot_id AS defaultBotId FROM brigade_settings WHERE singleton = 1`;
 
-          const tasks = (yield* readTasks(sql`1 = 1`)).map(Struct.omit(["brief", "result"]));
+          const agentConversations = (yield* readConversations(sql`1 = 1`)).map(
+            Struct.omit(["brief", "result"]),
+          );
 
           return {
             bots: yield* readBots,
             defaultBotId: brigade?.defaultBotId ?? null,
-            tasks,
+            agentConversations,
             drafts: Schema.decodeUnknownSync(Schema.Array(Draft))(drafts),
             machine,
             agentAccounts: Schema.decodeUnknownSync(Schema.Array(AgentAccount))(agentAccounts),
@@ -2648,7 +2682,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`DELETE FROM sessions WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM diff_sessions WHERE project_id = ${projectId}`;
               yield* sql`DELETE FROM thread_agent_sessions WHERE mission_id IN (${missions})`;
-              yield* sql`DELETE FROM mission_tasks WHERE mission_id IN (${missions})`;
+              yield* sql`DELETE FROM agent_conversations WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM thread_events WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM thread_runs WHERE mission_id IN (${missions})`;
               yield* sql`DELETE FROM threads WHERE mission_id IN (${missions})`;
@@ -2785,7 +2819,7 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`DELETE FROM sessions WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM diff_sessions WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM thread_agent_sessions WHERE mission_id IN ${missions}`;
-              yield* sql`DELETE FROM mission_tasks WHERE mission_id IN ${missions}`;
+              yield* sql`DELETE FROM agent_conversations WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM thread_events WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM thread_runs WHERE mission_id IN ${missions}`;
               yield* sql`DELETE FROM threads WHERE mission_id IN ${missions}`;
@@ -3018,7 +3052,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                   WHERE id = ${threadId}`;
 
                 if (delivers.length > 0)
-                  yield* sql`UPDATE mission_tasks SET delivered = 1
+                  yield* sql`UPDATE agent_conversations SET delivered = 1
                     WHERE id IN ${sql.in(delivers)} AND creator_thread_id = ${threadId}`;
 
                 return [
@@ -3470,7 +3504,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           );
         }),
       ),
-    createTask: (input, creatorRunId) =>
+    createConversation: (input, creatorRunId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -3483,7 +3517,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
               yield* ensurePrimaryThread(input.missionId);
               const now = new Date().toISOString();
-              const task = Schema.decodeUnknownSync(MissionTask)({
+              const conversation = Schema.decodeUnknownSync(AgentConversation)({
                 ...input,
                 threadId,
                 status: "ready",
@@ -3493,63 +3527,63 @@ export async function openDatabase(filename: string): Promise<Database> {
               });
 
               yield* sql`INSERT INTO threads (id, mission_id, name, created_at, last_activity_at, last_read_at)
-              VALUES (${threadId}, ${task.missionId}, ${task.title}, ${now}, ${now}, ${now})`;
+              VALUES (${threadId}, ${conversation.missionId}, ${conversation.title}, ${now}, ${now}, ${now})`;
 
-              yield* sql`INSERT INTO mission_tasks (id, mission_id, thread_id, creator_thread_id,
+              yield* sql`INSERT INTO agent_conversations (id, mission_id, thread_id, creator_thread_id,
                 creator_json, assignee_json, above_json, title, brief, access, status, created_at)
-              VALUES (${task.id}, ${task.missionId}, ${threadId}, ${task.creatorThreadId},
-                ${JSON.stringify(task.creator)}, ${JSON.stringify(task.assignee)},
-                ${JSON.stringify(task.above)}, ${task.title}, ${task.brief}, ${task.access},
+              VALUES (${conversation.id}, ${conversation.missionId}, ${threadId}, ${conversation.creatorThreadId},
+                ${JSON.stringify(conversation.creator)}, ${JSON.stringify(conversation.assignee)},
+                ${JSON.stringify(conversation.above)}, ${conversation.title}, ${conversation.brief}, ${conversation.access},
                 'ready', ${now})`;
 
               const event = yield* insertThreadEvent({
-                missionId: task.missionId,
+                missionId: conversation.missionId,
                 runId: creatorRunId,
-                type: "task-created",
-                taskId: task.id,
-                taskThreadId: threadId,
-                title: task.title,
-                assignee: task.assignee,
-                access: task.access,
+                type: "conversation-started",
+                conversationId: conversation.id,
+                conversationThreadId: threadId,
+                title: conversation.title,
+                assignee: conversation.assignee,
+                access: conversation.access,
               });
 
-              return { task, event };
+              return { conversation, event };
             }),
           );
         }),
       ),
-    task: (taskId) =>
+    conversation: (conversationId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
-          return (yield* readTasks(sql`id = ${taskId}`))[0] ?? null;
+          return (yield* readConversations(sql`id = ${conversationId}`))[0] ?? null;
         }),
       ),
-    threadTask: (threadId) =>
+    threadConversation: (threadId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
-          return (yield* readTasks(sql`thread_id = ${threadId}`))[0] ?? null;
+          return (yield* readConversations(sql`thread_id = ${threadId}`))[0] ?? null;
         }),
       ),
-    tasksCreatedIn: (threadId) =>
+    conversationsStartedIn: (threadId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
-          return yield* readTasks(sql`creator_thread_id = ${threadId}`);
+          return yield* readConversations(sql`creator_thread_id = ${threadId}`);
         }),
       ),
-    claimTask: (missionId, edit, limit) =>
+    claimConversation: (missionId, edit, limit) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
-              const active = (yield* sql<{ access: string }>`SELECT access FROM mission_tasks
+              const active = (yield* sql<{ access: string }>`SELECT access FROM agent_conversations
                 WHERE mission_id = ${missionId} AND status IN ('running', 'awaiting-approval')`).map(
                 (row) => row.access,
               );
@@ -3557,10 +3591,10 @@ export async function openDatabase(filename: string): Promise<Database> {
               if (active.length >= limit) return null;
               const editing = edit && !active.includes("edit");
               const [next] =
-                yield* sql<TaskRow>`SELECT ${sql.unsafe(taskColumns)} FROM mission_tasks
+                yield* sql<ConversationRow>`SELECT ${sql.unsafe(conversationColumns)} FROM agent_conversations
                 WHERE mission_id = ${missionId} AND status = 'ready'
                   AND (access = 'read' OR (${editing ? 1 : 0} = 1 AND id = (
-                    SELECT id FROM mission_tasks WHERE mission_id = ${missionId}
+                    SELECT id FROM agent_conversations WHERE mission_id = ${missionId}
                       AND access = 'edit' AND status = 'ready'
                     ORDER BY created_at, rowid LIMIT 1)))
                 ORDER BY created_at, rowid LIMIT 1`;
@@ -3568,86 +3602,86 @@ export async function openDatabase(filename: string): Promise<Database> {
               if (!next) return null;
 
               const startedAt = new Date().toISOString();
-              const claimed = yield* sql`UPDATE mission_tasks
+              const claimed = yield* sql`UPDATE agent_conversations
                 SET status = 'running', started_at = ${startedAt}
                 WHERE id = ${next.id} AND status = 'ready' RETURNING id`;
 
               return claimed.length > 0
-                ? decodeTask({ ...next, status: "running", startedAt })
+                ? decodeConversation({ ...next, status: "running", startedAt })
                 : null;
             }),
           );
         }),
       ),
-    setTaskStatus: (taskId, status) =>
+    setConversationStatus: (conversationId, status) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          // SAFETY: a task sent back to ready hasn't started, so it loses its start time.
-          yield* sql`UPDATE mission_tasks SET status = ${status},
+          // SAFETY: a conversation sent back to ready hasn't started, so it loses its start time.
+          yield* sql`UPDATE agent_conversations SET status = ${status},
               started_at = CASE WHEN ${status} = 'ready' THEN NULL ELSE started_at END
-            WHERE id = ${taskId} AND status IN ('running', 'awaiting-approval')`;
+            WHERE id = ${conversationId} AND status IN ('running', 'awaiting-approval')`;
         }),
       ),
-    finishTask: (taskId, status, result) =>
+    finishConversation: (conversationId, status, result) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const finished = yield* sql`UPDATE mission_tasks
+          const finished = yield* sql`UPDATE agent_conversations
             SET status = ${status}, result = ${result}, delivered = 0
-            WHERE id = ${taskId} AND status IN ('running', 'awaiting-approval') RETURNING id`;
+            WHERE id = ${conversationId} AND status IN ('running', 'awaiting-approval') RETURNING id`;
 
           return finished.length > 0;
         }),
       ),
-    refreshTaskResult: (taskId, result) =>
+    refreshConversationResult: (conversationId, result) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const refreshed = yield* sql`UPDATE mission_tasks
+          const refreshed = yield* sql`UPDATE agent_conversations
             SET status = 'done', result = ${result}, delivered = 0
-            WHERE id = ${taskId} AND status IN ('done', 'failed') RETURNING id`;
+            WHERE id = ${conversationId} AND status IN ('done', 'failed') RETURNING id`;
 
           return refreshed.length > 0;
         }),
       ),
-    stopTask: (missionId, taskId) =>
+    stopConversation: (missionId, conversationId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const stopped = yield* sql`UPDATE mission_tasks SET status = 'stopped'
-            WHERE id = ${taskId} AND mission_id = ${missionId} AND status = 'ready' RETURNING id`;
+          const stopped = yield* sql`UPDATE agent_conversations SET status = 'stopped'
+            WHERE id = ${conversationId} AND mission_id = ${missionId} AND status = 'ready' RETURNING id`;
 
           return stopped.length > 0;
         }),
       ),
-    restartTask: (missionId, taskId) =>
+    restartConversation: (missionId, conversationId) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const restarted = yield* sql`UPDATE mission_tasks
+          const restarted = yield* sql`UPDATE agent_conversations
             SET status = 'ready', result = NULL, delivered = 0, started_at = NULL
-            WHERE id = ${taskId} AND mission_id = ${missionId}
+            WHERE id = ${conversationId} AND mission_id = ${missionId}
               AND status IN ('stopped', 'failed')
             RETURNING id`;
 
           return restarted.length > 0;
         }),
       ),
-    recoverTasks: () =>
+    recoverConversations: () =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE mission_tasks SET status = 'ready'
+          yield* sql`UPDATE agent_conversations SET status = 'ready'
             WHERE status IN ('running', 'awaiting-approval')`;
         }),
       ),
-    undeliveredTasks: ({ missionId, creatorThreadId } = {}) =>
+    undeliveredConversations: ({ missionId, creatorThreadId } = {}) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
-          return yield* readTasks(
+          return yield* readConversations(
             sql.and([
               sql`status IN ('done', 'failed') AND delivered = 0`,
               ...(missionId === undefined ? [] : [sql`mission_id = ${missionId}`]),
@@ -3664,7 +3698,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           const sql = yield* SqlClient.SqlClient;
 
           return (yield* sql<{ missionId: string }>`SELECT DISTINCT mission_id AS missionId
-            FROM mission_tasks WHERE status = 'ready'`).map((row) => row.missionId);
+            FROM agent_conversations WHERE status = 'ready'`).map((row) => row.missionId);
         }),
       ),
     createTerminalSession: (input) =>

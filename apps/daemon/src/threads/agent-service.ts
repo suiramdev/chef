@@ -22,7 +22,7 @@ import {
   type AgentManager,
   type AgentMissions,
   type AgentRequest,
-  type AgentTasks,
+  type AgentConversations,
 } from "../agents/request";
 import type { runEngineTurn } from "../agents/run";
 import type { McpScope } from "../engines/pi/mcp";
@@ -58,7 +58,7 @@ export interface AgentHost {
   readonly runTurn: typeof runEngineTurn;
   readonly agentManager?: AgentManager;
   missions(run: LiveRun): AgentMissions;
-  tasks(run: LiveRun): AgentTasks;
+  conversations(run: LiveRun): AgentConversations;
   closing(): boolean;
   permission(run: LiveRun, policy: ApprovalPolicy): AgentRequest["onApproval"];
   emit(run: LiveRun, events: readonly EventBody[]): Promise<void>;
@@ -95,7 +95,7 @@ function rosterLine(roster: ReadonlyArray<Bot>): string {
 }
 
 const handOffLine =
-  "Work for another agent goes to it as a task with create_task. Work that can ship as its own pull request goes to create_mission. Only your own messages answer the user.";
+  "Work for another agent goes to it as a conversation with start_conversation. Work that can ship as its own pull request goes to create_mission. Only your own messages answer the user.";
 
 function botInstructions(bot: Bot, roster: ReadonlyArray<Bot>): string {
   return [
@@ -154,7 +154,7 @@ export class AgentService {
       await this.host.runTurn(
         {
           ...this.launch(child.run, stage, bot),
-          tasks: this.host.tasks(child.run),
+          conversations: this.host.conversations(child.run),
           resume,
           keep: {
             sessions: this.host.sessions,
