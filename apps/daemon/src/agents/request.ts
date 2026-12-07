@@ -6,6 +6,7 @@ import type {
   EffortDirection,
   EffortLevel,
   HarnessId,
+  MissionTaskAccess,
   RunUsage,
   ToolActivity,
 } from "@chef/domain";
@@ -47,17 +48,6 @@ export interface AgentToolReply {
 
 export const refuse = (text: string): AgentToolReply => ({ text, isError: true });
 
-export interface AgentConsult {
-  description: string;
-  roster: readonly string[];
-  ask(
-    agent: string,
-    message: string,
-    signal: AbortSignal | undefined,
-    callId: string,
-  ): Promise<AgentToolReply>;
-}
-
 export type AgentSettings = Pick<
   Bot,
   | "name"
@@ -84,6 +74,18 @@ export interface AgentManager {
 // SAFETY: starts a Mission on behalf of the run that holds it, which becomes the new Mission's parent; projectId undefined keeps the parent's Project and null starts it without one.
 export interface AgentMissions {
   start(prompt: string, projectId: string | null | undefined): Promise<AgentToolReply>;
+}
+
+export interface AgentTaskRequest {
+  readonly title: string;
+  readonly brief: string;
+  readonly assignee: string;
+  readonly access: MissionTaskAccess;
+}
+
+// SAFETY: saves a task on behalf of the run that holds it and returns before the task runs; the task's result comes back to that run's thread as a new turn.
+export interface AgentTasks {
+  create(task: AgentTaskRequest): Promise<AgentToolReply>;
 }
 
 export interface AgentInterfaces {
@@ -129,7 +131,6 @@ export interface AgentRequest {
   onUsage?(report: RunUsage | null, sessionId: string | null): Promise<void>;
   onApproval(request: AgentApprovalRequest): Promise<AgentApprovalDecision>;
   tools?: readonly string[];
-  agents?: AgentConsult;
   interfaces?: AgentInterfaces;
   effortControl?: AgentEffortControl;
   messaging?: boolean;
@@ -137,6 +138,7 @@ export interface AgentRequest {
   skills?: BotSkills;
   agentManager?: AgentManager;
   missions?: AgentMissions;
+  tasks?: AgentTasks;
   // SAFETY: a thread's run keeps its engine session open for the thread's next run; any other run closes its session when it ends.
   keep?: SessionKeep;
 }

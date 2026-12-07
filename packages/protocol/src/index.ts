@@ -65,6 +65,7 @@ import {
   Thread,
   UUID,
   MissionActivity,
+  MissionTaskSummary,
   MissionId,
   PullRequest,
   PullRequestMergeMethod,
@@ -97,6 +98,7 @@ export const Snapshot = Schema.Struct({
   drafts: Schema.Array(Draft),
   draftAssists: Schema.Array(DraftAssist),
   activity: Schema.Array(MissionActivity),
+  tasks: Schema.Array(MissionTaskSummary),
   lastProjectId: Schema.NullOr(ProjectId),
   lastMissionId: Schema.NullOr(MissionId),
   projectsDirectory: Schema.String,
@@ -455,6 +457,7 @@ export const ThreadCommand = Schema.Union([
     answers: Schema.optional(Schema.Record(Schema.String, Schema.String)),
     scope: Schema.optional(Schema.Literals(["once", "always"])),
   }),
+  Schema.Struct({ type: Schema.Literal("restart-task"), missionId: UUID, taskId: UUID }),
   Schema.Struct({ type: Schema.Literal("agent-account-status"), agentAccountId: UUID }),
 ]);
 
@@ -649,7 +652,7 @@ export const PiExtensionCommand = Schema.Union([
 
 export type PiExtensionCommand = typeof PiExtensionCommand.Type;
 
-export const protocolVersion = 5;
+export const protocolVersion = 6;
 
 export const CommandScope = Schema.Literals(["read", "operate", "git", "terminal", "admin"]);
 
@@ -1015,6 +1018,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "resume-queued-prompts": "operate",
   "clear-queued-prompts": "operate",
   "respond-approval": "operate",
+  "restart-task": "operate",
   "stage-attachment": "operate",
   "refresh-mission": "operate",
   "rename-mission": "operate",

@@ -118,7 +118,6 @@ export function runEngineTurn<A, E>(
                 : undefined,
             })),
           ),
-          agents: driver.capabilities.tools.delegation ? request.agents : undefined,
           effortControl: request.effortControl,
           messaging: request.messaging,
           systemPrompt: request.systemPrompt,
@@ -130,6 +129,7 @@ export function runEngineTurn<A, E>(
           skills: request.skills,
           agentManager: request.agentManager,
           missions: request.missions,
+          tasks: request.tasks,
         };
 
         const session = yield* (

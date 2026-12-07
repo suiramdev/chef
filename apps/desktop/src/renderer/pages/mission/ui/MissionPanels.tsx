@@ -1,6 +1,5 @@
 import { IconAgents } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgents";
 import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
-import { IconBubbles } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbles";
 import { IconChecklist } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChecklist";
 import { IconChevronLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronLeft";
 import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
@@ -8,7 +7,14 @@ import { IconConsole } from "@central-icons-react/round-outlined-radius-3-stroke
 import { IconCrossSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossSmall";
 import { IconDifferenceModified } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDifferenceModified";
 import { IconForkCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconForkCode";
-import type { Bot, Mission, Project, Session, TerminalSession } from "@chef/domain";
+import type {
+  Bot,
+  Mission,
+  MissionTaskSummary,
+  Project,
+  Session,
+  TerminalSession,
+} from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
@@ -20,7 +26,7 @@ import {
   SelectValue,
 } from "@chef/ui/components/select";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ComponentType, type ReactNode } from "react";
 
 import { missionStatus, MissionStatusIcon } from "../../../entities/mission";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
@@ -31,10 +37,10 @@ import type { Delegation, ThreadProjection } from "../model/thread-projection";
 import { useMissionPrompt } from "../model/use-mission-prompt";
 import { missionForge, useMissionPullRequests } from "../model/use-mission-pull-requests";
 import {
-  activityHandOffs,
-  handOffAgents,
-  HandOffConversation,
-  handOffStatus,
+  agentIdentity,
+  DelegatedRunSteps,
+  OpenConversationContext,
+  taskWorkStatus,
   WorkStatus,
 } from "./AgentTraces";
 import { MissionChanges } from "./MissionChanges";
@@ -147,7 +153,8 @@ function PanelTitle({ panel, count }: { panel: MissionPanel; count?: number }) {
 }
 
 export type ActivityState = {
-  conversations: Delegation[];
+  tasks: MissionTaskSummary[];
+  delegations: Delegation[];
   subMissions: Mission[];
 };
 
@@ -156,15 +163,15 @@ export function missionActivity(
   entries: ThreadProjection["entries"],
   mission: Mission,
   missions: ReadonlyArray<Mission>,
+  tasks: ReadonlyArray<MissionTaskSummary>,
+  threadId: string | undefined,
 ): ActivityState {
   return {
-    conversations: entries.flatMap((entry) =>
-      entry.kind === "delegation"
-        ? [entry]
-        : entry.kind === "activity"
-          ? activityHandOffs(entry)
-          : [],
+    // SAFETY: the tasks this conversation handed off, in the order they were created.
+    tasks: tasks.filter(
+      (task) => task.missionId === mission.id && task.creatorThreadId === threadId,
     ),
+    delegations: entries.flatMap((entry) => (entry.kind === "delegation" ? [entry] : [])),
     subMissions: missions.filter((item) => item.parentMissionId === mission.id),
   };
 }
@@ -185,14 +192,29 @@ export function ActivityPanel({
   onClose(): void;
 }) {
   const { view } = useDesktopState();
-  const opened = activity.conversations.find((delegation) => delegation.id === selected);
+  const openConversation = useContext(OpenConversationContext);
+  const [pending, setPending] = useState<string>();
+  const [taskError, setTaskError] = useState<string>();
+
+  async function act(taskId: string, work: () => Promise<void>) {
+    setPending(taskId);
+    setTaskError(undefined);
+
+    try {
+      await work();
+    } catch (cause) {
+      setTaskError(userMessage(cause));
+    } finally {
+      setPending(undefined);
+    }
+  }
+
+  const opened = activity.delegations.find((delegation) => delegation.id === selected);
 
   if (opened) {
-    const agents = handOffAgents(opened, agentLabel, bots);
-
     return (
       <SidePanel
-        label="Agent conversation"
+        label="Delegated mission"
         onClose={onClose}
         header={
           <>
@@ -205,24 +227,24 @@ export function ActivityPanel({
             >
               <IconChevronLeft aria-hidden="true" />
             </Button>
-            <PairedAvatars agents={agents} />
+            <IconAgents aria-hidden="true" className="size-5 shrink-0" />
             <h2 className="min-w-0 truncate text-sm font-medium" title={opened.mission}>
               {opened.mission}
             </h2>
-            <WorkStatus status={handOffStatus(opened)} />
+            <WorkStatus status={opened.status} />
           </>
         }
       >
         <ScrollArea className="min-h-0 flex-1">
           <div className="p-3">
-            <HandOffConversation delegation={opened} agentLabel={agentLabel} bots={bots} />
+            <DelegatedRunSteps delegation={opened} />
           </div>
         </ScrollArea>
       </SidePanel>
     );
   }
 
-  const count = activity.conversations.length + activity.subMissions.length;
+  const count = activity.tasks.length + activity.delegations.length + activity.subMissions.length;
   const running = (missionId: string) =>
     view.status === "ready" &&
     view.snapshot.activity.some((entry) => entry.missionId === missionId);
@@ -234,13 +256,85 @@ export function ActivityPanel({
           <EmptyHeader>
             <EmptyTitle>Nothing handed off yet</EmptyTitle>
             <EmptyDescription>
-              Conversations between agents and the missions this one starts show up here.
+              Tasks and the missions this one starts show up here.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
         <ScrollArea className="min-h-0 flex-1">
           <div className="space-y-5 p-3">
+            {activity.tasks.length > 0 && (
+              <ActivitySection title="Tasks" count={activity.tasks.length} Icon={IconChecklist}>
+                {activity.tasks.map((task) => {
+                  const agent = agentIdentity(task.assignee, agentLabel, bots);
+                  const status = taskWorkStatus(task);
+                  // SAFETY: a running task stops its run; a queued one stops before it starts.
+                  const live =
+                    task.status === "running" ||
+                    task.status === "awaiting-approval" ||
+                    task.status === "ready";
+
+                  const restartable = task.status === "stopped" || task.status === "failed";
+
+                  return (
+                    <li key={task.id} className="flex min-w-0 items-center gap-1 pr-2">
+                      <button
+                        type="button"
+                        aria-label={`Open task ${task.title}`}
+                        onClick={() => openConversation(task.threadId)}
+                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 px-3 py-2.5 text-left outline-none hover:bg-accent focus-visible:bg-accent"
+                      >
+                        <AgentAvatar avatar={agent.avatar} className="size-5 shrink-0" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium" title={task.title}>
+                            {task.title}
+                          </span>
+                          <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                            <span className="truncate">{agent.name} ·</span>
+                            <WorkStatus status={status} />
+                          </span>
+                        </span>
+                      </button>
+                      {live && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          aria-label={`Stop task ${task.title}`}
+                          disabled={pending === task.id}
+                          onClick={() =>
+                            void act(task.id, () =>
+                              desktop.cancelRun(task.missionId, task.threadId),
+                            )
+                          }
+                        >
+                          Stop
+                        </Button>
+                      )}
+                      {restartable && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          aria-label={`Restart task ${task.title}`}
+                          disabled={pending === task.id}
+                          onClick={() =>
+                            void act(task.id, () => desktop.restartTask(task.missionId, task.id))
+                          }
+                        >
+                          Restart
+                        </Button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ActivitySection>
+            )}
+            {taskError && (
+              <p role="alert" className="text-sm text-destructive">
+                {taskError}
+              </p>
+            )}
             {activity.subMissions.length > 0 && (
               <ActivitySection
                 title="Sub-missions"
@@ -275,42 +369,36 @@ export function ActivityPanel({
                 })}
               </ActivitySection>
             )}
-            {activity.conversations.length > 0 && (
+            {activity.delegations.length > 0 && (
               <ActivitySection
-                title="Agent conversations"
-                count={activity.conversations.length}
-                Icon={IconBubbles}
+                title="Delegated missions"
+                count={activity.delegations.length}
+                Icon={IconAgents}
               >
-                {activity.conversations.map((delegation) => {
-                  const agents = handOffAgents(delegation, agentLabel, bots);
-
-                  return (
-                    <li key={delegation.id}>
-                      <button
-                        type="button"
-                        onClick={() => onSelect(delegation.id)}
-                        className="flex w-full min-w-0 cursor-pointer items-center gap-3 px-3 py-2.5 text-left outline-none hover:bg-accent focus-visible:bg-accent"
-                      >
-                        <PairedAvatars agents={agents} />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">
-                            {agents
-                              ? `${agents.requester.name} → ${agents.agent.name}`
-                              : "Delegated mission"}
-                          </span>
-                          <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                            <span className="min-w-0 truncate">“{delegation.mission}”</span>
-                            <WorkStatus status={handOffStatus(delegation)} />
-                          </span>
+                {activity.delegations.map((delegation) => (
+                  <li key={delegation.id}>
+                    <button
+                      type="button"
+                      onClick={() => onSelect(delegation.id)}
+                      className="flex w-full min-w-0 cursor-pointer items-center gap-3 px-3 py-2.5 text-left outline-none hover:bg-accent focus-visible:bg-accent"
+                    >
+                      <IconAgents aria-hidden="true" className="size-5 shrink-0" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium">
+                          Delegated mission
                         </span>
-                        <IconChevronRight
-                          aria-hidden="true"
-                          className="size-4 shrink-0 text-muted-foreground"
-                        />
-                      </button>
-                    </li>
-                  );
-                })}
+                        <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                          <span className="min-w-0 truncate">“{delegation.mission}”</span>
+                          <WorkStatus status={delegation.status} />
+                        </span>
+                      </span>
+                      <IconChevronRight
+                        aria-hidden="true"
+                        className="size-4 shrink-0 text-muted-foreground"
+                      />
+                    </button>
+                  </li>
+                ))}
               </ActivitySection>
             )}
           </div>
@@ -340,17 +428,6 @@ function ActivitySection({
       </h3>
       <ul className="divide-y overflow-hidden rounded-lg border">{children}</ul>
     </section>
-  );
-}
-
-function PairedAvatars({ agents }: { agents: ReturnType<typeof handOffAgents> }) {
-  if (!agents) return <IconAgents aria-hidden="true" className="size-5 shrink-0" />;
-
-  return (
-    <span aria-hidden="true" className="flex shrink-0 items-center -space-x-1">
-      <AgentAvatar avatar={agents.requester.avatar} className="size-5" />
-      <AgentAvatar avatar={agents.agent.avatar} className="size-5" />
-    </span>
   );
 }
 

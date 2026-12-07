@@ -16,7 +16,6 @@ import type {
   AgentApprovalAction,
   AgentApprovalDecision,
   AgentApprovalRequest,
-  AgentConsult,
   AgentEffortControl,
   AgentInterfaces,
   AgentRequest,
@@ -49,7 +48,6 @@ const chefNames: ReadonlyMap<string, string> = new Map(
 );
 
 const questionToolName = "ask_user_question";
-const consultToolName = "ask_agent";
 const effortToolName = "set_effort";
 export const resultToolName = "submit_result";
 export const messageToolName = "send_message";
@@ -63,7 +61,6 @@ const searchTools: ReadonlySet<string> = new Set(["grep", "find"]);
 
 // SAFETY: showing an interface only adds to the thread, so, like the reference, it never waits on an approval.
 const answeredTools: ReadonlySet<string> = new Set([
-  consultToolName,
   questionToolName,
   resultToolName,
   effortToolName,
@@ -95,10 +92,6 @@ const EffortRequest = Schema.Struct({
 });
 
 const decodeEffortRequest = Schema.decodeUnknownEffect(EffortRequest);
-
-const Consultation = Schema.Struct({ agent: Schema.String, message: Schema.String });
-
-const decodeConsultation = Schema.decodeUnknownEffect(Consultation);
 
 const ShownInterface = Schema.Struct({
   title: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(interfaceTitleLimit)),
@@ -276,39 +269,6 @@ export const questionTool = (bridge: ChefBridge): PiTool => ({
           ),
           details: undefined,
         };
-      }),
-    ),
-});
-
-export const consultTool = (agents: AgentConsult): PiTool => ({
-  name: consultToolName,
-  label: "Ask agent",
-  description: agents.description,
-  promptSnippet: "Ask another agent of this chat for an answer, or hand it part of the work.",
-  parameters: {
-    type: "object",
-    additionalProperties: false,
-    required: ["agent", "message"],
-    properties: {
-      agent: {
-        type: "string",
-        enum: [...agents.roster],
-        description: "The agent to ask, by name.",
-      },
-      message: {
-        type: "string",
-        description:
-          "Your question or request, self-contained: the agent reads this message and the chat, not your own reasoning.",
-      },
-    },
-  },
-  execute: (toolCallId, params, signal) =>
-    runPromise(
-      Effect.gen(function* () {
-        const { agent, message } = yield* decodeConsultation(params);
-        const result = yield* Effect.promise(() => agents.ask(agent, message, signal, toolCallId));
-
-        return toolReply(result);
       }),
     ),
 });

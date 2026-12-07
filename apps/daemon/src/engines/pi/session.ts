@@ -33,7 +33,6 @@ import { EngineOptionUnsupported } from "../options";
 import { agentTools } from "./agent-tools";
 import {
   chefExtension,
-  consultTool,
   effortTool,
   messageTool,
   messageToolName,
@@ -59,7 +58,7 @@ import {
   piUsage,
   PiTurnOutcome,
 } from "./messages";
-import { missionTool } from "./mission-tools";
+import { missionTool, taskTool } from "./mission-tools";
 import type { PiAgentSession, PiImage, PiModel } from "./sdk";
 import { piToolNames, findModel, thinkingLevel } from "./session-models";
 
@@ -274,13 +273,13 @@ export const openPiSession = (
     const customTools = [
       ...(isRestrictedRun ? [] : [questionTool(bridge)]),
       ...(messaging ? [messageTool({ send: gateSentMessage })] : []),
-      ...(input.agents && input.agents.roster.length > 0 ? [consultTool(input.agents)] : []),
       ...(input.interfaces
         ? [referenceTool(input.interfaces), showTool(input.interfaces, streamedInterfaces)]
         : []),
       ...(effortControl ? [effortTool(effortControl)] : []),
       ...(input.agentManager && extensions ? agentTools(input.agentManager) : []),
       ...(input.missions && extensions ? [missionTool(input.missions)] : []),
+      ...(input.tasks && extensions ? [taskTool(input.tasks)] : []),
       ...(input.schema
         ? [
             resultTool(input.schema, (value) => {
