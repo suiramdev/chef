@@ -121,7 +121,6 @@
   "apps/desktop/src/renderer/app/PageTabs.tsx": 2,
   "apps/desktop/src/renderer/app/router.tsx": 1,
   "apps/desktop/src/renderer/entities/agent-model/model/models.ts": 2,
-  "apps/desktop/src/renderer/entities/mission/ui/MissionStatusIcon.tsx": 1,
   "apps/desktop/src/renderer/features/select-model/model/provider-entries.ts": 3,
   "apps/desktop/src/renderer/features/select-model/model/selection.ts": 2,
   "apps/desktop/src/renderer/features/select-model/ui/ModelSelector.tsx": 4,
