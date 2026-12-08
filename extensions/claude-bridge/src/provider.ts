@@ -3,13 +3,7 @@ import { homedir } from "node:os";
 import { delimiter } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
-import {
-  query,
-  type Options,
-  type Query,
-  type SDKMessage,
-  type SDKUserMessage,
-} from "@anthropic-ai/claude-agent-sdk";
+import type { Options, Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import {
   calculateCost,
   createAssistantMessageEventStream,
@@ -35,6 +29,7 @@ import {
   type AnthropicMessage,
   type AnthropicRequest,
 } from "./request";
+import { claudeQuery, claudeSdk, type ClaudeSdk } from "./sdk";
 import { transcript, transcriptStore } from "./transcript";
 
 interface Session {
@@ -644,19 +639,6 @@ class Run {
   }
 }
 
-const sdkVersionVariable = "CLAUDE_AGENT_SDK_VERSION";
-
-function isolatedQuery(parameters: Parameters<typeof query>[0]): Query {
-  const before = process.env[sdkVersionVariable];
-
-  try {
-    return query(parameters);
-  } finally {
-    if (before === undefined) delete process.env[sdkVersionVariable];
-    else process.env[sdkVersionVariable] = before;
-  }
-}
-
 function abortOn(run: Run, turn: Turn, signal: AbortSignal | undefined): void {
   if (!signal) return;
 
@@ -709,6 +691,7 @@ function thinking(request: AnthropicRequest): Pick<Options, "thinking" | "effort
 }
 
 function startRun(
+  sdk: ClaudeSdk,
   current: Session,
   model: Model<Api>,
   request: AnthropicRequest,
@@ -757,7 +740,7 @@ function startRun(
       ...thinking(request),
     };
 
-    return { piName: bridged.piName, query: isolatedQuery({ prompt, options: settings }) };
+    return { piName: bridged.piName, query: claudeQuery(sdk, { prompt, options: settings }) };
   });
 
   run.turn = turn;
@@ -802,8 +785,8 @@ export function streamClaude(
   const turn = new Turn(stream, model, options);
   const current = session(options?.sessionId ?? "");
 
-  void anthropicRequest(model, context, options).then(
-    (request) => {
+  void Promise.all([anthropicRequest(model, context, options), claudeSdk()]).then(
+    ([request, sdk]) => {
       const run = current.run;
 
       if (run && continues(run, model, request)) {
@@ -815,7 +798,7 @@ export function streamClaude(
       run?.fail("A new request replaced this one.", "aborted");
 
       try {
-        startRun(current, model, request, turn, options);
+        startRun(sdk, current, model, request, turn, options);
       } catch (cause) {
         turn.error("error", cause instanceof Error ? cause.message : String(cause));
       }
