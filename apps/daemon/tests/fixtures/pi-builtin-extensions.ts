@@ -32,7 +32,13 @@ const decodeLogEntry = Schema.decodeUnknownSync(
     Schema.Struct({
       args: Schema.optional(Schema.Array(Schema.String)),
       cwd: Schema.optional(Schema.String),
-      prompt: Schema.optional(Schema.String),
+      system: Schema.optional(Schema.Array(Schema.String)),
+      history: Schema.optional(
+        Schema.Array(Schema.Struct({ role: Schema.String, text: Schema.String })),
+      ),
+      tools: Schema.optional(
+        Schema.Array(Schema.Struct({ name: Schema.String, schema: Schema.Json })),
+      ),
       result: Schema.optional(Schema.String),
     }),
   ),
@@ -41,7 +47,8 @@ const decodeLogEntry = Schema.decodeUnknownSync(
 const shelfToken = "jars-of-quince-7731";
 
 const fakeClaude = (node: string, log: string) => `#!${node}
-const { appendFileSync } = require("node:fs");
+const { appendFileSync, readdirSync, readFileSync } = require("node:fs");
+const { join } = require("node:path");
 const log = (entry) => appendFileSync(${JSON.stringify(log)}, JSON.stringify(entry) + "\\n");
 const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
 const session = "5d6f2f0e-6a4b-4c1e-9e8b-2b1f7a3c9d10";
@@ -58,22 +65,21 @@ const mcp = (message) => new Promise((resolve) => {
   send({ type: "control_request", request_id: id, request: { subtype: "mcp_message", server_name: "pi", message } });
 });
 
-async function turn(prompt) {
-  log({ prompt });
-  frame({ type: "system", subtype: "init" });
-  event({ type: "message_start", message: { id: "msg_tool", usage: { input_tokens: 12, output_tokens: 0 } } });
-  event({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "toolu_shelf", name: "mcp__pi__read", input: {} } });
-  event({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify({ path: "shelf.txt" }) } });
-  event({ type: "content_block_stop", index: 0 });
-  event({ type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 8 } });
-  event({ type: "message_stop" });
+const text = (content) => typeof content === "string" ? content : content.map((block) => block.text ?? (block.type === "tool_use" ? "tool_use:" + block.name : block.type === "tool_result" ? "tool_result:" + text(block.content ?? "") : "")).join("");
 
-  await mcp({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake-claude", version: "1.0.0" } } });
-  const called = await mcp({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "read", arguments: { path: "shelf.txt" }, _meta: { "claudecode/toolUseId": "toolu_shelf" } } });
-  const result = (called.result?.content ?? []).map((block) => block.text ?? "").join("");
-  log({ result });
+function history() {
+  const id = process.argv.find((arg) => arg.startsWith("--resume=")).slice("--resume=".length);
+  const projects = join(process.env.CLAUDE_CONFIG_DIR, "projects");
+  for (const project of readdirSync(projects)) {
+    const file = join(projects, project, id + ".jsonl");
+    try {
+      return readFileSync(file, "utf8").trim().split("\\n").map((line) => JSON.parse(line)).filter((record) => record.type === "user" || record.type === "assistant").map((record) => ({ role: record.type, text: text(record.message.content) }));
+    } catch {}
+  }
+  return [];
+}
 
-  const text = "The shelf holds " + result.trim();
+function reply(text) {
   event({ type: "message_start", message: { id: "msg_reply", usage: { input_tokens: 20, output_tokens: 0 } } });
   event({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
   event({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } });
@@ -81,6 +87,33 @@ async function turn(prompt) {
   event({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 6 } });
   event({ type: "message_stop" });
   frame({ type: "result", subtype: "success", is_error: false, result: text, duration_ms: 1, duration_api_ms: 1, num_turns: 2, stop_reason: "end_turn", total_cost_usd: 0, usage: {}, modelUsage: {}, permission_denials: [] });
+}
+
+async function turn() {
+  const past = history();
+  log({ history: past });
+  frame({ type: "system", subtype: "init" });
+
+  const listed = await mcp({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
+  log({ tools: (listed.result?.tools ?? []).map((tool) => ({ name: tool.name, schema: tool.inputSchema })) });
+
+  if (past.some((entry) => entry.text.includes("tool_result:"))) {
+    const found = past.find((entry) => entry.text.includes("tool_result:")).text.split("tool_result:")[1];
+    reply("Earlier the shelf held " + found.trim());
+    return;
+  }
+
+  event({ type: "message_start", message: { id: "msg_tool", usage: { input_tokens: 12, output_tokens: 0 } } });
+  event({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "toolu_shelf", name: "mcp__pi__read", input: {} } });
+  event({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify({ path: "shelf.txt" }) } });
+  event({ type: "content_block_stop", index: 0 });
+  event({ type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 8 } });
+  event({ type: "message_stop" });
+
+  const called = await mcp({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "read", arguments: { path: "shelf.txt" }, _meta: { "claudecode/toolUseId": "toolu_shelf" } } });
+  const result = (called.result?.content ?? []).map((block) => block.text ?? "").join("");
+  log({ result });
+  reply("The shelf holds " + result.trim());
 }
 
 let buffer = "";
@@ -91,14 +124,13 @@ process.stdin.on("data", (chunk) => {
     buffer = buffer.slice(end + 1);
     if (!line) continue;
     const message = JSON.parse(line);
-    if (message.type === "control_request" && message.request.subtype === "initialize")
+    if (message.type === "control_request" && message.request.subtype === "initialize") {
+      log({ system: message.request.systemPrompt });
       send({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response: {} } });
-    else if (message.type === "control_response") {
+      void turn();
+    } else if (message.type === "control_response") {
       pending.get(message.response.request_id)?.(message.response.response?.mcp_response ?? {});
       pending.delete(message.response.request_id);
-    } else if (message.type === "user") {
-      const content = message.message.content;
-      void turn(typeof content === "string" ? content : content.map((block) => block.text ?? "").join(""));
     }
   }
 });
@@ -390,8 +422,64 @@ await runPromise(
             );
 
             assert.equal(spawned.cwd, repository.repositoryPath);
-            assert.ok(log.some((entry) => entry.prompt?.includes("What is on the shelf?")));
+
+            const system = log.find((entry) => entry.system !== undefined)?.system ?? [];
+
+            assert.ok(
+              system.join("\n").includes("running inside pi"),
+              `Claude didn't get Pi's own system prompt: ${system.join("\n").slice(0, 300)}`,
+            );
+
+            const read = log
+              .flatMap((entry) => entry.tools ?? [])
+              .find((tool) => tool.name === "read");
+
+            assert.ok(
+              JSON.stringify(read?.schema).includes('"path"'),
+              `Pi's read tool lost its schema: ${JSON.stringify(read)}`,
+            );
+
+            const first = log.find((entry) => entry.history !== undefined)?.history;
+
+            assert.deepEqual(
+              first?.map((entry) => entry.role),
+              ["user"],
+            );
+
+            assert.ok(first?.[0]?.text.includes("What is on the shelf?"), JSON.stringify(first));
+
             assert.ok(log.some((entry) => entry.result?.includes(shelfToken)));
+
+            await threads.manager.send({
+              type: "send-message",
+              missionId: bridged.id,
+              prompt: "What did you find?",
+              model: bridgeModel,
+              effort: null,
+              approvalMode: "auto",
+              context: { mentions: [], attachmentIds: [] },
+            });
+
+            await threads.settle(async () =>
+              assistantText(threads, bridged.id).includes(`Earlier the shelf held ${shelfToken}`),
+            );
+
+            const followUp = (await readFile(claudeLog, "utf8"))
+              .trim()
+              .split("\n")
+              .map((line) => decodeLogEntry(line))
+              .flatMap((entry) => (entry.history === undefined ? [] : [entry.history]))
+              .at(-1);
+
+            assert.deepEqual(
+              followUp?.map((entry) => entry.role),
+              ["user", "assistant", "user", "assistant", "user"],
+              JSON.stringify(followUp),
+            );
+
+            assert.equal(followUp?.[1]?.text, "tool_use:mcp__pi__read");
+            assert.ok(followUp?.[2]?.text.includes(shelfToken), JSON.stringify(followUp));
+            assert.ok(followUp?.[4]?.text.includes("What did you find?"), JSON.stringify(followUp));
             assert.equal(pi.unanswered(), 0);
             assert.equal(
               await exists(path.join(directory, ".pi")),

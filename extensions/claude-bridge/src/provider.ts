@@ -1,16 +1,22 @@
+import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { delimiter } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
-import { query, type Options, type Query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import {
+  query,
+  type Options,
+  type Query,
+  type SDKMessage,
+  type SDKUserMessage,
+} from "@anthropic-ai/claude-agent-sdk";
+import {
+  calculateCost,
   createAssistantMessageEventStream,
-  getCurrentSystemPrompt,
-  getCurrentTools,
   ToolCallArgumentsStream,
   type Api,
   type AssistantMessage,
   type AssistantMessageEventStream,
-  type Message,
   type Model,
   type SimpleStreamOptions,
   type TextContent,
@@ -18,18 +24,22 @@ import {
   type ToolCall,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
+import { z } from "zod";
 
 import { claudeExecutable, searchPath } from "./claude";
-import { claudeEffort } from "./models";
-import { prompt, turnStart } from "./prompt";
-import { bridgeTools, serverName, toolResult, type ToolHandler, type ToolResult } from "./tools";
-
-type Conversation = Array<Exclude<Message, { role: "system" }>>;
+import { piToolServer, serverName, type ToolHandler, type ToolResult } from "./mcp";
+import {
+  anthropicRequest,
+  ClaudeContent,
+  type AnthropicBlock,
+  type AnthropicMessage,
+  type AnthropicRequest,
+} from "./request";
+import { transcript, transcriptStore } from "./transcript";
 
 interface Session {
   cwd: string | undefined;
   run: Run | undefined;
-  resume: { readonly id: string; readonly seen: number } | undefined;
 }
 
 interface Usage {
@@ -49,7 +59,9 @@ type Open =
       readonly args: ToolCallArgumentsStream;
     };
 
-const toolNaming = `Your tools are MCP functions named mcp__${serverName}__<name>: mcp__${serverName}__<name> is your <name> tool, and there is no other tool with that name. Call tools only by the names in your tool list; a tool that isn't listed is unavailable on purpose.`;
+type StreamEvent = Extract<SDKMessage, { type: "stream_event" }>["event"];
+
+const toolNaming = `Your tools are MCP functions named mcp__${serverName}__<name>: mcp__${serverName}__<name> is the <name> tool described above.`;
 
 const registry: unique symbol = Symbol.for("chef.claude-bridge.sessions");
 
@@ -64,7 +76,7 @@ function session(id: string): Session {
 
   if (found) return found;
 
-  const created: Session = { cwd: undefined, run: undefined, resume: undefined };
+  const created: Session = { cwd: undefined, run: undefined };
 
   all.set(id, created);
 
@@ -76,20 +88,19 @@ export function openSession(id: string, cwd: string): void {
 }
 
 export function closeSession(id: string): void {
-  const found = sessions().get(id);
-
-  if (found?.run) found.run.fail("The conversation closed.", "aborted");
-
+  sessions().get(id)?.run?.fail("The conversation closed.", "aborted");
   sessions().delete(id);
 }
 
 class Turn {
   readonly output: AssistantMessage;
   private started = false;
+  private responded = false;
 
   constructor(
     private readonly stream: AssistantMessageEventStream,
-    model: Model<Api>,
+    readonly model: Model<Api>,
+    readonly options: SimpleStreamOptions | undefined,
   ) {
     this.output = {
       role: "assistant",
@@ -110,6 +121,15 @@ class Turn {
     };
   }
 
+  async observe(event: StreamEvent): Promise<void> {
+    if (!this.responded) {
+      this.responded = true;
+      await this.options?.onResponse?.({ status: 200, headers: {} }, this.model);
+    }
+
+    await this.options?.onProviderStreamEvent?.(event, this.model);
+  }
+
   begin(): void {
     if (this.started) return;
     this.started = true;
@@ -125,6 +145,8 @@ class Turn {
     output.usage.cacheWrite = usage.cache_creation_input_tokens ?? output.usage.cacheWrite;
     output.usage.totalTokens =
       output.usage.input + output.usage.output + output.usage.cacheRead + output.usage.cacheWrite;
+
+    calculateCost(this.model, output.usage);
   }
 
   text(block: TextContent): Open {
@@ -238,33 +260,135 @@ const stopReason = (reason: string | null | undefined): "stop" | "length" | "too
 
 const failed = (text: string): ToolResult => ({ content: [{ type: "text", text }], isError: true });
 
+const ImageSource = z.object({
+  type: z.literal("base64"),
+  media_type: z.string(),
+  data: z.string(),
+});
+
+const ResultBlock = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("text"), text: z.string() }),
+  z.object({ type: z.literal("image"), source: ImageSource }),
+]);
+
+const ToolResultBlock = z.object({
+  type: z.literal("tool_result"),
+  tool_use_id: z.string(),
+  content: z.union([z.string(), z.array(z.looseObject({ type: z.string() }))]).default(""),
+  is_error: z.boolean().optional(),
+});
+
+function mcpResult(block: z.infer<typeof ToolResultBlock>): ToolResult {
+  const blocks: ToolResult["content"] = Array.isArray(block.content)
+    ? block.content.flatMap((part): ToolResult["content"] => {
+        const parsed = ResultBlock.safeParse(part);
+
+        if (!parsed.success) return [];
+
+        return parsed.data.type === "text"
+          ? [{ type: "text" as const, text: parsed.data.text }]
+          : [
+              {
+                type: "image" as const,
+                data: parsed.data.source.data,
+                mimeType: parsed.data.source.media_type,
+              },
+            ];
+      })
+    : [{ type: "text" as const, text: block.content }];
+
+  return {
+    content: blocks.length > 0 ? blocks : [{ type: "text", text: "" }],
+    isError: block.is_error ?? false,
+  };
+}
+
+function toolResults(message: AnthropicMessage | undefined) {
+  const blocks: ReadonlyArray<AnthropicBlock> = Array.isArray(message?.content)
+    ? message.content
+    : [];
+
+  return blocks.flatMap((block) => {
+    const result = ToolResultBlock.safeParse(block);
+
+    return result.success ? [result.data] : [];
+  });
+}
+
+const steering = (message: AnthropicMessage): ReadonlyArray<AnthropicBlock> =>
+  Array.isArray(message.content)
+    ? message.content.filter((block) => block.type !== "tool_result")
+    : [{ type: "text", text: message.content }];
+
+class PromptStream implements AsyncIterable<SDKUserMessage> {
+  private readonly queued: SDKUserMessage[] = [];
+  private wake: (() => void) | undefined;
+  private ended = false;
+
+  push(content: ReadonlyArray<AnthropicBlock>): void {
+    this.queued.push({
+      type: "user",
+      parent_tool_use_id: null,
+      message: { role: "user", content: ClaudeContent.parse(content) },
+    });
+
+    this.wake?.();
+  }
+
+  end(): void {
+    this.ended = true;
+    this.wake?.();
+  }
+
+  async *[Symbol.asyncIterator](): AsyncIterator<SDKUserMessage> {
+    for (;;) {
+      const next = this.queued.shift();
+
+      if (next) {
+        yield next;
+
+        continue;
+      }
+
+      if (this.ended) return;
+
+      await new Promise<void>((resolve) => {
+        this.wake = resolve;
+      });
+
+      this.wake = undefined;
+    }
+  }
+}
+
 class Run {
   readonly query: Query;
+  readonly prompt = new PromptStream();
   readonly piName: (name: string) => string;
-  readonly waiting = new Map<string, (result: ToolResult) => void>();
-  readonly delivered = new Map<string, ToolResult>();
   readonly issued = new Set<string>();
+  private readonly waiting = new Map<string, (result: ToolResult) => void>();
+  private readonly delivered = new Map<string, ToolResult>();
   private readonly calls: string[] = [];
   private readonly streamed = new Set<string>();
   private open = new Map<number, Open>();
   private stopReason: "stop" | "length" | "toolUse" = "stop";
-  turn: Turn | undefined;
-  seen = 0;
-  closed = false;
-  private claudeSession: string | undefined;
   private stderr = "";
+  turn: Turn | undefined;
+  closed = false;
 
   constructor(
     private readonly session: Session,
+    public request: AnthropicRequest,
+    readonly claudeSession: string,
+    private readonly cwd: string,
     start: (
+      prompt: PromptStream,
       handle: ToolHandler,
       stderr: (data: string) => void,
-    ) => {
-      readonly query: Query;
-      readonly piName: (name: string) => string;
-    },
+    ) => { readonly query: Query; readonly piName: (name: string) => string },
   ) {
     const started = start(
+      this.prompt,
       (id) => this.handle(id),
       (data) => {
         this.stderr = (this.stderr + data).slice(-2000);
@@ -315,7 +439,7 @@ class Run {
 
   async consume(): Promise<void> {
     try {
-      for await (const message of this.query) this.receive(message);
+      for await (const message of this.query) await this.receive(message);
 
       if (!this.closed)
         this.fail(this.explain("Claude Code stopped before it finished answering."));
@@ -331,29 +455,24 @@ class Run {
     return detail ? `${message}\n\n${detail}` : message;
   }
 
-  private receive(message: SDKMessage): void {
+  private async receive(message: SDKMessage): Promise<void> {
     switch (message.type) {
-      case "system":
-        if (message.subtype === "init") this.claudeSession = message.session_id;
-
-        return;
       case "stream_event":
+        await this.turn?.observe(message.event);
         this.event(message.event);
 
         return;
       case "assistant":
-        this.fallback(message.message);
+        if (message.error === undefined && message.parent_tool_use_id === null)
+          this.fallback(message.message);
 
         return;
       case "result":
-        this.claudeSession = message.session_id;
-
         if (message.subtype === "success" && !message.is_error) this.finish();
         else
           this.fail(
-            `Claude Code couldn't answer: ${
-              message.subtype === "success" ? message.result : message.errors.join(" ")
-            }`.trim(),
+            (message.subtype === "success" ? message.result : message.errors.join("\n")) ||
+              `Claude Code stopped: ${message.subtype}.`,
           );
 
         return;
@@ -362,7 +481,7 @@ class Run {
     }
   }
 
-  private event(event: Extract<SDKMessage, { type: "stream_event" }>["event"]): void {
+  private event(event: StreamEvent): void {
     const turn = this.turn;
 
     if (!turn) return;
@@ -414,6 +533,7 @@ class Run {
         const open = this.open.get(event.index);
 
         if (open) turn.close(open);
+
         this.open.delete(event.index);
 
         return;
@@ -451,11 +571,7 @@ class Run {
         block.type === "text"
           ? turn.text({ type: "text", text: "" })
           : block.type === "thinking"
-            ? turn.thinking({
-                type: "thinking",
-                thinking: "",
-                thinkingSignature: block.signature,
-              })
+            ? turn.thinking({ type: "thinking", thinking: "", thinkingSignature: block.signature })
             : block.type === "tool_use"
               ? this.call(turn, block.id, block.name)
               : undefined;
@@ -490,10 +606,6 @@ class Run {
     const turn = this.turn;
 
     this.close();
-
-    if (this.claudeSession !== undefined)
-      this.session.resume = { id: this.claudeSession, seen: this.seen + 1 };
-
     turn?.done(this.stopReason === "length" ? "length" : "stop");
   }
 
@@ -503,7 +615,6 @@ class Run {
     const turn = this.turn;
 
     this.close();
-    this.session.resume = undefined;
     turn?.error(reason, message);
   }
 
@@ -517,6 +628,7 @@ class Run {
 
     this.waiting.clear();
     this.delivered.clear();
+    this.prompt.end();
     this.query.close();
   }
 }
@@ -531,56 +643,67 @@ function abortOn(run: Run, signal: AbortSignal | undefined): void {
     });
 }
 
-const conversation = (context: TranscriptContext): Conversation =>
-  context.messages.flatMap((message) => (message.role === "system" ? [] : [message]));
+const unchanged = (request: AnthropicRequest, previous: AnthropicRequest) =>
+  isDeepStrictEqual(request.system, previous.system) &&
+  isDeepStrictEqual(request.tools, previous.tools) &&
+  request.messages.length === previous.messages.length + 2 &&
+  isDeepStrictEqual(request.messages.slice(0, previous.messages.length), previous.messages);
 
-function resumeRun(
-  run: Run,
-  messages: Conversation,
-  turn: Turn,
-  options: SimpleStreamOptions | undefined,
-): void {
-  const tail = messages.slice(turnStart(messages));
-  const results = tail.flatMap((message) => (message.role === "toolResult" ? [message] : []));
-  const steering = tail.flatMap((message) => (message.role === "user" ? [message] : []));
+function continues(run: Run, request: AnthropicRequest): boolean {
+  if (run.closed || !unchanged(request, run.request)) return false;
 
-  run.seen = messages.length;
-  run.turn = turn;
-  abortOn(run, options?.signal);
-  results.forEach((result, index) =>
-    run.deliver(
-      result.toolCallId,
-      toolResult(result, index === results.length - 1 ? steering : []),
-    ),
-  );
+  const results = toolResults(request.messages.at(-1));
+
+  return results.length > 0 && results.every((result) => run.issued.has(result.tool_use_id));
+}
+
+function thinking(request: AnthropicRequest): Pick<Options, "thinking" | "effort"> {
+  const effort = request.output_config?.effort;
+  const config = request.thinking;
+
+  if (config?.type === "disabled") return { thinking: { type: "disabled" } };
+
+  if (config?.type === "enabled")
+    return {
+      thinking: { type: "enabled", budgetTokens: config.budget_tokens, display: "summarized" },
+      effort,
+    };
+
+  if (config?.type === "adaptive")
+    return { thinking: { type: "adaptive", display: "summarized" }, effort };
+
+  return { effort };
 }
 
 function startRun(
   current: Session,
   model: Model<Api>,
-  context: TranscriptContext,
-  messages: Conversation,
+  request: AnthropicRequest,
   turn: Turn,
   options: SimpleStreamOptions | undefined,
 ): void {
   const executable = claudeExecutable();
-  const resume = current.resume?.seen === turnStart(messages) ? current.resume.id : undefined;
-  const effort = claudeEffort(model, options?.reasoning);
-  const tools = getCurrentTools(context.messages);
+  const cwd = current.cwd ?? homedir();
+  const claudeSession = randomUUID();
+  const history = transcript(claudeSession, cwd, model.id, request.messages);
 
-  current.resume = undefined;
-
-  const run = new Run(current, (handle, stderr) => {
-    const bridged = bridgeTools(tools, handle);
+  const run = new Run(current, request, claudeSession, cwd, (prompt, handle, stderr) => {
+    const bridged = piToolServer(request.tools, handle);
     const settings: Options = {
-      cwd: current.cwd ?? homedir(),
+      cwd,
       pathToClaudeCodeExecutable: executable,
       env: {
         ...process.env,
+        ...options?.env,
         PATH: searchPath().join(delimiter),
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+        CLAUDE_CODE_RESUME_INTERRUPTED_TURN: "1",
+        CLAUDE_CODE_RESUME_INTERRUPTED_TURN_MAX_AGE_MS: "0",
+        CLAUDE_CODE_RESUME_PROMPT: "",
         ENABLE_CLAUDEAI_MCP_SERVERS: "0",
+        ENABLE_TOOL_SEARCH: "false",
         DISABLE_AUTO_COMPACT: "1",
+        CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(request.max_tokens),
       },
       model: model.id,
       tools: [],
@@ -590,32 +713,43 @@ function startRun(
       allowedTools: [`mcp__${serverName}`],
       permissionMode: "dontAsk",
       includePartialMessages: true,
-      systemPrompt: {
-        type: "preset",
-        preset: "claude_code",
-        append: [toolNaming, getCurrentSystemPrompt(context.messages)].filter(Boolean).join("\n\n"),
-      },
+      systemPrompt: [
+        ...request.system.map((block) => block.text),
+        ...(request.tools.length > 0 ? [toolNaming] : []),
+      ],
+      resume: claudeSession,
+      sessionStore: transcriptStore(claudeSession, history),
+      extraArgs: { "await-initialize": null },
       stderr,
+      ...thinking(request),
     };
 
-    if (resume) settings.resume = resume;
-
-    if (effort) {
-      settings.effort = effort;
-      settings.extraArgs = { "thinking-display": "summarized" };
-    }
-
-    return {
-      piName: bridged.piName,
-      query: query({ prompt: prompt(messages, resume !== undefined), options: settings }),
-    };
+    return { piName: bridged.piName, query: query({ prompt, options: settings }) };
   });
 
-  run.seen = messages.length;
   run.turn = turn;
   current.run = run;
   abortOn(run, options?.signal);
   void run.consume();
+}
+
+function resumeRun(
+  run: Run,
+  request: AnthropicRequest,
+  turn: Turn,
+  options: SimpleStreamOptions | undefined,
+): void {
+  const tail = request.messages.at(-1);
+
+  run.request = request;
+  run.turn = turn;
+  abortOn(run, options?.signal);
+
+  for (const result of toolResults(tail)) run.deliver(result.tool_use_id, mcpResult(result));
+
+  const steer = tail ? steering(tail) : [];
+
+  if (steer.length > 0) run.prompt.push(steer);
 }
 
 export function streamClaude(
@@ -624,29 +758,33 @@ export function streamClaude(
   options?: SimpleStreamOptions,
 ): AssistantMessageEventStream {
   const stream = createAssistantMessageEventStream();
-  const turn = new Turn(stream, model);
+  const turn = new Turn(stream, model, options);
   const current = session(options?.sessionId ?? "");
-  const messages = conversation(context);
-  const run = current.run;
-  const tail = messages.slice(turnStart(messages));
 
-  if (
-    run &&
-    !run.closed &&
-    tail.some((message) => message.role === "toolResult" && run.issued.has(message.toolCallId))
-  ) {
-    resumeRun(run, messages, turn, options);
+  void anthropicRequest(model, context, options).then(
+    (request) => {
+      const run = current.run;
 
-    return stream;
-  }
+      if (run && continues(run, request)) {
+        resumeRun(run, request, turn, options);
 
-  run?.fail("A new request replaced this one.", "aborted");
+        return;
+      }
 
-  try {
-    startRun(current, model, context, messages, turn, options);
-  } catch (cause) {
-    turn.error("error", cause instanceof Error ? cause.message : String(cause));
-  }
+      run?.fail("A new request replaced this one.", "aborted");
+
+      try {
+        startRun(current, model, request, turn, options);
+      } catch (cause) {
+        turn.error("error", cause instanceof Error ? cause.message : String(cause));
+      }
+    },
+    (cause: unknown) =>
+      turn.error(
+        options?.signal?.aborted ? "aborted" : "error",
+        cause instanceof Error ? cause.message : String(cause),
+      ),
+  );
 
   return stream;
 }
