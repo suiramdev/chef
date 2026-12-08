@@ -3,7 +3,8 @@
   "private": true,
   "workspaces": [
     "apps/*",
-    "packages/*"
+    "packages/*",
+    "extensions/*"
   ],
   "scripts": {
     "start": "bun run build:daemon && bun run --cwd apps/desktop start",

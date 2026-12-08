@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { release, tmpdir } from "node:os";
 import path from "node:path";
@@ -13,6 +13,7 @@ import { copyPackageClosure } from "./package-closure.mjs";
 
 const desktopDir = fileURLToPath(new URL("../", import.meta.url));
 const daemonDir = path.resolve(desktopDir, "../daemon");
+const extensionsDir = path.resolve(desktopDir, "../../extensions");
 const desktopRequire = createRequire(path.join(desktopDir, "package.json"));
 const daemonRequire = createRequire(path.join(daemonDir, "package.json"));
 const uiDir = path.resolve(desktopDir, "../../packages/ui");
@@ -190,6 +191,44 @@ try {
 
   console.log(`Bundled Pi with ${piPackages} packages.`);
 
+  const builtinsDir = path.join(resourcesDir, "extensions");
+  const bundledClaudeCode = /^@anthropic-ai\/claude-agent-sdk-/;
+  const unbundled = new Set(["@anthropic-ai/sdk", "@modelcontextprotocol/sdk"]);
+
+  for (const entry of await readdir(extensionsDir, { withFileTypes: true })) {
+    const sourceDir = path.join(extensionsDir, entry.name);
+    const manifestPath = path.join(sourceDir, "package.json");
+
+    if (!entry.isDirectory() || !existsSync(manifestPath)) continue;
+
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+
+    if (!manifest.pi) continue;
+
+    const destinationDir = path.join(builtinsDir, entry.name);
+
+    await mkdir(destinationDir, { recursive: true });
+
+    for (const file of ["package.json", "LICENSE", ...(manifest.files ?? ["src"])])
+      if (existsSync(path.join(sourceDir, file)))
+        await cp(path.join(sourceDir, file), path.join(destinationDir, file), {
+          recursive: true,
+          dereference: true,
+        });
+
+    let dependencies = 0;
+
+    for (const name of Object.keys(manifest.dependencies ?? {}))
+      dependencies += await copyPackageClosure(
+        sourceDir,
+        name,
+        path.join(destinationDir, "node_modules"),
+        (dependency) => unbundled.has(dependency) || bundledClaudeCode.test(dependency),
+      );
+
+    console.log(`Bundled the ${entry.name} extension with ${dependencies} packages.`);
+  }
+
   const pty = await copyRuntimePackage(daemonRequire, "node-pty", ["lib", "LICENSE"]);
   const ptyLoader = pty.require("./lib/utils.js");
   const nativeNames =
@@ -238,6 +277,7 @@ try {
       path.join(resourcesDir, "dist"),
       path.join(resourcesDir, "package.json"),
       modulesDir,
+      builtinsDir,
     ],
   });
 

@@ -2,13 +2,15 @@ import { access, cp, readFile } from "node:fs/promises";
 import path from "node:path";
 
 // SAFETY: the Pi SDK stays external to the daemon bundle because it reads its own package.json, themes, templates and wasm beside its files, so it ships as installed with its production dependency closure, resolved the way Node resolves it. Peers marked optional are features the SDK loads only when a host installs them, and source maps serve no runtime, so neither ships.
-export async function copyPackageClosure(fromDir, name, modulesDir) {
+export async function copyPackageClosure(fromDir, name, modulesDir, skip = () => false) {
   const copied = new Set();
   const pending = [{ fromDir, name, optional: false }];
 
   while (pending.length) {
     const { fromDir: base, name: dependency, optional } = pending.pop();
     let sourceDir = null;
+
+    if (skip(dependency)) continue;
 
     for (let dir = base; ; dir = path.dirname(dir)) {
       const candidate = path.join(dir, "node_modules", dependency);

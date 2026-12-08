@@ -1,0 +1,411 @@
+import assert from "node:assert/strict";
+import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { openDatabase, type Database } from "@chef/database";
+import type { ThreadEvent } from "@chef/domain";
+import { Cause, Effect, Exit, Option, Schema, Stream } from "effect";
+
+import { AgentAccountManager } from "../../src/agents/accounts";
+import { builtinExtensionsDirectory, PiExtensions } from "../../src/engines/pi/extensions";
+import { PiRuntime } from "../../src/engines/pi/runtime";
+import { openPiSession } from "../../src/engines/pi/session";
+import { attempt, runPromise } from "../../src/shared/errors";
+import { SecretStore } from "../../src/shared/secrets";
+import {
+  Threads,
+  createPantry,
+  fauxModel,
+  isolate,
+  reply,
+  scriptedPi,
+  type ScriptedPi,
+} from "../controlled-pi";
+
+const bridgeModel = "claude-bridge/claude-haiku-4-5";
+
+type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
+
+const decodeLogEntry = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      args: Schema.optional(Schema.Array(Schema.String)),
+      cwd: Schema.optional(Schema.String),
+      prompt: Schema.optional(Schema.String),
+      result: Schema.optional(Schema.String),
+    }),
+  ),
+);
+
+const shelfToken = "jars-of-quince-7731";
+
+const fakeClaude = (node: string, log: string) => `#!${node}
+const { appendFileSync } = require("node:fs");
+const log = (entry) => appendFileSync(${JSON.stringify(log)}, JSON.stringify(entry) + "\\n");
+const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+const session = "5d6f2f0e-6a4b-4c1e-9e8b-2b1f7a3c9d10";
+const frame = (message) => send({ session_id: session, uuid: "0b8c3e1a-2d4f-4a6b-8c9d-1e2f3a4b5c6d", parent_tool_use_id: null, ...message });
+const event = (event) => frame({ type: "stream_event", event });
+const pending = new Map();
+let counter = 0;
+
+log({ args: process.argv.slice(2), cwd: process.cwd() });
+
+const mcp = (message) => new Promise((resolve) => {
+  const id = "fake-" + ++counter;
+  pending.set(id, resolve);
+  send({ type: "control_request", request_id: id, request: { subtype: "mcp_message", server_name: "pi", message } });
+});
+
+async function turn(prompt) {
+  log({ prompt });
+  frame({ type: "system", subtype: "init" });
+  event({ type: "message_start", message: { id: "msg_tool", usage: { input_tokens: 12, output_tokens: 0 } } });
+  event({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "toolu_shelf", name: "mcp__pi__read", input: {} } });
+  event({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify({ path: "shelf.txt" }) } });
+  event({ type: "content_block_stop", index: 0 });
+  event({ type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 8 } });
+  event({ type: "message_stop" });
+
+  await mcp({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake-claude", version: "1.0.0" } } });
+  const called = await mcp({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "read", arguments: { path: "shelf.txt" }, _meta: { "claudecode/toolUseId": "toolu_shelf" } } });
+  const result = (called.result?.content ?? []).map((block) => block.text ?? "").join("");
+  log({ result });
+
+  const text = "The shelf holds " + result.trim();
+  event({ type: "message_start", message: { id: "msg_reply", usage: { input_tokens: 20, output_tokens: 0 } } });
+  event({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
+  event({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } });
+  event({ type: "content_block_stop", index: 0 });
+  event({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 6 } });
+  event({ type: "message_stop" });
+  frame({ type: "result", subtype: "success", is_error: false, result: text, duration_ms: 1, duration_api_ms: 1, num_turns: 2, stop_reason: "end_turn", total_cost_usd: 0, usage: {}, modelUsage: {}, permission_denials: [] });
+}
+
+let buffer = "";
+process.stdin.on("data", (chunk) => {
+  buffer += chunk;
+  for (let end = buffer.indexOf("\\n"); end >= 0; end = buffer.indexOf("\\n")) {
+    const line = buffer.slice(0, end).trim();
+    buffer = buffer.slice(end + 1);
+    if (!line) continue;
+    const message = JSON.parse(line);
+    if (message.type === "control_request" && message.request.subtype === "initialize")
+      send({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response: {} } });
+    else if (message.type === "control_response") {
+      pending.get(message.response.request_id)?.(message.response.response?.mcp_response ?? {});
+      pending.delete(message.response.request_id);
+    } else if (message.type === "user") {
+      const content = message.message.content;
+      void turn(typeof content === "string" ? content : content.map((block) => block.text ?? "").join(""));
+    }
+  }
+});
+process.stdin.on("end", () => process.exit(0));
+`;
+
+async function exists(file: string): Promise<boolean> {
+  return access(file).then(
+    () => true,
+    () => false,
+  );
+}
+
+async function pathWithoutClaude(): Promise<string> {
+  const directories = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
+  const kept: string[] = [];
+
+  for (const directory of directories)
+    if (!(await exists(path.join(directory, "claude")))) kept.push(directory);
+
+  return kept.join(path.delimiter);
+}
+
+async function piAccounts(
+  database: Database,
+  dataDirectory: string,
+  pi: ScriptedPi,
+  extensions: PiExtensions,
+) {
+  const runtime = new PiRuntime({
+    dataDirectory,
+    database,
+    secrets: new SecretStore({
+      directory: dataDirectory,
+      backend: "file",
+      hasSealedSecrets: () => database.hasSealedSecrets(),
+    }),
+    nativeProviders: [pi.provider],
+    extensions,
+  });
+
+  const accounts = new AgentAccountManager(database, dataDirectory, runtime);
+  const agentAccountId = (await database.snapshot()).agentAccounts.find(
+    (account) => account.harnessId === "pi",
+  )?.id;
+
+  assert.ok(agentAccountId, "Every database holds the default Pi account.");
+  await accounts.setDefault(agentAccountId, fauxModel, null);
+
+  return { accounts, agentAccountId, account: runtime.account(agentAccountId) };
+}
+
+function startOn(threads: Threads, projectId: string, agentAccountId: string, model: string) {
+  return threads.manager.start({
+    type: "start-mission",
+    projectId,
+    agentAccountId,
+    model,
+    effort: null,
+    approvalMode: "auto",
+    mode: "checkout",
+    prompt: "What is on the shelf?",
+    context: { mentions: [], attachmentIds: [] },
+  });
+}
+
+const assistantText = (threads: Threads, missionId: string) => {
+  const replies = new Set(
+    threads.events.flatMap((event) =>
+      event.type === "message-start" && event.role === "assistant" && event.missionId === missionId
+        ? [event.messageId]
+        : [],
+    ),
+  );
+
+  return threads.events
+    .flatMap((event) =>
+      event.type === "message-delta" && replies.has(event.messageId) ? [event.text] : [],
+    )
+    .join("");
+};
+
+const threadErrors = (threads: Threads, missionId: string, status: RunStatus) =>
+  [
+    status.message ?? "",
+    ...threads.events.flatMap((event) =>
+      event.missionId === missionId && event.type === "notice" ? [event.text] : [],
+    ),
+    assistantText(threads, missionId),
+  ].join("\n");
+
+await runPromise(
+  Effect.acquireUseRelease(
+    attempt(async () => realpath(await mkdtemp(path.join(tmpdir(), "chef-pi-builtins-")))),
+    (directory) =>
+      attempt(async () => {
+        const daemonSource = process.env.CHEF_TEST_DAEMON_SOURCE;
+        const workspaceBuiltins = process.env.CHEF_TEST_BUILTINS;
+
+        assert.ok(daemonSource && workspaceBuiltins, "the test runner names the checkout.");
+
+        await isolate(directory);
+
+        const builtinDirectory = builtinExtensionsDirectory(daemonSource);
+
+        assert.equal(builtinDirectory, workspaceBuiltins);
+        assert.equal(builtinExtensionsDirectory(directory), undefined);
+
+        const bridgeRoot = path.join(builtinDirectory, "claude-bridge");
+        const bridgeEntry = path.join(bridgeRoot, "src", "index.ts");
+        const repository = await createPantry(directory);
+        const dataDirectory = path.join(directory, "data");
+        const databasePath = path.join(directory, "chef.sqlite");
+        const fakeBin = path.join(directory, "fake-bin");
+        const claudeLog = path.join(directory, "claude.log");
+
+        await mkdir(dataDirectory, { mode: 0o700 });
+        await mkdir(fakeBin);
+        await writeFile(path.join(fakeBin, "claude"), fakeClaude(process.execPath, claudeLog), {
+          mode: 0o755,
+        });
+
+        await writeFile(path.join(repository.repositoryPath, "shelf.txt"), shelfToken);
+
+        const first = await openDatabase(databasePath);
+
+        await runPromise(
+          attempt(async () => {
+            const extensions = new PiExtensions({
+              dataDirectory,
+              builtinDirectory,
+              database: first,
+            });
+
+            const catalog = await extensions.catalog();
+
+            assert.deepEqual(catalog.packages, []);
+            assert.deepEqual(catalog.extensions, [
+              {
+                name: "claude-bridge",
+                path: bridgeEntry,
+                enabled: true,
+                source: bridgeRoot,
+                builtin: true,
+              },
+            ]);
+
+            await assert.rejects(extensions.remove(bridgeRoot), (cause: Error) =>
+              cause.message.includes("can't be removed"),
+            );
+
+            await assert.rejects(extensions.install(bridgeRoot), (cause: Error) =>
+              cause.message.includes("ships with Chef"),
+            );
+
+            const off = await extensions.setEnabled(bridgeEntry, false);
+
+            assert.equal(off.extensions[0]?.enabled, false);
+            assert.deepEqual(await first.piPackages(), []);
+            assert.deepEqual(await first.piExtensions(), [
+              { path: "chef-builtin:claude-bridge/src/index.ts", enabled: false },
+            ]);
+          }).pipe(Effect.ensuring(attempt(() => first.close()).pipe(Effect.orDie))),
+        );
+
+        const database = await openDatabase(databasePath);
+
+        await runPromise(
+          attempt(async () => {
+            const extensions = new PiExtensions({ dataDirectory, builtinDirectory, database });
+
+            assert.equal((await extensions.catalog()).extensions[0]?.enabled, false);
+
+            const projectId = await database.createProject("Pantry", [repository]);
+            const offPi = scriptedPi();
+            const offAccounts = await piAccounts(database, dataDirectory, offPi, extensions);
+            const offThreads = new Threads(database, dataDirectory, offAccounts.accounts);
+
+            offPi.script(reply("Nothing bridged."));
+            await offThreads.completed(
+              await offThreads.start(projectId, offAccounts.agentAccountId, "auto", "Look around."),
+            );
+
+            assert.equal(
+              await offAccounts.account.availableModel("claude-bridge", "claude-haiku-4-5"),
+              undefined,
+              "a turned-off built-in loaded",
+            );
+
+            assert.equal(
+              (await extensions.setEnabled(bridgeEntry, true)).extensions[0]?.enabled,
+              true,
+            );
+
+            const pi = scriptedPi();
+            const { accounts, agentAccountId, account } = await piAccounts(
+              database,
+              dataDirectory,
+              pi,
+              extensions,
+            );
+
+            pi.script(reply("Read only."));
+
+            const restricted = await runPromise(
+              Effect.scoped(
+                Effect.gen(function* () {
+                  const session = yield* openPiSession({
+                    pi: account,
+                    environment: process.env,
+                    workspace: { cwd: repository.repositoryPath },
+                    options: { model: fauxModel, effort: null },
+                    resume: Option.none(),
+                    tools: ["Read"],
+                  });
+
+                  yield* session.startTurn({ prompt: "Peek." });
+
+                  return yield* session.events.pipe(Stream.runDrain, Effect.exit);
+                }),
+              ),
+            );
+
+            assert.ok(
+              Exit.isSuccess(restricted),
+              Exit.isFailure(restricted) ? Cause.pretty(restricted.cause) : "",
+            );
+
+            assert.equal(
+              await account.availableModel("claude-bridge", "claude-haiku-4-5"),
+              undefined,
+              "a restricted run loaded the Claude bridge",
+            );
+
+            const threads = new Threads(database, dataDirectory, accounts);
+
+            pi.script(reply("Bridged."));
+            await threads.completed(
+              await threads.start(projectId, agentAccountId, "auto", "Load the bridge."),
+            );
+
+            const registered = await account.availableModel("claude-bridge", "claude-haiku-4-5");
+
+            assert.equal(registered?.api, "claude-bridge");
+
+            const searchable = await pathWithoutClaude();
+
+            process.env.CHEF_TOOLS_PATH_ONLY = "1";
+            process.env.PATH = searchable;
+
+            const missing = await startOn(threads, projectId, agentAccountId, bridgeModel);
+            const missingStatus = await threads.ended(missing.id);
+            const missingErrors = threadErrors(threads, missing.id, missingStatus);
+
+            assert.equal(missingStatus.status, "failed", missingErrors);
+            assert.ok(
+              missingErrors.includes("Chef can't find Claude Code"),
+              `the thread doesn't explain the missing claude: ${missingErrors}`,
+            );
+
+            process.env.PATH = [fakeBin, searchable].join(path.delimiter);
+
+            const before = threads.events.length;
+            const bridged = await startOn(threads, projectId, agentAccountId, bridgeModel);
+            const bridgedStatus = await threads.ended(bridged.id, before);
+
+            assert.equal(
+              bridgedStatus.status,
+              "completed",
+              threadErrors(threads, bridged.id, bridgedStatus),
+            );
+
+            assert.ok(
+              assistantText(threads, bridged.id).includes(`The shelf holds ${shelfToken}`),
+              assistantText(threads, bridged.id),
+            );
+
+            const log = (await readFile(claudeLog, "utf8"))
+              .trim()
+              .split("\n")
+              .map((line) => decodeLogEntry(line));
+
+            const spawned = log.find((entry) => entry.args !== undefined);
+
+            assert.ok(spawned, "the bridge never started claude");
+            assert.ok(
+              JSON.stringify(spawned.args).includes('"--model=claude-haiku-4-5"'),
+              JSON.stringify(spawned.args),
+            );
+
+            assert.equal(spawned.cwd, repository.repositoryPath);
+            assert.ok(log.some((entry) => entry.prompt?.includes("What is on the shelf?")));
+            assert.ok(log.some((entry) => entry.result?.includes(shelfToken)));
+            assert.equal(pi.unanswered(), 0);
+            assert.equal(
+              await exists(path.join(directory, ".pi")),
+              false,
+              "the bridge wrote to ~/.pi",
+            );
+          }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
+        );
+
+        process.stdout.write(
+          "Built-in extensions: found in the workspace, toggled across a restart, kept from removal, skipped in restricted runs; the Claude bridge reported a missing claude and streamed a bridged tool turn.\n",
+        );
+      }),
+    (directory) =>
+      attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),
+  ),
+);

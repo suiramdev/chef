@@ -1,6 +1,7 @@
 import { chmod } from "node:fs/promises";
 import { createServer } from "node:http";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { openDatabase } from "@chef/database";
 import type { Snapshot } from "@chef/protocol";
@@ -11,7 +12,7 @@ import { AgentAccountLogins } from "../agents/account-logins";
 import { AgentAccountManager, removeClaudeProfileDirectories } from "../agents/accounts";
 import { Bots } from "../agents/bots";
 import { LiveSessions } from "../agents/live-sessions";
-import { PiExtensions } from "../engines/pi/extensions";
+import { builtinExtensionsDirectory, PiExtensions } from "../engines/pi/extensions";
 import { PiRuntime } from "../engines/pi/runtime";
 import { CommitMessageWriter } from "../generation/commit-message";
 import { CookAssistant } from "../generation/cook-assistant";
@@ -97,7 +98,11 @@ export const serve = (
       hasSealedSecrets: () => store.hasSealedSecrets(),
     });
 
-    const piExtensions = new PiExtensions({ dataDirectory: dataDir, database: store });
+    const piExtensions = new PiExtensions({
+      dataDirectory: dataDir,
+      builtinDirectory: builtinExtensionsDirectory(dirname(fileURLToPath(import.meta.url))),
+      database: store,
+    });
 
     void piExtensions
       .checkForUpdates()

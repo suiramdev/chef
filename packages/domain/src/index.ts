@@ -1007,6 +1007,7 @@ export const PiExtensionEntry = Schema.Struct({
   path: Schema.String,
   enabled: Schema.Boolean,
   source: Schema.NullOr(Schema.String),
+  builtin: Schema.Boolean,
 });
 
 export type PiExtensionEntry = typeof PiExtensionEntry.Type;

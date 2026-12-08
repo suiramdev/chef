@@ -328,6 +328,9 @@ function ExtensionList({
               title={
                 <span className="flex flex-wrap items-center gap-2">
                   <span className="break-all">{name}</span>
+                  {row.kind === "extension" && row.extension.builtin && (
+                    <Badge variant="secondary">Built-in</Badge>
+                  )}
                   {pkg?.updateAvailable && <Badge variant="secondary">Update available</Badge>}
                   {pkg?.pinned && <PinnedBadge pkg={pkg} />}
                 </span>
@@ -341,7 +344,9 @@ function ExtensionList({
                     ]
                       .filter(Boolean)
                       .join(" · ")
-                  : "Extensions folder"
+                  : row.kind === "extension" && row.extension.builtin
+                    ? "Ships with Chef and updates with it. Turn it off to stop loading it."
+                    : "Extensions folder"
               }
             >
               <RowMenu

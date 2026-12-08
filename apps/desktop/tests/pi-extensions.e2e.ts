@@ -53,7 +53,7 @@ test("Settings > Extensions lists and toggles Pi extensions, and a conversation 
     const installed = window.getByRole("list", { name: "Installed extensions", exact: true });
     const quiet = installed.getByRole("switch", { name: "Enable quiet", exact: true });
 
-    await expect(installed.getByRole("listitem")).toHaveCount(2);
+    await expect(installed.getByRole("listitem")).toHaveCount(3);
     await expect(
       installed.getByRole("switch", { name: "Enable kitchen", exact: true }),
     ).toBeChecked();
@@ -294,5 +294,41 @@ test("A model provider registered by a Pi extension shows in the model picker an
       "Bridged reply.",
       { timeout: 20_000 },
     );
+  });
+});
+
+test("Settings > Extensions lists Chef's built-in Claude bridge, turns it off and back on across a refresh, and offers no Remove", async () => {
+  test.setTimeout(120_000);
+  await withPiDesktop(async (desktop, pi) => {
+    const { window } = await pi.launch();
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+
+    await openMoreLink(window, "Settings");
+    await window.getByRole("link", { name: "Extensions", exact: true }).click();
+
+    const installed = window.getByRole("list", { name: "Installed extensions", exact: true });
+    const bridge = installed.getByRole("listitem").filter({ hasText: "claude-bridge" });
+    const toggle = bridge.getByRole("switch", { name: "Enable claude-bridge", exact: true });
+
+    await expect(bridge).toHaveCount(1);
+    await expect(bridge.getByText("Built-in", { exact: true })).toBeVisible();
+    await expect(bridge).toContainText("Ships with Chef");
+    await expect(toggle).toBeChecked();
+    await expect(bridge.getByRole("button", { name: "Actions for claude-bridge" })).toHaveCount(0);
+
+    await desktop.screenshot(test.info().outputPath("extensions-builtin.png"));
+
+    await toggle.click();
+
+    await expect(toggle).not.toBeChecked();
+
+    await window.getByRole("button", { name: "Refresh", exact: true }).click();
+
+    await expect(toggle).not.toBeChecked();
+
+    await toggle.click();
+
+    await expect(toggle).toBeChecked();
   });
 });
