@@ -15,7 +15,7 @@ const statuses: Record<AgentTaskStatus, { label: string; tone: string; icon: Rea
   },
   "in-progress": {
     label: "In progress",
-    tone: "text-primary",
+    tone: "",
     icon: <Spinner aria-hidden="true" role={undefined} className="size-3.5" />,
   },
   pending: {
