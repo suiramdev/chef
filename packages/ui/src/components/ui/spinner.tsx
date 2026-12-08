@@ -1,12 +1,14 @@
-import type { ComponentProps, CSSProperties } from "react"
+import type { ComponentProps } from "react"
 import { IconLoader } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLoader"
 import { IconPan } from "@central-icons-react/round-filled-radius-3-stroke-2/IconPan"
 import { cn } from "cn"
 
-const offset = (period: number) => `-${Date.now() % period}ms`
+const onDocumentTimeline = (element: Element | null) => {
+  for (const animation of element?.getAnimations({ subtree: true }) ?? []) animation.startTime = 0
+}
 
 // Chef's loading indicator: the pan tosses its contents (animation in styles/globals.css, still under reduced motion).
-function Spinner({ className, style, ...props }: ComponentProps<typeof IconPan>) {
+function Spinner({ className, ...props }: Omit<ComponentProps<typeof IconPan>, "ref">) {
   return (
     <IconPan
       data-slot="spinner"
@@ -14,20 +16,22 @@ function Spinner({ className, style, ...props }: ComponentProps<typeof IconPan>)
       aria-hidden={false}
       aria-label="Loading"
       mode="raw"
-      className={cn("size-4 shrink-0 overflow-visible", className)}
-      // SAFETY: React's CSSProperties has no custom properties; --spinner-offset puts every pan on the wall clock so they toss in phase.
-      style={{ "--spinner-offset": offset(1400), ...style } as CSSProperties}
+      className={cn(
+        "size-4 shrink-0 overflow-visible text-muted-foreground in-[button]:text-current",
+        className
+      )}
       {...props}
+      ref={onDocumentTimeline}
     />
   )
 }
 
-function SpinningLoader({ className, style, ...props }: ComponentProps<typeof IconLoader>) {
+function SpinningLoader({ className, ...props }: Omit<ComponentProps<typeof IconLoader>, "ref">) {
   return (
     <IconLoader
       className={cn("motion-safe:animate-spin", className)}
-      style={{ animationDelay: offset(1000), ...style }}
       {...props}
+      ref={onDocumentTimeline}
     />
   )
 }
