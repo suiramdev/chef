@@ -1,5 +1,7 @@
 import { IconArrowUpCircle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpCircle";
+import { IconClipboard } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconClipboard";
 import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
+import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
 import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import type { PiExtensionCatalog, PiExtensionEntry, PiPackage } from "@chef/domain";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
@@ -31,8 +33,8 @@ import { toast } from "sonner";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { CommandError } from "./CommandError";
 import { InstallPiPackageButton, InstallPiPackageDialog } from "./InstallPiPackageDialog";
+import { packageName } from "./pi-package-name";
 import { SettingsPage, SettingsRow, SettingsSection, settingsCard } from "./SettingsLayout";
-import { TruncatedPath } from "./TruncatedPath";
 
 type Load =
   | { status: "loading" }
@@ -51,15 +53,23 @@ export function ExtensionsSettings() {
   return <ExtensionsCatalog />;
 }
 
-const packageName = (source: string) =>
-  source
-    .replace(/^npm:/, "")
-    .replace(/^(git:|https?:\/\/|ssh:\/\/)/, "")
-    .replace(/(.)@[^/@]+$/, "$1")
-    .replace(/\.git$/, "")
-    .split("/")
-    .filter(Boolean)
-    .pop() ?? source;
+const origin = (pkg: PiPackage) =>
+  pkg.local
+    ? "Local folder"
+    : pkg.source.startsWith("npm:")
+      ? "npm"
+      : /^(git:|ssh:\/\/|git@)/.test(pkg.source) || pkg.source.endsWith(".git")
+        ? "Git"
+        : "URL";
+
+const reveal = (target: string) =>
+  desktop.showInFolder(target).catch((cause: unknown) => toast.error(userMessage(cause)));
+
+const copySource = (source: string) =>
+  navigator.clipboard.writeText(source).then(
+    () => toast.success("Copied the package source"),
+    (cause: unknown) => toast.error(userMessage(cause)),
+  );
 
 const pinnedVersion = (pkg: PiPackage) => /.@([^/@]+)$/.exec(pkg.source)?.[1] ?? pkg.version;
 
@@ -163,6 +173,7 @@ function ExtensionsCatalog() {
             <Button type="button" variant="ghost" size="sm" onClick={refresh}>
               Refresh
             </Button>
+            <FoldersMenu catalog={catalog} />
             {install}
           </>
         )
@@ -196,16 +207,7 @@ function ExtensionsCatalog() {
       ) : (
         <SettingsSection
           title="Installed"
-          description={
-            catalog ? (
-              <>
-                Each row is one extension. Files you add to this folder also load:
-                <TruncatedPath path={catalog.directory} mono block />
-                Extension settings files, such as claude-bridge.json, go in Chef’s Pi folder:
-                <TruncatedPath path={catalog.agentDirectory} mono block />
-              </>
-            ) : undefined
-          }
+          description="Each row is one extension. Files you add to the extensions folder also load."
           action={
             catalog && catalog.packages.length > 0 ? (
               <Button type="button" variant="link" size="sm" disabled={checking} onClick={check}>
@@ -331,33 +333,27 @@ function ExtensionList({
                 </span>
               }
               description={
-                <span className="flex min-w-0 items-center gap-1">
-                  {pkg ? (
-                    <>
-                      <TruncatedPath path={pkg.source} mono />
-                      <span className="shrink-0">
-                        {!pkg.pinned && pkg.version && ` · ${pkg.version}`}
-                        {row.kind === "package" && " · No extensions"}
-                      </span>
-                    </>
-                  ) : row.kind === "extension" ? (
-                    <>
-                      <span className="shrink-0">Added to the extensions folder ·</span>
-                      <TruncatedPath path={row.extension.path} />
-                    </>
-                  ) : null}
-                </span>
+                pkg
+                  ? [
+                      origin(pkg),
+                      !pkg.pinned && pkg.version,
+                      row.kind === "package" && "No extensions",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : "Extensions folder"
               }
             >
-              {pkg && (
-                <PackageMenu
-                  name={name}
-                  pkg={pkg}
-                  busy={busy}
-                  update={() => update(pkg)}
-                  remove={() => remove(pkg)}
-                />
-              )}
+              <RowMenu
+                name={name}
+                pkg={pkg}
+                location={
+                  row.kind === "extension" ? row.extension.path : pkg?.local ? pkg.source : null
+                }
+                busy={busy}
+                update={() => pkg && update(pkg)}
+                remove={() => pkg && remove(pkg)}
+              />
               {row.kind === "extension" && (
                 <Switch
                   aria-label={`Enable ${row.extension.name}`}
@@ -390,15 +386,41 @@ function PinnedBadge({ pkg }: { pkg: PiPackage }) {
   );
 }
 
-function PackageMenu({
+function FoldersMenu({ catalog }: { catalog: PiExtensionCatalog }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="Extension folders" />
+        }
+      >
+        <IconDotGrid1x3Horizontal aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuItem onClick={() => void reveal(catalog.directory)}>
+          <IconFolderOpen aria-hidden="true" />
+          Show extensions folder
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => void reveal(catalog.agentDirectory)}>
+          <IconFolderOpen aria-hidden="true" />
+          Show Pi settings folder
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function RowMenu({
   name,
   pkg,
+  location,
   busy,
   update,
   remove,
 }: {
   name: string;
-  pkg: PiPackage;
+  pkg: PiPackage | null;
+  location: string | null;
   busy: boolean;
   update(): void;
   remove(): void;
@@ -413,7 +435,7 @@ function PackageMenu({
         <IconDotGrid1x3Horizontal aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
-        {pkg.updateAvailable && (
+        {pkg?.updateAvailable && (
           <>
             <DropdownMenuItem disabled={busy} onClick={update}>
               <IconArrowUpCircle aria-hidden="true" />
@@ -422,10 +444,27 @@ function PackageMenu({
             <DropdownMenuSeparator />
           </>
         )}
-        <DropdownMenuItem variant="destructive" onClick={remove}>
-          <IconTrashCan aria-hidden="true" />
-          Remove package…
-        </DropdownMenuItem>
+        {location && (
+          <DropdownMenuItem onClick={() => void reveal(location)}>
+            <IconFolderOpen aria-hidden="true" />
+            {desktop.folderLabel()}
+          </DropdownMenuItem>
+        )}
+        {pkg && (
+          <DropdownMenuItem onClick={() => void copySource(pkg.source)}>
+            <IconClipboard aria-hidden="true" />
+            Copy source
+          </DropdownMenuItem>
+        )}
+        {pkg && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onClick={remove}>
+              <IconTrashCan aria-hidden="true" />
+              Remove package…
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

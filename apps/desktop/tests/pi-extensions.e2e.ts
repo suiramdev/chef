@@ -70,6 +70,17 @@ test("Settings > Extensions lists and toggles Pi extensions, and a conversation 
 
     await desktop.screenshot(test.info().outputPath("extensions-settings.png"));
 
+    await window.getByRole("button", { name: "Extension folders", exact: true }).click();
+
+    await expect(
+      window.getByRole("menuitem", { name: "Show Pi settings folder", exact: true }),
+    ).toBeVisible();
+
+    await expect(window.getByRole("menu")).toHaveCSS("opacity", "1");
+
+    await desktop.screenshot(test.info().outputPath("extensions-folders-menu.png"));
+    await window.keyboard.press("Escape");
+
     const created = await request(window, {
       type: "create-project",
       name: "Extensions",
@@ -172,6 +183,12 @@ test("Settings > Extensions installs a Pi package from a folder, explains a fail
     await desktop.screenshot(test.info().outputPath("extensions-package-installed.png"));
 
     await installed.getByRole("button", { name: "Actions for shelf", exact: true }).click();
+
+    await expect(window.getByRole("menuitem", { name: "Copy source", exact: true })).toBeVisible();
+
+    await expect(window.getByRole("menu")).toHaveCSS("opacity", "1");
+
+    await desktop.screenshot(test.info().outputPath("extensions-row-menu.png"));
     await window.getByRole("menuitem", { name: "Remove package…", exact: true }).click();
 
     const confirm = window.getByRole("alertdialog");

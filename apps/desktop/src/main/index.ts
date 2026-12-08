@@ -541,6 +541,21 @@ ipcMain.on(
   },
 );
 
+ipcMain.handle("chef:show-in-folder", async (_event, input: string) => {
+  const target = String(input);
+
+  if (!path.isAbsolute(target)) return false;
+
+  const found = await stat(target).then(
+    () => true,
+    () => false,
+  );
+
+  if (found) shell.showItemInFolder(target);
+
+  return found;
+});
+
 ipcMain.handle("chef:choose-directory", async (event) => {
   const window = BrowserWindow.fromWebContents(event.sender);
 

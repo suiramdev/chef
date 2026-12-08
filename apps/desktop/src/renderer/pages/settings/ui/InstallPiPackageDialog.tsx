@@ -24,7 +24,7 @@ import { toast } from "sonner";
 
 import { desktop, userMessage } from "../../../shared/api";
 import { CommandError } from "./CommandError";
-import { TruncatedPath } from "./TruncatedPath";
+import { packageName } from "./pi-package-name";
 
 export function InstallPiPackageDialog({
   open,
@@ -114,12 +114,7 @@ function InstallForm({
 
       setPending(false);
       onDone(catalog);
-      toast.success(
-        <span className="flex min-w-0 items-center gap-1">
-          <span className="shrink-0">Installed</span>
-          <TruncatedPath path={trimmed} mono />
-        </span>,
-      );
+      toast.success(`Installed ${packageName(trimmed)}`);
     } catch (failure) {
       setError(userMessage(failure));
       setPending(false);

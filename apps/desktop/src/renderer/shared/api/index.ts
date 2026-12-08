@@ -62,7 +62,7 @@ import {
   type TerminalCommand,
   type TerminalReplay,
 } from "@chef/protocol";
-import { Schema } from "effect";
+import { Match, Schema } from "effect";
 
 import { requestCache } from "../lib/request-cache";
 
@@ -106,6 +106,7 @@ declare global {
       platform: NodeJS.Platform;
       request(command: Command): Promise<Reply>;
       chooseDirectory(): Promise<string | null>;
+      showInFolder(target: string): Promise<boolean>;
       notify(notification: { missionId: string; title: string; body: string }): void;
       onNotificationClick(listener: (missionId: string) => void): () => void;
       connectionState(): Promise<ConnectionState>;
@@ -673,6 +674,16 @@ export const desktop = {
 
     return response.status;
   },
+  showInFolder: async (target: string): Promise<void> => {
+    if (!Schema.decodeUnknownSync(Schema.Boolean)(await window.chef.showInFolder(target)))
+      throw new Error(`Nothing exists at ${target} anymore.`);
+  },
+  folderLabel: (): string =>
+    Match.value(window.chef.platform).pipe(
+      Match.when("darwin", () => "Show in Finder"),
+      Match.when("win32", () => "Show in Explorer"),
+      Match.orElse(() => "Show in folder"),
+    ),
   chooseDirectory: async (): Promise<string | null> =>
     Schema.decodeUnknownSync(Schema.NullOr(Schema.String))(await window.chef.chooseDirectory()),
   onSnapshotChange: (listener: (snapshot: Snapshot) => void): (() => void) =>

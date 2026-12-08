@@ -39,6 +39,8 @@ contextBridge.exposeInMainWorld("chef", {
   platform: process.platform,
   request: (command: Command): Promise<Reply> => ipcRenderer.invoke("chef:command", command),
   chooseDirectory: (): Promise<string | null> => ipcRenderer.invoke("chef:choose-directory"),
+  showInFolder: (target: string): Promise<boolean> =>
+    ipcRenderer.invoke("chef:show-in-folder", target),
   notify: (notification: AttentionNotification): void =>
     ipcRenderer.send("chef:notify", notification),
   onNotificationClick: (listener: (missionId: string) => void): (() => void) => {
