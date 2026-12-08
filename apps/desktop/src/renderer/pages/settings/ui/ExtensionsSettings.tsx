@@ -201,6 +201,8 @@ function ExtensionsCatalog() {
               <>
                 Each row is one extension. Files you add to this folder also load:
                 <TruncatedPath path={catalog.directory} mono block />
+                Extension settings files, such as claude-bridge.json, go in Chef’s Pi folder:
+                <TruncatedPath path={catalog.agentDirectory} mono block />
               </>
             ) : undefined
           }

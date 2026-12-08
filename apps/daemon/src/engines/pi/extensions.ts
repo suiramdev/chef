@@ -102,12 +102,17 @@ export class PiExtensions {
   private queue: Promise<unknown> = Promise.resolve();
   private updates = new Set<string>();
   private checkedAt: string | null = null;
+  private changes = 0;
 
   constructor(private readonly options: PiExtensionsOptions) {
     const { agentDir } = openPiDirectory(options.dataDirectory);
 
     this.agentDir = agentDir;
     this.directory = join(agentDir, "extensions");
+  }
+
+  get revision(): number {
+    return this.changes;
   }
 
   async catalog(): Promise<PiExtensionCatalog> {
@@ -132,6 +137,7 @@ export class PiExtensions {
 
     return {
       directory: this.directory,
+      agentDirectory: this.agentDir,
       extensions,
       packages,
       updatesCheckedAt: this.checkedAt,
@@ -150,6 +156,7 @@ export class PiExtensions {
       );
 
     await this.options.database.setPiExtensionEnabled(target, enabled);
+    this.changes += 1;
 
     log.info({ action: "pi_extension_toggled", name: found.name, enabled });
 
@@ -178,6 +185,7 @@ export class PiExtensions {
       });
 
       await this.options.database.addPiPackage(source, replaced);
+      this.changes += 1;
 
       for (const entry of [source, ...replaced]) this.updates.delete(entry);
 
@@ -201,6 +209,7 @@ export class PiExtensions {
       });
 
       await this.options.database.removePiPackage(source);
+      this.changes += 1;
       this.updates.delete(source);
 
       log.info({ action: "pi_package_removed", source });
@@ -221,6 +230,8 @@ export class PiExtensions {
           (cause: unknown) => failures.push(`${source}: ${explain(cause)}`),
         );
       }
+
+      this.changes += 1;
 
       if (failures.length > 0)
         throw new PiExtensionError(`Some packages didn't update. ${failures.join(" ")}`, "source");

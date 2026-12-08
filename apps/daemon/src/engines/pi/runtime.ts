@@ -20,8 +20,9 @@ export interface PiRuntimeOptions {
   readonly stallWatch?: StallWatch;
 }
 
-// SAFETY: structural host (satisfied by the daemon's PiExtensions service) so the runtime never imports the service that imports it.
+// SAFETY: structural host (satisfied by the daemon's PiExtensions service) so the runtime never imports the service that imports it. The revision changes whenever an extension is turned on or off, or a package is installed, updated or removed.
 export interface PiExtensionsHost {
+  readonly revision: number;
   readonly sessionSettings: () => Promise<{
     readonly extensions: ReadonlyArray<string>;
     readonly packages: ReadonlyArray<

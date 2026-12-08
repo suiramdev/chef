@@ -1023,6 +1023,7 @@ export type PiPackage = typeof PiPackage.Type;
 
 export const PiExtensionCatalog = Schema.Struct({
   directory: Schema.String,
+  agentDirectory: Schema.String,
   extensions: Schema.Array(PiExtensionEntry),
   packages: Schema.Array(PiPackage),
   updatesCheckedAt: Schema.NullOr(Schema.String),

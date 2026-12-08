@@ -11,13 +11,14 @@ import type {
   ModelRuntime,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { Schema } from "effect";
+import { Result, Schema } from "effect";
+import { log } from "evlog";
 
 import { installBuiltinSkills } from "../../skills/builtin";
 import { piExtensionUiContext, type PiDialogHandler } from "./extension-ui";
 import { chefMcpNotice, mcpRunTools, piMcpExtensions, type McpScope } from "./mcp";
 import { PiModelDiscovery } from "./model-discovery";
-import type { PiRuntime } from "./runtime";
+import type { PiExtensionsHost, PiRuntime } from "./runtime";
 import {
   type PiModel,
   type PiThinkingLevel,
@@ -101,6 +102,24 @@ const supportsMidConvoEffort = Schema.is(
   Schema.Struct({ supportsMidConvoEffort: Schema.Literal(true) }),
 );
 
+type PiSdk = Awaited<ReturnType<typeof loadPiSdk>>;
+
+type ExtensionSettings = Awaited<ReturnType<PiExtensionsHost["sessionSettings"]>>;
+
+const noExtensionSettings: ExtensionSettings = { extensions: [], packages: [] };
+
+function chefSettingsManager(sdk: PiSdk, extensions: ExtensionSettings): SettingsManager {
+  const settings = { ...chefSettings };
+
+  if (extensions.extensions.length > 0) settings.extensions = [...extensions.extensions];
+
+  if (extensions.packages.length > 0) settings.packages = [...extensions.packages];
+
+  return sdk.SettingsManager.inMemory(settings, { projectTrusted: false });
+}
+
+const explain = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+
 // SAFETY: a bot loads only the skills it may use; Pi lists every loaded skill in the system prompt and reads it on demand, so a skill filtered out here never reaches the model.
 const scopeSkills =
   (scope: BotSkills) =>
@@ -127,21 +146,30 @@ function watchRuntimeStalls(runtime: ModelRuntime, watch: StallWatch): void {
 export class PiAccountRuntime {
   private modelRuntime: Promise<ModelRuntime> | undefined;
   private discovery: PiModelDiscovery | undefined;
+  private extensionProviders:
+    | { readonly revision: number; readonly loaded: Promise<void> }
+    | undefined;
+
+  private readonly providerOwners = new Map<string, string>();
 
   constructor(
     private readonly runtime: PiRuntime,
     readonly agentAccountId: string,
   ) {}
 
-  // SAFETY: catalogs come from Pi's bundled data, the optional models.json and Chef's discovered models; allowModelNetwork stays off so opening the runtime never reaches the network.
-  models(): Promise<ModelRuntime> {
+  // SAFETY: catalogs come from Pi's bundled data, the optional models.json, Chef's discovered models and the providers enabled user extensions register; allowModelNetwork stays off so opening the runtime never reaches the network.
+  async models(): Promise<ModelRuntime> {
     this.modelRuntime ??= this.createModelRuntime().catch((cause: unknown) => {
       this.modelRuntime = undefined;
 
       throw cause;
     });
 
-    return this.modelRuntime;
+    const modelRuntime = await this.modelRuntime;
+
+    await this.loadExtensionProviders(modelRuntime);
+
+    return modelRuntime;
   }
 
   async availableModels(): Promise<readonly PiModel[]> {
@@ -217,16 +245,9 @@ export class PiAccountRuntime {
     const extensionSettings =
       request.extensions && this.runtime.extensions
         ? await this.runtime.extensions.sessionSettings()
-        : { extensions: [], packages: [] };
+        : noExtensionSettings;
 
-    const settings = { ...chefSettings };
-
-    if (extensionSettings.extensions.length > 0)
-      settings.extensions = [...extensionSettings.extensions];
-
-    if (extensionSettings.packages.length > 0) settings.packages = [...extensionSettings.packages];
-
-    const settingsManager = sdk.SettingsManager.inMemory(settings, { projectTrusted: false });
+    const settingsManager = chefSettingsManager(sdk, extensionSettings);
 
     const resourceLoader = new sdk.DefaultResourceLoader({
       cwd: request.cwd,
@@ -370,5 +391,95 @@ export class PiAccountRuntime {
     this.discovery = discovery;
 
     return modelRuntime;
+  }
+
+  private loadExtensionProviders(modelRuntime: ModelRuntime): Promise<void> {
+    const host = this.runtime.extensions;
+
+    if (!host) return Promise.resolve();
+
+    const revision = host.revision;
+    const current = this.extensionProviders;
+
+    if (current?.revision === revision) return current.loaded;
+
+    const loaded = (current?.loaded ?? Promise.resolve())
+      .then(() => this.registerExtensionProviders(host, modelRuntime))
+      .catch((cause: unknown) =>
+        log.warn({ action: "pi_extension_catalog_failed", error: explain(cause) }),
+      );
+
+    this.extensionProviders = { revision, loaded };
+
+    return loaded;
+  }
+
+  private async registerExtensionProviders(
+    host: PiExtensionsHost,
+    modelRuntime: ModelRuntime,
+  ): Promise<void> {
+    const sdk = await loadPiSdk();
+    const { agentDir } = this.runtime.paths;
+
+    await mkdir(agentDir, { recursive: true, mode: 0o700 });
+
+    const loader = new sdk.DefaultResourceLoader({
+      cwd: agentDir,
+      agentDir,
+      settingsManager: chefSettingsManager(sdk, await host.sessionSettings()),
+      noSkills: true,
+      noPromptTemplates: true,
+      noThemes: true,
+      noContextFiles: true,
+    });
+
+    await loader.reload();
+
+    const { extensions, errors, runtime } = loader.getExtensions();
+    const enabled = new Set(extensions.map((extension) => extension.path));
+
+    for (const failed of errors)
+      log.warn({
+        action: "pi_extension_catalog_load_failed",
+        extension: basename(failed.path),
+        error: failed.error,
+      });
+
+    for (const [provider, owner] of this.providerOwners)
+      if (!enabled.has(owner)) {
+        modelRuntime.unregisterProvider(provider);
+        this.providerOwners.delete(provider);
+      }
+
+    const registrations = [
+      ...runtime.pendingProviderRegistrations.map(({ name, config, extensionPath }) => ({
+        provider: name,
+        extensionPath,
+        register: () => modelRuntime.registerProvider(name, config),
+      })),
+      ...runtime.pendingNativeProviderRegistrations.map(({ provider, extensionPath }) => ({
+        provider: provider.id,
+        extensionPath,
+        register: () => modelRuntime.registerNativeProvider(provider),
+      })),
+    ];
+
+    runtime.pendingProviderRegistrations = [];
+    runtime.pendingNativeProviderRegistrations = [];
+
+    for (const { provider, extensionPath, register } of registrations) {
+      const registered = Result.try(register);
+
+      if (Result.isSuccess(registered)) this.providerOwners.set(provider, extensionPath);
+      else
+        log.warn({
+          action: "pi_extension_provider_failed",
+          extension: basename(extensionPath),
+          provider,
+          error: explain(registered.failure),
+        });
+    }
+
+    await modelRuntime.refresh({ allowNetwork: false });
   }
 }
