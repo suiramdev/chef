@@ -284,7 +284,7 @@ await runPromise(
               {
                 name: "claude-bridge",
                 path: bridgeEntry,
-                enabled: true,
+                enabled: false,
                 source: bridgeRoot,
                 builtin: true,
               },
@@ -296,6 +296,19 @@ await runPromise(
 
             await assert.rejects(extensions.install(bridgeRoot), (cause: Error) =>
               cause.message.includes("ships with Chef"),
+            );
+
+            const fresh = await piAccounts(first, dataDirectory, scriptedPi(), extensions);
+
+            assert.equal(
+              await fresh.account.availableModel("claude-bridge", "claude-haiku-4-5"),
+              undefined,
+              "a built-in loaded before the user turned it on",
+            );
+
+            assert.equal(
+              (await extensions.setEnabled(bridgeEntry, true)).extensions[0]?.enabled,
+              true,
             );
 
             const off = await extensions.setEnabled(bridgeEntry, false);

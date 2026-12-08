@@ -31,6 +31,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { useEnvironmentStore } from "../../../shared/model";
 import { CommandError } from "./CommandError";
 import { InstallPiPackageButton, InstallPiPackageDialog } from "./InstallPiPackageDialog";
 import { packageName } from "./pi-package-name";
@@ -124,14 +125,22 @@ function ExtensionsCatalog() {
     refresh();
   }, [refresh]);
 
+  const changed = (catalog: PiExtensionCatalog) => {
+    const environment = useEnvironmentStore.getState();
+
+    setLoad({ status: "ready", catalog });
+
+    for (const id of Object.keys(environment.accountModels)) environment.refreshAccountModels(id);
+
+    for (const id of Object.keys(environment.accountProviders))
+      environment.refreshAccountProviders(id);
+  };
+
   async function toggle(extension: PiExtensionEntry, enabled: boolean) {
     setRunning(extension.path);
 
     try {
-      setLoad({
-        status: "ready",
-        catalog: await desktop.setPiExtensionEnabled(extension.path, enabled),
-      });
+      changed(await desktop.setPiExtensionEnabled(extension.path, enabled));
     } catch (failure) {
       toast.error(userMessage(failure));
       refresh();
@@ -144,10 +153,7 @@ function ExtensionsCatalog() {
     setUpdating(true);
 
     try {
-      setLoad({
-        status: "ready",
-        catalog: await desktop.changePiPackages({ type: "update-pi-packages", sources }),
-      });
+      changed(await desktop.changePiPackages({ type: "update-pi-packages", sources }));
 
       toast.success(`Updated ${listNames(sources.map(packageName))}`);
     } catch (failure) {
@@ -182,7 +188,7 @@ function ExtensionsCatalog() {
       <InstallPiPackageDialog
         open={installing}
         onOpenChange={setInstalling}
-        onInstalled={(next) => setLoad({ status: "ready", catalog: next })}
+        onInstalled={changed}
       />
       {removing && (
         <RemovePackageDialog
@@ -191,7 +197,7 @@ function ExtensionsCatalog() {
             catalog?.extensions.filter((extension) => extension.source === removing.source) ?? []
           }
           onClose={() => setRemoving(null)}
-          onRemoved={(next) => setLoad({ status: "ready", catalog: next })}
+          onRemoved={changed}
         />
       )}
       {load.status === "error" ? (

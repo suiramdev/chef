@@ -295,23 +295,41 @@ export class PiExtensions {
   }
 
   async sessionSettings(): Promise<PiExtensionSettings> {
-    const stored = await this.options.database.piExtensions();
-    const disabled = new Set(
-      stored.filter((entry) => !entry.enabled).map((entry) => this.statePath(entry.path)),
-    );
-
-    const sources = [...this.builtins(), ...(await this.options.database.piPackages())];
+    const state = await this.extensionState();
+    const disabled = new Set([...state].flatMap(([path, enabled]) => (enabled ? [] : [path])));
+    const builtins = this.builtins();
+    const sources = [...builtins, ...(await this.options.database.piPackages())];
     const extensions = [...disabled].map((path) => `-${posix(relative(this.agentDir, path))}`);
 
-    if (disabled.size === 0 || sources.length === 0) return { extensions, packages: sources };
+    if ((disabled.size === 0 && builtins.length === 0) || sources.length === 0)
+      return { extensions, packages: sources };
 
     const { manager } = this.packages(await this.sdk(), sources);
     const resolved = await manager.resolve(async () => "skip");
+
+    for (const entry of resolved.extensions) {
+      const path = resolve(entry.path);
+
+      if (this.isBuiltin(entry.metadata, builtins) && !state.has(path)) disabled.add(path);
+    }
 
     return {
       extensions,
       packages: sources.flatMap((source) => this.packageSetting(source, resolved, disabled)),
     };
+  }
+
+  private isBuiltin(metadata: PiSdk.PathMetadata, builtins: ReadonlyArray<string>): boolean {
+    return metadata.origin === "package" && builtins.includes(metadata.source);
+  }
+
+  private async extensionState(): Promise<ReadonlyMap<string, boolean>> {
+    return new Map(
+      (await this.options.database.piExtensions()).map((entry) => [
+        this.statePath(entry.path),
+        entry.enabled,
+      ]),
+    );
   }
 
   private packageSetting(
@@ -410,29 +428,24 @@ export class PiExtensions {
   }
 
   private async entries(resolved: PiSdk.ResolvedPaths): Promise<ReadonlyArray<PiExtensionEntry>> {
-    const stored = new Map(
-      (await this.options.database.piExtensions()).map((entry) => [
-        this.statePath(entry.path),
-        entry.enabled,
-      ]),
-    );
-
-    const builtins = new Set(this.builtins());
+    const stored = await this.extensionState();
+    const builtins = this.builtins();
 
     return resolved.extensions
       .filter((entry) => entry.metadata.scope === "user" && !entry.path.startsWith("builtin:"))
       .map((entry): PiExtensionEntry => {
         const path = resolve(entry.path);
         const fromPackage = entry.metadata.origin === "package";
+        const builtin = this.isBuiltin(entry.metadata, builtins);
 
         return {
           name: fromPackage
             ? this.packageEntryName(path, entry.metadata)
             : this.folderEntryName(path),
           path,
-          enabled: stored.get(path) ?? true,
+          enabled: stored.get(path) ?? !builtin,
           source: fromPackage ? entry.metadata.source : null,
-          builtin: fromPackage && builtins.has(entry.metadata.source),
+          builtin,
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name));

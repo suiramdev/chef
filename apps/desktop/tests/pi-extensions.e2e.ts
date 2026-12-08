@@ -297,7 +297,7 @@ test("A model provider registered by a Pi extension shows in the model picker an
   });
 });
 
-test("Settings > Extensions lists Chef's built-in Claude bridge, turns it off and back on across a refresh, and offers no Remove", async () => {
+test("Settings > Extensions lists Chef's built-in Claude bridge turned off, turns it on and off across a refresh, and offers no Remove", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     const { window } = await pi.launch();
@@ -314,7 +314,7 @@ test("Settings > Extensions lists Chef's built-in Claude bridge, turns it off an
     await expect(bridge).toHaveCount(1);
     await expect(bridge.getByText("Built-in", { exact: true })).toBeVisible();
     await expect(bridge).toContainText("Ships with Chef");
-    await expect(toggle).toBeChecked();
+    await expect(toggle).not.toBeChecked();
 
     await desktop.screenshot(test.info().outputPath("extensions-builtin.png"));
 
@@ -328,14 +328,14 @@ test("Settings > Extensions lists Chef's built-in Claude bridge, turns it off an
 
     await toggle.click();
 
-    await expect(toggle).not.toBeChecked();
+    await expect(toggle).toBeChecked();
 
     await window.getByRole("button", { name: "Refresh", exact: true }).click();
 
-    await expect(toggle).not.toBeChecked();
+    await expect(toggle).toBeChecked();
 
     await toggle.click();
 
-    await expect(toggle).toBeChecked();
+    await expect(toggle).not.toBeChecked();
   });
 });
