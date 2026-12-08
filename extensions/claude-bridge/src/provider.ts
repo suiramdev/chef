@@ -375,9 +375,11 @@ class Run {
   private stderr = "";
   turn: Turn | undefined;
   closed = false;
+  idle = false;
 
   constructor(
     private readonly session: Session,
+    readonly model: string,
     public request: AnthropicRequest,
     readonly claudeSession: string,
     private readonly cwd: string,
@@ -604,9 +606,18 @@ class Run {
 
   finish(): void {
     const turn = this.turn;
+    const reason = this.stopReason === "length" ? "length" : "stop";
 
-    this.close();
-    turn?.done(this.stopReason === "length" ? "length" : "stop");
+    this.idle = true;
+    this.turn = undefined;
+    turn?.done(reason);
+  }
+
+  next(turn: Turn, content: ReadonlyArray<AnthropicBlock>): void {
+    this.idle = false;
+    this.stopReason = "stop";
+    this.turn = turn;
+    this.prompt.push(content);
   }
 
   fail(message: string, reason: "error" | "aborted" = "error"): void {
@@ -633,26 +644,48 @@ class Run {
   }
 }
 
-function abortOn(run: Run, signal: AbortSignal | undefined): void {
-  if (!signal) return;
+const sdkVersionVariable = "CLAUDE_AGENT_SDK_VERSION";
 
-  if (signal.aborted) run.fail("Operation aborted", "aborted");
-  else
-    signal.addEventListener("abort", () => run.fail("Operation aborted", "aborted"), {
-      once: true,
-    });
+function isolatedQuery(parameters: Parameters<typeof query>[0]): Query {
+  const before = process.env[sdkVersionVariable];
+
+  try {
+    return query(parameters);
+  } finally {
+    if (before === undefined) delete process.env[sdkVersionVariable];
+    else process.env[sdkVersionVariable] = before;
+  }
 }
 
+function abortOn(run: Run, turn: Turn, signal: AbortSignal | undefined): void {
+  if (!signal) return;
+
+  const abort = () => {
+    if (run.turn === turn) run.fail("Operation aborted", "aborted");
+  };
+
+  if (signal.aborted) abort();
+  else signal.addEventListener("abort", abort, { once: true });
+}
+
+const requestSettings = (request: AnthropicRequest) => ({ ...request, messages: [] });
+
+const added = (request: AnthropicRequest, previous: AnthropicRequest) =>
+  request.messages.slice(previous.messages.length + 1);
+
 const unchanged = (request: AnthropicRequest, previous: AnthropicRequest) =>
-  isDeepStrictEqual(request.system, previous.system) &&
-  isDeepStrictEqual(request.tools, previous.tools) &&
-  request.messages.length === previous.messages.length + 2 &&
+  isDeepStrictEqual(requestSettings(request), requestSettings(previous)) &&
+  request.messages[previous.messages.length]?.role === "assistant" &&
+  added(request, previous).length > 0 &&
+  added(request, previous).every((message) => message.role === "user") &&
   isDeepStrictEqual(request.messages.slice(0, previous.messages.length), previous.messages);
 
-function continues(run: Run, request: AnthropicRequest): boolean {
-  if (run.closed || !unchanged(request, run.request)) return false;
+function continues(run: Run, model: Model<Api>, request: AnthropicRequest): boolean {
+  if (run.closed || run.model !== model.id || !unchanged(request, run.request)) return false;
 
-  const results = toolResults(request.messages.at(-1));
+  const results = added(request, run.request).flatMap(toolResults);
+
+  if (run.idle) return results.length === 0;
 
   return results.length > 0 && results.every((result) => run.issued.has(result.tool_use_id));
 }
@@ -687,7 +720,7 @@ function startRun(
   const claudeSession = randomUUID();
   const history = transcript(claudeSession, cwd, model.id, request.messages);
 
-  const run = new Run(current, request, claudeSession, cwd, (prompt, handle, stderr) => {
+  const run = new Run(current, model.id, request, claudeSession, cwd, (prompt, handle, stderr) => {
     const bridged = piToolServer(request.tools, handle);
     const settings: Options = {
       cwd,
@@ -724,12 +757,12 @@ function startRun(
       ...thinking(request),
     };
 
-    return { piName: bridged.piName, query: query({ prompt, options: settings }) };
+    return { piName: bridged.piName, query: isolatedQuery({ prompt, options: settings }) };
   });
 
   run.turn = turn;
   current.run = run;
-  abortOn(run, options?.signal);
+  abortOn(run, turn, options?.signal);
   void run.consume();
 }
 
@@ -739,15 +772,23 @@ function resumeRun(
   turn: Turn,
   options: SimpleStreamOptions | undefined,
 ): void {
-  const tail = request.messages.at(-1);
+  const tail = added(request, run.request);
+  const steer = tail.flatMap(steering);
 
   run.request = request;
+
+  if (run.idle) {
+    run.next(turn, steer);
+    abortOn(run, turn, options?.signal);
+
+    return;
+  }
+
   run.turn = turn;
-  abortOn(run, options?.signal);
+  abortOn(run, turn, options?.signal);
 
-  for (const result of toolResults(tail)) run.deliver(result.tool_use_id, mcpResult(result));
-
-  const steer = tail ? steering(tail) : [];
+  for (const result of tail.flatMap(toolResults))
+    run.deliver(result.tool_use_id, mcpResult(result));
 
   if (steer.length > 0) run.prompt.push(steer);
 }
@@ -765,7 +806,7 @@ export function streamClaude(
     (request) => {
       const run = current.run;
 
-      if (run && continues(run, request)) {
+      if (run && continues(run, model, request)) {
         resumeRun(run, request, turn, options);
 
         return;

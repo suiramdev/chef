@@ -8,6 +8,7 @@ import type { ThreadEvent } from "@chef/domain";
 import { Cause, Effect, Exit, Option, Schema, Stream } from "effect";
 
 import { AgentAccountManager } from "../../src/agents/accounts";
+import { LiveSessions } from "../../src/agents/live-sessions";
 import { builtinExtensionsDirectory, PiExtensions } from "../../src/engines/pi/extensions";
 import { PiRuntime } from "../../src/engines/pi/runtime";
 import { openPiSession } from "../../src/engines/pi/session";
@@ -40,6 +41,7 @@ const decodeLogEntry = Schema.decodeUnknownSync(
         Schema.Array(Schema.Struct({ name: Schema.String, schema: Schema.Json })),
       ),
       result: Schema.optional(Schema.String),
+      followUp: Schema.optional(Schema.String),
     }),
   ),
 );
@@ -113,7 +115,15 @@ async function turn() {
   const called = await mcp({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "read", arguments: { path: "shelf.txt" }, _meta: { "claudecode/toolUseId": "toolu_shelf" } } });
   const result = (called.result?.content ?? []).map((block) => block.text ?? "").join("");
   log({ result });
-  reply("The shelf holds " + result.trim());
+  found = result.trim();
+  reply("The shelf holds " + found);
+}
+
+let found = "";
+
+function followUp(content) {
+  log({ followUp: text(content) });
+  reply("Earlier the shelf held " + found);
 }
 
 let buffer = "";
@@ -128,6 +138,8 @@ process.stdin.on("data", (chunk) => {
       log({ system: message.request.systemPrompt });
       send({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response: {} } });
       void turn();
+    } else if (message.type === "user") {
+      followUp(message.message.content);
     } else if (message.type === "control_response") {
       pending.get(message.response.request_id)?.(message.response.response?.mcp_response ?? {});
       pending.delete(message.response.request_id);
@@ -373,7 +385,8 @@ await runPromise(
 
             assert.equal(openBridgeSessions, 0, "a restricted run started the Claude bridge");
 
-            const threads = new Threads(database, dataDirectory, accounts);
+            const kept = new LiveSessions();
+            const threads = new Threads(database, dataDirectory, accounts, { sessions: kept });
 
             pi.script(reply("Bridged."));
             await threads.completed(
@@ -472,23 +485,27 @@ await runPromise(
               assistantText(threads, bridged.id).includes(`Earlier the shelf held ${shelfToken}`),
             );
 
-            const followUp = (await readFile(claudeLog, "utf8"))
+            const after = (await readFile(claudeLog, "utf8"))
               .trim()
               .split("\n")
-              .map((line) => decodeLogEntry(line))
-              .flatMap((entry) => (entry.history === undefined ? [] : [entry.history]))
-              .at(-1);
+              .map((line) => decodeLogEntry(line));
 
-            assert.deepEqual(
-              followUp?.map((entry) => entry.role),
-              ["user", "assistant", "user", "assistant", "user"],
-              JSON.stringify(followUp),
+            assert.equal(
+              after.filter((entry) => entry.args !== undefined).length,
+              1,
+              "the follow-up started another claude instead of continuing the open one",
             );
 
-            assert.equal(followUp?.[1]?.text, "tool_use:mcp__pi__read");
-            assert.ok(followUp?.[2]?.text.includes(shelfToken), JSON.stringify(followUp));
-            assert.ok(followUp?.[4]?.text.includes("What did you find?"), JSON.stringify(followUp));
+            assert.deepEqual(
+              after
+                .flatMap((entry) => (entry.followUp === undefined ? [] : [entry.followUp]))
+                .map((sent) => sent.includes("What did you find?") && !sent.includes(shelfToken)),
+              [true],
+              "the follow-up should carry only the new message, not the history",
+            );
+
             assert.equal(pi.unanswered(), 0);
+            await kept.close();
             assert.equal(
               await exists(path.join(directory, ".pi")),
               false,
