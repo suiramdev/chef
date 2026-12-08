@@ -286,7 +286,7 @@ test("A model provider registered by a Pi extension shows in the model picker an
     await desktop.screenshot(test.info().outputPath("extension-provider-picker.png"));
 
     await form.getByLabel("Prompt", { exact: true }).fill("Plate the soup.");
-    await form.getByRole("button", { name: "Start thread", exact: true }).click();
+    await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\//);
 
@@ -315,9 +315,16 @@ test("Settings > Extensions lists Chef's built-in Claude bridge, turns it off an
     await expect(bridge.getByText("Built-in", { exact: true })).toBeVisible();
     await expect(bridge).toContainText("Ships with Chef");
     await expect(toggle).toBeChecked();
-    await expect(bridge.getByRole("button", { name: "Actions for claude-bridge" })).toHaveCount(0);
 
     await desktop.screenshot(test.info().outputPath("extensions-builtin.png"));
+
+    await bridge.getByRole("button", { name: "Actions for claude-bridge", exact: true }).click();
+
+    await expect(window.getByRole("menu")).toBeVisible();
+    await expect(window.getByRole("menuitem", { name: "Remove package…" })).toHaveCount(0);
+    await expect(window.getByRole("menuitem", { name: "Copy source" })).toHaveCount(0);
+
+    await window.keyboard.press("Escape");
 
     await toggle.click();
 

@@ -333,7 +333,19 @@ await runPromise(
               extensions,
             );
 
-            pi.script(reply("Read only."));
+            const bridgeSessions: unique symbol = Symbol.for("chef.claude-bridge.sessions");
+            // SAFETY: the bridge keeps its open sessions in this globalThis registry, filled only when a session binds its extensions.
+            const shared = globalThis as typeof globalThis & {
+              [bridgeSessions]?: ReadonlyMap<string, unknown>;
+            };
+
+            let openBridgeSessions = -1;
+
+            pi.script(() => {
+              openBridgeSessions = shared[bridgeSessions]?.size ?? 0;
+
+              return reply("Read only.");
+            });
 
             const restricted = await runPromise(
               Effect.scoped(
@@ -359,11 +371,7 @@ await runPromise(
               Exit.isFailure(restricted) ? Cause.pretty(restricted.cause) : "",
             );
 
-            assert.equal(
-              await account.availableModel("claude-bridge", "claude-haiku-4-5"),
-              undefined,
-              "a restricted run loaded the Claude bridge",
-            );
+            assert.equal(openBridgeSessions, 0, "a restricted run started the Claude bridge");
 
             const threads = new Threads(database, dataDirectory, accounts);
 
