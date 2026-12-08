@@ -118,7 +118,7 @@ function PruneForm({
         </AlertDialogMedia>
         <AlertDialogTitle>Prune archived missions?</AlertDialogTitle>
         <AlertDialogDescription>
-          Deletes missions archived before the threshold, including their threads and any
+          Deletes missions archived before the threshold, including their conversations and any
           uncommitted changes in their worktrees. Branches and your repository checkouts stay on
           disk. This can’t be undone.
         </AlertDialogDescription>

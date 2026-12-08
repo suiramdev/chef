@@ -53,8 +53,8 @@ export function DeleteMissionDialog({
           <AlertDialogTitle>Delete “{mission.name}” permanently?</AlertDialogTitle>
           <AlertDialogDescription>
             {worktrees > 0
-              ? `Deletes its thread and any uncommitted changes in the ${plural(worktrees, "worktree")} Chef created for it.`
-              : "Deletes its thread."}{" "}
+              ? `Deletes its conversations and any uncommitted changes in the ${plural(worktrees, "worktree")} Chef created for it.`
+              : "Deletes its conversations."}{" "}
             Branches and your repository checkouts stay on disk. This can’t be undone.
             {running && " Its running agent and terminals will be stopped."}
           </AlertDialogDescription>

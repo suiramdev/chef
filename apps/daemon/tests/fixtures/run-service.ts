@@ -162,7 +162,7 @@ await runPromise(
               (cause: unknown) =>
                 cause instanceof ThreadError &&
                 cause.message ===
-                  "This thread already has an active run. Wait for it to finish or stop it first.",
+                  "This conversation already has an active run. Wait for it to finish or stop it first.",
             );
 
             assert.deepEqual(runs.service.activity(), [

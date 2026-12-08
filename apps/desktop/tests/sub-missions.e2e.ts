@@ -17,7 +17,7 @@ async function snapshot(window: Page) {
   return reply.snapshot;
 }
 
-test("a sub-mission an agent starts with create_mission nests under its parent in the sidebar, links back to it, and the parent's thread links to it", async () => {
+test("a mission an agent starts with create_mission nests under its parent in the sidebar, links back to it, and the parent's thread links to it", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (_desktop, pi) => {
     const parentPrompt = "fixture:split-work";
@@ -47,7 +47,7 @@ test("a sub-mission an agent starts with create_mission nests under its parent i
     await window.emulateMedia({ reducedMotion: "reduce" });
     const created = await request(window, {
       type: "create-project",
-      name: "Sub-missions",
+      name: "Started missions",
       sources: [],
     });
 
@@ -58,7 +58,7 @@ test("a sub-mission an agent starts with create_mission nests under its parent i
 
     await choosePi(window, form);
     await form.getByLabel("Prompt", { exact: true }).fill(parentPrompt);
-    await form.getByRole("button", { name: "Start thread", exact: true }).click();
+    await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\//);
     await expect(

@@ -79,7 +79,7 @@ test("the approval setting defaults to auto, runs commands without approval card
     });
 
     await form.getByLabel("Prompt", { exact: true }).fill(prompt);
-    await form.getByRole("button", { name: "Start thread", exact: true }).click();
+    await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\//);
 

@@ -20,7 +20,7 @@ export const missionTool = (missions: AgentMissions): PiTool => ({
   name: "create_mission",
   label: "Start mission",
   description:
-    "Start a new Chef Mission that works on its own, in a worktree, with this Mission's agent account, model, effort and approval mode. It returns the new Mission's id and name as soon as it starts; the name is provisional until the Mission gets its title. You get no result back from its run. Use it to split independent work, like one Mission per repository or per bug; set subMission to keep it under this Mission. To delegate work that reports back to you, use start_conversation instead.",
+    "Start a new Chef Mission that works on its own, in a worktree, with this Mission's agent account, model, effort and approval mode. It returns the new Mission's id and name as soon as it starts; the name is provisional until the Mission gets its title. You get no result back from its run. Use it to split independent work, like one Mission per repository or per bug; it is a Mission of its own unless you set subMission to list it under this one. To delegate work that reports back to you, use start_conversation instead.",
   promptSnippet: "Start a new Chef Mission for independent work.",
   parameters: {
     type: "object",
@@ -40,7 +40,7 @@ export const missionTool = (missions: AgentMissions): PiTool => ({
       subMission: {
         type: "boolean",
         description:
-          "true makes it a sub-mission of this Mission, listed under it in the sidebar. Leave it out for a Mission of its own.",
+          "Optional. true lists the new Mission under this one in the sidebar; leave it out otherwise.",
       },
     },
   },
@@ -66,7 +66,7 @@ export const conversationTool = (conversations: AgentConversations): PiTool => (
   name: "start_conversation",
   label: "Start conversation",
   description:
-    "Start a new conversation in this Mission and delegate it to an agent: the agent you assign works in it on its own, from your brief, while the user can follow and join it. Chef saves it and returns at once, so end your turn instead of waiting. When the agent finishes, its result comes back to you in this thread as a new message. Conversations survive Stop and restarts. This is not a to-do list: track your own steps with update_tasks. Use create_mission instead for work that can ship as its own pull request. An edit conversation may change the shared workspace, and only one runs at a time; a read conversation only reads files and runs beside them.",
+    "Start a new conversation in this Mission and delegate it to an agent: the agent you assign works in it on its own, from your brief, while the user can follow and join it. Chef saves it and returns at once, so end your turn instead of waiting. When the agent finishes, its result comes back to you in this conversation as a new message. Conversations survive Stop and restarts. This is not a to-do list: track your own steps with update_tasks. Use create_mission instead for work that can ship as its own pull request. An edit conversation may change the shared workspace, and only one runs at a time; a read conversation only reads files and runs beside them.",
   promptSnippet:
     "Start a conversation in this Mission and delegate it to an agent, who reports back.",
   parameters: {

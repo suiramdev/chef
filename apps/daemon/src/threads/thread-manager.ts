@@ -374,7 +374,7 @@ export class ThreadManager {
 
     if (!mission.harnessId)
       throw new ThreadError(
-        "This historical Mission contains terminal Sessions, not an agent thread. Start a new thread in its Project.",
+        "This historical Mission contains terminal Sessions, not an agent conversation. Start a new mission in its Project.",
         "account",
       );
 
@@ -534,7 +534,7 @@ export class ThreadManager {
 
     if (this.runs.busy(conversation.threadId))
       throw new ThreadError(
-        "This conversation's thread has an active run. Wait for it to finish or stop it first.",
+        "This conversation has an active run. Wait for it to finish or stop it first.",
       );
 
     if (!(await this.database.restartConversation(missionId, conversationId)))
@@ -752,7 +752,7 @@ export class ThreadManager {
     if (!mission) throw new ThreadError("This Mission no longer exists.");
     if (!mission.harnessId)
       throw new ThreadError(
-        "This historical Mission contains terminal Sessions, not an agent thread. Start a new thread in its Project.",
+        "This historical Mission contains terminal Sessions, not an agent conversation. Start a new mission in its Project.",
         "account",
       );
 
@@ -761,7 +761,7 @@ export class ThreadManager {
 
   async target(missionId: string, threadId = missionId): Promise<string> {
     if ((await this.database.threadMission(threadId)) !== missionId)
-      throw new ThreadError("This thread no longer belongs to the Mission.");
+      throw new ThreadError("This conversation no longer belongs to the Mission.");
 
     return threadId;
   }

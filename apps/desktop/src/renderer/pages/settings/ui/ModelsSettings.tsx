@@ -128,7 +128,7 @@ export function ModelDefaultsSettings() {
   return (
     <ModelsPage
       title="Defaults"
-      description="The model and effort new threads start with, and the model that names them."
+      description="The model and effort new conversations start with, and the model that names them."
     >
       {({ account, settings }) => (
         <>

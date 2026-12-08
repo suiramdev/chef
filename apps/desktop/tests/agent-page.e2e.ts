@@ -78,7 +78,7 @@ test("an agent's page shows who it is, starts a mission addressed to it in a Pro
 
     await prompt.click();
     await window.keyboard.type("plate the dish fixture:agent-page");
-    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
     const reply = window.getByRole("article", { name: "Dev message", exact: true });
 

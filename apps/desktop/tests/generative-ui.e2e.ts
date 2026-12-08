@@ -25,7 +25,7 @@ async function startMission(window: Page, prompt: string) {
   await window.getByRole("link", { name: "New mission", exact: true }).click();
   await choosePi(window);
   await window.getByLabel("Prompt", { exact: true }).fill(prompt);
-  await window.getByRole("button", { name: "Start thread", exact: true }).click();
+  await window.getByRole("button", { name: "Start mission", exact: true }).click();
 }
 
 async function chooseInterfaces(
@@ -263,7 +263,7 @@ test("an interface Pi shows between the messages it sends stays in place in the 
     await startMission(window, "Chart the failures");
 
     const log = window
-      .getByRole("region", { name: "Thread transcript", exact: true })
+      .getByRole("region", { name: "Conversation transcript", exact: true })
       .getByRole("log");
 
     const replies = log.locator('article[data-from="assistant"]');

@@ -50,7 +50,7 @@ import { validatePrompt } from "./prompt-validation";
 import { executeRun } from "./run-execution";
 
 const activeRunMessage =
-  "This thread already has an active run. Wait for it to finish or stop it first.";
+  "This conversation already has an active run. Wait for it to finish or stop it first.";
 
 // SAFETY: an edit conversation found another run changing the workspace when it was about to start; it goes back to ready and starts once that run ends.
 export class WorkspaceBusyError extends ThreadError {
@@ -200,7 +200,7 @@ export class RunService {
   async cancel(threadId: string): Promise<void> {
     const run = this.runs.get(threadId);
 
-    if (!run) throw new ThreadError("This thread has no active run to stop.");
+    if (!run) throw new ThreadError("This conversation has no active run to stop.");
     run.controller.abort(new ThreadError("Run stopped by you."));
 
     for (const approval of run.approvals.values())
@@ -533,7 +533,7 @@ export class RunService {
     this.conversationStarted?.(conversation);
 
     return {
-      text: `${JSON.stringify({ id: conversation.id, threadId: conversation.threadId, status: conversation.status })}\nThe conversation is saved and runs on its own; its result comes back to you in this thread when it ends. Don't wait for it.`,
+      text: `${JSON.stringify({ id: conversation.id, threadId: conversation.threadId, status: conversation.status })}\nThe conversation is saved and runs on its own; its result comes back to you in this conversation when it ends. Don't wait for it.`,
       isError: false,
     };
   }
@@ -599,7 +599,7 @@ export class RunService {
       ? "Another run"
       : holder.conversation
         ? `${holder.conversation.assignee.name}, working on the conversation "${holder.conversation.title}",`
-        : `${holder.agentName ?? defaultAgentName} ${holder.threadId === run.threadId ? "in this thread" : "in another thread of this Mission"}`;
+        : `${holder.agentName ?? defaultAgentName} ${holder.threadId === run.threadId ? "in this conversation" : "in another conversation of this Mission"}`;
 
     return `${who} is changing this Mission's workspace right now, and only one run may change it at a time. Wait until it finishes, or ask the user to stop it, then try again. You can still read files meanwhile.`;
   }

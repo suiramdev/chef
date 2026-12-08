@@ -38,7 +38,7 @@ async function framesAround(
         const sample = () => {
           const frame: Frame = {};
           const transcript = Array.from(
-            document.querySelectorAll<HTMLElement>('section[aria-label="Thread transcript"]'),
+            document.querySelectorAll<HTMLElement>('section[aria-label="Conversation transcript"]'),
           ).find(shown);
 
           if (transcript)
@@ -135,9 +135,9 @@ test("a reopened Thread or terminal shows its latest content from its first fram
     await window.getByRole("link", { name: "New mission", exact: true }).click();
     await choosePi(window, window, pi.modelName);
     await window.getByLabel("Prompt", { exact: true }).fill("Reopen turn 1");
-    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
-    const transcript = window.getByRole("region", { name: "Thread transcript", exact: true });
+    const transcript = window.getByRole("region", { name: "Conversation transcript", exact: true });
     const complete = window.getByRole("status").filter({ hasText: /^Response complete$/ });
 
     await expect(transcript).toContainText("Last line of turn 1.");

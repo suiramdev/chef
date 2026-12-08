@@ -161,7 +161,7 @@ export function MessageActions({
       )}
       <Action
         label="Rewind to here"
-        tooltip={rewind.disabledReason ?? "Rewind the thread to this message"}
+        tooltip={rewind.disabledReason ?? "Rewind the conversation to this message"}
         disabled={rewind.disabledReason !== null}
         onClick={() => setConfirming(true)}
       >
@@ -188,7 +188,7 @@ export function MessageActions({
             <AlertDialogMedia>
               <IconArrowUndoUp />
             </AlertDialogMedia>
-            <AlertDialogTitle>Rewind the thread?</AlertDialogTitle>
+            <AlertDialogTitle>Rewind the conversation?</AlertDialogTitle>
             <AlertDialogDescription>
               {rewind.role === "user"
                 ? "Removes this prompt and everything after it. The prompt returns to the composer."

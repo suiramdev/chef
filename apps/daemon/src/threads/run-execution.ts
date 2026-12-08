@@ -148,7 +148,7 @@ export async function executeRun(
 
       if (workingDirectory !== cwd && !paths.includes(workingDirectory))
         throw new ThreadError(
-          "This thread's working directory is no longer one of its workspaces. Restore it before continuing.",
+          "This conversation's working directory is no longer one of its workspaces. Restore it before continuing.",
         );
 
       const current = run.mission.workspaces.find(

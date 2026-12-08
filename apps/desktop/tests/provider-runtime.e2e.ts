@@ -182,7 +182,7 @@ test("Provider model settings reach the next Run and survive restart", async () 
 
       await dialog.getByRole("option", { name: "Fixture Haiku", exact: true }).click();
       await window.getByLabel("Prompt", { exact: true }).fill("Use the configured runtime");
-      await window.getByRole("button", { name: "Start thread", exact: true }).click();
+      await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
       await expect
         .poll(() => sent(pi.server, "Use the configured runtime").map((item) => item.model))
@@ -275,7 +275,7 @@ test("The provider default model and effort drive runs that keep Default", async
 
       await window.keyboard.press("Escape");
       await form.getByLabel("Prompt", { exact: true }).fill("Use the provider default");
-      await form.getByRole("button", { name: "Start thread", exact: true }).click();
+      await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
       await expect(window).toHaveURL(/#\/missions\//);
 
@@ -531,7 +531,7 @@ test("A Pi reasoning model's minimal and off effort persist and reach each Run",
       );
 
       await form.getByLabel("Prompt", { exact: true }).fill("Use the default effort");
-      await form.getByRole("button", { name: "Start thread", exact: true }).click();
+      await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
       await expect(window).toHaveURL(/#\/missions\//);
 
@@ -699,7 +699,7 @@ test("The composer picks model and effort, then locks the provider for follow-up
       await expect(picker).toContainText("Fixture Opus · High");
 
       await form.getByLabel("Prompt", { exact: true }).fill("Plan the composer work");
-      await form.getByRole("button", { name: "Start thread", exact: true }).click();
+      await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
       await expect(window).toHaveURL(/#\/missions\//);
 

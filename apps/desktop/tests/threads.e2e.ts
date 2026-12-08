@@ -77,7 +77,7 @@ async function openControlledThread(
   if (options.approvalMode !== "auto") await askBeforeActions(window);
 
   await window.getByLabel("Prompt", { exact: true }).fill(prompt);
-  await window.getByRole("button", { name: "Start thread", exact: true }).click();
+  await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
   return { window };
 }
@@ -226,7 +226,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
 
     const { window } = await openControlledThread(pi, "Hi");
 
-    const thread = window.getByRole("region", { name: "Mission thread", exact: true });
+    const thread = window.getByRole("region", { name: "Mission conversation", exact: true });
     const draft = window.getByLabel("Message", { exact: true });
     const send = window.getByRole("button", { name: "Send message", exact: true });
     const issue = thread.getByRole("alert");
@@ -391,7 +391,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
     await window.reload();
 
     await expect(
-      issue.getByRole("heading", { name: "Thread history unavailable", exact: true }),
+      issue.getByRole("heading", { name: "Conversation history unavailable", exact: true }),
     ).toBeVisible();
 
     await expect(issue).toHaveCount(1);
@@ -400,7 +400,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
 
     await disclosure.press("Enter");
 
-    await expect(technical).toContainText("Thread history is incomplete");
+    await expect(technical).toContainText("Conversation history is incomplete");
 
     execFileSync(process.execPath, [
       "--input-type=module",
@@ -687,7 +687,7 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
     await expect(window.getByText("Provider needs attention", { exact: true })).toBeVisible();
     await expect(window.getByText(/^Pi has no model provider yet\./)).toBeVisible();
 
-    await form.getByRole("button", { name: "Start thread", exact: true }).click();
+    await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window.getByRole("alert")).toBeVisible();
 
@@ -717,7 +717,7 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
     await expect(prompt).toHaveText("Review");
     await expect(mention("frontend")).toHaveCount(0);
 
-    await form.getByRole("button", { name: "Start thread", exact: true }).click();
+    await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(form.getByRole("button", { name: /^Model: / })).toBeFocused();
 
@@ -783,7 +783,7 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
 
     await desktop.resize(1280, 900, 2);
 
-    const start = form.getByRole("button", { name: "Start thread", exact: true });
+    const start = form.getByRole("button", { name: "Start mission", exact: true });
     await start.scrollIntoViewIfNeeded();
 
     await expect(start).toBeInViewport();
@@ -891,7 +891,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     await expect(window.getByText("Provider needs attention", { exact: true })).toBeVisible();
     await expect(harness).toHaveAccessibleName(`Model: Fixture Lab, ${pi.modelName}`);
 
-    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window.getByRole("alert").first()).toContainText("Pi");
     await expect(harness).toHaveAccessibleName(`Model: Fixture Lab, ${pi.modelName}`);
@@ -911,7 +911,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     await expect(harness).toBeEnabled();
     await expect(window.getByText("Provider needs attention", { exact: true })).toHaveCount(0);
 
-    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    await window.getByRole("button", { name: "Start mission", exact: true }).click();
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
 
     await expect(approval).toBeVisible();
@@ -1514,7 +1514,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
       await route.abort();
     });
 
-    const transcript = window.getByRole("region", { name: "Thread transcript", exact: true });
+    const transcript = window.getByRole("region", { name: "Conversation transcript", exact: true });
     const messages = transcript.getByRole("log", { name: "Messages", exact: true });
     const reply = messages.getByRole("article", { name: "Chef message", exact: true });
 
@@ -1690,7 +1690,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
         .poll(() =>
           window.evaluate(() => {
             const main = document.querySelector("#main-content")!;
-            const region = document.querySelector('[aria-label="Thread transcript"]')!;
+            const region = document.querySelector('[aria-label="Conversation transcript"]')!;
 
             return {
               screen: document.documentElement.scrollWidth <= innerWidth,
@@ -1765,7 +1765,7 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
 
     await window.emulateMedia({ reducedMotion: "no-preference" });
 
-    const transcript = window.getByRole("region", { name: "Thread transcript", exact: true });
+    const transcript = window.getByRole("region", { name: "Conversation transcript", exact: true });
     const reply = transcript.getByRole("article", { name: "Chef message", exact: true });
     const jump = window.getByRole("button", { name: "Jump to latest", exact: true });
     const draft = window.getByLabel("Message", { exact: true });
@@ -2076,7 +2076,7 @@ test("real Chef delegated activity exposes working, completed and stopped output
         await expect
           .poll(() =>
             window
-              .getByRole("region", { name: "Thread transcript", exact: true })
+              .getByRole("region", { name: "Conversation transcript", exact: true })
               .evaluate((element) => element.scrollWidth <= element.clientWidth),
           )
           .toBe(true);
@@ -2537,7 +2537,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     });
 
     const activity = window.getByRole("region", { name: "Agent activity", exact: true });
-    const transcript = window.getByRole("region", { name: "Thread transcript", exact: true });
+    const transcript = window.getByRole("region", { name: "Conversation transcript", exact: true });
     const proof = (name: string) =>
       path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, name);
 
@@ -2670,7 +2670,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     await expect(summary).toHaveAttribute("aria-expanded", "false");
 
-    const pane = window.getByRole("region", { name: "Mission thread", exact: true });
+    const pane = window.getByRole("region", { name: "Mission conversation", exact: true });
     const rail = pane.getByRole("navigation", { name: "Message navigation", exact: true });
     const firstMessage = rail.getByRole("button", {
       name: "Go to user message 1 of 2",
@@ -2868,7 +2868,7 @@ test("a primary Run folds its narration and tools into one collapsed activity in
     });
 
     const log = window
-      .getByRole("region", { name: "Thread transcript", exact: true })
+      .getByRole("region", { name: "Conversation transcript", exact: true })
       .getByRole("log");
 
     const sections = log.locator(
@@ -2951,7 +2951,7 @@ test("an agent's sent messages are bubbles of their own around one unbroken chai
     });
 
     const log = window
-      .getByRole("region", { name: "Thread transcript", exact: true })
+      .getByRole("region", { name: "Conversation transcript", exact: true })
       .getByRole("log");
 
     const sections = log.locator(
@@ -3014,7 +3014,7 @@ test("messages an agent sends back to back read as one burst under a single auth
 
     const { window } = await openControlledThread(pi, "fixture:burst");
     const log = window
-      .getByRole("region", { name: "Thread transcript", exact: true })
+      .getByRole("region", { name: "Conversation transcript", exact: true })
       .getByRole("log");
 
     const replies = log.locator('article[data-from="assistant"]');
@@ -3608,7 +3608,7 @@ test("the composer mentions a folder with @ and another Mission with #, and the 
     );
 
     const transcript =
-      /- "#Soup tasting" means the other Chef Mission "Soup tasting"; its thread so far is in (\S+\.md)/.exec(
+      /- "#Soup tasting" means the other Chef Mission "Soup tasting"; its conversation so far is in (\S+\.md)/.exec(
         prompt,
       )?.[1];
 

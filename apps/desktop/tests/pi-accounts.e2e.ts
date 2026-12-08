@@ -82,7 +82,7 @@ test("Pi runs on its own providers and answers a Mission in auto", async () => {
 
     await setApprovalMode(window, "auto");
     await form.getByLabel("Prompt", { exact: true }).fill("Say hello from Pi");
-    await form.getByRole("button", { name: "Start thread", exact: true }).click();
+    await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\//);
     await expect(

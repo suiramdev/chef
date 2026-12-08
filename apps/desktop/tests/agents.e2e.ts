@@ -186,7 +186,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     );
 
     await window.keyboard.type("check the pantry fixture:agents");
-    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
     const reply = window.getByRole("article", { name: "Dev message", exact: true });
 

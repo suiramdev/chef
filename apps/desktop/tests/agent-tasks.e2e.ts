@@ -41,7 +41,7 @@ test("an agent's update_tasks list shows as one checklist in the thread, replace
 
     await choosePi(window, form);
     await form.getByLabel("Prompt", { exact: true }).fill(prompt);
-    await form.getByRole("button", { name: "Start thread", exact: true }).click();
+    await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     const transcript = window.getByRole("log", { name: "Messages", exact: true });
     const tasks = transcript.getByRole("region", { name: /^Tasks · / });

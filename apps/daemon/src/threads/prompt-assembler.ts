@@ -266,7 +266,7 @@ export class PromptAssembler {
 
         meanings.set(
           key,
-          `- ${text} means the other Chef Mission ${JSON.stringify(mentioned.name)}; its thread so far is in ${path}${workspaces.length ? `, and its workspaces are ${workspaces.join("; ")}` : ""}`,
+          `- ${text} means the other Chef Mission ${JSON.stringify(mentioned.name)}; its conversation so far is in ${path}${workspaces.length ? `, and its workspaces are ${workspaces.join("; ")}` : ""}`,
         );
       } else if (target.type === "attachment") {
         const attachment = request.attachments.find((item) => item.id === target.attachmentId);
@@ -301,7 +301,7 @@ export class PromptAssembler {
 
         meanings.set(
           key,
-          `- ${text} means the user is replying to this excerpt of ${target.role === "user" ? "one of their earlier prompts" : "one of your earlier responses"} in this thread:\n${quoted}`,
+          `- ${text} means the user is replying to this excerpt of ${target.role === "user" ? "one of their earlier prompts" : "one of your earlier responses"} in this conversation:\n${quoted}`,
         );
       } else {
         const skill = skills.find((item) => item.name === target.name);

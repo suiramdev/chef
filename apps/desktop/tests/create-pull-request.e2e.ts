@@ -231,7 +231,7 @@ test("a Mission creates its branch's GitHub pull request through the real gh, pu
           }, started.missionId);
 
           await expect(
-            window.getByRole("region", { name: "Mission thread", exact: true }),
+            window.getByRole("region", { name: "Mission conversation", exact: true }),
           ).toBeVisible();
 
           await window

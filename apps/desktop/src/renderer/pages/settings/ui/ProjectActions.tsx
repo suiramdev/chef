@@ -222,7 +222,7 @@ function DeleteProjectDialog({
             <AlertDialogDescription>
               {missions.length === 0
                 ? "This removes the project from Chef."
-                : `This removes the project and ${plural(missions.length, "mission")} from Chef, including their threads.`}{" "}
+                : `This removes the project and ${plural(missions.length, "mission")} from Chef, including their conversations.`}{" "}
               {worktrees > 0 &&
                 `Chef also deletes the ${plural(worktrees, "worktree")} it created for them, with any uncommitted changes. `}
               Branches and your repository checkouts stay on disk. This can’t be undone.

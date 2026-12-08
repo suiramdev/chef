@@ -122,7 +122,7 @@ test("Every self-managed engine lists its own models in Model settings and the p
       await expect(window.getByText("Provider needs attention")).toHaveCount(0);
 
       await form.getByLabel("Prompt", { exact: true }).fill(engine.prompt);
-      await form.getByRole("button", { name: "Start thread", exact: true }).click();
+      await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
       await expect(window).toHaveURL(/#\/missions\//);
 

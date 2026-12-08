@@ -208,7 +208,7 @@ test("Messages sent while the agent works queue above the composer, survive a re
     await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(3);
     await expect(queue).toHaveCount(0);
     await expect(
-      window.getByRole("region", { name: "Thread transcript", exact: true }),
+      window.getByRole("region", { name: "Conversation transcript", exact: true }),
     ).toContainText(/Second follow-up[\s\S]*Queued follow-up/);
 
     await window.evaluate(() => {

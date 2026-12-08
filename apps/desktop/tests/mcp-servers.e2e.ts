@@ -104,7 +104,7 @@ test("Settings › MCP adds a stdio server whose tool a Pi Thread calls after ap
     await setApprovalMode(window, "ask");
 
     await thread.getByLabel("Prompt", { exact: true }).fill(prompt);
-    await thread.getByRole("button", { name: "Start thread", exact: true }).click();
+    await thread.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\//);
 

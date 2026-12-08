@@ -276,7 +276,7 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
     await expect(missionForm.getByRole("button", { name: /^Model: / })).toBeVisible();
 
     await expect(
-      missionForm.getByRole("button", { name: "Start thread", exact: true }),
+      missionForm.getByRole("button", { name: "Start mission", exact: true }),
     ).toBeVisible();
 
     await expect(

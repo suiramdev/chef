@@ -25,7 +25,7 @@ test("message actions copy, quote, time and rewind prompts and responses", async
 
     await choosePi(window);
     await window.getByLabel("Prompt", { exact: true }).fill("Where is the flour?");
-    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    await window.getByRole("button", { name: "Start mission", exact: true }).click();
     const complete = window.getByRole("status").filter({ hasText: /^Response complete$/ });
 
     await expect(complete).toBeVisible();
@@ -76,7 +76,7 @@ test("message actions copy, quote, time and rewind prompts and responses", async
 
     await prompts.last().getByRole("button", { name: "Rewind to here", exact: true }).click();
 
-    const confirm = window.getByRole("alertdialog", { name: "Rewind the thread?" });
+    const confirm = window.getByRole("alertdialog", { name: "Rewind the conversation?" });
 
     await expect(confirm).toBeVisible();
 

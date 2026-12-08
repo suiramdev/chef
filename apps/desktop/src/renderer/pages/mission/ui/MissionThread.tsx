@@ -416,7 +416,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
       viewportRef={viewportRef}
       viewportProps={{
         role: "region",
-        "aria-label": "Thread transcript",
+        "aria-label": "Conversation transcript",
         tabIndex: 0,
       }}
       contentProps={{
@@ -512,7 +512,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
       })}
       {thread.loading && (
         <div className="flex items-center justify-center">
-          <ThinkingShimmer>Restoring thread…</ThinkingShimmer>
+          <ThinkingShimmer>Restoring conversation…</ThinkingShimmer>
         </div>
       )}
       {!thread.loading && !thread.error && !active && thread.entries.length === 0 && (
@@ -521,7 +521,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
             <EmptyTitle>
               <h2>No messages yet</h2>
             </EmptyTitle>
-            <EmptyDescription>Send a message to continue this thread.</EmptyDescription>
+            <EmptyDescription>Send a message to continue this conversation.</EmptyDescription>
           </EmptyHeader>
         </Empty>
       )}
@@ -541,7 +541,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
         <Alert variant="destructive">
           <IconExclamationTriangle aria-hidden="true" />
           <AlertTitle>
-            <h2>{thread.error ? "Thread history unavailable" : responseIssue}</h2>
+            <h2>{thread.error ? "Conversation history unavailable" : responseIssue}</h2>
           </AlertTitle>
           <AlertDescription>
             <p>
@@ -916,7 +916,7 @@ export function MissionThread({
   return (
     <section
       className="flex min-h-0 min-w-0 w-full flex-1 flex-col px-4"
-      aria-label="Mission thread"
+      aria-label="Mission conversation"
     >
       <div className="relative min-h-0 flex-1">
         <ThreadTranscript
@@ -1158,7 +1158,7 @@ type TranscriptBlock =
   | { entry: ThreadProjection["entries"][number]; index: number; handOffs?: undefined }
   | { entry?: undefined; index: number; handOffs: { id: string; items: HandOffItem[] } };
 
-// SAFETY: hand-offs that follow each other in the transcript read as one block of rows, one per conversation, delegated mission or sub-mission.
+// SAFETY: hand-offs that follow each other in the transcript read as one block of rows, one per conversation, delegated mission or started mission.
 function handOffBlocks(entries: ThreadProjection["entries"]): TranscriptBlock[] {
   const blocks: TranscriptBlock[] = [];
 

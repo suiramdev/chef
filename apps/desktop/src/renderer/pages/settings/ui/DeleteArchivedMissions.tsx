@@ -103,7 +103,7 @@ function DeleteForm({
       ? `The selected ${missions.length === 1 ? "mission is" : "missions are"} still running. Stop ${
           missions.length === 1 ? "it" : "them"
         } first.`
-      : `Deletes ${plural(count, "mission")} and their threads${
+      : `Deletes ${plural(count, "mission")} and their conversations${
           worktrees > 0 ? `, plus uncommitted changes in ${plural(worktrees, "worktree")}` : ""
         }. Branches and your repository checkouts stay on disk. This can’t be undone.${
           running > 0 ? ` ${plural(running, "running mission")} will be kept.` : ""

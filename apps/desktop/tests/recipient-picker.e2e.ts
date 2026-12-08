@@ -60,7 +60,7 @@ test("the New mission composer picks exactly one agent to talk to, that agent an
 
     await window.getByRole("combobox", { name: "Prompt", exact: true }).click();
     await window.keyboard.type("stock the larder fixture:recipient-picker");
-    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
     const reply = window.getByRole("article", { name: "Reviewer message", exact: true });
 

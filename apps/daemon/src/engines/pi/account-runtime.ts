@@ -267,7 +267,7 @@ export class PiAccountRuntime {
     if (request.resume !== null && request.resumeAt !== undefined) {
       if (!sessionManager.getEntry(request.resumeAt))
         throw new Error(
-          "This thread's rewind point is missing from its Pi session, so Chef can't continue from it.",
+          "This conversation's rewind point is missing from its Pi session, so Chef can't continue from it.",
         );
 
       sessionManager.createBranchedSession(request.resumeAt);

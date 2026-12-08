@@ -394,7 +394,7 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     await expect(harness).toHaveAccessibleName(/^Model: Fixture Lab/);
 
     await choosePi(window, form);
-    await form.getByRole("button", { name: "Start thread", exact: true }).click();
+    await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\//);
 

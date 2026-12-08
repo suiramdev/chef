@@ -20,7 +20,7 @@ export async function validatePrompt(
   prompt: string,
   requested: PromptContext,
 ): Promise<LocatedSkill[]> {
-  if (!prompt.trim()) throw new ThreadError("Enter a prompt to start the thread.", "prompt");
+  if (!prompt.trim()) throw new ThreadError("Enter a prompt to start the conversation.", "prompt");
 
   const { mentions, attachmentIds } = requested;
   const projectRepositoryIds = new Set(

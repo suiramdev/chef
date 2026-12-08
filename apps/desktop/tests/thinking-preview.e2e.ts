@@ -25,7 +25,7 @@ test("the live thinking preview types out its thought, folds to two lines on the
     await choosePi(window);
     await window.getByRole("combobox", { name: "Prompt", exact: true }).click();
     await window.keyboard.type("stock the larder fixture:thinking");
-    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
     const firstShown = await window.waitForFunction(
       () => document.querySelector('[data-slot="thinking-preview"] p')?.textContent?.length || 0,

@@ -426,7 +426,7 @@ test("Auto effort changes mid-turn on a steer and on a tool-failure streak, show
 
         await form.getByLabel("Prompt", { exact: true }).fill(prompt);
         await capture();
-        await form.getByRole("button", { name: "Start thread", exact: true }).click();
+        await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
         await expect(window).toHaveURL(/#\/missions\//);
 

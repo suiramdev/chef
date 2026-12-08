@@ -54,7 +54,7 @@ test("page tabs keep the New mission and follow-up drafts while switching to Set
     await expect(tab("New mission")).toHaveAttribute("aria-selected", "true");
     await expect(prompt).toHaveText("Keep this draft");
 
-    await newMission.getByRole("button", { name: "Start thread", exact: true }).click();
+    await newMission.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\//);
     await expect(tabs.getByRole("tab")).toHaveCount(2);

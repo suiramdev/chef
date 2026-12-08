@@ -22,7 +22,7 @@ export function NotificationsSettings() {
           <SettingsRow
             icon={<IconBell />}
             title="Desktop notifications"
-            description="Notifies on approvals and finished runs, only when the mission isn't in front of you. Off when you're watching its thread."
+            description="Notifies on approvals and finished runs, only when the mission isn't in front of you. Off when you're watching its conversation."
           >
             <Switch
               checked={enabled}

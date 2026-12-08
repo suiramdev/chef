@@ -156,7 +156,7 @@ function PanelTitle({ panel, count }: { panel: MissionPanel; count?: number }) {
 export type ActivityState = {
   conversations: AgentConversationSummary[];
   delegations: Delegation[];
-  subMissions: Mission[];
+  startedMissions: Mission[];
 };
 
 // SAFETY: Activity follows the conversation shown: the agents it talked to, in the order they were asked, and the Missions this Mission started.
@@ -174,7 +174,7 @@ export function missionActivity(
         conversation.missionId === mission.id && conversation.creatorThreadId === threadId,
     ),
     delegations: entries.flatMap((entry) => (entry.kind === "delegation" ? [entry] : [])),
-    subMissions: missions.filter((item) => item.parentMissionId === mission.id),
+    startedMissions: missions.filter((item) => item.parentMissionId === mission.id),
   };
 }
 
@@ -247,7 +247,7 @@ export function ActivityPanel({
   }
 
   const count =
-    activity.conversations.length + activity.delegations.length + activity.subMissions.length;
+    activity.conversations.length + activity.delegations.length + activity.startedMissions.length;
 
   const running = (missionId: string) =>
     view.status === "ready" &&
@@ -349,13 +349,13 @@ export function ActivityPanel({
                 {conversationError}
               </p>
             )}
-            {activity.subMissions.length > 0 && (
+            {activity.startedMissions.length > 0 && (
               <ActivitySection
-                title="Sub-missions"
-                count={activity.subMissions.length}
+                title="Started missions"
+                count={activity.startedMissions.length}
                 Icon={IconForkCode}
               >
-                {activity.subMissions.map((started) => {
+                {activity.startedMissions.map((started) => {
                   const status = missionStatus(running(started.id));
 
                   return (

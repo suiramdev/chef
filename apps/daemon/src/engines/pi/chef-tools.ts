@@ -412,7 +412,7 @@ export const tasksTool = (
 ): PiTool => ({
   name: updateTasksToolName,
   label: "Update tasks",
-  description: `Show your task list as a checklist in this thread. A task is a step of your own work, checked off as you finish it; it runs nothing and starts no conversation. Send the whole list each time, in order, with each task's status: pending, in-progress (one at a time) or done. Use it for work of three or more steps, update it as soon as a step changes, and leave it out for quick answers. At most ${agentTaskLimit} tasks.`,
+  description: `Show your task list as a checklist in this conversation. A task is a step of your own work, checked off as you finish it; it runs nothing and starts no conversation. Send the whole list each time, in order, with each task's status: pending, in-progress (one at a time) or done. Use it for work of three or more steps, update it as soon as a step changes, and leave it out for quick answers. At most ${agentTaskLimit} tasks.`,
   promptSnippet: "Track the steps of your own work as a checklist the user sees.",
   parameters: {
     type: "object",

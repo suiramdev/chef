@@ -268,7 +268,7 @@ function MissionScreen({
           <MissionRail
             panel={panel}
             counts={{
-              activity: handOffs.delegations.length + handOffs.subMissions.length,
+              activity: handOffs.delegations.length + handOffs.startedMissions.length,
               changes: changed,
             }}
             onPanelChange={(next) => {
@@ -460,7 +460,7 @@ function ConversationPane({
     <>
       <span role="status" className="sr-only">
         {thread.loading
-          ? "Restoring thread…"
+          ? "Restoring conversation…"
           : thread.approvals.length > 0
             ? statusLabels["awaiting-approval"]
             : statusLabels[thread.status]}

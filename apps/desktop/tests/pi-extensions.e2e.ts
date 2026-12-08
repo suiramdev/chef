@@ -87,7 +87,7 @@ test("Settings > Extensions lists and toggles Pi extensions, and a conversation 
 
     await choosePi(window, form);
     await form.getByLabel("Prompt", { exact: true }).fill("/tally");
-    await form.getByRole("button", { name: "Start thread", exact: true }).click();
+    await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\//);
 

@@ -173,7 +173,7 @@ test("Pi model providers are set up, used and signed out entirely from Chef Sett
     await expect(form.getByRole("button", { name: /^Model: / })).toContainText("Lab Model");
 
     await form.getByLabel("Prompt", { exact: true }).fill("Answer from the local lab");
-    await form.getByRole("button", { name: "Start thread", exact: true }).click();
+    await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\//);
     await expect(window.getByRole("article", { name: "Chef message", exact: true })).toContainText(

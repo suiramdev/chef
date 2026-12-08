@@ -141,7 +141,7 @@ export function useThread(missionId: string, threadId: string): ThreadState {
 
             if (cursor < watermark && cursor === previous)
               throw new Error(
-                "Thread history is incomplete. Retry to recover it from the local service.",
+                "Conversation history is incomplete. Retry to recover it from the local service.",
               );
           } while (cursor < watermark);
         } while (readAgain && active);

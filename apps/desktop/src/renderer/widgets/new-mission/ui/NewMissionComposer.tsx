@@ -345,7 +345,7 @@ export function NewMissionComposer({
         setAttachments([]);
         setRecipient(piRecipient);
         setDraftId(null);
-        toast.success("Thread started", {
+        toast.success("Mission started", {
           action: {
             label: "Open",
             onClick: () =>
@@ -472,11 +472,11 @@ export function NewMissionComposer({
             <>
               {busy && (
                 <span role="status" className="text-xs">
-                  <ThinkingShimmer>Starting thread…</ThinkingShimmer>
+                  <ThinkingShimmer>Starting mission…</ThinkingShimmer>
                 </span>
               )}
               <PromptSubmit
-                label="Start thread"
+                label="Start mission"
                 busy={busy || selectedLoading}
                 disabled={busy || selectedLoading || view.status !== "ready"}
               />

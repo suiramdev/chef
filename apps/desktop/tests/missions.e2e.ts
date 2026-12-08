@@ -570,7 +570,8 @@ test("a Mission holds independent threads that are named, renamed, run, stop and
       }, missionId);
 
     const picker = () => window.getByRole("button", { name: /^Conversation: / });
-    const transcript = () => window.getByRole("region", { name: "Thread transcript", exact: true });
+    const transcript = () =>
+      window.getByRole("region", { name: "Conversation transcript", exact: true });
 
     const renameDialog = () =>
       window.getByRole("dialog", { name: "Rename conversation", exact: true });
@@ -599,7 +600,7 @@ test("a Mission holds independent threads that are named, renamed, run, stop and
 
     await expect(picker()).toHaveAccessibleName("Conversation: Conversation 2");
     await expect(
-      window.getByText("Send a message to continue this thread.", { exact: true }),
+      window.getByText("Send a message to continue this conversation.", { exact: true }),
     ).toBeVisible();
 
     await expect(transcript()).not.toContainText("Native stored marker: alpha");
@@ -716,8 +717,8 @@ test("reopening a closed Mission tab shows the Thread history it already read wi
       }, missionId);
 
     const transcript = window
-      .getByRole("region", { name: "Mission thread", exact: true })
-      .getByRole("region", { name: "Thread transcript", exact: true });
+      .getByRole("region", { name: "Mission conversation", exact: true })
+      .getByRole("region", { name: "Conversation transcript", exact: true });
 
     await open(first);
 
@@ -736,7 +737,7 @@ test("reopening a closed Mission tab shows the Thread history it already read wi
 
     await window.evaluate(() => {
       new MutationObserver(() => {
-        if (document.body.textContent?.includes("Restoring thread…"))
+        if (document.body.textContent?.includes("Restoring conversation…"))
           document.body.dataset.restoringShown = "true";
       }).observe(document.body, { childList: true, subtree: true, characterData: true });
     });
@@ -749,7 +750,7 @@ test("reopening a closed Mission tab shows the Thread history it already read wi
     await expect(transcript).not.toContainText("Second mission marker");
     await expect(transcript.getByText("First mission marker", { exact: true })).toHaveCount(1);
 
-    const pane = window.getByRole("region", { name: "Mission thread", exact: true });
+    const pane = window.getByRole("region", { name: "Mission conversation", exact: true });
 
     await pane.getByLabel("Message", { exact: true }).fill("Follow-up marker");
     await pane.getByRole("button", { name: "Send message", exact: true }).click();
@@ -1051,9 +1052,9 @@ test("Mission changes read external edits from the selected workspace and never 
 
     const changesPane = window.getByRole("complementary", { name: "Changes", exact: true });
     const gitChanges = changesPane.getByRole("region", { name: "Git changes", exact: true });
-    const chatPane = window.getByRole("region", { name: "Mission thread", exact: true });
+    const chatPane = window.getByRole("region", { name: "Mission conversation", exact: true });
     const transcript = chatPane.getByRole("region", {
-      name: "Thread transcript",
+      name: "Conversation transcript",
       exact: true,
     });
 
@@ -1925,7 +1926,7 @@ for (const repositoryCount of [1, 2]) {
         await expect
           .poll(() =>
             window
-              .getByRole("region", { name: "Thread transcript", exact: true })
+              .getByRole("region", { name: "Conversation transcript", exact: true })
               .evaluate((element) => element.clientHeight),
           )
           .toBeGreaterThan(0);
@@ -2276,7 +2277,7 @@ test("controlled CLI: a new worktree starts from the base branch chosen under th
     ).toBeVisible();
 
     await window.getByRole("combobox", { name: "Prompt", exact: true }).fill("Discuss the product");
-    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\/[0-9a-f-]+$/);
 
@@ -2311,7 +2312,7 @@ test("controlled CLI: a thread opens an existing branch in its own worktree", as
     await window.getByRole("button", { name: "Workspace: New worktree", exact: true }).click();
     await window.getByRole("menuitemradio", { name: "Existing branch", exact: true }).click();
     await window.getByRole("combobox", { name: "Prompt", exact: true }).fill("Fix the build");
-    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window.getByText("Choose the branch to open for engine.")).toBeVisible();
 
@@ -2349,7 +2350,7 @@ test("controlled CLI: a thread opens an existing branch in its own worktree", as
       .fill("fail");
 
     await window.getByRole("option", { name: "failing-ci", exact: true }).click();
-    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\/[0-9a-f-]+$/);
 
@@ -2414,7 +2415,7 @@ test("controlled CLI: branch pickers list origin's branches that were never chec
 
     await window.getByRole("option", { name: "remote-only", exact: true }).click();
     await window.getByRole("combobox", { name: "Prompt", exact: true }).fill("Discuss the product");
-    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\/[0-9a-f-]+$/);
 
@@ -2484,7 +2485,7 @@ test("controlled CLI: a new worktree starts from main even when the checkout is 
     ).toBeVisible();
 
     await window.getByRole("combobox", { name: "Prompt", exact: true }).fill("Discuss the product");
-    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\/[0-9a-f-]+$/);
 
@@ -2542,7 +2543,7 @@ test("controlled CLI: a Project's base branch is where new worktrees start", asy
     ).toBeVisible();
 
     await window.getByRole("combobox", { name: "Prompt", exact: true }).fill("Discuss the product");
-    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\/[0-9a-f-]+$/);
 
@@ -2579,7 +2580,7 @@ test("controlled CLI: without a Project base branch, new worktrees start from or
     ).toBeVisible();
 
     await window.getByRole("combobox", { name: "Prompt", exact: true }).fill("Discuss the product");
-    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\/[0-9a-f-]+$/);
 
@@ -3693,7 +3694,7 @@ ${task}`,
             ).toBeVisible();
 
             const issue = window
-              .getByRole("region", { name: "Mission thread", exact: true })
+              .getByRole("region", { name: "Mission conversation", exact: true })
               .getByRole("alert");
 
             await expect(
@@ -3995,7 +3996,7 @@ test("New Mission onboarding and restored empty Mission offer real recovery dest
     ).toBeVisible();
 
     const thread = window.getByRole("region", {
-      name: "Mission thread",
+      name: "Mission conversation",
       exact: true,
     });
 
@@ -4145,7 +4146,7 @@ test("New Mission onboarding and restored empty Mission offer real recovery dest
       );
 
       const startButton = form.getByRole("button", {
-        name: "Start thread",
+        name: "Start mission",
         exact: true,
       });
 
@@ -4733,7 +4734,7 @@ test("controlled CLI: Archived missions deletes the selected missions with their
     let confirm = dialog.getByRole("button", { name: /^Delete/ });
 
     await expect(dialog).toContainText(
-      "Deletes 2 missions and their threads, plus uncommitted changes in 2 worktrees. Branches and your repository checkouts stay on disk. This can’t be undone. 1 running mission will be kept.",
+      "Deletes 2 missions and their conversations, plus uncommitted changes in 2 worktrees. Branches and your repository checkouts stay on disk. This can’t be undone. 1 running mission will be kept.",
     );
 
     await expect(confirm).toHaveText("Delete 2 missions");

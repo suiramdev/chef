@@ -3097,7 +3097,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                 if (thread?.missionId !== mission.id)
                   return yield* Effect.fail(
-                    new Error("This thread no longer belongs to the Mission"),
+                    new Error("This conversation no longer belongs to the Mission"),
                   );
 
                 yield* sql`INSERT INTO thread_runs (id, mission_id, thread_id, status)

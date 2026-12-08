@@ -62,7 +62,7 @@ test("Auto effort: the classifier model picks a level per message in a real thre
 
     await form.getByLabel("Prompt", { exact: true }).fill(refactor);
     await shot("02-composer-auto.png");
-    await form.getByRole("button", { name: "Start thread", exact: true }).click();
+    await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\//);
     await expect(window.getByText(/Fixture (streamed|resumed) reply\./)).toBeVisible({

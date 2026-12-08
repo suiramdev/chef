@@ -27,7 +27,7 @@ async function startMission(window: Page, prompt: string) {
   const before = new Set((await storedMissions(window)).map((mission) => mission.id));
 
   await window.getByLabel("Prompt", { exact: true }).fill(prompt);
-  await window.getByRole("button", { name: "Start thread", exact: true }).click();
+  await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
   await expect(window.getByRole("status").filter({ hasText: /^Response complete$/ })).toBeVisible();
 

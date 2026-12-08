@@ -603,7 +603,7 @@ function handOffSummary(items: ReadonlyArray<HandOffItem>): string {
   return [
     conversations > 0 && plural(conversations, "conversation", "conversations"),
     delegations > 0 && plural(delegations, "delegated mission", "delegated missions"),
-    missions > 0 && plural(missions, "sub-mission", "sub-missions"),
+    missions > 0 && plural(missions, "started mission", "started missions"),
   ]
     .filter(Boolean)
     .join(" and ");
