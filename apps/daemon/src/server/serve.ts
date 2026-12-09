@@ -12,6 +12,7 @@ import { AgentAccountLogins } from "../agents/account-logins";
 import { AgentAccountManager, removeClaudeProfileDirectories } from "../agents/accounts";
 import { Bots } from "../agents/bots";
 import { LiveSessions } from "../agents/live-sessions";
+import type { DaemonConfig } from "../cli/options";
 import { builtinExtensionsDirectory, PiExtensions } from "../engines/pi/extensions";
 import { PiRuntime } from "../engines/pi/runtime";
 import { CommitMessageWriter } from "../generation/commit-message";
@@ -22,7 +23,7 @@ import { McpServers } from "../mcp/servers";
 import { missionDeletion } from "../missions/deletion";
 import { missionRefresher } from "../missions/refresh";
 import { RepositoryError } from "../projects/repositories";
-import { bootListenAddress, remoteAuthConfig } from "../remote/auth-config";
+import { remoteAuthConfig } from "../remote/auth-config";
 import { attempt } from "../shared/errors";
 import { SecretStore, secretStoreBackend } from "../shared/secrets";
 import { TerminalManager } from "../terminals/terminal-manager";
@@ -38,13 +39,10 @@ import { recoverSocket, closeServer, listen } from "./unix-socket";
 
 export const serve = (
   scope: Scope.Closeable,
-  dataDir: string,
-  socketPath: string,
-  projectsDir: string,
+  { dataDir, socketPath, projectsDir, listen: listenAddress }: DaemonConfig,
 ) =>
   Effect.gen(function* () {
     const remoteAuth = remoteAuthConfig(process.env);
-    const bootAddress = bootListenAddress(process.env);
     yield* recoverSocket(socketPath);
     const database = yield* attempt(() => openDatabase(join(dataDir, "chef.sqlite")));
     yield* Scope.addFinalizer(
@@ -258,7 +256,7 @@ export const serve = (
     yield* attempt(() => listen(server, socketPath));
     yield* attempt(() => chmod(socketPath, 0o600));
 
-    yield* attempt(() => listener.boot(bootAddress));
+    yield* attempt(() => listener.boot(listenAddress));
     const tcp = listener.status();
 
     if (tcp.state !== "off")

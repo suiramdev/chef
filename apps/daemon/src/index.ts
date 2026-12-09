@@ -1,43 +1,66 @@
-import { chmod, mkdir } from "node:fs/promises";
-import { join, resolve } from "node:path";
-
-import { Effect, Exit, Option, Scope } from "effect";
 import { initLogger } from "evlog";
 
-import { acquireLock } from "./server/daemon-lock";
+import { doctor } from "./cli/doctor";
+import { parseCli, resolveConfig, usage, UsageError, withEnvFile } from "./cli/options";
+import { startDaemon } from "./cli/serve";
+import { installService, ServiceError, uninstallService } from "./cli/service";
+import { printStatus } from "./cli/status";
+import { RemoteListenerConfigError, remoteAuthConfig } from "./remote/auth-config";
 import { reportError } from "./server/report-error";
-import { serve } from "./server/serve";
-import { attempt, runPromise } from "./shared/errors";
+import { runPromise } from "./shared/errors";
 
-initLogger({ env: { service: "chef-daemon" } });
+async function main(argv: ReadonlyArray<string>): Promise<number | undefined> {
+  const options = parseCli(argv);
 
-const start = Effect.gen(function* () {
-  process.umask(0o077);
-  const home = process.env.HOME ?? process.cwd();
-  const dataDir = resolve(process.env.CHEF_DATA_DIR ?? join(home, ".chef"));
-  const projectsDir = resolve(process.env.CHEF_PROJECTS_DIR ?? join(home, ".chef", "projects"));
+  if (options.command === "help") {
+    console.log(usage);
 
-  // SAFETY: terminals and agents inherit this environment; a dev Chef started from one of them must use its own checkout's data, not take over this daemon's socket and lock.
-  const socketPath = resolve(process.env.CHEF_DAEMON_SOCKET ?? join(dataDir, "daemon.sock"));
+    return 0;
+  }
 
-  delete process.env.CHEF_DATA_DIR;
-  delete process.env.CHEF_PROJECTS_DIR;
-  delete process.env.CHEF_DAEMON_SOCKET;
+  const environment = withEnvFile(options.envFile, process.env);
+  Object.assign(process.env, environment);
+  const config = () => resolveConfig(options, environment);
 
-  yield* attempt(() => mkdir(dataDir, { recursive: true, mode: 0o700 }));
-  yield* attempt(() => chmod(dataDir, 0o700));
-  const releaseLock = yield* acquireLock(join(dataDir, "daemon.lock"));
+  switch (options.command) {
+    case "serve":
+      remoteAuthConfig(environment);
+      initLogger({ env: { service: "chef-daemon" }, pretty: process.stdout.isTTY === true });
 
-  if (Option.isNone(releaseLock)) return;
+      return runPromise(startDaemon(config())).then(
+        () => undefined,
+        (cause: unknown) => {
+          reportError("daemon_startup_failed", cause);
 
-  const scope = yield* Scope.make();
-  yield* Scope.addFinalizer(scope, Effect.orDie(releaseLock.value));
-  yield* serve(scope, dataDir, socketPath, projectsDir).pipe(
-    Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
-  );
-});
+          return 1;
+        },
+      );
+    case "status":
+      return printStatus(config().socketPath, options.json);
+    case "doctor":
+      return doctor(config(), environment);
+    case "install-service":
+      config();
 
-runPromise(start).catch((cause: unknown) => {
-  reportError("daemon_startup_failed", cause);
-  process.exitCode = 1;
-});
+      return installService(options, environment);
+    case "uninstall-service":
+      return uninstallService(environment);
+  }
+}
+
+main(process.argv.slice(2)).then(
+  (code) => {
+    if (code !== undefined) process.exitCode = code;
+  },
+  (cause: unknown) => {
+    const expected =
+      cause instanceof UsageError ||
+      cause instanceof RemoteListenerConfigError ||
+      cause instanceof ServiceError;
+
+    console.error(expected ? `chef-daemon: ${cause.message}` : cause);
+
+    if (cause instanceof UsageError) console.error(`\n${usage}`);
+    process.exitCode = cause instanceof UsageError ? 2 : 1;
+  },
+);

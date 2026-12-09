@@ -29,7 +29,9 @@ export function parseListenAddress(value: string): { host: string; port: number 
   const port = Number(separator >= 0 ? value.slice(separator + 1) : value);
 
   if (!Number.isInteger(port) || port < 1 || port > 65535)
-    throw new RemoteListenerConfigError("CHEF_DAEMON_TCP must look like host:port");
+    throw new RemoteListenerConfigError(
+      "The listen address (CHEF_DAEMON_TCP or --listen) must look like host:port",
+    );
 
   return { host, port };
 }
@@ -47,14 +49,6 @@ function parseScopes(value: string | undefined): ReadonlyArray<CommandScope> {
 
     return scope.value;
   });
-}
-
-export function bootListenAddress(
-  environment: NodeJS.ProcessEnv,
-): { host: string; port: number } | null {
-  const address = environment.CHEF_DAEMON_TCP?.trim();
-
-  return address ? parseListenAddress(address) : null;
 }
 
 export function remoteAuthConfig(environment: NodeJS.ProcessEnv): RemoteAuthConfig {

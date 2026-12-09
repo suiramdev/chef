@@ -63,10 +63,13 @@ export const acquireLock = (path: string) =>
         continue;
       }
 
-      const signalled = yield* Effect.try({
-        try: () => process.kill(pid, 0),
-        catch: (cause) => cause,
-      }).pipe(noneOnErrorCode("ESRCH"));
+      const signalled =
+        pid === process.pid
+          ? Option.none()
+          : yield* Effect.try({
+              try: () => process.kill(pid, 0),
+              catch: (cause) => cause,
+            }).pipe(noneOnErrorCode("ESRCH"));
 
       if (Option.isSome(signalled)) return Option.none();
 
