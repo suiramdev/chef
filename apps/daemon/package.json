@@ -2,6 +2,9 @@
   "name": "@chef/daemon",
   "version": "0.0.0",
   "private": true,
+  "bin": {
+    "chef-daemon": "bin/chef-daemon"
+  },
   "type": "module",
   "exports": {
     "./tooling/stage-runtime": "./tooling/stage-runtime.mjs"
@@ -10,7 +13,8 @@
     "build": "node tooling/native-modules.mjs && bun build src/index.ts --target=node --outfile=dist/index.js --external better-sqlite3 --external node-pty --external @napi-rs/keyring --external @earendil-works/pi-coding-agent --external @earendil-works/pi-mcp",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "pair-link": "node tooling/pair-link.mjs",
-    "openui-reference": "node tooling/openui-reference.mjs"
+    "openui-reference": "node tooling/openui-reference.mjs",
+    "package": "bun run build && node tooling/package.mjs"
   },
   "dependencies": {
     "@chef/database": "workspace:*",

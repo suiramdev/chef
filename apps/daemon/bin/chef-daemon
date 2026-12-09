@@ -1,0 +1,29 @@
+#!/bin/sh
+set -eu
+
+invoked=$0
+case $invoked in
+  */*) ;;
+  *) invoked=$(command -v -- "$invoked") ;;
+esac
+case $invoked in
+  /*) ;;
+  *) invoked=$PWD/$invoked ;;
+esac
+
+entry=$invoked
+while [ -L "$entry" ]; do
+  target=$(readlink "$entry")
+  case $target in
+    /*) entry=$target ;;
+    *) entry=$(dirname "$entry")/$target ;;
+  esac
+done
+
+root=$(cd "$(dirname "$entry")/.." && pwd -P)
+node=$root/runtime/bin/node
+[ -x "$node" ] || node=${CHEF_NODE_EXECUTABLE:-node}
+
+CHEF_DAEMON_EXECUTABLE=$invoked
+export CHEF_DAEMON_EXECUTABLE
+exec "$node" "$root/dist/index.js" "$@"
