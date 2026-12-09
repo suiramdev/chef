@@ -45,6 +45,7 @@
   },
   "devDependencies": {
     "@chef/client-runtime": "workspace:*",
+    "@chef/daemon": "workspace:*",
     "@electron/packager": "^20.3.0",
     "@happy-dom/global-registrator": "^21.0.4",
     "@playwright/test": "^1.55.0",
