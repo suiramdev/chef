@@ -62,7 +62,7 @@ test("an agent's update_tasks list shows as one checklist in the thread, replace
     pi.server.release("checked");
 
     await expect(
-      window.getByRole("article", { name: "Chef message", exact: true }).last(),
+      window.getByRole("article", { name: "Pi message", exact: true }).last(),
     ).toContainText("The pantry is fixed.", { timeout: 20_000 });
 
     await expect(tasks).toHaveCount(1);

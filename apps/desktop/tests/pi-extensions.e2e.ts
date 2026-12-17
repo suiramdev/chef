@@ -290,7 +290,7 @@ test("A model provider registered by a Pi extension shows in the model picker an
 
     await expect(window).toHaveURL(/#\/missions\//);
 
-    await expect(window.getByRole("article", { name: "Chef message", exact: true })).toContainText(
+    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toContainText(
       "Bridged reply.",
       { timeout: 20_000 },
     );

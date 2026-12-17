@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { openDatabase } from "@chef/database";
+import { openDatabase, schemaVersion } from "@chef/database";
 import { ThreadEvent } from "@chef/domain";
 import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
@@ -81,7 +81,7 @@ const exercise = (filename: string) =>
 
     const fresh = inspect(filename);
 
-    assert.equal(fresh.version, 20);
+    assert.equal(fresh.version, schemaVersion);
     assert.deepEqual(fresh.tables, []);
     assert.deepEqual(fresh.indexes, ["agent_conversations_one_editor"]);
     assert.ok(fresh.columns.includes("started_at"));
@@ -95,7 +95,7 @@ const exercise = (filename: string) =>
 
       const again = inspect(filename);
 
-      assert.equal(again.version, 20, `a database rewound to ${rewound} migrates again`);
+      assert.equal(again.version, schemaVersion, `a database rewound to ${rewound} migrates again`);
       assert.deepEqual(again.tables, []);
       assert.deepEqual(again.indexes, ["agent_conversations_one_editor"]);
     }
@@ -179,7 +179,7 @@ const exercise = (filename: string) =>
 
     const migrated = inspect(filename);
 
-    assert.equal(migrated.version, 20);
+    assert.equal(migrated.version, schemaVersion);
     assert.deepEqual(migrated.tables, []);
     assert.deepEqual(migrated.indexes, ["agent_conversations_one_editor"]);
 
@@ -226,7 +226,7 @@ const exercise = (filename: string) =>
     assert.equal(carried?.title, "Shelf");
     assert.equal(carried?.status, "ready");
     assert.equal(carried?.startedAt, null);
-    assert.equal(inspect(filename).version, 20);
+    assert.equal(inspect(filename).version, schemaVersion);
     assert.deepEqual(inspect(filename).tables, []);
   });
 

@@ -53,7 +53,7 @@ test("A conversation on the built-in Claude bridge answers through the user's cl
 
     await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
-    await expect(window.getByRole("article", { name: "Chef message", exact: true })).toContainText(
+    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toContainText(
       /noted/i,
       { timeout: 90_000 },
     );

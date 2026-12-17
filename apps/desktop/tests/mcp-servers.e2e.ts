@@ -121,7 +121,7 @@ test("Settings › MCP adds a stdio server whose tool a Pi Thread calls after ap
 
     await expect(approval).toHaveCount(0);
     await expect(
-      window.getByRole("article", { name: "Chef message", exact: true }).last(),
+      window.getByRole("article", { name: "Pi message", exact: true }).last(),
     ).toContainText("Plated with MCP.", { timeout: 30_000 });
 
     const turns = server

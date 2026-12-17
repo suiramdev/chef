@@ -179,7 +179,7 @@ export function agentMention(
     text: `@${name}`,
     label: name,
     title: name,
-    description: agent?.title ?? "Default agent",
+    description: agent?.title,
     payload: {
       target: agent ? { type: "bot", botId: agent.id } : { type: "pi" },
       projectScoped: false,

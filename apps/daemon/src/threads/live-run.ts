@@ -28,7 +28,7 @@ export interface LiveRun extends ApprovalRun<LiveRun> {
   readonly kind?: ChildRunKind;
   // SAFETY: a read-only run never gets a command or a file edit; its children inherit it.
   readonly readOnly?: boolean;
-  // SAFETY: the agent answering in a child run; a root run answers as Pi.
+  // SAFETY: the agent answering in the run; a root run without one answers as Pi.
   readonly agent?: AgentReference;
   // SAFETY: the conversation this root run works on, when the scheduler started it.
   readonly conversation?: AgentConversation;

@@ -5,11 +5,10 @@ import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-str
 import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import {
   type AgentAvatarId,
-  botAvailableIn,
+  type AgentReference,
   type Bot,
-  chefAgentLabel,
+  defaultAgentName,
   piAvatar,
-  type Recipient,
   replyExcerptLimit,
   sameAuthor,
   threadApprovalMode,
@@ -49,12 +48,7 @@ import { toast } from "sonner";
 
 import { TeaserFruit } from "../../../features/fruit-easter-egg";
 import { ModelSelector, useAccountModels, type ModelTraits } from "../../../features/select-model";
-import {
-  availableRecipient,
-  RecipientPicker,
-  recipientNames,
-  useMentionedRecipient,
-} from "../../../features/select-recipient";
+import { MissionOwner } from "../../../features/select-owner";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
 import { engineSupports, type EngineAccount } from "../../../shared/lib/engine-capabilities";
@@ -73,7 +67,6 @@ import {
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { promptDelivery } from "../model/prompt-delivery";
-import { pickedRecipient, replyRecipient } from "../model/recipients";
 import { rewindBlocker } from "../model/rewind";
 import type {
   ThreadMessage,
@@ -130,6 +123,10 @@ function restoredPrompt(
 }
 
 const noRepositories: Project["repositories"] = [];
+
+const plainAgentLabel = defaultAgentName;
+
+const noBots: ReadonlyArray<Bot> = [];
 
 function AssistantMarkdown({
   missionId,
@@ -372,8 +369,10 @@ const ThreadTranscript = memo(function ThreadTranscript({
   onPrompt,
   onFollowChange,
   viewportRef,
+  rootAgent,
 }: {
   bots: ReadonlyArray<Pick<Bot, "id" | "name" | "avatar">>;
+  rootAgent: AgentReference | null;
   mission: Mission;
   threadId: string;
   project: Project | null;
@@ -387,7 +386,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
   onFollowChange(following: boolean): void;
   viewportRef: RefObject<HTMLElement | null>;
 }) {
-  const agentLabel = chefAgentLabel;
+  const agentLabel = plainAgentLabel;
   const authorLabel = (message: ThreadMessage) =>
     Match.value(message.author).pipe(
       Match.discriminatorsExhaustive("type")({
@@ -397,7 +396,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
       }),
     );
 
-  const switches = interlocutorSwitches(thread.entries, agentLabel, bots);
+  const switches = interlocutorSwitches(thread.entries, agentLabel, bots, rootAgent);
 
   const responseIssue = Match.value(thread.status).pipe(
     Match.when("failed", () => "Response failed"),
@@ -444,7 +443,9 @@ const ThreadTranscript = memo(function ThreadTranscript({
               activity.steps.length > 0 ? (
                 <PrimaryRunTrace
                   key={activity.id}
-                  activity={activity}
+                  activity={
+                    activity.agent || !rootAgent ? activity : { ...activity, agent: rootAgent }
+                  }
                   agentLabel={agentLabel}
                   bots={bots}
                   previous={thread.entries[index - 1]?.id ?? null}
@@ -473,7 +474,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
                   missionId={mission.id}
                   label={authorLabel(message)}
                   showAuthor={
-                    sender(message) === "assistant" ||
+                    message.author.type === "bot" ||
                     (message.author.type === "person" && message.author.name !== null)
                   }
                   continued={continuesBurst(thread.entries[index - 1], message)}
@@ -483,7 +484,7 @@ const ThreadTranscript = memo(function ThreadTranscript({
                   live={live}
                   streaming={live && !message.responseError && !thread.loading && !thread.error}
                   repositories={project?.repositories ?? noRepositories}
-                  steeredInto={steeredInto(thread.entries, index, agentLabel)}
+                  steeredInto={steeredInto(thread.entries, index, rootAgent?.name ?? "the agent")}
                   rewindBlocked={rewindBlocker(
                     account,
                     {
@@ -620,34 +621,19 @@ export function MissionThread({
       : undefined;
 
   const [prompt, setPrompt] = useState(emptyComposerValue);
-  const agents = useMemo(
-    () =>
-      view.status === "ready"
-        ? view.snapshot.bots.filter((bot) => botAvailableIn(bot, project?.id ?? null))
-        : [],
-    [view, project?.id],
+  const bots = view.status === "ready" ? view.snapshot.bots : noBots;
+  const conversation =
+    view.status === "ready"
+      ? view.snapshot.agentConversations.find((item) => item.threadId === threadId)
+      : undefined;
+
+  const answererId = conversation ? conversation.assignee.botId : mission.ownerBotId;
+  const answerer = bots.find((bot) => bot.id === answererId);
+  const rootAgent = useMemo(
+    () => (answerer ? { botId: answerer.id, name: answerer.name } : null),
+    [answerer],
   );
 
-  const lastPrompt = thread.entries.findLast(
-    (entry): entry is ThreadMessage => entry.kind === "message" && entry.role === "user",
-  );
-
-  const lastPromptContext = lastPrompt?.context ?? null;
-  const lastPromptKey = `${threadId}:${lastPrompt?.messageId ?? ""}`;
-  const [recipient, setRecipient] = useState<Recipient>(() => pickedRecipient(lastPromptContext));
-
-  const [recipientFollow, setRecipientFollow] = useState(lastPromptKey);
-
-  if (recipientFollow !== lastPromptKey) {
-    setRecipientFollow(lastPromptKey);
-    setRecipient(pickedRecipient(lastPromptContext));
-  }
-
-  useMentionedRecipient(promptContext(prompt, []).mentions, setRecipient);
-
-  const shownRecipient = availableRecipient(recipient, agents);
-  const [recipientName] = recipientNames([shownRecipient], agents);
-  const forBots = shownRecipient.type === "bot";
   const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
@@ -709,43 +695,36 @@ export function MissionThread({
     return () => cancelAnimationFrame(frame);
   }, [prompt]);
 
-  const harness = chefAgentLabel;
-  const reply = useCallback(
-    (message: ThreadMessage) => {
-      const mention = messageMention(
-        {
-          type: "message",
-          messageId: message.messageId,
-          role: message.role,
-          excerpt: ellipsize(message.text.trim(), replyExcerptLimit),
-        },
-        message.role === "user" ? "you" : harness,
-      );
+  const reply = useCallback((message: ThreadMessage) => {
+    const mention = messageMention(
+      {
+        type: "message",
+        messageId: message.messageId,
+        role: message.role,
+        excerpt: ellipsize(message.text.trim(), replyExcerptLimit),
+      },
+      message.role === "user" ? "you" : "the agent",
+    );
 
-      const continued = replyRecipient(message.author);
+    focusComposer.current = true;
+    setPrompt((current) => {
+      if (current.mentions.some((item) => item.mention.key === mention.key)) return current;
 
-      if (continued) setRecipient(continued);
-      focusComposer.current = true;
-      setPrompt((current) => {
-        if (current.mentions.some((item) => item.mention.key === mention.key)) return current;
+      const lead = current.text && !/\s$/.test(current.text) ? `${current.text} ` : current.text;
 
-        const lead = current.text && !/\s$/.test(current.text) ? `${current.text} ` : current.text;
-
-        return {
-          text: `${lead}${mention.text} `,
-          mentions: [
-            ...current.mentions,
-            {
-              start: lead.length,
-              end: lead.length + mention.text.length,
-              mention,
-            },
-          ],
-        };
-      });
-    },
-    [harness],
-  );
+      return {
+        text: `${lead}${mention.text} `,
+        mentions: [
+          ...current.mentions,
+          {
+            start: lead.length,
+            end: lead.length + mention.text.length,
+            mention,
+          },
+        ],
+      };
+    });
+  }, []);
 
   const missionId = mission.id;
   const repositories = project?.repositories ?? noRepositories;
@@ -819,8 +798,7 @@ export function MissionThread({
               missionId: mission.id,
               threadId,
               prompt: text,
-              // SAFETY: only Pi's replies carry generated interfaces, so an interface's action answers Pi.
-              context: { ...promptContext(emptyComposerValue, []), recipients: [{ type: "pi" }] },
+              context: promptContext(emptyComposerValue, []),
               model: selection.model,
               effort: selection.traits.effort,
               effortAuto: selection.traits.auto && catalog.hasClassifier,
@@ -869,15 +847,16 @@ export function MissionThread({
             missionId: mission.id,
             threadId,
             prompt: prompt.text,
-            context: {
-              ...promptContext(prompt, attachments),
-              recipients: [shownRecipient],
-            },
+            context: promptContext(prompt, attachments),
             model: selection.model,
             effort: selection.traits.effort,
             effortAuto: selection.traits.auto && catalog.hasClassifier,
             approvalMode,
-            delivery: promptDelivery(active, busyDelivery, canSteer && !forBots),
+            delivery: promptDelivery(
+              active,
+              busyDelivery,
+              canSteer && !conversation?.assignee.botId,
+            ),
           }),
         catch: (failure) => failure,
       }).pipe(
@@ -927,7 +906,8 @@ export function MissionThread({
           active={active}
           connectionLost={connectionLost}
           account={account}
-          bots={view.status === "ready" ? view.snapshot.bots : agents}
+          bots={bots}
+          rootAgent={rootAgent}
           onReply={reply}
           onRewind={rewind}
           onPrompt={sendFromInterface}
@@ -993,20 +973,17 @@ export function MissionThread({
               label="Message"
               placeholder={
                 active
-                  ? `${recipientName} is working. Messages queue; steer one in to change course.`
-                  : `Message ${recipientName}… @ to address another agent`
+                  ? `${answerer?.name ?? "The agent"} is working. Messages queue; steer one in to change course.`
+                  : answerer
+                    ? `Message ${answerer.name}…`
+                    : "Write a message…"
               }
               disabled={sending || !!thread.error}
               blocked={thread.loading}
               error={error}
               controls={
                 <>
-                  <RecipientPicker
-                    recipient={shownRecipient}
-                    bots={agents}
-                    disabled={sending}
-                    onRecipientChange={setRecipient}
-                  />
+                  <MissionOwner owner={answerer} />
                   <ModelSelector
                     value={
                       mission.agentAccountId
@@ -1098,11 +1075,12 @@ function interlocutorOf(
   entry: ThreadProjection["entries"][number],
   piLabel: string,
   bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
+  rootAgent: AgentReference | null,
 ): AgentIdentity | null {
   if (entry.kind === "activity")
     return entry.steps.length === 0
       ? null
-      : agentIdentity(entry.agent ?? { botId: null, name: piLabel }, piLabel, bots);
+      : agentIdentity(entry.agent ?? rootAgent ?? { botId: null, name: piLabel }, piLabel, bots);
 
   if (entry.kind !== "message" || entry.role !== "assistant" || !entry.text) return null;
 
@@ -1115,12 +1093,13 @@ function interlocutorSwitches(
   entries: ThreadProjection["entries"],
   piLabel: string,
   bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
+  rootAgent: AgentReference | null,
 ): Map<string, AgentIdentity> {
   const switches = new Map<string, AgentIdentity>();
   let current: string | null = null;
 
   for (const entry of entries) {
-    const interlocutor = interlocutorOf(entry, piLabel, bots);
+    const interlocutor = interlocutorOf(entry, piLabel, bots, rootAgent);
 
     if (interlocutor === null) continue;
     // SAFETY: "No agent" is not announced; returning to it shows in the bubbles losing their author.

@@ -13,18 +13,18 @@ import { Effect } from "effect";
 import { attempt, runPromise } from "../src/shared/errors";
 import { externalFlags } from "./node-externals";
 
-test("a message with no agent goes to Pi, mentioned agents each answer in a run of their own, read the chat they missed, and can't consult each other", async () => {
+test("version 21 gives every mission an owner agent column, and existing missions get no agent", async () => {
   const execute = promisify(execFile);
 
   await runPromise(
     Effect.acquireUseRelease(
-      attempt(() => mkdtemp(path.join(tmpdir(), "chef-agents-node-"))),
+      attempt(() => mkdtemp(path.join(tmpdir(), "chef-mission-owner-migration-node-"))),
       (directory) =>
         attempt(async () => {
-          const outfile = path.join(directory, "agents.mjs");
+          const outfile = path.join(directory, "mission-owner-migration.mjs");
           await execute(process.execPath, [
             "build",
-            fileURLToPath(new URL("./fixtures/agents.ts", import.meta.url)),
+            fileURLToPath(new URL("./fixtures/mission-owner-migration.ts", import.meta.url)),
             "--target=node",
             "--format=esm",
             `--outfile=${outfile}`,
@@ -38,7 +38,7 @@ test("a message with no agent goes to Pi, mentioned agents each answer in a run 
           );
 
           const { stdout } = await execute("node", [outfile], {
-            timeout: 90_000,
+            timeout: 60_000,
             maxBuffer: 1024 * 1024,
           });
 
@@ -48,4 +48,4 @@ test("a message with no agent goes to Pi, mentioned agents each answer in a run 
         attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),
     ),
   );
-}, 100_000);
+}, 70_000);

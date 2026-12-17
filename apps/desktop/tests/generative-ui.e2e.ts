@@ -126,7 +126,7 @@ test("an agent shows validated, capped interfaces through show_ui, and their act
     pi.server.release("streaming");
 
     const complete = window.getByRole("status").filter({ hasText: /^Response complete$/ });
-    const responses = window.getByRole("article", { name: "Chef message", exact: true });
+    const responses = window.getByRole("article", { name: "Pi message", exact: true });
     const prompts = window.getByRole("article", { name: "You message", exact: true });
     const shown = window.getByRole("region", { name: "Test results", exact: true });
 
@@ -221,7 +221,7 @@ test("interfaces default to when asked, and off removes the tools and the instru
     await composer.fill("And the sugar?");
     await window.getByRole("button", { name: "Send message", exact: true }).click();
 
-    await expect(window.getByRole("article", { name: "Chef message", exact: true })).toHaveCount(2);
+    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toHaveCount(2);
     await expect(complete).toBeVisible();
 
     const off = pi.server.conversationRequests().at(-1);

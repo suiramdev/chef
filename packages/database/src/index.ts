@@ -686,7 +686,7 @@ const userColumns = "id, email, name, role, created_at AS createdAt";
 const decodeUsers = Schema.decodeUnknownSync(Schema.Array(User));
 
 // SAFETY: the highest user_version this build's migrations write; bump it with every new versioned step.
-export const schemaVersion = 20;
+export const schemaVersion = 21;
 
 export class NewerDatabaseError extends Error {
   override readonly name = "NewerDatabaseError";
@@ -1784,6 +1784,18 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`PRAGMA user_version = 20`;
             }
 
+            if ((named?.user_version ?? 0) < 21) {
+              const ownerColumns = (yield* sql<{
+                name: string;
+              }>`PRAGMA table_info(missions)`).map((column) => column.name);
+
+              if (!ownerColumns.includes("owner_bot_id"))
+                yield* sql`ALTER TABLE missions ADD COLUMN owner_bot_id TEXT`;
+
+              yield* sql`UPDATE missions SET owner_bot_id = NULL`;
+              yield* sql`PRAGMA user_version = 21`;
+            }
+
             const existing = (yield* sql<{ name: string }>`SELECT name FROM sqlite_master
               WHERE type = 'table' AND name IN ('mission_tasks', 'agent_conversations')`).map(
               (table) => table.name,
@@ -2256,13 +2268,15 @@ export async function openDatabase(filename: string): Promise<Database> {
             archivedAt: string | null;
             parentMissionId: string | null;
             createdBy: string | null;
+            ownerBotId: string | null;
           }>`
             SELECT id, project_id AS projectId, name, mode, harness_id AS harnessId,
               agent_account_id AS agentAccountId, model, effort, effort_auto AS effortAuto,
               approval_mode AS approvalMode, approval_yolo AS approvalYolo,
               last_activity_at AS lastActivityAt,
               last_read_at AS lastReadAt, archived_at AS archivedAt,
-              parent_mission_id AS parentMissionId, created_by AS createdBy
+              parent_mission_id AS parentMissionId, created_by AS createdBy,
+              owner_bot_id AS ownerBotId
             FROM missions ORDER BY name, id`;
 
           const threads =
@@ -3167,12 +3181,13 @@ export async function openDatabase(filename: string): Promise<Database> {
                   yield* sql`INSERT INTO missions
                 (id, project_id, name, mode, harness_id, agent_account_id, model, effort, effort_auto, approval_mode,
                   approval_yolo, layout_json, last_activity_at, last_read_at, archived_at, parent_mission_id,
-                  created_by)
+                  created_by, owner_bot_id)
               VALUES (${mission.id}, ${mission.projectId}, ${mission.name}, ${mission.mode}, ${mission.harnessId},
                 ${mission.agentAccountId}, ${mission.model}, ${mission.effort}, ${mission.effortAuto ? 1 : 0},
                 ${yolo ? "auto" : mission.approvalMode}, ${yolo ? 1 : 0},
                 ${legacyLayoutJson}, ${mission.lastActivityAt}, ${mission.lastReadAt},
-                ${mission.archivedAt}, ${mission.parentMissionId}, ${mission.createdBy ?? null})`;
+                ${mission.archivedAt}, ${mission.parentMissionId}, ${mission.createdBy ?? null},
+                (SELECT id FROM bots WHERE id = ${mission.ownerBotId} AND archived_at IS NULL))`;
 
                   yield* saveWorkspaces(mission);
                 } else {
@@ -4121,9 +4136,21 @@ export async function openDatabase(filename: string): Promise<Database> {
                 AND json_extract(c.event, '$.agent.botId') = ${botId}
                 AND (${projectId} IS NULL OR t.project_id = ${projectId})`;
 
+              const ownedStarts =
+                botId === null
+                  ? []
+                  : yield* sql<{
+                      missionId: string;
+                      createdAt: string | null;
+                    }>`SELECT c.mission_id AS missionId,
+                json_extract(c.event, '$.createdAt') AS createdAt
+              FROM thread_events c JOIN missions t ON t.id = c.mission_id
+              WHERE t.owner_bot_id = ${botId} AND c.sequence = 1 AND c.thread_id = c.mission_id
+                AND (${projectId} IS NULL OR t.project_id = ${projectId})`;
+
               const firstAnswers = new Map<string, string>();
 
-              for (const { missionId, createdAt } of botRuns) {
+              for (const { missionId, createdAt } of [...botRuns, ...ownedStarts]) {
                 const first = firstAnswers.get(missionId);
 
                 if (createdAt !== null && (first === undefined || createdAt < first))
@@ -4153,6 +4180,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                 AND json_extract(c.event, '$.role') = 'user'
                 AND json_extract(c.event, '$.createdAt') >= ${since}
                 AND (${botId} IS NULL
+                  OR t.owner_bot_id = ${botId}
                   OR EXISTS (SELECT 1 FROM json_each(c.event, '$.context.recipients') recipient
                     WHERE json_extract(recipient.value, '$.type') = 'bot'
                       AND json_extract(recipient.value, '$.botId') = ${botId})
@@ -4164,7 +4192,10 @@ export async function openDatabase(filename: string): Promise<Database> {
               FROM thread_events c JOIN missions t ON t.id = c.mission_id
               WHERE (${projectId} IS NULL OR t.project_id = ${projectId})
                 AND json_extract(c.event, '$.type') = 'run-usage'
-                AND (${botId} IS NULL OR c.run_id IN (SELECT value FROM json_each(${JSON.stringify(botRuns.map((run) => run.runId))})))
+                AND (${botId} IS NULL
+                  OR c.run_id IN (SELECT value FROM json_each(${JSON.stringify(botRuns.map((run) => run.runId))}))
+                  OR (t.owner_bot_id = ${botId}
+                    AND c.run_id IN (SELECT id FROM thread_runs WHERE parent_run_id IS NULL)))
               ORDER BY c.mission_id, c.thread_id, c.sequence`;
 
               return {
@@ -4646,6 +4677,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                   WHERE id = ${botId} RETURNING id`;
 
               yield* sql`UPDATE brigade_settings SET default_bot_id = NULL WHERE default_bot_id = ${botId}`;
+              yield* sql`UPDATE missions SET owner_bot_id = NULL WHERE owner_bot_id = ${botId}`;
 
               return rows.length !== 0;
             }),

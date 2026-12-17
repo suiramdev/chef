@@ -276,6 +276,7 @@ const piMission = (approvalMode: Mission["approvalMode"]): Mission => ({
   lastReadAt: null,
   archivedAt: null,
   parentMissionId: null,
+  ownerBotId: null,
 });
 
 const generation = (pi: PiHarness): GenerateInput => ({

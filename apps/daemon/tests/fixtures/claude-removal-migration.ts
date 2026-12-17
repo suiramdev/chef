@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { openDatabase } from "@chef/database";
+import { openDatabase, schemaVersion } from "@chef/database";
 import type { ThreadEvent } from "@chef/domain";
 import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
@@ -425,7 +425,7 @@ const migrated = (filename: string) =>
       );
 
     assert.deepEqual(inspect(filename, claudeAccountIds), {
-      version: 20,
+      version: schemaVersion,
       droppedColumns: [],
       claudeRows: { accounts: 0, settings: 0, models: 0, credentials: 0 },
       piCredentials: withPi ? 1 : 0,
@@ -559,7 +559,7 @@ const migrated = (filename: string) =>
 
     await reopened.close();
 
-    assert.equal(inspect(filename, claudeAccountIds).version, 20);
+    assert.equal(inspect(filename, claudeAccountIds).version, schemaVersion);
   });
 
 const fresh = (filename: string) =>
@@ -575,7 +575,7 @@ const fresh = (filename: string) =>
     );
 
     assert.deepEqual(inspect(filename, [randomUUID()]), {
-      version: 20,
+      version: schemaVersion,
       droppedColumns: [],
       claudeRows: { accounts: 0, settings: 0, models: 0, credentials: 0 },
       piCredentials: 0,

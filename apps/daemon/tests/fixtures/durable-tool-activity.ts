@@ -97,6 +97,7 @@ function replay() {
                   lastReadAt: null,
                   archivedAt: null,
                   parentMissionId: null,
+                  ownerBotId: null,
                 } satisfies Mission;
 
                 const oldRunId = randomUUID();

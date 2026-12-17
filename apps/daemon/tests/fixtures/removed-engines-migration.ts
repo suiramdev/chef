@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { openDatabase } from "@chef/database";
+import { openDatabase, schemaVersion } from "@chef/database";
 import type { ThreadEvent } from "@chef/domain";
 import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
@@ -292,7 +292,7 @@ await runPromise(
         const migrated = await database.snapshot();
         const shape = inspect(filename);
 
-        assert.equal(shape.version, 20);
+        assert.equal(shape.version, schemaVersion);
         assert.ok(!shape.accountColumns.includes("engine_config"), "the custom ACP column is gone");
         assert.ok(!shape.accountColumns.includes("enabled"), "the account toggle column is gone");
         assert.doesNotMatch(shape.defaultIndex, /harness_id\s*<>/);
@@ -367,7 +367,7 @@ await runPromise(
         const reopened = await openDatabase(filename);
 
         assert.deepEqual(await reopened.snapshot(), migrated, "reopening changes nothing");
-        assert.equal(inspect(filename).version, 20);
+        assert.equal(inspect(filename).version, schemaVersion);
 
         const continued = await reopened.beginThreadRun(
           mission(codexMissionId)!,

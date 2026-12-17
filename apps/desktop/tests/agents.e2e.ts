@@ -9,36 +9,15 @@ const systemOf = (request: PiModelRequest) =>
     .map(messageText)
     .join("\n");
 
-test("agents are listed, added, edited and deleted in the sidebar; mentioning one spawns its reply in the chat, and follow-ups keep going to the same agent until another is picked or replied to", async () => {
+test("agents are listed, added, edited and deleted in the sidebar; mentioning one in a mission with no agent keeps the mention but plain Pi answers", async () => {
   test.setTimeout(150_000);
   await withPiDesktop(async (desktop, pi) => {
     pi.server.script(
       (request) =>
         request.kind === "conversation" &&
-        systemOf(request).includes("You are Dev, ") &&
+        !/You are (Lead|Dev|Reviewer|Eggbot), /.test(systemOf(request)) &&
         lastUserText(request).includes("fixture:agents"),
       () => ({ text: "The pantry is tidy." }),
-    );
-
-    pi.server.script(
-      (request) =>
-        systemOf(request).includes("You are Dev, ") &&
-        lastUserText(request).includes("And the fridge?"),
-      () => ({ text: "The fridge is cold." }),
-    );
-
-    pi.server.script(
-      (request) =>
-        !/You are (Dev|Reviewer), /.test(systemOf(request)) &&
-        lastUserText(request).includes("Pi, take over"),
-      () => ({ text: "Pi on it." }),
-    );
-
-    pi.server.script(
-      (request) =>
-        systemOf(request).includes("You are Dev, ") &&
-        JSON.stringify(request.messages.at(-1)).includes("And the freezer?"),
-      () => ({ text: "The freezer is frosty." }),
     );
 
     const { window } = await pi.launch();
@@ -182,19 +161,20 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     await mentions.getByRole("option", { name: /^Dev/ }).click();
 
     await expect(window.getByRole("button", { name: /^Agent: / })).toHaveAccessibleName(
-      "Agent: Dev",
+      "Agent: No agent",
     );
 
     await window.keyboard.type("check the pantry fixture:agents");
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
-    const reply = window.getByRole("article", { name: "Dev message", exact: true });
+    const reply = window.getByRole("article", { name: "Pi message", exact: true });
 
     await expect(reply).toContainText("The pantry is tidy.", {
       timeout: 30_000,
     });
 
-    await expect(reply.locator('[data-slot="message-author"]')).toHaveText("Dev");
+    await expect(reply.locator('[data-slot="message-author"]')).toHaveCount(0);
+    await expect(window.getByRole("article", { name: "Dev message", exact: true })).toHaveCount(0);
 
     const asked = window.getByRole("article", { name: "You message", exact: true }).first();
     const devMention = asked.locator('[data-slot="message-mention"][data-kind="agent"]');
@@ -206,77 +186,16 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
       (await avatarOf(agentRow("Dev")).getAttribute("data-avatar"))!,
     );
 
+    await expect(window.getByRole("img", { name: "Agent: No agent", exact: true })).toBeVisible();
+    await expect(window.getByRole("button", { name: /^Agent: / })).toHaveCount(0);
+
     await desktop.screenshot(test.info().outputPath("agents-thread.png"));
 
     expect(
-      pi.server.conversationRequests().every((request) => /You are Dev, /.test(systemOf(request))),
-      "Pi stays out of a message that mentions another agent",
+      pi.server
+        .conversationRequests()
+        .every((request) => !/You are (Lead|Dev|Reviewer|Eggbot), /.test(systemOf(request))),
+      "a mention doesn't make another agent answer",
     ).toBe(true);
-
-    const recipient = window.getByRole("button", { name: /^Agent: / });
-    const message = window.getByRole("combobox", { name: "Message", exact: true });
-
-    await expect(recipient).toHaveAccessibleName("Agent: Dev");
-    await expect(message).toHaveAttribute("aria-placeholder", /^Message Dev…/);
-
-    await message.click();
-    await window.keyboard.type("And the fridge?");
-    await window.keyboard.press("Enter");
-
-    await expect(window.getByRole("article", { name: "Dev message" }).last()).toContainText(
-      "The fridge is cold.",
-      { timeout: 30_000 },
-    );
-
-    const sent = window.getByRole("article", { name: "You message", exact: true }).last();
-
-    await expect(sent.locator('[data-slot="message-recipients"]')).toHaveCount(0);
-
-    await expect(recipient).toHaveAccessibleName("Agent: Dev");
-
-    await recipient.click();
-    await window.getByRole("menuitemradio", { name: /^Chef/ }).click();
-
-    await expect(window.getByRole("menuitemradio")).toHaveCount(0);
-    await expect(recipient).toHaveAccessibleName("Agent: Chef");
-
-    await message.click();
-    await window.keyboard.type("Pi, take over");
-    await window.keyboard.press("Enter");
-
-    const piReply = window.getByRole("article").filter({ hasText: "Pi on it." });
-
-    await expect(piReply).toHaveCount(1, { timeout: 30_000 });
-
-    const dividers = window.getByRole("separator", { name: /^Now talking with / });
-
-    await expect(dividers.last()).not.toHaveAccessibleName(/^Now talking with Pi/);
-    await expect(piReply.getByText("Pi", { exact: true })).toHaveCount(0);
-
-    await piReply.scrollIntoViewIfNeeded();
-    await desktop.screenshot(test.info().outputPath("agents-divider-pi.png"));
-
-    await expect(recipient).toHaveAccessibleName("Agent: Chef");
-
-    const devReply = window.getByRole("article", { name: "Dev message" }).last();
-
-    await devReply.hover();
-    await devReply.getByRole("button", { name: "Reply", exact: true }).click();
-
-    await expect(recipient).toHaveAccessibleName("Agent: Dev");
-    await expect(message).toBeFocused();
-    await expect(message).toContainText("The fridge is cold.");
-
-    await window.keyboard.type("And the freezer?");
-    await window.keyboard.press("Enter");
-
-    await expect(window.getByRole("article", { name: "Dev message" }).last()).toContainText(
-      "The freezer is frosty.",
-      { timeout: 30_000 },
-    );
-
-    await expect(dividers.last()).toHaveAccessibleName("Now talking with Dev");
-
-    await desktop.screenshot(test.info().outputPath("agents-recipients.png"));
   });
 });

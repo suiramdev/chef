@@ -392,6 +392,7 @@ export const StartMissionCommand = Schema.Struct({
   mode: Schema.Literals(["worktree", "checkout"]),
   prompt: ThreadPrompt,
   context: PromptContext,
+  ownerBotId: Schema.optional(Schema.NullOr(BotId)),
   draftId: Schema.optional(DraftId),
   baseBranches: Schema.optional(
     Schema.Array(Schema.Struct({ repositoryId: UUID, branch: Schema.NonEmptyString })),
@@ -670,7 +671,7 @@ export const PiExtensionCommand = Schema.Union([
 
 export type PiExtensionCommand = typeof PiExtensionCommand.Type;
 
-export const protocolVersion = 6;
+export const protocolVersion = 7;
 
 export const CommandScope = Schema.Literals(["read", "operate", "git", "terminal", "admin"]);
 

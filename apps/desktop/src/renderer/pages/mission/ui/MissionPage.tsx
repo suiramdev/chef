@@ -1,5 +1,5 @@
 import {
-  chefAgentLabel,
+  defaultAgentName,
   isMissionUnread,
   isThreadUnread,
   type Mission,
@@ -239,7 +239,7 @@ function MissionScreen({
             <ActivityPanel
               activity={handOffs}
               selected={handOff}
-              agentLabel={chefAgentLabel}
+              agentLabel={defaultAgentName}
               bots={snapshot?.bots ?? []}
               onSelect={setHandOff}
               onClose={() => setPanel(null)}

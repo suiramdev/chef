@@ -49,6 +49,7 @@ function mission(approvalMode: Mission["approvalMode"]): Mission {
     lastReadAt: null,
     archivedAt: null,
     parentMissionId: null,
+    ownerBotId: null,
   };
 }
 

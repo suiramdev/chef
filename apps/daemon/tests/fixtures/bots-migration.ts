@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { openDatabase } from "@chef/database";
+import { openDatabase, schemaVersion } from "@chef/database";
 import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
 
@@ -81,7 +81,7 @@ await runPromise(
 
         const database = await openDatabase(filename);
         assert.deepEqual(inspect(filename), {
-          version: 20,
+          version: schemaVersion,
           tables: ["bots", "brigade_settings"],
           foreignKeyViolations: [],
         });
@@ -121,7 +121,7 @@ await runPromise(
 
         assert.deepEqual(after.bots, [bot], "bots survive reopening a migrated database");
         assert.equal(after.defaultBotId, bot.id);
-        assert.equal(inspect(filename).version, 20);
+        assert.equal(inspect(filename).version, schemaVersion);
 
         const legacy = new Sqlite(filename);
         legacy

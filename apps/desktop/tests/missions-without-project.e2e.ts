@@ -147,7 +147,7 @@ test("Missions with and without a Project share one sidebar section sorted by pr
 
     await window.getByRole("button", { name: "Send message", exact: true }).click();
 
-    await expect(window.getByRole("article", { name: "Chef message", exact: true })).toHaveCount(2);
+    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toHaveCount(2);
     await expect(ordered.nth(0)).toHaveAttribute("href", `/missions/${dinner.id}`);
 
     await desktop.screenshot(test.info().outputPath("missions-by-activity.png"));

@@ -86,7 +86,7 @@ test("the approval setting defaults to auto, runs commands without approval card
     const locate = (page: typeof window) => ({
       approval: page.getByRole("region", { name: "Agent approval", exact: true }),
       activity: page.getByRole("region", { name: "Agent activity", exact: true }),
-      messages: page.getByRole("article", { name: "Chef message", exact: true }),
+      messages: page.getByRole("article", { name: "Pi message", exact: true }),
     });
 
     let { approval, activity, messages } = locate(window);

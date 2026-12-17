@@ -88,25 +88,39 @@ export const participantOf = (agent: AgentReference): Recipient =>
 export const sameAgent = (left: AgentReference, right: AgentReference) =>
   left.botId === right.botId;
 
-function rosterLine(roster: ReadonlyArray<Bot>): string {
-  return roster.length
-    ? `The chat has the user, ${defaultAgentName} (the default agent) and these agents: ${roster.map((bot) => `${bot.name} (${bot.title}): ${bot.description}`).join("; ")}.`
-    : `The chat has the user and ${defaultAgentName}, the default agent.`;
+function rosterLine(self: Bot, roster: ReadonlyArray<Bot>): string {
+  const others = roster.filter((bot) => bot.id !== self.id);
+
+  return others.length
+    ? `The other Chef agents are: ${others.map((bot) => `${bot.name} (${bot.title}): ${bot.description}`).join("; ")}.`
+    : "There are no other Chef agents.";
 }
 
 const handOffLine =
   "Work for another agent goes to it as a conversation with start_conversation. Work that can ship as its own pull request goes to create_mission. Only your own messages answer the user.";
 
-function botInstructions(bot: Bot, roster: ReadonlyArray<Bot>): string {
+export function botInstructions(
+  bot: Bot,
+  roster: ReadonlyArray<Bot>,
+  role: "owner" | "reply",
+): string {
   return [
-    `You are ${bot.name}, ${bot.title}, one of the agents in a Chef mission chat. ${bot.description}`,
-    rosterLine(roster),
+    role === "owner"
+      ? `You are ${bot.name}, ${bot.title}, the agent who owns this Chef mission: you answer every message in its conversation. ${bot.description}`
+      : `You are ${bot.name}, ${bot.title}, one of the agents in a Chef mission chat. ${bot.description}`,
+    rosterLine(bot, roster),
     `Your messages appear in the chat under your name and answer the user directly. ${handOffLine}`,
     bot.instructions.trim() ? `Your instructions:\n${bot.instructions.trim()}` : "",
   ]
     .filter(Boolean)
     .join("\n\n");
 }
+
+export const botMcpScope = (bot: Bot): McpScope => ({
+  type: "bot",
+  bot: bot.id,
+  servers: bot.mcpServers,
+});
 
 export function chatSection(chat: string, fresh: boolean): string {
   return chat
@@ -162,7 +176,7 @@ export class AgentService {
             missionId: root.mission.id,
             agent: bot.id,
           },
-          instructions: botInstructions(bot, stage.roster),
+          instructions: botInstructions(bot, stage.roster, "reply"),
           messaging: true,
           prompt: `${stage.context}${chatSection(chat, resume === null)}\n\n${addressedLine(self, stage.addressed)}${stage.attached.section}\n\nUser prompt:\n${stage.prompt}`,
           userPrompt: stage.prompt,
@@ -177,7 +191,7 @@ export class AgentService {
     const account = stage.account;
     const model = bot.model ?? account.defaultModel;
     const effort = bot.effort ?? (bot.model ? null : account.defaultEffort);
-    const mcp: McpScope = { type: "bot", bot: bot.id, servers: bot.mcpServers };
+    const mcp = botMcpScope(bot);
     const skills = bot.skills;
 
     return {

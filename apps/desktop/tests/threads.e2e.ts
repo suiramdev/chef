@@ -434,7 +434,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
     await send.click();
 
     await expect(
-      thread.getByRole("article", { name: "Chef message", exact: true }).last(),
+      thread.getByRole("article", { name: "Pi message", exact: true }).last(),
     ).toContainText("Fixture resumed reply.");
 
     await expect(issue).toHaveCount(0);
@@ -930,7 +930,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
 
     await expect(
       window
-        .getByRole("article", { name: "Chef message", exact: true })
+        .getByRole("article", { name: "Pi message", exact: true })
         .getByText("Fixture approval allowed.", { exact: true }),
     ).toBeVisible();
 
@@ -963,7 +963,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
 
     await window.getByLabel("Message", { exact: true }).fill("fixture:many-deltas");
     await window.getByRole("button", { name: "Send message", exact: true }).click();
-    const reply = window.getByRole("article", { name: "Chef message", exact: true }).last();
+    const reply = window.getByRole("article", { name: "Pi message", exact: true }).last();
 
     await expect(reply).toContainText("chunk-299 ");
     await expect(
@@ -982,7 +982,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     await window.getByRole("link", { name: mission.name, exact: true }).click();
 
     await expect(window.getByRole("article", { name: "You message", exact: true })).toHaveCount(2);
-    await expect(window.getByRole("article", { name: "Chef message", exact: true })).toHaveCount(2);
+    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toHaveCount(2);
 
     await expect(reply).toHaveText(transcript ?? "");
 
@@ -1003,7 +1003,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     await expect(window.getByRole("heading", { name: mission.name, exact: true })).toBeVisible();
     await expect(window.getByRole("article", { name: "You message", exact: true })).toHaveCount(2);
     await expect(
-      window.getByRole("article", { name: "Chef message", exact: true }).last(),
+      window.getByRole("article", { name: "Pi message", exact: true }).last(),
     ).toHaveText(transcript ?? "");
   });
 });
@@ -1172,9 +1172,9 @@ test("Mission usage preserves reported model costs across resume and exposes opt
         await expectReachable(moreInfo);
       };
 
-      await expect(
-        window.getByRole("article", { name: "Chef message", exact: true }),
-      ).toContainText("Usage report pending.");
+      await expect(window.getByRole("article", { name: "Pi message", exact: true })).toContainText(
+        "Usage report pending.",
+      );
 
       await showTrigger();
       await trigger.click();
@@ -1215,7 +1215,7 @@ test("Mission usage preserves reported model costs across resume and exposes opt
       await window.getByRole("button", { name: "Send message", exact: true }).click();
 
       await expect(
-        window.getByRole("article", { name: "Chef message", exact: true }).last(),
+        window.getByRole("article", { name: "Pi message", exact: true }).last(),
       ).toContainText("Usage report pending.");
 
       await showTrigger();
@@ -1400,7 +1400,7 @@ test("a response shows the local screenshots it embeds, and keeps them once the 
     const reply = (page: Page) =>
       page
         .getByRole("log", { name: "Messages", exact: true })
-        .getByRole("article", { name: "Chef message", exact: true });
+        .getByRole("article", { name: "Pi message", exact: true });
 
     const capture = (page: Page) =>
       reply(page).getByRole("img", { name: "Settings preview", exact: true });
@@ -1516,7 +1516,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
 
     const transcript = window.getByRole("region", { name: "Conversation transcript", exact: true });
     const messages = transcript.getByRole("log", { name: "Messages", exact: true });
-    const reply = messages.getByRole("article", { name: "Chef message", exact: true });
+    const reply = messages.getByRole("article", { name: "Pi message", exact: true });
 
     await expect(messages).toHaveAttribute("aria-busy", "true");
     await expect(
@@ -1715,11 +1715,11 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
     await window.getByRole("button", { name: "Send message", exact: true }).click();
 
     await expect(
-      messages.getByRole("article", { name: "Chef message", exact: true }).last(),
+      messages.getByRole("article", { name: "Pi message", exact: true }).last(),
     ).toContainText("Fixture resumed reply.");
 
     await window.reload();
-    const restored = window.getByRole("article", { name: "Chef message", exact: true }).first();
+    const restored = window.getByRole("article", { name: "Pi message", exact: true }).first();
 
     await expect(
       restored.getByRole("heading", { name: "Release checklist", exact: true }),
@@ -1766,7 +1766,7 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
     await window.emulateMedia({ reducedMotion: "no-preference" });
 
     const transcript = window.getByRole("region", { name: "Conversation transcript", exact: true });
-    const reply = transcript.getByRole("article", { name: "Chef message", exact: true });
+    const reply = transcript.getByRole("article", { name: "Pi message", exact: true });
     const jump = window.getByRole("button", { name: "Jump to latest", exact: true });
     const draft = window.getByLabel("Message", { exact: true });
     const distanceFromEnd = () =>
@@ -2162,7 +2162,7 @@ test("real Chef delegated activity exposes working, completed and stopped output
     await send.click();
 
     await expect(
-      window.getByRole("article", { name: "Chef message", exact: true }).last(),
+      window.getByRole("article", { name: "Pi message", exact: true }).last(),
     ).toContainText("Fixture resumed reply.");
 
     await expect(stoppedRow).toContainText("Stopped");
@@ -2273,7 +2273,7 @@ test("Chef questions reject blank answers with focus, deliver selected and custo
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
     const option = approval.getByRole("group", { name: "Which fixture option?", exact: true });
     const sendAnswers = approval.getByRole("button", { name: "Send answers", exact: true });
-    const reply = window.getByRole("article", { name: "Chef message", exact: true });
+    const reply = window.getByRole("article", { name: "Pi message", exact: true });
 
     await expect(option).toBeVisible();
 
@@ -2386,7 +2386,7 @@ for (const scenario of [
 
       await window.emulateMedia({ reducedMotion: scenario.motion });
 
-      const reply = window.getByRole("article", { name: "Chef message", exact: true });
+      const reply = window.getByRole("article", { name: "Pi message", exact: true });
       const stop = window.getByRole("button", { name: "Stop agent", exact: true });
       const guide = reply.getByRole("link", { name: "Read the guide", exact: true });
       pi.server.release("reveal-start");
@@ -2663,7 +2663,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 
     await expect(summary).toHaveAttribute("aria-expanded", "true");
     await expect(
-      window.getByRole("article", { name: "Chef message", exact: true }).last(),
+      window.getByRole("article", { name: "Pi message", exact: true }).last(),
     ).toContainText("The primary response arrived after the tool results.");
 
     await summary.click();
@@ -2686,7 +2686,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     const send = composer.getByRole("button", { name: "Send message", exact: true });
     const jump = pane.getByRole("button", { name: "Jump to latest", exact: true });
     const userMessage = transcript.getByRole("article", { name: "You message", exact: true });
-    const reply = transcript.getByRole("article", { name: "Chef message", exact: true });
+    const reply = transcript.getByRole("article", { name: "Pi message", exact: true });
 
     await expect
       .poll(() => transcript.evaluate((element) => element.scrollHeight - element.clientHeight))
@@ -2995,7 +2995,7 @@ test("an agent's sent messages are bubbles of their own around one unbroken chai
   });
 });
 
-test("messages an agent sends back to back read as one burst under a single author name", async () => {
+test("messages plain Pi sends back to back read as one burst with no agent name", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     pi.server.script(
@@ -3021,8 +3021,8 @@ test("messages an agent sends back to back read as one burst under a single auth
 
     await expect(replies).toHaveCount(2);
     await expect(replies.nth(1)).toContainText("Longer answer");
-    await expect(replies.locator('[data-slot="message-author"]')).toHaveCount(1);
-    await expect(replies.first().locator('[data-slot="message-author"]')).toHaveText("Chef");
+    await expect(replies.locator('[data-slot="message-author"]')).toHaveCount(0);
+    await expect(log.getByText("Chef", { exact: true })).toHaveCount(0);
 
     await desktop.screenshot(
       path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, "sent-burst.png"),
@@ -3130,7 +3130,7 @@ test("primary tool approval shows its correlated wait and denial remains a faile
     await expect(summary).toHaveAttribute("aria-expanded", "true");
     await expect(activity.getByRole("listitem")).toContainText("Failed");
     await expect(
-      window.getByRole("article", { name: "Chef message", exact: true }).last(),
+      window.getByRole("article", { name: "Pi message", exact: true }).last(),
     ).toContainText("The requested tool was denied.");
 
     await expect
@@ -3183,7 +3183,7 @@ test("always allowing a primary tool remembers the rule and skips the next ident
     });
 
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
-    const messages = window.getByRole("article", { name: "Chef message", exact: true });
+    const messages = window.getByRole("article", { name: "Pi message", exact: true });
     const proof = (name: string) =>
       path.join(process.env.CHEF_CHAT_PROOF_DIR ?? test.info().outputDir, name);
 
@@ -3544,7 +3544,7 @@ test("the composer mentions a folder with @ and another Mission with #, and the 
       }, missionId);
 
       await expect(
-        window.getByRole("article", { name: "Chef message", exact: true }).first(),
+        window.getByRole("article", { name: "Pi message", exact: true }).first(),
       ).toContainText("Fixture streamed reply.");
     }
 

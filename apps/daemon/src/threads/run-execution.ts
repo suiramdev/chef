@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   addressedAgents,
   allSkills,
+  type Bot,
   botAvailableIn,
   mentionedRepositoryId,
   threadGenerativeUi,
@@ -21,8 +22,12 @@ import type { LocatedSkill } from "../skills/locate";
 import {
   agentManagerFor,
   type AgentStage,
+  authorOf,
+  botInstructions,
+  botMcpScope,
   botReference,
   chatSection,
+  participantOf,
   piReference,
 } from "./agent-service";
 import type { ApprovalScope } from "./approvals/rules";
@@ -40,19 +45,24 @@ async function planEffort(
   host: Pick<RunHost, "emit">,
   run: LiveRun,
   agent: ResolvedAgentAccount,
+  owner: Bot | null,
   model: string | null,
   prompt: string,
 ) {
+  const ownerSettings = owner !== null && (owner.model !== null || owner.effort !== null);
+  const accountModel = run.mission.model === null && (owner?.model ?? null) === null;
   // SAFETY: effort selection is a tri-state per level: an explicit Auto flag, an explicit level, or Default. Auto on the Mission wins; otherwise an explicit Mission level applies; otherwise Default defers to the account, which may itself be Auto or a fixed default effort, but only when the Mission also uses the account's default model.
   const planned = run.mission.effortAuto
     ? { auto: true, level: null }
     : run.mission.effort !== null
       ? { auto: false, level: run.mission.effort }
-      : run.mission.model === null
-        ? agent.defaultEffortAuto
-          ? { auto: true, level: null }
-          : { auto: false, level: agent.defaultEffort }
-        : { auto: false, level: null };
+      : run.mission.model !== null
+        ? { auto: false, level: null }
+        : ownerSettings
+          ? { auto: false, level: owner.effort }
+          : agent.defaultEffortAuto
+            ? { auto: true, level: null }
+            : { auto: false, level: agent.defaultEffort };
 
   let effort = planned.level;
 
@@ -68,7 +78,7 @@ async function planEffort(
     });
 
     // SAFETY: the applicable provider default is the account default effort only when the Mission also uses the account default model, mirroring the non-Auto resolution; otherwise fall straight to the engine default (null).
-    const fallbackEffort = run.mission.model === null ? agent.defaultEffort : null;
+    const fallbackEffort = accountModel ? agent.defaultEffort : null;
     effort = resolved.level ?? fallbackEffort;
 
     const recorded: EventBody[] = [
@@ -111,6 +121,7 @@ export async function executeRun(
   request: MessageContext,
   skills: readonly LocatedSkill[],
   branches: ReadonlyMap<string, BranchChoice>,
+  owner: Bot | null,
 ): Promise<void> {
   const repositoryIds = [
     ...new Set(request.mentions.flatMap(({ target }) => mentionedRepositoryId(target) ?? [])),
@@ -193,11 +204,13 @@ export async function executeRun(
       const bots = await host.database.bots();
       const roster = bots.filter((bot) => botAvailableIn(bot, project?.id ?? null));
       const addressed = addressedAgents(request);
-      const mentioned = addressed.botIds.flatMap(
-        (botId) => roster.find((bot) => bot.id === botId) ?? [],
-      );
+      const mentioned =
+        owner === null
+          ? addressed.botIds.flatMap((botId) => roster.find((bot) => bot.id === botId) ?? [])
+          : [];
 
-      const piAnswers = addressed.pi || mentioned.length === 0;
+      const self = owner === null ? piReference : botReference(owner);
+      const rootAnswers = owner !== null || addressed.pi || mentioned.length === 0;
       let chatLog: Promise<ChatLog> | undefined;
       const stage: AgentStage = {
         account: agent,
@@ -208,16 +221,16 @@ export async function executeRun(
         attached,
         prompt,
         roster,
-        addressed: [...(piAnswers ? [piReference] : []), ...mentioned.map(botReference)],
+        addressed: [...(rootAnswers ? [self] : []), ...mentioned.map(botReference)],
         chat: () => (chatLog ??= host.prompts.chatLog(run.threadId)),
       };
 
       await host.emit(run, [{ type: "run-status", status: "running", message: null }]);
       const replies = mentioned.map((bot) => host.agents.reply(run, bot, stage));
 
-      if (piAnswers) {
-        const model = run.mission.model ?? agent.defaultModel;
-        const { effort, autoTurn } = await planEffort(host, run, agent, model, prompt);
+      if (rootAnswers) {
+        const model = run.mission.model ?? owner?.model ?? agent.defaultModel;
+        const { effort, autoTurn } = await planEffort(host, run, agent, owner, model, prompt);
 
         const approve = host.approvals.permission(run, {
           scope: approvalScope,
@@ -228,6 +241,7 @@ export async function executeRun(
           messageId,
           phase: "response",
           replyLimit: Number.POSITIVE_INFINITY,
+          author: owner === null ? undefined : authorOf(self),
           emit: (events) => attempt(() => host.emit(run, events)),
           approve: (approval) => attempt(() => approve(approval)),
           ready: (token) =>
@@ -242,13 +256,19 @@ export async function executeRun(
 
         projector = projection;
 
-        const mcp: McpScope = { type: "enabled" };
-        const skills = allSkills;
+        const mcp: McpScope = owner === null ? { type: "enabled" } : botMcpScope(owner);
+        const skills = owner?.skills ?? allSkills;
 
         // SAFETY: read when the run starts, so a changed setting applies from the next prompt on.
         const interfaces = generativeUi(threadGenerativeUi(await host.database.threadSettings()));
+        const instructions = [
+          owner === null ? undefined : botInstructions(owner, roster, "owner"),
+          interfaces?.instructions,
+        ]
+          .filter(Boolean)
+          .join("\n\n");
 
-        const chat = chatContext(await stage.chat(), { type: "pi" }, run.id, !session);
+        const chat = chatContext(await stage.chat(), participantOf(self), run.id, !session, true);
 
         const others = mentioned.map((bot) => bot.name);
 
@@ -271,8 +291,8 @@ export async function executeRun(
             conversations: host.conversations(run),
             messaging: true,
             keep: { sessions: host.sessions, threadId: run.threadId, missionId: run.mission.id },
-            // SAFETY: only Pi's own reply in the thread can show interfaces; a mentioned agent replies through its own session.
-            instructions: interfaces?.instructions,
+            // SAFETY: only the thread's root reply can show interfaces; an agent answering in a child run replies through its own session.
+            instructions: instructions || undefined,
             interfaces: interfaces?.interfaces,
             effortControl: autoTurn?.control,
             prompt: `${context}\nTo show the user a local image, such as a screenshot you captured, embed it in a message as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${chatSection(chat, !session)}${others.length ? `\n\nThe user also addressed this message to ${others.join(", ")}, who answer it separately in the chat.` : ""}${attached.section}\n\nUser prompt:\n${prompt}`,

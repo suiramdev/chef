@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { openDatabase } from "@chef/database";
+import { openDatabase, schemaVersion } from "@chef/database";
 import type { RunUsage } from "@chef/domain";
 import Sqlite from "better-sqlite3";
 import { Effect } from "effect";
@@ -110,7 +110,7 @@ const exercise = (filename: string) =>
     const stored = inspect(filename);
 
     assert.deepEqual(stored.tables, ["generation_usage"]);
-    assert.equal(stored.version, 20);
+    assert.equal(stored.version, schemaVersion);
     assert.deepEqual(stored.rows.slice(0, 3), [
       { id: "legacy-1", kind: "rephrase" },
       { id: "legacy-2", kind: "rephrase" },

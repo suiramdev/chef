@@ -9,15 +9,23 @@ const systemOf = (request: PiModelRequest) =>
     .map(messageText)
     .join("\n");
 
-test("the New mission composer picks exactly one agent to talk to, that agent answers the first prompt, and its chain of thought sits evenly between the prompt and the reply", async () => {
+test("the New mission composer picks the mission's owner, preset to No agent; the owner answers every message, the mission composer shows it without a picker, and its chain of thought sits evenly between the prompt and the reply", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     pi.server.script(
       (request) =>
         request.kind === "conversation" &&
         systemOf(request).includes("You are Reviewer, ") &&
-        lastUserText(request).includes("fixture:recipient-picker"),
+        lastUserText(request).includes("fixture:mission-owner"),
       () => ({ reasoning: "Counting the jars on each shelf.", text: "Larder stocked." }),
+    );
+
+    pi.server.script(
+      (request) =>
+        request.kind === "conversation" &&
+        systemOf(request).includes("You are Reviewer, ") &&
+        lastUserText(request).includes("And the cellar?"),
+      () => ({ text: "The cellar is dry." }),
     );
 
     const { window } = await pi.launch();
@@ -33,54 +41,57 @@ test("the New mission composer picks exactly one agent to talk to, that agent an
     await choosePi(window);
 
     const composer = window.getByRole("form", { name: "New mission", exact: true });
-    const recipient = composer.getByRole("button", { name: /^Agent: / });
+    const owner = composer.getByRole("button", { name: /^Agent: / });
     const choices = window.getByRole("menuitemradio");
     const pick = async (name: string) => {
-      await recipient.click();
+      await owner.click();
       await window.getByRole("menuitemradio", { name: new RegExp(`^${name}`) }).click();
 
-      await expect(recipient).toHaveAccessibleName(`Agent: ${name}`);
+      await expect(owner).toHaveAccessibleName(`Agent: ${name}`);
     };
 
-    await expect(recipient).toHaveAccessibleName("Agent: Chef");
+    await expect(owner).toHaveAccessibleName("Agent: No agent");
+
+    await owner.click();
+
+    await expect(choices.filter({ hasText: /^Chef/ })).toHaveCount(0);
+    await expect(choices.filter({ hasText: /^No agent/ })).toHaveAttribute("aria-checked", "true");
+
+    await window.keyboard.press("Escape");
 
     await pick("Dev");
     await pick("Reviewer");
 
-    await recipient.click();
+    await owner.click();
 
     await expect(window.getByRole("menuitemcheckbox")).toHaveCount(0);
     await expect(choices.filter({ hasText: /^Reviewer/ })).toHaveAttribute("aria-checked", "true");
     await expect(window.locator('[role="menuitemradio"][aria-checked="true"]')).toHaveCount(1);
 
-    await desktop.screenshot(test.info().outputPath("new-mission-recipient.png"));
+    await window.waitForFunction(() =>
+      document.getAnimations().every((animation) => animation.playState !== "running"),
+    );
+
+    await desktop.screenshot(test.info().outputPath("new-mission-owner.png"));
     await window.keyboard.press("Escape");
 
     await expect(choices).toHaveCount(0);
 
     await window.getByRole("combobox", { name: "Prompt", exact: true }).click();
-    await window.keyboard.type("stock the larder fixture:recipient-picker");
+    await window.keyboard.type("stock the larder fixture:mission-owner");
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
     const reply = window.getByRole("article", { name: "Reviewer message", exact: true });
 
     await expect(reply).toContainText("Larder stocked.", { timeout: 30_000 });
-    await expect(
-      window
-        .getByRole("article", { name: "You message", exact: true })
-        .locator('[data-slot="message-recipients"]'),
-    ).toHaveCount(0);
+    await expect(reply.locator('[data-slot="message-author"]')).toHaveText("Reviewer");
 
-    await expect(window.getByRole("button", { name: /^Agent: / })).toHaveAccessibleName(
-      "Agent: Reviewer",
-    );
+    const shown = window.getByRole("link", { name: "Agent: Reviewer", exact: true });
+    const message = window.getByRole("combobox", { name: "Message", exact: true });
 
-    expect(
-      pi.server
-        .conversationRequests()
-        .every((request) => systemOf(request).includes("You are Reviewer, ")),
-      "only the picked agent answers the first prompt",
-    ).toBe(true);
+    await expect(shown).toBeVisible();
+    await expect(window.getByRole("button", { name: /^Agent: / })).toHaveCount(0);
+    await expect(message).toHaveAttribute("aria-placeholder", /^Message Reviewer…/);
 
     const trace = window.getByRole("region", { name: "Reviewer activity", exact: true });
     const prompt = window
@@ -88,6 +99,7 @@ test("the New mission composer picks exactly one agent to talk to, that agent an
       .locator('[data-slot="message-content"]');
 
     await expect(trace).toBeVisible();
+    await expect(window.getByRole("separator", { name: /^Now talking with / })).toHaveCount(0);
 
     const [above, traced, below] = await Promise.all([
       prompt.boundingBox(),
@@ -108,6 +120,27 @@ test("the New mission composer picks exactly one agent to talk to, that agent an
 
     expect(after).toBeLessThanOrEqual(28);
 
-    await desktop.screenshot(test.info().outputPath("recipient-thread-trace.png"));
+    await message.click();
+    await window.keyboard.type("And the cellar?");
+    await window.keyboard.press("Enter");
+
+    await expect(
+      window.getByRole("article", { name: "Reviewer message", exact: true }).last(),
+    ).toContainText("The cellar is dry.", { timeout: 30_000 });
+
+    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toHaveCount(0);
+
+    expect(
+      pi.server
+        .conversationRequests()
+        .every(
+          (request) =>
+            systemOf(request).includes("You are Reviewer, ") &&
+            systemOf(request).includes("the agent who owns this Chef mission"),
+        ),
+      "the owner answers every message in its mission",
+    ).toBe(true);
+
+    await desktop.screenshot(test.info().outputPath("mission-owner-thread.png"));
   });
 });

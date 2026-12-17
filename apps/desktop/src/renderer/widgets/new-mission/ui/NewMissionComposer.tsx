@@ -1,10 +1,4 @@
-import {
-  botAvailableIn,
-  mentionedRepositoryId,
-  threadApprovalMode,
-  type Bot,
-  type Recipient,
-} from "@chef/domain";
+import { botAvailableIn, mentionedRepositoryId, threadApprovalMode, type Bot } from "@chef/domain";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
@@ -28,12 +22,7 @@ import {
   useAccountModels,
   type ModelTraits,
 } from "../../../features/select-model";
-import {
-  availableRecipient,
-  piRecipient,
-  RecipientPicker,
-  useMentionedRecipient,
-} from "../../../features/select-recipient";
+import { availableOwner, OwnerPicker } from "../../../features/select-owner";
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore, usePageTab } from "../../../shared/model";
 import {
@@ -49,7 +38,6 @@ import { WorkspaceOptions, type WorkspaceMode } from "./WorkspaceOptions";
 
 const seededVisits = new Set<string>();
 
-// SAFETY: initialProjectId null asks for a Mission outside any Project; undefined lets the only Project be preselected. With an agent, the mission starts addressed to it alone: its first message goes to the agent, which answers on its own model, and only Projects the agent works in are offered.
 export function NewMissionComposer({
   initialProjectId,
   agent,
@@ -95,17 +83,14 @@ export function NewMissionComposer({
   const { accountStatuses, loadAccounts, refreshAccounts } = useEnvironmentStore();
   const [model, setModel] = useState<string | null>(null);
   const [traits, setTraits] = useState<ModelTraits>(defaultTraits);
-  const [recipient, setRecipient] = useState<Recipient>(piRecipient);
+  const [chosenOwnerId, setOwnerId] = useState<string | null>(null);
   const mentions = promptContext(prompt, attachments).mentions;
-
-  useMentionedRecipient(mentions, setRecipient);
-
-  const recipientBots =
+  const ownerBots =
     view.status === "ready"
       ? view.snapshot.bots.filter((bot) => botAvailableIn(bot, project?.id ?? null))
       : [];
 
-  const shownRecipient = availableRecipient(recipient, recipientBots);
+  const ownerBotId = agent ? agent.id : availableOwner(chosenOwnerId, ownerBots);
 
   const mentionedRepositoryIds = [
     ...new Set(mentions.flatMap(({ target }) => mentionedRepositoryId(target) ?? [])),
@@ -221,8 +206,8 @@ export function NewMissionComposer({
     if (value === projectId) return;
     setPrompt(projectIndependentValue);
     setProjectId(value);
-    setRecipient((current) =>
-      availableRecipient(
+    setOwnerId((current) =>
+      availableOwner(
         current,
         view.status === "ready"
           ? view.snapshot.bots.filter((bot) => botAvailableIn(bot, value))
@@ -300,11 +285,7 @@ export function NewMissionComposer({
         .filter(([repositoryId]) => preparedRepositoryIds.includes(repositoryId))
         .map(([repositoryId, branch]) => ({ repositoryId, branch }));
 
-    const written = promptContext(prompt, attachments);
-    const context = {
-      ...written,
-      recipients: [agent ? { type: "bot" as const, botId: agent.id } : shownRecipient],
-    };
+    const context = promptContext(prompt, attachments);
 
     submitting.current = true;
     setBusy(true);
@@ -318,6 +299,7 @@ export function NewMissionComposer({
         mode: mode === "checkout" ? "checkout" : "worktree",
         prompt: prompt.text,
         context,
+        ownerBotId,
         draftId: draftId ?? undefined,
         model: agent ? null : model,
         effort: agent ? null : traits.effort,
@@ -331,7 +313,6 @@ export function NewMissionComposer({
       if (agent) {
         setPrompt(emptyComposerValue);
         setAttachments([]);
-        setRecipient(piRecipient);
       }
 
       if (current.current)
@@ -343,7 +324,7 @@ export function NewMissionComposer({
       else {
         setPrompt(emptyComposerValue);
         setAttachments([]);
-        setRecipient(piRecipient);
+        setOwnerId(null);
         setDraftId(null);
         toast.success("Mission started", {
           action: {
@@ -442,11 +423,11 @@ export function NewMissionComposer({
           controls={
             agent ? undefined : (
               <>
-                <RecipientPicker
-                  recipient={shownRecipient}
-                  bots={recipientBots}
+                <OwnerPicker
+                  ownerBotId={ownerBotId}
+                  bots={ownerBots}
                   disabled={busy}
-                  onRecipientChange={setRecipient}
+                  onOwnerChange={setOwnerId}
                 />
                 <ModelSelector
                   value={agentAccountId ? { agentAccountId, model } : null}

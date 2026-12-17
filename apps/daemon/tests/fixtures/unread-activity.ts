@@ -47,6 +47,7 @@ try {
       lastReadAt: new Date().toISOString(),
       archivedAt: null,
       parentMissionId: null,
+      ownerBotId: null,
     } satisfies Mission;
 
     const runId = randomUUID();

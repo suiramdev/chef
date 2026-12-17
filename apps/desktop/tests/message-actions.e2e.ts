@@ -34,7 +34,7 @@ test("message actions copy, quote, time and rewind prompts and responses", async
     await composer.fill("And the sugar?");
     await window.getByRole("button", { name: "Send message", exact: true }).click();
     const prompts = window.getByRole("article", { name: "You message", exact: true });
-    const responses = window.getByRole("article", { name: "Chef message", exact: true });
+    const responses = window.getByRole("article", { name: "Pi message", exact: true });
 
     await expect(responses).toHaveCount(2);
     await expect(complete).toBeVisible();

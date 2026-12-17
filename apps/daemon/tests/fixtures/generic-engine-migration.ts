@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { openDatabase } from "@chef/database";
+import { openDatabase, schemaVersion } from "@chef/database";
 import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
 
@@ -105,7 +105,7 @@ function inspect(filename: string) {
   db.close();
 
   assert.doesNotMatch(accountsSql, /CHECK \(harness_id/);
-  assert.equal(shape.version, 20);
+  assert.equal(shape.version, schemaVersion);
   assert.ok(
     !Names(shape.accountColumns)
       .map(({ name }) => name)

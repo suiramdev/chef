@@ -280,7 +280,7 @@ await runPromise(
             assert.deepEqual(order, ["creator-returned", "conversation-ran", "creator-turn"]);
             assert.match(
               promptsIn(one.id).at(-1) ?? "",
-              /Conversation "Shelf" by Chef: done\n\nShelf built/,
+              /Conversation "Shelf" by Pi: done\n\nShelf built/,
             );
 
             assert.match(promptsIn(shelf.threadId)[0] ?? "", /TASK-SHELF/);

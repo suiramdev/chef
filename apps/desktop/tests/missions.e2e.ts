@@ -4058,7 +4058,7 @@ test("New Mission onboarding and restored empty Mission offer real recovery dest
       received.some((event) => event.type === "message-start" && event.role === "assistant"),
     ).toBe(true);
 
-    await expect(thread.getByRole("article", { name: "Chef message", exact: true })).toBeVisible();
+    await expect(thread.getByRole("article", { name: "Pi message", exact: true })).toBeVisible();
 
     await window.evaluate((id) => {
       location.hash = `/missions/${id}`;

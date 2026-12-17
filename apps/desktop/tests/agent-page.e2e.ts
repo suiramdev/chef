@@ -9,7 +9,7 @@ const systemOf = (request: PiModelRequest) =>
     .map(messageText)
     .join("\n");
 
-test("an agent's page shows who it is, starts a mission addressed to it in a Project, counts that mission in its own overview, and edits or deletes the agent", async () => {
+test("an agent's page shows who it is, starts a mission it owns in a Project, counts that mission in its own overview, and edits or deletes the agent", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     pi.server.script(
@@ -83,9 +83,8 @@ test("an agent's page shows who it is, starts a mission addressed to it in a Pro
     const reply = window.getByRole("article", { name: "Dev message", exact: true });
 
     await expect(reply).toContainText("Dish plated.", { timeout: 30_000 });
-    await expect(window.getByRole("button", { name: /^Agent: / })).toHaveAccessibleName(
-      "Agent: Dev",
-    );
+    await expect(window.getByRole("link", { name: "Agent: Dev", exact: true })).toBeVisible();
+    await expect(window.getByRole("button", { name: /^Agent: / })).toHaveCount(0);
 
     expect(
       pi.server
