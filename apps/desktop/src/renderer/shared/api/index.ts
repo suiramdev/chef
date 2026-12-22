@@ -103,7 +103,14 @@ export {
   type ServerView,
 } from "./state";
 export { localServerId, ScopedId, serverOf, type ServerInfo, type ServerStatus } from "./servers";
-export { team, type TeamMembership, type TeamOffer } from "./team";
+export {
+  team,
+  type TeamAction,
+  type TeamActionResult,
+  type TeamMembership,
+  type TeamOffer,
+  type TeamPeople,
+} from "./team";
 
 export type ConnectionState = {
   connected: boolean;

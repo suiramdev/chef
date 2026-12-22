@@ -17,10 +17,11 @@ import { toast } from "sonner";
 
 import { team, type TeamMembership, userMessage } from "../../../shared/api";
 import { CommandError } from "../../../shared/ui/command-error";
-import { roleLabels, useTeam } from "../model/team";
+import { type ActOnTeam, roleLabels, useTeam, useTeamPeople } from "../model/team";
 import { StatusDot } from "./device-parts";
 import { JoinTeamDialog } from "./JoinTeamDialog";
 import { SettingsCard, SettingsPage, SettingsRow, SettingsSection } from "./SettingsLayout";
+import { TeamPeopleSections } from "./TeamPeopleSections";
 
 const description =
   "The people you share missions with. A team lives on a team host that one of you runs, apart from any server.";
@@ -97,7 +98,10 @@ function JoinedTeam({
 }) {
   const [pending, setPending] = useState<"refresh" | "sign-out" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { member, githubLogin } = session;
+  const { member, githubLogin, hasPassword } = session;
+  const signedIn = status === "signed-in";
+  const { load, act } = useTeamPeople(signedIn);
+  const offersGitHub = signedIn && load.status === "ready" && load.people.offersGitHub;
 
   const signOut = async () => {
     setPending("sign-out");
@@ -125,74 +129,132 @@ function JoinedTeam({
   };
 
   return (
-    <SettingsSection
-      title="Your team"
-      description={
-        status === "signed-out"
-          ? "The team host ended this sign-in. Sign in again, or remove the team from Chef."
-          : "Chef joins one team at a time. Your account stays in the team after you sign out."
-      }
-      action={
-        <Button
-          type="button"
-          variant="outline"
-          disabled={pending !== null}
-          onClick={() => void signOut()}
-        >
-          {pending === "sign-out" && <Spinner data-icon="inline-start" aria-hidden />}
-          {status === "signed-out" ? "Remove team" : "Sign out"}
+    <>
+      <SettingsSection
+        title="Your team"
+        description={
+          status === "signed-out"
+            ? "The team host ended this sign-in. Sign in again, or remove the team from Chef."
+            : "Chef joins one team at a time. Your account stays in the team after you sign out."
+        }
+        action={
+          <Button
+            type="button"
+            variant="outline"
+            disabled={pending !== null}
+            onClick={() => void signOut()}
+          >
+            {pending === "sign-out" && <Spinner data-icon="inline-start" aria-hidden />}
+            {status === "signed-out" ? "Remove team" : "Sign out"}
+          </Button>
+        }
+      >
+        {error && <CommandError message={error} />}
+        <SettingsCard>
+          <SettingsRow
+            icon={<IconUserGroup />}
+            title={session.team.name}
+            description={
+              <span className="flex flex-wrap items-center gap-x-1.5">
+                <StatusDot tone={status === "signed-in" ? "online" : "warning"} />
+                <span role="status">{statusLabels[status]}</span>
+                <span aria-hidden="true">·</span>
+                <span className="break-all">{address}</span>
+              </span>
+            }
+          >
+            {status === "unreachable" && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={pending !== null}
+                onClick={() => void retry()}
+              >
+                Try again
+              </Button>
+            )}
+            {status === "signed-out" && (
+              <Button type="button" size="sm" disabled={pending !== null} onClick={onSignIn}>
+                Sign in again
+              </Button>
+            )}
+          </SettingsRow>
+          <SettingsRow
+            icon={<IconUser />}
+            title={member.name}
+            description={
+              <span className="flex flex-wrap items-center gap-x-1.5">
+                <span className="break-all">{member.email}</span>
+                {githubLogin !== null && (
+                  <span className="inline-flex items-center gap-1">
+                    <IconGithub aria-hidden="true" className="size-3" />
+                    {githubLogin}
+                  </span>
+                )}
+              </span>
+            }
+          >
+            <Badge variant="outline">{roleLabels[member.role]}</Badge>
+            {offersGitHub && (githubLogin === null || hasPassword) && (
+              <GitHubButton connected={githubLogin !== null} act={act} onError={setError} />
+            )}
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+      {signedIn && (
+        <TeamPeopleSections load={load} act={act} self={member} teamName={session.team.name} />
+      )}
+    </>
+  );
+}
+
+function GitHubButton({
+  connected,
+  act,
+  onError,
+}: {
+  connected: boolean;
+  act: ActOnTeam;
+  onError(message: string | null): void;
+}) {
+  const [waiting, setWaiting] = useState(false);
+
+  const change = async () => {
+    setWaiting(true);
+    onError(null);
+
+    try {
+      await act({ type: connected ? "disconnect-github" : "connect-github" });
+    } catch (cause) {
+      onError(userMessage(cause));
+    } finally {
+      setWaiting(false);
+    }
+  };
+
+  if (waiting && !connected)
+    return (
+      <>
+        <span role="status" className="text-xs text-muted-foreground">
+          Continue in your browser…
+        </span>
+        <Button type="button" variant="outline" size="sm" onClick={() => void team.cancelEntry()}>
+          Cancel
         </Button>
-      }
+      </>
+    );
+
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={waiting}
+      onClick={() => void change()}
     >
-      {error && <CommandError message={error} />}
-      <SettingsCard>
-        <SettingsRow
-          icon={<IconUserGroup />}
-          title={session.team.name}
-          description={
-            <span className="flex flex-wrap items-center gap-x-1.5">
-              <StatusDot tone={status === "signed-in" ? "online" : "warning"} />
-              <span role="status">{statusLabels[status]}</span>
-              <span aria-hidden="true">·</span>
-              <span className="break-all">{address}</span>
-            </span>
-          }
-        >
-          {status === "unreachable" && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={pending !== null}
-              onClick={() => void retry()}
-            >
-              Try again
-            </Button>
-          )}
-          {status === "signed-out" && (
-            <Button type="button" size="sm" disabled={pending !== null} onClick={onSignIn}>
-              Sign in again
-            </Button>
-          )}
-        </SettingsRow>
-        <SettingsRow
-          icon={<IconUser />}
-          title={member.name}
-          description={
-            <span className="flex flex-wrap items-center gap-x-1.5">
-              <span className="break-all">{member.email}</span>
-              {githubLogin !== null && (
-                <span className="inline-flex items-center gap-1">
-                  <IconGithub aria-hidden="true" className="size-3" />
-                  {githubLogin}
-                </span>
-              )}
-            </span>
-          }
-        >
-          <Badge variant="outline">{roleLabels[member.role]}</Badge>
-        </SettingsRow>
-      </SettingsCard>
-    </SettingsSection>
+      <IconGithub data-icon="inline-start" aria-hidden="true" />
+      {connected ? "Disconnect GitHub" : "Connect GitHub"}
+    </Button>
   );
 }

@@ -42,9 +42,11 @@ import {
   Servers,
 } from "./servers";
 import {
+  decodeTeamAction,
   decodeTeamAddress,
   decodeTeamEntry,
   TeamConnection,
+  type TeamAction,
   type TeamEntry,
   type TeamMembership,
 } from "./team";
@@ -642,6 +644,10 @@ ipcMain.handle("chef:inspect-team", (_event, addressOrLink: string) =>
 
 ipcMain.handle("chef:enter-team", (_event, entry: typeof TeamEntry.Encoded) =>
   teamConnection().enter(decodeTeamEntry(entry)),
+);
+
+ipcMain.handle("chef:team-action", (_event, action: typeof TeamAction.Encoded) =>
+  teamConnection().act(decodeTeamAction(action)),
 );
 
 ipcMain.handle("chef:cancel-team-entry", () => teamConnection().cancelEntry());
