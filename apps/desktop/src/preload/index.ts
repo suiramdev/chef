@@ -2,6 +2,8 @@ import type { AgentAccountLogin, TerminalEvent } from "@chef/domain";
 import type { Command, DaemonEnvironment, Push, Reply, Snapshot } from "@chef/protocol";
 import { contextBridge, ipcRenderer } from "electron";
 
+import type { TeamEntry, TeamMembership, TeamOffer } from "../main/team";
+
 type ConnectionState = {
   connected: boolean;
   environment: DaemonEnvironment | null;
@@ -77,6 +79,22 @@ contextBridge.exposeInMainWorld("chef", {
     ipcRenderer.on("chef:server-push", handler);
 
     return () => ipcRenderer.removeListener("chef:server-push", handler);
+  },
+  team: (): Promise<TeamMembership | null> => ipcRenderer.invoke("chef:team"),
+  refreshTeam: (): Promise<TeamMembership | null> => ipcRenderer.invoke("chef:refresh-team"),
+  inspectTeam: (addressOrLink: string): Promise<TeamOffer> =>
+    ipcRenderer.invoke("chef:inspect-team", addressOrLink),
+  enterTeam: (entry: TeamEntry): Promise<TeamMembership> =>
+    ipcRenderer.invoke("chef:enter-team", entry),
+  cancelTeamEntry: (): Promise<void> => ipcRenderer.invoke("chef:cancel-team-entry"),
+  signOutTeam: (): Promise<{ readonly ended: boolean }> => ipcRenderer.invoke("chef:sign-out-team"),
+  onTeamChange: (listener: (membership: TeamMembership | null) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, membership: TeamMembership | null) =>
+      listener(membership);
+
+    ipcRenderer.on("chef:team-changed", handler);
+
+    return () => ipcRenderer.removeListener("chef:team-changed", handler);
   },
   chooseDirectory: (): Promise<string | null> => ipcRenderer.invoke("chef:choose-directory"),
   showInFolder: (target: string): Promise<boolean> =>

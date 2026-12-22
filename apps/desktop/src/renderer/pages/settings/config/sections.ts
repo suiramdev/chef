@@ -11,6 +11,7 @@ import { IconMagicWand } from "@central-icons-react/round-outlined-radius-3-stro
 import { IconServer } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconServer";
 import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import { IconShield } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShield";
+import { IconUserGroup } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconUserGroup";
 
 export const forgePages = [
   { forge: "github", label: "GitHub", cli: "gh" },
@@ -36,6 +37,7 @@ export const settingsGroups = [
       },
       { to: "/settings/servers", label: "Servers", icon: IconServer, submenu: null },
       { to: "/settings/devices", label: "Devices", icon: IconDevices, submenu: null },
+      { to: "/settings/team", label: "Team", icon: IconUserGroup, submenu: null },
     ],
   },
   {

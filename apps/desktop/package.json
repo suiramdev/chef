@@ -8,7 +8,7 @@
     "build": "electron-vite build",
     "package": "bun run --cwd ../daemon build && bun run build && node tooling/package.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test:e2e": "bun run package && playwright test --config playwright.config.ts",
+    "test:e2e": "bun run --cwd ../team build && bun run package && playwright test --config playwright.config.ts",
     "test:terminals": "bun run package && playwright test --config playwright.config.ts terminals.e2e.ts",
     "bench:memory": "bun run package && playwright test --config playwright.bench.config.ts"
   },
@@ -46,6 +46,7 @@
   },
   "devDependencies": {
     "@chef/daemon": "workspace:*",
+    "@chef/team": "workspace:*",
     "@electron/packager": "^20.3.0",
     "@happy-dom/global-registrator": "^21.0.4",
     "@playwright/test": "^1.55.0",

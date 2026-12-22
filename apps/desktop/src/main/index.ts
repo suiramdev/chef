@@ -41,6 +41,13 @@ import {
   type ServerInfo,
   Servers,
 } from "./servers";
+import {
+  decodeTeamAddress,
+  decodeTeamEntry,
+  TeamConnection,
+  type TeamEntry,
+  type TeamMembership,
+} from "./team";
 
 const pending = new Map<
   string,
@@ -97,7 +104,12 @@ function connectionState(): ConnectionState {
 
 function broadcast(
   channel: string,
-  payload: ConnectionState | ReadonlyArray<ServerInfo> | { serverId: string; push: Push },
+  payload:
+    | ConnectionState
+    | ReadonlyArray<ServerInfo>
+    | { serverId: string; push: Push }
+    | TeamMembership
+    | null,
 ): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.webContents.isDestroyed()) window.webContents.send(channel, payload);
@@ -153,6 +165,14 @@ function remoteServers(): Servers {
   if (!servers) throw new Error("Chef is still starting. Try again in a moment.");
 
   return servers;
+}
+
+let team: TeamConnection | undefined;
+
+function teamConnection(): TeamConnection {
+  if (!team) throw new Error("Chef is still starting. Try again in a moment.");
+
+  return team;
 }
 
 let forwardedRevision = 0;
@@ -613,6 +633,22 @@ ipcMain.handle("chef:retry-server", async (_event, id: string) => {
   await ensureConnected().catch(() => undefined);
 });
 
+ipcMain.handle("chef:team", () => teamConnection().membership());
+
+ipcMain.handle("chef:refresh-team", () => teamConnection().refresh());
+
+ipcMain.handle("chef:inspect-team", (_event, addressOrLink: string) =>
+  teamConnection().inspect(decodeTeamAddress(addressOrLink)),
+);
+
+ipcMain.handle("chef:enter-team", (_event, entry: typeof TeamEntry.Encoded) =>
+  teamConnection().enter(decodeTeamEntry(entry)),
+);
+
+ipcMain.handle("chef:cancel-team-entry", () => teamConnection().cancelEntry());
+
+ipcMain.handle("chef:sign-out-team", () => teamConnection().signOut());
+
 let lastChosenParent: string | undefined;
 
 ipcMain.handle("chef:connection-state", () => connectionState());
@@ -738,6 +774,17 @@ void app.whenReady().then(async () => {
     .load()
     .catch((error: Error) => console.warn("Could not read the list of servers:", error.message));
 
+  team = new TeamConnection({
+    file: path.join(app.getPath("userData"), "team.json"),
+    vault: tokenVault,
+    openBrowser: (url) => shell.openExternal(url),
+    changed: () => broadcast("chef:team-changed", team?.membership() ?? null),
+  });
+
+  await team
+    .load()
+    .catch((error: Error) => console.warn("Could not read the joined team:", error.message));
+
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -746,4 +793,7 @@ void app.whenReady().then(async () => {
 
 app.on("window-all-closed", () => app.quit());
 
-app.on("will-quit", () => servers?.stopAll());
+app.on("will-quit", () => {
+  servers?.stopAll();
+  team?.close();
+});

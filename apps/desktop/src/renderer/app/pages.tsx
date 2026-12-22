@@ -46,6 +46,7 @@ import {
   RephraseSettings,
   ServersSettings,
   SourceControlSettings,
+  TeamSettings,
 } from "../pages/settings";
 import { serverOf, useDesktopState, type DesktopView, type ServerView } from "../shared/api";
 import { forgeItemTab, onForgeItemRenamed } from "../shared/lib/forge";
@@ -120,6 +121,8 @@ export function renderPage(match: PageMatch) {
       return <DevicesSettings />;
     case "/settings/servers":
       return <ServersSettings />;
+    case "/settings/team":
+      return <TeamSettings />;
     case "/settings/agents":
       return <AgentsSettings />;
     case "/settings/agents/new":

@@ -9,6 +9,8 @@ export const memberTokenPrefix = "cmt_";
 export const memberTokenSeconds = 15 * 60;
 export const teamSecretPattern = /^[A-Za-z0-9_-]{43}$/;
 
+const inviteSecretPattern = /^cin_[A-Za-z0-9_-]{43}$/;
+
 export const TeamName = Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(64));
 
 export const Team = Schema.Struct({ id: UUID, name: TeamName });
@@ -203,4 +205,12 @@ export const githubReturnPath = "/team/github";
 
 export function inviteLink(host: string, secret: string): string {
   return `chef://team?host=${encodeURIComponent(host)}#${encodeURIComponent(secret)}`;
+}
+
+export function parseInviteLink(link: string): { host: string; secret: string } | null {
+  const [, query = "", fragment = ""] = /^chef:\/\/team\?([^#]*)#(.+)$/.exec(link.trim()) ?? [];
+  const host = new URLSearchParams(query).get("host");
+  const secret = fragment.trim();
+
+  return host && inviteSecretPattern.test(secret) ? { host, secret } : null;
 }

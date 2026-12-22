@@ -14,3 +14,4 @@ export { ProjectsSettings } from "./ui/ProjectsSettings";
 export { RephraseSettings } from "./ui/RephraseSettings";
 export { ServersSettings } from "./ui/ServersSettings";
 export { SettingsNavigation } from "./ui/SettingsNavigation";
+export { TeamSettings } from "./ui/TeamSettings";

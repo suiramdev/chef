@@ -20,13 +20,13 @@ import { IconLayoutDashboard } from "@central-icons-react/round-outlined-radius-
 import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
 import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
 import { IconPencilLine } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencilLine";
-import { IconPeople } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPeople";
 import { IconRocket } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconRocket";
 import { IconSend } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSend";
 import { IconShieldCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShieldCheck";
 import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import { IconStopCircle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconStopCircle";
 import { IconThinkingBubble } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconThinkingBubble";
+import { IconUserGroup } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconUserGroup";
 import {
   type AgentAvatarId,
   type AgentReference,
@@ -270,7 +270,7 @@ const kindIcons: Record<TraceKind, ReactNode> = {
   web: <IconGlobe />,
   plan: <IconChecklist />,
   skill: <IconSparklesTwo />,
-  agent: <IconPeople />,
+  agent: <IconUserGroup />,
   message: <IconSend />,
   interface: <IconLayoutDashboard />,
   delegate: <IconAgents />,
