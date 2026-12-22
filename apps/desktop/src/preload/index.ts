@@ -28,6 +28,7 @@ type ServerInfo = {
   readonly daemonVersion: string | null;
   readonly protocolVersion: number | null;
   readonly outdated: boolean;
+  readonly linksTeams: boolean;
 };
 
 type ServerPush = { readonly serverId: string; readonly push: Push };
@@ -87,6 +88,8 @@ contextBridge.exposeInMainWorld("chef", {
   enterTeam: (entry: TeamEntry): Promise<TeamMembership> =>
     ipcRenderer.invoke("chef:enter-team", entry),
   cancelTeamEntry: (): Promise<void> => ipcRenderer.invoke("chef:cancel-team-entry"),
+  linkServerToTeam: (serverId: string): Promise<Reply> =>
+    ipcRenderer.invoke("chef:link-server-to-team", serverId),
   signOutTeam: (): Promise<{ readonly ended: boolean }> => ipcRenderer.invoke("chef:sign-out-team"),
   onTeamChange: (listener: (membership: TeamMembership | null) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, membership: TeamMembership | null) =>

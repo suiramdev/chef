@@ -101,6 +101,8 @@ import {
 } from "@chef/domain";
 import { Schema, Struct } from "effect";
 
+import { TeamName, TeamPublicKey } from "./team";
+
 export const SnapshotAgentAccount = Schema.Struct({
   ...AgentAccount.fields,
   capabilities: Schema.optional(EngineCapabilities),
@@ -957,6 +959,25 @@ export const RemoteListener = Schema.Struct({
 
 export type RemoteListener = typeof RemoteListener.Type;
 
+const LinkedTeam = {
+  id: UUID,
+  name: TeamName,
+  address: Schema.String.check(Schema.isMaxLength(2048)),
+  publicKey: TeamPublicKey,
+};
+
+export const TeamLink = Schema.Struct({ ...LinkedTeam, linkedAt: Schema.String });
+
+export type TeamLink = typeof TeamLink.Type;
+
+export const TeamLinkCommand = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("team-link") }),
+  Schema.Struct({ type: Schema.Literal("link-team"), team: Schema.Struct(LinkedTeam) }),
+  Schema.Struct({ type: Schema.Literal("unlink-team") }),
+]);
+
+export type TeamLinkCommand = typeof TeamLinkCommand.Type;
+
 const ListenerPort = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(0),
   Schema.isLessThanOrEqualTo(65535),
@@ -1007,6 +1028,8 @@ export const ErrorCode = Schema.Literals([
   "pairing-locked",
   "revoked",
   "token-refused",
+  "token-expired",
+  "team-already-linked",
   "device-unknown",
   "listener-disabled",
   "address-not-allowed",
@@ -1036,6 +1059,7 @@ export const Command = Schema.Union([
   SnapshotCommand,
   NavigationCommand,
   RemoteAccessCommand,
+  TeamLinkCommand,
   SkillCommand,
   PiExtensionCommand,
   MarketplaceCommand,
@@ -1333,6 +1357,9 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "list-devices": "admin",
   "rename-device": "admin",
   "revoke-device": "admin",
+  "team-link": "admin",
+  "link-team": "admin",
+  "unlink-team": "admin",
 };
 
 export const allCommandScopes: ReadonlyArray<CommandScope> = CommandScope.literals;
@@ -1691,6 +1718,11 @@ export const Response = Schema.Union([
     id: Schema.String,
     type: Schema.Literal("devices"),
     devices: Schema.Array(Device),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("team-link"),
+    link: Schema.NullOr(TeamLink),
   }),
   Schema.Struct({ type: Schema.Literal("pairing-changed"), change: PairingChange }),
   Schema.Struct({ type: Schema.Literal("devices-changed"), devices: Schema.Array(Device) }),

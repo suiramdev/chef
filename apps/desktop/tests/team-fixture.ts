@@ -1,12 +1,17 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { createServer } from "node:net";
 import path from "node:path";
 
+import { InviteCreated, inviteLink, SignedIn } from "@chef/protocol/team";
 import { expect } from "@playwright/test";
 import { Schema } from "effect";
+import type { Page } from "playwright";
+
+import { type DesktopFixture, openMoreLink } from "./desktop-fixture";
+import { freePort } from "./free-port";
 
 const entry = path.resolve(process.cwd(), "../team/dist/index.js");
+export const teamPassword = "a long enough password";
 
 export type TeamHost = {
   readonly address: string;
@@ -14,21 +19,6 @@ export type TeamHost = {
   stop(): Promise<void>;
   setupCode(): string;
 };
-
-export async function freePort(): Promise<number> {
-  const server = createServer();
-
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const { port } = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Number }))(
-    server.address(),
-  );
-
-  server.close();
-  await once(server, "close");
-
-  return port;
-}
 
 export async function teamHost(
   directory: string,
@@ -83,4 +73,63 @@ export async function teamHost(
       return code;
     },
   };
+}
+
+export async function capture(desktop: DesktopFixture, name: string): Promise<void> {
+  const directory = process.env.CHEF_E2E_SCREENSHOT_DIR;
+
+  if (!directory) return;
+  const window = await desktop.application().firstWindow();
+  const popups = window.locator('[role="dialog"], [role="alertdialog"], [data-sonner-toast]');
+
+  await expect
+    .poll(() =>
+      popups.evaluateAll((elements) =>
+        elements.every((element) => getComputedStyle(element).opacity === "1"),
+      ),
+    )
+    .toBe(true);
+
+  await desktop.screenshot(path.join(directory, `${name}.png`));
+}
+
+export async function openSettings(window: Page, page: "Team" | "Servers") {
+  await openMoreLink(window, "Settings");
+
+  await expect(window.getByRole("heading", { name: "General", level: 1 })).toBeVisible();
+
+  await window.getByRole("link", { name: page, exact: true }).click();
+
+  await expect(window.getByRole("heading", { name: page, level: 1 })).toBeVisible();
+}
+
+export async function setUpOverHttp(host: TeamHost): Promise<string> {
+  const response = await fetch(`${host.address}/v1/sign-up`, {
+    method: "POST",
+    body: JSON.stringify({
+      admission: { type: "setup", setupCode: host.setupCode(), teamName: "Kitchen" },
+      name: "Ada",
+      email: "ada@example.com",
+      password: teamPassword,
+      deviceName: "Test",
+    }),
+  });
+
+  return Schema.decodeUnknownSync(SignedIn)(await response.json()).token;
+}
+
+export async function inviteOverHttp(
+  host: TeamHost,
+  token: string,
+  email: string,
+): Promise<string> {
+  const response = await fetch(`${host.address}/v1/invites`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ email, role: "member" }),
+  });
+
+  const { secret } = Schema.decodeUnknownSync(InviteCreated)(await response.json());
+
+  return inviteLink(host.address, secret);
 }

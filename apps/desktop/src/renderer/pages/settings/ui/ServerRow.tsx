@@ -3,6 +3,7 @@ import { IconImac } from "@central-icons-react/round-outlined-radius-3-stroke-2/
 import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
 import { IconServer } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconServer";
 import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
+import { IconUserGroup } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconUserGroup";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -27,15 +28,29 @@ import { Switch } from "@chef/ui/components/switch";
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { desktop, localServerId, type ServerInfo, userMessage } from "../../../shared/api";
+import {
+  desktop,
+  localServerId,
+  type ServerInfo,
+  team,
+  type TeamMembership,
+  userMessage,
+} from "../../../shared/api";
 import { CommandError } from "../../../shared/ui/command-error";
 import { serverFailed, serverStatusLabels, serverTone, versionLabel } from "../model/servers";
+import { useTeamLink } from "../model/team";
 import { StatusDot, Tag } from "./device-parts";
 
 const iconTile =
   "grid size-8 shrink-0 place-items-center rounded-md border bg-muted/40 text-muted-foreground [&_svg]:size-4";
 
-export function ServerRow({ server }: { server: ServerInfo }) {
+export function ServerRow({
+  server,
+  joined,
+}: {
+  server: ServerInfo;
+  joined: TeamMembership | null;
+}) {
   const local = server.id === localServerId;
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(server.name);
@@ -43,9 +58,11 @@ export function ServerRow({ server }: { server: ServerInfo }) {
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const [unlinking, setUnlinking] = useState(false);
+  const { link, setLink } = useTeamLink(server);
   const menuButton = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
-  const afterMenu = useRef<"rename" | "remove" | null>(null);
+  const afterMenu = useRef<"rename" | "remove" | "unlink" | null>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const hintId = useId();
   const detailId = useId();
@@ -91,6 +108,16 @@ export function ServerRow({ server }: { server: ServerInfo }) {
       setPending(false);
     }
   };
+
+  const linkable = joined !== null && server.status === "connected" && !link;
+  const linkServer = () =>
+    void team.link(server.id).then(
+      (next) => {
+        setLink(next);
+        toast.success(`${server.name} linked to ${next?.name ?? "your team"}`);
+      },
+      (cause: unknown) => toast.error(userMessage(cause)),
+    );
 
   const retry = () => {
     setRetrying(true);
@@ -161,6 +188,11 @@ export function ServerRow({ server }: { server: ServerInfo }) {
             {server.outdated && server.status === "connected" && (
               <Tag tone="warning">Older than this app</Tag>
             )}
+            {link && (
+              <Tag tone="muted" icon={<IconUserGroup aria-hidden="true" />}>
+                Linked to {link.name}
+              </Tag>
+            )}
           </div>
           <div
             id={detailId}
@@ -205,12 +237,16 @@ export function ServerRow({ server }: { server: ServerInfo }) {
           }
         />
       )}
-      {!local && (
+      {(!local || linkable || link) && (
         <DropdownMenu
           onOpenChangeComplete={(open) => {
-            if (open || afterMenu.current !== "remove") return;
+            const action = afterMenu.current;
+
+            if (open || action === null || action === "rename") return;
             afterMenu.current = null;
-            setRemoving(true);
+
+            if (action === "remove") setRemoving(true);
+            else setUnlinking(true);
           }}
         >
           <span className={editing ? "hidden" : "contents"}>
@@ -230,32 +266,54 @@ export function ServerRow({ server }: { server: ServerInfo }) {
           </span>
           <DropdownMenuContent
             align="end"
-            className="w-48"
+            className="w-64"
             finalFocus={() =>
               afterMenu.current === "rename" ? nameInput.current : !afterMenu.current
             }
           >
-            <DropdownMenuItem
-              onClick={() => {
-                afterMenu.current = "rename";
-                setName(server.name);
-                setError(null);
-                setEditing(true);
-              }}
-            >
-              <IconPencil aria-hidden="true" />
-              Rename
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant="destructive"
-              onClick={() => {
-                afterMenu.current = "remove";
-              }}
-            >
-              <IconTrashCan aria-hidden="true" />
-              Remove…
-            </DropdownMenuItem>
+            {linkable && (
+              <DropdownMenuItem disabled={!server.linksTeams} onClick={linkServer}>
+                <IconUserGroup aria-hidden="true" />
+                {server.linksTeams
+                  ? `Link to ${joined.session.team.name}`
+                  : "Update this server to link it to a team"}
+              </DropdownMenuItem>
+            )}
+            {link && (
+              <DropdownMenuItem
+                onClick={() => {
+                  afterMenu.current = "unlink";
+                }}
+              >
+                <IconUserGroup aria-hidden="true" />
+                Unlink from {link.name}…
+              </DropdownMenuItem>
+            )}
+            {!local && (
+              <>
+                <DropdownMenuItem
+                  onClick={() => {
+                    afterMenu.current = "rename";
+                    setName(server.name);
+                    setError(null);
+                    setEditing(true);
+                  }}
+                >
+                  <IconPencil aria-hidden="true" />
+                  Rename
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => {
+                    afterMenu.current = "remove";
+                  }}
+                >
+                  <IconTrashCan aria-hidden="true" />
+                  Remove…
+                </DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       )}
@@ -265,6 +323,19 @@ export function ServerRow({ server }: { server: ServerInfo }) {
           open={removing}
           onOpenChange={setRemoving}
           server={server}
+        />
+      )}
+      {link && (
+        <UnlinkServerDialog
+          key={unlinking ? "linked" : "unlinked"}
+          open={unlinking}
+          onOpenChange={setUnlinking}
+          server={server}
+          teamName={link.name}
+          onUnlinked={() => {
+            setUnlinking(false);
+            setLink(null);
+          }}
         />
       )}
     </li>
@@ -321,6 +392,63 @@ function RemoveServerDialog({
           >
             {pending && <Spinner data-icon="inline-start" aria-hidden />}
             Remove {server.name}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+function UnlinkServerDialog({
+  open,
+  onOpenChange,
+  server,
+  teamName,
+  onUnlinked,
+}: {
+  open: boolean;
+  onOpenChange(open: boolean): void;
+  server: ServerInfo;
+  teamName: string;
+  onUnlinked(): void;
+}) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const confirm = async () => {
+    setPending(true);
+    setError(null);
+
+    try {
+      await team.unlink(server.id);
+      onUnlinked();
+    } catch (cause) {
+      setError(userMessage(cause));
+      setPending(false);
+    }
+  };
+
+  return (
+    <AlertDialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
+      <AlertDialogContent className="data-[size=default]:sm:max-w-125">
+        <AlertDialogHeader>
+          <AlertDialogMedia>
+            <IconUserGroup />
+          </AlertDialogMedia>
+          <AlertDialogTitle>
+            Unlink {server.name} from {teamName}?
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            The team’s members are disconnected from this server at once and can’t reach it anymore.
+            Its Missions and your own devices aren’t affected.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {error && <CommandError message={error} />}
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+          <Button type="button" disabled={pending} onClick={() => void confirm()}>
+            {pending && <Spinner data-icon="inline-start" aria-hidden />}
+            Unlink
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

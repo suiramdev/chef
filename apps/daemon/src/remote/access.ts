@@ -8,10 +8,18 @@ import {
   type Push,
 } from "@chef/protocol";
 
+export type MemberIdentity = {
+  readonly kind: "member";
+  readonly teamId: string;
+  readonly memberId: string;
+  readonly expiresAt: number;
+};
+
 export type ConnectionAccess = {
   readonly transport: "unix" | "tcp";
   readonly scopes: ReadonlyArray<CommandScope>;
   readonly deviceId: string | null;
+  readonly member: MemberIdentity | null;
   readonly ip: string | null;
   pairingId: string | null;
   client: { readonly kind: ClientKind; readonly version: string } | null;
@@ -24,14 +32,16 @@ export type RemoteIdentity =
       readonly deviceId: string;
       readonly scopes: ReadonlyArray<CommandScope>;
     }
+  | MemberIdentity
   | { readonly kind: "pairing"; readonly pairingId: string };
 
 export function connectionAccess(identity: RemoteIdentity, ip: string | null): ConnectionAccess {
   return {
     ip,
     transport: "tcp",
-    scopes: identity.kind === "pairing" ? [] : identity.scopes,
+    scopes: identity.kind === "pairing" || identity.kind === "member" ? [] : identity.scopes,
     deviceId: identity.kind === "device" ? identity.deviceId : null,
+    member: identity.kind === "member" ? identity : null,
     pairingId: identity.kind === "pairing" ? identity.pairingId : null,
     client: null,
   };

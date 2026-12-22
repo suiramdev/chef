@@ -42,6 +42,7 @@ export type ServerInfo = {
   readonly daemonVersion: string | null;
   readonly protocolVersion: number | null;
   readonly outdated: boolean;
+  readonly linksTeams: boolean;
 };
 
 export type AddServerInput = {
@@ -170,6 +171,7 @@ export class Servers {
         detail: entry.stored.enabled ? entry.detail : null,
         daemonVersion: hello?.daemonVersion ?? null,
         protocolVersion: hello?.protocolVersion ?? null,
+        linksTeams: hello?.capabilities["team-link"] === true,
         outdated: hello !== null && daemonOutdated(hello.daemonVersion, this.options.appVersion),
       };
     });

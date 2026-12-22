@@ -18,6 +18,7 @@ export function openConnections(server: Server) {
         transport: "unix",
         scopes: ["admin"],
         deviceId: null,
+        member: null,
         pairingId: null,
         ip: null,
         client: null,

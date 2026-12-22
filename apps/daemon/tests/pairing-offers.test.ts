@@ -38,6 +38,7 @@ const admin: ConnectionAccess = {
   scopes: ["admin"],
   deviceId: null,
   pairingId: null,
+  member: null,
   ip: null,
   client: null,
 };

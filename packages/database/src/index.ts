@@ -323,6 +323,14 @@ export type StoredDevice = {
   readonly revokedAt: string | null;
 };
 
+export type StoredTeamLink = {
+  readonly id: string;
+  readonly name: string;
+  readonly address: string;
+  readonly publicKey: string;
+  readonly linkedAt: string;
+};
+
 export type StoredRemoteListener = {
   readonly enabled: boolean;
   readonly host: string;
@@ -720,6 +728,8 @@ export interface Database {
   ): Promise<boolean>;
   remoteListener(): Promise<StoredRemoteListener | null>;
   setRemoteListener(listener: StoredRemoteListener): Promise<void>;
+  teamLink(): Promise<StoredTeamLink | null>;
+  setTeamLink(link: StoredTeamLink | null): Promise<void>;
   bots(): Promise<ReadonlyArray<Bot>>;
   bot(botId: string): Promise<Bot | null>;
   createBot(bot: Omit<Bot, "position">): Promise<Bot>;
@@ -1641,6 +1651,15 @@ export async function openDatabase(filename: string): Promise<Database> {
           host TEXT NOT NULL,
           port INTEGER NOT NULL,
           public_url TEXT
+        )`;
+
+              yield* sql`CREATE TABLE IF NOT EXISTS team_link (
+          singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+          team_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          address TEXT NOT NULL,
+          public_key TEXT NOT NULL,
+          linked_at TEXT NOT NULL
         )`;
 
               // SAFETY: idempotent and outside user_version, like devices, so extension toggles never compete for a version number with another branch. A missing row means enabled; only explicit toggles are stored.
@@ -6045,6 +6064,29 @@ export async function openDatabase(filename: string): Promise<Database> {
             VALUES (1, ${listener.enabled ? 1 : 0}, ${listener.host}, ${listener.port}, ${listener.publicUrl})
             ON CONFLICT(singleton) DO UPDATE SET enabled = excluded.enabled, host = excluded.host,
               port = excluded.port, public_url = excluded.public_url`;
+        }),
+      ),
+    teamLink: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<StoredTeamLink>`SELECT team_id AS id, name, address,
+            public_key AS publicKey, linked_at AS linkedAt FROM team_link WHERE singleton = 1`;
+
+          return row ?? null;
+        }),
+      ),
+    setTeamLink: (link) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          if (link === null) yield* sql`DELETE FROM team_link`;
+          else
+            yield* sql`INSERT OR REPLACE INTO team_link
+              (singleton, team_id, name, address, public_key, linked_at)
+              VALUES (1, ${link.id}, ${link.name}, ${link.address}, ${link.publicKey},
+                ${link.linkedAt})`;
         }),
       ),
     bots: () => runtime.runPromise(readBots),

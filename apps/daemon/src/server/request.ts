@@ -27,6 +27,7 @@ export function serveConnection(
     transport: "tcp",
     scopes: [],
     deviceId: null,
+    member: null,
     pairingId: null,
     ip: null,
     client: null,
