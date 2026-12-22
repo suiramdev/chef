@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { copyRuntimePackage, copySqlite } from "../../../tooling/runtime-packages.mjs";
 import { copyPackageClosure } from "./package-closure.mjs";
 
 const daemonDir = fileURLToPath(new URL("../", import.meta.url));
@@ -23,45 +24,10 @@ export async function stageDaemonRuntime(resourcesDir, manifest = { type: "modul
 
   await writeFile(path.join(resourcesDir, "package.json"), JSON.stringify(manifest));
 
-  async function copyRuntimePackage(
-    requireFrom,
-    name,
-    files,
-    manifestPath = requireFrom.resolve(`${name}/package.json`),
-  ) {
-    const sourceDir = path.dirname(manifestPath);
-    const destinationDir = path.join(modulesDir, name);
-    await mkdir(destinationDir, { recursive: true });
-
-    for (const file of ["package.json", ...files]) {
-      await cp(path.join(sourceDir, file), path.join(destinationDir, file), {
-        recursive: true,
-        dereference: true,
-      });
-    }
-
-    return { sourceDir, destinationDir, require: createRequire(manifestPath) };
-  }
-
-  const sqlite = await copyRuntimePackage(daemonRequire, "better-sqlite3", ["lib", "LICENSE"]);
-  const bindings = await copyRuntimePackage(sqlite.require, "bindings", [
-    "bindings.js",
-    "LICENSE.md",
-  ]);
-
-  await copyRuntimePackage(bindings.require, "file-uri-to-path", ["index.js", "LICENSE"]);
-
-  const nativeBinding = sqlite.require("bindings")({
-    bindings: "better_sqlite3.node",
-    module_root: sqlite.sourceDir,
-  });
-
-  const nativeDir = path.join(sqlite.destinationDir, "build", "Release");
-  await mkdir(nativeDir, { recursive: true });
-  await cp(nativeBinding.path, path.join(nativeDir, "better_sqlite3.node"), { dereference: true });
+  await copySqlite(modulesDir, daemonRequire);
 
   // SAFETY: the keychain binding ships as one N-API package per platform; the daemon loads it lazily and falls back to its key file without it.
-  const keyring = await copyRuntimePackage(daemonRequire, "@napi-rs/keyring", [
+  const keyring = await copyRuntimePackage(modulesDir, daemonRequire, "@napi-rs/keyring", [
     "index.js",
     "LICENSE",
   ]);
@@ -135,7 +101,7 @@ export async function stageDaemonRuntime(resourcesDir, manifest = { type: "modul
     console.log(`Bundled the ${entry.name} extension with ${dependencies} packages.`);
   }
 
-  const pty = await copyRuntimePackage(daemonRequire, "node-pty", ["lib", "LICENSE"]);
+  const pty = await copyRuntimePackage(modulesDir, daemonRequire, "node-pty", ["lib", "LICENSE"]);
   const ptyLoader = pty.require("./lib/utils.js");
   const nativeNames =
     process.platform === "win32" ? ["pty", "conpty", "conpty_console_list"] : ["pty"];

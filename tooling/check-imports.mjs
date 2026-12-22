@@ -18,6 +18,7 @@ const workspaces = [
   ...extensions,
   "apps/desktop",
   "apps/daemon",
+  "apps/team",
   "apps/e2e",
   "apps/mobile",
   "packages/client-runtime",
@@ -46,6 +47,12 @@ const allowed = {
     ...uiExports,
   ],
   "apps/daemon": ["@chef/domain", "@chef/protocol", "@chef/database"],
+  "apps/team": [
+    "@chef/domain",
+    "@chef/protocol",
+    "@chef/protocol/team",
+    "@chef/database/sqlite-client",
+  ],
   "apps/e2e": [],
   "apps/mobile": [
     "@chef/domain",

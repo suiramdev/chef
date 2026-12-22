@@ -1,0 +1,30 @@
+{
+  "name": "@chef/team",
+  "version": "0.0.0",
+  "private": true,
+  "bin": {
+    "chef-team": "bin/chef-team"
+  },
+  "type": "module",
+  "exports": {
+    "./tests/fake-github": "./tests/fake-github.ts"
+  },
+  "scripts": {
+    "build": "node tooling/native-modules.mjs && bun build src/index.ts --target=node --outfile=dist/index.js --external better-sqlite3",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "bun run build && bun test",
+    "package": "bun run build && node tooling/package.mjs"
+  },
+  "dependencies": {
+    "@chef/database": "workspace:*",
+    "@chef/domain": "workspace:*",
+    "@chef/protocol": "workspace:*",
+    "better-sqlite3": "^12.6.2",
+    "effect": "4.0.5",
+    "evlog": "^2.29.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.9.0"
+  }
+}

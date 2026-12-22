@@ -59,3 +59,7 @@ jobs:
       - name: Daemon tests
         working-directory: apps/daemon
         run: bun test
+
+      - name: Team host tests
+        working-directory: apps/team
+        run: bun run test

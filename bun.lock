@@ -145,6 +145,25 @@
         "typescript": "^5.9.0",
       },
     },
+    "apps/team": {
+      "name": "@chef/team",
+      "version": "0.0.0",
+      "bin": {
+        "chef-team": "bin/chef-team",
+      },
+      "dependencies": {
+        "@chef/database": "workspace:*",
+        "@chef/domain": "workspace:*",
+        "@chef/protocol": "workspace:*",
+        "better-sqlite3": "^12.6.2",
+        "effect": "4.0.5",
+        "evlog": "^2.29.0",
+      },
+      "devDependencies": {
+        "@types/node": "^22.15.0",
+        "typescript": "^5.9.0",
+      },
+    },
     "extensions/claude-bridge": {
       "name": "@chef/claude-bridge",
       "version": "0.0.0",
@@ -518,6 +537,8 @@
     "@chef/mobile": ["@chef/mobile@workspace:apps/mobile"],
 
     "@chef/protocol": ["@chef/protocol@workspace:packages/protocol"],
+
+    "@chef/team": ["@chef/team@workspace:apps/team"],
 
     "@chef/ui": ["@chef/ui@workspace:packages/ui"],
 
