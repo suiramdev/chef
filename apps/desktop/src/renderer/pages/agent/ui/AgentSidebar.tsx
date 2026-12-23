@@ -14,7 +14,7 @@ import { Link } from "@tanstack/react-router";
 import { MissionStatusIcon } from "../../../entities/mission";
 import { useDesktopState } from "../../../shared/api";
 import { formatCompactRelativeTime, useMinuteClock } from "../../../shared/lib/relative-time";
-import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
+import { AgentAvatarBadge, type AgentMood } from "../../../shared/ui/agent-avatar";
 import { ActivityOverview } from "../../../widgets/activity-overview";
 import { AgentDetails } from "./AgentDetails";
 
@@ -119,9 +119,11 @@ export function AgentSidebar({
   tab,
   onTabChange,
   onDelete,
+  mood,
 }: {
   id: string;
   agent: Bot;
+  mood: AgentMood | undefined;
   projects: ReadonlyArray<Project>;
   tab: AgentSidebarTab;
   onTabChange(tab: AgentSidebarTab): void;
@@ -143,7 +145,7 @@ export function AgentSidebar({
         className="min-h-0 flex-1"
       >
         <div className="-mb-2 flex shrink-0 flex-col items-center gap-4 border-b px-3 pt-6 pb-2">
-          <AgentAvatarBadge avatar={botAvatar(agent)} className="size-14" />
+          <AgentAvatarBadge avatar={botAvatar(agent)} mood={mood} large className="size-14" />
           <div className="max-w-full min-w-0 text-center">
             <h2 className="truncate text-base font-semibold">{agent.name}</h2>
             <p className="truncate text-sm text-muted-foreground">{agent.title}</p>

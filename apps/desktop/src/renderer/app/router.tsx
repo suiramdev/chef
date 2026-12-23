@@ -204,7 +204,14 @@ const notificationsRoute = settingsPage("notifications");
 const devicesRoute = settingsPage("devices");
 const serversRoute = settingsPage("servers");
 const agentsRoute = settingsPage("agents");
-const newAgentRoute = settingsPage("agents/new");
+
+const legacyNewAgentRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "agents/new",
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/agents", replace: true });
+  },
+});
 
 const agentSettingsRoute = createRoute({
   getParentRoute: () => settingsRoute,
@@ -320,7 +327,7 @@ const routeTree = rootRoute.addChildren([
     devicesRoute,
     serversRoute,
     agentsRoute,
-    newAgentRoute,
+    legacyNewAgentRoute,
     agentSettingsRoute,
     behaviorRoute,
     modelsRoute,

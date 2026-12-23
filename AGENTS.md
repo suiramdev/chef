@@ -9,7 +9,7 @@
 ## How much to check
 
 - Run the tests for what you changed, once, at the seam [Testing](docs/agents/testing.md) names. Run the full suite once at the end: `bun run lint`, `bun run typecheck`, `bun run format:check` and every suite your change can reach.
-- CI runs the daemon tests and `apps/e2e`. It does not run `bun run test` (desktop Playwright and Storybook) or the tests in `packages/client-runtime` and `apps/mobile`, so run those locally when your change reaches them.
+- CI runs every suite: the daemon, client runtime, mobile, desktop unit and Storybook tests in `ci`, `apps/e2e` and the desktop Playwright suite in `e2e`. The Playwright job skips the tests listed in `apps/desktop/tests/known-failures.txt`; when your change reaches one of those, run it locally.
 - Don't benchmark, compare old and new, or re-run passing tests unless asked.
 - Do what was asked. If you notice other work worth doing, list it at the end and leave it alone.
 - For a bug that's hard to reproduce, or a risky change like a SQLite migration, check as much as you need to.

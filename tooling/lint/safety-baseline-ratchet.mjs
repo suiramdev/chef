@@ -89,7 +89,10 @@ const main = () => {
 
   const current = JSON.parse(readFileSync(path.join(root, BASELINE_PATH), "utf8"));
   const baseJson = git(["show", `${mergeBase}:${BASELINE_PATH}`], true);
-  const base = baseJson ? JSON.parse(baseJson) : {};
+
+  if (baseJson === null) skip("the base branch has no baseline yet");
+
+  const base = JSON.parse(baseJson);
 
   const raised = raisedEntries(current, base, renamesSince(mergeBase));
 

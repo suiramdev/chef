@@ -23,7 +23,7 @@ export function AgentEntry({
 
   return (
     <EntryRow
-      media={<EntryAvatar avatar={agent.avatar} />}
+      media={<EntryAvatar avatar={agent.avatar} installing={busy} />}
       name={agent.name}
       description={agent.summary}
       link={(children, className) => (

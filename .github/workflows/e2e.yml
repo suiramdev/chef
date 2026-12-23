@@ -3,7 +3,7 @@ name: e2e
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, dev]
 
 permissions:
   contents: read
@@ -19,12 +19,14 @@ jobs:
     env:
       E2E_TELEMETRY_DISABLED: "1"
     steps:
-      - uses: actions/checkout@v5
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json
       # The packaged desktop starts its daemon with the system `node`.
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -52,7 +54,7 @@ jobs:
 
       - name: Upload report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: e2e-report
           path: |
@@ -60,4 +62,46 @@ jobs:
             apps/e2e/.e2e/junit.xml
             apps/e2e/.e2e/artifacts
           if-no-files-found: warn
+          retention-days: 7
+
+  # The desktop Playwright suite (`bun run test`), without the tests that already failed when it joined CI.
+  # One retry: on hosted runners a slow first window or a late daemon write during
+  # cleanup fails about one test in a hundred. The run still reports it as flaky.
+  playwright:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - run: bun install --frozen-lockfile
+
+      - name: Install Electron system dependencies
+        run: |
+          bunx playwright install-deps chromium
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Run the desktop suite
+        env:
+          SHARD: ${{ matrix.shard }}/4
+        run: xvfb-run --auto-servernum bun run --cwd apps/desktop test:e2e --retries 1 --shard "$SHARD" --test-list-invert tests/known-failures.txt
+
+      - name: Upload results
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: playwright-${{ matrix.shard }}
+          path: apps/desktop/test-results
+          if-no-files-found: ignore
           retention-days: 7

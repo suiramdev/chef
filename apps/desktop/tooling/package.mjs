@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import { bundleNode } from "@chef/daemon/tooling/bundle-node";
 import { stageDaemonRuntime } from "@chef/daemon/tooling/stage-runtime";
 import { packager } from "@electron/packager";
 
@@ -109,6 +110,8 @@ try {
   );
 
   const daemonResources = await stageDaemonRuntime(resourcesDir);
+
+  if (process.env.CHEF_BUNDLE_NODE === "1") daemonResources.push(await bundleNode(resourcesDir));
 
   const outputPaths = await packager({
     dir: appDir,

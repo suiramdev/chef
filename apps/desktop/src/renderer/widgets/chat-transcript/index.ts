@@ -15,4 +15,5 @@ export {
   type ThreadMessage,
   type ThreadProjection,
 } from "./model/thread-projection";
+export { traceToolKind } from "./model/agent-trace";
 export { useThread, type ThreadState } from "./model/use-thread";

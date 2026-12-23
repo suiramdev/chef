@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
+import { bundleNode } from "./bundle-node.mjs";
+
 const targets = ["linux-x64", "linux-arm64", "darwin-arm64"];
 const host = `${process.platform}-${process.arch}`;
 
@@ -37,15 +39,7 @@ export async function packageProgram({ program, title, workspaceDir, version, st
 
     await mkdir(path.join(root, "bin"));
     await cp(path.join(workspaceDir, "bin", program), path.join(root, "bin", program));
-    await bundleNode(path.join(root, "runtime"));
-
-    const probed = spawnSync(path.join(root, "runtime", "bin", "node"), ["-e", probe], {
-      cwd: root,
-      encoding: "utf8",
-    });
-
-    if (probed.status !== 0)
-      fail(`The bundled Node can't load the native modules:\n${probed.stderr}`);
+    await bundleNode(root, probe);
 
     await mkdir(outDir, { recursive: true });
     execFileSync("chmod", ["-R", "u+rwX,go+rX,go-w", root]);
@@ -78,40 +72,4 @@ async function buildVersion(workspaceDir) {
   });
 
   return commit.status === 0 ? `${manifest.version}-${commit.stdout.trim()}` : manifest.version;
-}
-
-async function download(url) {
-  const response = await fetch(url);
-
-  if (!response.ok) fail(`Downloading ${url} failed with HTTP ${response.status}.`);
-
-  return Buffer.from(await response.arrayBuffer());
-}
-
-async function bundleNode(runtimeDir) {
-  const release = `node-${process.version}-${process.platform}-${process.arch}`;
-  const base = `https://nodejs.org/dist/${process.version}`;
-  const archive = await download(`${base}/${release}.tar.gz`);
-  const sums = (await download(`${base}/SHASUMS256.txt`)).toString("utf8");
-  const expected = sums
-    .split("\n")
-    .find((line) => line.endsWith(`  ${release}.tar.gz`))
-    ?.split(" ")[0];
-
-  const actual = createHash("sha256").update(archive).digest("hex");
-
-  if (!expected || expected !== actual) fail(`${release}.tar.gz doesn't match SHASUMS256.txt.`);
-
-  const extractDir = await mkdtemp(path.join(tmpdir(), "chef-node-"));
-
-  try {
-    const archivePath = path.join(extractDir, `${release}.tar.gz`);
-    await writeFile(archivePath, archive);
-    execFileSync("tar", ["-xzf", archivePath, "-C", extractDir]);
-    await mkdir(path.join(runtimeDir, "bin"), { recursive: true });
-    await cp(path.join(extractDir, release, "bin", "node"), path.join(runtimeDir, "bin", "node"));
-    await cp(path.join(extractDir, release, "LICENSE"), path.join(runtimeDir, "LICENSE"));
-  } finally {
-    await rm(extractDir, { recursive: true, force: true });
-  }
 }

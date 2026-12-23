@@ -135,6 +135,16 @@ await runPromise(
         await upgraded.close();
 
         assert.equal(stored?.avatar, null, "an avatar dropped from the set falls back to none");
+
+        const older = new Sqlite(filename);
+        older.prepare("UPDATE bots SET avatar = 'crown' WHERE id = ?").run(bot.id);
+        older.close();
+
+        const redrawn = await openDatabase(filename);
+        const [worn] = (await redrawn.snapshot()).bots;
+        await redrawn.close();
+
+        assert.equal(worn?.avatar, "fox", "an avatar from the first set becomes its beast");
         assert.deepEqual(
           stored?.skills,
           { type: "selected", names: ["release-notes"] },
