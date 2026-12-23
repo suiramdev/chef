@@ -29,3 +29,20 @@ export async function openMissionTool(window: Page, tool: MissionTool): Promise<
 export async function closeMissionSidebar(window: Page): Promise<void> {
   if ((await toggle(window).getAttribute("aria-expanded")) === "true") await toggle(window).click();
 }
+
+export const subagentPrompt = (task: string) =>
+  `Your task, from the agent that started you:\n${task}`;
+
+export async function openSubagents(window: Page): Promise<Locator> {
+  await openMissionTool(window, "Activity");
+
+  return missionSidebar(window)
+    .getByRole("region", { name: "Sub-agents", exact: true })
+    .getByRole("listitem");
+}
+
+export const subagentPanel = (window: Page): Locator =>
+  missionSidebar(window).getByRole("region", { name: "Sub-agent", exact: true });
+
+export const backToActivity = (window: Page): Promise<void> =>
+  missionSidebar(window).getByRole("button", { name: "Back to Activity", exact: true }).click();

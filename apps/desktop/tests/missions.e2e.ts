@@ -28,8 +28,16 @@ import {
   openMoreLink,
 } from "./desktop-fixture";
 import { runEffect } from "./effect-runner";
-import { legacyNamesScript } from "./legacy-names";
-import { missionSidebar, missionTitle, openMissionTool } from "./mission-sidebar";
+import {
+  backToActivity,
+  closeMissionSidebar,
+  missionSidebar,
+  missionTitle,
+  openMissionTool,
+  openSubagents,
+  subagentPanel,
+  subagentPrompt,
+} from "./mission-sidebar";
 import { fixtureGenerations, fixtureReply, piAccount, withPiDesktop } from "./pi-fixture";
 import {
   failAfterPartial,
@@ -39,13 +47,10 @@ import {
   lastToolResult,
   messageText,
   stepOf,
-  steps,
-  toolResults,
   type PiMatch,
   type PiModelRequest,
   type PiModelServer,
   type PiScript,
-  type PiToolCall,
   type PiTurn,
 } from "./pi-model-server";
 
@@ -211,43 +216,28 @@ function approvalScript(command: string): PiScript {
     ].at(step);
 }
 
-function delegateScript(
-  server: PiModelServer,
-  match: PiMatch,
-  delegations: readonly { readonly task: string; readonly tools?: readonly string[] }[],
-) {
+function subagentsScript(server: PiModelServer, match: PiMatch, tasks: readonly string[]) {
   return server.script(match, (turn, step) =>
     [
       {
-        toolCalls: delegations.map(({ task, tools }): PiToolCall => ({
-          name: "delegate",
-          arguments: tools ? { task, tools } : { task },
-        })),
+        toolCall: {
+          name: "run_subagents",
+          arguments: { tasks: tasks.map((task) => ({ task })) },
+        },
       },
-      {
-        text: `Delegations: ${toolResults(turn)
-          .map((result, index) => `${index}=${result}`)
-          .join(" | ")}`,
-      },
+      { text: `Sub-agents: ${lastToolResult(turn)}` },
     ].at(step),
   );
 }
 
-// SAFETY: a running delegated mission is a collapsed disclosure; its output is shown only once the reader opens it, and it is closed again so later steps find it as a reader would.
-// SAFETY: each delegated mission is one hand-off row under its turn; its output is read by opening it in the Activity panel.
-function delegatedRows(window: Page) {
-  return window.locator('[data-slot="hand-offs"]').getByRole("listitem");
-}
+async function expectSubagentShows(row: Locator, text: string) {
+  const window = row.page();
 
-async function expectLiveDelegatedOutput(row: Locator, text: string) {
   await row.getByRole("button").click();
-  const conversation = row
-    .page()
-    .getByRole("complementary", { name: "Agent conversation", exact: true });
 
-  await expect(conversation.getByText(text, { exact: true })).toBeVisible();
+  await expect(subagentPanel(window).getByText(text, { exact: true })).toBeVisible();
 
-  await conversation.getByRole("button", { name: "Back to Activity", exact: true }).click();
+  await backToActivity(window);
 }
 
 async function start(
@@ -657,6 +647,7 @@ test("reopening a closed Mission tab shows the Thread history it already read wi
 });
 
 test("Mission changes read external edits from the selected workspace and never retain another Mission's diff", async () => {
+  test.setTimeout(180_000);
   await withPiDesktop(async (desktop) => {
     const repositories = ["frontend", "backend"].map((name) => path.join(desktop.directory, name));
 
@@ -690,6 +681,11 @@ test("Mission changes read external edits from the selected workspace and never 
     await window.evaluate((id) => {
       location.hash = `/missions/${id}`;
     }, mission.id);
+
+    const showFrontendChanges = async () => {
+      await addPane(window, "Changes");
+      await window.getByRole("tab", { name: new RegExp(`^${frontend.name}`) }).click();
+    };
 
     await addPane(window, "Changes");
     const changes = window.getByRole("region", {
@@ -962,15 +958,22 @@ test("Mission changes read external edits from the selected workspace and never 
 
     await expect(longCode).toContainText(/Last\sworkspace\sreview\sline/);
 
+    const expectComposerReachable = async (covered: boolean) => {
+      if (covered) await closeMissionSidebar(window);
+      await expectReachableWithoutScrolling(draft);
+      await expectReachableWithoutScrolling(send);
+
+      if (covered) await showFrontendChanges();
+    };
+
     for (const viewport of [
-      { width: 720, height: 600, zoom: 1, name: "short-narrow" },
-      { width: 1280, height: 1100, zoom: 2, name: "200-percent" },
+      { width: 720, height: 600, zoom: 1, covered: false, name: "short-narrow" },
+      { width: 1280, height: 1100, zoom: 2, covered: true, name: "200-percent" },
     ]) {
       await desktop.resize(viewport.width, viewport.height, viewport.zoom);
       await expectNoPaneScrollAbove(gitChanges, changesPane);
       await expectNoPaneScrollAbove(transcript, chatPane);
-      await expectReachableWithoutScrolling(draft);
-      await expectReachableWithoutScrolling(send);
+      await expectComposerReachable(viewport.covered);
 
       await expect
         .poll(() => gitChanges.evaluate((element) => element.scrollHeight - element.clientHeight))
@@ -981,7 +984,7 @@ test("Mission changes read external edits from the selected workspace and never 
       ).toBeLessThan(2);
 
       await longCode.focus();
-      await longCode.press("Control+End");
+      await longCode.press("End");
 
       await expect
         .poll(() =>
@@ -991,21 +994,21 @@ test("Mission changes read external edits from the selected workspace and never 
         )
         .toBeLessThan(2);
 
-      await expectReachableWithoutScrolling(draft);
-      await expectReachableWithoutScrolling(send);
       await desktop.screenshot(
         test.info().outputPath(`mission-thread-changes-single-scroll-${viewport.name}.png`),
       );
 
-      await longCode.press("Control+Home");
+      await expectComposerReachable(viewport.covered);
+      await longCode.focus();
+      await longCode.press("Home");
 
       await expect.poll(() => gitChanges.evaluate((element) => element.scrollTop)).toBeLessThan(2);
     }
 
     await desktop.resize(1200, 800);
+    await changes.getByRole("button", { name: "Collapse all", exact: true }).click();
     await unlink(path.join(frontendWorkspace.workspacePath, "scroll-boundary.txt"));
     await changes.getByRole("button", { name: "Refresh changes", exact: true }).click();
-    await changes.getByRole("button", { name: "Collapse all", exact: true }).click();
     diff = await openFileDiff(changes, "README.txt");
 
     for (const theme of ["Light", "Dark"]) {
@@ -1022,6 +1025,7 @@ test("Mission changes read external edits from the selected workspace and never 
         location.hash = `/missions/${id}`;
       }, mission.id);
 
+      await showFrontendChanges();
       await desktop.resize(1800, 1000);
 
       await expect(diff).toContainText(/Committed\scontent/);
@@ -1117,6 +1121,8 @@ test("Mission changes read external edits from the selected workspace and never 
     await desktop.resize(1200, 800);
 
     await window.reload();
+
+    await showFrontendChanges();
 
     await expect(diff).toContainText(/Edited\soutside\sChef/);
     await expect(
@@ -2682,7 +2688,17 @@ test("controlled CLI: a failed second worktree rolls back every newly owned Git 
     await commitFixture(first);
     await commitFixture(second);
     await writeFile(path.join(first, "README.txt"), "Dirty original\n");
-    execFileSync("git", ["-C", second, "branch", "chef"]);
+    const prepared = path.join(desktop.directory, "first-prepared");
+    await writeFile(
+      path.join(first, ".git", "hooks", "post-checkout"),
+      `#!/bin/sh\ngit symbolic-ref HEAD > ${JSON.stringify(prepared)}\n`,
+      { mode: 0o755 },
+    );
+
+    await writeFile(path.join(second, ".git", "hooks", "post-checkout"), "#!/bin/sh\nexit 1\n", {
+      mode: 0o755,
+    });
+
     const before = [first, second].map((repository) => ({
       repository,
       refs: git(repository, "for-each-ref", "--format=%(refname) %(objectname)"),
@@ -2701,6 +2717,7 @@ test("controlled CLI: a failed second worktree rolls back every newly owned Git 
     );
 
     expect((await finished(window, id, "failed")).workspaces).toEqual([]);
+    expect(await readFile(prepared, "utf8")).toBe("refs/heads/fix/fixture-change\n");
     expect(await workspaceEntries(desktop.dataDirectory)).toEqual([]);
 
     for (const original of before) {
@@ -2715,7 +2732,7 @@ test("controlled CLI: a failed second worktree rolls back every newly owned Git 
 
     expect(
       (await events(window, id)).filter((event) => event.type === "run-status").at(-1)?.message,
-    ).toBeTruthy();
+    ).toContain("Couldn't create the worktree.");
   });
 });
 
@@ -2907,161 +2924,145 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
   });
 });
 
-test("controlled CLI: approved delegations through Chef create linked child Runs, and over-limit, forbidden-tool or denied ones never start a process", async () => {
+test("controlled CLI: sub-agents of a mission that asks wait for approval of every command, a denied command never runs, and too many sub-agents never start", async () => {
   test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
   await withPiDesktop(async (desktop, pi) => {
     const repository = path.join(desktop.directory, "engine");
     await commitFixture(repository);
     const window = await desktop.launch();
     const selected = await project(window, [repository]);
-    const delegations = [
-      { task: "First child waits" },
-      { task: "Second child waits", tools: ["Read", "Bash"] },
-      { task: "Third child over the limit" },
-      { task: "Fourth child with a forbidden tool", tools: ["WebFetch"] },
-      { task: "Fifth child the user denies" },
-      { task: "Sixth child with an inherited key", tools: ["constructor"] },
+    const children = [
+      { task: "First child is allowed", file: path.join(desktop.directory, "allowed.txt") },
+      { task: "Second child is denied", file: path.join(desktop.directory, "denied.txt") },
     ];
 
-    const parent = delegateScript(pi.server, "Delegate the six children", delegations);
-    const children = delegations.map(({ task }, index) =>
-      pi.server.script(
-        `Delegated mission:
-${task}`,
-        steps(
-          { toolCall: { name: "read", arguments: { path: "README.txt" } } },
-          { chunks: [{ hold: `child-${index}` }, `Child result for ${task}`] },
-        ),
-      ),
+    const crowd = Array.from({ length: 5 }, (_, index) => `Crowd member ${index}`);
+    const command = (file: string) => `printf ran > ${JSON.stringify(file)}`;
+    const written = (file: string) => readFile(file, "utf8").catch(() => null);
+
+    const parent = pi.server.script("Start the sub-agents", (turn, step) =>
+      [
+        {
+          toolCall: {
+            name: "run_subagents",
+            arguments: { tasks: crowd.map((task) => ({ task })) },
+          },
+        },
+        {
+          toolCall: {
+            name: "run_subagents",
+            arguments: { tasks: children.map(({ task }) => ({ task })) },
+          },
+        },
+        { text: `Sub-agents: ${lastToolResult(turn)}` },
+      ].at(step),
     );
 
-    const missionId = await start(window, selected, "Delegate the six children", [
+    const scripts = children.map(({ task, file }) =>
+      pi.server.script(subagentPrompt(task), approvalScript(command(file))),
+    );
+
+    const missionId = await start(window, selected, "Start the sub-agents", [
       selected.repositories[0]!.id,
     ]);
 
     await expect
       .poll(async () => (await pendingApprovals(window, missionId)).length, { timeout: 20000 })
-      .toBe(1);
+      .toBe(2);
+
+    const asked = await pendingApprovals(window, missionId);
+
+    expect(asked.map((approval) => approval.toolName)).toEqual(["Bash", "Bash"]);
+    expect(await Promise.all(children.map(({ file }) => written(file)))).toEqual([null, null]);
 
     await window.evaluate((id) => {
       location.hash = `/missions/${id}`;
     }, missionId);
 
     const approvalRegion = window.getByRole("region", { name: "Agent approval" });
+    const decide = async (file: string, decision: "Allow once" | "Deny") => {
+      const region = approvalRegion.filter({ hasText: file });
 
-    await expect(approvalRegion).toHaveCount(1);
-    await expect(
-      approvalRegion.getByText("Approve a delegated mission", { exact: true }),
-    ).toBeVisible();
+      await expect(region.locator("pre")).toHaveText(command(file));
 
-    await expect(approvalRegion.getByText(delegations[0]!.task, { exact: true })).toBeVisible();
+      await region.getByRole("button", { name: decision, exact: true }).click();
 
-    const asked = [];
+      await expect(region).toHaveCount(0);
+    };
 
-    for (const index of delegations.keys()) {
-      if (index === 1)
-        await expect(approvalRegion.getByText("Tools: Read, Bash", { exact: true })).toBeVisible();
+    await expect((await openSubagents(window)).filter({ hasText: "Waiting" })).toHaveCount(2);
 
-      asked.push(await decideApproval(window, missionId, index === 4 ? "deny" : "allow"));
-    }
-
-    expect(asked.map((approval) => approval.toolName)).toEqual(delegations.map(() => "delegate"));
-    expect(asked.map((approval) => JSON.parse(approval.input).task)).toEqual(
-      delegations.map(({ task }) => task),
-    );
-
-    await pi.server.waiting("child-0");
-    await pi.server.waiting("child-1");
-
-    const live = await events(window, missionId);
-
-    for (const child of live.filter((event) => event.type === "run-started"))
-      expect(
-        live.filter((event) => event.runId === child.runId && event.type === "run-status").at(-1),
-      ).toMatchObject({ status: "running" });
-
-    pi.server.release("child-0");
-    pi.server.release("child-1");
+    await decide(children[0]!.file, "Allow once");
+    await decide(children[1]!.file, "Deny");
 
     const mission = await finished(window, missionId);
+
+    expect(await Promise.all(children.map(({ file }) => written(file)))).toEqual(["ran", null]);
+
     const transcript = await events(window, missionId);
     const parentRunId = transcript.find(
       (event) => event.type === "run-status" && event.status === "preparing",
     )!.runId;
 
-    const started = transcript.filter((event) => event.type === "run-started");
+    const started = transcript.flatMap((event) => (event.type === "run-started" ? [event] : []));
 
     expect(
-      started.map((event) =>
-        event.type === "run-started"
-          ? { parentRunId: event.parentRunId, mission: event.mission }
-          : null,
-      ),
-    ).toEqual([
-      { parentRunId, mission: delegations[0]!.task },
-      { parentRunId, mission: delegations[1]!.task },
-    ]);
+      started.map(({ parentRunId, mission, kind }) => ({ parentRunId, mission, kind })),
+    ).toEqual(children.map(({ task }) => ({ parentRunId, mission: task, kind: "subagent" })));
 
-    for (const child of started) {
-      const own = transcript.filter((event) => event.runId === child.runId);
+    for (const [index, child] of started.entries()) {
+      const requested = asked.find((approval) => approval.runId === child.runId)!;
+
+      expect(JSON.parse(requested.input).command).toBe(command(children[index]!.file));
 
       expect(
-        own.filter((event) => event.type === "run-status").map((event) => event.status),
-      ).toEqual(["running", "completed"]);
+        transcript.flatMap((event) =>
+          event.type === "approval-resolved" && event.runId === child.runId ? [event.decision] : [],
+        ),
+      ).toEqual([index === 0 ? "allow" : "deny"]);
 
       expect(
-        own
-          .filter((event) => event.type === "message-delta")
-          .map((event) => event.text)
-          .join(""),
-      ).toContain("Child result for");
+        transcript.flatMap((event) =>
+          event.type === "run-status" && event.runId === child.runId ? [event.status] : [],
+        ),
+      ).toEqual(["running", "awaiting-approval", "running", "completed"]);
     }
 
-    const results = toolResults(parent.requests.find((turn) => stepOf(turn) === 1)!);
-
-    expect(results).toHaveLength(6);
-    expect(results[0]).toContain(`Child result for ${delegations[0]!.task}`);
-    expect(results[1]).toContain(`Child result for ${delegations[1]!.task}`);
-    expect(results[2]).toContain("At most 2 delegated runs can be active at once.");
-    expect(results[3]).toContain(
-      "Delegated runs may only use Read, Grep, Glob, Bash, Edit, Write, each once. Refused: WebFetch.",
+    expect(lastToolResult(parent.requests.find((turn) => stepOf(turn) === 1)!)).toContain(
+      "expected at most 4 items",
     );
 
-    expect(results[4]).toBe("The user denied this request.");
-    expect(results[5]).toContain(
-      "Delegated runs may only use Read, Grep, Glob, Bash, Edit, Write, each once. Refused: constructor.",
-    );
+    const answers = lastToolResult(parent.requests.find((turn) => stepOf(turn) === 2)!);
 
-    expect(children.map((child) => child.requests.length)).toEqual([2, 2, 0, 0, 0, 0]);
-    expect(pi.server.requests.filter((turn) => turn.kind === "child")).toHaveLength(4);
+    expect(answers).toContain("Fixture approval allowed.");
+    expect(answers).toContain("Fixture approval denied.");
+    expect(pi.server.requests.filter((turn) => firstUserText(turn).includes("Crowd"))).toEqual([]);
 
-    for (const child of children.slice(0, 2)) {
-      const [first, second] = child.requests;
+    for (const { requests } of scripts) {
+      const [first] = requests;
 
+      expect(requests).toHaveLength(2);
       expect(isResumed(first!)).toBe(false);
-      expect(firstUserText(first!)).not.toBe(firstUserText(parent.requests[0]!));
       expect(firstUserText(first!)).toContain(
         `"workingDirectory":{"path":${JSON.stringify(mission.workspaces[0]!.workspacePath)}`,
       );
-
-      expect(lastToolResult(second!)).toContain("Committed content");
     }
 
     await window.reload();
-    const delegated = delegatedRows(window);
+    const rows = await openSubagents(window);
 
-    await expect(delegated).toHaveCount(2);
+    await expect(rows).toHaveCount(2);
 
-    for (const [index, row] of (await delegated.all()).entries()) {
+    for (const [index, row] of (await rows.all()).entries()) {
       await expect(row).toContainText("Completed");
-      await expect(row).toContainText(delegations[index]!.task);
+      await expect(row).toContainText(children[index]!.task);
     }
 
     expect(await events(window, missionId)).toEqual(transcript);
   });
 });
 
-test("controlled CLI: stopping a parent stops its delegated children and every process they own, with final statuses visible in the tree", async () => {
+test("controlled CLI: stopping a parent stops its sub-agents and every process they own, with final statuses visible in the tree", async () => {
   test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
   await withPiDesktop(async (desktop, pi) => {
     const repository = path.join(desktop.directory, "engine");
@@ -3069,30 +3070,23 @@ test("controlled CLI: stopping a parent stops its delegated children and every p
     const window = await desktop.launch();
 
     const selected = await project(window, [repository]);
-    const delegations = [
-      { task: "First stuck child", tools: ["Bash"] },
-      { task: "Second stuck child", tools: ["Bash"] },
-    ];
-
-    const pidFiles = delegations.map((_, index) =>
+    const tasks = ["First stuck child", "Second stuck child"];
+    const pidFiles = tasks.map((_, index) =>
       path.join(desktop.directory, `stuck-child-${index}.pid`),
     );
 
-    delegateScript(pi.server, "Delegate two stuck children", delegations);
+    subagentsScript(pi.server, "Start two stuck children", tasks);
 
-    for (const [index, { task }] of delegations.entries())
-      pi.server.script(
-        `Delegated mission:
-${task}`,
-        (_turn, step) =>
-          step === 0 ? stuckShell(pidFiles[index]!, "Child working until stopped.") : undefined,
+    for (const [index, task] of tasks.entries())
+      pi.server.script(subagentPrompt(task), (_turn, step) =>
+        step === 0 ? stuckShell(pidFiles[index]!, "Child working until stopped.") : undefined,
       );
 
-    const missionId = await start(window, selected, "Delegate two stuck children", [
+    const missionId = await start(window, selected, "Start two stuck children", [
       selected.repositories[0]!.id,
     ]);
 
-    await approveAll(window, missionId, 4);
+    await approveAll(window, missionId, 2);
 
     const tree = ownedTree((await Promise.all(pidFiles.map(shellPids))).flat());
 
@@ -3102,13 +3096,12 @@ ${task}`,
       location.hash = `/missions/${id}`;
     }, missionId);
 
-    const delegated = delegatedRows(window);
+    const rows = await openSubagents(window);
 
-    await expect(delegated).toHaveCount(2);
-    await expect(delegated.filter({ hasText: "In progress" })).toHaveCount(2);
+    await expect(rows).toHaveCount(2);
+    await expect(rows.filter({ hasText: "In progress" })).toHaveCount(2);
 
-    for (const region of await delegated.all())
-      await expectLiveDelegatedOutput(region, "Child working until stopped.");
+    for (const row of await rows.all()) await expectSubagentShows(row, "Using bash");
 
     await window.getByRole("button", { name: "Stop agent", exact: true }).click();
 
@@ -3136,19 +3129,18 @@ ${task}`,
 
     expect(order.at(-1)).toBe(parentRunId);
 
-    await expect(delegated.filter({ hasText: "Stopped" })).toHaveCount(2);
+    await expect(rows.filter({ hasText: "Stopped" })).toHaveCount(2);
 
     await expect(window.getByRole("status").filter({ hasText: /^Agent stopped$/ })).toBeVisible();
 
-    for (const region of await delegated.all()) {
-      await expectLiveDelegatedOutput(region, "Child working until stopped.");
-    }
+    for (const row of await rows.all()) await expectSubagentShows(row, "Used bash");
 
     await window.reload();
+    await openSubagents(window);
 
-    for (const region of await delegated.all()) {
-      await expectLiveDelegatedOutput(region, "Child working until stopped.");
-    }
+    await expect(rows.filter({ hasText: "Stopped" })).toHaveCount(2);
+
+    for (const row of await rows.all()) await expectSubagentShows(row, "Used bash");
 
     await request(window, {
       type: "send-message",
@@ -3172,34 +3164,30 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
     const window = await desktop.launch();
 
     const selected = await project(window, [repository]);
-    const delegations = [{ task: "Stuck sibling", tools: ["Bash"] }, { task: "Crashing child" }];
+    const tasks = ["Stuck sibling", "Crashing child"] as const;
     const pidFile = path.join(desktop.directory, "stuck-sibling.pid");
     const crash = failAfterPartial(
       ["Child working until the stop.", { hold: "crash" }],
       "Controlled child crash during the stop.",
     );
 
-    delegateScript(pi.server, "Delegate a sibling and a crashing child", delegations);
-    pi.server.script(
-      `Delegated mission:
-${delegations[0]!.task}`,
-      (_turn, step) =>
-        step === 0 ? stuckShell(pidFile, "Child working until stopped.") : undefined,
+    subagentsScript(pi.server, "Start a sibling and a crashing child", tasks);
+    pi.server.script(subagentPrompt(tasks[0]), (_turn, step) =>
+      step === 0 ? stuckShell(pidFile, "Child working until stopped.") : undefined,
     );
 
-    const crashing = pi.server.script(
-      `Delegated mission:
-${delegations[1]!.task}`,
-      (_turn, step) => (step === 0 ? crash.turn : undefined),
+    const crashing = pi.server.script(subagentPrompt(tasks[1]), (_turn, step) =>
+      step === 0 ? crash.turn : undefined,
     );
 
-    delegateScript(pi.server, "Delegate a fresh child", [{ task: "A fresh child" }]);
+    subagentsScript(pi.server, "Start a fresh child", ["A fresh child"]);
+    pi.server.script(subagentPrompt("A fresh child"), approvalScript("printf fresh"));
 
-    const missionId = await start(window, selected, "Delegate a sibling and a crashing child", [
+    const missionId = await start(window, selected, "Start a sibling and a crashing child", [
       selected.repositories[0]!.id,
     ]);
 
-    await approveAll(window, missionId, 3);
+    await approveAll(window, missionId, 1);
 
     const tree = ownedTree(await shellPids(pidFile));
 
@@ -3254,10 +3242,10 @@ ${delegations[1]!.task}`,
       location.hash = `/missions/${id}`;
     }, missionId);
 
-    const delegated = delegatedRows(window);
+    const rows = await openSubagents(window);
 
-    await expect(delegated).toHaveCount(2);
-    await expect(delegated.filter({ hasText: "In progress" })).toHaveCount(0);
+    await expect(rows).toHaveCount(2);
+    await expect(rows.filter({ hasText: "In progress" })).toHaveCount(0);
 
     await expect(window.getByRole("region", { name: "Agent approval" })).toHaveCount(0);
     await expect(window.getByRole("status").filter({ hasText: /^Agent stopped$/ })).toBeVisible();
@@ -3265,34 +3253,14 @@ ${delegations[1]!.task}`,
     await request(window, {
       type: "send-message",
       missionId,
-      prompt: "Delegate a fresh child",
+      prompt: "Start a fresh child",
       context: { mentions: [], attachmentIds: [] },
       model: null,
       effort: null,
       approvalMode: "ask",
     });
 
-    await expect
-      .poll(
-        async () =>
-          (await events(window, missionId)).filter(
-            (event) => event.type === "approval-requested" && event.input.includes("A fresh child"),
-          ).length,
-        { timeout: 20000 },
-      )
-      .toBe(1);
-
-    const fresh = (await events(window, missionId)).find(
-      (event) => event.type === "approval-requested" && event.input.includes("A fresh child"),
-    );
-
-    if (fresh?.type !== "approval-requested") throw new Error("Expected the new delegation");
-    await request(window, {
-      type: "respond-approval",
-      missionId,
-      approvalId: fresh.approvalId,
-      decision: "allow",
-    });
+    expect((await decideApproval(window, missionId, "allow")).input).toContain("printf fresh");
 
     await finished(window, missionId);
 
@@ -3399,41 +3367,37 @@ test("controlled CLI: a Run tree keeps working with the window closed, and reope
     const repository = path.join(desktop.directory, "engine");
     await commitFixture(repository);
     const task = "Gated child";
-    delegateScript(pi.server, "Delegate the gated child", [{ task }]);
-    const gated = pi.server.script(
-      `Delegated mission:
-${task}`,
-      (_turn, step) =>
-        step === 0
-          ? {
-              chunks: [
-                "before-close ",
-                { hold: "closed" },
-                "while-closed ",
-                { hold: "reopened" },
-                "after-reopen ",
-                "gated-done",
-              ],
-            }
-          : undefined,
+    subagentsScript(pi.server, "Start the gated child", [task]);
+    const gated = pi.server.script(subagentPrompt(task), (_turn, step) =>
+      step === 0
+        ? {
+            chunks: [
+              "before-close ",
+              { hold: "closed" },
+              "while-closed ",
+              { hold: "reopened" },
+              "after-reopen ",
+              "gated-done",
+            ],
+          }
+        : undefined,
     );
 
     let window = await desktop.launch();
     const selected = await project(window, [repository]);
-    const missionId = await start(window, selected, "Delegate the gated child", [
+    const missionId = await start(window, selected, "Start the gated child", [
       selected.repositories[0]!.id,
     ]);
 
-    await approveAll(window, missionId, 1);
     await window.evaluate((id) => {
       location.hash = `/missions/${id}`;
     }, missionId);
 
-    const delegated = () => delegatedRows(window);
+    let row = await openSubagents(window);
 
-    await expect(delegated().filter({ hasText: "In progress" })).toBeVisible();
+    await expect(row.filter({ hasText: "In progress" })).toBeVisible();
 
-    await expectLiveDelegatedOutput(delegated(), "before-close");
+    await expectSubagentShows(row, "before-close");
 
     await pi.server.waiting("closed");
     const [childTurn] = gated.requests;
@@ -3471,21 +3435,23 @@ ${task}`,
       location.hash = `/missions/${id}`;
     }, missionId);
 
-    await expect(delegated().filter({ hasText: "In progress" })).toBeVisible();
+    row = await openSubagents(window);
 
-    await expectLiveDelegatedOutput(delegated(), "before-close while-closed");
+    await expect(row.filter({ hasText: "In progress" })).toBeVisible();
+
+    await expectSubagentShows(row, "before-close while-closed");
 
     expect(childTurn!.aborted).toBe(false);
 
     pi.server.release("reopened");
 
-    await expect(delegated().filter({ hasText: "Completed" })).toBeVisible();
+    await expect(row.filter({ hasText: "Completed" })).toBeVisible();
 
     await finished(window, missionId);
 
     const expected = "before-close while-closed after-reopen gated-done";
 
-    await expectLiveDelegatedOutput(delegated(), expected);
+    await expectSubagentShows(row, expected);
 
     await expect(
       window.getByRole("status").filter({ hasText: /^Response complete$/ }),
@@ -3507,7 +3473,8 @@ ${task}`,
     ).toBe(expected);
 
     await window.reload();
-    await expectLiveDelegatedOutput(delegated(), expected);
+    row = await openSubagents(window);
+    await expectSubagentShows(row, expected);
 
     expect(await events(window, missionId)).toEqual(transcript);
   });
@@ -3521,21 +3488,18 @@ for (const stop of ["SIGTERM", "SIGKILL"] as const) {
       await commitFixture(repository);
       const task = "Stuck child";
       const pidFile = path.join(desktop.directory, "stuck-child.pid");
-      delegateScript(pi.server, "Delegate the stuck child", [{ task, tools: ["Bash"] }]);
-      pi.server.script(
-        `Delegated mission:
-${task}`,
-        (_turn, step) =>
-          step === 0 ? stuckShell(pidFile, "Child working until stopped.") : undefined,
+      subagentsScript(pi.server, "Start the stuck child", [task]);
+      pi.server.script(subagentPrompt(task), (_turn, step) =>
+        step === 0 ? stuckShell(pidFile, "Child working until stopped.") : undefined,
       );
 
       let window = await desktop.launch();
       const selected = await project(window, [repository]);
-      const missionId = await start(window, selected, "Delegate the stuck child", [
+      const missionId = await start(window, selected, "Start the stuck child", [
         selected.repositories[0]!.id,
       ]);
 
-      await approveAll(window, missionId, 2);
+      await approveAll(window, missionId, 1);
 
       const tree = ownedTree(await shellPids(pidFile));
 
@@ -3585,11 +3549,11 @@ ${task}`,
               ).toHaveLength(1);
             }
 
-            const delegated = delegatedRows(window);
+            const rows = await openSubagents(window);
 
-            await expect(delegated.filter({ hasText: "Stopped" })).toBeVisible();
+            await expect(rows.filter({ hasText: "Stopped" })).toBeVisible();
 
-            await expect(delegated.filter({ hasText: "In progress" })).toHaveCount(0);
+            await expect(rows.filter({ hasText: "In progress" })).toHaveCount(0);
 
             await expect(
               window.getByRole("status").filter({ hasText: /^Agent interrupted$/ }),
@@ -3768,8 +3732,21 @@ test("released historical Mission migration preserves Project, route, Session id
       import { DatabaseSync } from 'node:sqlite';
       const [filename, missionId, projectId, repositoryId, workspacePath, sessionId, executionId] = process.argv.slice(1);
       const db = new DatabaseSync(filename);
-      ${legacyNamesScript}
-      db.exec('PRAGMA foreign_keys=OFF; BEGIN; DROP TABLE terminal_events; DROP TABLE sessions; DROP TABLE thread_workspaces; DROP TABLE threads;');
+      const machine = db.prepare('SELECT id FROM machine').get();
+      const projects = db.prepare('SELECT id, name FROM projects').all();
+      const repositories = db.prepare('SELECT id, project_id, name, repository_path, git_directory, remote_url, provider, owner, avatar_url FROM repositories').all();
+      db.exec('PRAGMA foreign_keys=OFF; BEGIN;');
+      for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()) db.exec('DROP TABLE "' + name + '"');
+      db.exec('PRAGMA user_version=0;');
+      db.exec('CREATE TABLE machine (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), id TEXT NOT NULL);');
+      db.exec('CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL);');
+      db.exec('CREATE TABLE repositories (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), name TEXT NOT NULL, repository_path TEXT NOT NULL, git_directory TEXT NOT NULL, remote_url TEXT, provider TEXT, owner TEXT, avatar_url TEXT, UNIQUE(project_id,git_directory));');
+      db.exec('CREATE UNIQUE INDEX repositories_project_identity ON repositories(project_id,id);');
+      db.exec('CREATE TABLE navigation (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), project_id TEXT REFERENCES projects(id));');
+      db.prepare('INSERT INTO machine VALUES (1,?)').run(machine.id);
+      for (const row of projects) db.prepare('INSERT INTO projects VALUES (?,?)').run(...Object.values(row));
+      for (const row of repositories) db.prepare('INSERT INTO repositories VALUES (?,?,?,?,?,?,?,?,?)').run(...Object.values(row));
+      db.prepare('INSERT INTO navigation VALUES (1,?)').run(projectId);
       db.exec('CREATE TABLE threads (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, repository_id TEXT NOT NULL, name TEXT NOT NULL, branch TEXT NOT NULL, workspace_path TEXT NOT NULL UNIQUE, FOREIGN KEY(project_id,repository_id) REFERENCES repositories(project_id,id));');
       db.exec("CREATE TABLE sessions (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES threads(id), kind TEXT NOT NULL, execution_id TEXT NOT NULL, status TEXT NOT NULL, exit_code INTEGER);");
       db.exec('CREATE TABLE terminal_events (session_id TEXT NOT NULL REFERENCES sessions(id), sequence INTEGER NOT NULL, event TEXT NOT NULL, PRIMARY KEY(session_id,sequence));');
@@ -3797,6 +3774,8 @@ test("released historical Mission migration preserves Project, route, Session id
     await expect(
       window.getByRole("heading", { name: "Historical terminal", exact: true }),
     ).toBeVisible();
+
+    await openMissionTool(window, "Terminal");
 
     await expect(window.locator(".xterm-accessibility-tree")).toContainText(
       "Saved historical terminal output",
@@ -3844,6 +3823,7 @@ test("released historical Mission migration preserves Project, route, Session id
     });
 
     await window.reload();
+    await openMissionTool(window, "Terminal");
 
     await expect(window.locator(".xterm-accessibility-tree")).toContainText(
       "Saved historical terminal output",
@@ -3870,7 +3850,7 @@ test("New Mission onboarding and restored empty Mission offer real recovery dest
     let window = await desktop.launch(environment);
 
     await expect(window.getByRole("combobox", { name: "Project", exact: true })).toHaveText(
-      "outside a Project",
+      "No project",
     );
 
     await expect(window.getByLabel("Prompt", { exact: true })).toBeVisible();
@@ -4398,6 +4378,18 @@ test("the configured modifier+click archives without confirmation while a plain 
 
     await secondRow.hover();
     await archiveButton(second.name).click({ modifiers: ["Control"] });
+
+    if (!mac) {
+      await expect(confirm(second.name)).toBeVisible();
+
+      await confirm(second.name).getByRole("button", { name: "Cancel", exact: true }).click();
+
+      await expect(confirm(second.name)).toBeHidden();
+      expect(await archivedAt(secondId)).toBeNull();
+
+      await secondRow.hover();
+    }
+
     await archiveButton(second.name).click();
 
     await expect(confirm(second.name)).toBeVisible();

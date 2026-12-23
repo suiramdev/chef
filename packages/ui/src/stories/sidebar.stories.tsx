@@ -181,6 +181,40 @@ function NestedNavigation() {
   );
 }
 
+function SelectableNavigation() {
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+
+  return (
+    <TooltipProvider>
+      <SidebarProvider>
+        <Sidebar>
+          <SidebarContent>
+            <SidebarGroup>
+              <SidebarGroupContent>
+                <SidebarMenu aria-label="Project pages">
+                  {projectPages.map((name) => (
+                    <SidebarMenuItem key={name}>
+                      <SidebarMenuButton
+                        type="button"
+                        isActive={name === "Overview"}
+                        isSelected={selected.has(name)}
+                        aria-pressed={selected.has(name)}
+                        onClick={() => setSelected((current) => new Set([...current, name]))}
+                      >
+                        <span>{name}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  ))}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          </SidebarContent>
+        </Sidebar>
+      </SidebarProvider>
+    </TooltipProvider>
+  );
+}
+
 const meta = {
   title: "Primitives/Sidebar",
   component: Sidebar,
@@ -233,5 +267,20 @@ export const NestedRows: Story = {
     await expect(canvas.getByRole("button", { name: "Activity" })).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     await expect(canvas.getByRole("heading", { name: "Activity" })).toBeVisible();
+  },
+};
+
+export const SelectedRows: Story = {
+  render: () => <SelectableNavigation />,
+  play: async ({ canvas }) => {
+    const row = (name: string) => canvas.getByRole("button", { name });
+
+    await userEvent.click(row("Members"));
+    await userEvent.click(row("Billing"));
+
+    const background = (name: string) => getComputedStyle(row(name)).backgroundColor;
+
+    await expect(background("Members")).toBe(background("Billing"));
+    await expect(background("Members")).not.toBe(background("Overview"));
   },
 };

@@ -1009,6 +1009,7 @@ const sidebarMenuButtonVariants = cva(
 function SidebarMenuButton({
   render,
   isActive = false,
+  isSelected = false,
   variant = "default",
   size = "default",
   tooltip,
@@ -1017,6 +1018,7 @@ function SidebarMenuButton({
 }: useRender.ComponentProps<"button"> &
   React.ComponentProps<"button"> & {
     isActive?: boolean
+    isSelected?: boolean
     tooltip?: string | React.ComponentProps<typeof TooltipContent>
   } & VariantProps<typeof sidebarMenuButtonVariants>) {
   const { isMobile, state } = useSidebar()
@@ -1039,6 +1041,7 @@ function SidebarMenuButton({
           shape.item,
           rowGutter(item),
           scoped ? scopedRowClasses : standaloneRowClasses,
+          "data-[selected]:bg-selected data-[selected]:text-foreground",
           className,
         ),
         style: isActive ? { fontVariationSettings: fontWeights.semibold } : undefined,
@@ -1051,6 +1054,7 @@ function SidebarMenuButton({
       sidebar: "menu-button",
       size,
       active: isActive,
+      selected: isSelected,
     },
   })
 

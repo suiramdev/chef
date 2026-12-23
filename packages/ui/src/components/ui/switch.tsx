@@ -154,6 +154,7 @@ function Switch({
         if (!dragging.current) {
           if (Math.abs(delta) < DRAG_DEAD_ZONE) return
           dragging.current = true
+          motionX.stop()
         }
         const rawX = pointerStart.current.originX + delta
         motionX.set(Math.max(THUMB_OFFSET, Math.min(dragMax, rawX)))

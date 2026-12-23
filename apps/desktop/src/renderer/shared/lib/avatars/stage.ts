@@ -1,14 +1,14 @@
 import type { AgentAvatarId } from "@chef/domain";
-import { PerspectiveCamera, Scene, WebGLRenderer } from "three";
 
-import { Beast } from "./beast";
-import { cast } from "./cast";
-import { fieldOfView, frameBeast, weights } from "./framing";
+import { lookOf } from "./cast";
+import { drawFace, drawSign } from "./face";
+import { type Felt, openFelt } from "./felt";
+import { Figure, type Moment } from "./figure";
+import { layoutOf } from "./layout";
 import type { AgentMood } from "./moods";
 
 const spread = 1.9;
-const smallUpTo = 40;
-const atlasWidth = 2048;
+const finelyDrawnUpTo = 90;
 const restingFrame = 1 / 31;
 
 export interface Role {
@@ -24,7 +24,8 @@ export interface Seat {
 interface View {
   readonly canvas: HTMLCanvasElement;
   readonly context: CanvasRenderingContext2D;
-  beast: Beast;
+  figure: Figure;
+  moment: Moment | null;
   size: number;
   visible: boolean;
   drawn: boolean;
@@ -36,18 +37,10 @@ interface View {
 const seconds = () => performance.now() / 1000;
 
 class Stage {
-  private readonly renderer = new WebGLRenderer({
-    alpha: true,
-    antialias: true,
-    preserveDrawingBuffer: true,
-  });
-  private readonly scene = new Scene();
-  private readonly camera = new PerspectiveCamera(fieldOfView, 1, 0.1, 60);
   private readonly views = new Map<Element, View>();
   private readonly calm = matchMedia("(prefers-reduced-motion: reduce)");
   private request: number | undefined;
   private last = 0;
-  private height = 0;
 
   private readonly resized = new ResizeObserver((entries) => {
     for (const { target, contentRect } of entries) {
@@ -69,12 +62,17 @@ class Stage {
     this.wake();
   });
 
-  constructor() {
-    this.renderer.setClearColor(0, 0);
-    this.renderer.autoClear = false;
+  constructor(private readonly felt: Felt) {
     this.calm.addEventListener("change", () => this.wake());
-    this.renderer.domElement.addEventListener("webglcontextlost", () => this.clear());
-    this.renderer.domElement.addEventListener("webglcontextrestored", () => this.wake());
+    this.felt.canvas.addEventListener("webglcontextlost", (event) => {
+      event.preventDefault();
+      this.clear();
+    });
+
+    this.felt.canvas.addEventListener("webglcontextrestored", () => {
+      this.felt.restore();
+      this.wake();
+    });
   }
 
   seat(canvas: HTMLCanvasElement, role: Role): Seat | null {
@@ -87,7 +85,8 @@ class Stage {
     const view: View = {
       canvas,
       context,
-      beast: new Beast(role.avatar, role.mood, seconds()),
+      figure: new Figure(role.avatar, role.mood, seconds()),
+      moment: null,
       size: 0,
       visible: false,
       drawn: false,
@@ -96,7 +95,7 @@ class Stage {
       span: 0,
     };
 
-    const greet = () => view.beast.greet(seconds());
+    const greet = () => view.figure.greet(seconds());
     const target = canvas.closest("a, button, li") ?? place;
 
     target.addEventListener("pointerenter", greet);
@@ -108,11 +107,13 @@ class Stage {
       play: ({ avatar, mood }) => {
         const now = seconds();
 
-        if (avatar === view.beast.id) view.beast.feel(mood, now);
-        else {
-          view.beast.dispose();
-          view.beast = new Beast(avatar, mood, now);
-          view.beast.arrive(now);
+        if (avatar === view.figure.avatar) view.figure.feel(mood, now);
+        else if (lookOf(avatar).shape === lookOf(view.figure.avatar).shape) {
+          view.figure.avatar = avatar;
+          view.figure.feel(mood, now);
+        } else {
+          view.figure = new Figure(avatar, mood, now);
+          view.figure.arrive(now);
         }
 
         this.wake();
@@ -122,7 +123,6 @@ class Stage {
         this.resized.unobserve(place);
         this.seen.unobserve(place);
         this.views.delete(place);
-        view.beast.dispose();
       },
     };
   }
@@ -159,14 +159,13 @@ class Stage {
     this.request = undefined;
     const views = this.onStage();
 
-    if (this.calm.matches || views.length === 0 || this.renderer.getContext().isContextLost())
-      return;
+    if (this.calm.matches || views.length === 0 || this.felt.lost) return;
 
     this.request = requestAnimationFrame(this.tick);
     const now = time / 1000;
     const elapsed = now - this.last;
 
-    if (elapsed < restingFrame && views.every((view) => view.drawn && view.beast.resting)) return;
+    if (elapsed < restingFrame && views.every((view) => view.drawn && view.figure.resting)) return;
 
     this.last = now;
     this.arrange(views);
@@ -182,9 +181,9 @@ class Stage {
     let row = 0;
 
     for (const view of views) {
-      view.span = view.canvas.width * (view.size <= smallUpTo ? 2 : 1);
+      view.span = Math.round(view.canvas.width * (view.size <= finelyDrawnUpTo ? 2 : 1.3));
 
-      if (left + view.span > atlasWidth) {
+      if (left + view.span > this.felt.width) {
         left = 0;
         top += row;
         row = 0;
@@ -196,50 +195,31 @@ class Stage {
       row = Math.max(row, view.span);
     }
 
-    if (top + row > this.height) {
-      this.height = top + row;
-      this.renderer.setSize(atlasWidth, this.height, false);
-    }
-
-    this.renderer.setScissorTest(false);
-    this.renderer.clear();
-    this.renderer.setScissorTest(true);
+    this.felt.clear(top + row);
   }
 
-  private render({ beast, canvas, left, top, span, size }: View, now: number, elapsed: number) {
-    const small = size <= smallUpTo;
-    const look = cast[beast.id];
-    const bottom = this.height - top - span;
+  private render(view: View, now: number, elapsed: number) {
+    const { left, top, span, size } = view;
+    const bottom = this.felt.canvas.height - top - span;
 
-    beast.tint(
-      canvas.closest(".dark") ? look.dark : look.light,
-      small ? weights.small : weights.large,
-    );
-
-    beast.advance(now, elapsed, small);
-    frameBeast(this.camera, beast, spread);
-    this.renderer.setViewport(left, bottom, span, span);
-    this.renderer.setScissor(left, bottom, span, span);
-    this.scene.add(beast.group);
-    this.renderer.render(this.scene, this.camera);
-    this.scene.remove(beast.group);
+    view.moment = view.figure.advance(now, elapsed);
+    this.felt.draw(view.moment, layoutOf(view.moment), size, { left, bottom, span, room: spread });
   }
 
   private show(view: View) {
-    const { canvas, context, left, top, span } = view;
+    const { canvas, context, left, top, span, size, moment } = view;
 
+    if (!moment) return;
+    const scale = canvas.width / (100 * spread);
+    const margin = (canvas.width - 100 * scale) / 2;
+
+    context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(
-      this.renderer.domElement,
-      left,
-      top,
-      span,
-      span,
-      0,
-      0,
-      canvas.width,
-      canvas.height,
-    );
+    context.drawImage(this.felt.canvas, left, top, span, span, 0, 0, canvas.width, canvas.height);
+
+    context.setTransform(scale, 0, 0, scale, margin, margin);
+    drawFace(context, moment, layoutOf(moment), size);
+    drawSign(context, moment, size);
 
     if (view.drawn) return;
     view.drawn = true;
@@ -251,12 +231,9 @@ let stage: Stage | null | undefined;
 
 export function openStage(): Stage | null {
   if (stage !== undefined) return stage;
+  const felt = openFelt();
 
-  try {
-    stage = new Stage();
-  } catch {
-    stage = null;
-  }
+  stage = felt && new Stage(felt);
 
   return stage;
 }

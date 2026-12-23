@@ -6,9 +6,8 @@ import { Effect } from "effect";
 
 import { RepositoryError } from "../projects/repositories";
 import { attempt, runPromise } from "../shared/errors";
-import { freeMissionBranch } from "./branches";
 import { git } from "./git";
-import { withWorktree } from "./worktrees";
+import { withFreeBranch, withWorktree } from "./worktrees";
 
 const forkBranch = "chef/fork";
 
@@ -72,20 +71,21 @@ export function forkWorkspaces(
       );
     });
 
-    const branch = await freeMissionBranch(
+    await withFreeBranch(
       [repository.repositoryPath],
       source.branch ?? forkBranch,
-      signal,
-    );
-
-    await withWorktree(
-      repository,
-      { kind: "commit", branch, commit },
-      missionDirectory,
-      async (workspace) => {
-        await copyUncommitted(source.workspacePath, workspace.workspacePath, signal);
-        prepared.push(workspace);
-        await acquire(index + 1);
+      async (branch) => {
+        await withWorktree(
+          repository,
+          { kind: "commit", branch, commit },
+          missionDirectory,
+          async (workspace) => {
+            await copyUncommitted(source.workspacePath, workspace.workspacePath, signal);
+            prepared.push(workspace);
+            await acquire(index + 1);
+          },
+          signal,
+        );
       },
       signal,
     );

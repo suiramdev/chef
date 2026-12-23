@@ -50,6 +50,7 @@ export interface ApprovalHost<Run> {
   readonly database: Pick<Database, "approvalRules" | "addApprovalRule">;
   run(threadId: string): Run | undefined;
   emit(run: Run, events: readonly EventBody[]): Promise<void>;
+  mode(run: Run): Promise<ApprovalMode>;
   // SAFETY: the workspace lease; returns why the run may not run a command or edit a file now, or null when it may.
   lease(run: Run): string | null;
   waiting?(run: Run, approvalId: string, ask: ApprovalAsk): void;
@@ -64,7 +65,7 @@ export class ApprovalBroker<Run extends ApprovalRun<Run>> {
     { scope, protectedDirectories }: ApprovalPolicy,
   ): AgentRequest["onApproval"] {
     return async ({ toolName, input, signal, callId, questions, action }) => {
-      const mode = run.approvalMode;
+      const mode = await this.host.mode(run);
 
       if (run.controller.signal.aborted || signal.aborted)
         return { decision: "deny", message: "This run has stopped.", interrupt: true };

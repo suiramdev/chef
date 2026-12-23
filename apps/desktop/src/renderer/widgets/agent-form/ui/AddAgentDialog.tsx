@@ -51,7 +51,7 @@ import {
   type AgentEditor,
   type TextField,
 } from "../model/editor";
-import { AvatarGrid, randomAvatar, RandomAvatarButton } from "./AvatarPicker";
+import { AvatarOptions, randomAvatar, RandomAvatarButton } from "./AvatarPicker";
 import { CheckList, SkillsError } from "./CheckList";
 import { ModelRows } from "./ModelRows";
 import { TextInput } from "./TextInput";
@@ -385,14 +385,14 @@ function IdentityStep({ editor }: { editor: AgentEditor }) {
           />
         </FieldGroup>
       </div>
-      <div className="space-y-2">
+      <div role="group" aria-labelledby={labelId} className="space-y-2">
         <div className="flex items-center justify-between gap-4">
           <span id={labelId} className="text-sm font-medium">
             Avatar
           </span>
           <RandomAvatarButton {...choice} taken={taken} />
         </div>
-        <AvatarGrid {...choice} labelledBy={labelId} className="grid-cols-6 sm:grid-cols-8" />
+        <AvatarOptions {...choice} />
       </div>
     </>
   );
