@@ -126,7 +126,7 @@ export class Marketplace {
     return {
       version: manifest.catalogVersion,
       categories: listing.categories,
-      agents: agents.map(({ succeeds: _succeeds, ...agent }) => agent),
+      agents: agents.map(({ succeeds: _succeeds, previousNames: _previous, ...agent }) => agent),
       skills,
       packs,
       plugins: manifest.plugins,
@@ -397,9 +397,8 @@ export class Marketplace {
       (item): item is AgentInstall => item.kind === "agent" && item.slug === agent.slug,
     );
 
-    const bot = (await database.bots()).find(
-      (item) => item.id === install?.botId && item.archivedAt === null,
-    );
+    const active = (await database.bots()).filter((item) => item.archivedAt === null);
+    const bot = active.find((item) => item.id === install?.botId);
 
     if (!install || !bot) throw notInstalled();
 
@@ -407,7 +406,12 @@ export class Marketplace {
 
     const kept = new Set(edits === "keep" ? editedFields(bot, install) : []);
 
+    const renamed =
+      agent.previousNames?.includes(bot.name) === true &&
+      !active.some((item) => sameName(item.name, agent.name));
+
     await bots.update(bot.id, {
+      name: renamed ? agent.name : bot.name,
       title: kept.has("title") ? bot.title : agent.title,
       description: kept.has("description") ? bot.description : agent.description,
       instructions: kept.has("instructions") ? bot.instructions : agent.instructions,

@@ -125,7 +125,7 @@ await runPromise(
         assert.match(instructions, /You are Dev, Software developer/);
         assert.match(instructions, /This is your own chat in Chef/);
         assert.match(instructions, /Reviewer \(Code reviewer\)/);
-        assert.match(instructions, /Read the surrounding code before changing it/);
+        assert.match(instructions, /Keep changes small, and verify them/);
         assert.match(instructions, /don't change them from this chat/);
 
         const answer = threads.events.find(

@@ -149,6 +149,7 @@ export async function withDesktop(
         : "Chef";
 
   let app: ElectronApplication | undefined;
+  let child: ReturnType<ElectronApplication["process"]> | undefined;
   const stopDaemon = async () => {
     const lock = await readFile(path.join(dataDirectory, "daemon.lock"), "utf8").catch(
       (error: NodeJS.ErrnoException) => {
@@ -278,6 +279,7 @@ export async function withDesktop(
           };
 
         app = await electron.launch(options);
+        child = app.process();
 
         const window = await app.firstWindow();
 
@@ -423,13 +425,12 @@ export async function withDesktop(
         expect(signal).toBeNull();
 
         app = undefined;
+        child = undefined;
       },
       stopDaemon,
     });
   } finally {
     try {
-      const child = app?.process();
-
       if (child && child.exitCode === null && child.signalCode === null) {
         const exited = once(child, "exit");
         child.kill("SIGKILL");

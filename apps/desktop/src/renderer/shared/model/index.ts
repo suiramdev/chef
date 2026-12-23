@@ -1,3 +1,4 @@
+export { dismissUpdate, updateDismissed, useAppUpdate } from "./app-update";
 export {
   environmentStore,
   forgeProviders,

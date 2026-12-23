@@ -4,13 +4,15 @@ How a maintainer releases Chef, and what a release publishes.
 
 ## Release a version
 
-1. Merge `dev` into `main` with a pull request, as a merge commit. Both branches refuse direct pushes.
+1. [Add the thumbnail and the release notes](#thumbnail-and-release-notes) to `dev`. The workflow refuses a version without them.
+
+2. Merge `dev` into `main` with a pull request, as a merge commit. Both branches refuse direct pushes.
 
    ```bash
    gh pr create --base main --head dev --title "Release 0.2.0" --body "Merge dev into main for 0.2.0."
    ```
 
-2. Run the Release workflow from `main`. The version has no `v`: `0.2.0`, or `0.3.0-rc.1` for a pre-release.
+3. Run the Release workflow from `main`. The version has no `v`: `0.2.0`, or `0.3.0-rc.1` for a pre-release.
 
    ```bash
    gh workflow run release.yml --ref main -f version=0.2.0
@@ -18,11 +20,47 @@ How a maintainer releases Chef, and what a release publishes.
 
 There is no version bump commit: the workflow stamps the version into the daemon and the desktop app as it builds them.
 
+## Thumbnail and release notes
+
+Every release, pre-releases included, has a folder named after its version, without the `v`. A person or an agent can write it.
+
+```text
+releases/0.3.0/
+  notes.md
+  thumbnail.png
+```
+
+After an update, Chef shows the thumbnail in a notification that links to the GitHub release, which opens with the notes. [`releases/0.1.0`](../releases/0.1.0/notes.md) and [`releases/0.2.0`](../releases/0.2.0/notes.md) are examples.
+
+**The thumbnail** follows the **Design system · Announcements** page of the Chef canvas in Doop. Read its `marketing` guide first.
+
+1. Duplicate the frame that fits the release: **01 Launch**, **02 Feature** when one change leads, or **03 Release notes** for a list of changes. Name it `Release · 0.3.0`.
+2. Keep the landscape format, 1600 × 900, and change the title and the module. Titles have six words or fewer.
+3. Export it as PNG at 1x to `releases/0.3.0/thumbnail.png`.
+
+**The notes** are for the people who use Chef. Start with the thumbnail and its alt text, then say in a sentence or two what the release brings, then list what people can now do. Leave out refactors, CI and commit titles: the workflow adds the list of pull requests and the downloads below the notes.
+
+```markdown
+![What’s new in 0.3: one line on what the picture says.](thumbnail.png)
+
+One or two sentences on the release.
+
+## New
+
+- **Find text in a conversation.** Press Ctrl+F, or Cmd+F on macOS.
+```
+
+Check the folder before you open the pull request. `bun run lint` checks every release too.
+
+```bash
+node tooling/release/check.mjs 0.3.0
+```
+
 ## What the workflow does
 
 `.github/workflows/release.yml`:
 
-1. `prepare` refuses any branch but `main`, a version that is not `X.Y.Z` or `X.Y.Z-pre`, and a tag that already exists.
+1. `prepare` refuses any branch but `main`, a version that is not `X.Y.Z` or `X.Y.Z-pre`, a tag that already exists, and a version without a [valid thumbnail and notes](#thumbnail-and-release-notes).
 2. `desktop` packages the desktop app with its own Node.js, [signs the macOS app](#sign-and-notarize-the-macos-app), starts it with `bootstrap.e2e.ts`, and packages the macOS daemon.
 3. `daemon` builds the Linux tarballs, installs one on each architecture and checks that it answers, then pushes the image by digest.
 4. `publish` tags the image and the commit, then creates the GitHub release.
@@ -39,10 +77,18 @@ A pull request that changes the packaging runs the same builds and publishes not
 | `Chef-linux-x64.tar.gz`                                   | Desktop app, Linux on x86-64                  |
 | `chef-daemon-{linux-x64,linux-arm64,darwin-arm64}.tar.gz` | [Daemon](../apps/daemon/README.md)            |
 | `install.sh`                                              | Installs or updates the daemon                |
+| `thumbnail.png`                                           | The picture at the top of the release         |
 | `SHA256SUMS`                                              | Checksums of the files above                  |
+| `release.json`                                            | Tells installed apps about the release        |
 | `ghcr.io/suiramdev/chef-daemon`                           | Daemon image, `linux/amd64` and `linux/arm64` |
 
 The newest stable release gets the image tags `X.Y.Z`, `X.Y`, `X` and `latest`. A pre-release, or a patch to an older version, gets only its own.
+
+## How installed apps update
+
+Every four hours, the desktop app reads `release.json` from the newest stable release. Pre-releases and patches to older versions are not offered. When the user accepts, it downloads the archive, checks it against `release.json`, replaces itself and restarts. An app signed with a Developer ID only accepts an update signed by the same team.
+
+An app that can't replace itself, for example because its folder is read-only, links to the GitHub release instead.
 
 ## Sign and notarize the macOS app
 

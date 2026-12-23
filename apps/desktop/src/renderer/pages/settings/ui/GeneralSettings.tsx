@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { SettingsPage, SettingsRow, SettingsSection, SettingsCard } from "./SettingsLayout";
+import { UpdateSettings } from "./UpdateSettings";
 
 export function GeneralSettings() {
   const { view } = useDesktopState();
@@ -151,6 +152,7 @@ export function GeneralSettings() {
           {announcement}
         </p>
       </SettingsSection>
+      <UpdateSettings />
     </SettingsPage>
   );
 }

@@ -86,8 +86,8 @@ export function Roles() {
     <section className={`${shared.wrap} ${shared.section}`}>
       <h2>One hat, any job</h2>
       <p className={`${shared.lead} ${styles.intro}`}>
-        Tell Chef what you need. It asks a question or two, then makes an agent with its own name,
-        job and look.
+        Tell Recruiter what you need. It asks a question or two, then makes an agent with its own
+        name, job and look.
       </p>
       <div ref={showcase} className={styles.showcase}>
         <div className={styles.stage} data-color={agent.color}>
@@ -95,7 +95,7 @@ export function Roles() {
             {agent.name}
           </p>
           <div className={styles.brief}>
-            <p className={`${shared.note} ${styles.briefLabel}`}>You tell Chef</p>
+            <p className={`${shared.note} ${styles.briefLabel}`}>You tell Recruiter</p>
             <p ref={request} className={shared.lead}>
               “{agent.request}”
             </p>

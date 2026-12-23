@@ -27,6 +27,7 @@ import { AddAgentDialog } from "../widgets/agent-form";
 import { Navigation } from "./Navigation";
 import { Notifications } from "./Notifications";
 import { PageTabBar, PageTabPanels, usePageTabsSync } from "./PageTabs";
+import { ReleaseToasts } from "./ReleaseToasts";
 import { UpdateSounds } from "./UpdateSounds";
 
 function useRemoteServers(): ReadonlyArray<ServerView> {
@@ -182,6 +183,7 @@ export function Layout() {
     <DesktopStateContext.Provider value={{ view, refresh, connectionLost, servers, server: null }}>
       <UpdateSounds />
       <Notifications />
+      <ReleaseToasts />
       <SidebarProvider className="h-svh">
         <button
           type="button"

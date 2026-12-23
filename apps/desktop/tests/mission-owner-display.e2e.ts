@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { missionTitle } from "./mission-sidebar";
-import { choosePi, withPiDesktop } from "./pi-fixture";
+import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
 import { lastUserText } from "./pi-model-server";
 
 const settled = (window: Page) =>
@@ -21,6 +21,8 @@ test("a mission's sidebar row and header show its owner agent, open the owner's 
     );
 
     const { window } = await pi.launch();
+
+    await createTeam(window);
 
     await window.emulateMedia({ reducedMotion: "reduce" });
 

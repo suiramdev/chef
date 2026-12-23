@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { missionTitle } from "./mission-sidebar";
-import { choosePi, withPiDesktop } from "./pi-fixture";
+import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
 import { lastUserText, messageText, type PiModelRequest } from "./pi-model-server";
 
 const systemOf = (request: PiModelRequest) =>
@@ -10,7 +10,7 @@ const systemOf = (request: PiModelRequest) =>
     .map(messageText)
     .join("\n");
 
-const persona = /You are (Lead|Dev|Reviewer|Dr\. Eggbot), /;
+const persona = /You are (Lead|Dev|Reviewer|Recruiter), /;
 
 test("the composers never pick an agent, so a mission from the home composer has no agent; right-clicking the mission and choosing Hand off gives it to an agent who answers from then on, and shows the change in the mission and the agent's chat; a mission without an owner never reads No agent", async () => {
   test.setTimeout(120_000);
@@ -40,6 +40,8 @@ test("the composers never pick an agent, so a mission from the home composer has
     );
 
     const { window } = await pi.launch();
+
+    await createTeam(window);
 
     await window.emulateMedia({ reducedMotion: "reduce" });
 

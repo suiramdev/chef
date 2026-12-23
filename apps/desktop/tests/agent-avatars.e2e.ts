@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 
-import { withPiDesktop } from "./pi-fixture";
+import { createTeam, withPiDesktop } from "./pi-fixture";
 import { lastUserText, messageText, type PiModelRequest } from "./pi-model-server";
 
 const speaksAsDev = (request: PiModelRequest) =>
@@ -16,6 +16,8 @@ test("an agent's avatar comes alive in the sidebar and on its page, follows what
     );
 
     const { window } = await pi.launch();
+
+    await createTeam(window);
 
     await window.emulateMedia({ reducedMotion: "no-preference" });
     const drawsLive = await window.evaluate(

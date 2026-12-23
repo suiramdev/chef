@@ -1,7 +1,7 @@
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Page } from "@playwright/test";
 
-import { withPiDesktop } from "./pi-fixture";
+import { createTeam, withPiDesktop } from "./pi-fixture";
 import { lastToolResult, lastUserText, messageText, type PiModelRequest } from "./pi-model-server";
 
 const systemOf = (request: PiModelRequest) =>
@@ -37,13 +37,15 @@ test("a mission owned by an agent waits on the user in the agent's chat, where i
 
     const { window, account } = await pi.launch();
 
+    await createTeam(window);
+
     await window.emulateMedia({ reducedMotion: "reduce" });
     const snapshot = await request(window, { type: "snapshot" });
 
     if (snapshot.type !== "snapshot") throw new Error("Expected a snapshot");
     const dev = snapshot.snapshot.bots.find((bot) => bot.name === "Dev");
 
-    if (!dev) throw new Error("Expected the starter agent Dev");
+    if (!dev) throw new Error("Expected the created agent Dev");
     const started = await request(window, {
       type: "start-mission",
       projectId: null,

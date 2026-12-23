@@ -5,13 +5,15 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 
 import { openInstalled } from "./desktop-fixture";
-import { withPiDesktop } from "./pi-fixture";
+import { createTeam, withPiDesktop } from "./pi-fixture";
 import { messageText } from "./pi-model-server";
 
 test("the Marketplace browses, searches and installs entries, removes an agent with its skills, and brings them back", async () => {
   test.setTimeout(150_000);
   await withPiDesktop(async (desktop, pi) => {
     const { window } = await pi.launch();
+
+    await createTeam(window);
     const shot = (name: string) => desktop.screenshot(test.info().outputPath(`${name}.png`));
 
     await window.emulateMedia({ reducedMotion: "reduce" });
@@ -53,7 +55,7 @@ test("the Marketplace browses, searches and installs entries, removes an agent w
 
     await page.getByRole("searchbox", { name: "Search the Marketplace" }).fill("design");
 
-    await expect(page.getByRole("list", { name: "Agents" })).toContainText("Dr. Eggbot");
+    await expect(page.getByRole("list", { name: "Agents" })).toContainText("Recruiter");
     await expect(page.getByRole("list", { name: "Skills" })).toContainText("frontend-design");
 
     await shot("search");
@@ -79,13 +81,13 @@ test("the Marketplace browses, searches and installs entries, removes an agent w
     await window.keyboard.press("Escape");
 
     await nav.getByRole("link", { name: "Agents", exact: true }).click();
-    await nav.getByRole("link", { name: "Dr. Eggbot", exact: true }).click();
+    await nav.getByRole("link", { name: "Recruiter", exact: true }).click();
 
     await expect(page.getByRole("list", { name: "Skills it uses" })).toContainText("pstack");
 
     await shot("agent-details");
 
-    await page.getByRole("button", { name: "More actions for Dr. Eggbot", exact: true }).click();
+    await page.getByRole("button", { name: "More actions for Recruiter", exact: true }).click();
     await window.getByRole("menuitem", { name: "Remove…", exact: true }).click();
 
     const confirm = window.getByRole("alertdialog");
@@ -94,10 +96,10 @@ test("the Marketplace browses, searches and installs entries, removes an agent w
     await shot("remove-agent");
     await confirm.getByRole("button", { name: "Remove", exact: true }).click();
 
-    await expect(nav.getByRole("link", { name: "Dr. Eggbot", exact: true })).toHaveCount(0);
+    await expect(nav.getByRole("link", { name: "Recruiter", exact: true })).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Install Dr. Eggbot", exact: true }).click();
-    const install = window.getByRole("form", { name: "Install Dr. Eggbot", exact: true });
+    await page.getByRole("button", { name: "Install Recruiter", exact: true }).click();
+    const install = window.getByRole("form", { name: "Install Recruiter", exact: true });
 
     await install.getByLabel("Name", { exact: true }).fill("dev");
 
@@ -131,7 +133,7 @@ test("a changed skill is marked as edited, and old Settings links open the Marke
     const page = window.getByRole("tabpanel", { name: "Marketplace" });
     const row = page.getByRole("listitem").filter({ hasText: "agent-designer" });
 
-    await expect(row).toContainText("Used by Dr. Eggbot");
+    await expect(row).toContainText("Used by Recruiter");
 
     await appendFile(
       path.join(
@@ -187,7 +189,9 @@ test("a changed skill is marked as edited, and old Settings links open the Marke
 
       await page.getByRole("tab", { name: /^Installed/ }).click();
 
-      await expect(page.getByRole("list", { name: "From the Marketplace" })).toContainText("Lead");
+      await expect(page.getByRole("list", { name: "From the Marketplace" })).toContainText(
+        "Recruiter",
+      );
     }
   });
 });
@@ -197,7 +201,7 @@ import { DatabaseSync } from "node:sqlite";
 const db = new DatabaseSync(process.argv[1]);
 db.exec("PRAGMA busy_timeout = 5000");
 db.exec("UPDATE marketplace_installs SET install_json = json_set(install_json, '$.version', '0.9.0') WHERE slug IN ('dr-eggbot', 'pstack')");
-db.exec("UPDATE bots SET instructions = 'only cooks.' WHERE name = 'Dr. Eggbot'");
+db.exec("UPDATE bots SET name = 'Dr. Eggbot', instructions = 'only cooks.' WHERE name = 'Recruiter'");
 db.close();
 `;
 
@@ -226,7 +230,7 @@ test("an update waits for the user, and reviewing it keeps the instructions they
     await openInstalled(window, "Agents");
     const page = window.getByRole("tabpanel", { name: "Marketplace" });
 
-    await expect(page.getByRole("status")).toContainText("Dr. Eggbot 2.0.0 is available");
+    await expect(page.getByRole("status")).toContainText("Recruiter 2.1.0 is available");
 
     await desktop.screenshot(test.info().outputPath("agents-update.png"));
     await page.getByRole("button", { name: "Review update", exact: true }).click();
@@ -241,7 +245,7 @@ test("an update waits for the user, and reviewing it keeps the instructions they
 
     await expect(page.getByRole("status")).toHaveCount(0);
 
-    await page.getByRole("link", { name: "Dr. Eggbot", exact: true }).click();
+    await page.getByRole("link", { name: "Recruiter", exact: true }).click();
 
     await expect(page.getByRole("heading", { name: "Your instructions" })).toBeVisible();
     await expect(page.getByText("only cooks.")).toBeVisible();
@@ -261,7 +265,7 @@ test("an update waits for the user, and reviewing it keeps the instructions they
   });
 });
 
-test("Dr. Eggbot loads its Marketplace skills in a conversation", async () => {
+test("Recruiter loads its Marketplace skills in a conversation", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (_desktop, pi) => {
     const { window } = await pi.launch();
@@ -272,7 +276,7 @@ test("Dr. Eggbot loads its Marketplace skills in a conversation", async () => {
       .getByRole("link", { name: "Marketplace", exact: true })
       .click();
 
-    await window.getByRole("link", { name: "Message Dr. Eggbot", exact: true }).click();
+    await window.getByRole("link", { name: "Message Recruiter", exact: true }).click();
 
     await window.getByLabel("Message", { exact: true }).fill("i need an agent");
     await window.keyboard.press("Enter");

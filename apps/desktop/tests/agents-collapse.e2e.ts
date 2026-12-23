@@ -9,15 +9,15 @@ test("the Agents section of the sidebar collapses and expands from its heading, 
     await window.emulateMedia({ reducedMotion: "reduce" });
     const sidebar = window.getByRole("navigation", { name: "Main", exact: true });
     const toggle = sidebar.getByRole("button", { name: "Agents", exact: true });
-    const dev = sidebar.getByRole("link", { name: /^Dev,/ });
+    const recruiter = sidebar.getByRole("link", { name: /^Recruiter,/ });
     const sidebarPanel = window.locator('[data-slot="sidebar-container"]');
 
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect(dev).toBeHidden();
+    await expect(recruiter).toBeHidden();
 
     await toggle.click();
 
-    await expect(dev).toBeVisible();
+    await expect(recruiter).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
 
     await desktop.screenshot(test.info().outputPath("agents-expanded.png"), sidebarPanel);
@@ -25,7 +25,7 @@ test("the Agents section of the sidebar collapses and expands from its heading, 
     await toggle.click();
 
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect(dev).toBeHidden();
+    await expect(recruiter).toBeHidden();
     await expect(sidebar.getByRole("button", { name: "Add agent", exact: true })).toBeVisible();
 
     await desktop.screenshot(test.info().outputPath("agents-collapsed.png"), sidebarPanel);
@@ -34,7 +34,7 @@ test("the Agents section of the sidebar collapses and expands from its heading, 
     await window.keyboard.press("Enter");
 
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await expect(dev).toBeVisible();
+    await expect(recruiter).toBeVisible();
 
     await desktop.close();
   });

@@ -7,7 +7,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { type DesktopFixture, withDesktop } from "./desktop-fixture";
 import { closeMissionSidebar } from "./mission-sidebar";
-import { piAccount } from "./pi-fixture";
+import { createTeam, piAccount } from "./pi-fixture";
 import { firstUserText, startPiModelServer, steps, submit } from "./pi-model-server";
 
 const captures = path.resolve(process.cwd(), "../website/src/assets/app");
@@ -249,6 +249,9 @@ test("the landing page shows the app as it is", async () => {
 
     const modelId = `anthropic/${model.id}`;
     const account = await piAccount(window, modelId);
+
+    await createTeam(window);
+
     const project = await request(window, {
       type: "create-project",
       name: "Cookbook",

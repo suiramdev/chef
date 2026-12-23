@@ -24,7 +24,7 @@ export default defineConfig({
       externalizeDeps: false,
       outDir: "dist/main",
       rollupOptions: {
-        external: ["bufferutil", "utf-8-validate"],
+        external: ["bufferutil", "original-fs", "utf-8-validate"],
       },
     },
   },

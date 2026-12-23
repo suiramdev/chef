@@ -25,91 +25,26 @@
   ],
   "agents": [
     {
-      "slug": "lead",
-      "name": "Lead",
-      "title": "Team lead",
-      "summary": "Plans the work and hands it to other agents",
-      "description": "The main agent you talk to: it plans the work and dispatches it to the other agents.",
-      "category": "planning",
-      "version": "1.1.0",
-      "author": "Chef",
-      "license": "MIT",
-      "default": true,
-      "avatar": "fox",
-      "focused": false,
-      "requires": [],
-      "builtinSkills": [],
-      "succeeds": {
-        "name": "Lead",
-        "digests": [
-          "40a3c1f1b2d1b22c4e8db564443829116694e8d32ff294e91b508e3b786e256d",
-          "1a5868a344e7b06d2bfd58d3ade7ac62e766312a46aac9f1181d819e73ee7f9a",
-          "3935ffb861f157bc596a965b99c43ae48ec072252bb08aec385ccb5cc486f837",
-          "970bfdf6feac08b4330cb46cc922775c9dd03672d44d84e78599fcd0f730101e"
-        ]
-      }
-    },
-    {
-      "slug": "dev",
-      "name": "Dev",
-      "title": "Software developer",
-      "summary": "Implements features and fixes bugs",
-      "description": "Implements features and fixes bugs across the codebase.",
-      "category": "coding",
-      "version": "1.0.0",
-      "author": "Chef",
-      "license": "MIT",
-      "default": true,
-      "avatar": "pup",
-      "focused": false,
-      "requires": [],
-      "builtinSkills": [],
-      "succeeds": {
-        "name": "Dev",
-        "digests": [
-          "bffed859520e13e541313c11d09b78a220b755a2e3e1384642ebc2ef397197f1",
-          "f01ee8ae22d29d38d2dbb78707cd7a437ff8e70cda50f524f34546a40ed35d0b"
-        ]
-      }
-    },
-    {
-      "slug": "reviewer",
-      "name": "Reviewer",
-      "title": "Code reviewer",
-      "summary": "Finds bugs in a change without editing it",
-      "description": "Reviews changes for bugs, regressions and missing tests without editing them.",
-      "category": "coding",
-      "version": "1.0.0",
-      "author": "Chef",
-      "license": "MIT",
-      "default": true,
-      "avatar": "alien",
-      "focused": false,
-      "requires": [],
-      "builtinSkills": [],
-      "succeeds": {
-        "name": "Reviewer",
-        "digests": [
-          "a5924458d80f492d74563c856b57588696cc62940b8aece0905e8e391577e0b5",
-          "0bd7bab714105d31da9d45245e919cc124164c50c02f340cbb764302fbdfebba"
-        ]
-      }
-    },
-    {
       "slug": "dr-eggbot",
-      "name": "Dr. Eggbot",
+      "name": "Recruiter",
       "title": "Agent designer",
       "summary": "Designs an agent for a job you describe",
-      "description": "Designs agents with one job, one voice and a clear list of what they must not do. Call on it to create, tighten or fix an agent.",
+      "description": "Designs high-quality agents. Asks a few preference questions, then creates them, each with one job, one voice and explicit anti-jobs.",
       "category": "agent-design",
-      "version": "2.0.0",
-      "author": "Chef",
-      "license": "MIT",
+      "version": "2.1.0",
+      "author": "Lauren Tan (poteto), adapted by Chef",
+      "license": "Not stated",
       "default": true,
       "avatar": "chick",
       "focused": true,
-      "requires": ["agent-designer", "eggbot-getting-started", "working-with-teammates", "pstack"],
+      "requires": [
+        "agent-designer",
+        "recruiter-getting-started",
+        "working-with-teammates",
+        "pstack"
+      ],
       "builtinSkills": ["manage-agents"],
+      "previousNames": ["Dr. Eggbot"],
       "succeeds": {
         "name": "Eggbot",
         "digests": ["464b9d4af5a932b44e4bc6d33dbd3e0244382a42ce5a0ab1e3858dde3e963a6e"]
@@ -122,14 +57,14 @@
       "summary": "The checklist for a good agent",
       "description": "Takes an agent from a rough idea to a checked profile: one job, what it must not do, its voice, and only the skills it needs.",
       "category": "agent-design",
-      "version": "1.0.0",
-      "author": "Chef",
-      "license": "MIT"
+      "version": "1.1.0",
+      "author": "Lauren Tan (poteto), adapted by Chef",
+      "license": "Not stated"
     },
     {
-      "slug": "eggbot-getting-started",
+      "slug": "recruiter-getting-started",
       "summary": "A short tour of designing agents",
-      "description": "How Dr. Eggbot opens its first conversation with you: what it asks, what it offers and when it stops asking.",
+      "description": "How Recruiter opens its first conversation with you: what it asks, what it offers and when it stops asking.",
       "category": "agent-design",
       "version": "1.0.0",
       "author": "Chef",

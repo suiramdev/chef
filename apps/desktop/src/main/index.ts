@@ -42,6 +42,7 @@ import {
   type ServerInfo,
   Servers,
 } from "./servers";
+import { type AppUpdate, startUpdates, type Updates } from "./updates";
 
 const pending = new Map<
   string,
@@ -98,7 +99,11 @@ function connectionState(): ConnectionState {
 
 function broadcast(
   channel: string,
-  payload: ConnectionState | ReadonlyArray<ServerInfo> | { serverId: string; push: Push },
+  payload:
+    | AppUpdate
+    | ConnectionState
+    | ReadonlyArray<ServerInfo>
+    | { serverId: string; push: Push },
 ): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.webContents.isDestroyed()) window.webContents.send(channel, payload);
@@ -141,6 +146,7 @@ const tokenVault = {
 };
 
 let servers: Servers | undefined;
+let updates: Updates | undefined;
 
 function serverList(): ReadonlyArray<ServerInfo> {
   return [localServer(), ...(servers?.list() ?? [])];
@@ -434,13 +440,19 @@ function daemonListening(address: string): Promise<boolean> {
 
 async function stopStaleDaemon(): Promise<void> {
   if (app.isPackaged) return;
-  const lockPath = path.join(dataDirectory(), "daemon.lock");
   const [entry, lock] = await Promise.all([
     stat(daemonEntry()),
-    stat(lockPath).catch(() => undefined),
+    stat(path.join(dataDirectory(), "daemon.lock")).catch(() => undefined),
   ]);
 
-  if (!lock || lock.mtimeMs >= entry.mtimeMs) return;
+  if (lock && lock.mtimeMs < entry.mtimeMs) await stopDaemon();
+}
+
+async function stopDaemon(): Promise<void> {
+  const lockPath = path.join(dataDirectory(), "daemon.lock");
+  const lock = await stat(lockPath).catch(() => undefined);
+
+  if (!lock) return;
   // SAFETY: only a listening daemon proves the lock's PID is still a Chef daemon; never kill on a stale PID.
   if (!(await daemonListening(daemonSocketPath()))) return;
   const pid = Number(await readFile(lockPath, "utf8"));
@@ -579,6 +591,7 @@ function createWindow(): void {
     });
 
     if (choice === 1) event.preventDefault();
+    else updates?.cancelInstall();
   });
 
   window.webContents.on("will-navigate", (event) => event.preventDefault());
@@ -758,6 +771,15 @@ void app.whenReady().then(async () => {
   await servers
     .load()
     .catch((error: Error) => console.warn("Could not read the list of servers:", error.message));
+
+  updates = await startUpdates({
+    file: path.join(app.getPath("userData"), "updates.json"),
+    dataDirectory: dataDirectory(),
+    publish: (update) => broadcast("chef:app-update-changed", update),
+    stopDaemon: async () => {
+      if (environment && !environment.managed) await stopDaemon();
+    },
+  });
 
   createWindow();
   app.on("activate", () => {

@@ -47,7 +47,7 @@ const systemOf = (context: Context) => {
 const speakerOf = (context: Context) => {
   const system = systemOf(context);
 
-  for (const name of ["Lead", "Dev", "Reviewer", "Dr. Eggbot"])
+  for (const name of ["Lead", "Dev", "Reviewer", "Recruiter"])
     if (system.includes(`You are ${name}, `)) return name;
 
   return "Pi";

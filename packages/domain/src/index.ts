@@ -2501,6 +2501,7 @@ export const MarketplaceManifest = Schema.Struct({
   agents: Schema.Array(
     Schema.Struct({
       ...MarketplaceAgentEntry.fields,
+      previousNames: Schema.optional(Schema.Array(BotName)),
       succeeds: Schema.optional(
         Schema.Struct({ name: BotName, digests: Schema.Array(Schema.String) }),
       ),

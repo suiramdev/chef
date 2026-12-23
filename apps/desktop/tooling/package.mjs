@@ -11,6 +11,8 @@ import { bundleNode } from "@chef/daemon/tooling/bundle-node";
 import { stageDaemonRuntime } from "@chef/daemon/tooling/stage-runtime";
 import { packager } from "@electron/packager";
 
+import { bundleRelease } from "./bundle-release.mjs";
+
 const desktopDir = fileURLToPath(new URL("../", import.meta.url));
 const desktopRequire = createRequire(path.join(desktopDir, "package.json"));
 const uiDir = path.resolve(desktopDir, "../../packages/ui");
@@ -124,6 +126,8 @@ try {
 
   if (process.env.CHEF_BUNDLE_NODE === "1") daemonResources.push(await bundleNode(resourcesDir));
 
+  const releaseResources = await bundleRelease(desktopManifest.version, resourcesDir);
+
   const outputPaths = await packager({
     dir: appDir,
     name: "Chef",
@@ -145,7 +149,7 @@ try {
     out: path.join(desktopDir, "out"),
     overwrite: true,
     tmpdir: path.join(stagingDir, "electron"),
-    extraResource: daemonResources,
+    extraResource: [...daemonResources, ...releaseResources],
   });
 
   for (const outputPath of outputPaths) console.log(`Packaged Chef: ${outputPath}`);

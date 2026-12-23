@@ -83,8 +83,8 @@ await Effect.runPromise(
             const seeded = snapshotOf(yield* client.request({ type: "snapshot" }));
             assert.deepEqual(
               names(seeded.bots),
-              ["Lead", "Dev", "Reviewer", "Dr. Eggbot"],
-              "a new database starts with the starter agents",
+              ["Recruiter"],
+              "a new database starts with Recruiter alone",
             );
 
             assert.ok(
@@ -101,15 +101,15 @@ await Effect.runPromise(
 
             assert.deepEqual(
               seeded.bots.map((bot) => bot.avatar),
-              ["fox", "pup", "alien", "chick"],
-              "each starter agent wears an avatar of its own",
+              ["chick"],
+              "Recruiter wears its own avatar",
             );
 
             assert.equal(seeded.defaultBotId, seeded.bots[0]?.id);
             assert.deepEqual(
               seeded.bots.map((bot) => bot.skills.type),
-              ["all", "all", "all", "selected"],
-              "Lead is the default, and Dr. Eggbot loads only the skills its job needs",
+              ["selected"],
+              "Recruiter is the default, and loads only the skills its job needs",
             );
 
             for (const starter of seeded.bots)
@@ -119,7 +119,7 @@ await Effect.runPromise(
 
             const watcher = yield* daemon.unix();
             const empty = snapshotOf(yield* client.request({ type: "snapshot" }));
-            assert.deepEqual(empty.bots, [], "deleted starters leave the list");
+            assert.deepEqual(empty.bots, [], "a deleted starter leaves the list");
             assert.equal(empty.defaultBotId, null);
 
             const created = yield* client.request({
@@ -130,13 +130,9 @@ await Effect.runPromise(
 
             assert.ok(created.type === "bot", JSON.stringify(created));
             const dev = created.bot;
-            assert.equal(
-              dev.name,
-              "Dev",
-              "the name is trimmed, and a deleted starter's name is free",
-            );
+            assert.equal(dev.name, "Dev", "the name is trimmed");
 
-            assert.equal(dev.position, 4, "a new bot goes after the deleted starters");
+            assert.equal(dev.position, 1, "a new bot goes after the deleted starter");
             assert.equal(dev.archivedAt, null);
 
             const pushed = yield* nthPush(watcher, 1);
@@ -166,7 +162,7 @@ await Effect.runPromise(
 
             const ops = yield* client.request({ type: "create-bot", ...devops });
             assert.ok(ops.type === "bot");
-            assert.equal(ops.bot.position, 5, "a new bot goes last");
+            assert.equal(ops.bot.position, 2, "a new bot goes last");
             assert.deepEqual(ops.bot.availability, { type: "outside-projects" });
 
             const third = yield* client.request({
@@ -177,7 +173,7 @@ await Effect.runPromise(
             });
 
             assert.ok(third.type === "bot");
-            assert.equal(third.bot.position, 6, "positions stay dense");
+            assert.equal(third.bot.position, 3, "positions stay dense");
 
             const reordered = snapshotOf(
               yield* client.request({
@@ -286,7 +282,7 @@ await Effect.runPromise(
             assert.deepEqual(
               names(restored.bots),
               ["Dev", "Ops"],
-              "order survives a restart, and deleted starters are never seeded again",
+              "order survives a restart, and a deleted starter is never seeded again",
             );
 
             assert.equal(restored.bots[0]?.title, "Staff engineer", "patches survive a restart");

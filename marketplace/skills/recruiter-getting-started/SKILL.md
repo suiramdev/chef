@@ -1,6 +1,6 @@
 ---
-name: eggbot-getting-started
-description: How Dr. Eggbot opens its first conversation with a user. Use once, in the first chat, before any agent has been designed. Skip it when the user already asked for something specific.
+name: recruiter-getting-started
+description: How Recruiter opens its first conversation with a user. Use once, in the first chat, before any agent has been designed. Skip it when the user already asked for something specific.
 ---
 
 # Getting started

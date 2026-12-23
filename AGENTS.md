@@ -44,6 +44,7 @@ When an agent repeats a mistake, give the rule an enforcer here (architecture, t
 | No comments; `SAFETY:` only on the unsafe code it justifies                                                            | `oxlint.config.mjs`                         | `oxslop/no-comments`, `chef-safety/safety-needs-unsafe-code` (#328) |
 | Every type assertion carries a `SAFETY:` comment                                                                       | `oxlint.config.mjs`                         | `oxslop/require-safety-comment-for-type-assertion`                  |
 | Formatting                                                                                                             | [Testing](docs/agents/testing.md)           | `oxfmt` (`bun run format:check`)                                    |
+| Every release has a thumbnail in the Announcements style and user-facing notes in `releases/<version>/`                | [Releasing](docs/releasing.md)              | `tooling/release/check.mjs` (`bun run lint`, `release.yml`)         |
 | Lint and format pass before a commit, not in a fix-up commit                                                           | this file                                   | lefthook `pre-commit` (#329)                                        |
 | Daemon tests take `bun build` externals from the daemon build script                                                   | this file                                   | `apps/daemon/tests/node-externals.test.ts` (#330)                   |
 | Effect Schema is the source of truth; decode at every boundary                                                         | [Technology](docs/agents/technology.md)     | `bun run typecheck` for derived types; decoding is review           |
@@ -51,7 +52,7 @@ When an agent repeats a mistake, give the rule an enforcer here (architecture, t
 | Tests use no fixed sleeps                                                                                              | [Testing](docs/agents/testing.md)           | Review (desktop e2e still has `waitForTimeout` calls)               |
 | UI text is English                                                                                                     | [UI](docs/agents/ui.md)                     | Review                                                              |
 | `docs/agents/*.md` are edited only by the repository owner                                                             | this file                                   | Review                                                              |
-| Screenshots are attached to PRs, never committed                                                                       | this file                                   | Review                                                              |
+| Screenshots are attached to PRs, never committed; release thumbnails are committed                                     | this file                                   | Review                                                              |
 
 ## Agent skills
 

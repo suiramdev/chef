@@ -3,36 +3,57 @@ import { randomUUID } from "node:crypto";
 import { type Bot, MarketplaceManifest } from "@chef/domain";
 import { Schema } from "effect";
 
-import dev from "../../../../marketplace/agents/dev.md" with { type: "text" };
-import drEggbot from "../../../../marketplace/agents/dr-eggbot.md" with { type: "text" };
-import lead from "../../../../marketplace/agents/lead.md" with { type: "text" };
-import reviewer from "../../../../marketplace/agents/reviewer.md" with { type: "text" };
+import recruiter from "../../../../marketplace/agents/dr-eggbot.md" with { type: "text" };
 import catalog from "../../../../marketplace/catalog.json";
-
-const instructions = new Map([
-  ["lead", lead],
-  ["dev", dev],
-  ["reviewer", reviewer],
-  ["dr-eggbot", drEggbot],
-]);
 
 const { agents } = Schema.decodeUnknownSync(MarketplaceManifest)(catalog);
 
+const team = [
+  {
+    name: "Lead",
+    title: "Team lead",
+    description: "Plans the work and hands it to the other agents.",
+    instructions: "Plan the work and hand each piece to the agent best suited for it.",
+    avatar: "fox",
+    skills: { type: "all" },
+  },
+  {
+    name: "Dev",
+    title: "Software developer",
+    description: "Implements features and fixes bugs across the codebase.",
+    instructions: "Keep changes small, and verify them before you report back.",
+    avatar: "pup",
+    skills: { type: "all" },
+  },
+  {
+    name: "Reviewer",
+    title: "Code reviewer",
+    description: "Reviews changes for bugs without editing them.",
+    instructions: "Report concrete findings, most severe first. Do not edit files.",
+    avatar: "alien",
+    skills: { type: "all" },
+  },
+] as const;
+
+const listed = agents.map(({ name, title, description, avatar, builtinSkills }) => ({
+  name,
+  title,
+  description,
+  instructions: recruiter.trim(),
+  avatar,
+  skills: { type: "selected", names: builtinSkills } as const,
+}));
+
 export const starterAgents = (): ReadonlyArray<Omit<Bot, "position">> =>
-  agents.map((agent) => ({
+  [...team, ...listed].map((agent) => ({
+    ...agent,
     id: randomUUID(),
-    name: agent.name,
-    title: agent.title,
-    description: agent.description,
-    instructions: (instructions.get(agent.slug) ?? agent.description).trim(),
     image: null,
-    avatar: agent.avatar,
     harnessId: "pi",
     agentAccountId: null,
     model: null,
     effort: null,
     approvalMode: "auto",
-    skills: agent.focused ? { type: "selected", names: agent.builtinSkills } : { type: "all" },
     mcpServers: [],
     availability: { type: "everywhere" },
     createdAt: new Date().toISOString(),

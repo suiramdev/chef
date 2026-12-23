@@ -9,7 +9,7 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Page } from "@playwright/test";
 
 import { missionSidebar, openMissionTool } from "./mission-sidebar";
-import { withPiDesktop } from "./pi-fixture";
+import { createTeam, withPiDesktop } from "./pi-fixture";
 import { lastUserText } from "./pi-model-server";
 
 function git(repository: string, ...args: string[]) {
@@ -154,6 +154,8 @@ test("with Watch pull requests on, a failing check wakes the mission's owner, sh
 
       const { window, account } = await pi.launch({ CHEF_PULL_REQUEST_WATCH_INTERVAL_MS: "1000" });
 
+      await createTeam(window);
+
       await window.emulateMedia({ reducedMotion: "reduce" });
 
       const created = await request(window, {
@@ -165,7 +167,7 @@ test("with Watch pull requests on, a failing check wakes the mission's owner, sh
       if (created.type !== "project-created") throw new Error("Expected a Project");
       const dev = created.snapshot.bots.find((bot) => bot.name === "Dev");
 
-      if (!dev) throw new Error("Expected the starter agent Dev");
+      if (!dev) throw new Error("Expected the created agent Dev");
       const started = await request(window, {
         type: "start-mission",
         projectId: created.projectId,

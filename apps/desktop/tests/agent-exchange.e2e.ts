@@ -1,7 +1,7 @@
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Page } from "@playwright/test";
 
-import { withPiDesktop } from "./pi-fixture";
+import { createTeam, withPiDesktop } from "./pi-fixture";
 import { messageText, type PiModelRequest, type PiTurn } from "./pi-model-server";
 
 const systemOf = (request: PiModelRequest) =>
@@ -44,6 +44,8 @@ test("messages an agent sends to another agent fold into its chain of thought, e
 
     const { window } = await pi.launch();
 
+    await createTeam(window);
+
     await window.emulateMedia({ reducedMotion: "reduce" });
 
     const snapshot = await request(window, { type: "snapshot" });
@@ -51,7 +53,7 @@ test("messages an agent sends to another agent fold into its chain of thought, e
     if (snapshot.type !== "snapshot") throw new Error("Expected a snapshot");
     const lead = snapshot.snapshot.bots.find((bot) => bot.name === "Lead");
 
-    if (!lead) throw new Error("Expected the starter agents");
+    if (!lead) throw new Error("Expected the created agents");
 
     await window.evaluate((id) => {
       location.hash = `/agents/${id}`;

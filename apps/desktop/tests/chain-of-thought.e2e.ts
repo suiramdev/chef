@@ -5,7 +5,7 @@ import path from "node:path";
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { choosePi, withPiDesktop } from "./pi-fixture";
+import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
 import { steps } from "./pi-model-server";
 
 function request(window: Page, command: Command): Promise<Reply> {
@@ -100,6 +100,8 @@ test("the chain of thought shows only the action in progress while the agent wor
 
       const { window } = await pi.launch({ OPENAI_API_KEY: "sk-fixture" });
 
+      await createTeam(window);
+
       await window.emulateMedia({ reducedMotion: "reduce" });
 
       const project = await request(window, {
@@ -128,7 +130,7 @@ test("the chain of thought shows only the action in progress while the agent wor
       const lead = project.snapshot.bots.find((bot) => bot.name === "Lead");
       const account = project.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
 
-      if (!lead || !account) throw new Error("Expected the starter Lead agent and Pi");
+      if (!lead || !account) throw new Error("Expected the created Lead agent and Pi");
 
       const started = await request(window, {
         type: "start-mission",

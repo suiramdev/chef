@@ -2,7 +2,7 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
-import { withPiDesktop } from "./pi-fixture";
+import { createTeam, withPiDesktop } from "./pi-fixture";
 
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -20,6 +20,8 @@ test("Shift+click selects sidebar rows of every type, and the context menu acts 
   test.setTimeout(150_000);
   await withPiDesktop(async (desktop, pi) => {
     const { window, account } = await pi.launch();
+
+    await createTeam(window);
 
     const capture = async (file: string) => {
       await window.waitForFunction(() =>

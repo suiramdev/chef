@@ -85,6 +85,7 @@ import {
 import { Match, Schema } from "effect";
 
 import { requestCache } from "../lib/request-cache";
+import { AppUpdate, decodeAppUpdate, decodeUpdatedRelease, UpdatedRelease } from "./app-update";
 import {
   decodeServer,
   decodeServers,
@@ -111,6 +112,8 @@ export {
   type ServerInfo,
   type ServerStatus,
 } from "./servers";
+
+export type { AppUpdate, UpdatedRelease } from "./app-update";
 
 export type ConnectionState = {
   connected: boolean;
@@ -175,6 +178,12 @@ declare global {
       onAgentAccountLogin(listener: (login: AgentAccountLogin) => void): () => void;
       onRemoteAccessChange(listener: (push: RemoteAccessPush) => void): () => void;
       onConnectionChange(listener: (state: ConnectionState) => void): () => void;
+      appUpdate(): Promise<typeof AppUpdate.Encoded>;
+      onAppUpdateChange(listener: (update: typeof AppUpdate.Encoded) => void): () => void;
+      checkForAppUpdate(): void;
+      applyAppUpdate(): void;
+      updatedRelease(): Promise<typeof UpdatedRelease.Encoded | null>;
+      acknowledgeUpdatedRelease(): void;
     };
   }
 }
@@ -1083,6 +1092,14 @@ export const desktop = {
     onServerPush(({ serverId, push }) => {
       if (push.type === "snapshot-changed") listener(serverId, push.snapshot);
     }),
+  appUpdate: async (): Promise<AppUpdate> => decodeAppUpdate(await window.chef.appUpdate()),
+  onAppUpdateChange: (listener: (update: AppUpdate) => void): (() => void) =>
+    window.chef.onAppUpdateChange((update) => listener(decodeAppUpdate(update))),
+  checkForAppUpdate: (): void => window.chef.checkForAppUpdate(),
+  applyAppUpdate: (): void => window.chef.applyAppUpdate(),
+  updatedRelease: async (): Promise<UpdatedRelease | null> =>
+    decodeUpdatedRelease(await window.chef.updatedRelease()),
+  acknowledgeUpdatedRelease: (): void => window.chef.acknowledgeUpdatedRelease(),
 };
 
 export function userMessage(cause: unknown): string {

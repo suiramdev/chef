@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { choosePi, withPiDesktop } from "./pi-fixture";
+import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
 import { lastUserText, messageText, type PiModelRequest } from "./pi-model-server";
 
 const systemOf = (request: PiModelRequest) =>
@@ -15,7 +15,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     pi.server.script(
       (request) =>
         request.kind === "conversation" &&
-        !/You are (Lead|Dev|Reviewer|Dr\. Eggbot), /.test(systemOf(request)) &&
+        !/You are (Lead|Dev|Reviewer|Recruiter), /.test(systemOf(request)) &&
         lastUserText(request).includes("fixture:agents"),
       () => ({ text: "The pantry is tidy." }),
     );
@@ -31,7 +31,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     pi.server.script(
       (request) =>
         request.kind === "conversation" &&
-        !/You are (Lead|Dev|Reviewer|Dr\. Eggbot), /.test(systemOf(request)) &&
+        !/You are (Lead|Dev|Reviewer|Recruiter), /.test(systemOf(request)) &&
         lastUserText(request).includes("Message from Dev:"),
       () => ({ text: "Thanks, Dev." }),
     );
@@ -45,19 +45,25 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     const avatarOf = (row: ReturnType<typeof agentRow>) =>
       row.locator('[data-slot="agent-avatar"]');
 
-    const starters = ["Lead", "Dev", "Reviewer", "Dr. Eggbot"];
+    const team = ["Lead", "Dev", "Reviewer"];
 
-    await expect(agentRow("Lead")).toHaveCount(0);
+    await expect(agentRow("Recruiter")).toHaveCount(0);
 
     await sidebar.getByRole("button", { name: "Agents", exact: true }).click();
 
-    for (const name of starters) await expect(agentRow(name)).toBeVisible();
+    await expect(agentRow("Recruiter")).toBeVisible();
 
-    const starterAvatars = await Promise.all(
-      starters.map((name) => avatarOf(agentRow(name)).getAttribute("data-avatar")),
+    for (const name of team) await expect(agentRow(name)).toHaveCount(0);
+
+    await createTeam(window);
+
+    for (const name of [...team, "Recruiter"]) await expect(agentRow(name)).toBeVisible();
+
+    const avatars = await Promise.all(
+      [...team, "Recruiter"].map((name) => avatarOf(agentRow(name)).getAttribute("data-avatar")),
     );
 
-    expect(new Set(starterAvatars).size, "each starter agent has an avatar of its own").toBe(4);
+    expect(new Set(avatars).size, "each agent has an avatar of its own").toBe(4);
 
     await desktop.screenshot(test.info().outputPath("agents-sidebar.png"));
 
@@ -110,9 +116,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     const suggested = await preview.getAttribute("data-avatar");
 
-    expect(starterAvatars, "a new agent starts with an avatar nobody wears").not.toContain(
-      suggested,
-    );
+    expect(avatars, "a new agent starts with an avatar nobody wears").not.toContain(suggested);
 
     await adding.getByRole("button", { name: "Random", exact: true }).click();
 
@@ -285,7 +289,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     const agentRequests = pi.server
       .conversationRequests()
-      .filter((request) => /You are (Lead|Dev|Reviewer|Dr\. Eggbot), /.test(systemOf(request)));
+      .filter((request) => /You are (Lead|Dev|Reviewer|Recruiter), /.test(systemOf(request)));
 
     expect(agentRequests.length, "the mentioned agent gets a turn").toBeGreaterThan(0);
     expect(
@@ -302,6 +306,8 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 test("right-clicking an agent in the sidebar or Settings opens a menu that edits or deletes it", async () => {
   await withPiDesktop(async (desktop, pi) => {
     const { window } = await pi.launch();
+
+    await createTeam(window);
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     const sidebar = window.getByRole("navigation", { name: "Main", exact: true });

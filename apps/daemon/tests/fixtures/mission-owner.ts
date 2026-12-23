@@ -51,7 +51,7 @@ const systemOf = (context: Context) => {
 const speakerOf = (context: Context) => {
   const system = systemOf(context);
 
-  for (const name of ["Lead", "Dev", "Reviewer", "Dr. Eggbot"])
+  for (const name of ["Lead", "Dev", "Reviewer", "Recruiter"])
     if (system.includes(`You are ${name}, `)) return name;
 
   return "Pi";
@@ -232,7 +232,7 @@ await runPromise(
             assert.equal(requests.at(-1)?.speaker, "Pi");
             assert.doesNotMatch(
               requests.at(-1)?.system ?? "",
-              /You are (Lead|Dev|Reviewer|Dr\. Eggbot), |owns this Chef mission/,
+              /You are (Lead|Dev|Reviewer|Recruiter), |owns this Chef mission/,
               "plain Pi runs with no agent persona",
             );
 

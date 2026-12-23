@@ -38,7 +38,7 @@ tar -xzf Chef-linux-x64.tar.gz
 
 Then sign in to a model provider in **Settings > Models**, add a project and start your first mission.
 
-Chef does not update itself: download the new release to update. To run only the daemon on a server, see the [daemon guide](apps/daemon/README.md#install).
+Chef tells you when a new version is out, and updates itself from the notification or from **Settings > General**. To run only the daemon on a server, see the [daemon guide](apps/daemon/README.md#install).
 
 ## Contributing
 

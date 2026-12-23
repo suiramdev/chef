@@ -67,6 +67,7 @@ jobs:
             echo "::error::v$VERSION already exists"
             exit 1
           fi
+          node tooling/release/check.mjs "$VERSION"
           tags="$(git -c versionsort.suffix=- tag --list 'v*' --sort=-v:refname)"
           stable="$(grep -v -- - <<< "$tags" || true)"
           newest=false
@@ -368,13 +369,18 @@ jobs:
           pattern: digests-*
           merge-multiple: true
 
-      - name: Add the install script and the checksums
+      # Installed apps read release.json to find an update and check its download.
+      - name: Add the install script, the thumbnail, the checksums and the update feed
         run: |
-          cp apps/daemon/install.sh "$RUNNER_TEMP/assets/"
+          node tooling/release/check.mjs "$VERSION"
+          cp apps/daemon/install.sh "releases/$VERSION/thumbnail.png" "$RUNNER_TEMP/assets/"
           cd "$RUNNER_TEMP/assets"
           sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
           mv "$RUNNER_TEMP/SHA256SUMS" .
           cat SHA256SUMS
+          jq -Rn --arg version "$VERSION" \
+            '{version: $version, files: ([inputs | split("  ") | {(.[1]): .[0]}] | add)}' \
+            SHA256SUMS > release.json
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -409,7 +415,10 @@ jobs:
 
       - name: Create the GitHub release
         run: |
+          thumbnail="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/thumbnail.png"
           {
+            sed "1s|(thumbnail.png)|($thumbnail)|" "releases/$VERSION/notes.md"
+            echo
             echo "## Download"
             echo
             echo "| | File |"
