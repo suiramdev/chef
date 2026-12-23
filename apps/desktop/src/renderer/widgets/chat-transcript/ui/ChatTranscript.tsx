@@ -267,7 +267,11 @@ const TranscriptMessage = memo(function TranscriptMessage({
                 ) : undefined,
               continued,
               avatar: avatar ? (
-                <AgentAvatarBadge avatar={avatar} className="size-5.5" />
+                <AgentAvatarBadge
+                  avatar={avatar}
+                  mood={live ? "working" : undefined}
+                  className="size-5.5"
+                />
               ) : (
                 <span className="grid size-5.5 place-items-center rounded-full bg-muted text-muted-foreground">
                   <span className="text-xs font-semibold">{label.slice(0, 1).toUpperCase()}</span>

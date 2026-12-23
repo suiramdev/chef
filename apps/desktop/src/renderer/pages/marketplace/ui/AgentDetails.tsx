@@ -82,7 +82,7 @@ function Details({ catalog, agent }: { catalog: MarketplaceCatalog; agent: Marke
           <BackLabel>Agents</BackLabel>
         </Link>
       }
-      media={<EntryAvatar avatar={bot?.avatar ?? agent.avatar} large />}
+      media={<EntryAvatar avatar={bot?.avatar ?? agent.avatar} installing={busy} large />}
       name={bot?.name ?? agent.name}
       badges={install && install.edited.length > 0 && <Badge variant="outline">Edited</Badge>}
       summary={bot?.title ?? agent.title}

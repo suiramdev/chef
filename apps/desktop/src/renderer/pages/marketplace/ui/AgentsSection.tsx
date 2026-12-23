@@ -18,7 +18,8 @@ import { useState } from "react";
 
 import { DeleteAgentDialog } from "../../../features/manage-agent";
 import { useDesktopState } from "../../../shared/api";
-import { AgentAvatar } from "../../../shared/ui/agent-avatar";
+import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
+import { addAgent } from "../../../widgets/agent-form";
 import { type AgentInstall, editedText, matches, outdated } from "../lib/entries";
 import type { SectionSearch } from "../lib/search";
 import { ready, useMarketplaceStore } from "../model/store";
@@ -42,7 +43,7 @@ export function MarketplaceAgents({ search }: { search: SectionSearch }) {
       search={search}
       installedCount={agents.length}
       add={
-        <Button variant="outline" render={<Link to="/settings/agents/new" />}>
+        <Button type="button" variant="outline" onClick={addAgent}>
           <IconPlusMedium data-icon="inline-start" aria-hidden="true" />
           New agent
         </Button>
@@ -76,7 +77,7 @@ function DesignerBanner({ catalog, slug }: { catalog: MarketplaceCatalog; slug: 
       aria-label={agent.name}
       className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl bg-muted px-6 py-5"
     >
-      <AgentAvatar avatar={agent.avatar} className="size-16 shrink-0" />
+      <AgentAvatarBadge avatar={agent.avatar} mood="idle" large className="size-16" />
       <div className="min-w-56 flex-1">
         <h2 className="text-base font-semibold">Need an agent that isn’t here?</h2>
         <p className="text-sm text-muted-foreground">

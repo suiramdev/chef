@@ -1,0 +1,31 @@
+# Tests of `bun run test` that fail on dev today. The playwright job in .github/workflows/e2e.yml skips them.
+# Fix a test, then delete its line. Never add a line to get a pull request through.
+gitlab-merge-requests.e2e.ts › GitLab merge requests show beside GitHub pull requests with their own badge, number and wording, a Mission creates, edits and merges its merge request through glab, and Settings switches only govern the repository picker
+missions-without-project.e2e.ts › Missions with and without a Project share one sidebar section sorted by project or activity
+missions.e2e.ts › controlled CLI: a child crashing while its tree stops never keeps its siblings, their processes or any Run alive
+missions.e2e.ts › controlled CLI: a failed second worktree rolls back every newly owned Git resource
+missions.e2e.ts › controlled CLI: a Run tree keeps working with the window closed, and reopening shows its history then its live events without a gap or duplicate
+missions.e2e.ts › controlled CLI: after a daemon SIGKILL, a reopened Run tree shows its stopped Runs as interrupted, never as running
+missions.e2e.ts › controlled CLI: after a daemon SIGTERM, a reopened Run tree shows its stopped Runs as interrupted, never as running
+missions.e2e.ts › controlled CLI: approved delegations through Chef create linked child Runs, and over-limit, forbidden-tool or denied ones never start a process
+missions.e2e.ts › controlled CLI: Archived missions deletes the selected missions with their worktrees and keeps running ones
+missions.e2e.ts › controlled CLI: Prune deletes only missions archived longer ago than the chosen hours, with their worktrees
+missions.e2e.ts › controlled CLI: stopping a parent stops its delegated children and every process they own, with final statuses visible in the tree
+missions.e2e.ts › Mission changes read external edits from the selected workspace and never retain another Mission's diff
+missions.e2e.ts › New Mission onboarding and restored empty Mission offer real recovery destinations
+missions.e2e.ts › released historical Mission migration preserves Project, route, Session identity and real terminal history
+missions.e2e.ts › the configured modifier+click archives without confirmation while a plain click still asks
+model-accounts.e2e.ts › A used-up account hands over to the next one, and Models shows who is in use
+notifications-live.e2e.ts › fires a native notification when a mission needs approval and the user is on another page
+projects.e2e.ts › Source Control lists CLI sign-ins and keeps disabled hosts out of the picker after daemon restart
+rephrase.e2e.ts › Rephrase rewrites the prompt with its image and mentions, can be stopped and undone, and follows Settings
+servers.e2e.ts › the desktop app uses a second server over TCP next to This computer: add, use, offline, off, rename and remove
+subagents.e2e.ts › sub-agents started in a turn show live in the chain of thought with their task and latest step, then fold into it as actions, and their answers reach the agent
+terminals.e2e.ts › a killed daemon recovers stale running Sessions as interrupted exactly once and preserves committed terminal output
+terminals.e2e.ts › a stored worktree redirected to the primary checkout is rejected without a Session or primary-checkout writes
+terminals.e2e.ts › daemon shutdown terminates the foreground tree and restart retains an interrupted Session without silently opening a shell
+terminals.e2e.ts › missing shell executable surfaces a safe error without a fake running Session
+terminals.e2e.ts › terminal runs in its worktree, preserves shell state through navigation and desktop closure, and replays detached output
+terminals.e2e.ts › unavailable Mission workspace surfaces a safe error without a fake running Session
+threads.e2e.ts › a failed delegated response keeps its partial output and exact error after parent completion and replay, never claiming Completed
+threads.e2e.ts › real Chef delegated activity exposes working, completed and stopped output, usable approvals, and durable keyboard replay

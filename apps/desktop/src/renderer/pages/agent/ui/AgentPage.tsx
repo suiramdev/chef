@@ -38,7 +38,7 @@ import { effortLabels } from "../../../entities/agent-model";
 import { DeleteAgentDialog } from "../../../features/manage-agent";
 import { useDesktopState } from "../../../shared/api";
 import { usePageTab } from "../../../shared/model";
-import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
+import { AgentAvatarBadge, type AgentMood } from "../../../shared/ui/agent-avatar";
 import { DetailRow } from "../../../shared/ui/detail-row";
 import { ActivityLinkContext } from "../../../widgets/chat-transcript";
 import { AgentChat } from "./AgentChat";
@@ -68,10 +68,12 @@ function MissingAgent() {
 
 function AgentTitle({
   agent,
+  mood,
   projects,
   onDelete,
 }: {
   agent: Bot;
+  mood: AgentMood | undefined;
   projects: ReadonlyArray<Project>;
   onDelete(): void;
 }) {
@@ -92,7 +94,7 @@ function AgentTitle({
             />
           }
         >
-          <AgentAvatarBadge avatar={botAvatar(agent)} className="size-5 shrink-0" />
+          <AgentAvatarBadge avatar={botAvatar(agent)} mood={mood} className="size-5 shrink-0" />
           <span className="truncate font-medium text-foreground">{agent.name}</span>
         </PopoverTrigger>
       </h1>
@@ -161,6 +163,7 @@ export function AgentPage({ agentId }: { agentId: string }) {
   const [tab, setTab] = useState<AgentSidebarTab>("missions");
   const [sidebar, setSidebar] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [mood, setMood] = useState<AgentMood>();
   const openMissions = useCallback(() => {
     setTab("missions");
     setSidebar(true);
@@ -175,7 +178,12 @@ export function AgentPage({ agentId }: { agentId: string }) {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex min-h-11 min-w-0 shrink-0 items-center gap-1 border-b px-2">
-        <AgentTitle agent={agent} projects={projects} onDelete={() => setDeleting(true)} />
+        <AgentTitle
+          agent={agent}
+          mood={mood}
+          projects={projects}
+          onDelete={() => setDeleting(true)}
+        />
         <Tooltip>
           <TooltipTrigger
             render={
@@ -199,13 +207,14 @@ export function AgentPage({ agentId }: { agentId: string }) {
       <div className="@container relative flex min-h-0 min-w-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <ActivityLinkContext value={openMissions}>
-            <AgentChat key={agent.id} agent={agent} />
+            <AgentChat key={agent.id} agent={agent} onMoodChange={setMood} />
           </ActivityLinkContext>
         </div>
         {sidebar && (
           <AgentSidebar
             id={sidebarId}
             agent={agent}
+            mood={mood}
             projects={projects}
             tab={tab}
             onTabChange={setTab}

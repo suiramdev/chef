@@ -27,15 +27,16 @@ The tarball contains its own Node.js runtime, so the host doesn't need Node. The
 
 ## Install
 
-Each target has a tarball, `chef-daemon-<version>-<target>.tar.gz`, and an install script, `install.sh`. Where they are downloaded from isn't decided yet while the repository is private ([#346](https://github.com/suiramdev/chef/issues/346)). Until then, [build them](#build-the-artifacts) and copy them to the host.
+Each [release](https://github.com/suiramdev/chef/releases) has a tarball per target, `chef-daemon-<target>.tar.gz`, an install script, `install.sh`, and their checksums in `SHA256SUMS`. You can also [build them](#build-the-artifacts).
 
 Install as the user that will run the daemon, not as root:
 
 ```bash
-sh install.sh chef-daemon-<version>-linux-x64.tar.gz
+export CHEF_DAEMON_DOWNLOAD_URL=https://github.com/suiramdev/chef/releases/latest/download
+curl -fsSL "$CHEF_DAEMON_DOWNLOAD_URL/install.sh" | sh
 ```
 
-The script also accepts a URL, or downloads `chef-daemon-<target>.tar.gz` from `CHEF_DAEMON_DOWNLOAD_URL` when you give it no argument. It checks that the tarball matches the host, then:
+With no argument, the script downloads the tarball for the host from `CHEF_DAEMON_DOWNLOAD_URL`. To install a tarball you have, pass its path or URL: `sh install.sh chef-daemon-linux-x64.tar.gz`. It checks that the tarball matches the host, then:
 
 - unpacks it into `~/.local/share/chef-daemon/versions/<version>/`,
 - points `~/.local/share/chef-daemon/current` at that version,
@@ -100,7 +101,7 @@ launchctl kickstart -k gui/$(id -u)/dev.chef.daemon        # macOS
 
 ## Update
 
-Run the install script again with the new tarball. It installs the new version next to the current one, moves `current` and the `chef-daemon` link to it, restarts the service if one is installed, and keeps the previous version as a fallback. Older versions are removed.
+Run the install command again. It installs the new version next to the current one, moves `current` and the `chef-daemon` link to it, restarts the service if one is installed, and keeps the previous version as a fallback. Older versions are removed.
 
 There is no self-update command. Clients check the daemon's protocol version when they connect: they refuse a daemon with a different major version and warn when it is older than they are.
 
@@ -112,7 +113,7 @@ ln -sfn versions/<previous-version> ~/.local/share/chef-daemon/current
 
 ## Docker
 
-The image runs `chef-daemon serve` as the user `chef` (uid 1000), with `git` and `gh` installed. It keeps its state in three volumes:
+`ghcr.io/suiramdev/chef-daemon` is published with each release for `linux/amd64` and `linux/arm64`, tagged with the version and `latest`. It runs `chef-daemon serve` as the user `chef` (uid 1000), with `git` and `gh` installed. It keeps its state in three volumes:
 
 | Path         | Holds                                                          |
 | ------------ | -------------------------------------------------------------- |
@@ -126,7 +127,7 @@ Inside the container the daemon listens on `0.0.0.0:7420` (`CHEF_DAEMON_TCP`). P
 docker run -d --name chef-daemon --restart unless-stopped \
   -p 127.0.0.1:7420:7420 \
   -v chef-data:/data -v chef-projects:/projects -v chef-home:/home/chef \
-  chef-daemon
+  ghcr.io/suiramdev/chef-daemon
 ```
 
 With Compose:
@@ -134,7 +135,7 @@ With Compose:
 ```yaml
 services:
   chef-daemon:
-    image: chef-daemon
+    image: ghcr.io/suiramdev/chef-daemon
     restart: unless-stopped
     ports:
       - "127.0.0.1:7420:7420"

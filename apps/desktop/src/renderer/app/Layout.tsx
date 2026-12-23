@@ -23,6 +23,7 @@ import {
 } from "../shared/api";
 import { reuseEqual } from "../shared/lib/reuse-equal";
 import { useEnvironmentStore } from "../shared/model";
+import { AddAgentDialog } from "../widgets/agent-form";
 import { Navigation } from "./Navigation";
 import { Notifications } from "./Notifications";
 import { PageTabBar, PageTabPanels, usePageTabsSync } from "./PageTabs";
@@ -185,6 +186,7 @@ export function Layout() {
           Skip to content
         </button>
         <Navigation view={view} />
+        <AddAgentDialog />
         <SidebarInset className="min-h-0 min-w-0">
           <header
             data-title-bar

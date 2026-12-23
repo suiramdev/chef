@@ -97,7 +97,8 @@ import {
   type ActivityPeriod,
 } from "../shared/lib/relative-time";
 import { usePullRequestStore, workspacesKey, type MissionPullRequestsLoad } from "../shared/model";
-import { AgentAvatarBadge } from "../shared/ui/agent-avatar";
+import { AgentAvatarBadge, type AgentMood } from "../shared/ui/agent-avatar";
+import { addAgent } from "../widgets/agent-form";
 import { ArchivedMissions } from "./ArchivedMissions";
 import { MissionNavigationItem } from "./MissionNavigationItem";
 import { InServer, listedServers } from "./ServerScope";
@@ -352,6 +353,19 @@ const agentChatStateLabels: Record<AgentChatState, string> = {
   unread: "Unread replies",
 };
 
+function agentMood(view: DesktopView, agentId: string): AgentMood {
+  const status =
+    view.status === "ready"
+      ? view.snapshot.chatActivity.find((entry) => entry.botId === agentId)?.status
+      : undefined;
+
+  if (status === "preparing") return "thinking";
+  if (status === "running") return "working";
+  if (status === "awaiting-approval") return "waiting";
+
+  return agentChatState(view, agentId) === "unread" ? "news" : "idle";
+}
+
 function agentChatState(view: DesktopView, agentId: string): AgentChatState | undefined {
   if (view.status !== "ready") return undefined;
   const activity = view.snapshot.chatActivity.find((entry) => entry.botId === agentId);
@@ -367,10 +381,12 @@ function agentChatState(view: DesktopView, agentId: string): AgentChatState | un
 
 function AgentEntry({
   agent,
+  mood,
   state,
   onDelete,
 }: {
   agent: Bot;
+  mood: AgentMood;
   state: AgentChatState | undefined;
   onDelete(): void;
 }) {
@@ -435,6 +451,7 @@ function AgentEntry({
           >
             <AgentAvatarBadge
               avatar={botAvatar(agent)}
+              mood={mood}
               className="size-8 group-data-[collapsible=icon]:ml-1 group-data-[collapsible=icon]:size-6 [&>svg]:size-full!"
             />
             <span className="flex min-w-0 flex-1 flex-col">
@@ -552,7 +569,11 @@ function AgentsGroup({ view }: { view: DesktopView }) {
                 size="icon-xs"
                 className="absolute top-0.5 right-5"
                 aria-label="Add agent"
-                render={<Link to="/settings/agents/new" onClick={() => setOpenMobile(false)} />}
+                disabled={view.status !== "ready"}
+                onClick={() => {
+                  setOpenMobile(false);
+                  addAgent();
+                }}
               />
             }
           >
@@ -572,6 +593,7 @@ function AgentsGroup({ view }: { view: DesktopView }) {
               <AgentEntry
                 key={agent.id}
                 agent={agent}
+                mood={agentMood(view, agent.id)}
                 state={agentChatState(view, agent.id)}
                 onDelete={() => setDeleting(agent)}
               />
