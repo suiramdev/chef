@@ -1,4 +1,3 @@
-import { IconArchive } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArchive";
 import type { Mission } from "@chef/domain";
 import {
   AlertDialog,
@@ -12,6 +11,7 @@ import {
   AlertDialogTitle,
 } from "@chef/ui/components/alert-dialog";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconArchive } from "@pixilui/icons/react/archive";
 
 import { useDesktopState } from "../../../shared/api";
 import { useArchiveMission } from "../model/use-archive-mission";

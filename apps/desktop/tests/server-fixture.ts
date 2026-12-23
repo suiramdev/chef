@@ -1,7 +1,7 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import path from "node:path";
 
@@ -158,4 +158,49 @@ export async function standaloneServer(
       )(JSON.parse(output));
     },
   };
+}
+
+export async function createRepository(directory: string, name: string): Promise<string> {
+  const repository = path.join(directory, name.toLowerCase());
+  const git = (...args: string[]) =>
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=Chef test",
+        "-c",
+        "user.email=test@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "init.defaultBranch=main",
+        ...args,
+      ],
+      { cwd: repository, env: { ...process.env, HOME: directory } },
+    );
+
+  await mkdir(repository, { recursive: true });
+  git("init");
+  await writeFile(path.join(repository, "README.md"), `# ${name}\n`);
+  git("add", "README.md");
+  git("commit", "-m", `Start ${name}`);
+
+  return repository;
+}
+
+export async function remoteProject(
+  server: Server,
+  directory: string,
+  name: string,
+): Promise<string> {
+  const created = await server.request({
+    type: "create-project",
+    name,
+    sources: [{ type: "local", path: await createRepository(directory, name) }],
+  });
+
+  if (created.type !== "project-created")
+    throw new Error(`Expected a project: ${JSON.stringify(created)}`);
+
+  return created.projectId;
 }

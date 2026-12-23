@@ -1,11 +1,11 @@
-import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
-import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
 import { Button } from "@chef/ui/components/button";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@chef/ui/components/collapsible";
+import { IconForward } from "@pixilui/icons/react/forward";
+import { IconKnowledge } from "@pixilui/icons/react/knowledge";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor } from "storybook/test";
 
@@ -16,9 +16,9 @@ function DraftsFolder({ defaultOpen = false }: { defaultOpen?: boolean }) {
         <CollapsibleTrigger
           render={<Button variant="ghost" className="group w-full justify-start" />}
         >
-          <IconFolder1 aria-hidden="true" />
+          <IconKnowledge aria-hidden="true" />
           <span>Drafts</span>
-          <IconChevronRight
+          <IconForward
             aria-hidden="true"
             className="ml-auto transition-transform duration-150 group-data-panel-open:rotate-90"
           />

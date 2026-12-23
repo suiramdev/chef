@@ -3,8 +3,8 @@
 import * as React from "react"
 import { Select as SelectPrimitive } from "@base-ui/react/select"
 import { AnimatePresence, motion } from "motion/react"
-import { IconChevronBottom } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronBottom"
-import { IconChevronTop } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronTop"
+import { IconChevronUp } from "@pixilui/icons/react/chevron-up"
+import { IconDisclosure } from "@pixilui/icons/react/disclosure"
 
 import { FluidHoverHighlight } from "../fluid/fluid-hover-highlight"
 import {
@@ -145,7 +145,7 @@ function SelectTrigger({
       {...props}
     >
       {children}
-      <SelectPrimitive.Icon render={<IconChevronBottom className="pointer-events-none" />} />
+      <SelectPrimitive.Icon render={<IconDisclosure className="pointer-events-none" />} />
     </SelectPrimitive.Trigger>
   )
 }
@@ -446,6 +446,7 @@ function SelectItem({ className, children, ...props }: SelectPrimitive.Item.Prop
   return (
     <SelectPrimitive.Item
       data-slot="select-item"
+      data-pxi
       data-fluid-hover-index={index}
       className={cn(
         "relative z-10 flex w-full shrink-0 cursor-pointer items-center text-muted-foreground outline-none select-none",
@@ -498,7 +499,7 @@ function SelectScrollUpButton({
       )}
       {...props}
     >
-      <IconChevronTop />
+      <IconChevronUp />
     </SelectPrimitive.ScrollUpArrow>
   )
 }
@@ -516,7 +517,7 @@ function SelectScrollDownButton({
       )}
       {...props}
     >
-      <IconChevronBottom />
+      <IconDisclosure />
     </SelectPrimitive.ScrollDownArrow>
   )
 }

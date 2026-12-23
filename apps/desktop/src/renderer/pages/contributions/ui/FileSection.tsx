@@ -1,8 +1,8 @@
-import { IconChevronRightSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRightSmall";
 import type { ForgeItemFile } from "@chef/domain";
 import { Checkbox } from "@chef/ui/components/checkbox";
 import { Label } from "@chef/ui/components/label";
 import { Skeleton } from "@chef/ui/components/skeleton";
+import { IconForward } from "@pixilui/icons/react/forward";
 import { useCallback, useId, useMemo, useState } from "react";
 
 import { forgeCopy } from "../../../shared/lib/forge-copy";
@@ -204,10 +204,7 @@ export function FileSection({
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md py-1 text-start outline-none focus-visible:outline-2 focus-visible:outline-ring"
           onClick={() => onOpenChange(!open)}
         >
-          <IconChevronRightSmall
-            aria-hidden="true"
-            className={`size-4 shrink-0 text-muted-foreground ${open ? "rotate-90" : ""}`}
-          />
+          <IconForward aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           <span className="truncate font-mono text-xs">
             {file.originalPath && file.originalPath !== file.path && (
               <span className="text-muted-foreground">{`${file.originalPath} → `}</span>

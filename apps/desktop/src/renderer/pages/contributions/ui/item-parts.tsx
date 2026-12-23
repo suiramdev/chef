@@ -1,12 +1,12 @@
-import { IconBranchSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranchSimple";
-import { IconMerged } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMerged";
-import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
-import { IconPullRequestClosedSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequestClosedSimple";
-import { IconRecord } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconRecord";
 import type { ForgeItem, ForgeItemTarget, ForgeLabel } from "@chef/domain";
 import { Avatar, AvatarFallback } from "@chef/ui/components/avatar";
 import { Badge } from "@chef/ui/components/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { IconGitBranch } from "@pixilui/icons/react/git-branch";
+import { IconGitMerge } from "@pixilui/icons/react/git-merge";
+import { IconIssue } from "@pixilui/icons/react/issue";
+import { IconPullRequest } from "@pixilui/icons/react/pull-request";
+import { IconPullRequestClosed } from "@pixilui/icons/react/pull-request-closed";
 import type { CSSProperties } from "react";
 import { toast } from "sonner";
 
@@ -29,8 +29,8 @@ const stateLabels: Record<ItemState, string> = {
 const requestIcons: Record<ItemState, { Icon: typeof IconPullRequest; color: string }> = {
   open: { Icon: IconPullRequest, color: "text-diff-added-foreground" },
   draft: { Icon: IconPullRequest, color: "text-muted-foreground" },
-  merged: { Icon: IconMerged, color: "text-chart-2" },
-  closed: { Icon: IconPullRequestClosedSimple, color: "text-destructive" },
+  merged: { Icon: IconGitMerge, color: "text-chart-2" },
+  closed: { Icon: IconPullRequestClosed, color: "text-destructive" },
 };
 
 const badgeColors = { open: "green", draft: "gray", merged: "violet", closed: "red" } as const;
@@ -47,7 +47,7 @@ export function ItemStateIcon({
 }) {
   if (item.kind === "issue")
     return (
-      <IconRecord
+      <IconIssue
         aria-hidden="true"
         className={`shrink-0 ${className} ${item.state === "open" ? "text-diff-added-foreground" : "text-muted-foreground"}`}
       />
@@ -182,7 +182,7 @@ export function BranchName({ name }: { name: string }) {
           />
         }
       >
-        <IconBranchSimple aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+        <IconGitBranch aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
         <span className="truncate">{name}</span>
       </TooltipTrigger>
       <TooltipContent>Copy branch name</TooltipContent>

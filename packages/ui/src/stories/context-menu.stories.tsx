@@ -1,6 +1,3 @@
-import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
-import { IconSquareBehindSquare1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSquareBehindSquare1";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import {
   ContextMenu,
   ContextMenuCheckboxItem,
@@ -17,6 +14,9 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@chef/ui/components/context-menu";
+import { IconCopyCheck } from "@pixilui/icons/react/copy-check";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconEdit } from "@pixilui/icons/react/edit";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ComponentProps } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
@@ -39,12 +39,12 @@ function FileCard(args: ComponentProps<typeof ContextMenu>) {
           <ContextMenuGroup>
             <ContextMenuLabel>File</ContextMenuLabel>
             <ContextMenuItem onClick={() => setLastAction("Renamed the file")}>
-              <IconPencil />
+              <IconEdit />
               Rename
               <ContextMenuShortcut>F2</ContextMenuShortcut>
             </ContextMenuItem>
             <ContextMenuItem onClick={() => setLastAction("Duplicated the file")}>
-              <IconSquareBehindSquare1 />
+              <IconCopyCheck />
               Duplicate
               <ContextMenuShortcut>⌘D</ContextMenuShortcut>
             </ContextMenuItem>
@@ -75,7 +75,7 @@ function FileCard(args: ComponentProps<typeof ContextMenu>) {
           </ContextMenuGroup>
           <ContextMenuSeparator />
           <ContextMenuItem variant="destructive" onClick={() => setLastAction("Deleted the file")}>
-            <IconTrashCan />
+            <IconDelete />
             Delete
           </ContextMenuItem>
         </ContextMenuContent>

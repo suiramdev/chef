@@ -2,16 +2,16 @@
 
 import * as React from "react"
 import { createPortal } from "react-dom"
-import { IconChecklist } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChecklist"
-import { IconCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCode"
-import { IconH1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconH1"
-import { IconH2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconH2"
-import { IconH3 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconH3"
-import { IconListBullets } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconListBullets"
-import { IconNumberedList } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNumberedList"
-import { IconOpenQuote1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconOpenQuote1"
-import { IconParagraph } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconParagraph"
-import { IconTable } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTable"
+import { IconBulletList } from "@pixilui/icons/react/bullet-list"
+import { IconChecklist } from "@pixilui/icons/react/checklist"
+import { IconCodeBlock } from "@pixilui/icons/react/code-block"
+import { IconHeading1 } from "@pixilui/icons/react/heading-1"
+import { IconHeading2 } from "@pixilui/icons/react/heading-2"
+import { IconHeading3 } from "@pixilui/icons/react/heading-3"
+import { IconNumberList } from "@pixilui/icons/react/number-list"
+import { IconParagraph } from "@pixilui/icons/react/paragraph"
+import { IconQuoteMark } from "@pixilui/icons/react/quote-mark"
+import { IconTable } from "@pixilui/icons/react/table"
 import { $createCodeNode, CodeNode } from "@lexical/code"
 import { AutoLinkNode, LinkNode } from "@lexical/link"
 import {
@@ -151,31 +151,31 @@ const blockOptions = [
   new BlockOption(
     "Heading 1",
     ["title", "h1"],
-    <IconH1 />,
+    <IconHeading1 />,
     setBlocks(() => $createHeadingNode("h1"))
   ),
   new BlockOption(
     "Heading 2",
     ["subtitle", "h2"],
-    <IconH2 />,
+    <IconHeading2 />,
     setBlocks(() => $createHeadingNode("h2"))
   ),
   new BlockOption(
     "Heading 3",
     ["h3"],
-    <IconH3 />,
+    <IconHeading3 />,
     setBlocks(() => $createHeadingNode("h3"))
   ),
   new BlockOption(
     "Bulleted list",
     ["ul", "unordered", "bullet"],
-    <IconListBullets />,
+    <IconBulletList />,
     (editor) => editor.dispatchCommand(INSERT_UNORDERED_LIST_COMMAND, undefined)
   ),
   new BlockOption(
     "Numbered list",
     ["ol", "ordered"],
-    <IconNumberedList />,
+    <IconNumberList />,
     (editor) => editor.dispatchCommand(INSERT_ORDERED_LIST_COMMAND, undefined)
   ),
   new BlockOption(
@@ -187,13 +187,13 @@ const blockOptions = [
   new BlockOption(
     "Quote",
     ["blockquote"],
-    <IconOpenQuote1 />,
+    <IconQuoteMark />,
     setBlocks(() => $createQuoteNode())
   ),
   new BlockOption(
     "Code block",
     ["code", "snippet"],
-    <IconCode />,
+    <IconCodeBlock />,
     setBlocks(() => $createCodeNode())
   ),
 ]

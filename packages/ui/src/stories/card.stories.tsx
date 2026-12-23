@@ -1,7 +1,3 @@
-import { IconBrain } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBrain";
-import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
-import { IconGlobe } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconGlobe";
-import { IconRocket } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconRocket";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -16,6 +12,10 @@ import {
   CardMedia,
   CardTitle,
 } from "@chef/ui/components/card";
+import { IconAiBrain } from "@pixilui/icons/react/ai-brain";
+import { IconBrowse } from "@pixilui/icons/react/browse";
+import { IconDeploy } from "@pixilui/icons/react/deploy";
+import { IconMore } from "@pixilui/icons/react/more";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, userEvent } from "storybook/test";
@@ -39,7 +39,7 @@ const meta = {
         <CardDescription>Summary of activity for the week of September 14.</CardDescription>
         <CardAction>
           <Button variant="ghost" size="icon-sm" aria-label="More options">
-            <IconDotGrid1x3Horizontal />
+            <IconMore />
           </Button>
         </CardAction>
       </CardHeader>
@@ -105,19 +105,19 @@ const missions = [
     id: "ship",
     title: "Ship the release",
     description: "Tag, changelog and notes",
-    icon: IconRocket,
+    icon: IconDeploy,
   },
   {
     id: "research",
     title: "Research agents",
     description: "Compare planning loops",
-    icon: IconBrain,
+    icon: IconAiBrain,
   },
   {
     id: "translate",
     title: "Localize the docs",
     description: "Seven languages left",
-    icon: IconGlobe,
+    icon: IconBrowse,
   },
 ];
 

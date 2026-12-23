@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import { repositoryBranches } from "../../missions/branches";
 import { busyMissionIds } from "../../missions/deletion";
 import { withRepositories } from "../../projects/clone";
-import { inspectRepository, RepositoryError } from "../../projects/repositories";
+import { followRename, inspectRepository, RepositoryError } from "../../projects/repositories";
 import { attempt } from "../../shared/errors";
 import {
   changed,
@@ -104,7 +104,14 @@ export const projectCommand: Handler<CommandOf<(typeof types)[number]>> = (
           new RepositoryError("This repository is no longer in the project."),
         );
 
-      const inspected = yield* attempt(() => inspectRepository(command.path));
+      const checkout = yield* attempt(() => inspectRepository(command.path));
+      const inspected =
+        current.remoteUrl &&
+        checkout.remoteUrl &&
+        remoteKey(current.remoteUrl) !== remoteKey(checkout.remoteUrl)
+          ? yield* followRename(checkout).pipe(Effect.orElseSucceed(() => checkout))
+          : checkout;
+
       const sameRemote =
         current.remoteUrl !== null &&
         inspected.remoteUrl !== null &&

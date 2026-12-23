@@ -1,5 +1,3 @@
-import { IconFileBend } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileBend";
-import { IconImages1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImages1";
 import type { MessageAttachment, MessageImage } from "@chef/domain";
 import {
   Dialog,
@@ -11,6 +9,8 @@ import {
 } from "@chef/ui/components/dialog";
 import { MessageAttachment as MessageAttachmentChip } from "@chef/ui/components/message-attachment";
 import { Skeleton } from "@chef/ui/components/skeleton";
+import { IconAddImage } from "@pixilui/icons/react/add-image";
+import { IconFile } from "@pixilui/icons/react/file";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { desktop } from "../../../shared/api";
@@ -154,7 +154,7 @@ export function SentAttachment({
     <MessageAttachmentChip
       name={attachment?.name ?? name}
       meta={attachment && !inline ? formatByteSize(attachment.size) : undefined}
-      media={attachment && isImage(attachment) ? <IconImages1 /> : <IconFileBend />}
+      media={attachment && isImage(attachment) ? <IconAddImage /> : <IconFile />}
     />
   );
 }
@@ -171,7 +171,7 @@ function SentImage({ inline, ...thumbnail }: ThumbnailProps & { inline: boolean 
         name={attachment.name}
         meta={meta}
         pending={preview.status === "loading"}
-        media={<IconImages1 />}
+        media={<IconAddImage />}
       />
     );
 

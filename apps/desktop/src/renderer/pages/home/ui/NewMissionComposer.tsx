@@ -4,18 +4,33 @@ import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
 import { InlineSelectTrigger } from "@chef/ui/components/inline-select";
-import { Select, SelectContent, SelectItem, SelectValue } from "@chef/ui/components/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectSeparator,
+  SelectValue,
+} from "@chef/ui/components/select";
+import { createSheetHandle } from "@chef/ui/components/sheet";
+import { IconFolderAdd } from "@pixilui/icons/react/folder-add";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { ProjectDrawer } from "../../../features/manage-project";
 import {
   defaultTraits,
   ModelSelector,
   useAccountModels,
   type ModelTraits,
 } from "../../../features/select-model";
-import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
+import {
+  desktop,
+  localServerId,
+  RequestError,
+  useDesktopState,
+  userMessage,
+} from "../../../shared/api";
 import { useEnvironmentStore, usePageTab } from "../../../shared/model";
 import {
   emptyComposerValue,
@@ -24,16 +39,31 @@ import {
   promptContext,
   PromptSubmit,
   sentValue,
+  serverIndependentValue,
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
+import { ServerOffline } from "../../../shared/ui/server-offline";
 import { pickHeadline } from "../lib/headline";
+import type { ComposerServer } from "../model/composer-server";
+import { ServerSelect } from "./ServerSelect";
 import { WorkspaceOptions, type WorkspaceMode } from "./WorkspaceOptions";
 
 const seededVisits = new Set<string>();
 
-export function NewMissionComposer({ initialProjectId }: { initialProjectId?: string | null }) {
-  const { view } = useDesktopState();
+const addProjectItem = "add-project";
+
+export function NewMissionComposer({
+  initialProjectId,
+  destination,
+}: {
+  initialProjectId?: string | null;
+  destination: ComposerServer;
+}) {
+  const { view, server, connectionLost } = useDesktopState();
+  const { choices } = destination;
+  const serverId = server?.id ?? localServerId;
+  const unreachable = server !== null && connectionLost;
   const navigate = useNavigate();
   const tab = usePageTab();
   const visit = useLocation({ select: (location) => location.state.__TSR_key });
@@ -48,9 +78,21 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
       : [];
 
   const agentAccounts = view.status === "ready" ? view.snapshot.agentAccounts : [];
+  const onlyProject = projects.length === 1 ? projects[0] : undefined;
+  const lastProject =
+    destination.lastProjectId === null
+      ? undefined
+      : (projects.find((item) => item.id === destination.lastProjectId) ??
+        projects.find(
+          (item) => view.status === "ready" && item.id === view.snapshot.lastProjectId,
+        ) ??
+        onlyProject);
+
   const initialProject =
-    projects.find((item) => item.id === initialProjectId) ??
-    (initialProjectId === undefined && projects.length === 1 ? projects[0] : undefined);
+    choices.length > 0 && (server !== null || initialProjectId === undefined)
+      ? lastProject
+      : (projects.find((item) => item.id === initialProjectId) ??
+        (initialProjectId === undefined ? onlyProject : undefined));
 
   const [chosenProjectId, setProjectId] = useState<string | null | undefined>(undefined);
   const projectId = chosenProjectId === undefined ? (initialProject?.id ?? null) : chosenProjectId;
@@ -68,6 +110,23 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
   const { accountStatuses, loadAccounts, refreshAccounts } = useEnvironmentStore();
   const [model, setModel] = useState<string | null>(null);
   const [traits, setTraits] = useState<ModelTraits>(defaultTraits);
+  const [composedFor, setComposedFor] = useState(serverId);
+  const [addProject] = useState(createSheetHandle);
+
+  if (composedFor !== serverId) {
+    setComposedFor(serverId);
+    setProjectId(undefined);
+    setAgentAccountId(null);
+    setModel(null);
+    setTraits(defaultTraits);
+    setPrompt(serverIndependentValue);
+    setAttachments([]);
+    setDraftId(null);
+    setBaseBranches({});
+    setExistingBranches({});
+    setError(undefined);
+  }
+
   const mentions = promptContext(prompt, attachments).mentions;
 
   const mentionedRepositoryIds = [
@@ -95,6 +154,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
   const selectedLoading =
     agentAccountId === null ? accountsLoading : (selectedLoad?.loading ?? false);
 
+  const providerPlace = server ? `on ${server.name}` : "in Settings → Models";
   const prerequisite =
     error?.field === "account"
       ? error.message
@@ -104,12 +164,12 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
             "This provider is unavailable. Refresh providers to try again.")
           : selectedStatus?.authentication === "required"
             ? (selectedStatus.message ??
-              "Sign in to a model provider in Settings → Models, then refresh providers.")
+              `Sign in to a model provider ${providerPlace}, then refresh providers.`)
             : selectedStatus?.authentication === "unknown"
               ? (selectedStatus.message ??
                 "Sign-in is unverified. Check this account's connection before starting.")
               : !selectedAccount && !accountsLoading
-                ? "Choose an available provider. Connect one in Settings → Models, then refresh providers."
+                ? `Choose an available provider. Connect one ${providerPlace}, then refresh providers.`
                 : undefined));
 
   const catalog = useAccountModels(selectedAccount?.id ?? null);
@@ -201,6 +261,8 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
 
   function changeProject(value: string | null) {
     if (value === projectId) return;
+    destination.hold();
+    destination.rememberProject(value);
     setPrompt(projectIndependentValue);
     setProjectId(value);
 
@@ -212,6 +274,12 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
 
   function changePrompt(value: ComposerEditorValue) {
     setPrompt(value);
+
+    if (choices.length > 0 && value.text !== "") {
+      destination.hold();
+      setProjectId((current) => (current === undefined ? projectId : current));
+    }
+
     setError((current) => (current?.field === "prompt" ? undefined : current));
   }
 
@@ -234,6 +302,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
 
   async function submit() {
     if (submitting.current) return;
+    if (unreachable) return fail(`${server.name} isn't connected.`);
     if (projectId !== null && !project)
       return fail(
         "This Project is no longer available. Choose another or start without one.",
@@ -251,7 +320,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
     if (selectedStatus.authentication === "required")
       return fail(
         selectedStatus.message ??
-          "Sign in to a model provider in Settings → Models, then refresh providers.",
+          `Sign in to a model provider ${providerPlace}, then refresh providers.`,
         "account",
       );
 
@@ -298,6 +367,8 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
         existingBranches: mode === "branch" ? chosen(existingBranches) : [],
       });
 
+      destination.rememberProject(project?.id ?? null);
+
       if (current.current)
         await navigate({
           to: "/missions/$missionId",
@@ -330,7 +401,19 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
   return (
     <section aria-label="New mission" className="relative mx-auto w-full max-w-3xl px-6 pt-52 pb-6">
       <h1 className="mb-6 text-center text-3xl font-semibold tracking-tight text-balance text-shadow-sm text-shadow-background">
-        {headline} {project ? "in " : ""}
+        {headline}{" "}
+        {choices.length > 0 && (
+          <>
+            on{" "}
+            <ServerSelect
+              value={serverId}
+              servers={choices}
+              disabled={busy}
+              onValueChange={destination.pick}
+            />{" "}
+          </>
+        )}
+        {project ? "in " : ""}
         <Select
           items={[
             { value: null, label: "No project" },
@@ -338,7 +421,11 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
           ]}
           value={project ? project.id : null}
           disabled={busy}
-          onValueChange={changeProject}
+          onValueChange={(value) => {
+            if (value !== addProjectItem) return changeProject(value);
+            destination.hold();
+            addProject.open(null);
+          }}
         >
           <InlineSelectTrigger
             ref={(element) => {
@@ -357,10 +444,21 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
                 {item.name}
               </SelectItem>
             ))}
+            {choices.length > 0 && (
+              <>
+                <SelectSeparator />
+                <SelectItem value={addProjectItem} disabled={connectionLost}>
+                  <IconFolderAdd aria-hidden="true" />
+                  Add a project
+                </SelectItem>
+              </>
+            )}
           </SelectContent>
         </Select>{" "}
         ?
       </h1>
+      {choices.length > 0 && <ProjectDrawer handle={addProject} onCreated={changeProject} />}
+      <ServerOffline description="Pick another server, or wait for this one to reconnect to start the mission." />
       <PromptComposer
         ref={composer}
         value={prompt}
@@ -387,6 +485,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
               setAgentAccountId(choice.agentAccountId);
               setModel(choice.model);
               setTraits(nextTraits);
+              destination.hold();
               setError(undefined);
             }}
             placeholder={accountsLoading ? "Checking providers…" : "No available provider"}
@@ -408,7 +507,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
             <PromptSubmit
               label="Start mission"
               busy={busy || selectedLoading}
-              disabled={busy || selectedLoading || view.status !== "ready"}
+              disabled={busy || selectedLoading || view.status !== "ready" || unreachable}
             />
           </>
         }
@@ -445,7 +544,7 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
             This Project has no repositories. Start without repository context.
           </p>
         )}
-        {prerequisite && (
+        {prerequisite && !unreachable && (
           <Alert id={`${id}-account-error`}>
             <AlertTitle>Provider needs attention</AlertTitle>
             <AlertDescription>
@@ -463,9 +562,11 @@ export function NewMissionComposer({ initialProjectId }: { initialProjectId?: st
                 >
                   Refresh providers
                 </Button>
-                <Button variant="outline" size="sm" render={<Link to="/settings/models" />}>
-                  Open Model settings
-                </Button>
+                {!server && (
+                  <Button variant="outline" size="sm" render={<Link to="/settings/models" />}>
+                    Open Model settings
+                  </Button>
+                )}
               </div>
             </AlertDescription>
           </Alert>

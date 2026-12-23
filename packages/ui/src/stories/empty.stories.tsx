@@ -1,6 +1,3 @@
-import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
-import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
 import { Button } from "@chef/ui/components/button";
 import {
   Empty,
@@ -10,6 +7,9 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@chef/ui/components/empty";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconKnowledge } from "@pixilui/icons/react/knowledge";
+import { IconSearch } from "@pixilui/icons/react/search";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 const meta = {
@@ -20,7 +20,7 @@ const meta = {
       <Empty {...args}>
         <EmptyHeader>
           <EmptyMedia variant="icon">
-            <IconFolder1 />
+            <IconKnowledge />
           </EmptyMedia>
           <EmptyTitle>No documents yet</EmptyTitle>
           <EmptyDescription>
@@ -30,7 +30,7 @@ const meta = {
         <EmptyContent>
           <div className="flex gap-2">
             <Button>
-              <IconPlusMedium data-icon="inline-start" />
+              <IconAdd data-icon="inline-start" />
               New document
             </Button>
             <Button variant="outline">Import</Button>
@@ -52,7 +52,7 @@ export const NoResults: Story = {
     <Empty {...args} className="w-md">
       <EmptyHeader>
         <EmptyMedia variant="icon">
-          <IconMagnifyingGlass />
+          <IconSearch />
         </EmptyMedia>
         <EmptyTitle>No results found</EmptyTitle>
         <EmptyDescription>
@@ -71,7 +71,7 @@ export const Stack: Story = {
     <Empty {...args} className="w-md">
       <EmptyHeader>
         <EmptyMedia variant="stack">
-          <IconFolder1 />
+          <IconKnowledge />
         </EmptyMedia>
         <EmptyTitle>No documents yet</EmptyTitle>
         <EmptyDescription>
@@ -81,7 +81,7 @@ export const Stack: Story = {
       <EmptyContent>
         <div className="flex gap-2">
           <Button>
-            <IconPlusMedium data-icon="inline-start" />
+            <IconAdd data-icon="inline-start" />
             New document
           </Button>
           <Button variant="outline">Import</Button>

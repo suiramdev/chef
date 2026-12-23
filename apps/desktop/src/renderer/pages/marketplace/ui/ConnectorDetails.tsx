@@ -1,8 +1,8 @@
-import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo";
-import { IconShield } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShield";
 import type { MarketplaceConnector, McpServer } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
+import { IconGuardrail } from "@pixilui/icons/react/guardrail";
+import { IconInfo } from "@pixilui/icons/react/info";
 import { Link } from "@tanstack/react-router";
 
 import { useDesktopState } from "../../../shared/api";
@@ -65,7 +65,7 @@ function ConnectorNotice({
   if (retired)
     return (
       <Alert role="note">
-        <IconCircleInfo aria-hidden="true" />
+        <IconInfo aria-hidden="true" />
         <AlertTitle>No longer in the Marketplace</AlertTitle>
         <AlertDescription>
           Your connection keeps working, but Chef doesn’t update it anymore. If you remove it, you
@@ -77,7 +77,7 @@ function ConnectorNotice({
   if (link?.edited)
     return (
       <Alert role="note">
-        <IconCircleInfo aria-hidden="true" />
+        <IconInfo aria-hidden="true" />
         <AlertTitle>You edited this connector</AlertTitle>
         <AlertDescription>
           Chef doesn’t update it. To get updates again, remove it, then connect it from here.
@@ -175,7 +175,7 @@ function Details({
       </DetailSection>
       {connector.setup && server?.status.type !== "connected" && (
         <Alert role="note">
-          <IconCircleInfo aria-hidden="true" />
+          <IconInfo aria-hidden="true" />
           <AlertTitle>Before you connect</AlertTitle>
           <AlertDescription>{connector.setup}</AlertDescription>
         </Alert>
@@ -187,7 +187,7 @@ function Details({
       )}
       {connector.signIn && (
         <Alert role="note">
-          <IconShield aria-hidden="true" />
+          <IconGuardrail aria-hidden="true" />
           <AlertTitle>Agents act with your account</AlertTitle>
           <AlertDescription>
             They can read and change what you can in {connector.name}. Each tool call follows your

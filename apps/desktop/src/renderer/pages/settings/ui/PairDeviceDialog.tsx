@@ -1,7 +1,3 @@
-import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
-import { IconCheckmark1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1";
-import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
-import { IconQrCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconQrCode";
 import { Button } from "@chef/ui/components/button";
 import { Checkbox } from "@chef/ui/components/checkbox";
 import {
@@ -17,6 +13,10 @@ import { Input } from "@chef/ui/components/input";
 import { InputCopy } from "@chef/ui/components/input-copy";
 import { Progress } from "@chef/ui/components/progress";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconCheck } from "@pixilui/icons/react/check";
+import { IconQrCode } from "@pixilui/icons/react/qr-code";
+import { IconRegenerate } from "@pixilui/icons/react/regenerate";
+import { IconWarning } from "@pixilui/icons/react/warning";
 import { type ReactNode, useEffect, useId, useReducer, useState } from "react";
 
 import { CommandError } from "../../../shared/ui/command-error";
@@ -248,10 +248,7 @@ function ScopeList({
         <div key={option.scope}>
           {option.scope === "git" && (
             <div className="flex items-center gap-2 bg-muted/40 px-3 py-2 text-xs text-foreground">
-              <IconExclamationTriangle
-                aria-hidden="true"
-                className="size-3.5 text-diff-modified-foreground"
-              />
+              <IconWarning aria-hidden="true" className="size-3.5 text-diff-modified-foreground" />
               These act on {machineName} itself, not only on Chef
             </div>
           )}
@@ -338,7 +335,7 @@ function OfferView({
             </div>
             <div className="flex gap-2">
               <Button type="button" autoFocus onClick={onRegenerate}>
-                <IconArrowRotateClockwise data-icon="inline-start" aria-hidden="true" />
+                <IconRegenerate data-icon="inline-start" aria-hidden="true" />
                 New code
               </Button>
               <Button type="button" variant="outline" onClick={onClose}>
@@ -487,7 +484,7 @@ function Connected({
             aria-hidden="true"
             className="grid size-10 shrink-0 place-items-center rounded-lg bg-diff-added-foreground/10 text-diff-added-foreground [&_svg]:size-5"
           >
-            <IconCheckmark1 />
+            <IconCheck />
           </span>
         }
         title={`${device.name} is paired`}

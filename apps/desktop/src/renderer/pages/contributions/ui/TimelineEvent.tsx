@@ -1,26 +1,26 @@
-import { IconArrowShareRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowShareRight";
-import { IconBubble2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubble2";
-import { IconChainLink1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChainLink1";
-import { IconCircleCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleCheck";
-import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo";
-import { IconCircleX } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleX";
-import { IconCommits } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCommits";
-import { IconEyeOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEyeOpen";
-import { IconFlag1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFlag1";
-import { IconForkCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconForkCode";
-import { IconMerged } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMerged";
-import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
-import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
-import { IconPullRequestClosedSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequestClosedSimple";
-import { IconRecord } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconRecord";
-import { IconTag } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTag";
-import { IconUserRemove } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconUserRemove";
 import type {
   ForgeEventKind,
   ForgeItemDetail,
   ForgeReviewVerdict,
   ForgeTimelineEntry,
 } from "@chef/domain";
+import { IconChat } from "@pixilui/icons/react/chat";
+import { IconDone } from "@pixilui/icons/react/done";
+import { IconEdit } from "@pixilui/icons/react/edit";
+import { IconFailed } from "@pixilui/icons/react/failed";
+import { IconGitCommit } from "@pixilui/icons/react/git-commit";
+import { IconGitFork } from "@pixilui/icons/react/git-fork";
+import { IconGitMerge } from "@pixilui/icons/react/git-merge";
+import { IconHandoff } from "@pixilui/icons/react/handoff";
+import { IconInfo } from "@pixilui/icons/react/info";
+import { IconIssue } from "@pixilui/icons/react/issue";
+import { IconLink } from "@pixilui/icons/react/link";
+import { IconMilestone } from "@pixilui/icons/react/milestone";
+import { IconPullRequest } from "@pixilui/icons/react/pull-request";
+import { IconPullRequestClosed } from "@pixilui/icons/react/pull-request-closed";
+import { IconReveal } from "@pixilui/icons/react/reveal";
+import { IconTag } from "@pixilui/icons/react/tag";
+import { IconUserRemove } from "@pixilui/icons/react/user-remove";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
@@ -36,29 +36,29 @@ type ReviewEntry = Extract<ForgeTimelineEntry, { type: "review" }>;
 type EventIcon = { Icon: typeof IconTag; color?: string };
 
 const eventIcons: Record<ForgeEventKind, EventIcon> = {
-  committed: { Icon: IconCommits },
+  committed: { Icon: IconGitCommit },
   labeled: { Icon: IconTag },
   unlabeled: { Icon: IconTag },
-  assigned: { Icon: IconArrowShareRight },
+  assigned: { Icon: IconHandoff },
   unassigned: { Icon: IconUserRemove },
-  "review-requested": { Icon: IconEyeOpen },
-  closed: { Icon: IconPullRequestClosedSimple, color: "text-destructive" },
+  "review-requested": { Icon: IconReveal },
+  closed: { Icon: IconPullRequestClosed, color: "text-destructive" },
   reopened: { Icon: IconPullRequest, color: "text-diff-added-foreground" },
-  merged: { Icon: IconMerged, color: "text-chart-2" },
+  merged: { Icon: IconGitMerge, color: "text-chart-2" },
   ready: { Icon: IconPullRequest, color: "text-diff-added-foreground" },
   draft: { Icon: IconPullRequest },
-  "force-pushed": { Icon: IconCommits },
-  renamed: { Icon: IconPencil },
-  milestoned: { Icon: IconFlag1 },
-  referenced: { Icon: IconChainLink1 },
-  note: { Icon: IconCircleInfo },
+  "force-pushed": { Icon: IconGitCommit },
+  renamed: { Icon: IconEdit },
+  milestoned: { Icon: IconMilestone },
+  referenced: { Icon: IconLink },
+  note: { Icon: IconInfo },
 };
 
 const verdictIcons: Record<ForgeReviewVerdict, EventIcon> = {
-  approved: { Icon: IconCircleCheck, color: "text-diff-added-foreground" },
-  "changes-requested": { Icon: IconCircleX, color: "text-destructive" },
-  commented: { Icon: IconBubble2 },
-  dismissed: { Icon: IconCircleX },
+  approved: { Icon: IconDone, color: "text-diff-added-foreground" },
+  "changes-requested": { Icon: IconFailed, color: "text-destructive" },
+  commented: { Icon: IconChat },
+  dismissed: { Icon: IconFailed },
 };
 
 export const verdictLabels: Record<ForgeReviewVerdict, string> = {
@@ -69,9 +69,9 @@ export const verdictLabels: Record<ForgeReviewVerdict, string> = {
 };
 
 function eventIcon({ event }: EventEntry, kind: ForgeItemDetail["kind"]): EventIcon {
-  if (kind === "issue" && event === "closed") return { Icon: IconCircleCheck };
+  if (kind === "issue" && event === "closed") return { Icon: IconDone };
   if (kind === "issue" && event === "reopened")
-    return { Icon: IconRecord, color: "text-diff-added-foreground" };
+    return { Icon: IconIssue, color: "text-diff-added-foreground" };
 
   return eventIcons[event];
 }
@@ -229,7 +229,7 @@ export function MissionEvent({
         owner ? (
           <OwnerIcon owner={owner} className="size-4" />
         ) : (
-          <IconForkCode aria-hidden="true" className="size-4" />
+          <IconGitFork aria-hidden="true" className="size-4" />
         )
       }
       timestamp={startedAt}

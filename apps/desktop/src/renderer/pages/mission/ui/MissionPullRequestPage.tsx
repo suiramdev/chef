@@ -1,9 +1,3 @@
-import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
-import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
-import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
-import { IconCircleCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleCheck";
-import { IconCircleDotted } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDotted";
-import { IconMergeConflict } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMergeConflict";
 import type { Project, PullRequest, Repository, Mission, WorkspacePullRequest } from "@chef/domain";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
@@ -17,7 +11,12 @@ import {
   EmptyTitle,
 } from "@chef/ui/components/empty";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
-import { Spinner } from "@chef/ui/components/spinner";
+import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
+import { IconDone } from "@pixilui/icons/react/done";
+import { IconGitBranch } from "@pixilui/icons/react/git-branch";
+import { IconMergeConflict } from "@pixilui/icons/react/merge-conflict";
+import { IconProgress } from "@pixilui/icons/react/progress";
+import { IconRegenerate } from "@pixilui/icons/react/regenerate";
 import { useState, type ReactNode } from "react";
 
 import { ForgeBadge } from "../../../entities/repository";
@@ -79,12 +78,12 @@ function MergeStatus({
 
   return pullRequest.mergeable === "mergeable" ? (
     <Alert role="note">
-      <IconCircleCheck aria-hidden="true" className="text-diff-added-foreground" />
+      <IconDone aria-hidden="true" className="text-diff-added-foreground" />
       <AlertTitle>{`No conflicts with ${base}`}</AlertTitle>
     </Alert>
   ) : (
     <Alert role="note">
-      <IconCircleDotted aria-hidden="true" />
+      <IconProgress aria-hidden="true" />
       <AlertTitle>Checking for conflicts</AlertTitle>
       <AlertDescription>
         {`${TheName} is still working out whether this branch merges cleanly into ${base}. Refresh in a moment.`}
@@ -109,10 +108,11 @@ function RefreshButton({
       size="icon-sm"
       aria-label={`Refresh ${copy.request}`}
       title={`Refresh from ${copy.name}`}
+      aria-busy={loading}
       disabled={loading}
       onClick={onRefresh}
     >
-      {loading ? <Spinner aria-hidden="true" /> : <IconArrowRotateClockwise aria-hidden="true" />}
+      <IconRegenerate aria-hidden="true" />
     </Button>
   );
 }
@@ -176,7 +176,7 @@ function PullRequestDetails({
         <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           {showRepository && <span>{repository.name}</span>}
           <span className="inline-flex min-w-0 items-center gap-1 font-mono">
-            <IconBranch aria-hidden="true" className="size-3 shrink-0" />
+            <IconGitBranch aria-hidden="true" className="size-3 shrink-0" />
             <span className="truncate">{pullRequest.headBranch}</span>
             <span aria-hidden="true">→</span>
             <span className="sr-only">into</span>
@@ -255,7 +255,7 @@ function MissingPullRequest({
           <span className="truncate">{name}</span>
           {entry.branch && (
             <span className="inline-flex min-w-0 items-center gap-1 font-mono text-xs font-normal text-muted-foreground">
-              <IconBranch aria-hidden="true" className="size-3 shrink-0" />
+              <IconGitBranch aria-hidden="true" className="size-3 shrink-0" />
               <span className="truncate">{entry.branch}</span>
             </span>
           )}

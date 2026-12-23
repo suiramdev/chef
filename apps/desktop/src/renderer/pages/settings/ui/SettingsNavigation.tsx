@@ -1,5 +1,3 @@
-import { IconArrowLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowLeft";
-import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
 import {
   Collapsible,
   CollapsibleContent,
@@ -19,6 +17,8 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "@chef/ui/components/sidebar";
+import { IconArrowLeft } from "@pixilui/icons/react/arrow-left";
+import { IconForward } from "@pixilui/icons/react/forward";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ReactElement } from "react";
 
@@ -219,10 +219,7 @@ function SettingsSubmenu({
         render={<CollapsibleTrigger />}
         aria-label={`${open ? "Hide" : "Show"} ${item.label} pages`}
       >
-        <IconChevronRight
-          aria-hidden="true"
-          className={`transition-transform motion-reduce:transition-none${open ? " rotate-90" : ""}`}
-        />
+        <IconForward aria-hidden="true" />
       </SidebarMenuAction>
       <CollapsibleContent>
         <SidebarMenuSub>

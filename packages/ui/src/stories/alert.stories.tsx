@@ -1,7 +1,7 @@
-import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo";
-import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
+import { IconInfo } from "@pixilui/icons/react/info";
+import { IconWarning } from "@pixilui/icons/react/warning";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, within } from "storybook/test";
 
@@ -18,7 +18,7 @@ const meta = {
   },
   render: (args) => (
     <Alert {...args} className="w-96">
-      {args.variant === "destructive" ? <IconExclamationTriangle /> : <IconCircleInfo />}
+      {args.variant === "destructive" ? <IconWarning /> : <IconInfo />}
       <AlertTitle>{args.variant === "destructive" ? "Sync failed" : "Update available"}</AlertTitle>
       <AlertDescription>
         {args.variant === "destructive"
@@ -40,7 +40,7 @@ export const Destructive: Story = { args: { variant: "destructive" } };
 export const WithAction: Story = {
   render: (args) => (
     <Alert {...args} className="w-96">
-      <IconCircleInfo />
+      <IconInfo />
       <AlertTitle>Draft restored</AlertTitle>
       <AlertDescription>We recovered the text you were writing before closing.</AlertDescription>
       <AlertAction>
@@ -55,7 +55,7 @@ export const WithAction: Story = {
 export const TitleOnly: Story = {
   render: (args) => (
     <Alert {...args} className="w-96">
-      <IconCircleInfo />
+      <IconInfo />
       <AlertTitle>Your preferences have been saved.</AlertTitle>
     </Alert>
   ),

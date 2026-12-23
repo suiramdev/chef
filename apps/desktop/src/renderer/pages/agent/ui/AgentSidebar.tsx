@@ -1,4 +1,3 @@
-import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
 import {
   botAvatar,
   missionActivityStatuses,
@@ -9,6 +8,7 @@ import {
 import { Item, ItemGroup } from "@chef/ui/components/item";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
+import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
 import { Link } from "@tanstack/react-router";
 
 import { MissionStatusIcon } from "../../../entities/mission";

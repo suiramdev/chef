@@ -749,6 +749,32 @@
 }
 
 /*
+ * PixilUI icons follow the attributes of the elements around them. These rules keep an icon still
+ * where an ancestor's attribute is about the ancestor: a busy region, a submenu, an attachment.
+ */
+[aria-busy="true"]:not(button)
+  .pxi:not(
+    :is(button[aria-busy="true"], [data-working], [data-pxi-play]) *,
+    :is(button, a, [role="button"], [data-pxi]):is(:hover, :focus-visible) *
+  )
+  * {
+  animation: none !important;
+}
+
+[data-slot$="sub-trigger"][aria-expanded="true"] .pxi-forward .r {
+  rotate: none;
+}
+
+[data-slot="attachment"][data-state] {
+  --pxi-re: 1;
+  --pxi-do: 0;
+}
+
+[data-instant] > [aria-expanded] .pxi * {
+  transition: none;
+}
+
+/*
  * Pixel dither wave drawn by ComposerWave (#components/ui/composer) while AI edits a composer,
  * a MarkdownDocument (`data-assist`) or an `assist-field`, and once more as the edit lands.
  */

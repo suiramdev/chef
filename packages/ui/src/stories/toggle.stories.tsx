@@ -1,5 +1,5 @@
-import { IconBold } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBold";
 import { Toggle } from "@chef/ui/components/toggle";
+import { IconBold } from "@pixilui/icons/react/bold";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ComponentProps } from "react";
 import { expect, userEvent } from "storybook/test";

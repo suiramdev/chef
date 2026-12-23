@@ -1,5 +1,3 @@
-import { IconArrowShareRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowShareRight";
-import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
 import { botAvailableIn } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { ButtonGroup } from "@chef/ui/components/button-group";
@@ -12,6 +10,8 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
+import { IconDisclosure } from "@pixilui/icons/react/disclosure";
+import { IconHandoff } from "@pixilui/icons/react/handoff";
 import { Link, useNavigate } from "@tanstack/react-router";
 
 import { OwnerIcon } from "../../../features/select-owner";
@@ -47,7 +47,7 @@ function HandOff() {
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
-        <IconArrowShareRight aria-hidden="true" />
+        <IconHandoff aria-hidden="true" />
         Hand off
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="w-64">
@@ -103,7 +103,7 @@ export function StartMission() {
         <DropdownMenuTrigger
           render={<Button variant={variant} size="icon" aria-label="More ways to start work" />}
         >
-          <IconChevronDownSmall aria-hidden="true" />
+          <IconDisclosure aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-48">
           {latest && (

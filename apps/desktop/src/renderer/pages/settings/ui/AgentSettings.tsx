@@ -1,8 +1,3 @@
-import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
-import { IconChevronLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronLeft";
-import { IconPlugin1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlugin1";
-import { IconShield } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShield";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import {
   botAvatar,
   botDescriptionLimit,
@@ -16,6 +11,11 @@ import { Button } from "@chef/ui/components/button";
 import { FieldGroup } from "@chef/ui/components/field";
 import { Skeleton } from "@chef/ui/components/skeleton";
 import { Switch } from "@chef/ui/components/switch";
+import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
+import { IconBack } from "@pixilui/icons/react/back";
+import { IconConnector } from "@pixilui/icons/react/connector";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconGuardrail } from "@pixilui/icons/react/guardrail";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -237,7 +237,7 @@ const backToAgents = (
     render={<Link to="/settings/agents" aria-label="Back to agents" />}
     className="text-muted-foreground"
   >
-    <IconChevronLeft aria-hidden="true" />
+    <IconBack aria-hidden="true" />
     Agents
   </Button>
 );
@@ -302,7 +302,7 @@ function EditAgent({ agent }: { agent: Bot }) {
       <SettingsSection title="Delete agent">
         <SettingsCard>
           <SettingsRow
-            icon={<IconTrashCan />}
+            icon={<IconDelete />}
             title={`Delete ${agent.name}`}
             description="It can no longer be mentioned or asked for help. Its replies stay in your missions."
           >
@@ -427,7 +427,7 @@ function ApprovalsSection({ editor }: { editor: AgentEditor }) {
     <SettingsSection title="Approvals">
       <SettingsCard>
         <SettingsRow
-          icon={<IconShield />}
+          icon={<IconGuardrail />}
           title={<label htmlFor="agent-always-ask">Always ask before acting</label>}
           description={
             <span id="agent-always-ask-hint">
@@ -513,7 +513,7 @@ function McpSection({ editor }: { editor: AgentEditor }) {
       <SettingsCard>
         {choices.items.length === 0 ? (
           <SettingsRow
-            icon={<IconPlugin1 />}
+            icon={<IconConnector />}
             title="No connectors yet"
             description="Add one in Marketplace › Connectors to give agents tools like a browser or an issue tracker."
           />

@@ -1,7 +1,7 @@
-import { IconFileBend } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileBend";
-import { IconImages1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImages1";
 import { MessageAttachment } from "@chef/ui/components/message-attachment";
 import { TooltipProvider } from "@chef/ui/components/tooltip";
+import { IconAddImage } from "@pixilui/icons/react/add-image";
+import { IconFile } from "@pixilui/icons/react/file";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
@@ -33,15 +33,15 @@ function Tray() {
             <Image onOpen={() => setOpened((count) => count + 1)} />
           </li>
           <li className="flex max-w-full">
-            <MessageAttachment name="notes.txt" meta="10 B" media={<IconFileBend />} />
+            <MessageAttachment name="notes.txt" meta="10 B" media={<IconFile />} />
           </li>
           <li className="flex max-w-full">
-            <MessageAttachment name="shelf.png" meta="1.2 MB" pending media={<IconImages1 />} />
+            <MessageAttachment name="shelf.png" meta="1.2 MB" pending media={<IconAddImage />} />
           </li>
         </ul>
         <p className="rounded-2xl bg-muted px-3.5 py-2 text-sm leading-6">
           Compare <Image onOpen={() => setOpened((count) => count + 1)} /> with{" "}
-          <MessageAttachment name="notes.txt" media={<IconFileBend />} /> before plating.
+          <MessageAttachment name="notes.txt" media={<IconFile />} /> before plating.
         </p>
         <output className="text-xs text-muted-foreground">Opened {opened}</output>
       </div>
@@ -95,7 +95,7 @@ export const LongName: Story = {
       <MessageAttachment
         name="quarterly-kitchen-inventory-export-final-final-v3-reviewed.csv"
         meta="2.4 MB"
-        media={<IconFileBend />}
+        media={<IconFile />}
       />
     </div>
   ),

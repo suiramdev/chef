@@ -1,5 +1,4 @@
-import { execFileSync } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { Snapshot } from "@chef/protocol";
@@ -9,46 +8,9 @@ import type { Locator, Page } from "playwright";
 import { openMoreLink } from "./desktop-fixture";
 import { openMissionTool } from "./mission-sidebar";
 import { piFixtureModelId, withPiDesktop } from "./pi-fixture";
-import { type Server, standaloneServer } from "./server-fixture";
+import { remoteProject, type Server, standaloneServer } from "./server-fixture";
 
 const screenshots = process.env.CHEF_E2E_SCREENSHOT_DIR;
-
-async function remoteProject(server: Server, directory: string, name: string): Promise<string> {
-  const repository = path.join(directory, "larder");
-  const git = (...args: string[]) =>
-    execFileSync(
-      "git",
-      [
-        "-c",
-        "user.name=Chef test",
-        "-c",
-        "user.email=test@example.invalid",
-        "-c",
-        "commit.gpgsign=false",
-        "-c",
-        "init.defaultBranch=main",
-        ...args,
-      ],
-      { cwd: repository, env: { ...process.env, HOME: directory } },
-    );
-
-  await mkdir(repository, { recursive: true });
-  git("init");
-  await writeFile(path.join(repository, "README.md"), "# Larder\n");
-  git("add", "README.md");
-  git("commit", "-m", "Start the larder");
-
-  const created = await server.request({
-    type: "create-project",
-    name,
-    sources: [{ type: "local", path: repository }],
-  });
-
-  if (created.type !== "project-created")
-    throw new Error(`Expected a project: ${JSON.stringify(created)}`);
-
-  return created.projectId;
-}
 
 async function startRemoteMission(
   server: Server,

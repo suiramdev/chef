@@ -1,7 +1,3 @@
-import { IconBell } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBell";
-import { IconImport } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImport";
-import { IconSoundFx } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSoundFx";
-import { IconVolumeHalf } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconVolumeHalf";
 import { Button } from "@chef/ui/components/button";
 import {
   Select,
@@ -11,6 +7,10 @@ import {
   SelectValue,
 } from "@chef/ui/components/select";
 import { Slider } from "@chef/ui/components/slider";
+import { IconDownload } from "@pixilui/icons/react/download";
+import { IconNotify } from "@pixilui/icons/react/notify";
+import { IconVolumeLow } from "@pixilui/icons/react/volume-low";
+import { IconWaveform } from "@pixilui/icons/react/waveform";
 import { useId, useRef } from "react";
 import { toast } from "sonner";
 
@@ -65,7 +65,7 @@ function UpdateSoundRow() {
 
   return (
     <SettingsRow
-      icon={<IconBell />}
+      icon={<IconNotify />}
       title={<label htmlFor={`${id}-update`}>Update sound</label>}
       description="Plays when a mission gets a reply you haven’t read, even while Chef is in the background."
     >
@@ -76,7 +76,7 @@ function UpdateSoundRow() {
           disabled={loading}
           onClick={() => input.current?.click()}
         >
-          <IconImport aria-hidden="true" />
+          <IconDownload aria-hidden="true" />
           Import…
         </Button>
         <Select
@@ -126,7 +126,7 @@ export function SoundSettings() {
   return (
     <>
       <SettingsRow
-        icon={<IconSoundFx />}
+        icon={<IconWaveform />}
         title={<label htmlFor={`${id}-pack`}>Sound pack</label>}
         description="Plays a short sound when you use buttons, menus, and toggles."
       >
@@ -155,7 +155,7 @@ export function SoundSettings() {
       </SettingsRow>
       <UpdateSoundRow />
       <SettingsRow
-        icon={<IconVolumeHalf />}
+        icon={<IconVolumeLow />}
         title={<span id={`${id}-volume`}>Volume</span>}
         description={
           silent ? "Choose a sound pack or an update sound to adjust the volume." : undefined

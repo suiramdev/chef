@@ -1,8 +1,8 @@
-import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText";
-import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
-import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import { MessageMention } from "@chef/ui/components/message-mention";
 import { TooltipProvider } from "@chef/ui/components/tooltip";
+import { IconAi } from "@pixilui/icons/react/ai";
+import { IconFile } from "@pixilui/icons/react/file";
+import { IconKnowledge } from "@pixilui/icons/react/knowledge";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
@@ -28,18 +28,18 @@ const meta = {
         to check{" "}
         <MessageMention
           data-kind="file"
-          icon={<IconFileText />}
+          icon={<IconFile />}
           title="kitchen"
           description="src/recipe.ts"
         >
           recipe.ts
         </MessageMention>{" "}
         in{" "}
-        <MessageMention data-kind="repository" icon={<IconFolder1 />}>
+        <MessageMention data-kind="repository" icon={<IconKnowledge />}>
           kitchen
         </MessageMention>{" "}
         using{" "}
-        <MessageMention data-kind="skill" icon={<IconSparklesTwo />} title="better-ui">
+        <MessageMention data-kind="skill" icon={<IconAi />} title="better-ui">
           better-ui <span className="font-normal">skill</span>
         </MessageMention>
         .
@@ -80,7 +80,7 @@ export const LongLabel: Story = {
   render: () => (
     <p className="w-60 rounded-2xl bg-muted px-3.5 py-2 text-sm leading-6">
       See{" "}
-      <MessageMention data-kind="file" icon={<IconFileText />}>
+      <MessageMention data-kind="file" icon={<IconFile />}>
         an-extremely-long-file-name-that-never-breaks-on-its-own.config.ts
       </MessageMention>{" "}
       first.

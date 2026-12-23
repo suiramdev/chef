@@ -1,16 +1,16 @@
-import { IconAgent } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgent";
-import { IconArrowShareLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowShareLeft";
-import { IconBubbleText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleText";
-import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText";
-import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
-import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
-import { IconImages1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImages1";
-import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
-import { IconRecord } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconRecord";
-import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import { defaultAgentName, type MentionTarget } from "@chef/domain";
 import type { ComposerMentionData } from "@chef/ui/components/composer";
 import { MessageMention } from "@chef/ui/components/message-mention";
+import { IconAddImage } from "@pixilui/icons/react/add-image";
+import { IconAgent } from "@pixilui/icons/react/agent";
+import { IconAi } from "@pixilui/icons/react/ai";
+import { IconChat } from "@pixilui/icons/react/chat";
+import { IconFile } from "@pixilui/icons/react/file";
+import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
+import { IconIssue } from "@pixilui/icons/react/issue";
+import { IconKnowledge } from "@pixilui/icons/react/knowledge";
+import { IconPullRequest } from "@pixilui/icons/react/pull-request";
+import { IconReply } from "@pixilui/icons/react/reply";
 import type { ReactNode } from "react";
 
 import { useDesktopState } from "../../../shared/api";
@@ -18,15 +18,15 @@ import { AgentAvatar, botAvatarById } from "../../../shared/ui/agent-avatar";
 import { mentionIcon, withoutAtSign } from "../../../shared/ui/prompt-composer";
 
 const kindIcons: Record<ComposerMentionData["kind"], ReactNode> = {
-  repository: <IconFolder1 />,
+  repository: <IconKnowledge />,
   folder: <IconFolderOpen />,
-  file: <IconFileText />,
-  skill: <IconSparklesTwo />,
-  mission: <IconBubbleText />,
-  message: <IconArrowShareLeft />,
-  image: <IconImages1 />,
+  file: <IconFile />,
+  skill: <IconAi />,
+  mission: <IconChat />,
+  message: <IconReply />,
+  image: <IconAddImage />,
   agent: <IconAgent />,
-  issue: <IconRecord />,
+  issue: <IconIssue />,
   "pull-request": <IconPullRequest />,
 };
 

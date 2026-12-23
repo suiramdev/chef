@@ -1,6 +1,3 @@
-import { IconArchive } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArchive";
-import { IconArrowUndoUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUndoUp";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import type { Mission } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Checkbox } from "@chef/ui/components/checkbox";
@@ -19,6 +16,9 @@ import {
   EmptyTitle,
 } from "@chef/ui/components/empty";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconArchive } from "@pixilui/icons/react/archive";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconUndo } from "@pixilui/icons/react/undo";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 
@@ -314,7 +314,7 @@ function ArchivedMissionRow({
         </ContextMenuTrigger>
         <ContextMenuContent>
           <ContextMenuItem disabled={pending || disabled} onClick={() => void restore()}>
-            <IconArrowUndoUp aria-hidden="true" />
+            <IconUndo aria-hidden="true" />
             Restore
           </ContextMenuItem>
           <ContextMenuSeparator />
@@ -323,7 +323,7 @@ function ArchivedMissionRow({
             disabled={pending || disabled || running}
             onClick={() => setDeleting(true)}
           >
-            <IconTrashCan aria-hidden="true" />
+            <IconDelete aria-hidden="true" />
             Delete permanently
           </ContextMenuItem>
         </ContextMenuContent>

@@ -62,7 +62,7 @@ export function ModelSelector({
   defaultOption?: { label: string; name?: string };
   exclude?: ReadonlyArray<string>;
 }) {
-  const { view } = useDesktopState();
+  const { view, server } = useDesktopState();
   const {
     accountStatuses,
     loadAccounts,
@@ -331,12 +331,17 @@ export function ModelSelector({
       triggerProps={
         value ? triggerProps : { "aria-label": `Model: ${placeholder}`, ...triggerProps }
       }
-      onAddModels={() =>
-        void navigate({
-          to: models.length === 0 ? "/settings/models" : "/settings/models/available",
-        })
+      onAddModels={
+        server
+          ? undefined
+          : () =>
+              void navigate({
+                to: models.length === 0 ? "/settings/models" : "/settings/models/available",
+              })
       }
-      onEdit={onModelSettings ? undefined : () => void navigate({ to: "/settings/models" })}
+      onEdit={
+        server || onModelSettings ? undefined : () => void navigate({ to: "/settings/models" })
+      }
     />
   );
 }

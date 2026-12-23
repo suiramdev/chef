@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { IconDotGrid2x3 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid2x3"
+import { IconReorder } from "@pixilui/icons/react/reorder"
 import { Reorder, useDragControls } from "motion/react"
 
 import { useShape } from "../fluid/lib/shape-context"
@@ -150,7 +150,7 @@ function SortableItem({
               shape.item,
             )}
           >
-            <IconDotGrid2x3 aria-hidden="true" className="size-4" />
+            <IconReorder aria-hidden="true" className="size-4" />
           </button>
         ) : (
           <span aria-hidden="true" className="w-5 shrink-0" />

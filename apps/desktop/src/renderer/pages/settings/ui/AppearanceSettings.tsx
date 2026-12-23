@@ -1,7 +1,7 @@
-import { IconColorPalette } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconColorPalette";
-import { IconImac } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImac";
-import { IconMoon } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMoon";
-import { IconSun } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSun";
+import { IconMonitor } from "@pixilui/icons/react/monitor";
+import { IconMoon } from "@pixilui/icons/react/moon";
+import { IconSun } from "@pixilui/icons/react/sun";
+import { IconTheming } from "@pixilui/icons/react/theming";
 import { useTheme } from "next-themes";
 
 import {
@@ -16,7 +16,7 @@ import { WallpaperSettings } from "./WallpaperSettings";
 const themes = [
   { value: "light", label: "Light", icon: IconSun },
   { value: "dark", label: "Dark", icon: IconMoon },
-  { value: "system", label: "System", icon: IconImac },
+  { value: "system", label: "System", icon: IconMonitor },
 ] as const;
 
 export function AppearanceSettings() {
@@ -31,7 +31,7 @@ export function AppearanceSettings() {
       <SettingsSection title="Theme">
         <SettingsCard>
           <SettingsRow
-            icon={<IconColorPalette />}
+            icon={<IconTheming />}
             title="Color theme"
             description="System follows your operating system setting."
           >

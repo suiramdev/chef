@@ -1,5 +1,3 @@
-import { IconAsterisk } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAsterisk";
-import { IconOpenai } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconOpenai";
 import {
   Composer,
   ComposerFooter,
@@ -15,13 +13,15 @@ import {
   type ModelPickerProvider,
   type ModelPickerValue,
 } from "@chef/ui/components/model-picker";
+import { IconBrandClaude } from "@pixilui/icons/react/brand-claude";
+import { IconBrandOpenai } from "@pixilui/icons/react/brand-openai";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
 const providers: ReadonlyArray<ModelPickerProvider> = [
-  { id: "anthropic", name: "Anthropic", icon: <IconAsterisk />, status: "API key" },
-  { id: "codex", name: "Codex", icon: <IconOpenai />, defaultModel: { name: "GPT-5" } },
+  { id: "anthropic", name: "Anthropic", icon: <IconBrandClaude />, status: "API key" },
+  { id: "codex", name: "Codex", icon: <IconBrandOpenai />, defaultModel: { name: "GPT-5" } },
   { id: "openrouter", name: "OpenRouter", defaultOption: false },
 ];
 

@@ -1,6 +1,3 @@
-import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
-import { IconBranchSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranchSimple";
-import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
 import type { Project } from "@chef/domain";
 import {
   Combobox,
@@ -22,6 +19,8 @@ import {
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { IconGitBranch } from "@pixilui/icons/react/git-branch";
+import { IconKnowledge } from "@pixilui/icons/react/knowledge";
 import { useEffect, useRef, type ReactNode } from "react";
 
 import { useRepositoryBranchesStore } from "../../../shared/model";
@@ -35,9 +34,9 @@ const workspaceModes: Record<WorkspaceMode, string> = {
 };
 
 const workspaceIcons: Record<WorkspaceMode, ReactNode> = {
-  worktree: <IconBranch />,
-  branch: <IconBranchSimple />,
-  checkout: <IconFolder1 />,
+  worktree: <IconGitBranch />,
+  branch: <IconGitBranch />,
+  checkout: <IconKnowledge />,
 };
 
 const checkedOutReason = "Already checked out elsewhere. Use Existing checkout instead.";

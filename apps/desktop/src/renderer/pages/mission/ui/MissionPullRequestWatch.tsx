@@ -1,4 +1,3 @@
-import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
 import {
   defaultAgentName,
   type Mission,
@@ -21,6 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@chef/ui/components/select";
+import { IconForward } from "@pixilui/icons/react/forward";
 import { Match } from "effect";
 import { useRef, useState } from "react";
 
@@ -112,15 +112,9 @@ export function MissionPullRequestWatch({
 
   return (
     <Collapsible render={<section aria-label="Watch pull requests" />}>
-      <CollapsibleTrigger
-        className="group/watch"
-        render={<Button type="button" variant="ghost" size="sm" />}
-      >
+      <CollapsibleTrigger render={<Button type="button" variant="ghost" size="sm" />}>
         Watch pull requests · {watching ? "On" : "Off"}
-        <IconChevronRight
-          aria-hidden="true"
-          className="transition-transform group-data-panel-open/watch:rotate-90 motion-reduce:transition-none"
-        />
+        <IconForward aria-hidden="true" />
       </CollapsibleTrigger>
       <CollapsibleContent>
         <div className="mx-3 mt-1 mb-2 space-y-2">

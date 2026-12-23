@@ -1,6 +1,3 @@
-import { IconFolders } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolders";
-import { IconHistory } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconHistory";
-import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import {
   Sidebar,
   SidebarContent,
@@ -22,6 +19,9 @@ import {
   useSidebar,
 } from "@chef/ui/components/sidebar";
 import { TooltipProvider } from "@chef/ui/components/tooltip";
+import { IconFolders } from "@pixilui/icons/react/folders";
+import { IconHistory } from "@pixilui/icons/react/history";
+import { IconSettings } from "@pixilui/icons/react/settings";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, userEvent } from "storybook/test";
@@ -123,7 +123,7 @@ function NestedNavigation() {
                         isActive={page === "General"}
                         onClick={() => setPage("General")}
                       >
-                        <IconSettingsGear2 aria-hidden="true" />
+                        <IconSettings aria-hidden="true" />
                         <span>General</span>
                       </SidebarMenuButton>
                     </SidebarMenuItem>

@@ -1,15 +1,14 @@
-import { IconStar as IconStarFilled } from "@central-icons-react/round-filled-radius-3-stroke-2/IconStar";
-import { IconArrowDown } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowDown";
-import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp";
-import { IconPlusSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusSmall";
-import { IconStar } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconStar";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import type { AgentAccountSettings } from "@chef/domain";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Switch } from "@chef/ui/components/switch";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconArrowDown } from "@pixilui/icons/react/arrow-down";
+import { IconArrowUp } from "@pixilui/icons/react/arrow-up";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconStar } from "@pixilui/icons/react/star";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { modelPreferences, visibleModels, type VisibleModel } from "../../../entities/agent-model";
@@ -143,11 +142,11 @@ export function AccountModelsSettings({
           aria-pressed={model.favorite}
           onClick={() => update(model.id, { favorite: !model.favorite })}
         >
-          {model.favorite ? (
-            <IconStarFilled aria-hidden="true" className="text-favorite" />
-          ) : (
-            <IconStar aria-hidden="true" className="text-muted-foreground" />
-          )}
+          <IconStar
+            fill={model.favorite ? "currentColor" : "none"}
+            aria-hidden="true"
+            className={model.favorite ? "text-favorite" : "text-muted-foreground"}
+          />
         </Button>
         <div className="flex min-w-0 flex-1 items-baseline gap-2">
           <span className="truncate text-sm">{model.name}</span>
@@ -196,7 +195,7 @@ export function AccountModelsSettings({
             aria-label={`Remove ${model.name}`}
             onClick={() => void persist(models.filter((item) => item.id !== model.id))}
           >
-            <IconTrashCan aria-hidden="true" className="text-muted-foreground" />
+            <IconDelete aria-hidden="true" className="text-muted-foreground" />
           </Button>
         )}
       </li>
@@ -256,7 +255,7 @@ export function AccountModelsSettings({
               setAddError(undefined);
             }}
           >
-            <IconPlusSmall aria-hidden="true" />
+            <IconAdd aria-hidden="true" />
             Add custom model
           </Button>
         </div>

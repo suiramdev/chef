@@ -1,12 +1,12 @@
-import { IconAlignmentCenter } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAlignmentCenter";
-import { IconAlignmentJustify } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAlignmentJustify";
-import { IconAlignmentLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAlignmentLeft";
-import { IconAlignmentRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAlignmentRight";
-import { IconBold } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBold";
-import { IconItalic } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconItalic";
-import { IconStrikeThrough } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconStrikeThrough";
-import { IconUnderline } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconUnderline";
 import { ToggleGroup, ToggleGroupItem } from "@chef/ui/components/toggle-group";
+import { IconAlignCenter } from "@pixilui/icons/react/align-center";
+import { IconAlignJustify } from "@pixilui/icons/react/align-justify";
+import { IconAlignLeft } from "@pixilui/icons/react/align-left";
+import { IconAlignRight } from "@pixilui/icons/react/align-right";
+import { IconBold } from "@pixilui/icons/react/bold";
+import { IconItalic } from "@pixilui/icons/react/italic";
+import { IconStrikethrough } from "@pixilui/icons/react/strikethrough";
+import { IconUnderline } from "@pixilui/icons/react/underline";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ComponentProps } from "react";
 import { expect, userEvent } from "storybook/test";
@@ -20,16 +20,16 @@ function TextAlignment(args: ToggleGroupArgs) {
     <div className="flex min-w-64 flex-col items-start gap-4">
       <ToggleGroup {...args} aria-label="Text alignment" value={value} onValueChange={setValue}>
         <ToggleGroupItem value="left" aria-label="Align left">
-          <IconAlignmentLeft />
+          <IconAlignLeft />
         </ToggleGroupItem>
         <ToggleGroupItem value="center" aria-label="Align center">
-          <IconAlignmentCenter />
+          <IconAlignCenter />
         </ToggleGroupItem>
         <ToggleGroupItem value="right" aria-label="Align right">
-          <IconAlignmentRight />
+          <IconAlignRight />
         </ToggleGroupItem>
         <ToggleGroupItem value="justify" aria-label="Justify" disabled>
-          <IconAlignmentJustify />
+          <IconAlignJustify />
         </ToggleGroupItem>
       </ToggleGroup>
       <p role="status" className="text-sm text-muted-foreground">
@@ -61,7 +61,7 @@ function TextFormatting(args: ToggleGroupArgs) {
           <IconUnderline />
         </ToggleGroupItem>
         <ToggleGroupItem value="strikethrough" aria-label="Strikethrough" disabled>
-          <IconStrikeThrough />
+          <IconStrikethrough />
         </ToggleGroupItem>
       </ToggleGroup>
       <p

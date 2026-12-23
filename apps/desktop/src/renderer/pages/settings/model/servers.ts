@@ -34,15 +34,6 @@ export function useServers(): ServersLoad {
   return load;
 }
 
-export const serverStatusLabels: Record<ServerInfo["status"], string> = {
-  connected: "Connected",
-  connecting: "Connecting…",
-  offline: "Offline",
-  incompatible: "Incompatible",
-  refused: "Access refused",
-  off: "Off",
-};
-
 export function serverTone(server: ServerInfo): "online" | "offline" | "warning" {
   if (server.status === "connected") return server.outdated ? "warning" : "online";
 

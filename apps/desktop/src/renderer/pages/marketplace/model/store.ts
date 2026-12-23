@@ -3,7 +3,7 @@ import type { MarketplaceCommand } from "@chef/protocol";
 import { create } from "zustand";
 
 import { desktop, userMessage } from "../../../shared/api";
-import { useEnvironmentStore } from "../../../shared/model";
+import { environmentStore } from "../../../shared/model";
 import type { ChangeSkills } from "../lib/skills";
 
 export type Resource<Value> =
@@ -102,7 +102,7 @@ export const useMarketplaceStore = create<MarketplaceState>()((set, get) => {
         throw cause;
       }
 
-      const environment = useEnvironmentStore.getState();
+      const environment = environmentStore().getState();
 
       for (const id of Object.keys(environment.accountModels)) environment.refreshAccountModels(id);
 

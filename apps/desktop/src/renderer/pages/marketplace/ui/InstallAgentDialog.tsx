@@ -1,4 +1,3 @@
-import { IconCheckmark1Small } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1Small";
 import { botNameLimit, type MarketplaceAgent, type MarketplaceCatalog } from "@chef/domain";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
@@ -13,6 +12,7 @@ import {
 import { Field, FieldDescription, FieldError, FieldLabel } from "@chef/ui/components/field";
 import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconCheck } from "@pixilui/icons/react/check";
 import { useId, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -141,7 +141,7 @@ export function InstallAgentDialog({
                   >
                     {skillsInstall(catalog, entry.slug) ? (
                       <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                        <IconCheckmark1Small aria-hidden="true" className="size-4 text-gain" />
+                        <IconCheck aria-hidden="true" className="size-4 text-gain" />
                         Already installed
                       </span>
                     ) : (

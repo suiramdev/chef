@@ -1,6 +1,6 @@
-import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import type { ForgeProvider } from "@chef/domain";
 import { Badge } from "@chef/ui/components/badge";
+import { IconPullRequest } from "@pixilui/icons/react/pull-request";
 
 import { forgeCopy, forgeKind } from "../../../shared/lib/forge-copy";
 import { RepositoryIcon } from "./RepositoryIcon";

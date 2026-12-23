@@ -8,7 +8,7 @@ import {
 import { cn } from "cn"
 
 import { Button } from "./button"
-import { IconArrowDown } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowDown"
+import { IconArrowDown } from "@pixilui/icons/react/arrow-down"
 
 function MessageScrollerProvider(
   props: React.ComponentProps<typeof MessageScrollerPrimitive.Provider>

@@ -1,9 +1,9 @@
 "use client";
 
-import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
-import { IconBook } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBook";
-import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
-import { IconGlobe } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconGlobe";
+import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
+import { IconBrowse } from "@pixilui/icons/react/browse";
+import { IconDisclosure } from "@pixilui/icons/react/disclosure";
+import { IconSources } from "@pixilui/icons/react/sources";
 import { cn } from "cn";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useCallback, useId, useState } from "react";
@@ -88,7 +88,7 @@ export function CitationFavicon({ url, className }: { url?: string; className?: 
           className="size-4 rounded-sm object-contain"
         />
       ) : (
-        <IconGlobe className="size-3.5" />
+        <IconBrowse className="size-3.5" />
       )}
     </span>
   );
@@ -220,19 +220,14 @@ export function Citations({
         onClick={() => setOpen(!currentOpen)}
         className="group -ml-1 flex min-h-8 items-center gap-2 rounded-lg px-1 text-left text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <IconBook className="size-4" />
+        <IconSources className="size-4" />
         <span className="font-medium">{title}</span>
         <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold tabular-nums">
           {citations.length}
         </span>
-        <motion.span
-          aria-hidden="true"
-          animate={{ rotate: currentOpen ? 180 : 0 }}
-          transition={reduce ? { duration: 0 } : SPRING_SWAP}
-          className="text-muted-foreground/60"
-        >
-          <IconChevronDownSmall className="size-3.5" />
-        </motion.span>
+        <span aria-hidden="true" className="text-muted-foreground/60">
+          <IconDisclosure className="size-3.5" />
+        </span>
       </button>
 
       <AgentDisclosure id={contentId} open={currentOpen}>

@@ -1,5 +1,5 @@
-import { IconBell } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBell";
 import { Switch } from "@chef/ui/components/switch";
+import { IconNotify } from "@pixilui/icons/react/notify";
 
 import { useNotificationSettings } from "../../../shared/model";
 import { SettingsPage, SettingsRow, SettingsSection, SettingsCard } from "./SettingsLayout";
@@ -20,7 +20,7 @@ export function NotificationsSettings() {
       >
         <SettingsCard>
           <SettingsRow
-            icon={<IconBell />}
+            icon={<IconNotify />}
             title="Desktop notifications"
             description="Notifies on approvals and finished runs, only when the mission isn't in front of you. Off when you're watching its conversation."
           >

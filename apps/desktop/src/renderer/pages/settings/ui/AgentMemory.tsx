@@ -1,5 +1,3 @@
-import { IconBrain } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBrain";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import { type AgentMemoryFile, agentMemoryFileLimit, type Bot } from "@chef/domain";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import {
@@ -25,6 +23,8 @@ import { Field, FieldError, FieldLabel } from "@chef/ui/components/field";
 import { Skeleton } from "@chef/ui/components/skeleton";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Textarea } from "@chef/ui/components/textarea";
+import { IconAiBrain } from "@pixilui/icons/react/ai-brain";
+import { IconDelete } from "@pixilui/icons/react/delete";
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -126,7 +126,7 @@ export function AgentMemorySection({ agent }: { agent: Bot }) {
           {load.files.map((file) => (
             <li key={file.name}>
               <SettingsRow
-                icon={<IconBrain />}
+                icon={<IconAiBrain />}
                 title={headline(file.content) ?? file.name}
                 description={`${file.name} · ${updated.format(new Date(file.updatedAt))}`}
               >
@@ -147,7 +147,7 @@ export function AgentMemorySection({ agent }: { agent: Bot }) {
                   aria-label={`Delete ${file.name}`}
                   onClick={() => setDeleting(file)}
                 >
-                  <IconTrashCan aria-hidden="true" />
+                  <IconDelete aria-hidden="true" />
                 </Button>
               </SettingsRow>
             </li>
@@ -173,7 +173,7 @@ export function AgentMemorySection({ agent }: { agent: Bot }) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogMedia>
-              <IconTrashCan />
+              <IconDelete />
             </AlertDialogMedia>
             <AlertDialogTitle>Delete this memory?</AlertDialogTitle>
             <AlertDialogDescription>

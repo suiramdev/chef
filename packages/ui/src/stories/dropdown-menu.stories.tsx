@@ -1,8 +1,3 @@
-import { IconArchive1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArchive1";
-import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
-import { IconSquareBehindSquare1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSquareBehindSquare1";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import { Button } from "@chef/ui/components/button";
 import {
   DropdownMenu,
@@ -20,6 +15,11 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconArchive } from "@pixilui/icons/react/archive";
+import { IconCopyCheck } from "@pixilui/icons/react/copy-check";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconEdit } from "@pixilui/icons/react/edit";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ComponentProps } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
@@ -41,22 +41,22 @@ function DocumentMenu({ side, align }: ContentProps) {
           <DropdownMenuGroup>
             <DropdownMenuLabel>Document</DropdownMenuLabel>
             <DropdownMenuItem onClick={() => setLastAction("Created a document")}>
-              <IconPlusMedium />
+              <IconAdd />
               New
               <DropdownMenuShortcut>⌘N</DropdownMenuShortcut>
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => setLastAction("Duplicated the document")}>
-              <IconSquareBehindSquare1 />
+              <IconCopyCheck />
               Duplicate
               <DropdownMenuShortcut>⌘D</DropdownMenuShortcut>
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => setLastAction("Renamed the document")}>
-              <IconPencil />
+              <IconEdit />
               Rename
               <DropdownMenuShortcut>F2</DropdownMenuShortcut>
             </DropdownMenuItem>
             <DropdownMenuItem disabled onClick={() => setLastAction("Archived the document")}>
-              <IconArchive1 />
+              <IconArchive />
               Archive
             </DropdownMenuItem>
           </DropdownMenuGroup>
@@ -96,7 +96,7 @@ function DocumentMenu({ side, align }: ContentProps) {
             variant="destructive"
             onClick={() => setLastAction("Deleted the document")}
           >
-            <IconTrashCan />
+            <IconDelete />
             Delete
             <DropdownMenuShortcut>⌘⌫</DropdownMenuShortcut>
           </DropdownMenuItem>

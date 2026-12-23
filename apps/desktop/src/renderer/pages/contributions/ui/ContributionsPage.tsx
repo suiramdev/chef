@@ -1,8 +1,3 @@
-import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
-import { IconCircleCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleCheck";
-import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
-import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import type { ForgeItemKind, ForgeItems, ForgeItemScope } from "@chef/domain";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
@@ -18,9 +13,13 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@chef/ui/component
 import { Kbd } from "@chef/ui/components/kbd";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Skeleton } from "@chef/ui/components/skeleton";
-import { Spinner } from "@chef/ui/components/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
 import NumberFlow from "@number-flow/react";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconDone } from "@pixilui/icons/react/done";
+import { IconPullRequest } from "@pixilui/icons/react/pull-request";
+import { IconRegenerate } from "@pixilui/icons/react/regenerate";
+import { IconSearch } from "@pixilui/icons/react/search";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
@@ -145,7 +144,7 @@ export function ContributionsPage({ kind }: { kind: ForgeItemKind }) {
         />
       }
     >
-      <IconPlusMedium aria-hidden="true" data-icon="inline-start" />
+      <IconAdd aria-hidden="true" data-icon="inline-start" />
       {`New ${copy.request}`}
     </Button>
   );
@@ -178,10 +177,11 @@ export function ContributionsPage({ kind }: { kind: ForgeItemKind }) {
               variant="ghost"
               size="icon-sm"
               aria-label="Refresh contributions"
+              aria-busy={load.loading}
               disabled={load.loading}
               onClick={refresh}
             >
-              {load.loading ? <Spinner /> : <IconArrowRotateClockwise aria-hidden="true" />}
+              <IconRegenerate aria-hidden="true" />
             </Button>
             {repositories.length > 0 && newRequest("default")}
           </div>
@@ -258,7 +258,7 @@ export function ContributionsPage({ kind }: { kind: ForgeItemKind }) {
                 />
                 <InputGroup className="w-48">
                   <InputGroupAddon>
-                    <IconMagnifyingGlass aria-hidden="true" />
+                    <IconSearch aria-hidden="true" />
                   </InputGroupAddon>
                   <InputGroupInput
                     ref={filter}
@@ -319,7 +319,7 @@ export function ContributionsPage({ kind }: { kind: ForgeItemKind }) {
                   <Empty>
                     <EmptyHeader>
                       <EmptyMedia variant="icon">
-                        <IconCircleCheck />
+                        <IconDone />
                       </EmptyMedia>
                       <EmptyTitle>
                         {`No ${scope.state} ${noun}${scope.involving ? " involve you" : ""}`}

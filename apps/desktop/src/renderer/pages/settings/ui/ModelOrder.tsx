@@ -1,6 +1,3 @@
-import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp";
-import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import {
   modelFallbackLimit,
   type AgentAccountProvider,
@@ -23,6 +20,9 @@ import {
   SelectValue,
 } from "@chef/ui/components/select";
 import { SortableList } from "@chef/ui/components/sortable-list";
+import { IconArrowUp } from "@pixilui/icons/react/arrow-up";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconMore } from "@pixilui/icons/react/more";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -286,7 +286,7 @@ function ModelRow({
             />
           }
         >
-          <IconDotGrid1x3Horizontal aria-hidden="true" />
+          <IconMore aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           {!first && (
@@ -296,7 +296,7 @@ function ModelRow({
             </DropdownMenuItem>
           )}
           <DropdownMenuItem variant="destructive" onClick={onRemove}>
-            <IconTrashCan aria-hidden="true" />
+            <IconDelete aria-hidden="true" />
             Remove from order
           </DropdownMenuItem>
         </DropdownMenuContent>

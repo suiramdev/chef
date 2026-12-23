@@ -1,8 +1,3 @@
-import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
-import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
-import { IconPlugin1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlugin1";
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import type { MarketplaceConnector, McpServer } from "@chef/domain";
 import type { McpServerCommand } from "@chef/protocol";
 import {
@@ -35,6 +30,11 @@ import { Field, FieldContent, FieldDescription, FieldLabel } from "@chef/ui/comp
 import { Separator } from "@chef/ui/components/separator";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Switch } from "@chef/ui/components/switch";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
+import { IconConnector } from "@pixilui/icons/react/connector";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconMore } from "@pixilui/icons/react/more";
 import { Link } from "@tanstack/react-router";
 import { Match } from "effect";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -96,7 +96,7 @@ export function MarketplaceConnectors({ search }: { search: SectionSearch }) {
         installedCount={servers.length}
         add={
           <Button type="button" disabled={connectionLost} onClick={adding.show}>
-            <IconPlusMedium data-icon="inline-start" aria-hidden="true" />
+            <IconAdd data-icon="inline-start" aria-hidden="true" />
             Add custom
           </Button>
         }
@@ -187,7 +187,7 @@ function Connectors({
       <Empty>
         <EmptyHeader>
           <EmptyMedia variant="stack">
-            <IconPlugin1 />
+            <IconConnector />
           </EmptyMedia>
           <EmptyTitle>No connectors yet</EmptyTitle>
           <EmptyDescription>
@@ -323,11 +323,7 @@ export function ConnectorRow({
             />
           }
         >
-          {pending === null ? (
-            <IconDotGrid1x3Horizontal aria-hidden="true" />
-          ) : (
-            <Spinner aria-hidden />
-          )}
+          {pending === null ? <IconMore aria-hidden="true" /> : <Spinner aria-hidden />}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-44">
           <DropdownMenuItem disabled={busy} onClick={editing.show}>
@@ -355,7 +351,7 @@ export function ConnectorRow({
           )}
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" disabled={busy} onClick={() => setRemoving(true)}>
-            <IconTrashCan aria-hidden="true" />
+            <IconDelete aria-hidden="true" />
             Remove…
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -505,7 +501,7 @@ function RemoveConnectorDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogMedia>
-            <IconTrashCan />
+            <IconDelete />
           </AlertDialogMedia>
           <AlertDialogTitle>Remove “{server.name}”?</AlertDialogTitle>
           <AlertDialogDescription>

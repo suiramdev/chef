@@ -1,9 +1,3 @@
-import { IconCalculator } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCalculator";
-import { IconCalendar1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCalendar1";
-import { IconCreditCard1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCreditCard1";
-import { IconEmojiGrinning } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEmojiGrinning";
-import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
-import { IconUser } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconUser";
 import { Button } from "@chef/ui/components/button";
 import {
   Command,
@@ -17,6 +11,12 @@ import {
   CommandShortcut,
 } from "@chef/ui/components/command";
 import { Kbd, KbdGroup } from "@chef/ui/components/kbd";
+import { IconBilling } from "@pixilui/icons/react/billing";
+import { IconCalculator } from "@pixilui/icons/react/calculator";
+import { IconCalendar } from "@pixilui/icons/react/calendar";
+import { IconLaugh } from "@pixilui/icons/react/laugh";
+import { IconSettings } from "@pixilui/icons/react/settings";
+import { IconUser } from "@pixilui/icons/react/user";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useEffect, useState, type ComponentProps } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
@@ -27,11 +27,11 @@ function CommandItems({ onRun }: { onRun: (command: string) => void }) {
       <CommandEmpty>No results found.</CommandEmpty>
       <CommandGroup heading="Suggestions">
         <CommandItem onSelect={() => onRun("Calendar")}>
-          <IconCalendar1 />
+          <IconCalendar />
           Calendar
         </CommandItem>
         <CommandItem onSelect={() => onRun("Search emoji")}>
-          <IconEmojiGrinning />
+          <IconLaugh />
           Search emoji
         </CommandItem>
         <CommandItem disabled onSelect={() => onRun("Calculator")}>
@@ -47,12 +47,12 @@ function CommandItems({ onRun }: { onRun: (command: string) => void }) {
           <CommandShortcut>⌘P</CommandShortcut>
         </CommandItem>
         <CommandItem onSelect={() => onRun("Billing")}>
-          <IconCreditCard1 />
+          <IconBilling />
           Billing
           <CommandShortcut>⌘B</CommandShortcut>
         </CommandItem>
         <CommandItem onSelect={() => onRun("Settings")}>
-          <IconSettingsGear2 />
+          <IconSettings />
           Settings
           <CommandShortcut>⌘S</CommandShortcut>
         </CommandItem>

@@ -1,9 +1,3 @@
-import { IconArrowShareLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowShareLeft";
-import { IconArrowUndoUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUndoUp";
-import { IconCheckmark1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1";
-import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
-import { IconForkCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconForkCode";
-import { IconSquareBehindSquare1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSquareBehindSquare1";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,6 +18,11 @@ import {
 } from "@chef/ui/components/dropdown-menu";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { IconCopyCheck } from "@pixilui/icons/react/copy-check";
+import { IconGitFork } from "@pixilui/icons/react/git-fork";
+import { IconMore } from "@pixilui/icons/react/more";
+import { IconReply } from "@pixilui/icons/react/reply";
+import { IconUndo } from "@pixilui/icons/react/undo";
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import { formatFullDate } from "../../../shared/lib/relative-time";
@@ -48,12 +47,14 @@ export function sentTime(createdAt: string): string | null {
 function Action({
   label,
   tooltip = label,
+  state,
   disabled = false,
   onClick,
   children,
 }: {
   label: string;
   tooltip?: string;
+  state?: "copied";
   disabled?: boolean;
   onClick(): void;
   children: ReactNode;
@@ -64,6 +65,7 @@ function Action({
       variant="ghost"
       size="icon-xs"
       aria-label={label}
+      data-state={state}
       disabled={disabled}
       onClick={onClick}
     />
@@ -194,16 +196,16 @@ export function MessageActions({
       aria-label="Message actions"
       className={`-mt-1 flex items-center gap-0.5 ${menuOpen ? "opacity-100" : "opacity-0"} transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 motion-reduce:transition-none ${align === "end" ? "flex-row-reverse self-end" : "self-start"}`}
     >
-      <Action label={copied ? "Copied" : "Copy message"} onClick={() => void copy()}>
-        {copied ? (
-          <IconCheckmark1 aria-hidden="true" />
-        ) : (
-          <IconSquareBehindSquare1 aria-hidden="true" />
-        )}
+      <Action
+        label={copied ? "Copied" : "Copy message"}
+        state={copied ? "copied" : undefined}
+        onClick={() => void copy()}
+      >
+        <IconCopyCheck aria-hidden="true" />
       </Action>
       {onReply && (
         <Action label="Reply" tooltip="Reply to this message" onClick={onReply}>
-          <IconArrowShareLeft aria-hidden="true" />
+          <IconReply aria-hidden="true" />
         </Action>
       )}
       {(rewind || fork) && (
@@ -224,7 +226,7 @@ export function MessageActions({
                 />
               }
             >
-              {forking ? <Spinner /> : <IconDotGrid1x3Horizontal aria-hidden="true" />}
+              {forking ? <Spinner /> : <IconMore aria-hidden="true" />}
             </TooltipTrigger>
             <TooltipContent>{forking ? "Creating the fork…" : "More actions"}</TooltipContent>
           </Tooltip>
@@ -235,7 +237,7 @@ export function MessageActions({
                 disabled={rewind.disabledReason !== null}
                 onClick={() => setConfirming(true)}
               >
-                <IconArrowUndoUp aria-hidden="true" />
+                <IconUndo aria-hidden="true" />
               </MenuAction>
             )}
             {fork && (
@@ -244,7 +246,7 @@ export function MessageActions({
                 disabled={fork.disabledReason !== null}
                 onClick={() => void startFork()}
               >
-                <IconForkCode aria-hidden="true" />
+                <IconGitFork aria-hidden="true" />
               </MenuAction>
             )}
           </DropdownMenuContent>
@@ -269,7 +271,7 @@ export function MessageActions({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogMedia>
-              <IconArrowUndoUp />
+              <IconUndo />
             </AlertDialogMedia>
             <AlertDialogTitle>Rewind the conversation?</AlertDialogTitle>
             <AlertDialogDescription>

@@ -28,6 +28,7 @@ import { McpServers } from "../mcp/servers";
 import { missionDeletion } from "../missions/deletion";
 import { PullRequestWatcher } from "../missions/pull-request-watcher";
 import { missionRefresher } from "../missions/refresh";
+import { refreshRepositoryRemotes } from "../projects/refresh-remotes";
 import { RepositoryError } from "../projects/repositories";
 import { remoteAuthConfig } from "../remote/auth-config";
 import { attempt } from "../shared/errors";
@@ -357,6 +358,13 @@ export const serve = (
     );
 
     pullRequestWatcher.start();
+
+    const remotesRefresh = refreshRepositoryRemotes(store, shutdownController.signal)
+      .then((updated) => (updated ? snapshots.changed() : undefined))
+      .catch((cause: unknown) => reportError("repository_remotes_refresh_failed", cause));
+
+    requests.add(remotesRefresh);
+    void remotesRefresh.finally(() => requests.delete(remotesRefresh));
 
     let stopping: Promise<void> | undefined;
     const shutdown = () => (stopping ??= Effect.runPromise(Scope.close(scope, Exit.void)));

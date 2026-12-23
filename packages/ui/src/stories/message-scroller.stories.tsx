@@ -1,5 +1,3 @@
-import { IconFilePdf } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFilePdf";
-import { IconPaperPlaneTopRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPaperPlaneTopRight";
 import {
   Attachment,
   AttachmentContent,
@@ -27,6 +25,8 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@chef/ui/components/message-scroller";
+import { IconPdf } from "@pixilui/icons/react/pdf";
+import { IconSendTo } from "@pixilui/icons/react/send-to";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ComponentProps } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
@@ -135,7 +135,7 @@ function ThreadEntry({ entry }: { entry: Entry }) {
         {entry.file ? (
           <Attachment size="sm">
             <AttachmentMedia>
-              <IconFilePdf />
+              <IconPdf />
             </AttachmentMedia>
             <AttachmentContent>
               <AttachmentTitle>{entry.file.name}</AttachmentTitle>
@@ -200,7 +200,7 @@ function Thread({ autoScroll, defaultScrollPosition }: ProviderProps) {
             onChange={(event) => setDraft(event.target.value)}
           />
           <Button type="submit" size="icon" aria-label="Send">
-            <IconPaperPlaneTopRight />
+            <IconSendTo />
           </Button>
         </form>
       </div>

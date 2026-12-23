@@ -1,12 +1,12 @@
-import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
-import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
-import { IconChevronRightSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRightSmall";
 import type { ForgeItemTarget, PullRequestCheck } from "@chef/domain";
 import { Alert, AlertDescription } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Skeleton } from "@chef/ui/components/skeleton";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
+import { IconForward } from "@pixilui/icons/react/forward";
+import { IconRegenerate } from "@pixilui/icons/react/regenerate";
 import { useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -137,10 +137,7 @@ function CheckRow({
       >
         <span className="flex min-w-0 flex-1 items-center gap-2.5">{name}</span>
         {meta}
-        <IconChevronRightSmall
-          aria-hidden="true"
-          className={`size-4 shrink-0 text-muted-foreground ${open ? "rotate-90" : ""}`}
-        />
+        <IconForward aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       </button>
       <div id={id} hidden={!open}>
         {open && check.url && <CheckLog target={target} url={check.url} name={check.name} />}
@@ -232,7 +229,7 @@ export function ChecksTab({ pullRequest }: { pullRequest: PullRequestDetail }) {
             {retrying ? (
               <Spinner data-icon="inline-start" aria-hidden />
             ) : (
-              <IconArrowRotateClockwise aria-hidden="true" data-icon="inline-start" />
+              <IconRegenerate aria-hidden="true" data-icon="inline-start" />
             )}
             Run failed jobs again
           </Button>

@@ -1,6 +1,6 @@
-import { IconArrowRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRight";
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
 import { Button } from "@chef/ui/components/button";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconArrowRight } from "@pixilui/icons/react/arrow-right";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, fn, userEvent } from "storybook/test";
@@ -75,18 +75,18 @@ export const WithIcons: Story = {
   render: () => (
     <div className="flex items-center gap-3">
       <Button>
-        <IconPlusMedium data-icon="inline-start" />
+        <IconAdd data-icon="inline-start" />
         Add
       </Button>
       <Button variant="outline">
         Continue
         <IconArrowRight data-icon="inline-end" />
       </Button>
-      <Button variant="secondary" leadingIcon={IconPlusMedium}>
+      <Button variant="secondary" leadingIcon={IconAdd}>
         New mission
       </Button>
       <Button size="icon" aria-label="Add item">
-        <IconPlusMedium />
+        <IconAdd />
       </Button>
     </div>
   ),

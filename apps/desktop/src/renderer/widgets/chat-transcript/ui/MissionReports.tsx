@@ -1,9 +1,9 @@
-import { IconCircleCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleCheck";
-import { IconCircleDashed } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDashed";
-import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
-import { IconForkCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconForkCode";
-import { IconHourglass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconHourglass";
 import type { MissionReportKind, ReportedMission } from "@chef/domain";
+import { IconDone } from "@pixilui/icons/react/done";
+import { IconGitFork } from "@pixilui/icons/react/git-fork";
+import { IconHourglass } from "@pixilui/icons/react/hourglass";
+import { IconProgress } from "@pixilui/icons/react/progress";
+import { IconWarning } from "@pixilui/icons/react/warning";
 import { Link } from "@tanstack/react-router";
 import type { ComponentType } from "react";
 
@@ -13,8 +13,8 @@ const outcomes: Record<
   MissionReportKind,
   { label: string; icon: ComponentType<{ className?: string; "aria-hidden"?: "true" }> }
 > = {
-  done: { label: "Done", icon: IconCircleCheck },
-  failed: { label: "Failed", icon: IconExclamationTriangle },
+  done: { label: "Done", icon: IconDone },
+  failed: { label: "Failed", icon: IconWarning },
   waiting: { label: "Waiting on you", icon: IconHourglass },
 };
 
@@ -25,7 +25,7 @@ export function MissionReports({ reports }: { reports: ReadonlyArray<ReportedMis
   return (
     <section aria-label={title} data-slot="mission-reports" className="min-w-0 text-sm">
       <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-        <IconForkCode aria-hidden="true" className="size-3.5 shrink-0" />
+        <IconGitFork aria-hidden="true" className="size-3.5 shrink-0" />
         <span className="truncate">{title}</span>
       </p>
       <ul className="mt-2 space-y-1">
@@ -40,9 +40,9 @@ export function MissionReports({ reports }: { reports: ReadonlyArray<ReportedMis
           return (
             <li key={report.reportId} className="flex min-w-0 items-center gap-2.5">
               {mission ? (
-                <IconForkCode aria-hidden="true" className="size-4 shrink-0" />
+                <IconGitFork aria-hidden="true" className="size-4 shrink-0" />
               ) : (
-                <IconCircleDashed aria-hidden="true" className="size-4 shrink-0" />
+                <IconProgress aria-hidden="true" className="size-4 shrink-0" />
               )}
               {mission ? (
                 <Link

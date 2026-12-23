@@ -2,12 +2,12 @@
 
 import * as React from "react"
 import { animate, motion, useReducedMotion } from "motion/react"
-import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall"
-import { IconChevronRightSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRightSmall"
+import { IconDisclosure } from "@pixilui/icons/react/disclosure"
+import { IconForward } from "@pixilui/icons/react/forward"
 
 import { spring } from "../fluid/lib/springs"
 import { cn } from "../fluid/lib/utils"
-import { AgentFold, AgentFoldChevron, AgentFoldPanel, AgentFoldTrigger } from "./agent-fold"
+import { AgentFold, AgentFoldPanel, AgentFoldTrigger } from "./agent-fold"
 
 type AgentTraceStepStatus = "complete" | "active" | "pending" | "waiting" | "failed"
 
@@ -118,9 +118,7 @@ function AgentTraceTrigger({
       {...props}
     >
       {children}
-      <AgentFoldChevron turn={180}>
-        <IconChevronDownSmall className="size-4 text-muted-foreground transition-colors duration-80 group-hover/trigger:text-foreground group-aria-expanded/trigger:text-foreground" />
-      </AgentFoldChevron>
+      <IconDisclosure className="size-4 shrink-0 text-muted-foreground transition-colors duration-80 group-hover/trigger:text-foreground group-aria-expanded/trigger:text-foreground" />
     </AgentFoldTrigger>
   )
 }
@@ -154,6 +152,7 @@ function AgentTraceOutcome({
     <span
       data-slot="agent-trace-outcome"
       data-tone={tone}
+      data-pxi-play={tone === "waiting" || undefined}
       className={cn(
         "inline-flex min-w-0 items-center gap-1.5 [&_svg]:size-3.5 [&_svg]:shrink-0",
         outcomeTone[tone],
@@ -332,6 +331,8 @@ function AgentTraceStep({
   const [initialStatus] = React.useState(status)
   const swapped = status !== initialStatus
   const swap = useSwapMotion(swapped)
+  const [hovered, setHovered] = React.useState(false)
+  const live = status === "active" || status === "waiting"
 
   const label = (
     <span className={cn(status === "active" && "shimmer-text motion-reduce:animate-none")}>
@@ -395,6 +396,8 @@ function AgentTraceStep({
           <span
             aria-hidden="true"
             data-slot="agent-trace-node"
+            data-working={status === "active" || undefined}
+            data-pxi-play={live || hovered || undefined}
             className={cn(
               "relative grid size-5 place-items-center [&_svg]:size-3.5",
               avatar != null ? undefined : nodeTone[status],
@@ -412,15 +415,15 @@ function AgentTraceStep({
             {collapsible && children != null ? (
               <AgentFold defaultOpen={defaultOpen}>
                 <AgentFoldTrigger
+                  onPointerEnter={() => setHovered(true)}
+                  onPointerLeave={() => setHovered(false)}
                   className={cn(
                     "group/step-trigger flex min-h-5 max-w-full cursor-pointer items-baseline gap-x-2 rounded-sm text-left text-body outline-none focus-visible:ring-1 focus-visible:ring-ring",
                     summary != null ? "w-full" : "flex-wrap",
                   )}
                 >
                   {heading}
-                  <AgentFoldChevron turn={90} className="self-center">
-                    <IconChevronRightSmall className="size-4 text-muted-foreground transition-colors duration-80 group-hover/step-trigger:text-foreground group-aria-expanded/step-trigger:text-foreground" />
-                  </AgentFoldChevron>
+                  <IconForward className="size-4 shrink-0 self-center text-muted-foreground transition-colors duration-80 group-hover/step-trigger:text-foreground group-aria-expanded/step-trigger:text-foreground" />
                 </AgentFoldTrigger>
                 <AgentFoldPanel>{body}</AgentFoldPanel>
               </AgentFold>

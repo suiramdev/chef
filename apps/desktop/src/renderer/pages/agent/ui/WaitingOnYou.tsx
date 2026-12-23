@@ -1,6 +1,3 @@
-import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
-import { IconForkCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconForkCode";
-import { IconHourglass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconHourglass";
 import type { Bot, Mission, WaitingApproval } from "@chef/domain";
 import {
   Collapsible,
@@ -8,6 +5,9 @@ import {
   CollapsibleTrigger,
 } from "@chef/ui/components/collapsible";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
+import { IconForward } from "@pixilui/icons/react/forward";
+import { IconGitFork } from "@pixilui/icons/react/git-fork";
+import { IconHourglass } from "@pixilui/icons/react/hourglass";
 import { Link } from "@tanstack/react-router";
 import { useId, useMemo, useState } from "react";
 
@@ -68,10 +68,7 @@ export function WaitingOnYou({ agent }: { agent: Bot }) {
           Waiting on you
         </span>
         <span className="shrink-0">{count}</span>
-        <IconChevronDownSmall
-          aria-hidden="true"
-          className={`size-4 shrink-0 transition-transform motion-reduce:transition-none ${open ? "" : "-rotate-90"}`}
-        />
+        <IconForward aria-hidden="true" className="size-4 shrink-0" />
       </CollapsibleTrigger>
       <CollapsibleContent>
         <ScrollArea className="flex max-h-80 flex-col">
@@ -83,7 +80,7 @@ export function WaitingOnYou({ agent }: { agent: Bot }) {
                 className="flex flex-col gap-2"
               >
                 <p className="flex min-w-0 items-center gap-2 text-sm">
-                  <IconForkCode aria-hidden="true" className="size-4 shrink-0" />
+                  <IconGitFork aria-hidden="true" className="size-4 shrink-0" />
                   <Link
                     to="/missions/$missionId"
                     params={{ missionId: mission.id }}

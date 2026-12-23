@@ -1,6 +1,3 @@
-import { IconArrowDownRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowDownRight";
-import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
-import { IconClock } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconClock";
 import type { ActivityDay, Bot, Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -11,6 +8,9 @@ import {
   SelectValue,
 } from "@chef/ui/components/select";
 import { Skeleton } from "@chef/ui/components/skeleton";
+import { IconArrowDownRight } from "@pixilui/icons/react/arrow-down-right";
+import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
+import { IconElapsed } from "@pixilui/icons/react/elapsed";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { desktop, useDesktopState } from "../../../shared/api";
@@ -343,7 +343,7 @@ export function ActivityOverview({
             }}
           >
             <SelectTrigger size="sm" aria-label="Period">
-              <IconClock aria-hidden="true" />
+              <IconElapsed aria-hidden="true" />
               <SelectValue />
             </SelectTrigger>
             <SelectContent align="end" alignItemWithTrigger={false}>

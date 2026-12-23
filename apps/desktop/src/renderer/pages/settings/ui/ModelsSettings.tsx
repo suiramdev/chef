@@ -1,6 +1,3 @@
-import { IconArrowLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowLeft";
-import { IconKey1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconKey1";
-import { IconPlusSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusSmall";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -11,6 +8,9 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@chef/ui/components/empty";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconArrowLeft } from "@pixilui/icons/react/arrow-left";
+import { IconKey } from "@pixilui/icons/react/key";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 
@@ -108,7 +108,7 @@ export function ModelsSettings() {
         providers &&
         connected?.length !== 0 && (
           <Button type="button" onClick={() => setDialog({ kind: "add", providerId: undefined })}>
-            <IconPlusSmall aria-hidden="true" data-icon="inline-start" />
+            <IconAdd aria-hidden="true" data-icon="inline-start" />
             Add account
           </Button>
         )
@@ -140,7 +140,7 @@ export function ModelsSettings() {
           <Empty>
             <EmptyHeader>
               <EmptyMedia variant="icon">
-                <IconKey1 aria-hidden="true" />
+                <IconKey aria-hidden="true" />
               </EmptyMedia>
               <EmptyTitle>Connect your first account</EmptyTitle>
               <EmptyDescription>
@@ -152,7 +152,7 @@ export function ModelsSettings() {
                 type="button"
                 onClick={() => setDialog({ kind: "add", providerId: undefined })}
               >
-                <IconPlusSmall aria-hidden="true" data-icon="inline-start" />
+                <IconAdd aria-hidden="true" data-icon="inline-start" />
                 Add account
               </Button>
             </EmptyContent>

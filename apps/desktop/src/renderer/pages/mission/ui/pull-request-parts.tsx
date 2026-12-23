@@ -1,7 +1,3 @@
-import { IconMerged } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMerged";
-import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
-import { IconPullRequestClosedSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequestClosedSimple";
-import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import type {
   GitHubBranch,
   PullRequest,
@@ -10,6 +6,10 @@ import type {
   WorkspacePullRequest,
 } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
+import { IconAi } from "@pixilui/icons/react/ai";
+import { IconGitMerge } from "@pixilui/icons/react/git-merge";
+import { IconPullRequest } from "@pixilui/icons/react/pull-request";
+import { IconPullRequestClosed } from "@pixilui/icons/react/pull-request-closed";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
@@ -49,9 +49,9 @@ export function isOpen(pullRequest: PullRequest): boolean {
 export function PullRequestStateIcon({ pullRequest }: { pullRequest: PullRequest }) {
   const Icon =
     pullRequest.state === "merged"
-      ? IconMerged
+      ? IconGitMerge
       : pullRequest.state === "closed"
-        ? IconPullRequestClosedSimple
+        ? IconPullRequestClosed
         : IconPullRequest;
 
   const color =
@@ -265,7 +265,7 @@ export function useConflictFix(
           );
         }}
       >
-        <IconSparklesTwo data-icon="inline-start" aria-hidden="true" />
+        <IconAi data-icon="inline-start" aria-hidden="true" />
         Fix conflicts
       </Button>
     ),

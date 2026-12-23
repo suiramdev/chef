@@ -1,6 +1,6 @@
-import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import { agentMessageStopReason, type AgentReference, type Bot } from "@chef/domain";
 import { Marker, MarkerContent, MarkerIcon } from "@chef/ui/components/marker";
+import { IconWarning } from "@pixilui/icons/react/warning";
 import { Link } from "@tanstack/react-router";
 
 import { useDesktopState } from "../../../shared/api";
@@ -61,7 +61,7 @@ export function AgentMessageRow({ entry, bots }: { entry: SentAgentMessage; bots
   return (
     <Marker role="status" data-slot="agent-message-stopped">
       <MarkerIcon>
-        <IconExclamationTriangle />
+        <IconWarning />
       </MarkerIcon>
       <MarkerContent>
         Chef stopped {entry.sender.name}{" "}

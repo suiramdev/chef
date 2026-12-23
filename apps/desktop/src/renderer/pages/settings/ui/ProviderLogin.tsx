@@ -1,4 +1,3 @@
-import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
 import type {
   AgentAccountLogin,
   AgentAccountLoginPrompt,
@@ -11,6 +10,7 @@ import { InputCopy } from "@chef/ui/components/input-copy";
 import { Label } from "@chef/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { useEnvironmentStore, type AgentAccountLoginLoad } from "../../../shared/model";

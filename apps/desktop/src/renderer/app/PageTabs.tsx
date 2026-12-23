@@ -1,6 +1,6 @@
-import { IconCrossSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossSmall";
 import { Button } from "@chef/ui/components/button";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
+import { IconClose } from "@pixilui/icons/react/close";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import {
   Activity,
@@ -190,7 +190,7 @@ export function PageTabBar({
                     aria-label={`Close tab: ${title}`}
                     onClick={() => close([tab])}
                   >
-                    <IconCrossSmall aria-hidden="true" />
+                    <IconClose aria-hidden="true" />
                   </Button>
                 </div>
               )}

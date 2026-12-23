@@ -1,8 +1,8 @@
-import { IconCheckmark1Small } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1Small";
-import { IconPlusSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusSmall";
 import type { MarketplaceAgent, MarketplaceCatalog } from "@chef/domain";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconCheck } from "@pixilui/icons/react/check";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -108,7 +108,7 @@ function Details({ catalog, agent }: { catalog: MarketplaceCatalog; agent: Marke
           </>
         ) : (
           <Button type="button" disabled={busy} onClick={() => setInstalling(true)}>
-            <IconPlusSmall data-icon="inline-start" aria-hidden="true" />
+            <IconAdd data-icon="inline-start" aria-hidden="true" />
             {busy ? "Installing…" : "Install"}
           </Button>
         )
@@ -157,7 +157,7 @@ function Details({ catalog, agent }: { catalog: MarketplaceCatalog; agent: Marke
             >
               {skillsInstall(catalog, entry.slug) && (
                 <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <IconCheckmark1Small aria-hidden="true" className="size-4 text-gain" />
+                  <IconCheck aria-hidden="true" className="size-4 text-gain" />
                   Installed
                 </span>
               )}

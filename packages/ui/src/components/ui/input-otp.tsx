@@ -3,7 +3,7 @@
 import * as React from "react"
 import { OTPInput, OTPInputContext } from "input-otp"
 import { motion } from "motion/react"
-import { IconMinusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMinusMedium"
+import { IconMinus } from "@pixilui/icons/react/minus"
 
 import { fontWeights } from "../fluid/lib/font-weight"
 import { useShape, type ShapeVariant } from "../fluid/lib/shape-context"
@@ -116,7 +116,7 @@ function InputOTPSeparator({ className, ...props }: React.ComponentProps<"div">)
       role="separator"
       {...props}
     >
-      <IconMinusMedium />
+      <IconMinus />
     </div>
   )
 }

@@ -1,7 +1,7 @@
-import { IconCheckCircle2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckCircle2";
-import { IconClock } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconClock";
-import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
 import { Marker, MarkerContent, MarkerIcon } from "@chef/ui/components/marker";
+import { IconDone } from "@pixilui/icons/react/done";
+import { IconEdit } from "@pixilui/icons/react/edit";
+import { IconElapsed } from "@pixilui/icons/react/elapsed";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 const meta = {
@@ -16,7 +16,7 @@ const meta = {
     <div className="w-96">
       <Marker {...args}>
         <MarkerIcon>
-          <IconPencil />
+          <IconEdit />
         </MarkerIcon>
         <MarkerContent>Sam renamed the thread to “Launch checklist”</MarkerContent>
       </Marker>
@@ -48,13 +48,13 @@ export const Timeline: Story = {
       </Marker>
       <Marker>
         <MarkerIcon>
-          <IconClock />
+          <IconElapsed />
         </MarkerIcon>
         <MarkerContent>Reminder set for 9:00 AM</MarkerContent>
       </Marker>
       <Marker variant="border">
         <MarkerIcon>
-          <IconCheckCircle2 />
+          <IconDone />
         </MarkerIcon>
         <MarkerContent>
           Mission completed · <a href="#details">View details</a>

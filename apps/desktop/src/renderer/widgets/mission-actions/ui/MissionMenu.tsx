@@ -1,8 +1,3 @@
-import { IconArchive } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArchive";
-import { IconEmail2Check } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEmail2Check";
-import { IconEmail2Unread } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEmail2Unread";
-import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import { isMissionUnread, type Bot, type Mission } from "@chef/domain";
 import {
   ContextMenuItem,
@@ -22,6 +17,11 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "@chef/ui/components/dropdown-menu";
+import { IconArchive } from "@pixilui/icons/react/archive";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconEdit } from "@pixilui/icons/react/edit";
+import { IconMailCheck } from "@pixilui/icons/react/mail-check";
+import { IconUnread } from "@pixilui/icons/react/unread";
 import { type ComponentType, Fragment, type MouseEvent, type ReactNode, useState } from "react";
 import { toast } from "sonner";
 
@@ -136,10 +136,10 @@ export function useMissionMenu(mission: Mission, onDialogOpen?: () => void): Mis
   );
 
   const editing: ReadonlyArray<MissionMenuAction> = [
-    { label: "Rename", Icon: IconPencil, onSelect: () => show("rename") },
+    { label: "Rename", Icon: IconEdit, onSelect: () => show("rename") },
     {
       label: unread ? "Mark as read" : "Mark as unread",
-      Icon: unread ? IconEmail2Check : IconEmail2Unread,
+      Icon: unread ? IconMailCheck : IconUnread,
       onSelect: () =>
         void desktop
           .navigate({ type: "set-mission-read", missionId: mission.id, read: unread })
@@ -161,7 +161,7 @@ export function useMissionMenu(mission: Mission, onDialogOpen?: () => void): Mis
       onSelect: archiveClick.onClick,
       onContextMenu: archiveClick.onContextMenu,
     },
-    { label: "Delete", Icon: IconTrashCan, destructive: true, onSelect: () => show("delete") },
+    { label: "Delete", Icon: IconDelete, destructive: true, onSelect: () => show("delete") },
   ];
 
   return {

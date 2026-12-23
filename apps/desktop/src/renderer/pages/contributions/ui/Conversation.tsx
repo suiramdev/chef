@@ -1,8 +1,8 @@
-import { IconEmojiSmile } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEmojiSmile";
 import type { ForgeTimelineEntry } from "@chef/domain";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconSmile } from "@pixilui/icons/react/smile";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -61,7 +61,7 @@ function CommentCard({
       </div>
       {reactions > 0 && (
         <Badge variant="outline">
-          <IconEmojiSmile aria-hidden="true" />
+          <IconSmile aria-hidden="true" />
           <span className="tabular-nums">{reactions}</span>
           <span className="sr-only">{reactions === 1 ? "reaction" : "reactions"}</span>
         </Badge>

@@ -1,5 +1,5 @@
-import { IconCircleDashed } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDashed";
 import { type Bot, botAvatar, type Mission } from "@chef/domain";
+import { IconProgress } from "@pixilui/icons/react/progress";
 import { Link } from "@tanstack/react-router";
 
 import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
@@ -17,7 +17,7 @@ export function StartedMissionRow({
   if (!mission)
     return (
       <span className="flex min-w-0 items-center gap-2.5 text-muted-foreground">
-        <IconCircleDashed aria-hidden="true" className="size-4 shrink-0" />
+        <IconProgress aria-hidden="true" className="size-4 shrink-0" />
         <span className="min-w-0 flex-1 truncate">A mission that was deleted</span>
       </span>
     );
@@ -30,7 +30,7 @@ export function StartedMissionRow({
       {owner ? (
         <AgentAvatarBadge avatar={botAvatar(owner)} label={ownerLabel} className="size-4" />
       ) : (
-        <IconCircleDashed aria-hidden="true" className="size-4 shrink-0" />
+        <IconProgress aria-hidden="true" className="size-4 shrink-0" />
       )}
       <Link
         to="/missions/$missionId"

@@ -1,9 +1,9 @@
-import { IconBubble2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubble2";
-import { IconCheckmark1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1";
-import { IconExclamationCircle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationCircle";
-import { IconForkCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconForkCode";
-import { IconMergeConflictSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMergeConflictSimple";
 import type { ForgeItem } from "@chef/domain";
+import { IconChat } from "@pixilui/icons/react/chat";
+import { IconCheck } from "@pixilui/icons/react/check";
+import { IconGitFork } from "@pixilui/icons/react/git-fork";
+import { IconMergeConflict } from "@pixilui/icons/react/merge-conflict";
+import { IconWarning } from "@pixilui/icons/react/warning";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
@@ -40,7 +40,7 @@ function MissionSignal({ missionIds }: Pick<ForgeItem, "missionIds">) {
   if (!shown.working)
     return (
       <Signal>
-        <IconForkCode aria-hidden="true" className="size-3.5" />
+        <IconGitFork still aria-hidden="true" className="size-3.5" />
         <span className="sr-only">
           {missions.length === 1 ? "Has a mission" : `Has ${missions.length} missions`}
         </span>
@@ -52,7 +52,7 @@ function MissionSignal({ missionIds }: Pick<ForgeItem, "missionIds">) {
       {shown.owner ? (
         <OwnerIcon owner={shown.owner} className="size-4" />
       ) : (
-        <IconForkCode aria-hidden="true" className="size-3.5" />
+        <IconGitFork still aria-hidden="true" className="size-3.5" />
       )}
       {workingLabel(shown)}
     </Signal>
@@ -67,32 +67,32 @@ function Signals({ item, now }: { item: ForgeItem; now: number }) {
       <MissionSignal missionIds={item.missionIds} />
       {item.review === "changes-requested" && (
         <Signal color="text-destructive">
-          <IconExclamationCircle aria-hidden="true" className="size-3.5" />
+          <IconWarning still aria-hidden="true" className="size-3.5" />
           Changes requested
         </Signal>
       )}
       {item.review === "approved" && (
         <Signal color="text-diff-added-foreground">
-          <IconCheckmark1 aria-hidden="true" className="size-3.5" />
+          <IconCheck still aria-hidden="true" className="size-3.5" />
           Approved
         </Signal>
       )}
       {item.checks && check && (
         <Signal color={check.color}>
-          <CheckStateIcon state={item.checks} className="size-3.5" />
+          <CheckStateIcon still state={item.checks} className="size-3.5" />
           <span className="sr-only">Checks: </span>
           {check.label}
         </Signal>
       )}
       {item.conflicting && (
         <Signal color="text-destructive">
-          <IconMergeConflictSimple aria-hidden="true" className="size-3.5" />
+          <IconMergeConflict still aria-hidden="true" className="size-3.5" />
           Conflicts
         </Signal>
       )}
       {item.comments > 0 && (
         <Signal>
-          <IconBubble2 aria-hidden="true" className="size-3.5" />
+          <IconChat still aria-hidden="true" className="size-3.5" />
           {item.comments}
           <span className="sr-only">{item.comments === 1 ? " comment" : " comments"}</span>
         </Signal>

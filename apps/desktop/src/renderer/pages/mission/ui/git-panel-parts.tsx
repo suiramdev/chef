@@ -1,11 +1,3 @@
-import { IconArrowDown } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowDown";
-import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp";
-import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
-import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
-import { IconCloudUpload } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCloudUpload";
-import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
-import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
-import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import type { WorkspaceBranch, WorkspaceGitAction, WorkspacePullRequest } from "@chef/domain";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import {
@@ -34,6 +26,14 @@ import {
 } from "@chef/ui/components/input-group";
 import { Kbd, KbdGroup } from "@chef/ui/components/kbd";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconAi } from "@pixilui/icons/react/ai";
+import { IconArrowDown } from "@pixilui/icons/react/arrow-down";
+import { IconArrowUp } from "@pixilui/icons/react/arrow-up";
+import { IconCloudUpload } from "@pixilui/icons/react/cloud-upload";
+import { IconDisclosure } from "@pixilui/icons/react/disclosure";
+import { IconGitBranch } from "@pixilui/icons/react/git-branch";
+import { IconMore } from "@pixilui/icons/react/more";
+import { IconPullRequest } from "@pixilui/icons/react/pull-request";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
@@ -102,7 +102,7 @@ export function BranchCard({
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex min-w-0 items-center gap-2 text-sm">
-            <IconBranch aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            <IconGitBranch aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
             {branch.name ? (
               <span className="truncate font-mono text-xs font-medium" title={branch.name}>
                 {branch.name}
@@ -186,7 +186,7 @@ export function BranchCard({
                 />
               }
             >
-              <IconDotGrid1x3Horizontal aria-hidden="true" />
+              <IconMore aria-hidden="true" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-44">
               <DropdownMenuItem
@@ -393,8 +393,12 @@ export function CommitBox({
         <InputGroupAddon align="block-end">
           {writing ? (
             <>
-              <span role="status" className="flex min-w-0 items-center gap-1.5 text-xs">
-                <IconSparklesTwo aria-hidden="true" className="size-3.5 shrink-0" />
+              <span
+                data-working
+                role="status"
+                className="flex min-w-0 items-center gap-1.5 text-xs"
+              >
+                <IconAi aria-hidden="true" className="size-3.5 shrink-0" />
                 <ThinkingShimmer className="truncate">Writing a commit message…</ThinkingShimmer>
               </span>
               <InputGroupButton size="xs" onClick={stop}>
@@ -413,7 +417,7 @@ export function CommitBox({
               disabled={committing || files === 0}
               onClick={() => void generate()}
             >
-              <IconSparklesTwo data-icon="inline-start" aria-hidden="true" />
+              <IconAi data-icon="inline-start" aria-hidden="true" />
               Generate
             </InputGroupButton>
           )}
@@ -463,7 +467,7 @@ export function CommitBox({
                 />
               }
             >
-              <IconChevronDownSmall aria-hidden="true" />
+              <IconDisclosure aria-hidden="true" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
               <DropdownMenuItem

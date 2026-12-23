@@ -1,72 +1,72 @@
 "use client";
 
-import { IconCircle as FilledIconCircle } from "@central-icons-react/round-filled-radius-3-stroke-2/IconCircle";
-import { IconArrowCornerDownLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowCornerDownLeft";
-import { IconArrowCornerDownRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowCornerDownRight";
-import { IconArrowDown } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowDown";
-import { IconArrowLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowLeft";
-import { IconArrowRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRight";
-import { IconArrowRotateCounterClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateCounterClockwise";
-import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp";
-import { IconBarsThree } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBarsThree";
-import { IconBell } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBell";
-import { IconBrain } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBrain";
-import { IconBubbleText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleText";
-import { IconCalendar1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCalendar1";
-import { IconChainLink1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChainLink1";
-import { IconCheckmark1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1";
-import { IconChevronBottom } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronBottom";
-import { IconChevronGrabberVertical } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronGrabberVertical";
-import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
-import { IconCircle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircle";
-import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo";
-import { IconClock } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconClock";
-import { IconColorPalette } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconColorPalette";
-import { IconCrossMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossMedium";
-import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
-import { IconDotGrid1x3Vertical } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Vertical";
-import { IconDotGrid2x3 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid2x3";
-import { IconEmail1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEmail1";
-import { IconExclamationCircle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationCircle";
-import { IconEyedropper } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEyedropper";
-import { IconFileBend } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileBend";
-import { IconFilter1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFilter1";
-import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
-import { IconFullscreen1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFullscreen1";
-import { IconGlobe } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconGlobe";
-import { IconHeart } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconHeart";
-import { IconHome } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconHome";
-import { IconImac } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImac";
-import { IconImages1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImages1";
-import { IconInboxEmpty } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconInboxEmpty";
-import { IconLibrary } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLibrary";
-import { IconLightBulb } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLightBulb";
-import { IconLoader } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLoader";
-import { IconLock } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLock";
-import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
-import { IconMinimize } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMinimize";
-import { IconMinusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMinusMedium";
-import { IconMoon } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMoon";
-import { IconPaintBrush } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPaintBrush";
-import { IconPause } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPause";
-import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
-import { IconPeople } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPeople";
-import { IconPlay } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlay";
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
-import { IconResize } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconResize";
-import { IconRocket } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconRocket";
-import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
-import { IconSettingsSliderHor } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsSliderHor";
-import { IconShield } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShield";
-import { IconSidebarSimpleLeftWide } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSidebarSimpleLeftWide";
-import { IconSidebarSimpleRightWide } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSidebarSimpleRightWide";
-import { IconSkip } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSkip";
-import { IconSquareBehindSquare1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSquareBehindSquare1";
-import { IconSquarePlaceholder } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSquarePlaceholder";
-import { IconStar } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconStar";
-import { IconSun } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSun";
-import { IconTag } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTag";
-import { IconUser } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconUser";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconAddImage } from "@pixilui/icons/react/add-image";
+import { IconAiBrain } from "@pixilui/icons/react/ai-brain";
+import { IconArrowDown } from "@pixilui/icons/react/arrow-down";
+import { IconArrowLeft } from "@pixilui/icons/react/arrow-left";
+import { IconArrowRight } from "@pixilui/icons/react/arrow-right";
+import { IconArrowUp } from "@pixilui/icons/react/arrow-up";
+import { IconBrowse } from "@pixilui/icons/react/browse";
+import { IconBrush } from "@pixilui/icons/react/brush";
+import { IconCalendar } from "@pixilui/icons/react/calendar";
+import { IconChat } from "@pixilui/icons/react/chat";
+import { IconCheck } from "@pixilui/icons/react/check";
+import { IconClose } from "@pixilui/icons/react/close";
+import { IconColorPicker } from "@pixilui/icons/react/color-picker";
+import { IconCopyCheck } from "@pixilui/icons/react/copy-check";
+import { IconDeploy } from "@pixilui/icons/react/deploy";
+import { IconDisclosure } from "@pixilui/icons/react/disclosure";
+import { IconEdit } from "@pixilui/icons/react/edit";
+import { IconElapsed } from "@pixilui/icons/react/elapsed";
+import { IconEnter } from "@pixilui/icons/react/enter";
+import { IconEqualizer } from "@pixilui/icons/react/equalizer";
+import { IconFile } from "@pixilui/icons/react/file";
+import { IconFilter } from "@pixilui/icons/react/filter";
+import { IconForward } from "@pixilui/icons/react/forward";
+import { IconFullscreen } from "@pixilui/icons/react/fullscreen";
+import { IconGuardrail } from "@pixilui/icons/react/guardrail";
+import { IconHeart } from "@pixilui/icons/react/heart";
+import { IconHome } from "@pixilui/icons/react/home";
+import { IconInbox } from "@pixilui/icons/react/inbox";
+import { IconInfo } from "@pixilui/icons/react/info";
+import { IconKnowledge } from "@pixilui/icons/react/knowledge";
+import { IconLibrary } from "@pixilui/icons/react/library";
+import { IconLink } from "@pixilui/icons/react/link";
+import { IconLoading } from "@pixilui/icons/react/loading";
+import { IconLock } from "@pixilui/icons/react/lock";
+import { IconMail } from "@pixilui/icons/react/mail";
+import { IconMenu } from "@pixilui/icons/react/menu";
+import { IconMinimize } from "@pixilui/icons/react/minimize";
+import { IconMinus } from "@pixilui/icons/react/minus";
+import { IconMonitor } from "@pixilui/icons/react/monitor";
+import { IconMoon } from "@pixilui/icons/react/moon";
+import { IconMore } from "@pixilui/icons/react/more";
+import { IconMoreVertical } from "@pixilui/icons/react/more-vertical";
+import { IconNotify } from "@pixilui/icons/react/notify";
+import { IconPause } from "@pixilui/icons/react/pause";
+import { IconPlay } from "@pixilui/icons/react/play";
+import { IconRadioButton } from "@pixilui/icons/react/radio-button";
+import { IconRecord } from "@pixilui/icons/react/record";
+import { IconReorder } from "@pixilui/icons/react/reorder";
+import { IconResize } from "@pixilui/icons/react/resize";
+import { IconSearch } from "@pixilui/icons/react/search";
+import { IconSettings } from "@pixilui/icons/react/settings";
+import { IconSidebar } from "@pixilui/icons/react/sidebar";
+import { IconSidebarRight } from "@pixilui/icons/react/sidebar-right";
+import { IconSkip } from "@pixilui/icons/react/skip";
+import { IconStar } from "@pixilui/icons/react/star";
+import { IconSteerAgent } from "@pixilui/icons/react/steer-agent";
+import { IconStop } from "@pixilui/icons/react/stop";
+import { IconSuggest } from "@pixilui/icons/react/suggest";
+import { IconSun } from "@pixilui/icons/react/sun";
+import { IconTag } from "@pixilui/icons/react/tag";
+import { IconTheming } from "@pixilui/icons/react/theming";
+import { IconUndo } from "@pixilui/icons/react/undo";
+import { IconUnfold } from "@pixilui/icons/react/unfold";
+import { IconUser } from "@pixilui/icons/react/user";
+import { IconUsers } from "@pixilui/icons/react/users";
+import { IconWarning } from "@pixilui/icons/react/warning";
 import { createContext, useContext, useMemo, type ComponentType, type ReactNode } from "react";
 
 export interface IconComponentProps {
@@ -148,74 +148,74 @@ export type IconName =
   | "filter";
 
 export const defaultIcons: Record<IconName, IconComponent> = {
-  "chevron-right": IconChevronRight,
-  "chevron-down": IconChevronBottom,
-  x: IconCrossMedium,
-  copy: IconSquareBehindSquare1,
-  menu: IconBarsThree,
-  dot: FilledIconCircle,
-  monitor: IconImac,
+  "chevron-right": IconForward,
+  "chevron-down": IconDisclosure,
+  x: IconClose,
+  copy: IconCopyCheck,
+  menu: IconMenu,
+  dot: IconRecord,
+  monitor: IconMonitor,
   sun: IconSun,
   moon: IconMoon,
-  "rectangle-horizontal": IconSquarePlaceholder,
-  circle: IconCircle,
-  square: IconSquarePlaceholder,
+  "rectangle-horizontal": IconStop,
+  circle: IconRadioButton,
+  square: IconStop,
   "square-library": IconLibrary,
-  clock: IconClock,
+  clock: IconElapsed,
   star: IconStar,
-  settings: IconSettingsGear2,
-  plus: IconPlusMedium,
+  settings: IconSettings,
+  plus: IconAdd,
   "arrow-left": IconArrowLeft,
   "arrow-right": IconArrowRight,
   "arrow-up": IconArrowUp,
   "arrow-down": IconArrowDown,
-  search: IconMagnifyingGlass,
-  loader: IconLoader,
-  users: IconPeople,
+  search: IconSearch,
+  loader: IconLoading,
+  users: IconUsers,
   lock: IconLock,
-  mail: IconEmail1,
-  bell: IconBell,
-  shield: IconShield,
-  palette: IconColorPalette,
-  lightbulb: IconLightBulb,
-  rocket: IconRocket,
+  mail: IconMail,
+  bell: IconNotify,
+  shield: IconGuardrail,
+  palette: IconTheming,
+  lightbulb: IconSuggest,
+  rocket: IconDeploy,
   heart: IconHeart,
-  paintbrush: IconPaintBrush,
-  brain: IconBrain,
-  globe: IconGlobe,
+  paintbrush: IconBrush,
+  brain: IconAiBrain,
+  globe: IconBrowse,
   user: IconUser,
-  image: IconImages1,
-  link: IconChainLink1,
-  check: IconCheckmark1,
-  "rotate-ccw": IconArrowRotateCounterClockwise,
+  image: IconAddImage,
+  link: IconLink,
+  check: IconCheck,
+  "rotate-ccw": IconUndo,
   play: IconPlay,
   pause: IconPause,
-  pipette: IconEyedropper,
+  pipette: IconColorPicker,
   home: IconHome,
-  "message-circle": IconBubbleText,
-  inbox: IconInboxEmpty,
-  pencil: IconPencil,
+  "message-circle": IconChat,
+  inbox: IconInbox,
+  pencil: IconEdit,
   scaling: IconResize,
   "skip-forward": IconSkip,
-  "corner-down-right": IconArrowCornerDownRight,
-  "corner-down-left": IconArrowCornerDownLeft,
-  "panel-left": IconSidebarSimpleLeftWide,
-  "panel-right": IconSidebarSimpleRightWide,
-  "chevrons-up-down": IconChevronGrabberVertical,
-  "more-horizontal": IconDotGrid1x3Horizontal,
-  "more-vertical": IconDotGrid1x3Vertical,
-  calendar: IconCalendar1,
-  folder: IconFolder1,
-  "sliders-horizontal": IconSettingsSliderHor,
-  info: IconCircleInfo,
-  "circle-alert": IconExclamationCircle,
-  file: IconFileBend,
-  minus: IconMinusMedium,
-  maximize: IconFullscreen1,
+  "corner-down-right": IconSteerAgent,
+  "corner-down-left": IconEnter,
+  "panel-left": IconSidebar,
+  "panel-right": IconSidebarRight,
+  "chevrons-up-down": IconUnfold,
+  "more-horizontal": IconMore,
+  "more-vertical": IconMoreVertical,
+  calendar: IconCalendar,
+  folder: IconKnowledge,
+  "sliders-horizontal": IconEqualizer,
+  info: IconInfo,
+  "circle-alert": IconWarning,
+  file: IconFile,
+  minus: IconMinus,
+  maximize: IconFullscreen,
   minimize: IconMinimize,
-  "grip-vertical": IconDotGrid2x3,
+  "grip-vertical": IconReorder,
   tag: IconTag,
-  filter: IconFilter1,
+  filter: IconFilter,
 };
 
 const IconContext = createContext<Record<IconName, IconComponent> | null>(null);

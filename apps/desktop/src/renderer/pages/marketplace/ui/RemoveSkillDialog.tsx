@@ -1,4 +1,3 @@
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import type { InstalledSkill } from "@chef/domain";
 import {
   AlertDialog,
@@ -12,6 +11,7 @@ import {
 } from "@chef/ui/components/alert-dialog";
 import { Button } from "@chef/ui/components/button";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconDelete } from "@pixilui/icons/react/delete";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -59,7 +59,7 @@ export function RemoveSkillDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogMedia>
-            <IconTrashCan />
+            <IconDelete />
           </AlertDialogMedia>
           <AlertDialogTitle>
             {fromSkillsSh ? "Remove" : "Delete"} “{skill.name}”?

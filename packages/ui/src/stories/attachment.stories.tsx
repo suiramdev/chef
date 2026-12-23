@@ -1,10 +1,3 @@
-import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
-import { IconCrossMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossMedium";
-import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
-import { IconFilePdf } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFilePdf";
-import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText";
-import { IconFileZip } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileZip";
-import { IconPaperclip1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPaperclip1";
 import {
   Attachment,
   AttachmentAction,
@@ -17,6 +10,13 @@ import {
   AttachmentTrigger,
 } from "@chef/ui/components/attachment";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconAttach } from "@pixilui/icons/react/attach";
+import { IconClose } from "@pixilui/icons/react/close";
+import { IconFile } from "@pixilui/icons/react/file";
+import { IconFileZip } from "@pixilui/icons/react/file-zip";
+import { IconPdf } from "@pixilui/icons/react/pdf";
+import { IconRegenerate } from "@pixilui/icons/react/regenerate";
+import { IconWarning } from "@pixilui/icons/react/warning";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { expect, userEvent, within } from "storybook/test";
@@ -33,7 +33,7 @@ type AttachedFile = {
 };
 
 const initialFiles: AttachedFile[] = [
-  { name: "quarterly-report.pdf", size: "PDF · 2.4 MB", media: <IconFilePdf /> },
+  { name: "quarterly-report.pdf", size: "PDF · 2.4 MB", media: <IconPdf /> },
   {
     name: "team-photo.png",
     size: "PNG · 840 KB",
@@ -77,7 +77,7 @@ function Composer({ size, orientation }: LayoutProps) {
                   setPreviewing((current) => (current === file.name ? null : current));
                 }}
               >
-                <IconCrossMedium />
+                <IconClose />
               </AttachmentAction>
             </AttachmentActions>
           </Attachment>
@@ -148,7 +148,7 @@ export const States: Story = {
     <div className="flex w-80 flex-col gap-3">
       <Attachment state="idle" size={size} orientation={orientation}>
         <AttachmentMedia>
-          <IconPaperclip1 />
+          <IconAttach />
         </AttachmentMedia>
         <AttachmentContent>
           <AttachmentTitle>Add a file</AttachmentTitle>
@@ -175,7 +175,7 @@ export const States: Story = {
       </Attachment>
       <Attachment state="error" size={size} orientation={orientation}>
         <AttachmentMedia>
-          <IconExclamationTriangle />
+          <IconWarning />
         </AttachmentMedia>
         <AttachmentContent>
           <AttachmentTitle>archive.zip</AttachmentTitle>
@@ -183,13 +183,13 @@ export const States: Story = {
         </AttachmentContent>
         <AttachmentActions>
           <AttachmentAction aria-label="Retry archive.zip">
-            <IconArrowRotateClockwise />
+            <IconRegenerate />
           </AttachmentAction>
         </AttachmentActions>
       </Attachment>
       <Attachment state="done" size={size} orientation={orientation}>
         <AttachmentMedia>
-          <IconFileText />
+          <IconFile />
         </AttachmentMedia>
         <AttachmentContent>
           <AttachmentTitle>meeting-notes.txt</AttachmentTitle>

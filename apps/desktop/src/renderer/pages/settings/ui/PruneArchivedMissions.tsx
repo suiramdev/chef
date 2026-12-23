@@ -1,4 +1,3 @@
-import { IconBroom } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBroom";
 import type { Mission } from "@chef/domain";
 import {
   AlertDialog,
@@ -20,6 +19,7 @@ import {
   InputGroupText,
 } from "@chef/ui/components/input-group";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconBroom } from "@pixilui/icons/react/broom";
 import { useId, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 

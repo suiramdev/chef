@@ -1,4 +1,3 @@
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -12,6 +11,7 @@ import {
   AlertDialogTrigger,
 } from "@chef/ui/components/alert-dialog";
 import { Button } from "@chef/ui/components/button";
+import { IconDelete } from "@pixilui/icons/react/delete";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
@@ -39,7 +39,7 @@ function EmptyTrash({ size = "default" }: { size?: "default" | "sm" }) {
         <AlertDialogContent size={size}>
           <AlertDialogHeader>
             <AlertDialogMedia>
-              <IconTrashCan />
+              <IconDelete />
             </AlertDialogMedia>
             <AlertDialogTitle>Empty trash?</AlertDialogTitle>
             <AlertDialogDescription>

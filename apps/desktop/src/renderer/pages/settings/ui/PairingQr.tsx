@@ -1,4 +1,4 @@
-import { IconHourglass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconHourglass";
+import { IconHourglass } from "@pixilui/icons/react/hourglass";
 import { useMemo } from "react";
 
 import { qrMatrix } from "../lib/qr";

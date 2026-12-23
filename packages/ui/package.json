@@ -107,8 +107,6 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
-    "@central-icons-react/round-filled-radius-3-stroke-2": "^1.2.1",
-    "@central-icons-react/round-outlined-radius-3-stroke-2": "^1.2.1",
     "@floating-ui/react-dom": "^2.1.9",
     "@lexical/code": "^0.52.0",
     "@lexical/link": "^0.52.0",
@@ -119,6 +117,7 @@
     "@lexical/selection": "^0.52.0",
     "@lexical/table": "^0.52.0",
     "@lexical/utils": "^0.52.0",
+    "@pixilui/icons": "^1.0.0",
     "@shadcn/react": "^0.3.1",
     "allo-font": "^1.1.1",
     "class-variance-authority": "^0.7.1",

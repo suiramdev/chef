@@ -1,4 +1,3 @@
-import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
 import type { EffortLevel } from "@chef/domain";
 import {
   DropdownMenu,
@@ -8,6 +7,7 @@ import {
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
 import { ModelPickerAction } from "@chef/ui/components/model-picker";
+import { IconForward } from "@pixilui/icons/react/forward";
 
 import { autoEffortLabel, effortLabels, type VisibleModel } from "../../../entities/agent-model";
 import type { ModelTraits } from "../model/selection";
@@ -86,7 +86,7 @@ export function EffortOption({
         <span className="text-muted-foreground">
           {effortLabel(model, value, defaults, autoAvailable)}
         </span>
-        <IconChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <IconForward aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="inline-end" align="start" aria-label="Effort">
         <DropdownMenuRadioGroup

@@ -1,6 +1,3 @@
-import { IconCrossMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossMedium";
-import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
-import { IconPaperPlaneTopRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPaperPlaneTopRight";
 import {
   InputGroup,
   InputGroupAddon,
@@ -11,6 +8,9 @@ import {
 } from "@chef/ui/components/input-group";
 import { Label } from "@chef/ui/components/label";
 import { Separator } from "@chef/ui/components/separator";
+import { IconClose } from "@pixilui/icons/react/close";
+import { IconSearch } from "@pixilui/icons/react/search";
+import { IconSendTo } from "@pixilui/icons/react/send-to";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, useState, type ComponentProps } from "react";
 import { expect, userEvent } from "storybook/test";
@@ -34,7 +34,7 @@ function FruitSearch(args: ComponentProps<typeof InputGroupInput>) {
           onChange={(event) => setQuery(event.target.value)}
         />
         <InputGroupAddon>
-          <IconMagnifyingGlass />
+          <IconSearch />
         </InputGroupAddon>
         <InputGroupAddon align="inline-end">
           <InputGroupText role="status">
@@ -49,7 +49,7 @@ function FruitSearch(args: ComponentProps<typeof InputGroupInput>) {
                 inputRef.current?.focus();
               }}
             >
-              <IconCrossMedium />
+              <IconClose />
             </InputGroupButton>
           ) : null}
         </InputGroupAddon>
@@ -138,7 +138,7 @@ export const WithTextarea: Story = {
         <InputGroupAddon align="block-end" className="mt-2">
           <InputGroupText>Markdown supported</InputGroupText>
           <InputGroupButton variant="default" size="icon-xs" className="ml-auto" aria-label="Send">
-            <IconPaperPlaneTopRight />
+            <IconSendTo />
           </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>

@@ -1,8 +1,8 @@
-import { IconCircleCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleCheck";
-import { IconCircleDotted } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDotted";
-import { IconCircleMinus } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleMinus";
-import { IconCircleX } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleX";
 import type { PullRequestCheck } from "@chef/domain";
+import { IconDone } from "@pixilui/icons/react/done";
+import { IconFailed } from "@pixilui/icons/react/failed";
+import { IconMinusCircle } from "@pixilui/icons/react/minus-circle";
+import { IconProgress } from "@pixilui/icons/react/progress";
 
 export const checkStateLabels: Record<PullRequestCheck["state"], string> = {
   pending: "Pending",
@@ -11,11 +11,11 @@ export const checkStateLabels: Record<PullRequestCheck["state"], string> = {
   skipped: "Skipped",
 };
 
-const checkIcons: Record<PullRequestCheck["state"], typeof IconCircleCheck> = {
-  pending: IconCircleDotted,
-  success: IconCircleCheck,
-  failure: IconCircleX,
-  skipped: IconCircleMinus,
+const checkIcons: Record<PullRequestCheck["state"], typeof IconDone> = {
+  pending: IconProgress,
+  success: IconDone,
+  failure: IconFailed,
+  skipped: IconMinusCircle,
 };
 
 const checkColors: Record<PullRequestCheck["state"], string> = {
@@ -35,11 +35,19 @@ export function overallCheck(checks: ReadonlyArray<PullRequestCheck>): PullReque
 export function CheckStateIcon({
   state,
   className = "size-4",
+  still,
 }: {
   state: PullRequestCheck["state"];
   className?: string;
+  still?: boolean;
 }) {
   const Icon = checkIcons[state];
 
-  return <Icon aria-hidden="true" className={`shrink-0 ${className} ${checkColors[state]}`} />;
+  return (
+    <Icon
+      still={still}
+      aria-hidden="true"
+      className={`shrink-0 ${className} ${checkColors[state]}`}
+    />
+  );
 }

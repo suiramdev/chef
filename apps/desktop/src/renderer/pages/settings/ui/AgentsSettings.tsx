@@ -1,7 +1,3 @@
-import { IconAgent } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgent";
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
-import { IconSettingsSliderHor } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsSliderHor";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import { botAvatar, type Bot } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -19,6 +15,10 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@chef/ui/components/empty";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconAgent } from "@pixilui/icons/react/agent";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconEqualizer } from "@pixilui/icons/react/equalizer";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -36,7 +36,7 @@ import {
 
 const addAgentButton = (
   <Button type="button" size="sm" onClick={addAgent}>
-    <IconPlusMedium aria-hidden="true" />
+    <IconAdd aria-hidden="true" />
     Add agent
   </Button>
 );
@@ -122,12 +122,12 @@ export function AgentsSettings() {
                         <Link to="/settings/agents/$agentId" params={{ agentId: agent.id }} />
                       }
                     >
-                      <IconSettingsSliderHor aria-hidden="true" />
+                      <IconEqualizer aria-hidden="true" />
                       Edit agent
                     </ContextMenuItem>
                     <ContextMenuSeparator />
                     <ContextMenuItem variant="destructive" onClick={() => setDeleting(agent)}>
-                      <IconTrashCan aria-hidden="true" />
+                      <IconDelete aria-hidden="true" />
                       Delete agent
                     </ContextMenuItem>
                   </ContextMenuContent>

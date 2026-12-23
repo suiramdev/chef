@@ -1,11 +1,3 @@
-import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
-import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp";
-import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
-import { IconPause } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPause";
-import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
-import { IconPlay } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlay";
-import { IconPlusSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusSmall";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import type { AgentAccountProvider, ProviderAccount } from "@chef/domain";
 import {
   AlertDialog,
@@ -27,6 +19,14 @@ import {
 } from "@chef/ui/components/dropdown-menu";
 import { SortableList } from "@chef/ui/components/sortable-list";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconArrowUp } from "@pixilui/icons/react/arrow-up";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconEdit } from "@pixilui/icons/react/edit";
+import { IconMore } from "@pixilui/icons/react/more";
+import { IconPause } from "@pixilui/icons/react/pause";
+import { IconPlay } from "@pixilui/icons/react/play";
+import { IconRegenerate } from "@pixilui/icons/react/regenerate";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -118,10 +118,11 @@ export function ProviderAccounts({
             variant="ghost"
             size="icon-xs"
             aria-label="Refresh usage"
+            aria-busy={refreshing}
             disabled={refreshing}
             onClick={() => void refresh()}
           >
-            {refreshing ? <Spinner /> : <IconArrowRotateClockwise aria-hidden="true" />}
+            <IconRegenerate aria-hidden="true" />
           </Button>
         </div>
       }
@@ -146,7 +147,7 @@ export function ProviderAccounts({
                     aria-label={`Add another ${provider.name} account`}
                     onClick={() => onAdd(provider.id)}
                   >
-                    <IconPlusSmall aria-hidden="true" />
+                    <IconAdd aria-hidden="true" />
                   </Button>
                 )}
               </header>
@@ -326,7 +327,7 @@ function AccountRow({
               />
             }
           >
-            <IconDotGrid1x3Horizontal aria-hidden="true" />
+            <IconMore aria-hidden="true" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {onUseFirst && (
@@ -336,7 +337,7 @@ function AccountRow({
               </DropdownMenuItem>
             )}
             <DropdownMenuItem onClick={onRename}>
-              <IconPencil aria-hidden="true" />
+              <IconEdit aria-hidden="true" />
               Rename
             </DropdownMenuItem>
             <DropdownMenuItem onClick={onPause}>
@@ -345,7 +346,7 @@ function AccountRow({
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onClick={onRemove}>
-              <IconTrashCan aria-hidden="true" />
+              <IconDelete aria-hidden="true" />
               Remove account
             </DropdownMenuItem>
           </DropdownMenuContent>

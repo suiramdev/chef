@@ -1,4 +1,3 @@
-import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
 import type { MarketplaceCatalog } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -11,6 +10,7 @@ import {
 } from "@chef/ui/components/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@chef/ui/components/input-group";
 import { Tabs, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
+import { IconSearch } from "@pixilui/icons/react/search";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
 
@@ -130,7 +130,7 @@ export function MarketplacePage({
         </Tabs>
         <InputGroup className="min-w-48 flex-1">
           <InputGroupAddon>
-            <IconMagnifyingGlass aria-hidden="true" />
+            <IconSearch aria-hidden="true" />
           </InputGroupAddon>
           <InputGroupInput
             type="text"
@@ -242,7 +242,7 @@ export function NothingFound({
       <Empty>
         <EmptyHeader>
           <EmptyMedia variant="icon">
-            <IconMagnifyingGlass />
+            <IconSearch />
           </EmptyMedia>
           <EmptyTitle>Nothing matches “{query}”</EmptyTitle>
           <EmptyDescription>{hint}</EmptyDescription>

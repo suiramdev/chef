@@ -1,5 +1,5 @@
-import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
 import type { Repository } from "@chef/domain";
+import { IconKnowledge } from "@pixilui/icons/react/knowledge";
 import { useState } from "react";
 
 const brandPaths = {
@@ -44,5 +44,5 @@ export function RepositoryIcon({
       </svg>
     );
 
-  return <IconFolder1 aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />;
+  return <IconKnowledge aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />;
 }

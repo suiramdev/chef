@@ -1,8 +1,8 @@
-import { IconSettingsSliderHor } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsSliderHor";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import type { Bot, Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconEqualizer } from "@pixilui/icons/react/equalizer";
 import { Link } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 
@@ -144,11 +144,11 @@ export function AgentDetails({
           size="sm"
           render={<Link to="/settings/agents/$agentId" params={{ agentId: agent.id }} />}
         >
-          <IconSettingsSliderHor aria-hidden="true" />
+          <IconEqualizer aria-hidden="true" />
           Edit agent
         </Button>
         <Button type="button" variant="outline" size="sm" onClick={onDelete}>
-          <IconTrashCan aria-hidden="true" />
+          <IconDelete aria-hidden="true" />
           Delete agent
         </Button>
       </div>

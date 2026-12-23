@@ -1,4 +1,3 @@
-import { IconBranchSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranchSimple";
 import type { Repository } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -10,6 +9,7 @@ import {
   ComboboxList,
   ComboboxTrigger,
 } from "@chef/ui/components/combobox";
+import { IconGitBranch } from "@pixilui/icons/react/git-branch";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -89,7 +89,7 @@ export function BaseBranchSetting({
         aria-label={`Base branch of ${repository.name}`}
         title={unavailable ? entry.error : undefined}
       >
-        <IconBranchSimple aria-hidden="true" className="text-muted-foreground" />
+        <IconGitBranch aria-hidden="true" className="text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate text-left">
           {unavailable ? (
             <span className="text-muted-foreground">Branches unavailable</span>

@@ -1,12 +1,3 @@
-import { IconArrowRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRight";
-import { IconArrowRotateCounterClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateCounterClockwise";
-import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
-import { IconCircleDotted } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDotted";
-import { IconDifferenceModified } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDifferenceModified";
-import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
-import { IconMinusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMinusMedium";
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
-import { IconSquareBehindSquare1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSquareBehindSquare1";
 import type {
   ChangedFile,
   WorkspaceChanges as WorkspaceChangesData,
@@ -19,6 +10,15 @@ import {
   CollapsibleTrigger,
 } from "@chef/ui/components/collapsible";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconArrowRight } from "@pixilui/icons/react/arrow-right";
+import { IconCopyCheck } from "@pixilui/icons/react/copy-check";
+import { IconDiff } from "@pixilui/icons/react/diff";
+import { IconForward } from "@pixilui/icons/react/forward";
+import { IconMinus } from "@pixilui/icons/react/minus";
+import { IconProgress } from "@pixilui/icons/react/progress";
+import { IconUndo } from "@pixilui/icons/react/undo";
+import { IconWarning } from "@pixilui/icons/react/warning";
 import { useEffect, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
@@ -28,19 +28,19 @@ export type FileChange = WorkspaceChangesData["files"][number];
 
 const fileStatuses: Record<
   ChangedFile["status"],
-  { label: string; Icon: typeof IconPlusMedium; color: string }
+  { label: string; Icon: typeof IconAdd; color: string }
 > = {
-  added: { label: "Added", Icon: IconPlusMedium, color: "text-diff-added-foreground" },
+  added: { label: "Added", Icon: IconAdd, color: "text-diff-added-foreground" },
   modified: {
     label: "Modified",
-    Icon: IconDifferenceModified,
+    Icon: IconDiff,
     color: "text-diff-modified-foreground",
   },
-  deleted: { label: "Deleted", Icon: IconMinusMedium, color: "text-diff-removed-foreground" },
+  deleted: { label: "Deleted", Icon: IconMinus, color: "text-diff-removed-foreground" },
   renamed: { label: "Renamed", Icon: IconArrowRight, color: "text-diff-moved-foreground" },
-  copied: { label: "Copied", Icon: IconSquareBehindSquare1, color: "text-diff-moved-foreground" },
-  untracked: { label: "Untracked", Icon: IconCircleDotted, color: "text-diff-added-foreground" },
-  conflicted: { label: "Conflicted", Icon: IconExclamationTriangle, color: "text-destructive" },
+  copied: { label: "Copied", Icon: IconCopyCheck, color: "text-diff-moved-foreground" },
+  untracked: { label: "Untracked", Icon: IconProgress, color: "text-diff-added-foreground" },
+  conflicted: { label: "Conflicted", Icon: IconWarning, color: "text-destructive" },
 };
 
 export function fileKey(file: { path: string; staged: boolean }) {
@@ -129,12 +129,9 @@ export function ChangedFileRow({
               />
             }
           >
-            <IconChevronRight
-              aria-hidden="true"
-              className={`size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
-            />
+            <IconForward aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
             <span role="img" aria-label={label} title={label} className={`flex shrink-0 ${color}`}>
-              <Icon aria-hidden="true" className="size-3.5" />
+              <Icon still aria-hidden="true" className="size-3.5" />
             </span>
             <span className="flex min-w-0 flex-1 items-baseline gap-2">
               <span className="truncate font-medium">{name}</span>
@@ -178,7 +175,7 @@ export function ChangedFileRow({
                   disabled={disabled}
                   onClick={onUnstage}
                 >
-                  <IconMinusMedium aria-hidden="true" />
+                  <IconMinus aria-hidden="true" />
                 </Button>
               ) : (
                 <>
@@ -192,7 +189,7 @@ export function ChangedFileRow({
                       disabled={disabled}
                       onClick={onDiscard}
                     >
-                      <IconArrowRotateCounterClockwise aria-hidden="true" />
+                      <IconUndo aria-hidden="true" />
                     </Button>
                   )}
                   <Button
@@ -208,7 +205,7 @@ export function ChangedFileRow({
                     disabled={disabled}
                     onClick={onStage}
                   >
-                    <IconPlusMedium aria-hidden="true" />
+                    <IconAdd aria-hidden="true" />
                   </Button>
                 </>
               )}

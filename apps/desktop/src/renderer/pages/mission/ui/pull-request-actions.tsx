@@ -1,5 +1,3 @@
-import { IconMerged } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMerged";
-import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
 import type { PullRequest, PullRequestMergeMethod, WorkspacePullRequest } from "@chef/domain";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import {
@@ -32,6 +30,8 @@ import {
 import { Label } from "@chef/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconEdit } from "@pixilui/icons/react/edit";
+import { IconGitMerge } from "@pixilui/icons/react/git-merge";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
@@ -168,7 +168,7 @@ export function EditPullRequestDialog(props: Target) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={<Button type="button" variant="outline" size="sm" />}>
-        <IconPencil data-icon="inline-start" aria-hidden="true" />
+        <IconEdit data-icon="inline-start" aria-hidden="true" />
         Edit
       </DialogTrigger>
       <DialogContent className="sm:max-w-2xl">
@@ -261,7 +261,7 @@ export function MergePullRequest({
             />
           }
         >
-          <IconMerged data-icon="inline-start" aria-hidden="true" />
+          <IconGitMerge data-icon="inline-start" aria-hidden="true" />
           {mergeActions[forgeKind(provider)]}
         </AlertDialogTrigger>
         <AlertDialogContent>

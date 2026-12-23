@@ -1,7 +1,3 @@
-import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
-import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
-import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
-import { IconShieldCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShieldCheck";
 import { Avatar, AvatarFallback } from "@chef/ui/components/avatar";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
@@ -15,6 +11,10 @@ import {
   ItemSeparator,
   ItemTitle,
 } from "@chef/ui/components/item";
+import { IconForward } from "@pixilui/icons/react/forward";
+import { IconGuardrail } from "@pixilui/icons/react/guardrail";
+import { IconKnowledge } from "@pixilui/icons/react/knowledge";
+import { IconSettings } from "@pixilui/icons/react/settings";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent } from "storybook/test";
 
@@ -86,38 +86,38 @@ export const Links: Story = {
     <div className="w-md rounded-lg border p-1">
       <Item size="sm" render={<a href="#general" />}>
         <ItemMedia variant="icon">
-          <IconSettingsGear2 />
+          <IconSettings />
         </ItemMedia>
         <ItemContent>
           <ItemTitle>General</ItemTitle>
         </ItemContent>
         <ItemActions>
-          <IconChevronRight className="size-4" />
+          <IconForward className="size-4" />
         </ItemActions>
       </Item>
       <ItemSeparator className="my-1" />
       <Item size="sm" render={<a href="#security" />}>
         <ItemMedia variant="icon">
-          <IconShieldCheck />
+          <IconGuardrail />
         </ItemMedia>
         <ItemContent>
           <ItemTitle>Security</ItemTitle>
         </ItemContent>
         <ItemActions>
-          <IconChevronRight className="size-4" />
+          <IconForward className="size-4" />
         </ItemActions>
       </Item>
       <ItemSeparator className="my-1" />
       <Item size="sm" render={<a href="#storage" />}>
         <ItemMedia variant="icon">
-          <IconFolder1 />
+          <IconKnowledge />
         </ItemMedia>
         <ItemContent>
           <ItemTitle>Storage</ItemTitle>
           <ItemDescription>4.2 GB of 10 GB used</ItemDescription>
         </ItemContent>
         <ItemActions>
-          <IconChevronRight className="size-4" />
+          <IconForward className="size-4" />
         </ItemActions>
       </Item>
     </div>
@@ -125,9 +125,9 @@ export const Links: Story = {
 };
 
 const sections = [
-  { href: "#general", title: "General", icon: IconSettingsGear2 },
-  { href: "#security", title: "Security", icon: IconShieldCheck },
-  { href: "#storage", title: "Storage", icon: IconFolder1 },
+  { href: "#general", title: "General", icon: IconSettings },
+  { href: "#security", title: "Security", icon: IconGuardrail },
+  { href: "#storage", title: "Storage", icon: IconKnowledge },
 ];
 
 export const NavigationGroup: Story = {
@@ -143,7 +143,7 @@ export const NavigationGroup: Story = {
               <ItemTitle>{title}</ItemTitle>
             </ItemContent>
             <ItemActions>
-              <IconChevronRight className="size-4" />
+              <IconForward className="size-4" />
             </ItemActions>
           </Item>
         </div>

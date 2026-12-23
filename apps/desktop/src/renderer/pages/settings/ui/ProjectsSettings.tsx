@@ -1,6 +1,3 @@
-import { IconArchive } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArchive";
-import { IconFolders } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolders";
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
 import type { Mission, Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -12,6 +9,9 @@ import {
   EmptyTitle,
 } from "@chef/ui/components/empty";
 import { Input } from "@chef/ui/components/input";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconArchive } from "@pixilui/icons/react/archive";
+import { IconFolders } from "@pixilui/icons/react/folders";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -52,7 +52,7 @@ export function ProjectsSettings() {
     <ProjectDrawer
       trigger={
         <Button type="button" size="sm">
-          <IconPlusMedium aria-hidden="true" />
+          <IconAdd aria-hidden="true" />
           New project
         </Button>
       }

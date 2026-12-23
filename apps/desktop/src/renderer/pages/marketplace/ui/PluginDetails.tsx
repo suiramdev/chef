@@ -1,11 +1,11 @@
-import { IconArrowUpCircle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpCircle";
-import { IconPlusSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusSmall";
-import { IconShield } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShield";
 import type { MarketplacePlugin } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconArrowUpCircle } from "@pixilui/icons/react/arrow-up-circle";
+import { IconGuardrail } from "@pixilui/icons/react/guardrail";
 import { Link } from "@tanstack/react-router";
 
 import { pluginIcon } from "../config/icons";
@@ -65,7 +65,7 @@ function Details({ plugin }: { plugin: MarketplacePlugin }) {
                 {installing ? (
                   <Spinner data-icon="inline-start" aria-hidden />
                 ) : (
-                  <IconPlusSmall data-icon="inline-start" aria-hidden="true" />
+                  <IconAdd data-icon="inline-start" aria-hidden="true" />
                 )}
                 {installing ? "Installing…" : "Install"}
               </Button>
@@ -121,7 +121,7 @@ function Details({ plugin }: { plugin: MarketplacePlugin }) {
         </EntrySection>
       )}
       <Alert role="note">
-        <IconShield aria-hidden="true" />
+        <IconGuardrail aria-hidden="true" />
         <AlertTitle>Runs with your permissions</AlertTitle>
         <AlertDescription>
           A plug-in can read your files and run commands on this computer.

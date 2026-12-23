@@ -1,12 +1,11 @@
 "use client";
 // www.agentui.pro/components/agents/streaming-response
 
-import { IconArrowRotateCounterClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateCounterClockwise";
-import { IconCheckmark1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1";
-import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
-import { IconSquareBehindSquare1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSquareBehindSquare1";
-import { IconThumbsDown } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconThumbsDown";
-import { IconThumbsUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconThumbsUp";
+import { IconCopyCheck } from "@pixilui/icons/react/copy-check";
+import { IconDisclosure } from "@pixilui/icons/react/disclosure";
+import { IconDislike } from "@pixilui/icons/react/dislike";
+import { IconLike } from "@pixilui/icons/react/like";
+import { IconRegenerate } from "@pixilui/icons/react/regenerate";
 import { cn } from "cn";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
@@ -47,11 +46,13 @@ export interface StreamingResponseProps {
 
 function ResponseAction({
   label,
+  state,
   active = false,
   onClick,
   children,
 }: {
   label: string;
+  state?: "copied";
   active?: boolean;
   onClick: () => void;
   children: ReactNode;
@@ -64,6 +65,7 @@ function ResponseAction({
       type="button"
       aria-label={label}
       title={label}
+      data-state={state}
       aria-pressed={label === "Helpful" || label === "Not helpful" ? active : undefined}
       onClick={onClick}
       onKeyDownCapture={() => setKeyboard(true)}
@@ -178,17 +180,17 @@ export function StreamingResponse({
           >
             <div className={cn("flex items-center gap-0.5", actionsClassName)}>
               {canCopy ? (
-                <ResponseAction label={copied ? "Copied" : "Copy response"} onClick={handleCopy}>
-                  {copied ? (
-                    <IconCheckmark1 className="size-3.5" />
-                  ) : (
-                    <IconSquareBehindSquare1 className="size-3.5" />
-                  )}
+                <ResponseAction
+                  label={copied ? "Copied" : "Copy response"}
+                  state={copied ? "copied" : undefined}
+                  onClick={handleCopy}
+                >
+                  <IconCopyCheck className="size-3.5" />
                 </ResponseAction>
               ) : null}
               {onRetry ? (
                 <ResponseAction label="Retry response" onClick={onRetry}>
-                  <IconArrowRotateCounterClockwise className="size-3.5" />
+                  <IconRegenerate className="size-3.5" />
                 </ResponseAction>
               ) : null}
               {complete ? (
@@ -198,14 +200,14 @@ export function StreamingResponse({
                     active={currentFeedback === "up"}
                     onClick={() => setFeedback("up")}
                   >
-                    <IconThumbsUp className="size-3.5" />
+                    <IconLike className="size-3.5" />
                   </ResponseAction>
                   <ResponseAction
                     label="Not helpful"
                     active={currentFeedback === "down"}
                     onClick={() => setFeedback("down")}
                   >
-                    <IconThumbsDown className="size-3.5" />
+                    <IconDislike className="size-3.5" />
                   </ResponseAction>
                 </>
               ) : null}
@@ -221,14 +223,12 @@ export function StreamingResponse({
                   <span className="tabular-nums">
                     {sources.length} {sources.length === 1 ? "source" : "sources"}
                   </span>
-                  <motion.span
+                  <span
                     aria-hidden="true"
-                    animate={{ rotate: currentSourcesOpen ? 180 : 0 }}
-                    transition={reduce ? { duration: 0 } : SPRING_SWAP}
                     className="text-muted-foreground/50 group-hover:text-muted-foreground"
                   >
-                    <IconChevronDownSmall className="size-3" />
-                  </motion.span>
+                    <IconDisclosure className="size-3" />
+                  </span>
                 </button>
               ) : null}
             </div>

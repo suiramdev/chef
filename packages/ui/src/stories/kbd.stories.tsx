@@ -1,6 +1,6 @@
-import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
 import { Button } from "@chef/ui/components/button";
 import { Kbd, KbdGroup } from "@chef/ui/components/kbd";
+import { IconSearch } from "@pixilui/icons/react/search";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect } from "storybook/test";
 
@@ -67,7 +67,7 @@ export const InText: Story = {
 export const InButton: Story = {
   render: () => (
     <Button variant="outline" className="w-64 justify-start">
-      <IconMagnifyingGlass data-icon="inline-start" className="text-muted-foreground" />
+      <IconSearch data-icon="inline-start" className="text-muted-foreground" />
       <span className="text-muted-foreground">Search…</span>
       <KbdGroup className="ml-auto">
         <Kbd>⌘</Kbd>

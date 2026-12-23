@@ -13,6 +13,15 @@ export const ServerStatus = Schema.Literals([
 
 export type ServerStatus = typeof ServerStatus.Type;
 
+export const serverStatusLabels: Record<ServerStatus, string> = {
+  connected: "Connected",
+  connecting: "Connecting…",
+  offline: "Offline",
+  incompatible: "Incompatible",
+  refused: "Access refused",
+  off: "Off",
+};
+
 export const ServerInfo = Schema.Struct({
   id: Schema.String,
   name: Schema.String,

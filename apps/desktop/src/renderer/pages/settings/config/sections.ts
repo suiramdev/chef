@@ -1,17 +1,17 @@
-import { IconAgent } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgent";
-import { IconArchive } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArchive";
-import { IconBell } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBell";
-import { IconBrain } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBrain";
-import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
-import { IconCircleHalfFill } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleHalfFill";
-import { IconDevices } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDevices";
-import { IconFolders } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolders";
-import { IconKeyboard } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconKeyboard";
-import { IconMagicWand } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagicWand";
-import { IconServer } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconServer";
-import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
-import { IconShield } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShield";
-import { IconUserGroup } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconUserGroup";
+import { IconAgent } from "@pixilui/icons/react/agent";
+import { IconAiBrain } from "@pixilui/icons/react/ai-brain";
+import { IconArchive } from "@pixilui/icons/react/archive";
+import { IconContrast } from "@pixilui/icons/react/contrast";
+import { IconEnhance } from "@pixilui/icons/react/enhance";
+import { IconFolders } from "@pixilui/icons/react/folders";
+import { IconGitBranch } from "@pixilui/icons/react/git-branch";
+import { IconGuardrail } from "@pixilui/icons/react/guardrail";
+import { IconKeyboard } from "@pixilui/icons/react/keyboard";
+import { IconNotify } from "@pixilui/icons/react/notify";
+import { IconResponsive } from "@pixilui/icons/react/responsive";
+import { IconServer } from "@pixilui/icons/react/server";
+import { IconSettings } from "@pixilui/icons/react/settings";
+import { IconUserGroup } from "@pixilui/icons/react/user-group";
 
 export const forgePages = [
   { forge: "github", label: "GitHub", cli: "gh" },
@@ -26,9 +26,9 @@ export const settingsGroups = [
   {
     label: "Preferences",
     items: [
-      { to: "/settings/general", label: "General", icon: IconSettingsGear2, submenu: null },
-      { to: "/settings/appearance", label: "Appearance", icon: IconCircleHalfFill, submenu: null },
-      { to: "/settings/notifications", label: "Notifications", icon: IconBell, submenu: null },
+      { to: "/settings/general", label: "General", icon: IconSettings, submenu: null },
+      { to: "/settings/appearance", label: "Appearance", icon: IconContrast, submenu: null },
+      { to: "/settings/notifications", label: "Notifications", icon: IconNotify, submenu: null },
       {
         to: "/settings/keybinds",
         label: "Keyboard shortcuts",
@@ -36,7 +36,7 @@ export const settingsGroups = [
         submenu: null,
       },
       { to: "/settings/servers", label: "Servers", icon: IconServer, submenu: null },
-      { to: "/settings/devices", label: "Devices", icon: IconDevices, submenu: null },
+      { to: "/settings/devices", label: "Devices", icon: IconResponsive, submenu: null },
       { to: "/settings/team", label: "Team", icon: IconUserGroup, submenu: null },
     ],
   },
@@ -44,9 +44,9 @@ export const settingsGroups = [
     label: "Agents",
     items: [
       { to: "/settings/agents", label: "Agents", icon: IconAgent, submenu: "agents" },
-      { to: "/settings/behavior", label: "Behavior", icon: IconShield, submenu: null },
-      { to: "/settings/models", label: "Models", icon: IconBrain, submenu: null },
-      { to: "/settings/rephrase", label: "Rephrase", icon: IconMagicWand, submenu: null },
+      { to: "/settings/behavior", label: "Behavior", icon: IconGuardrail, submenu: null },
+      { to: "/settings/models", label: "Models", icon: IconAiBrain, submenu: null },
+      { to: "/settings/rephrase", label: "Rephrase", icon: IconEnhance, submenu: null },
     ],
   },
   {
@@ -56,7 +56,7 @@ export const settingsGroups = [
       {
         to: "/settings/source-control",
         label: "Source control",
-        icon: IconBranch,
+        icon: IconGitBranch,
         submenu: "source-control",
       },
       { to: "/settings/archive", label: "Archive", icon: IconArchive, submenu: null },

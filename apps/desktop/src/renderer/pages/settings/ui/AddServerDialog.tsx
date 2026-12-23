@@ -1,4 +1,3 @@
-import { IconServer } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconServer";
 import { Button } from "@chef/ui/components/button";
 import {
   Dialog,
@@ -12,6 +11,7 @@ import {
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@chef/ui/components/field";
 import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconServer } from "@pixilui/icons/react/server";
 import { useId, useState } from "react";
 
 import { desktop, type ServerInfo, userMessage } from "../../../shared/api";
