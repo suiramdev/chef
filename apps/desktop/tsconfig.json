@@ -6,5 +6,5 @@
     "types": ["node", "vite/client", "electron-vite/node"],
     "noEmit": true
   },
-  "include": ["src", "tests", "*.config.ts"]
+  "include": ["src", "tests", "tooling/*.ts", "*.config.ts"]
 }

@@ -9,7 +9,14 @@ import type { Page } from "playwright";
 import { withDesktop } from "./desktop-fixture";
 import { freePort } from "./free-port";
 import { standaloneServer } from "./server-fixture";
-import { capture, openSettings, setUpOverHttp, teamHost, teamPassword } from "./team-fixture";
+import {
+  capture,
+  launchWithKeychain,
+  openSettings,
+  setUpOverHttp,
+  teamHost,
+  teamPassword,
+} from "./team-fixture";
 
 test("an owner links This computer and another server to the team, and unlinks them", async () => {
   test.setTimeout(240_000);
@@ -50,7 +57,7 @@ test("an owner links This computer and another server to the team, and unlinks t
       await host.start();
       await server.start();
       const session = await setUpOverHttp(host);
-      const window = await desktop.launch({ CHEF_DAEMON_TCP: `127.0.0.1:${port}` });
+      const window = await launchWithKeychain(desktop, { CHEF_DAEMON_TCP: `127.0.0.1:${port}` });
 
       await window.emulateMedia({ reducedMotion: "reduce" });
       await desktop.resize(1280, 800);

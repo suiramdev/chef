@@ -61,20 +61,45 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     await desktop.screenshot(test.info().outputPath("agents-sidebar.png"));
 
-    await sidebar.getByRole("link", { name: "Add agent", exact: true }).click();
-    const adding = window.getByRole("form", { name: "Add agent", exact: true });
+    const openAdding = sidebar.getByRole("button", { name: "Add agent", exact: true });
+    const adding = window.getByRole("dialog", { name: "Add agent", exact: true });
+    const next = adding.getByRole("button", { name: "Next", exact: true });
+    const name = adding.getByLabel("Name", { exact: true });
+    const title = adding.getByLabel("Title", { exact: true });
 
-    await adding.getByRole("button", { name: "Add agent", exact: true }).click();
+    await openAdding.click();
 
-    await expect(adding.getByRole("alert")).toHaveText("Give this agent a name.");
-    await expect(adding.getByLabel("Name", { exact: true })).toBeFocused();
+    await expect(name).toBeFocused();
 
-    await adding.getByLabel("Name", { exact: true }).fill("Baker");
-    await adding.getByLabel("Title", { exact: true }).fill("Pastry chef");
-    await adding.getByLabel("Description", { exact: true }).fill("Bakes the release notes.");
-    await adding
-      .getByRole("textbox", { name: "Instructions", exact: true })
-      .fill("Keep it short and sweet.");
+    await window.keyboard.press("Escape");
+
+    await expect(adding, "an untouched form closes without asking").toBeHidden();
+
+    await openAdding.click();
+    await next.click();
+
+    await expect(adding.getByRole("alert")).toHaveText([
+      "Give this agent a name.",
+      "Give this agent a title, for example Software developer.",
+    ]);
+
+    await expect(name).toBeFocused();
+
+    await name.fill("dev");
+    await title.fill("Pastry chef");
+    await title.press("Enter");
+
+    await expect(adding.getByRole("alert")).toHaveText(
+      "You already have an agent named dev. Choose another name.",
+    );
+
+    await name.fill("Baker");
+    await window.keyboard.press("Escape");
+    const discard = window.getByRole("alertdialog", { name: "Discard this agent?", exact: true });
+
+    await discard.getByRole("button", { name: "Keep editing", exact: true }).click();
+
+    await expect(name).toHaveValue("Baker");
 
     const avatars = adding.getByRole("radiogroup", { name: "Avatar", exact: true });
     const chosen = avatars.getByRole("radio", { checked: true });
@@ -100,6 +125,26 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     await expect(chosen).toHaveAccessibleName("Cat");
 
+    await desktop.screenshot(test.info().outputPath("agent-new-identity.png"));
+    await name.press("Enter");
+
+    const description = adding.getByLabel("Description", { exact: true });
+
+    await expect(description).toBeFocused();
+
+    await description.fill("Bakes the release notes.");
+    await adding
+      .getByRole("textbox", { name: "Instructions", exact: true })
+      .fill("Keep it short and sweet.");
+
+    await expect(
+      adding.getByRole("button", { name: "Use defaults and add", exact: true }),
+    ).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("agent-new-purpose.png"));
+    await next.click();
+    await desktop.screenshot(test.info().outputPath("agent-new-capabilities.png"));
+
     await adding.getByRole("button", { name: /^Skills/ }).click();
 
     await expect(
@@ -108,8 +153,15 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     await expect(adding.getByRole("checkbox", { name: "manage-agents" })).toBeChecked();
 
-    await desktop.screenshot(test.info().outputPath("agent-new-page.png"));
+    await desktop.screenshot(test.info().outputPath("agent-new-skills.png"));
+    await adding.getByRole("button", { name: "Back", exact: true }).click();
+
+    await expect(description).toHaveValue("Bakes the release notes.");
+
+    await next.click();
     await adding.getByRole("button", { name: "Add agent", exact: true }).click();
+
+    await expect(adding).toBeHidden();
 
     const settings = window.getByRole("form", { name: "Baker settings", exact: true });
     const saved = window.getByRole("status").filter({ hasText: "All changes saved." });
@@ -144,10 +196,16 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     await desktop.screenshot(test.info().outputPath("agent-settings-page.png"));
     await window.getByRole("link", { name: "Open agent", exact: true }).click();
-    const about = window.getByRole("complementary", { name: "About Baker", exact: true });
+    await window.getByRole("button", { name: "Agent sidebar", exact: true }).click();
+    const about = window.getByRole("complementary", { name: "Agent sidebar", exact: true });
+
+    await about.getByRole("tab", { name: "Details", exact: true }).click();
 
     await expect(about).toContainText("Asks before every command or file edit");
     await expect(about).toContainText("No skills");
+
+    await sidebar.getByRole("button", { name: "Agents", exact: true }).click();
+
     await expect(agentRow("Baker")).toHaveAccessibleName("Baker, Head baker");
     await expect(avatarOf(agentRow("Baker"))).toHaveAttribute("data-avatar", "cat");
 
@@ -265,10 +323,25 @@ test("right-clicking an agent in the sidebar or Settings opens a menu that edits
     await expect(window.getByRole("form", { name: "Dev settings", exact: true })).toBeVisible();
 
     await window.evaluate(() => {
-      location.hash = "/settings/agents";
+      location.hash = "/settings/agents/new";
     });
 
     const agents = window.getByRole("list", { name: "Agents", exact: true });
+    const page = window.locator("#main-content");
+    const adding = window.getByRole("dialog", { name: "Add agent", exact: true });
+
+    await page.getByRole("button", { name: "Add agent", exact: true }).click();
+    await adding.getByLabel("Name", { exact: true }).fill("Porter");
+    await adding.getByLabel("Title", { exact: true }).fill("Dishwasher");
+    await adding.getByRole("button", { name: "Next", exact: true }).click();
+    await adding.getByRole("button", { name: "Use defaults and add", exact: true }).click();
+
+    await expect(window.getByRole("form", { name: "Porter settings", exact: true })).toBeVisible();
+
+    await window.evaluate(() => {
+      location.hash = "/settings/agents";
+    });
+
     const row = (name: string) => agents.getByRole("link", { name, exact: true });
 
     await row("Lead").click({ button: "right" });

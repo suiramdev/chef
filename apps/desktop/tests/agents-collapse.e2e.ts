@@ -12,6 +12,11 @@ test("the Agents section of the sidebar collapses and expands from its heading, 
     const dev = sidebar.getByRole("link", { name: /^Dev,/ });
     const sidebarPanel = window.locator('[data-slot="sidebar-container"]');
 
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(dev).toBeHidden();
+
+    await toggle.click();
+
     await expect(dev).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
 
@@ -21,7 +26,7 @@ test("the Agents section of the sidebar collapses and expands from its heading, 
 
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(dev).toBeHidden();
-    await expect(sidebar.getByRole("link", { name: "Add agent", exact: true })).toBeVisible();
+    await expect(sidebar.getByRole("button", { name: "Add agent", exact: true })).toBeVisible();
 
     await desktop.screenshot(test.info().outputPath("agents-collapsed.png"), sidebarPanel);
 

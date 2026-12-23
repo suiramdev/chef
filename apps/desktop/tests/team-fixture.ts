@@ -133,3 +133,20 @@ export async function inviteOverHttp(
 
   return inviteLink(host.address, secret);
 }
+
+export async function launchWithKeychain(
+  desktop: DesktopFixture,
+  environment: Record<string, string | undefined> = {},
+): Promise<Page> {
+  const window = await desktop.launch(environment);
+
+  if (process.platform === "linux")
+    await desktop.application().evaluate(({ safeStorage }) => {
+      safeStorage.isEncryptionAvailable = () => true;
+      safeStorage.getSelectedStorageBackend = () => "gnome_libsecret";
+      safeStorage.encryptString = (text) => Buffer.from(text, "utf8").reverse();
+      safeStorage.decryptString = (sealed) => Buffer.from(sealed).reverse().toString("utf8");
+    });
+
+  return window;
+}

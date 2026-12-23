@@ -1,4 +1,4 @@
-export { AgentSettings, NewAgentSettings } from "./ui/AgentSettings";
+export { AgentSettings } from "./ui/AgentSettings";
 export { AgentsSettings } from "./ui/AgentsSettings";
 export { AppearanceSettings } from "./ui/AppearanceSettings";
 export { ArchiveSettings } from "./ui/ArchiveSettings";

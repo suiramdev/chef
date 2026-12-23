@@ -7,7 +7,7 @@ The steps live in the repository:
 3. [Testing](../docs/agents/testing.md): run `bun run lint`, `bun run typecheck` and `bun run format:check`, plus the tests your change needs.
 4. Open a pull request: pull requests target `dev` and use every section of the [pull request template](pull_request_template.md).
 
-Releases are done by maintainers. Do not tag, and do not bump a version unless a maintainer asks.
+Releases are done by maintainers, as [Releasing](../docs/releasing.md) describes. Do not tag, and do not bump a version unless a maintainer asks.
 
 ## Working on an Issue
 

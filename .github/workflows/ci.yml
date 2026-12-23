@@ -20,16 +20,18 @@ jobs:
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       TURBO_TELEMETRY_DISABLED: "1"
     steps:
-      - uses: actions/checkout@v5
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json
       # node-daemon fixtures spawn `node` (not bun) and load better-sqlite3 / node-pty.
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -63,3 +65,46 @@ jobs:
       - name: Team host tests
         working-directory: apps/team
         run: bun run test
+
+      - name: Client runtime tests
+        run: bun run --cwd packages/client-runtime test
+
+      - name: Mobile tests
+        run: bun run --cwd apps/mobile test
+
+      - name: Desktop unit tests
+        run: bun test apps/desktop/tests
+
+  # Renders every @chef/ui story in headless Chromium and runs its play function.
+  storybook:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      TURBO_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+
+      - name: Install Chromium
+        working-directory: packages/ui
+        run: bunx playwright install --with-deps chromium
+
+      # One retry: Switch's Drag To Toggle story fails now and then on its timing.
+      - name: Story tests
+        run: bun run --cwd packages/ui test:storybook --retry 1

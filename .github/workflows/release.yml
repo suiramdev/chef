@@ -1,0 +1,368 @@
+name: Release
+
+# docs/releasing.md says what this does and how to run it. A pull request that
+# changes the packaging runs the same builds without publishing anything.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to release, without the v, such as 0.1.0 or 0.2.0-rc.1
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - apps/daemon/Dockerfile
+      - apps/daemon/Dockerfile.dockerignore
+      - apps/daemon/install.sh
+      - apps/daemon/tooling/**
+      - apps/desktop/tooling/**
+      - tooling/bundle-node.mjs
+      - tooling/native-modules.mjs
+      - tooling/package-program.mjs
+      - tooling/runtime-packages.mjs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.pull_request.number || 'publish' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/suiramdev/chef-daemon
+  NODE_VERSION: 24.14.0
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      previous: ${{ steps.version.outputs.previous }}
+      newest: ${{ steps.version.outputs.newest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the ref and the version
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$EVENT" == pull_request ]]; then
+            echo "version=0.0.0-pr" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$REF" != refs/heads/main ]]; then
+            echo "::error::Releases are cut from main, not from ${REF#refs/*/}"
+            exit 1
+          fi
+          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo "::error::Not a version: $VERSION (expected X.Y.Z or X.Y.Z-pre)"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "::error::v$VERSION already exists"
+            exit 1
+          fi
+          tags="$(git -c versionsort.suffix=- tag --list 'v*' --sort=-v:refname)"
+          stable="$(grep -v -- - <<< "$tags" || true)"
+          newest=false
+          if [[ "$VERSION" != *-* ]]; then
+            tags="$stable"
+            [[ "$(printf '%s\n' "v$VERSION" "$stable" | sort -V | tail -n 1)" == "v$VERSION" ]] && newest=true
+          fi
+          {
+            echo "version=$VERSION"
+            echo "previous=$(head -n 1 <<< "$tags")"
+            echo "newest=$newest"
+          } >> "$GITHUB_OUTPUT"
+
+  desktop:
+    name: Desktop ${{ matrix.target }}
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # macos-26 has the actool that compiles the Icon Composer icon.
+          - target: darwin-arm64
+            runner: macos-26
+          # The oldest hosted Ubuntu, so the native modules need only its glibc.
+          - target: linux-x64
+            runner: ubuntu-22.04
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TARGET: ${{ matrix.target }}
+      CHEF_BUNDLE_NODE: "1"
+      CHEF_DAEMON_BUILD_VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - run: bun install --frozen-lockfile
+
+      # The app and the daemon each report the version in their package.json.
+      - name: Stamp the version
+        run: |
+          (cd apps/daemon && npm pkg set "version=$VERSION")
+          (cd apps/desktop && npm pkg set "version=$VERSION")
+
+      - name: Package the desktop app
+        run: bun run package:desktop
+
+      # Without an Apple Developer ID, an ad-hoc signature still seals the bundle:
+      # macOS reports an unsealed download as damaged.
+      - name: Sign the app ad hoc
+        if: runner.os == 'macOS'
+        run: |
+          app=apps/desktop/out/Chef-darwin-arm64/Chef.app
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+
+      - name: Install Electron system dependencies
+        if: runner.os == 'Linux'
+        run: bunx playwright install-deps chromium
+
+      - name: Start the packaged app
+        working-directory: apps/desktop
+        run: |
+          run=()
+          [[ "$RUNNER_OS" == Linux ]] && run=(xvfb-run --auto-servernum)
+          ${run[@]+"${run[@]}"} bunx playwright test --config playwright.config.ts bootstrap.e2e.ts
+
+      - name: Archive the app
+        run: |
+          mkdir -p "$RUNNER_TEMP/assets"
+          cd "apps/desktop/out/Chef-$TARGET"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            ditto -c -k --keepParent Chef.app "$RUNNER_TEMP/assets/Chef-$TARGET.zip"
+          else
+            tar -czf "$RUNNER_TEMP/assets/Chef-$TARGET.tar.gz" -C .. "Chef-$TARGET"
+          fi
+
+      - name: Package the macOS daemon
+        if: runner.os == 'macOS'
+        run: |
+          bun run package:daemon
+          cp "apps/daemon/out/chef-daemon-$VERSION-$TARGET.tar.gz" "$RUNNER_TEMP/assets/chef-daemon-$TARGET.tar.gz"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: assets-desktop-${{ matrix.target }}
+          path: ${{ runner.temp }}/assets/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  daemon:
+    name: Daemon ${{ matrix.target }}
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            runner: ubuntu-24.04
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Stamp the version
+        run: (cd apps/daemon && npm pkg set "version=$VERSION")
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Build the tarball
+        run: |
+          docker buildx build -f apps/daemon/Dockerfile --target tarball \
+            --build-arg "CHEF_DAEMON_BUILD_VERSION=$VERSION" \
+            --output "type=local,dest=$RUNNER_TEMP/tarball" .
+          mkdir -p "$RUNNER_TEMP/assets"
+          cp "$RUNNER_TEMP/tarball/chef-daemon-$VERSION-$TARGET.tar.gz" "$RUNNER_TEMP/assets/chef-daemon-$TARGET.tar.gz"
+
+      - name: Install the tarball
+        run: |
+          sh apps/daemon/install.sh "$RUNNER_TEMP/assets/chef-daemon-$TARGET.tar.gz"
+          export CHEF_DATA_DIR="$RUNNER_TEMP/data" CHEF_PROJECTS_DIR="$RUNNER_TEMP/projects" CHEF_SECRET_STORE=file
+          "$HOME/.local/bin/chef-daemon" serve > "$RUNNER_TEMP/daemon.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            if "$HOME/.local/bin/chef-daemon" status | tee "$RUNNER_TEMP/status" | grep -F "$VERSION"; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/status" "$RUNNER_TEMP/daemon.log"
+          exit 1
+
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      # push-by-digest: the tags land on the merged manifest in `publish`.
+      - name: Build the image
+        id: image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: apps/daemon/Dockerfile
+          target: runtime
+          build-args: CHEF_DAEMON_BUILD_VERSION=${{ env.VERSION }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ env.VERSION }}
+          outputs: ${{ github.event_name == 'workflow_dispatch' && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.IMAGE) || 'type=cacheonly' }}
+
+      - name: Export the digest
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: digests-${{ matrix.target }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: assets-daemon-${{ matrix.target }}
+          path: ${{ runner.temp }}/assets/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # Tags only once every build succeeded: the Release tags ruleset forbids
+  # deleting a tag, so a tag pushed before a failed build would burn the version.
+  publish:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [prepare, desktop, daemon]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PREVIOUS: ${{ needs.prepare.outputs.previous }}
+      NEWEST: ${{ needs.prepare.outputs.newest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: ${{ runner.temp }}/assets
+          pattern: assets-*
+          merge-multiple: true
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-*
+          merge-multiple: true
+
+      - name: Add the install script and the checksums
+        run: |
+          cp apps/daemon/install.sh "$RUNNER_TEMP/assets/"
+          cd "$RUNNER_TEMP/assets"
+          sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" .
+          cat SHA256SUMS
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Tag the image
+        run: |
+          tags=("$VERSION")
+          if [[ "$NEWEST" == true ]]; then tags+=("${VERSION%.*}" "${VERSION%%.*}" latest); fi
+          refs=()
+          for tag in "${tags[@]}"; do refs+=(-t "$IMAGE:$tag"); done
+          digests=()
+          for digest in "$RUNNER_TEMP"/digests/*; do digests+=("$IMAGE@sha256:$(basename "$digest")"); done
+          docker buildx imagetools create "${refs[@]}" "${digests[@]}"
+
+      # A re-run after a failed step below finds the tag already on this commit.
+      - name: Tag the commit
+        run: |
+          if existing="$(git rev-parse -q --verify "refs/tags/v$VERSION^{commit}")"; then
+            [[ "$existing" == "$GITHUB_SHA" ]] && exit 0
+            echo "::error::v$VERSION already exists on $existing"
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v$VERSION" -m "Chef $VERSION"
+          git push origin "refs/tags/v$VERSION"
+
+      - name: Create the GitHub release
+        run: |
+          {
+            echo "## Download"
+            echo
+            echo "| | File |"
+            echo "| --- | --- |"
+            echo "| Chef for macOS (Apple silicon) | \`Chef-darwin-arm64.zip\` |"
+            echo "| Chef for Linux (x86-64) | \`Chef-linux-x64.tar.gz\` |"
+            echo "| Chef daemon | \`install.sh\` and \`chef-daemon-*.tar.gz\` |"
+            echo "| Chef daemon image | \`$IMAGE:$VERSION\` |"
+            echo
+            echo "The macOS app is not notarized: open it once, then allow it in System Settings > Privacy & Security. [Install Chef](https://github.com/$GITHUB_REPOSITORY/blob/v$VERSION/README.md#install) has the steps."
+            echo
+          } > "$RUNNER_TEMP/notes.md"
+          if [[ -z "$PREVIOUS" ]]; then
+            {
+              echo "## What's Changed"
+              echo
+              gh pr list --state merged --base dev --limit 1000 --json number,title,author,url \
+                --jq 'sort_by(.number)[] | "- \(.title) by @\(.author.login) in \(.url)"'
+            } >> "$RUNNER_TEMP/notes.md"
+          fi
+          args=(--title "Chef $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag "--latest=$NEWEST")
+          if [[ -n "$PREVIOUS" ]]; then args+=(--generate-notes --notes-start-tag "$PREVIOUS"); fi
+          if [[ "$VERSION" == *-* ]]; then args+=(--prerelease); fi
+          gh release create "v$VERSION" "$RUNNER_TEMP"/assets/* "${args[@]}"
