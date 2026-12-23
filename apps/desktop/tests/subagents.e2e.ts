@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { missionSidebar } from "./mission-sidebar";
 import { choosePi, withPiDesktop } from "./pi-fixture";
 import { lastToolResult, lastUserText, type PiModelRequest } from "./pi-model-server";
 
@@ -96,7 +97,7 @@ test("sub-agents started in a turn show live in the chain of thought with their 
 
     await shelfRow.getByRole("button", { name: "Open in Activity", exact: true }).click();
 
-    const panel = window.getByRole("complementary", { name: "Sub-agent", exact: true });
+    const panel = missionSidebar(window).getByRole("region", { name: "Sub-agent", exact: true });
 
     await expect(panel.getByText(shelf, { exact: true }).first()).toBeVisible();
     await expect(panel.getByText("Tools: Read, Grep, Glob", { exact: true })).toBeVisible();

@@ -248,7 +248,7 @@ export const MultipleChips: Story = {
     await userEvent.keyboard("rem");
     await userEvent.click(await body.findByRole("option", { name: "Remix" }));
     await expect(canvas.getByRole("status")).toHaveTextContent("Selected: Astro, Remix");
-    await expect(canvas.getByRole("button", { name: "Remove Remix" })).toBeVisible();
+    await waitFor(() => expect(canvas.getByRole("button", { name: "Remove Remix" })).toBeVisible());
 
     await userEvent.click(canvas.getByRole("button", { name: "Remove Astro" }));
     await expect(canvas.getByRole("status")).toHaveTextContent("Selected: Remix");

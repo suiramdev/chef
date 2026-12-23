@@ -163,6 +163,29 @@ test("the approval setting defaults to auto, runs commands without approval card
 
     await expect(activity.last().getByRole("listitem")).toContainText("Waiting for your approval");
 
+    const navigation = window.getByRole("navigation", { name: "Main", exact: true });
+
+    await navigation
+      .getByRole("button", { name: "More actions for Missions", exact: true })
+      .click();
+
+    await window.getByRole("menuitem", { name: "Sort by", exact: true }).click();
+    await window.getByRole("menuitemradio", { name: "Mission status", exact: true }).click();
+    const byMissionStatus = navigation.getByRole("list", {
+      name: "Missions by mission status",
+      exact: true,
+    });
+
+    const missionIn = (section: RegExp) =>
+      byMissionStatus
+        .getByRole("listitem")
+        .filter({ has: window.getByRole("button", { name: section }) })
+        .locator(`a[href$="/missions/${mission.id}"]`);
+
+    await expect(missionIn(/^Waiting for approval/)).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("missions-by-mission-status.png"));
+
     expect(
       (await events(window, mission.id)).filter((event) => event.type === "approval-requested"),
     ).toHaveLength(1);
@@ -178,6 +201,8 @@ test("the approval setting defaults to auto, runs commands without approval card
 
     await expect(approval).toHaveCount(0);
     await expect(messages).toHaveCount(2);
+    await expect(missionIn(/^Completed/)).toBeVisible();
+    await expect(missionIn(/^Waiting for approval/)).toHaveCount(0);
     await expect(messages.last()).toContainText("The requested tool was allowed.");
     await expect(activity.last().getByRole("button", { name: /^Worked for / })).toBeVisible();
 

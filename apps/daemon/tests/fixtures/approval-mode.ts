@@ -44,7 +44,7 @@ await runPromise(
             const pi = scriptedPi();
             const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
             const threads = new Threads(database, dataDirectory, accounts, {
-              answered: new Set(["auto-question", "ask-bash"]),
+              answered: new Set(["auto-question", "ask-bash", "after-ask", "stored-auto"]),
             });
 
             await mkdir(build);
@@ -122,6 +122,7 @@ await runPromise(
             // SAFETY: each YOLO action is one auto would guard, chosen so it stays inside the temp pantry: the force push has no remote to reach.
             const npmrc = path.join(workspace, ".npmrc");
 
+            await database.setThreadSettings({ approvalMode: "yolo" });
             await access(notes);
             pi.script(
               act(bash("yolo-reset", "git add -A && git reset --hard")),
@@ -145,6 +146,41 @@ await runPromise(
                 ({ id }) => stored.find((mission) => mission.id === id)?.approvalMode,
               ),
               ["auto", "ask", "yolo"],
+            );
+
+            await database.setThreadSettings({ approvalMode: "auto" });
+            pi.script(
+              act(bash("before-ask", "echo before")),
+              async () => {
+                await database.setThreadSettings({ approvalMode: "ask" });
+
+                return act(bash("after-ask", "echo after"));
+              },
+              reply("Tightened."),
+            );
+
+            const running = await threads.start(projectId, agentAccountId, "auto", "Keep going.");
+            const tightened = await threads.approval("after-ask");
+
+            await threads.manager.respond(running.id, tightened.approvalId, "deny");
+            await threads.completed(running);
+            assert.deepEqual(
+              threads.requestedCallIds(running.id),
+              ["after-ask"],
+              "choosing Ask holds back a turn that started in auto",
+            );
+
+            pi.script(act(bash("stored-auto", "echo woken")), reply("Woken."));
+
+            const stale = await threads.start(projectId, agentAccountId, "auto", "Wake up.");
+            const woken = await threads.approval("stored-auto");
+
+            await threads.manager.respond(stale.id, woken.approvalId, "deny");
+            await threads.completed(stale);
+            assert.deepEqual(
+              threads.requestedCallIds(stale.id),
+              ["stored-auto"],
+              "a turn started with a mission's stored auto mode still asks under Ask",
             );
 
             assert.equal(pi.unanswered(), 0);

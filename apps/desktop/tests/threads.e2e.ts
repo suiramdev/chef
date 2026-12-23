@@ -11,7 +11,15 @@ import {
   setApprovalMode,
   openMoreLink,
 } from "./desktop-fixture";
-import { closeMissionSidebar, missionTitle, openMissionTool } from "./mission-sidebar";
+import {
+  backToActivity,
+  closeMissionSidebar,
+  missionTitle,
+  openMissionTool,
+  openSubagents,
+  subagentPanel,
+  subagentPrompt,
+} from "./mission-sidebar";
 import {
   choosePi,
   fixtureGenerations,
@@ -21,12 +29,10 @@ import {
 } from "./pi-fixture";
 import {
   failAfterPartial,
-  firstUserText,
   isResumed,
   lastToolResult,
   lastUserText,
   steps,
-  type PiModelRequest,
 } from "./pi-model-server";
 
 const textOutsideMentions = (locator: Locator) =>
@@ -116,14 +122,11 @@ async function commitRepository(repository: string, files: Record<string, string
   );
 }
 
-const delegatedChild = (task: string) => (request: PiModelRequest) =>
-  request.kind === "child" && firstUserText(request).includes(task);
-
-function scriptDelegation(pi: PiFixture, prompt: string, task: string) {
+function scriptSubagent(pi: PiFixture, prompt: string, task: string) {
   pi.server.script(prompt, (_request, step) =>
     step === 0
-      ? { toolCall: { name: "delegate", arguments: { task, tools: ["Read"] } } }
-      : { text: "The delegated work is done." },
+      ? { toolCall: { name: "run_subagents", arguments: { tasks: [{ task }] } } }
+      : { text: "The sub-agent's work is done." },
   );
 }
 
@@ -142,15 +145,6 @@ function scriptApproval(
 
 async function askBeforeActions(window: Page) {
   await setApprovalMode(window, "ask");
-}
-
-// SAFETY: a delegated mission is one hand-off row under its turn; opening it shows its output in the Agent conversation side panel.
-function handOffRows(window: Page) {
-  return window.locator('[data-slot="hand-offs"]').getByRole("listitem");
-}
-
-function conversationPanel(window: Page) {
-  return window.getByRole("complementary", { name: "Agent conversation", exact: true });
 }
 
 async function clearPrompt(prompt: Locator) {
@@ -1970,58 +1964,63 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
   });
 });
 
-test("real Chef delegated activity exposes working, completed and stopped output, usable approvals, and durable keyboard replay", async () => {
+test("a sub-agent exposes working, completed and stopped output, usable approvals, and durable keyboard replay", async () => {
   test.setTimeout(180_000);
   await withPiDesktop(async (desktop, pi) => {
     const task = "Inspect the release notes";
-    const stoppedTask = "Cancel this delegated review";
+    const stoppedTask = "Cancel this review";
 
-    scriptDelegation(pi, "Delegate the release inspection", task);
-    scriptDelegation(pi, "Delegate the review", stoppedTask);
-    pi.server.script(delegatedChild(task), () => ({
-      chunks: [
-        "before-close ",
-        { hold: "closed" },
-        "while-closed ",
-        { hold: "reopened" },
-        "after-reopen ",
-        "gated-done",
-      ],
-    }));
+    const command = "printf release-notes";
+    const stoppedCommand = "printf review";
 
-    pi.server.script(delegatedChild(stoppedTask), () => ({
-      chunks: ["Child partial answer before failure."],
-      end: "hangUntilAborted",
-    }));
+    scriptSubagent(pi, "Start the release inspection", task);
+    scriptSubagent(pi, "Start the review", stoppedTask);
+    pi.server.script(subagentPrompt(task), (_request, step) =>
+      step === 0
+        ? { toolCall: { name: "bash", arguments: { command } } }
+        : {
+            chunks: [
+              "before-close ",
+              { hold: "closed" },
+              "while-closed ",
+              { hold: "reopened" },
+              "after-reopen ",
+              "gated-done",
+            ],
+          },
+    );
 
-    const { window } = await openControlledThread(pi, "Delegate the release inspection");
+    pi.server.script(subagentPrompt(stoppedTask), (_request, step) =>
+      step === 0
+        ? { toolCall: { name: "bash", arguments: { command: stoppedCommand } } }
+        : { chunks: ["Child partial answer before failure."], end: "hangUntilAborted" },
+    );
+
+    const { window } = await openControlledThread(pi, "Start the release inspection");
 
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
 
-    await expect(approval).toBeVisible();
-    await expect(approval.getByText(task, { exact: true })).toBeVisible();
-    await expect(approval.getByText("Tools: Read", { exact: true })).toBeVisible();
+    await expect(approval).toBeVisible({ timeout: 20_000 });
+    await expect(approval.getByRole("heading", { name: "Run command", exact: true })).toBeVisible();
+    await expect(approval.locator("pre")).toHaveText(command);
 
     await desktop.resize(720, 600);
     await expectReachable(approval.getByRole("button", { name: "Deny", exact: true }));
-    await approval.getByText("Request details", { exact: true }).click();
-
-    await expect(approval.locator("pre")).toContainText(task);
 
     await expectReachable(approval.getByRole("button", { name: "Allow once", exact: true }));
 
-    await desktop.screenshot(test.info().outputPath("thread-delegation-pending-approval.png"));
+    await desktop.screenshot(test.info().outputPath("thread-subagent-pending-approval.png"));
 
     await desktop.resize(1280, 900, 2);
     await expectReachable(approval.getByRole("button", { name: "Deny", exact: true }));
     await expectReachable(approval.getByRole("button", { name: "Allow once", exact: true }));
 
-    await desktop.screenshot(test.info().outputPath("thread-delegation-approval-200-percent.png"));
+    await desktop.screenshot(test.info().outputPath("thread-subagent-approval-200-percent.png"));
 
     await approval.getByRole("button", { name: "Allow once", exact: true }).click();
 
-    const row = handOffRows(window).first();
-    const activity = conversationPanel(window);
+    const row = (await openSubagents(window)).first();
+    const activity = subagentPanel(window);
 
     await expect(row).toContainText("In progress");
     await expect(row).toContainText(task);
@@ -2029,8 +2028,10 @@ test("real Chef delegated activity exposes working, completed and stopped output
     await row.getByRole("button").click();
 
     await expect(activity.getByText("before-close", { exact: true })).toBeVisible();
-    await expect(activity.getByText(task, { exact: true })).toBeVisible();
-    await expect(activity.getByText("Tools: Read", { exact: true })).toBeVisible();
+    await expect(activity.getByText(task, { exact: true }).last()).toBeVisible();
+    await expect(
+      activity.getByText("Tools: Read, Grep, Glob, Bash, Edit, Write", { exact: true }),
+    ).toBeVisible();
 
     const missionRoute = await window.evaluate(() => location.hash);
 
@@ -2047,10 +2048,12 @@ test("real Chef delegated activity exposes working, completed and stopped output
         location.hash = route;
       }, missionRoute);
 
+      await openMissionTool(window, "Activity");
+
       await expect(activity.getByText("before-close", { exact: true })).toBeVisible();
 
       await desktop.screenshot(
-        test.info().outputPath(`thread-delegated-activity-${theme.toLowerCase()}.png`),
+        test.info().outputPath(`thread-subagent-activity-${theme.toLowerCase()}.png`),
       );
 
       for (const viewport of [
@@ -2058,7 +2061,7 @@ test("real Chef delegated activity exposes working, completed and stopped output
         { width: 1280, height: 900, zoom: 2, name: "200-percent" },
       ]) {
         await desktop.resize(viewport.width, viewport.height, viewport.zoom);
-        await expectReachable(window.getByRole("button", { name: "Stop agent", exact: true }));
+        await openMissionTool(window, "Activity");
 
         await expect(activity.getByText("before-close", { exact: true })).toBeVisible();
         await expect
@@ -2072,15 +2075,19 @@ test("real Chef delegated activity exposes working, completed and stopped output
         await desktop.screenshot(
           test
             .info()
-            .outputPath(`thread-delegated-activity-${theme.toLowerCase()}-${viewport.name}.png`),
+            .outputPath(`thread-subagent-activity-${theme.toLowerCase()}-${viewport.name}.png`),
         );
+
+        await closeMissionSidebar(window);
+        await expectReachable(window.getByRole("button", { name: "Stop agent", exact: true }));
       }
     }
 
+    await openMissionTool(window, "Activity");
     pi.server.release("closed");
     pi.server.release("reopened");
 
-    await expect(row).toContainText("Completed");
+    await expect(activity).toContainText("Completed");
     await expect(
       activity.getByText("before-close while-closed after-reopen gated-done", { exact: true }),
     ).toBeVisible();
@@ -2090,6 +2097,7 @@ test("real Chef delegated activity exposes working, completed and stopped output
     ).toBeVisible();
 
     await window.reload();
+    await openSubagents(window);
 
     await expect(row).toContainText("Completed");
 
@@ -2099,17 +2107,20 @@ test("real Chef delegated activity exposes working, completed and stopped output
       activity.getByText("before-close while-closed after-reopen gated-done", { exact: true }),
     ).toBeVisible();
 
-    await window.getByLabel("Message", { exact: true }).fill("Delegate the review");
+    await closeMissionSidebar(window);
+    await window.getByLabel("Message", { exact: true }).fill("Start the review");
 
     await window.getByRole("button", { name: "Send message", exact: true }).click();
 
-    await expect(approval.getByText(stoppedTask, { exact: true })).toBeVisible();
+    await expect(approval.locator("pre")).toHaveText(stoppedCommand);
 
     await expectReachable(approval.getByRole("button", { name: "Allow once", exact: true }));
 
     await approval.getByRole("button", { name: "Allow once", exact: true }).click();
 
-    const stoppedRow = handOffRows(window).last();
+    const stoppedRow = (await openSubagents(window)).filter({ hasText: stoppedTask });
+
+    await backToActivity(window);
 
     await expect(stoppedRow).toContainText("In progress");
 
@@ -2120,6 +2131,7 @@ test("real Chef delegated activity exposes working, completed and stopped output
     ).toBeVisible();
 
     await desktop.resize(1280, 900, 2);
+    await closeMissionSidebar(window);
     const stop = window.getByRole("button", { name: "Stop agent", exact: true });
     await expectReachable(stop);
     await desktop.screenshot(test.info().outputPath("thread-stoppable-200-percent.png"));
@@ -2127,14 +2139,18 @@ test("real Chef delegated activity exposes working, completed and stopped output
     await stop.press("Enter");
 
     await expect(window.getByRole("status").filter({ hasText: /^Agent stopped$/ })).toBeVisible();
-    await expect(stoppedRow).toContainText("Stopped");
+
+    await openMissionTool(window, "Activity");
+
+    await expect(activity).toContainText("Stopped");
     await expect(
       activity.getByText("Child partial answer before failure.", { exact: true }),
     ).toBeVisible();
 
-    await desktop.screenshot(test.info().outputPath("thread-delegated-stopped-200-percent.png"));
+    await desktop.screenshot(test.info().outputPath("thread-subagent-stopped-200-percent.png"));
 
     await window.reload();
+    await openSubagents(window);
 
     await expect(stoppedRow).toContainText("Stopped");
 
@@ -2144,6 +2160,7 @@ test("real Chef delegated activity exposes working, completed and stopped output
       activity.getByText("Child partial answer before failure.", { exact: true }),
     ).toBeVisible();
 
+    await closeMissionSidebar(window);
     await window.getByLabel("Message", { exact: true }).fill("Continue after stopping.");
     const send = window.getByRole("button", { name: "Send message", exact: true });
     await expectReachable(send);
@@ -2153,28 +2170,34 @@ test("real Chef delegated activity exposes working, completed and stopped output
       window.getByRole("article", { name: "Pi message", exact: true }).last(),
     ).toContainText("Fixture resumed reply.");
 
-    await expect(stoppedRow).toContainText("Stopped");
+    await openMissionTool(window, "Activity");
+
+    await expect(activity).toContainText("Stopped");
   });
 });
 
-test("a failed delegated response keeps its partial output and exact error after parent completion and replay, never claiming Completed", async () => {
+test("a failed sub-agent keeps its partial output and exact error after parent completion and replay, never claiming Completed", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     const task = "Inspect the failing module";
     const failure = failAfterPartial(
       ["Child partial answer before failure.", { hold: "child-error" }],
-      "Controlled delegated execution failure",
+      "Controlled sub-agent failure",
     );
 
-    scriptDelegation(pi, "Delegate the failure inspection", task);
-    pi.server.script(delegatedChild(task), () => failure.turn);
+    scriptSubagent(pi, "Start the failure inspection", task);
+    pi.server.script(subagentPrompt(task), (_request, step) =>
+      step === 0
+        ? { toolCall: { name: "bash", arguments: { command: "printf inspect" } } }
+        : failure.turn,
+    );
 
-    const { window } = await openControlledThread(pi, "Delegate the failure inspection");
+    const { window } = await openControlledThread(pi, "Start the failure inspection");
 
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
     await approval.getByRole("button", { name: "Allow once", exact: true }).click();
-    const row = handOffRows(window).first();
-    const activity = conversationPanel(window);
+    const row = (await openSubagents(window)).first();
+    const activity = subagentPanel(window);
 
     await expect(row).toContainText("In progress");
 
@@ -2186,14 +2209,14 @@ test("a failed delegated response keeps its partial output and exact error after
 
     pi.server.release("child-error");
 
-    await expect(row).toContainText("Failed");
-    await expect(row).not.toContainText("Completed");
+    await expect(activity).toContainText("Failed");
+    await expect(activity).not.toContainText("Completed");
     await expect(
       window.getByRole("status").filter({ hasText: /^Response complete$/ }),
     ).toBeVisible();
 
     const technical = activity.getByRole("region", {
-      name: "Delegated mission error details",
+      name: "Sub-agent error details",
       exact: true,
     });
 
@@ -2206,9 +2229,10 @@ test("a failed delegated response keeps its partial output and exact error after
       activity.getByText("Child partial answer before failure.", { exact: true }),
     ).toBeVisible();
 
-    await desktop.screenshot(test.info().outputPath("thread-delegated-failed.png"));
+    await desktop.screenshot(test.info().outputPath("thread-subagent-failed.png"));
 
     await window.reload();
+    await openSubagents(window);
 
     await expect(row).toContainText("Failed");
 

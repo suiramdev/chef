@@ -3,7 +3,7 @@ import { IconEmail2Check } from "@central-icons-react/round-outlined-radius-3-st
 import { IconEmail2Unread } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEmail2Unread";
 import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
 import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
-import { isMissionUnread, type Mission } from "@chef/domain";
+import { isMissionUnread, type Bot, type Mission } from "@chef/domain";
 import {
   ContextMenuItem,
   ContextMenuRadioGroup,
@@ -27,7 +27,11 @@ import { toast } from "sonner";
 
 import { ArchiveMissionDialog, useArchiveMission } from "../../../features/archive-mission";
 import { DeleteMissionDialog } from "../../../features/delete-mission";
-import { HandOffSubmenu, type HandOffMenuParts } from "../../../features/select-owner";
+import {
+  HandOffSubmenu,
+  MissionsHandOffSubmenu,
+  type HandOffMenuParts,
+} from "../../../features/select-owner";
 import { desktop, useDesktopState } from "../../../shared/api";
 import {
   clickShortcutLabel,
@@ -202,6 +206,14 @@ export function MissionContextMenuItems({
       <MenuItems actions={menu.removing} Item={ContextMenuItem} Separator={ContextMenuSeparator} />
     </>
   );
+}
+
+export function MissionsHandOffContextMenu(props: {
+  missions: ReadonlyArray<Mission>;
+  bots: ReadonlyArray<Bot>;
+  label: string;
+}) {
+  return <MissionsHandOffSubmenu {...props} parts={contextMenuParts} />;
 }
 
 export function MissionDropdownMenuItems({

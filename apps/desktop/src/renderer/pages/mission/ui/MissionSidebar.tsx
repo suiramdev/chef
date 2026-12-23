@@ -476,16 +476,6 @@ function Changes({
 
   return (
     <>
-      {mission.workspaces.length > 0 && !archived && (
-        <div className="shrink-0 px-3 pt-3 empty:hidden">
-          <MissionPullRequests
-            mission={mission}
-            project={project}
-            prompt={threadId ? prompt : undefined}
-            onDetails={() => setPullRequest(true)}
-          />
-        </div>
-      )}
       <MissionChanges
         mission={mission}
         project={project}
@@ -494,7 +484,18 @@ function Changes({
         revision={revision}
         onSelect={setRepositoryId}
         onShowPullRequest={() => setPullRequest(true)}
-      />
+      >
+        {mission.workspaces.length > 0 && !archived && (
+          <div className="shrink-0 px-3 pt-3 empty:hidden">
+            <MissionPullRequests
+              mission={mission}
+              project={project}
+              prompt={threadId ? prompt : undefined}
+              onDetails={() => setPullRequest(true)}
+            />
+          </div>
+        )}
+      </MissionChanges>
       {mission.workspaces.length > 0 && mission.harnessId && (
         <div className="shrink-0 border-t px-2 py-1.5">
           <MissionPullRequestWatch mission={mission} project={project} />

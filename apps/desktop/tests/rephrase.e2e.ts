@@ -86,7 +86,7 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
     await form.getByRole("button", { name: "Rephrase prompt", exact: true }).click();
 
     await expect(prompt).toHaveText(
-      /^Rephrased with 1 image\(s\):\s+clean up the readme in frontend\b.* please ?screen\.png\b/,
+      /^Rephrased with 1 image\(s\):\s+clean up the readme in @frontend\b.* please ?screen\.png\b/,
     );
 
     await expect(mention).toBeVisible();
@@ -114,7 +114,7 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
     await prompt.press("Enter");
 
     await expect(prompt).toHaveText(
-      /^Rephrased with 1 image\(s\):\s+clean up the readme in frontend\b.* please ?screen\.png\b/,
+      /^Rephrased with 1 image\(s\):\s+clean up the readme in @frontend\b.* please ?screen\.png\b/,
     );
 
     await openMoreLink(window, "Settings");

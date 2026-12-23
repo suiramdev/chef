@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -62,6 +63,16 @@ export async function openInstalled(window: Page, section: "Agents" | "Skills" |
 
 function isErrno(cause: unknown): cause is NodeJS.ErrnoException {
   return cause instanceof Error && Object.hasOwn(cause, "code");
+}
+
+const coldStartTimeout = 30_000;
+
+function runningFrom(packageDirectory: string): string[] {
+  if (process.platform === "win32") return [];
+
+  return execFileSync("ps", ["-axww", "-o", "pid=,args="], { encoding: "utf8" })
+    .split("\n")
+    .filter((line) => line.includes(packageDirectory));
 }
 
 export async function expectNoPaneScrollAbove(region: Locator, pane: Locator) {
@@ -207,6 +218,7 @@ export async function withDesktop(
         env.CHEF_SECRET_STORE = "file";
         env.CHEF_CONNECTOR_CATALOG_URL = "http://127.0.0.1:9/catalog.json";
         env.CHEF_HIDE_WINDOW = "1";
+        env.CHEF_TOOLS_PATH_ONLY = "1";
         env.CHEF_PROJECTS_DIR = projectsDirectory;
         env.GH_CONFIG_DIR = path.join(directory, "gh");
         env.GLAB_CONFIG_DIR = path.join(directory, "glab");
@@ -266,7 +278,9 @@ export async function withDesktop(
 
         const window = await app.firstWindow();
 
-        await expect(window.locator("#main-content")).toHaveAttribute("aria-busy", "false");
+        await expect(window.locator("#main-content")).toHaveAttribute("aria-busy", "false", {
+          timeout: coldStartTimeout,
+        });
 
         return window;
       },
@@ -420,6 +434,14 @@ export async function withDesktop(
       }
     } finally {
       await stopDaemon();
+
+      await expect
+        .poll(() => runningFrom(packageDirectory), {
+          timeout: 30_000,
+          message: `Chromium's helper processes write caches in ${directory} until they exit, so they must exit before fixture removal`,
+        })
+        .toEqual([]);
+
       await rm(directory, { recursive: true, force: true });
     }
   }

@@ -22,6 +22,8 @@ async function recordShownNotifications(application: Application): Promise<void>
     const records: RecordedNotification[] = [];
     globalThis.__shownNotifications = records;
 
+    electron.Notification.isSupported = () => true;
+
     const proto = electron.Notification.prototype;
     const originalShow = proto.show;
 

@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { defaultMissionName, type MissionWorkspace, type Project } from "@chef/domain";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
-import { freeMissionBranch, projectBaseBranch, type BranchChoice } from "../missions/branches";
-import { inspectMissionCheckout, withWorktree } from "../missions/worktrees";
+import { projectBaseBranch, type BranchChoice } from "../missions/branches";
+import { inspectMissionCheckout, withFreeBranch, withWorktree } from "../missions/worktrees";
 import { ThreadError } from "./errors";
 import type { MissionRun, RunHost } from "./live-run";
 import { missionBranch, titleAndBranch, type BranchName } from "./title-branch";
@@ -46,9 +46,9 @@ export function prepareWorkspaces(
           ? repositories.map((repository) => repository.id)
           : [];
 
-    const prepared: MissionWorkspace[] = [...run.mission.workspaces];
+    const existing = run.mission.workspaces;
     const newRepositories = planned.filter(
-      (id) => !prepared.some((workspace) => workspace.repositoryId === id),
+      (id) => !existing.some((workspace) => workspace.repositoryId === id),
     );
 
     const generated = newRepositories.filter((id) => branches.get(id)?.kind !== "existing");
@@ -61,15 +61,11 @@ export function prepareWorkspaces(
       titled(titling);
     }
 
-    const branch = needsBranch
-      ? await freeMissionBranch(
-          generated.map((id) => repositories.find((item) => item.id === id)!.repositoryPath),
-          missionBranch(await titling, prompt),
-          run.controller.signal,
-        )
-      : null;
-
-    const acquire = async (index: number): Promise<void> => {
+    const acquire = async (
+      index: number,
+      prepared: ReadonlyArray<MissionWorkspace>,
+      branch: string | null,
+    ): Promise<void> => {
       run.controller.signal.throwIfAborted();
       const selected = newRepositories[index];
 
@@ -84,12 +80,16 @@ export function prepareWorkspaces(
       const repository = repositories.find((item) => item.id === selected)!;
 
       if (run.mission.mode === "checkout") {
-        prepared.push({
-          repositoryId: repository.id,
-          ...(await inspectMissionCheckout(repository.repositoryPath, run.controller.signal)),
-        });
+        const checkout = await inspectMissionCheckout(
+          repository.repositoryPath,
+          run.controller.signal,
+        );
 
-        await acquire(index + 1);
+        await acquire(
+          index + 1,
+          [...prepared, { repositoryId: repository.id, ...checkout }],
+          branch,
+        );
       } else {
         const choice = branches.get(repository.id);
 
@@ -104,16 +104,20 @@ export function prepareWorkspaces(
                   choice?.branch ?? (await projectBaseBranch(repository, run.controller.signal)),
               },
           join(host.dataDirectory, "worktrees", run.mission.id),
-          async (workspace) => {
-            prepared.push(workspace);
-            await acquire(index + 1);
-          },
+          (workspace) => acquire(index + 1, [...prepared, workspace], branch),
           run.controller.signal,
         );
       }
     };
 
-    await acquire(0);
+    if (needsBranch)
+      await withFreeBranch(
+        generated.map((id) => repositories.find((item) => item.id === id)!.repositoryPath),
+        missionBranch(await titling, prompt),
+        (branch) => acquire(0, existing, branch),
+        run.controller.signal,
+      );
+    else await acquire(0, existing, null);
   });
 }
 

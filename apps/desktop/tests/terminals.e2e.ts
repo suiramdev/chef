@@ -360,6 +360,14 @@ async function openTerminal(fixture: TerminalFixture): Promise<TerminalSession> 
   return session;
 }
 
+async function reopenTerminal(fixture: TerminalFixture): Promise<void> {
+  await fixture.window.evaluate((id) => {
+    location.hash = `/missions/${id}`;
+  }, fixture.mission.id);
+
+  await openMissionTool(fixture.window, "Terminal");
+}
+
 async function returnToMission(fixture: TerminalFixture): Promise<void> {
   await fixture.window.evaluate((id) => {
     location.hash = `/missions/${id}`;
@@ -481,7 +489,7 @@ test("terminal runs in its worktree, preserves shell state through navigation an
         .toContain(`CHEF_DETACHED:still-here:${shellPid}`);
 
       fixture.window = await fixture.launch(fixture.environment);
-      await returnToMission(fixture);
+      await reopenTerminal(fixture);
       await visibleOutput(fixture.window, `CHEF_PWD=${workspacePath}`);
       await visibleOutput(fixture.window, `CHEF_DETACHED:still-here:${shellPid}`);
 
@@ -494,6 +502,7 @@ test("terminal runs in its worktree, preserves shell state through navigation an
 
       await visibleOutput(fixture.window, `CHEF_still-here:${workspacePath}/nested:${shellPid}`);
       await fixture.window.reload();
+      await openMissionTool(fixture.window, "Terminal");
       await visibleOutput(fixture.window, `CHEF_DETACHED:still-here:${shellPid}`);
 
       expect((await snapshot(fixture.window)).sessions).toEqual([session]);
@@ -589,9 +598,7 @@ test("daemon shutdown terminates the foreground tree and restart retains an inte
     await expect.poll(() => running(pids)).toEqual([]);
 
     fixture.window = await fixture.launch(fixture.environment);
-    await fixture.window.evaluate((id) => {
-      location.hash = `/missions/${id}`;
-    }, fixture.mission.id);
+    await reopenTerminal(fixture);
 
     await visibleOutput(fixture.window, "Press Enter to start a new shell.");
 
@@ -657,9 +664,7 @@ test("a killed daemon recovers stale running Sessions as interrupted exactly onc
     expect(running(pids)).toEqual([]);
 
     fixture.window = await fixture.launch(fixture.environment);
-    await fixture.window.evaluate((id) => {
-      location.hash = `/missions/${id}`;
-    }, fixture.mission.id);
+    await reopenTerminal(fixture);
 
     await expect(
       fixture.window.getByRole("region", { name: "Terminal", exact: true }).getByRole("status"),
@@ -735,6 +740,7 @@ for (const failure of [
               ).toBeEnabled();
 
               await fixture.window.reload();
+              await openMissionTool(fixture.window, "Terminal");
 
               await expect(
                 fixture.window.getByRole("button", {
@@ -794,6 +800,7 @@ test("a stored worktree redirected to the primary checkout is rejected without a
             expect((await readdir(fixture.repository)).sort()).toEqual(originalEntries);
 
             await fixture.window.reload();
+            await openMissionTool(fixture.window, "Terminal");
 
             await expect(
               fixture.window.getByRole("button", { name: "Press Enter to try again", exact: true }),

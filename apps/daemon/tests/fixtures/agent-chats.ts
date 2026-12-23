@@ -173,6 +173,23 @@ await runPromise(
         assert.deepEqual(replies(older.events), ["Hi, Dev here."], "older messages page in");
         assert.ok(older.events.every((event) => event.sequence < lastRunStart));
 
+        await database.setThreadSettings({ approvalMode: "ask" });
+        pi.script(act(bash("chat-setting", "ls")), reply("Listed under the setting."));
+
+        const following = threads.events.length;
+
+        await threads.manager.sendToAgent(message(dev.id, "List your folder first"));
+        const followed = await threads.approval("chat-setting");
+
+        await threads.manager.respond(
+          await threads.manager.target(null, first.threadId),
+          followed.approvalId,
+          "allow",
+        );
+
+        assert.equal((await ended(threads, first.threadId, following)).status, "completed");
+
+        await database.setThreadSettings({ approvalMode: "auto" });
         await new Bots(database).update(dev.id, { approvalMode: "ask" });
         pi.script(act(bash("chat-lists", "ls")), reply("Listed."));
 
