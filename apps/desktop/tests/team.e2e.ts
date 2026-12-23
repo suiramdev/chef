@@ -8,7 +8,7 @@ import { Schema } from "effect";
 import type { Locator, Page } from "playwright";
 
 import { type DesktopFixture, openMoreLink, withDesktop } from "./desktop-fixture";
-import { type TeamHost, teamHost } from "./team-fixture";
+import { launchWithKeychain, type TeamHost, teamHost } from "./team-fixture";
 
 const screenshots = process.env.CHEF_E2E_SCREENSHOT_DIR;
 const password = "a long enough password";
@@ -70,7 +70,7 @@ test("a person sets up a team, stays signed in, and signs out and in again", asy
 
     const use = async () => {
       await host.start();
-      let window = await desktop.launch();
+      let window = await launchWithKeychain(desktop);
 
       await window.emulateMedia({ reducedMotion: "reduce" });
       await desktop.resize(1280, 800);
@@ -152,7 +152,7 @@ test("a person sets up a team, stays signed in, and signs out and in again", asy
 
       await desktop.close();
       await host.stop();
-      window = await desktop.launch();
+      window = await launchWithKeychain(desktop);
       dialog = window.getByRole("dialog");
       team = window.getByRole("region", { name: "Your team", exact: true });
       await openTeam(window);
@@ -212,7 +212,7 @@ test("a person joins with an invite link through GitHub, and signs in again afte
       await host.start();
       const admin = await setUpOverHttp(host);
       const link = await inviteOverHttp(host, admin, "grace@example.com");
-      const window = await desktop.launch();
+      const window = await launchWithKeychain(desktop);
       const dialog = window.getByRole("dialog");
       const team = window.getByRole("region", { name: "Your team", exact: true });
 

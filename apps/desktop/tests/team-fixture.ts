@@ -5,6 +5,9 @@ import path from "node:path";
 
 import { expect } from "@playwright/test";
 import { Schema } from "effect";
+import type { Page } from "playwright";
+
+import type { DesktopFixture } from "./desktop-fixture";
 
 const entry = path.resolve(process.cwd(), "../team/dist/index.js");
 
@@ -83,4 +86,21 @@ export async function teamHost(
       return code;
     },
   };
+}
+
+export async function launchWithKeychain(
+  desktop: DesktopFixture,
+  environment: Record<string, string | undefined> = {},
+): Promise<Page> {
+  const window = await desktop.launch(environment);
+
+  if (process.platform === "linux")
+    await desktop.application().evaluate(({ safeStorage }) => {
+      safeStorage.isEncryptionAvailable = () => true;
+      safeStorage.getSelectedStorageBackend = () => "gnome_libsecret";
+      safeStorage.encryptString = (text) => Buffer.from(text, "utf8").reverse();
+      safeStorage.decryptString = (sealed) => Buffer.from(sealed).reverse().toString("utf8");
+    });
+
+  return window;
 }
