@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import path from "node:path";
@@ -423,8 +424,15 @@ function daemonEntry(): string {
     : path.resolve(app.getAppPath(), "../daemon/dist/index.js");
 }
 
+function nodeExecutable(): string {
+  if (process.env.CHEF_NODE_EXECUTABLE) return process.env.CHEF_NODE_EXECUTABLE;
+  const bundled = path.join(process.resourcesPath, "runtime", "bin", "node");
+
+  return app.isPackaged && existsSync(bundled) ? bundled : "node";
+}
+
 async function startDaemon(): Promise<void> {
-  const child = spawn(process.env.CHEF_NODE_EXECUTABLE || "node", [daemonEntry()], {
+  const child = spawn(nodeExecutable(), [daemonEntry()], {
     detached: true,
     stdio: "ignore",
     env: { ...process.env, CHEF_DATA_DIR: dataDirectory(), CHEF_DAEMON_SOCKET: daemonSocketPath() },

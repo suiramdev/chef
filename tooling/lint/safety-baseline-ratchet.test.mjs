@@ -46,9 +46,10 @@ const setupRepo = (base, { shallow = false } = {}) => {
   execFileSync("git", ["clone", origin, work], { stdio: "ignore" });
   git(work, "config", "user.email", "t@example.com");
   git(work, "config", "user.name", "Test");
-  writeBaseline(work, base);
+
+  if (base) writeBaseline(work, base);
   git(work, "add", "-A");
-  git(work, "commit", "-m", "base");
+  git(work, "commit", "--allow-empty", "-m", "base");
   git(work, "push", "-u", "origin", "main");
   git(work, "checkout", "-b", "feature");
 
@@ -97,6 +98,21 @@ test("lowering a baseline entry passes", () => {
     writeBaseline(work, { "a.ts": 1 });
 
     expect(run(work).status).toBe(0);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("a base branch without a baseline passes", () => {
+  const { directory, work } = setupRepo(null);
+
+  try {
+    writeBaseline(work, { "a.ts": 1 });
+
+    const result = run(work);
+
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain("the base branch has no baseline yet");
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

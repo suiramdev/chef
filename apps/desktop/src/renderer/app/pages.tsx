@@ -39,7 +39,6 @@ import {
   GeneralSettings,
   KeybindsSettings,
   ModelsSettings,
-  NewAgentSettings,
   NotificationsSettings,
   ProjectSettings,
   ProjectsSettings,
@@ -125,8 +124,6 @@ export function renderPage(match: PageMatch) {
       return <TeamSettings />;
     case "/settings/agents":
       return <AgentsSettings />;
-    case "/settings/agents/new":
-      return <NewAgentSettings />;
     case "/settings/agents/$agentId":
       return <AgentSettings agentId={match.paramsError ? "" : match.params.agentId} />;
     case "/settings/behavior":

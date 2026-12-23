@@ -11,7 +11,7 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { Elevated } from "@chef/ui/fluid/elevated";
 import { useId, type ReactElement, type ReactNode } from "react";
 
-import { AgentAvatar } from "../../../shared/ui/agent-avatar";
+import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
 import { connectorLogo, type packIcon } from "../config/icons";
 import type { Resource } from "../model/store";
 
@@ -46,13 +46,26 @@ export function ConnectorIcon({
   );
 }
 
-export function EntryAvatar({ avatar, large }: { avatar: AgentAvatarId; large?: boolean }) {
+export function EntryAvatar({
+  avatar,
+  large = false,
+  installing = false,
+}: {
+  avatar: AgentAvatarId;
+  large?: boolean;
+  installing?: boolean;
+}) {
   return (
     <span
       aria-hidden="true"
       className={`grid shrink-0 place-items-center ${large ? "size-14" : "size-9"}`}
     >
-      <AgentAvatar avatar={avatar} className={large ? "size-14" : "size-8"} />
+      <AgentAvatarBadge
+        avatar={avatar}
+        mood={installing ? "moving" : "idle"}
+        large={large}
+        className={large ? "size-14" : "size-8"}
+      />
     </span>
   );
 }

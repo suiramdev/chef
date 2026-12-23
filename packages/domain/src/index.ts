@@ -97,34 +97,37 @@ export const nameList = (names: ReadonlyArray<string>): string =>
   names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)!}`;
 
 export const agentAvatarIds = [
-  "egg",
-  "rocket",
-  "magnifier",
-  "shield",
-  "palette",
-  "book",
-  "mug",
+  "chef",
+  "fox",
+  "pup",
+  "alien",
+  "spider",
+  "turtle",
   "cat",
-  "ghost",
-  "cloud",
-  "star",
-  "sprout",
-  "lightbulb",
-  "chat",
-  "brain",
+  "moth",
+  "squid",
+  "imp",
+  "chick",
+  "rabbit",
+  "snail",
+  "crab",
+  "whale",
+  "hedgehog",
+  "snake",
+  "elephant",
   "bull",
-  "controller",
-  "watering-can",
-  "crown",
-  "laptop",
-  "hatching-egg",
+  "bat",
+  "dino",
+  "caterpillar",
+  "sheep",
+  "octopus",
 ] as const;
 
 export const AgentAvatarId = Schema.Literals(agentAvatarIds);
 
 export type AgentAvatarId = typeof AgentAvatarId.Type;
 
-export const piAvatar: AgentAvatarId = "egg";
+export const piAvatar: AgentAvatarId = "chef";
 
 export const botAvatarIds = agentAvatarIds.filter((id) => id !== piAvatar);
 

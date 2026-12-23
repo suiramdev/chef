@@ -808,6 +808,31 @@ const decodeMarketplaceInstall = Schema.decodeUnknownSync(
 const decodeStoredBot = Schema.decodeUnknownSync(StoredBot);
 const isAgentAvatarId = Schema.is(AgentAvatarId);
 
+const retiredAvatars: ReadonlyMap<string, AgentAvatarId> = new Map([
+  ["egg", "chef"],
+  ["rocket", "squid"],
+  ["magnifier", "alien"],
+  ["shield", "turtle"],
+  ["palette", "imp"],
+  ["book", "moth"],
+  ["mug", "elephant"],
+  ["ghost", "octopus"],
+  ["cloud", "sheep"],
+  ["star", "spider"],
+  ["sprout", "snake"],
+  ["lightbulb", "rabbit"],
+  ["chat", "whale"],
+  ["brain", "snail"],
+  ["controller", "crab"],
+  ["watering-can", "dino"],
+  ["crown", "fox"],
+  ["laptop", "pup"],
+  ["hatching-egg", "chick"],
+]);
+
+const storedAvatar = (avatar: string | null): AgentAvatarId | null =>
+  isAgentAvatarId(avatar) ? avatar : (retiredAvatars.get(avatar ?? "") ?? null);
+
 const decodeLegacySkills = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Array(Schema.String)),
 );
@@ -822,7 +847,7 @@ const upgradeLegacySkills = (json: string) =>
 const decodeBot = (row: BotRow) =>
   decodeStoredBot({
     ...row,
-    avatar: isAgentAvatarId(row.avatar) ? row.avatar : null,
+    avatar: storedAvatar(row.avatar),
     skills: upgradeLegacySkills(row.skills),
   });
 
