@@ -13,8 +13,6 @@
     "bench:memory": "bun run package && playwright test --config playwright.bench.config.ts"
   },
   "dependencies": {
-    "@central-icons-react/round-filled-radius-3-stroke-2": "^1.2.1",
-    "@central-icons-react/round-outlined-radius-3-stroke-2": "^1.2.1",
     "@chef/client-runtime": "workspace:*",
     "@chef/domain": "workspace:*",
     "@chef/protocol": "workspace:*",
@@ -25,6 +23,7 @@
     "@openuidev/react-ui": "0.18.9",
     "@pierre/diffs": "1.5.2",
     "@pierre/theme": "2.0.0",
+    "@pixilui/icons": "^1.0.0",
     "@streamdown/code": "^2.0.0",
     "@streamdown/math": "^1.0.3",
     "@streamdown/mermaid": "^1.0.3",

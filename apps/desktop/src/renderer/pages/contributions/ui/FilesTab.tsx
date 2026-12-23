@@ -1,8 +1,8 @@
-import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText";
 import type { ForgeItemFile, ForgeItemTarget } from "@chef/domain";
 import { Alert, AlertAction, AlertDescription } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import { Skeleton } from "@chef/ui/components/skeleton";
+import { IconFile } from "@pixilui/icons/react/file";
 import { useId, useMemo, useState } from "react";
 
 import { forgeCopy } from "../../../shared/lib/forge-copy";
@@ -99,10 +99,7 @@ export function FilesTab({
                   className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-start text-sm outline-none hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current=true]:bg-active"
                   onClick={() => show(file, index)}
                 >
-                  <IconFileText
-                    aria-hidden="true"
-                    className="size-4 shrink-0 text-muted-foreground"
-                  />
+                  <IconFile aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                   <span
                     className={`min-w-0 flex-1 truncate ${viewed.has(file.path) ? "text-muted-foreground" : ""}`}
                   >

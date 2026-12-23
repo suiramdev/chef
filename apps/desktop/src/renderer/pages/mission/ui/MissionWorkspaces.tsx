@@ -1,12 +1,3 @@
-import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
-import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
-import { IconBookSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBookSimple";
-import { IconBranchSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranchSimple";
-import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
-import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
-import { IconClipboard } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconClipboard";
-import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
-import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import type { Mission, MissionWorkspace, Project, Repository } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
@@ -22,6 +13,15 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
+import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
+import { IconClipboard } from "@pixilui/icons/react/clipboard";
+import { IconDisclosure } from "@pixilui/icons/react/disclosure";
+import { IconForward } from "@pixilui/icons/react/forward";
+import { IconGitBranch } from "@pixilui/icons/react/git-branch";
+import { IconKnowledge } from "@pixilui/icons/react/knowledge";
+import { IconPullRequest } from "@pixilui/icons/react/pull-request";
+import { IconRegenerate } from "@pixilui/icons/react/regenerate";
+import { IconRepository } from "@pixilui/icons/react/repository";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -107,7 +107,7 @@ export function MissionWorkspaces({
             setRefresh((value) => value + 1);
           }}
         >
-          <IconArrowRotateClockwise aria-hidden="true" />
+          <IconRegenerate aria-hidden="true" />
         </Button>
       </div>
       {mission.mode === "checkout" && (
@@ -206,10 +206,10 @@ function SingleWorkspace({ workspace, repository, target }: WorkspaceProps) {
   return (
     <>
       <dl>
-        <DetailRow Icon={IconBookSimple} label="Repository">
+        <DetailRow Icon={IconRepository} label="Repository">
           <RepositoryName repository={repository} />
         </DetailRow>
-        <DetailRow Icon={IconBranchSimple} label="Branch">
+        <DetailRow Icon={IconGitBranch} label="Branch">
           <span className="truncate font-mono text-xs" title={branchName(workspace)}>
             {branchName(workspace)}
           </span>
@@ -230,21 +230,18 @@ function FoldedWorkspace({ workspace, repository, target }: WorkspaceProps) {
         render={
           <button
             type="button"
-            className="group/workspace flex w-full min-w-0 items-center gap-2 rounded-md py-1.5 text-left outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            className="flex w-full min-w-0 items-center gap-2 rounded-md py-1.5 text-left outline-none focus-visible:ring-1 focus-visible:ring-ring"
           />
         }
       >
-        <IconBookSimple aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <IconRepository aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate">{name}</span>
           <span className="truncate font-mono text-xs text-muted-foreground">
             {branchName(workspace)}
           </span>
         </span>
-        <IconChevronRight
-          aria-hidden="true"
-          className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-panel-open/workspace:rotate-90 motion-reduce:transition-none"
-        />
+        <IconForward aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
       </CollapsibleTrigger>
       <CollapsibleContent className="mb-2 ml-6">
         <dl>
@@ -287,7 +284,7 @@ function WorkspacePath({ path }: { path: string }) {
         title={path}
         onClick={open}
       >
-        <IconFolder1 aria-hidden="true" />
+        <IconKnowledge aria-hidden="true" />
         <span className="truncate font-mono text-xs">{shortPath(path)}</span>
       </Button>
       {server === null && (
@@ -297,11 +294,11 @@ function WorkspacePath({ path }: { path: string }) {
               <Button type="button" variant="outline" size="icon-sm" aria-label="Path actions" />
             }
           >
-            <IconChevronDownSmall aria-hidden="true" />
+            <IconDisclosure aria-hidden="true" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-44">
             <DropdownMenuItem onClick={show}>
-              <IconFolder1 aria-hidden="true" />
+              <IconKnowledge aria-hidden="true" />
               {folder}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={copy}>

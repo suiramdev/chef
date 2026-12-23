@@ -377,6 +377,7 @@ function ComboboxItem({ className, children, ...props }: ComboboxPrimitive.Item.
   return (
     <ComboboxPrimitive.Item
       data-slot="combobox-item"
+      data-pxi
       className={cn(
         "relative z-10 flex w-full shrink-0 cursor-pointer items-center outline-none select-none",
         sizeClasses.control,

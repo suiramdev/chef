@@ -1,4 +1,3 @@
-import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
@@ -9,6 +8,7 @@ import {
   CollapsibleTrigger,
 } from "@chef/ui/components/collapsible";
 import { Field, FieldContent, FieldDescription, FieldLabel } from "@chef/ui/components/field";
+import { IconForward } from "@pixilui/icons/react/forward";
 import { useId, useState, type ReactNode } from "react";
 
 import type { Choices } from "../model/choices";
@@ -43,10 +43,7 @@ export function CheckList({
             />
           }
         >
-          <IconChevronRight
-            aria-hidden="true"
-            className={`size-4 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
-          />
+          <IconForward aria-hidden="true" className="size-4 shrink-0" />
           <span className="min-w-0 flex-1">{label}</span>
         </CollapsibleTrigger>
         <label className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground">

@@ -1,5 +1,5 @@
-import { IconCrossMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossMedium";
 import { Button } from "@chef/ui/components/button";
+import { IconClose } from "@pixilui/icons/react/close";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 
@@ -333,7 +333,7 @@ export function FruitGameOverlay({ onClose }: { onClose: () => void }) {
         className="absolute top-6 right-6"
         onClick={onClose}
       >
-        <IconCrossMedium />
+        <IconClose />
       </Button>
       <div className="pointer-events-none absolute inset-x-0 bottom-10 flex flex-col items-center gap-1 text-center">
         <p className="text-6xl font-semibold text-foreground tabular-nums">{hud.score}</p>

@@ -22,7 +22,7 @@ import {
   type ServerView,
 } from "../shared/api";
 import { reuseEqual } from "../shared/lib/reuse-equal";
-import { useEnvironmentStore } from "../shared/model";
+import { environmentStore } from "../shared/model";
 import { AddAgentDialog } from "../widgets/agent-form";
 import { Navigation } from "./Navigation";
 import { Notifications } from "./Notifications";
@@ -40,6 +40,10 @@ function useRemoteServers(): ReadonlyArray<ServerView> {
     const receive = (serverId: string, snapshot: Snapshot) => {
       if (!active || snapshot.revision <= (revisions.get(serverId) ?? 0)) return;
       revisions.set(serverId, snapshot.revision);
+      environmentStore(serverId)
+        .getState()
+        .syncAccounts(snapshot.agentAccounts.map((account) => account.id));
+
       setServers((current) =>
         current.map((server) =>
           server.info.id === serverId
@@ -59,6 +63,7 @@ function useRemoteServers(): ReadonlyArray<ServerView> {
       for (const info of remote) {
         if (info.status !== "connected" || statuses.get(info.id) === "connected") continue;
         revisions.delete(info.id);
+        environmentStore(info.id).getState().revalidate();
         void desktop.serverSnapshot(info.id).then(
           (snapshot) => receive(info.id, snapshot),
           () => undefined,
@@ -107,7 +112,7 @@ export function Layout() {
 
     if (snapshot.revision <= shownRevision.current) return;
     shownRevision.current = snapshot.revision;
-    useEnvironmentStore
+    environmentStore()
       .getState()
       .syncAccounts(snapshot.agentAccounts.map((account) => account.id));
 
@@ -153,12 +158,12 @@ export function Layout() {
         disconnected.current = false;
         forgetWorkspaceRefreshes();
         void refresh();
-        useEnvironmentStore.getState().revalidate();
+        environmentStore().getState().revalidate();
       }
     });
 
     const unsubscribeLogin = desktop.onAgentAccountLogin((login) =>
-      useEnvironmentStore.getState().receiveLogin(login),
+      environmentStore().getState().receiveLogin(login),
     );
 
     void refresh();

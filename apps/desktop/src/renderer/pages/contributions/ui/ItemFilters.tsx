@@ -1,4 +1,3 @@
-import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
 import type { ForgeItem, ForgeItemScope, ForgeLabel } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -11,6 +10,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
+import { IconDisclosure } from "@pixilui/icons/react/disclosure";
 import type { ReactNode } from "react";
 
 import { forgeRepositoryKey } from "../../../shared/lib/forge";
@@ -34,7 +34,7 @@ function FilterMenu({
         render={<Button variant="ghost" size="sm" aria-label={`${label}: ${value}`} />}
       >
         <span className="max-w-40 truncate">{value}</span>
-        <IconChevronDownSmall aria-hidden="true" data-icon="inline-end" />
+        <IconDisclosure aria-hidden="true" data-icon="inline-end" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-44">
         {children}

@@ -1,8 +1,8 @@
-import { IconCircleCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleCheck";
 import type { ForgeTimelineEntry } from "@chef/domain";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconDone } from "@pixilui/icons/react/done";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -121,7 +121,7 @@ export function ReviewThread({ thread }: { thread: ThreadEntry }) {
           {thread.outdated && <Badge variant="outline">Outdated</Badge>}
           {thread.resolved && (
             <Badge variant="secondary">
-              <IconCircleCheck aria-hidden="true" />
+              <IconDone aria-hidden="true" />
               Resolved
             </Badge>
           )}

@@ -1,12 +1,3 @@
-import { IconBubbleQuestion } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleQuestion";
-import { IconChart3 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChart3";
-import { IconCircleBanSign } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleBanSign";
-import { IconEyeSparkle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEyeSparkle";
-import { IconHand5Finger } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconHand5Finger";
-import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
-import { IconShield } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShield";
-import { IconShieldCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShieldCheck";
-import { IconZap } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconZap";
 import {
   threadApprovalMode,
   threadGenerativeUi,
@@ -16,6 +7,14 @@ import {
   type ThreadSettings as Settings,
 } from "@chef/domain";
 import { Switch } from "@chef/ui/components/switch";
+import { IconAiVision } from "@pixilui/icons/react/ai-vision";
+import { IconBlocked } from "@pixilui/icons/react/blocked";
+import { IconBolt } from "@pixilui/icons/react/bolt";
+import { IconChart } from "@pixilui/icons/react/chart";
+import { IconGuardrail } from "@pixilui/icons/react/guardrail";
+import { IconPullRequest } from "@pixilui/icons/react/pull-request";
+import { IconQuestion } from "@pixilui/icons/react/question";
+import { IconRaiseHand } from "@pixilui/icons/react/raise-hand";
 import { useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
@@ -25,21 +24,21 @@ const approvals = [
   {
     value: "ask",
     label: "Ask",
-    icon: IconHand5Finger,
+    icon: IconRaiseHand,
     description: "Agents wait for your approval before running commands or editing files.",
     announcement: "Agents now ask before acting.",
   },
   {
     value: "auto",
     label: "Auto",
-    icon: IconShieldCheck,
+    icon: IconGuardrail,
     description: "Agents run commands and edit files without asking, except for risky actions.",
     announcement: "Agents now act without asking for approval.",
   },
   {
     value: "yolo",
     label: "YOLO",
-    icon: IconZap,
+    icon: IconBolt,
     description: "Agents never ask for permission, even for dangerous commands. Use with care.",
     announcement: "Agents now act without ever asking for permission.",
   },
@@ -49,14 +48,14 @@ const interfaces = [
   {
     value: "off",
     label: "Off",
-    icon: IconCircleBanSign,
+    icon: IconBlocked,
     description: "Agents reply in text only and can't show interfaces.",
     announcement: "Agents no longer show interfaces.",
   },
   {
     value: "when-asked",
     label: "When asked",
-    icon: IconBubbleQuestion,
+    icon: IconQuestion,
     description:
       "Agents show charts, forms and other interfaces only when you ask to see something.",
     announcement: "Agents now show interfaces only when you ask.",
@@ -64,7 +63,7 @@ const interfaces = [
   {
     value: "auto",
     label: "Auto",
-    icon: IconEyeSparkle,
+    icon: IconAiVision,
     description:
       "Agents also show an interface on their own when it says more than text, such as a trend in data or a choice to make.",
     announcement: "Agents now show interfaces when they help.",
@@ -122,7 +121,7 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
       >
         <SettingsCard>
           <SettingsRow
-            icon={<IconShield />}
+            icon={<IconGuardrail />}
             title="Approve agent actions"
             description={approval.description}
           >
@@ -141,7 +140,7 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
       >
         <SettingsCard>
           <SettingsRow
-            icon={<IconChart3 />}
+            icon={<IconChart />}
             title="Show interfaces"
             description={generativeUi.description}
           >

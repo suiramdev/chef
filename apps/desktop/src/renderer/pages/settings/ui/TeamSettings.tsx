@@ -1,6 +1,3 @@
-import { IconGithub } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconGithub";
-import { IconUser } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconUser";
-import { IconUserGroup } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconUserGroup";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -12,6 +9,9 @@ import {
   EmptyTitle,
 } from "@chef/ui/components/empty";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconBrandGithub } from "@pixilui/icons/react/brand-github";
+import { IconUser } from "@pixilui/icons/react/user";
+import { IconUserGroup } from "@pixilui/icons/react/user-group";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -188,7 +188,7 @@ function JoinedTeam({
                 <span className="break-all">{member.email}</span>
                 {githubLogin !== null && (
                   <span className="inline-flex items-center gap-1">
-                    <IconGithub aria-hidden="true" className="size-3" />
+                    <IconBrandGithub aria-hidden="true" className="size-3" />
                     {githubLogin}
                   </span>
                 )}
@@ -253,7 +253,7 @@ function GitHubButton({
       disabled={waiting}
       onClick={() => void change()}
     >
-      <IconGithub data-icon="inline-start" aria-hidden="true" />
+      <IconBrandGithub data-icon="inline-start" aria-hidden="true" />
       {connected ? "Disconnect GitHub" : "Connect GitHub"}
     </Button>
   );

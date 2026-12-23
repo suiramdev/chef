@@ -1,8 +1,3 @@
-import { IconAgent } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgent";
-import { IconArrowLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowLeft";
-import { IconPlugin1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlugin1";
-import { IconPuzzle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPuzzle";
-import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import { botAvatar } from "@chef/domain";
 import {
   SidebarContent,
@@ -14,6 +9,11 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@chef/ui/components/sidebar";
+import { IconAgent } from "@pixilui/icons/react/agent";
+import { IconAi } from "@pixilui/icons/react/ai";
+import { IconArrowLeft } from "@pixilui/icons/react/arrow-left";
+import { IconConnector } from "@pixilui/icons/react/connector";
+import { IconPuzzle } from "@pixilui/icons/react/puzzle";
 import { Link } from "@tanstack/react-router";
 import type { ReactElement, ReactNode } from "react";
 
@@ -44,14 +44,14 @@ const sections = [
     to: "/marketplace/skills",
     label: "Skills",
     yours: "Your skills",
-    icon: IconSparklesTwo,
+    icon: IconAi,
   },
   {
     id: "connectors",
     to: "/marketplace/connectors",
     label: "Connectors",
     yours: "Your connectors",
-    icon: IconPlugin1,
+    icon: IconConnector,
   },
   {
     id: "plugins",
@@ -129,7 +129,7 @@ function useItems(section: (typeof sections)[number]["id"], pathname: string): R
         media: logo ? (
           <img src={logo} alt="" className="size-4 shrink-0 rounded-sm" />
         ) : (
-          <IconPlugin1 aria-hidden="true" />
+          <IconConnector aria-hidden="true" />
         ),
         link: connector ? (
           <Link to="/marketplace/connectors/$slug" params={{ slug: connector.slug }} />

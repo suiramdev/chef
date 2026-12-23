@@ -167,19 +167,13 @@ function navigationMenuTriggerStyle({ className }: { className?: string } = {}) 
   return cn(triggerClasses, className)
 }
 
-function TriggerChevron({ open }: { open: boolean }) {
+function TriggerChevron() {
   const icons = useIcons()
   const Chevron = icons["chevron-down"]
   return (
-    <motion.span
-      aria-hidden="true"
-      className="relative top-px inline-grid"
-      initial={false}
-      animate={{ rotate: open ? 180 : 0 }}
-      transition={spring.fast}
-    >
+    <span aria-hidden="true" className="relative top-px inline-grid">
       <Chevron size={12} className="size-3" />
-    </motion.span>
+    </span>
   )
 }
 
@@ -204,7 +198,7 @@ function NavigationMenuTrigger({
         ((triggerProps, state) => (
           <button {...triggerProps}>
             {triggerProps.children}
-            <TriggerChevron open={state.open} />
+            <TriggerChevron />
           </button>
         ))
       }

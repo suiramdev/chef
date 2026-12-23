@@ -1,5 +1,5 @@
-import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
 import { Button } from "@chef/ui/components/button";
+import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
 
 import { forgeCopy } from "../../../shared/lib/forge-copy";
 import { useItem, type PullRequestDetail } from "./item-context";

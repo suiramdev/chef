@@ -1,8 +1,3 @@
-import { IconArchive } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArchive";
-import { IconArrowUndoUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUndoUp";
-import { IconEmail2Check } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEmail2Check";
-import { IconEmail2Unread } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEmail2Unread";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import { isMissionUnread, type Bot, type Mission, type Project } from "@chef/domain";
 import {
   AlertDialog,
@@ -21,6 +16,11 @@ import {
   ContextMenuLabel,
   ContextMenuSeparator,
 } from "@chef/ui/components/context-menu";
+import { IconArchive } from "@pixilui/icons/react/archive";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconMailCheck } from "@pixilui/icons/react/mail-check";
+import { IconUndo } from "@pixilui/icons/react/undo";
+import { IconUnread } from "@pixilui/icons/react/unread";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
   createContext,
@@ -173,11 +173,7 @@ export function SelectionMenuItems() {
         {missions.length > 0 && (
           <>
             <ContextMenuItem onClick={() => void markMissions(missions, unread)}>
-              {unread ? (
-                <IconEmail2Check aria-hidden="true" />
-              ) : (
-                <IconEmail2Unread aria-hidden="true" />
-              )}
+              {unread ? <IconMailCheck aria-hidden="true" /> : <IconUnread aria-hidden="true" />}
               Mark {plural(missions.length, "mission")} as {unread ? "read" : "unread"}
             </ContextMenuItem>
             <MissionsHandOffContextMenu
@@ -194,7 +190,7 @@ export function SelectionMenuItems() {
               void unarchive(archived);
             }}
           >
-            <IconArrowUndoUp aria-hidden="true" />
+            <IconUndo aria-hidden="true" />
             Unarchive {plural(archived.length, "mission")}
           </ContextMenuItem>
         )}
@@ -209,7 +205,7 @@ export function SelectionMenuItems() {
         <>
           {total > agents.length && <ContextMenuSeparator />}
           <ContextMenuItem variant="destructive" onClick={() => confirm("delete", targets)}>
-            <IconTrashCan aria-hidden="true" />
+            <IconDelete aria-hidden="true" />
             Delete {counted({ missions: missions.length + archived.length, agents: agents.length })}
           </ContextMenuItem>
         </>
@@ -268,7 +264,7 @@ function BulkConfirmation({
   const { missions, archived, projects, agents } = selection;
   const { closeConfirmation, restart } = useSidebarSelectionStore.getState();
   const archiving = action === "archive";
-  const Icon = archiving ? IconArchive : IconTrashCan;
+  const Icon = archiving ? IconArchive : IconDelete;
   const label = archiving
     ? counted({ missions: missions.length, projects: projects.length })
     : counted({ missions: missions.length + archived.length, agents: agents.length });

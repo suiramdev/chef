@@ -5,8 +5,8 @@ import useEmblaCarousel, {
 } from "embla-carousel-react"
 
 import { Button } from "./button"
-import { IconChevronLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronLeft"
-import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight"
+import { IconBack } from "@pixilui/icons/react/back"
+import { IconForward } from "@pixilui/icons/react/forward"
 
 type CarouselApi = UseEmblaCarouselType[1]
 type UseCarouselParameters = Parameters<typeof useEmblaCarousel>
@@ -194,7 +194,7 @@ function CarouselPrevious({
       onClick={scrollPrev}
       {...props}
     >
-      <IconChevronLeft />
+      <IconBack />
       <span className="sr-only">Previous slide</span>
     </Button>
   )
@@ -224,7 +224,7 @@ function CarouselNext({
       onClick={scrollNext}
       {...props}
     >
-      <IconChevronRight />
+      <IconForward />
       <span className="sr-only">Next slide</span>
     </Button>
   )

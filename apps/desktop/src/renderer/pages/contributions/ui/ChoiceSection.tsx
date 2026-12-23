@@ -1,4 +1,3 @@
-import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
 import type { ForgeLabel, ForgeRepositoryTarget } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -11,6 +10,7 @@ import {
   ComboboxTrigger,
 } from "@chef/ui/components/combobox";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconEdit } from "@pixilui/icons/react/edit";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -108,7 +108,7 @@ function ChoicePicker({
             size="icon-sm"
             aria-label={`Edit ${title.toLowerCase()}`}
           >
-            {busy ? <Spinner aria-hidden /> : <IconPencil aria-hidden="true" />}
+            {busy ? <Spinner aria-hidden /> : <IconEdit aria-hidden="true" />}
           </Button>
         )}
       />

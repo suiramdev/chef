@@ -188,7 +188,7 @@ function AccordionTrigger({
           data-slot="accordion-trigger-icon"
           size={sizeClasses.icon}
           aria-hidden="true"
-          className="pointer-events-none shrink-0 transition-transform duration-80 ease-out group-aria-expanded/accordion-trigger:rotate-90 motion-reduce:transition-none"
+          className="pointer-events-none shrink-0"
         />
       </AccordionPrimitive.Trigger>
     </AccordionPrimitive.Header>

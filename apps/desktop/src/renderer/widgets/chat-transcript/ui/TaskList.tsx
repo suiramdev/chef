@@ -1,9 +1,9 @@
-import { IconChecklist } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChecklist";
-import { IconCircleCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleCheck";
-import { IconCircleDotted } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDotted";
 import type { AgentTaskStatus } from "@chef/domain";
 import { Spinner } from "@chef/ui/components/spinner";
-import { useId, type ReactNode } from "react";
+import { IconChecklist } from "@pixilui/icons/react/checklist";
+import { IconDone } from "@pixilui/icons/react/done";
+import { IconProgress } from "@pixilui/icons/react/progress";
+import { useId, useState, type ReactNode } from "react";
 
 import type { ThreadTasks } from "../model/thread-projection";
 
@@ -11,7 +11,7 @@ const statuses: Record<AgentTaskStatus, { label: string; tone: string; icon: Rea
   done: {
     label: "Done",
     tone: "text-diff-added-foreground",
-    icon: <IconCircleCheck aria-hidden="true" className="size-3.5" />,
+    icon: <IconDone aria-hidden="true" className="size-3.5" />,
   },
   "in-progress": {
     label: "In progress",
@@ -21,7 +21,7 @@ const statuses: Record<AgentTaskStatus, { label: string; tone: string; icon: Rea
   pending: {
     label: "Pending",
     tone: "text-muted-foreground",
-    icon: <IconCircleDotted aria-hidden="true" className="size-3.5" />,
+    icon: <IconProgress aria-hidden="true" className="size-3.5" />,
   },
 };
 
@@ -30,6 +30,20 @@ const titleTone: Record<AgentTaskStatus, string> = {
   "in-progress": "font-medium",
   pending: "text-muted-foreground",
 };
+
+function TaskIcon({ status }: { status: AgentTaskStatus }) {
+  const [initial] = useState(status);
+  const { tone, icon } = statuses[status];
+
+  return (
+    <span
+      data-pxi-play={status !== initial || undefined}
+      className={`inline-flex shrink-0 ${tone}`}
+    >
+      {icon}
+    </span>
+  );
+}
 
 export function TaskList({ entry }: { entry: ThreadTasks }) {
   const heading = useId();
@@ -43,11 +57,11 @@ export function TaskList({ entry }: { entry: ThreadTasks }) {
       </p>
       <ol>
         {entry.tasks.map((task, index) => {
-          const { label, tone, icon } = statuses[task.status];
+          const { label } = statuses[task.status];
 
           return (
             <li key={`${index}:${task.title}`} className="flex min-h-6 min-w-0 items-center gap-2">
-              <span className={`inline-flex shrink-0 ${tone}`}>{icon}</span>
+              <TaskIcon status={task.status} />
               <span className="sr-only">{label}: </span>
               <span className={`min-w-0 wrap-anywhere ${titleTone[task.status]}`}>
                 {task.title}

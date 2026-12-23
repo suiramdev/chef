@@ -1,6 +1,6 @@
-import { IconHeart } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconHeart";
-import { IconThumbsUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconThumbsUp";
 import { Bubble, BubbleContent, BubbleGroup, BubbleReactions } from "@chef/ui/components/bubble";
+import { IconHeart } from "@pixilui/icons/react/heart";
+import { IconLike } from "@pixilui/icons/react/like";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 const variants = [
@@ -77,7 +77,7 @@ export const WithReactions: Story = {
       <Bubble variant="secondary">
         <BubbleContent>The release notes are ready for review.</BubbleContent>
         <BubbleReactions>
-          <IconThumbsUp className="size-3.5" />
+          <IconLike className="size-3.5" />
           <span className="text-xs">2</span>
           <span className="sr-only">likes</span>
         </BubbleReactions>

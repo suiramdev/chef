@@ -1,5 +1,3 @@
-import { IconPageText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPageText";
-import { IconPlusSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusSmall";
 import type { MarketplaceCatalog, MarketplacePack, MarketplaceUpstream } from "@chef/domain";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
@@ -13,6 +11,8 @@ import {
 import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconFile } from "@pixilui/icons/react/file";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
@@ -106,7 +106,7 @@ function Details({ catalog, entry }: { catalog: MarketplaceCatalog; entry: Skill
             {busy ? (
               <Spinner data-icon="inline-start" aria-hidden />
             ) : (
-              <IconPlusSmall data-icon="inline-start" aria-hidden="true" />
+              <IconAdd data-icon="inline-start" aria-hidden="true" />
             )}
             {busy ? "Installing…" : "Install"}
           </Button>
@@ -251,7 +251,7 @@ function SkillFiles({ slug, files }: { slug: string; files: ReadonlyArray<string
           <EntryRow
             key={file}
             layout="list"
-            media={<EntryIcon icon={IconPageText} />}
+            media={<EntryIcon icon={IconFile} />}
             name={file}
             description={file === "SKILL.md" ? "What your agents read first" : `Part of ${slug}`}
           >

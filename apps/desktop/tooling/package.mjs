@@ -90,6 +90,10 @@ try {
       "lucide-react",
       path.join(path.dirname(uiRequire.resolve("lucide-react/package.json")), "LICENSE"),
     ],
+    [
+      "pixilui-icons",
+      path.join(path.dirname(uiRequire.resolve("@pixilui/icons/package.json")), "LICENSE"),
+    ],
     ["tslib", path.join(path.dirname(motionRequire.resolve("tslib/package.json")), "LICENSE.txt")],
     [
       "tslib-copyright",

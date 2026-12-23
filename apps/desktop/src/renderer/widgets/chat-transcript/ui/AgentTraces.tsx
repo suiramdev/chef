@@ -1,32 +1,3 @@
-import { IconAgents } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgents";
-import { IconArrowCornerDownRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowCornerDownRight";
-import { IconArrowRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRight";
-import { IconBrain } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBrain";
-import { IconBubbleText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleText";
-import { IconChecklist } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChecklist";
-import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
-import { IconCircleCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleCheck";
-import { IconCircleDotted } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDotted";
-import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo";
-import { IconConsole } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconConsole";
-import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
-import { IconFileEdit } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileEdit";
-import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText";
-import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
-import { IconGauge } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconGauge";
-import { IconGlobe } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconGlobe";
-import { IconHammer } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconHammer";
-import { IconLayoutDashboard } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLayoutDashboard";
-import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
-import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
-import { IconPencilLine } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencilLine";
-import { IconRocket } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconRocket";
-import { IconSend } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSend";
-import { IconShieldCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShieldCheck";
-import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
-import { IconStopCircle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconStopCircle";
-import { IconThinkingBubble } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconThinkingBubble";
-import { IconUserGroup } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconUserGroup";
 import {
   type AgentAvatarId,
   type AgentReference,
@@ -60,6 +31,36 @@ import {
 } from "@chef/ui/components/collapsible";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconAgentTeam } from "@pixilui/icons/react/agent-team";
+import { IconAi } from "@pixilui/icons/react/ai";
+import { IconAiBrain } from "@pixilui/icons/react/ai-brain";
+import { IconArrowRight } from "@pixilui/icons/react/arrow-right";
+import { IconBrowse } from "@pixilui/icons/react/browse";
+import { IconChat } from "@pixilui/icons/react/chat";
+import { IconChecklist } from "@pixilui/icons/react/checklist";
+import { IconDashboard } from "@pixilui/icons/react/dashboard";
+import { IconDeploy } from "@pixilui/icons/react/deploy";
+import { IconDisclosure } from "@pixilui/icons/react/disclosure";
+import { IconDone } from "@pixilui/icons/react/done";
+import { IconEdit } from "@pixilui/icons/react/edit";
+import { IconFile } from "@pixilui/icons/react/file";
+import { IconFileEdit } from "@pixilui/icons/react/file-edit";
+import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
+import { IconForward } from "@pixilui/icons/react/forward";
+import { IconGauge } from "@pixilui/icons/react/gauge";
+import { IconGuardrail } from "@pixilui/icons/react/guardrail";
+import { IconInfo } from "@pixilui/icons/react/info";
+import { IconNote } from "@pixilui/icons/react/note";
+import { IconProgress } from "@pixilui/icons/react/progress";
+import { IconReasoning } from "@pixilui/icons/react/reasoning";
+import { IconSearch } from "@pixilui/icons/react/search";
+import { IconSendTo } from "@pixilui/icons/react/send-to";
+import { IconSteerAgent } from "@pixilui/icons/react/steer-agent";
+import { IconStopCircle } from "@pixilui/icons/react/stop-circle";
+import { IconTerminal } from "@pixilui/icons/react/terminal";
+import { IconTool } from "@pixilui/icons/react/tool";
+import { IconUsers } from "@pixilui/icons/react/users";
+import { IconWarning } from "@pixilui/icons/react/warning";
 import { Match } from "effect";
 import {
   createContext,
@@ -128,8 +129,8 @@ export function AgentName({ agent }: { agent: AgentIdentity }) {
 }
 
 const working = <Spinner aria-hidden="true" role={undefined} className="size-3" />;
-const waiting = <IconCircleDotted aria-hidden="true" className="size-3.5" />;
-const stopped = <IconExclamationTriangle aria-hidden="true" className="size-3.5" />;
+const waiting = <IconProgress aria-hidden="true" className="size-3.5" />;
+const stopped = <IconWarning aria-hidden="true" className="size-3.5" />;
 
 // SAFETY: work handed to another agent uses one set of words everywhere: "In progress" with a spinner or "Waiting" with a dotted circle while it runs, then how it ended.
 export type WorkState = ThreadStatus;
@@ -141,7 +142,7 @@ const workStatuses: Record<WorkState, { label: string; tone: string; icon: React
   completed: {
     label: "Completed",
     tone: "text-muted-foreground",
-    icon: <IconCircleCheck aria-hidden="true" className="size-3.5" />,
+    icon: <IconDone aria-hidden="true" className="size-3.5" />,
   },
   failed: { label: "Failed", tone: "text-destructive", icon: stopped },
   cancelled: { label: "Stopped", tone: "text-muted-foreground", icon: stopped },
@@ -240,11 +241,7 @@ function ThinkingPreview({ text }: { text: string }) {
           onKeyDown={() => setInstant(true)}
           onClick={toggle}
         >
-          <IconChevronDownSmall
-            aria-hidden="true"
-            data-open={open || undefined}
-            className="motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out-strong data-open:rotate-180"
-          />
+          <IconDisclosure aria-hidden="true" />
         </Button>
       ) : null}
     </div>
@@ -252,30 +249,30 @@ function ThinkingPreview({ text }: { text: string }) {
 }
 
 const kindIcons: Record<TraceKind, ReactNode> = {
-  thought: <IconThinkingBubble />,
-  narration: <IconNoteText />,
+  thought: <IconReasoning />,
+  narration: <IconNote />,
   effort: <IconGauge />,
-  sent: <IconBubbleText />,
-  steered: <IconArrowCornerDownRight />,
-  mission: <IconRocket />,
-  learned: <IconBrain />,
-  notice: <IconCircleInfo />,
-  stopped: <IconExclamationTriangle />,
-  command: <IconConsole />,
-  read: <IconFileText />,
-  edit: <IconPencilLine />,
+  sent: <IconChat />,
+  steered: <IconSteerAgent />,
+  mission: <IconDeploy />,
+  learned: <IconAiBrain />,
+  notice: <IconInfo />,
+  stopped: <IconWarning />,
+  command: <IconTerminal />,
+  read: <IconFile />,
+  edit: <IconEdit />,
   write: <IconFileEdit />,
-  search: <IconMagnifyingGlass />,
+  search: <IconSearch />,
   list: <IconFolderOpen />,
-  web: <IconGlobe />,
+  web: <IconBrowse />,
   plan: <IconChecklist />,
-  skill: <IconSparklesTwo />,
-  agent: <IconUserGroup />,
-  message: <IconSend />,
-  interface: <IconLayoutDashboard />,
-  delegate: <IconAgents />,
-  subagent: <IconAgents />,
-  tool: <IconHammer />,
+  skill: <IconAi />,
+  agent: <IconUsers />,
+  message: <IconSendTo />,
+  interface: <IconDashboard />,
+  delegate: <IconAgentTeam />,
+  subagent: <IconAgentTeam />,
+  tool: <IconTool />,
 };
 
 const kindNames: Record<TraceKind, string> = {
@@ -308,7 +305,7 @@ const kindNames: Record<TraceKind, string> = {
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 const stepIcon = (step: TraceStep) =>
-  step.status === "waiting" ? <IconShieldCheck /> : kindIcons[kindOf(step)];
+  step.status === "waiting" ? <IconGuardrail /> : kindIcons[kindOf(step)];
 
 const shownKinds = 5;
 
@@ -549,8 +546,8 @@ function CurrentStep({ step, live }: { step: TraceStep; live: boolean }) {
 }
 
 const cutShort = {
-  failed: { tone: "failed", Icon: IconExclamationTriangle, verb: "Failed" },
-  interrupted: { tone: "stopped", Icon: IconExclamationTriangle, verb: "Interrupted" },
+  failed: { tone: "failed", Icon: IconWarning, verb: "Failed" },
+  interrupted: { tone: "stopped", Icon: IconWarning, verb: "Interrupted" },
   stopped: { tone: "stopped", Icon: IconStopCircle, verb: "Stopped" },
 } as const;
 
@@ -579,7 +576,7 @@ function LiveStatus({ view, agent }: { view: AgentTraceView; agent: AgentIdentit
     <>
       <AgentTraceStatus>
         {view.outcome === "waiting" ? (
-          <AgentTraceOutcome tone="waiting" icon={<IconShieldCheck aria-hidden="true" />}>
+          <AgentTraceOutcome tone="waiting" icon={<IconGuardrail aria-hidden="true" />}>
             Waiting for your approval
           </AgentTraceOutcome>
         ) : (
@@ -720,7 +717,7 @@ function HandOffRow({ item }: { item: HandOffItem }) {
       onClick={() => openActivity(delegation.id)}
       className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-sm text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <IconAgents aria-hidden="true" className="size-4 shrink-0" />
+      <IconAgentTeam aria-hidden="true" className="size-4 shrink-0" />
       <span className="min-w-0 flex-1 truncate">{delegation.mission}</span>
       {delegation.subagent && <DelegationProgress delegation={delegation} />}
       <WorkStatus status={delegation.status} />
@@ -752,10 +749,7 @@ export function HandOffs({ items }: { items: ReadonlyArray<HandOffItem> }) {
         >
           <IconChecklist aria-hidden="true" className="size-3.5 shrink-0" />
           <span className="truncate">{summary}</span>
-          <IconChevronDownSmall
-            aria-hidden="true"
-            className={`size-4 shrink-0 transition-transform motion-reduce:transition-none ${open ? "" : "-rotate-90"}`}
-          />
+          <IconForward aria-hidden="true" className="size-4 shrink-0" />
         </CollapsibleTrigger>
         <Button type="button" variant="link" size="xs" onClick={() => openActivity()}>
           Open Activity
@@ -855,7 +849,7 @@ export function DelegatedRunSteps({ delegation }: { delegation: Delegation }) {
     <div className="space-y-3">
       <AgentTraceSteps>
         <AgentTraceStep
-          icon={<IconAgents />}
+          icon={<IconAgentTeam />}
           title={delegation.subagent ? "Task" : "Mission"}
           meta={active ? undefined : (took ?? undefined)}
         >
@@ -869,7 +863,7 @@ export function DelegatedRunSteps({ delegation }: { delegation: Delegation }) {
         ))}
         {latest && (
           <AgentTraceStep
-            icon={<IconHammer />}
+            icon={<IconTool />}
             status={
               latest.status === "failed"
                 ? "failed"
@@ -886,11 +880,11 @@ export function DelegatedRunSteps({ delegation }: { delegation: Delegation }) {
           />
         )}
         {active && delegation.thinking && (
-          <AgentTraceStep icon={<IconThinkingBubble />} status="active" title="Thinking" />
+          <AgentTraceStep icon={<IconReasoning />} status="active" title="Thinking" />
         )}
         {delegation.text && (
           <AgentTraceStep
-            icon={<IconNoteText />}
+            icon={<IconNote />}
             status={active ? "active" : "complete"}
             title={active ? "Answering" : "Answer"}
           >

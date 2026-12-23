@@ -1,7 +1,7 @@
-import { IconColorPalette } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconColorPalette";
-import { IconDices } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDices";
 import { type AgentAvatarId, avatarEyes, avatarShapes } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
+import { IconDice } from "@pixilui/icons/react/dice";
+import { IconTheming } from "@pixilui/icons/react/theming";
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { avatarOf, colorName, lookOf, palette, shapeName } from "../../../shared/lib/avatars";
@@ -164,7 +164,7 @@ function CustomColor({
       {chosen || picking ? (
         <Swatch color={picking ?? color} />
       ) : (
-        <IconColorPalette aria-hidden="true" className="size-5 text-muted-foreground" />
+        <IconTheming aria-hidden="true" className="size-5 text-muted-foreground" />
       )}
       <input
         type="color"
@@ -198,7 +198,7 @@ export function RandomAvatarButton({
       disabled={disabled}
       onClick={() => onValueChange(randomAvatar(taken, value))}
     >
-      <IconDices aria-hidden="true" />
+      <IconDice aria-hidden="true" />
       Random
     </Button>
   );

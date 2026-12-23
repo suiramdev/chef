@@ -1,9 +1,9 @@
-import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
-import { IconCheckmark1Small } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1Small";
-import { IconPlusSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusSmall";
 import type { MarketplaceConnector, McpServer } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
+import { IconCheck } from "@pixilui/icons/react/check";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
@@ -84,7 +84,7 @@ export function ConnectorAction({
   if (status?.type === "connected")
     return (
       <span className="flex h-7 items-center gap-1 px-1.5 text-xs text-muted-foreground">
-        <IconCheckmark1Small aria-hidden="true" className="size-4 text-gain" />
+        <IconCheck aria-hidden="true" className="size-4 text-gain" />
         Connected
       </span>
     );
@@ -159,7 +159,7 @@ export function ConnectorAction({
         void connect(connector);
       }}
     >
-      <IconPlusSmall data-icon="inline-start" aria-hidden="true" />
+      <IconAdd data-icon="inline-start" aria-hidden="true" />
       Connect
     </Button>
   );

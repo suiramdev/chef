@@ -1,8 +1,3 @@
-import { IconArrowLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowLeft";
-import { IconArrowLeftRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowLeftRight";
-import { IconArrowRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRight";
-import { IconCrossMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossMedium";
-import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -10,11 +5,16 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@chef/ui/components/context-menu";
+import { IconArrowLeft } from "@pixilui/icons/react/arrow-left";
+import { IconArrowLeftRight } from "@pixilui/icons/react/arrow-left-right";
+import { IconArrowRight } from "@pixilui/icons/react/arrow-right";
+import { IconClose } from "@pixilui/icons/react/close";
+import { IconEdit } from "@pixilui/icons/react/edit";
 import { Fragment, type ReactElement } from "react";
 
 type TabMenuAction = {
   label: string;
-  Icon: typeof IconPencil;
+  Icon: typeof IconEdit;
   disabled?: boolean;
   separated?: boolean;
   onSelect(): void;
@@ -39,10 +39,10 @@ export function TabContextMenu<T>({
   const before = tabs.slice(0, index);
   const after = tabs.slice(index + 1);
   const actions: ReadonlyArray<TabMenuAction> = [
-    ...(onRename ? [{ label: "Rename", Icon: IconPencil, onSelect: onRename }] : []),
+    ...(onRename ? [{ label: "Rename", Icon: IconEdit, onSelect: onRename }] : []),
     {
       label: "Close",
-      Icon: IconCrossMedium,
+      Icon: IconClose,
       disabled: !closable,
       separated: onRename !== undefined,
       onSelect: () => onClose([tab]),

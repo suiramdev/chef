@@ -1,8 +1,3 @@
-import { IconArrowLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowLeft";
-import { IconArrowRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRight";
-import { IconArrowRotateCounterClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateCounterClockwise";
-import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
-import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import { pullRequestDescriptionLimit } from "@chef/protocol";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
@@ -18,6 +13,11 @@ import { Input } from "@chef/ui/components/input";
 import { Label } from "@chef/ui/components/label";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconAi } from "@pixilui/icons/react/ai";
+import { IconArrowLeft } from "@pixilui/icons/react/arrow-left";
+import { IconArrowRight } from "@pixilui/icons/react/arrow-right";
+import { IconPullRequest } from "@pixilui/icons/react/pull-request";
+import { IconUndo } from "@pixilui/icons/react/undo";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -434,7 +434,7 @@ function NewPullRequestForm({
                 disabled={busy}
                 onClick={written.undo}
               >
-                <IconArrowRotateCounterClockwise aria-hidden="true" data-icon="inline-start" />
+                <IconUndo aria-hidden="true" data-icon="inline-start" />
                 Undo
               </Button>
             )}
@@ -464,7 +464,7 @@ function NewPullRequestForm({
                     });
                 }}
               >
-                <IconSparklesTwo aria-hidden="true" data-icon="inline-start" />
+                <IconAi aria-hidden="true" data-icon="inline-start" />
                 Write from the changes
               </Button>
             )}

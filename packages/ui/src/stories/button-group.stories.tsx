@@ -1,9 +1,3 @@
-import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
-import { IconArrowRotateCounterClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateCounterClockwise";
-import { IconBold } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBold";
-import { IconChevronBottom } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronBottom";
-import { IconItalic } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconItalic";
-import { IconUnderline } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconUnderline";
 import { Button } from "@chef/ui/components/button";
 import {
   ButtonGroup,
@@ -11,6 +5,12 @@ import {
   ButtonGroupText,
 } from "@chef/ui/components/button-group";
 import { Input } from "@chef/ui/components/input";
+import { IconBold } from "@pixilui/icons/react/bold";
+import { IconDisclosure } from "@pixilui/icons/react/disclosure";
+import { IconItalic } from "@pixilui/icons/react/italic";
+import { IconRegenerate } from "@pixilui/icons/react/regenerate";
+import { IconUnderline } from "@pixilui/icons/react/underline";
+import { IconUndo } from "@pixilui/icons/react/undo";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 const meta = {
@@ -49,7 +49,7 @@ export const WithSeparator: Story = {
       <Button variant="secondary">Save</Button>
       <ButtonGroupSeparator />
       <Button variant="secondary" size="icon" aria-label="More save options">
-        <IconChevronBottom />
+        <IconDisclosure />
       </Button>
     </ButtonGroup>
   ),
@@ -70,10 +70,10 @@ export const Nested: Story = {
     <ButtonGroup {...args} aria-label="Editor toolbar">
       <ButtonGroup aria-label="History">
         <Button variant="outline" size="icon" aria-label="Undo">
-          <IconArrowRotateCounterClockwise />
+          <IconUndo />
         </Button>
         <Button variant="outline" size="icon" aria-label="Redo">
-          <IconArrowRotateClockwise />
+          <IconRegenerate />
         </Button>
       </ButtonGroup>
       <ButtonGroup aria-label="Text formatting">

@@ -1,5 +1,3 @@
-import { IconCheckmark1Small } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1Small";
-import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
 import { cloneFolderName, remoteKey, type ForgeHost, type ForgeProvider } from "@chef/domain";
 import type { ForgePage } from "@chef/protocol";
 import { Button } from "@chef/ui/components/button";
@@ -7,6 +5,8 @@ import { Input } from "@chef/ui/components/input";
 import { Item, ItemGroup } from "@chef/ui/components/item";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { ToggleGroup, ToggleGroupItem } from "@chef/ui/components/toggle-group";
+import { IconCheck } from "@pixilui/icons/react/check";
+import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { RepositoryIcon } from "../../../entities/repository";
@@ -45,6 +45,9 @@ const forgeCli: Record<ForgeProvider, string> = {
 };
 
 const allHosts = "*";
+
+const namesLocalPath = (source: string) => /^(?:[/\\~.]|file:|[a-z]:[/\\])/i.test(source);
+
 const noDisabledHosts: ReadonlyArray<ForgeHost> = [];
 const skeletonWidths = ["w-2/5", "w-3/5", "w-1/2", "w-2/3", "w-1/3", "w-3/4"];
 
@@ -65,7 +68,8 @@ export function RepositoryPicker({
   const loadForges = useEnvironmentStore((state) => state.loadForges);
   const refreshForge = useEnvironmentStore((state) => state.refreshForge);
   const [listings, setListings] = useState<Record<string, ForgeListing>>({});
-  const { view } = useDesktopState();
+  const { view, server } = useDesktopState();
+  const sources = server ? tabs.filter((item) => item.id !== "local") : tabs;
   const disabledHosts =
     view.status === "ready" ? view.snapshot.disabledForgeHosts : noDisabledHosts;
 
@@ -93,7 +97,7 @@ export function RepositoryPicker({
   const tab: Tab | undefined =
     chosenTab ??
     (tools !== undefined
-      ? (forgeProviders.find(installed) ?? "local")
+      ? (forgeProviders.find(installed) ?? (server ? "url" : "local"))
       : toolsError !== undefined
         ? "github"
         : undefined);
@@ -138,7 +142,10 @@ export function RepositoryPicker({
     });
 
     try {
-      const result = await desktop.forgeRepositories({ provider: forge, hostname, page });
+      const result = await desktop.forgeRepositories(
+        { provider: forge, hostname, page },
+        server?.id,
+      );
 
       if (!mounted.current) return;
       setListings((current) => {
@@ -206,6 +213,13 @@ export function RepositoryPicker({
     const trimmed = url.trim();
 
     if (!trimmed) return;
+
+    if (server && namesLocalPath(trimmed)) {
+      setInputError(`Enter an HTTPS or SSH URL that ${server.name} can clone, not a folder.`);
+
+      return;
+    }
+
     const key = remoteKey(trimmed);
 
     if (attached.has(key)) {
@@ -253,14 +267,14 @@ export function RepositoryPicker({
         aria-label="Repository source"
         value={tab === undefined ? [] : [tab]}
         onValueChange={([chosen]) => {
-          const next = tabs.find((item) => item.id === chosen);
+          const next = sources.find((item) => item.id === chosen);
 
           if (!next) return;
           setTab(next.id);
           setInputError(undefined);
         }}
       >
-        {tabs.map((item) => (
+        {sources.map((item) => (
           <ToggleGroupItem key={item.id} value={item.id}>
             {item.label}
           </ToggleGroupItem>
@@ -271,8 +285,9 @@ export function RepositoryPicker({
         {provider && cliMissing && (
           <div className="space-y-3 rounded-lg border border-dashed p-4 text-sm leading-6">
             <p>
-              Install {cliLabel} and sign in with {signIn} to browse your repositories. Chef reuses
-              the CLI’s authentication and never stores a token.
+              Install {cliLabel}
+              {server ? ` on ${server.name}` : ""} and sign in with {signIn} to browse your
+              repositories. Chef reuses the CLI’s authentication and never stores a token.
             </p>
             <Button type="button" variant="outline" size="sm" onClick={() => setTab("url")}>
               Add by URL instead
@@ -290,8 +305,8 @@ export function RepositoryPicker({
 
         {provider && !cliMissing && signIns?.length === 0 && (
           <ForgeNotice onRetry={() => refreshForge(provider)} onUseUrl={() => setTab("url")}>
-            Sign in with {signIn} to browse your {forgeNames[provider]} repositories, then try
-            again.
+            Sign in{server ? ` on ${server.name}` : ""} with {signIn} to browse your{" "}
+            {forgeNames[provider]} repositories, then try again.
           </ForgeNotice>
         )}
 
@@ -428,8 +443,9 @@ export function RepositoryPicker({
               </Button>
             </div>
             <p id="url-help" className="text-xs leading-5 text-muted-foreground">
-              HTTPS, SSH or a local path. Your usual Git authentication applies; never put a token
-              in the URL.
+              {server
+                ? `HTTPS or SSH. ${server.name} clones it with its own Git authentication; never put a token in the URL.`
+                : "HTTPS, SSH or a local path. Your usual Git authentication applies; never put a token in the URL."}
             </p>
           </div>
         )}
@@ -584,7 +600,7 @@ function HostRepositories({
                       {inProject ? (
                         <span className="text-xs text-muted-foreground">In project</span>
                       ) : (
-                        picked && <IconCheckmark1Small aria-hidden="true" className="size-4" />
+                        picked && <IconCheck aria-hidden="true" className="size-4" />
                       )}
                     </Item>
                   </div>

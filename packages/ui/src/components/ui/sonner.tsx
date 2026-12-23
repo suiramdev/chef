@@ -1,12 +1,12 @@
 "use client"
 
-import type { CSSProperties } from "react"
+import type { CSSProperties, ReactNode } from "react"
 import { useTheme } from "next-themes"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
-import { IconCircleCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleCheck"
-import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo"
-import { IconCircleX } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleX"
-import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle"
+import { IconDone } from "@pixilui/icons/react/done"
+import { IconFailed } from "@pixilui/icons/react/failed"
+import { IconInfo } from "@pixilui/icons/react/info"
+import { IconWarning } from "@pixilui/icons/react/warning"
 
 import { useIcons } from "../fluid/lib/icon-context"
 import { useShape } from "../fluid/lib/shape-context"
@@ -37,6 +37,14 @@ function resolveTheme(theme: string | undefined): ToasterProps["theme"] {
   return "system"
 }
 
+function ToastGlyph({ children }: { children: ReactNode }) {
+  return (
+    <span data-pxi-play className="inline-flex">
+      {children}
+    </span>
+  )
+}
+
 const Toaster = ({ style, toastOptions, ...props }: ToasterProps) => {
   const { theme } = useTheme()
   const icons = useIcons()
@@ -58,10 +66,10 @@ const Toaster = ({ style, toastOptions, ...props }: ToasterProps) => {
       theme={resolveTheme(theme)}
       className="toaster group"
       icons={{
-        success: <IconCircleCheck className="size-4 text-success" />,
-        info: <IconCircleInfo className="size-4 text-info" />,
-        warning: <IconExclamationTriangle className="size-4 text-warning" />,
-        error: <IconCircleX className="size-4 text-destructive" />,
+        success: <ToastGlyph><IconDone className="size-4 text-success" /></ToastGlyph>,
+        info: <ToastGlyph><IconInfo className="size-4 text-info" /></ToastGlyph>,
+        warning: <ToastGlyph><IconWarning className="size-4 text-warning" /></ToastGlyph>,
+        error: <ToastGlyph><IconFailed className="size-4 text-destructive" /></ToastGlyph>,
         loading: <Spinner aria-hidden="true" role={undefined} className="size-4" />,
         close: <CloseIcon size={12} />,
       }}

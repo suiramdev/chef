@@ -1,5 +1,3 @@
-import { IconArchive } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArchive";
-import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
 import type { Mission, MissionActivity, PullRequest, WorkspacePullRequest } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -17,6 +15,8 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from "@chef/ui/componen
 import { Kbd } from "@chef/ui/components/kbd";
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "@chef/ui/components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { IconArchive } from "@pixilui/icons/react/archive";
+import { IconMore } from "@pixilui/icons/react/more";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 
@@ -249,7 +249,7 @@ export function MissionNavigationItem({
               />
             }
           >
-            <IconDotGrid1x3Horizontal aria-hidden="true" />
+            <IconMore aria-hidden="true" />
           </DropdownMenuTrigger>
           <DropdownMenuContent className="w-44">
             <MissionDropdownMenuItems mission={mission} menu={menu} />

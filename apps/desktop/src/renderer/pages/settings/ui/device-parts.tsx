@@ -1,19 +1,18 @@
-import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
-import { IconConsole } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconConsole";
-import { IconImac } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImac";
-import { IconPhone } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPhone";
-import { IconPhoneDynamicIsland } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPhoneDynamicIsland";
-import { IconShield } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShield";
-import { IconTablet } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTablet";
 import type { CommandScope } from "@chef/protocol";
+import { IconGitBranch } from "@pixilui/icons/react/git-branch";
+import { IconGuardrail } from "@pixilui/icons/react/guardrail";
+import { IconMonitor } from "@pixilui/icons/react/monitor";
+import { IconSmartphone } from "@pixilui/icons/react/smartphone";
+import { IconTablet } from "@pixilui/icons/react/tablet";
+import { IconTerminal } from "@pixilui/icons/react/terminal";
 import type { ReactNode } from "react";
 
 import { type Device, deviceKind, isSensitive } from "../model/devices";
 
-const sensitiveIcons: Partial<Record<CommandScope, typeof IconConsole>> = {
-  git: IconBranch,
-  terminal: IconConsole,
-  admin: IconShield,
+const sensitiveIcons: Partial<Record<CommandScope, typeof IconTerminal>> = {
+  git: IconGitBranch,
+  terminal: IconTerminal,
+  admin: IconGuardrail,
 };
 
 export function ScopeChips({ scopes }: { scopes: ReadonlyArray<CommandScope> }) {
@@ -90,10 +89,10 @@ export function DeviceIcon({ device }: { device: Device }) {
     kind === "tablet"
       ? IconTablet
       : kind === "phone-island"
-        ? IconPhoneDynamicIsland
+        ? IconSmartphone
         : kind === "phone"
-          ? IconPhone
-          : IconImac;
+          ? IconSmartphone
+          : IconMonitor;
 
   return <Icon />;
 }

@@ -1,10 +1,10 @@
-import { IconArrowRotateCounterClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateCounterClockwise";
-import { IconChevronLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronLeft";
-import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
-import { IconPencilLine } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencilLine";
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconBack } from "@pixilui/icons/react/back";
+import { IconEdit } from "@pixilui/icons/react/edit";
+import { IconKnowledge } from "@pixilui/icons/react/knowledge";
+import { IconUndo } from "@pixilui/icons/react/undo";
 import { Link } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { toast } from "sonner";
@@ -49,7 +49,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
       render={<Link to="/settings/projects" aria-label="Back to projects" />}
       className="text-muted-foreground"
     >
-      <IconChevronLeft aria-hidden="true" />
+      <IconBack aria-hidden="true" />
       Projects
     </Button>
   );
@@ -98,7 +98,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
             </Button>
           ) : (
             <Button size="sm" onClick={() => void setProjectArchived(project, false)}>
-              <IconArrowRotateCounterClockwise aria-hidden="true" />
+              <IconUndo aria-hidden="true" />
               Restore
             </Button>
           )}
@@ -107,7 +107,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
             project={project}
             trigger={
               <Button type="button" variant="outline" size="sm">
-                <IconPencilLine aria-hidden="true" />
+                <IconEdit aria-hidden="true" />
                 Edit project
               </Button>
             }
@@ -125,7 +125,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
             project={project}
             trigger={
               <Button type="button" variant="ghost" size="sm">
-                <IconPlusMedium aria-hidden="true" />
+                <IconAdd aria-hidden="true" />
                 Add repository
               </Button>
             }
@@ -135,7 +135,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
         {project.repositories.length === 0 ? (
           <SettingsCard>
             <SettingsRow
-              icon={<IconFolder1 />}
+              icon={<IconKnowledge />}
               title="No repositories yet"
               description="Add an existing local repository or clone one from Git."
             />

@@ -1,14 +1,14 @@
 "use client"
 
 import * as React from "react"
-import { IconArrowDown } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowDown"
-import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp"
-import { IconArrowsRepeat } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowsRepeat"
-import { IconDotGrid2x3 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid2x3"
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium"
-import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo"
-import { IconSquareBehindSquare1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSquareBehindSquare1"
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan"
+import { IconAdd } from "@pixilui/icons/react/add"
+import { IconAi } from "@pixilui/icons/react/ai"
+import { IconArrowDown } from "@pixilui/icons/react/arrow-down"
+import { IconArrowUp } from "@pixilui/icons/react/arrow-up"
+import { IconCopyCheck } from "@pixilui/icons/react/copy-check"
+import { IconDelete } from "@pixilui/icons/react/delete"
+import { IconReorder } from "@pixilui/icons/react/reorder"
+import { IconRepeat } from "@pixilui/icons/react/repeat"
 import { $isCodeNode } from "@lexical/code"
 import { $isListNode } from "@lexical/list"
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext"
@@ -267,7 +267,7 @@ function BlockHandlePlugin({
               onClick={addBelow}
               className="flex h-6 w-5 items-center justify-center rounded-md hover:bg-accent hover:text-foreground [&_svg]:size-4"
             >
-              <IconPlusMedium aria-hidden="true" />
+              <IconAdd aria-hidden="true" />
             </button>
             <button
               type="button"
@@ -290,7 +290,7 @@ function BlockHandlePlugin({
               }}
               className="flex h-6 w-5 cursor-grab items-center justify-center rounded-md hover:bg-accent hover:text-foreground active:cursor-grabbing [&_svg]:size-4"
             >
-              <IconDotGrid2x3 aria-hidden="true" />
+              <IconReorder aria-hidden="true" />
             </button>
           </div>
         }
@@ -330,7 +330,7 @@ function BlockHandlePlugin({
               {open.label !== "Table" && (
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger>
-                    <IconArrowsRepeat aria-hidden="true" />
+                    <IconRepeat aria-hidden="true" />
                     Turn into
                   </DropdownMenuSubTrigger>
                   <DropdownMenuSubContent className="w-48">
@@ -356,7 +356,7 @@ function BlockHandlePlugin({
               <DropdownMenuItem
                 onClick={() => run(open.key, blockActions.duplicate)}
               >
-                <IconSquareBehindSquare1 aria-hidden="true" />
+                <IconCopyCheck aria-hidden="true" />
                 Duplicate
                 <DropdownMenuShortcut>{`${mod}D`}</DropdownMenuShortcut>
               </DropdownMenuItem>
@@ -380,7 +380,7 @@ function BlockHandlePlugin({
                 variant="destructive"
                 onClick={() => run(open.key, blockActions.delete)}
               >
-                <IconTrashCan aria-hidden="true" />
+                <IconDelete aria-hidden="true" />
                 Delete
               </DropdownMenuItem>
               {onAsk && (
@@ -393,7 +393,7 @@ function BlockHandlePlugin({
                       editor.focus(onAsk)
                     }}
                   >
-                    <IconSparklesTwo aria-hidden="true" />
+                    <IconAi aria-hidden="true" />
                     Ask AI
                     {askShortcut && (
                       <DropdownMenuShortcut>{askShortcut}</DropdownMenuShortcut>

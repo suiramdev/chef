@@ -1,5 +1,3 @@
-import { IconCrossSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossSmall";
-import { IconImages1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImages1";
 import { cloneFolderName, projectFolderName, remoteKey, type Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
@@ -15,6 +13,8 @@ import {
   SheetTrigger,
 } from "@chef/ui/components/sheet";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconAddImage } from "@pixilui/icons/react/add-image";
+import { IconClose } from "@pixilui/icons/react/close";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { toast } from "sonner";
@@ -30,10 +30,12 @@ export function ProjectDrawer({
   project,
   trigger,
   handle,
+  onCreated,
 }: {
   project?: Project;
-  trigger: ReactElement;
+  trigger?: ReactElement;
   handle?: ReturnType<typeof createSheetHandle>;
+  onCreated?(projectId: string): void;
 }) {
   const [open, setOpen] = useState(false);
   const [instant, setInstant] = useState(false);
@@ -55,11 +57,13 @@ export function ProjectDrawer({
         setOpen(next);
       }}
     >
-      <SheetTrigger
-        render={trigger}
-        onPointerDown={() => setInstant(false)}
-        onKeyDown={() => setInstant(true)}
-      />
+      {trigger && (
+        <SheetTrigger
+          render={trigger}
+          onPointerDown={() => setInstant(false)}
+          onKeyDown={() => setInstant(true)}
+        />
+      )}
       <SheetContent
         side="right"
         instant={instant}
@@ -76,6 +80,7 @@ export function ProjectDrawer({
             current.current.open = false;
             setOpen(false);
           }}
+          onCreated={onCreated}
         />
       </SheetContent>
     </Sheet>
@@ -86,13 +91,15 @@ function ProjectForm({
   project,
   isCurrent,
   onDone,
+  onCreated,
 }: {
   project?: Project;
   isCurrent(): boolean;
   onDone(): void;
+  onCreated?(projectId: string): void;
 }) {
   const navigate = useNavigate();
-  const { view } = useDesktopState();
+  const { view, server } = useDesktopState();
   const [name, setName] = useState(project?.name ?? "");
   const [image, setImage] = useState(project?.image ?? null);
   const [drafts, setDrafts] = useState<ReadonlyArray<RepositoryDraft>>([]);
@@ -164,8 +171,12 @@ function ProjectForm({
       let createdProjectId: string | undefined;
 
       if (!project) {
-        createdProjectId = (await desktop.createProject({ type: "create-project", name, sources }))
-          .projectId;
+        const created = await desktop.createProject(
+          { type: "create-project", name, sources },
+          server?.id,
+        );
+
+        createdProjectId = created.projectId;
 
         if (image)
           await desktop
@@ -198,7 +209,8 @@ function ProjectForm({
       if (!isCurrent()) return;
       onDone();
 
-      if (createdProjectId)
+      if (createdProjectId && onCreated) onCreated(createdProjectId);
+      else if (createdProjectId)
         await navigate({
           to: "/settings/projects/$projectId",
           params: { projectId: createdProjectId },
@@ -233,7 +245,9 @@ function ProjectForm({
   return (
     <form onSubmit={(event) => void submit(event)} className="flex min-h-0 flex-1 flex-col">
       <SheetHeader>
-        <SheetTitle>{project ? "Edit project" : "Add project"}</SheetTitle>
+        <SheetTitle>
+          {project ? "Edit project" : server ? `Add project on ${server.name}` : "Add project"}
+        </SheetTitle>
         <SheetDescription>
           {project
             ? "Rename it, change its image or add repositories."
@@ -297,7 +311,7 @@ function ProjectForm({
                 aria-describedby={error?.field === "image" ? "project-error" : "project-image-hint"}
                 onClick={() => imageInput.current?.click()}
               >
-                <IconImages1 aria-hidden="true" />
+                <IconAddImage aria-hidden="true" />
                 {image ? "Change image" : "Choose image"}
               </Button>
               {image && (
@@ -382,7 +396,7 @@ function ProjectForm({
                         aria-label={`Remove ${draft.label}`}
                         onClick={() => toggle(draft)}
                       >
-                        <IconCrossSmall aria-hidden="true" />
+                        <IconClose aria-hidden="true" />
                       </Button>
                     </li>
                   );

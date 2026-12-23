@@ -1,11 +1,3 @@
-import { IconAgents } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgents";
-import { IconChatBubble7 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChatBubble7";
-import { IconCommits } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCommits";
-import { IconCupHot } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCupHot";
-import { IconMagicWand } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagicWand";
-import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
-import { IconPencilSparkle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencilSparkle";
-import { IconPieChart1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPieChart1";
 import type { GenerationKind, Spending } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@chef/ui/components/card";
@@ -26,6 +18,14 @@ import {
 } from "@chef/ui/components/item";
 import { Skeleton } from "@chef/ui/components/skeleton";
 import NumberFlow from "@number-flow/react";
+import { IconAgentTeam } from "@pixilui/icons/react/agent-team";
+import { IconChat } from "@pixilui/icons/react/chat";
+import { IconCoffee } from "@pixilui/icons/react/coffee";
+import { IconEnhance } from "@pixilui/icons/react/enhance";
+import { IconGitCommit } from "@pixilui/icons/react/git-commit";
+import { IconImprove } from "@pixilui/icons/react/improve";
+import { IconNote } from "@pixilui/icons/react/note";
+import { IconPieChart } from "@pixilui/icons/react/pie-chart";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
 
@@ -57,43 +57,43 @@ const kinds: Record<
 > = {
   reply: {
     label: "Mission replies",
-    icon: IconChatBubble7,
+    icon: IconChat,
     swatch: "bg-chart-3",
     describe: (count) => `${plural(count, "reply", "replies")} doing the real work`,
   },
   title: {
     label: "Titles and branch names",
-    icon: IconPencilSparkle,
+    icon: IconImprove,
     swatch: "bg-chart-1",
     describe: (count) => `${plural(count, "mission")} named for you`,
   },
   delegation: {
     label: "Sub-agents",
-    icon: IconAgents,
+    icon: IconAgentTeam,
     swatch: "bg-chart-5",
     describe: (count) => `${plural(count, "sub-agent")} started`,
   },
   rephrase: {
     label: "Rephrasing",
-    icon: IconMagicWand,
+    icon: IconEnhance,
     swatch: "bg-chart-2",
     describe: (count) => `${plural(count, "prompt")} polished`,
   },
   draft: {
     label: "Draft assistant",
-    icon: IconNoteText,
+    icon: IconNote,
     swatch: "bg-chart-4",
     describe: (count) => `${plural(count, "draft")} improved`,
   },
   "commit-message": {
     label: "Commit messages",
-    icon: IconCommits,
+    icon: IconGitCommit,
     swatch: "bg-chart-1",
     describe: (count) => `${plural(count, "message")} written`,
   },
   "cook-assistant": {
     label: "Cook assistant",
-    icon: IconAgents,
+    icon: IconAgentTeam,
     swatch: "bg-chart-5",
     describe: (count) => `${plural(count, "answer")} toward a new cook`,
   },
@@ -187,7 +187,7 @@ function Total({ spending }: { spending: Spending }) {
         {spending.since ? ` since ${sinceDay.format(new Date(spending.since))}` : ""}.
       </p>
       <p className="mt-1 flex items-center gap-1.5 text-sm">
-        <IconCupHot aria-hidden="true" className="size-4 text-muted-foreground" />
+        <IconCoffee aria-hidden="true" className="size-4 text-muted-foreground" />
         {coffeeComparison(spending.costUsd)}
       </p>
     </div>
@@ -374,7 +374,7 @@ export function AnalyticsPage() {
         <Empty>
           <EmptyHeader>
             <EmptyMedia variant="icon">
-              <IconPieChart1 />
+              <IconPieChart />
             </EmptyMedia>
             <EmptyTitle>Nothing spent yet</EmptyTitle>
             <EmptyDescription>

@@ -6,21 +6,21 @@ import { useRender } from "@base-ui/react/use-render"
 import { autoUpdate, flip, offset, shift, size, useFloating } from "@floating-ui/react-dom"
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react"
 import { createPortal } from "react-dom"
-import { IconAgent } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgent"
-import { IconArrowShareLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowShareLeft"
-import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp"
-import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall"
-import { IconCrossMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossMedium"
-import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText"
-import { IconBubbleText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleText"
-import { IconImages1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImages1"
-import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1"
-import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen"
-import { IconPaperclip2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPaperclip2"
-import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest"
-import { IconRecord } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconRecord"
-import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo"
-import { IconStop } from "@central-icons-react/round-filled-radius-3-stroke-2/IconStop"
+import { IconAddImage } from "@pixilui/icons/react/add-image"
+import { IconAgent } from "@pixilui/icons/react/agent"
+import { IconAi } from "@pixilui/icons/react/ai"
+import { IconArrowUp } from "@pixilui/icons/react/arrow-up"
+import { IconAttach } from "@pixilui/icons/react/attach"
+import { IconChat } from "@pixilui/icons/react/chat"
+import { IconClose } from "@pixilui/icons/react/close"
+import { IconDisclosure } from "@pixilui/icons/react/disclosure"
+import { IconFile } from "@pixilui/icons/react/file"
+import { IconFolderOpen } from "@pixilui/icons/react/folder-open"
+import { IconIssue } from "@pixilui/icons/react/issue"
+import { IconKnowledge } from "@pixilui/icons/react/knowledge"
+import { IconPullRequest } from "@pixilui/icons/react/pull-request"
+import { IconReply } from "@pixilui/icons/react/reply"
+import { IconStop } from "@pixilui/icons/react/stop"
 
 import { cn } from "../fluid/lib/utils"
 import { fontWeights } from "../fluid/lib/font-weight"
@@ -139,7 +139,7 @@ function ComposerControl({
               </span>
             )}
             {chevron ? (
-              <IconChevronDownSmall
+              <IconDisclosure
                 aria-hidden="true"
                 data-slot="composer-control-chevron"
                 className="-ms-0.5 -me-1 size-4 opacity-60"
@@ -277,7 +277,7 @@ function ComposerSubmit({
           {glyph === "busy" ? (
             <Spinner aria-hidden="true" role={undefined} className="size-4" />
           ) : glyph === "stop" ? (
-            <IconStop aria-hidden="true" className="size-3" />
+            <IconStop fill="currentColor" aria-hidden="true" className="size-3" />
           ) : (
             <IconArrowUp aria-hidden="true" className="size-4.5" />
           )}
@@ -393,7 +393,7 @@ function ComposerChip({
           onClick={onRemove}
           className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none transition-[color,background-color,scale] duration-80 ease-out hover:bg-hover hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring active:scale-[0.97] active:bg-active motion-reduce:active:scale-100 [&_svg]:pointer-events-none [&_svg]:size-3.5"
         >
-          <IconCrossMedium aria-hidden="true" />
+          <IconClose aria-hidden="true" />
         </button>
       ) : null}
     </motion.span>
@@ -439,15 +439,15 @@ type ComposerMentionData = {
 }
 
 const mentionIcons: Record<ComposerMentionKind, React.ReactNode> = {
-  repository: <IconFolder1 aria-hidden="true" />,
+  repository: <IconKnowledge aria-hidden="true" />,
   folder: <IconFolderOpen aria-hidden="true" />,
-  file: <IconFileText aria-hidden="true" />,
-  skill: <IconSparklesTwo aria-hidden="true" />,
-  mission: <IconBubbleText aria-hidden="true" />,
-  message: <IconArrowShareLeft aria-hidden="true" />,
-  image: <IconImages1 aria-hidden="true" />,
+  file: <IconFile aria-hidden="true" />,
+  skill: <IconAi aria-hidden="true" />,
+  mission: <IconChat aria-hidden="true" />,
+  message: <IconReply aria-hidden="true" />,
+  image: <IconAddImage aria-hidden="true" />,
   agent: <IconAgent aria-hidden="true" />,
-  issue: <IconRecord aria-hidden="true" />,
+  issue: <IconIssue aria-hidden="true" />,
   "pull-request": <IconPullRequest aria-hidden="true" />,
 }
 
@@ -699,6 +699,7 @@ function ComposerMenuItem({
       role="option"
       aria-selected={active}
       data-slot="composer-menu-item"
+      data-pxi
       data-active={active || undefined}
       onPointerDown={(event) => {
         onPointerDown?.(event)
@@ -771,7 +772,7 @@ function ComposerDropOverlay({
       )}
       {...motionSafeProps(props)}
     >
-      <IconPaperclip2 aria-hidden="true" className="size-4 text-fluid-accent" />
+      <IconAttach aria-hidden="true" className="size-4 text-fluid-accent" />
       {children}
     </motion.div>
   )

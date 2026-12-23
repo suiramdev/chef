@@ -1,6 +1,3 @@
-import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
-import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
-import { IconShieldCrossed } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShieldCrossed";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -21,6 +18,9 @@ import {
 } from "@chef/ui/components/dropdown-menu";
 import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconEdit } from "@pixilui/icons/react/edit";
+import { IconMore } from "@pixilui/icons/react/more";
+import { IconShieldOff } from "@pixilui/icons/react/shield-off";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { CommandError } from "../../../shared/ui/command-error";
@@ -187,7 +187,7 @@ export function DeviceRow({
               />
             }
           >
-            <IconDotGrid1x3Horizontal aria-hidden="true" />
+            <IconMore aria-hidden="true" />
           </DropdownMenuTrigger>
         </span>
         <DropdownMenuContent
@@ -205,7 +205,7 @@ export function DeviceRow({
               setEditing(true);
             }}
           >
-            <IconPencil aria-hidden="true" />
+            <IconEdit aria-hidden="true" />
             Rename
           </DropdownMenuItem>
           <DropdownMenuSeparator />
@@ -215,7 +215,7 @@ export function DeviceRow({
               afterMenu.current = "revoke";
             }}
           >
-            <IconShieldCrossed aria-hidden="true" />
+            <IconShieldOff aria-hidden="true" />
             Revoke access…
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -266,7 +266,7 @@ function RevokeDeviceDialog({
       <AlertDialogContent className="data-[size=default]:sm:max-w-125">
         <AlertDialogHeader>
           <AlertDialogMedia>
-            <IconShieldCrossed className="text-destructive" />
+            <IconShieldOff className="text-destructive" />
           </AlertDialogMedia>
           <AlertDialogTitle>Revoke {device.name}?</AlertDialogTitle>
           <AlertDialogDescription>{revokeDescription(device, machineName)}</AlertDialogDescription>

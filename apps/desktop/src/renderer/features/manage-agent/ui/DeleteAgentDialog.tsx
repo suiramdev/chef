@@ -1,4 +1,3 @@
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import type { Bot } from "@chef/domain";
 import {
   AlertDialog,
@@ -11,6 +10,7 @@ import {
   AlertDialogTitle,
 } from "@chef/ui/components/alert-dialog";
 import { Button } from "@chef/ui/components/button";
+import { IconDelete } from "@pixilui/icons/react/delete";
 import { toast } from "sonner";
 
 import { desktop, userMessage } from "../../../shared/api";
@@ -43,7 +43,7 @@ export function DeleteAgentDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogMedia>
-            <IconTrashCan />
+            <IconDelete />
           </AlertDialogMedia>
           <AlertDialogTitle>Delete {agent.name}?</AlertDialogTitle>
           <AlertDialogDescription>

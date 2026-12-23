@@ -1,4 +1,3 @@
-import { IconFilePdf } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFilePdf";
 import {
   Attachment,
   AttachmentContent,
@@ -16,6 +15,7 @@ import {
   MessageGroup,
   MessageHeader,
 } from "@chef/ui/components/message";
+import { IconPdf } from "@pixilui/icons/react/pdf";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 const meta = {
@@ -70,7 +70,7 @@ export const Group: Story = {
             </Bubble>
             <Attachment>
               <AttachmentMedia>
-                <IconFilePdf />
+                <IconPdf />
               </AttachmentMedia>
               <AttachmentContent>
                 <AttachmentTitle>contract-draft.pdf</AttachmentTitle>

@@ -1,6 +1,6 @@
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
 import { Button } from "@chef/ui/components/button";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconAdd } from "@pixilui/icons/react/add";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -27,7 +27,7 @@ export function ServersSettings() {
         description="This computer runs its own server. Add another with a code from chef-daemon pair."
         action={
           <Button type="button" onClick={() => setAdding(true)}>
-            <IconPlusMedium data-icon="inline-start" aria-hidden="true" />
+            <IconAdd data-icon="inline-start" aria-hidden="true" />
             Add server
           </Button>
         }

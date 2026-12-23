@@ -1,4 +1,3 @@
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import type { Mission } from "@chef/domain";
 import {
   AlertDialog,
@@ -13,6 +12,7 @@ import {
 } from "@chef/ui/components/alert-dialog";
 import { Button } from "@chef/ui/components/button";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconDelete } from "@pixilui/icons/react/delete";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -113,7 +113,7 @@ function DeleteForm({
     <form className="contents" onSubmit={(event) => void remove(event)}>
       <AlertDialogHeader>
         <AlertDialogMedia>
-          <IconTrashCan />
+          <IconDelete />
         </AlertDialogMedia>
         <AlertDialogTitle>Delete {plural(missions.length, "archived mission")}?</AlertDialogTitle>
         <AlertDialogDescription aria-live="polite">{description}</AlertDialogDescription>

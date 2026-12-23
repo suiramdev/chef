@@ -1,5 +1,3 @@
-import { IconMinusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMinusMedium";
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
 import { Button } from "@chef/ui/components/button";
 import {
   Drawer,
@@ -11,6 +9,8 @@ import {
   DrawerTitle,
   DrawerTrigger,
 } from "@chef/ui/components/drawer";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconMinus } from "@pixilui/icons/react/minus";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ComponentProps } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
@@ -53,7 +53,7 @@ function StepGoal({
                 disabled={draft <= STEP}
                 onClick={() => setDraft(draft - STEP)}
               >
-                <IconMinusMedium />
+                <IconMinus />
               </Button>
               <output
                 aria-label="Steps per day"
@@ -67,7 +67,7 @@ function StepGoal({
                 aria-label="Increase"
                 onClick={() => setDraft(draft + STEP)}
               >
-                <IconPlusMedium />
+                <IconAdd />
               </Button>
             </div>
             <DrawerFooter>

@@ -29,6 +29,7 @@ import {
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
+import { ServerOffline } from "../../../shared/ui/server-offline";
 import {
   ChatTranscript,
   type Delegation,
@@ -37,7 +38,6 @@ import {
   type ThreadState,
 } from "../../../widgets/chat-transcript";
 import { ArchivedNotice } from "./ArchivedNotice";
-import { ServerOffline } from "./ServerOffline";
 
 const isActive = (status: Delegation["status"] | "idle") =>
   ["preparing", "running", "awaiting-approval"].includes(status);
@@ -418,7 +418,7 @@ export function MissionThread({
       </div>
       <div className="w-full shrink-0 px-10 pt-0.5 pb-3">
         <div className="mx-auto w-full max-w-3xl">
-          <ServerOffline />
+          <ServerOffline description="The mission keeps running there. Its latest state appears once Chef reconnects." />
           {stopError && !connectionLost && (
             <Alert variant="destructive" className="mb-2">
               <AlertTitle>Unable to stop the agent</AlertTitle>

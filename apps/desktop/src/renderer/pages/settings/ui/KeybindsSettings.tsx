@@ -1,7 +1,7 @@
-import { IconArrowRotateCounterClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateCounterClockwise";
 import { Button } from "@chef/ui/components/button";
 import { Table, TableBody, TableCell, TableHead, TableRow } from "@chef/ui/components/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { IconUndo } from "@pixilui/icons/react/undo";
 
 import { defaultKeybinds, sameShortcut, useKeybinds } from "../../../shared/model";
 import { keybindCategories } from "../config/keybinds";
@@ -64,7 +64,7 @@ export function KeybindsSettings() {
                               />
                             }
                           >
-                            <IconArrowRotateCounterClockwise aria-hidden="true" />
+                            <IconUndo aria-hidden="true" />
                           </TooltipTrigger>
                           <TooltipContent>Reset to default</TooltipContent>
                         </Tooltip>

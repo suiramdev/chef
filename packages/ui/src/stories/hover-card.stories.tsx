@@ -1,6 +1,6 @@
-import { IconCalendar1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCalendar1";
 import { Avatar, AvatarFallback } from "@chef/ui/components/avatar";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@chef/ui/components/hover-card";
+import { IconCalendar } from "@pixilui/icons/react/calendar";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
@@ -28,7 +28,7 @@ const meta = {
               <p className="font-medium">Design Team</p>
               <p>Owns the shared components and their documentation.</p>
               <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <IconCalendar1 className="size-3.5" />
+                <IconCalendar className="size-3.5" />
                 Joined September 2026
               </p>
             </div>

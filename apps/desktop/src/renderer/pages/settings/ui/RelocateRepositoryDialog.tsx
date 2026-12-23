@@ -1,4 +1,3 @@
-import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
 import type { Project, Repository } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -14,6 +13,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@chef/ui/compon
 import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 

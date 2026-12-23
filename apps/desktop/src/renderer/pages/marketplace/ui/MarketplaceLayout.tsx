@@ -1,14 +1,14 @@
-import { IconArrowLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowLeft";
-import { IconArrowUpCircle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpCircle";
-import { IconCheckmark1Small } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1Small";
-import { IconPlugin1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlugin1";
-import { IconPlusSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusSmall";
 import type { AgentAvatarId, MarketplaceConnector } from "@chef/domain";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import { Skeleton } from "@chef/ui/components/skeleton";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Elevated } from "@chef/ui/fluid/elevated";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconArrowLeft } from "@pixilui/icons/react/arrow-left";
+import { IconArrowUpCircle } from "@pixilui/icons/react/arrow-up-circle";
+import { IconCheck } from "@pixilui/icons/react/check";
+import { IconConnector } from "@pixilui/icons/react/connector";
 import { useId, type ReactElement, type ReactNode } from "react";
 
 import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
@@ -42,7 +42,7 @@ export function ConnectorIcon({
       className={`shrink-0 rounded-lg border ${large ? "size-14" : "size-9"}`}
     />
   ) : (
-    <EntryIcon icon={IconPlugin1} large={large} />
+    <EntryIcon icon={IconConnector} large={large} />
   );
 }
 
@@ -154,7 +154,7 @@ export function EntryAction({
   if (installed)
     return (
       <span className="flex h-7 items-center gap-1 px-1.5 text-xs text-muted-foreground">
-        <IconCheckmark1Small aria-hidden="true" className="size-4 text-gain" />
+        <IconCheck aria-hidden="true" className="size-4 text-gain" />
         Installed
       </span>
     );
@@ -167,7 +167,7 @@ export function EntryAction({
       aria-label={`Install ${name}`}
       onClick={onInstall}
     >
-      <IconPlusSmall data-icon="inline-start" aria-hidden="true" />
+      <IconAdd data-icon="inline-start" aria-hidden="true" />
       Install
     </Button>
   );

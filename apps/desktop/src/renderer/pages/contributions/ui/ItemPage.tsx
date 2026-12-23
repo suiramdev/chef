@@ -1,4 +1,3 @@
-import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import type { ForgeItemTarget } from "@chef/domain";
 import { Alert, AlertAction, AlertDescription } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
@@ -13,6 +12,7 @@ import {
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Skeleton } from "@chef/ui/components/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
+import { IconPullRequest } from "@pixilui/icons/react/pull-request";
 import { Link } from "@tanstack/react-router";
 import { Option } from "effect";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";

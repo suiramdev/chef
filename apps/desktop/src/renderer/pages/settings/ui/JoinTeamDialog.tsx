@@ -1,5 +1,3 @@
-import { IconGithub } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconGithub";
-import { IconUserGroup } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconUserGroup";
 import { type Admission, parseInviteLink } from "@chef/protocol/team";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -20,6 +18,8 @@ import {
 } from "@chef/ui/components/field";
 import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconBrandGithub } from "@pixilui/icons/react/brand-github";
+import { IconUserGroup } from "@pixilui/icons/react/user-group";
 import { type ComponentProps, type ReactNode, useEffect, useId, useState } from "react";
 
 import { team, type TeamOffer, userMessage } from "../../../shared/api";
@@ -325,7 +325,7 @@ function EnterTeam({
               disabled={busy}
               onClick={() => void enter("github")}
             >
-              <IconGithub data-icon="inline-start" aria-hidden="true" />
+              <IconBrandGithub data-icon="inline-start" aria-hidden="true" />
               Continue with GitHub
             </Button>
             <FieldSeparator>or with a password</FieldSeparator>

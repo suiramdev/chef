@@ -1,12 +1,12 @@
 "use client"
 
 import * as React from "react"
-import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight"
-import { IconCheckmark1Small } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1Small"
-import { IconDotGrid2x3 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid2x3"
-import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass"
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium"
-import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2"
+import { IconAdd } from "@pixilui/icons/react/add"
+import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right"
+import { IconCheck } from "@pixilui/icons/react/check"
+import { IconReorder } from "@pixilui/icons/react/reorder"
+import { IconSearch } from "@pixilui/icons/react/search"
+import { IconSettings } from "@pixilui/icons/react/settings"
 import { Reorder, useDragControls } from "motion/react"
 
 import { fontWeights } from "../fluid/lib/font-weight"
@@ -453,7 +453,7 @@ function ModelPickerPanel({
         )}
       >
         <div className="mx-1 flex h-10 shrink-0 items-center gap-2.5 border-b border-border/60 px-2">
-          <IconMagnifyingGlass aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          <IconSearch aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           <input
             ref={searchRef}
             data-slot="model-picker-search"
@@ -550,7 +550,7 @@ function ModelPickerPanel({
           />
           {onAddModels ? (
             <ModelPickerAction onClick={onAddModels}>
-              <IconPlusMedium aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+              <IconAdd aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
               <span className="flex-1 text-muted-foreground">Add models</span>
               <IconArrowUpRight
                 aria-hidden="true"
@@ -573,7 +573,7 @@ function ModelPickerPanel({
         >
           {onEdit ? (
             <Button type="button" variant="ghost" size="sm" onClick={onEdit}>
-              <IconSettingsGear2 aria-hidden="true" />
+              <IconSettings aria-hidden="true" />
               Edit
             </Button>
           ) : (
@@ -649,7 +649,7 @@ function FavoriteRow({
               }}
               className="absolute inset-y-0 start-0 z-10 flex w-8 cursor-grab touch-none items-center justify-center text-muted-foreground active:cursor-grabbing"
             >
-              <IconDotGrid2x3 className="size-4" />
+              <IconReorder className="size-4" />
             </span>
           ) : null
         }
@@ -718,7 +718,7 @@ function ModelPickerRow({
         </span>
         <span aria-hidden="true" className="ms-auto shrink-0 text-caption text-muted-foreground">
           {selected ? (
-            <IconCheckmark1Small className="size-4 text-foreground" />
+            <IconCheck className="size-4 text-foreground" />
           ) : shortcut && !disabled ? (
             formatShortcut(shortcut, mac).join(mac ? "" : "+")
           ) : null}

@@ -1,4 +1,3 @@
-import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
 import { Button } from "@chef/ui/components/button";
 import { Kbd } from "@chef/ui/components/kbd";
 import {
@@ -7,6 +6,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@chef/ui/components/tooltip";
+import { IconSettings } from "@pixilui/icons/react/settings";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
@@ -23,7 +23,7 @@ const meta = {
     <TooltipProvider>
       <Tooltip>
         <TooltipTrigger render={<Button variant="outline" size="icon" aria-label="Settings" />}>
-          <IconSettingsGear2 />
+          <IconSettings />
         </TooltipTrigger>
         <TooltipContent {...args}>
           <span>Open settings</span>

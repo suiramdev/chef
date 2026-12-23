@@ -1,4 +1,3 @@
-import { IconBroom } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBroom";
 import type { Mission } from "@chef/domain";
 import {
   AlertDialog,
@@ -13,6 +12,7 @@ import {
 import { Button } from "@chef/ui/components/button";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { IconBroom } from "@pixilui/icons/react/broom";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";

@@ -1,7 +1,3 @@
-import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
-import { IconCheckmark1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1";
-import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
-import { IconForkCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconForkCode";
 import type { ForgeItemDetail, ForgeReviewer } from "@chef/domain";
 import {
   Collapsible,
@@ -10,6 +6,10 @@ import {
 } from "@chef/ui/components/collapsible";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
+import { IconCheck } from "@pixilui/icons/react/check";
+import { IconDisclosure } from "@pixilui/icons/react/disclosure";
+import { IconGitFork } from "@pixilui/icons/react/git-fork";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -38,7 +38,7 @@ function Reviewer({ name, state }: { name: string; state: ForgeReviewer["state"]
     <li className="flex min-w-0 items-center justify-between gap-2 text-sm">
       <Person name={name} viewer={detail.viewer.name} you />
       <span className={`inline-flex shrink-0 items-center gap-1 text-xs ${color}`}>
-        {state === "approved" && <IconCheckmark1 aria-hidden="true" className="size-3.5" />}
+        {state === "approved" && <IconCheck aria-hidden="true" className="size-3.5" />}
         {label}
       </span>
     </li>
@@ -70,7 +70,7 @@ function Missions() {
                 {entry.owner ? (
                   <OwnerIcon owner={entry.owner} className="size-5" />
                 ) : (
-                  <IconForkCode aria-hidden="true" className="size-5 shrink-0" />
+                  <IconGitFork aria-hidden="true" className="size-5 shrink-0" />
                 )}
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-sm font-medium">{entry.mission.name}</span>
@@ -308,16 +308,13 @@ export function ItemDetails({ collapsible }: { collapsible: boolean }) {
           render={
             <button
               type="button"
-              className="group/details flex w-full min-w-0 cursor-pointer items-center gap-2 py-3 text-start text-sm outline-none focus-visible:outline-2 focus-visible:outline-ring"
+              className="flex w-full min-w-0 cursor-pointer items-center gap-2 py-3 text-start text-sm outline-none focus-visible:outline-2 focus-visible:outline-ring"
             />
           }
         >
           <span className="font-medium">Details</span>
           <span className="min-w-0 flex-1 truncate text-muted-foreground">{summary}</span>
-          <IconChevronDownSmall
-            aria-hidden="true"
-            className="size-4 shrink-0 text-muted-foreground group-data-panel-open/details:rotate-180"
-          />
+          <IconDisclosure aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         </CollapsibleTrigger>
       )}
       <CollapsibleContent>

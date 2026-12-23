@@ -1,7 +1,7 @@
-import { IconCircleCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleCheck";
-import { IconCircleDotted } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleDotted";
-import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import type { LocalTool } from "@chef/domain";
+import { IconDone } from "@pixilui/icons/react/done";
+import { IconProgress } from "@pixilui/icons/react/progress";
+import { IconWarning } from "@pixilui/icons/react/warning";
 
 const labels: Record<LocalTool["status"], string> = {
   installed: "Installed",
@@ -9,10 +9,10 @@ const labels: Record<LocalTool["status"], string> = {
   error: "Unavailable",
 };
 
-const icons: Record<LocalTool["status"], typeof IconCircleCheck> = {
-  installed: IconCircleCheck,
-  missing: IconCircleDotted,
-  error: IconExclamationTriangle,
+const icons: Record<LocalTool["status"], typeof IconDone> = {
+  installed: IconDone,
+  missing: IconProgress,
+  error: IconWarning,
 };
 
 export function ToolStatusIcon({

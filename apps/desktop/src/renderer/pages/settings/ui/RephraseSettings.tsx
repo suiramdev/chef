@@ -1,5 +1,3 @@
-import { IconImages1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImages1";
-import { IconMagicWand } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagicWand";
 import { rephraseInstructionsLimit, type RephraseSettings as Settings } from "@chef/domain";
 import {
   Select,
@@ -10,6 +8,8 @@ import {
 } from "@chef/ui/components/select";
 import { Switch } from "@chef/ui/components/switch";
 import { Textarea } from "@chef/ui/components/textarea";
+import { IconAddImage } from "@pixilui/icons/react/add-image";
+import { IconEnhance } from "@pixilui/icons/react/enhance";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { effortLabels } from "../../../entities/agent-model";
@@ -117,7 +117,7 @@ function RephraseForm({ settings }: { settings: Settings }) {
       <SettingsSection title="Composer" description="How Rephrase shows up while you write.">
         <SettingsCard>
           <SettingsRow
-            icon={<IconMagicWand />}
+            icon={<IconEnhance />}
             title="Rephrase prompts"
             description="Shows the Rephrase button and the /rephrase action in the composer."
           >
@@ -129,7 +129,7 @@ function RephraseForm({ settings }: { settings: Settings }) {
             />
           </SettingsRow>
           <SettingsRow
-            icon={<IconImages1 />}
+            icon={<IconAddImage />}
             title="Include attached images"
             description="Sends screenshots and other images with the prompt so the rewrite can refer to what they show."
           >

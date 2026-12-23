@@ -13,10 +13,10 @@ import { SurfaceProvider, useSurface } from "../fluid/lib/surface-context"
 import { cn } from "../fluid/lib/utils"
 import { Button } from "./button"
 import { springTimingVars } from "./css-spring"
-import { IconCircleCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleCheck"
-import { IconCircleInfo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleInfo"
-import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle"
-import { IconCircleX } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleX"
+import { IconDone } from "@pixilui/icons/react/done"
+import { IconFailed } from "@pixilui/icons/react/failed"
+import { IconInfo } from "@pixilui/icons/react/info"
+import { IconWarning } from "@pixilui/icons/react/warning"
 import { Spinner } from "./spinner"
 
 const toast = ToastPrimitive.createToastManager()
@@ -172,12 +172,12 @@ function ToastClose({
 function ToastIcon({ type }: { type: string | undefined }) {
   let icon: ReactNode = null
 
-  if (type === "success") icon = <IconCircleCheck aria-hidden="true" className="text-success" />
-  if (type === "info") icon = <IconCircleInfo aria-hidden="true" className="text-info" />
+  if (type === "success") icon = <IconDone aria-hidden="true" className="text-success" />
+  if (type === "info") icon = <IconInfo aria-hidden="true" className="text-info" />
   if (type === "warning") {
-    icon = <IconExclamationTriangle aria-hidden="true" className="text-warning" />
+    icon = <IconWarning aria-hidden="true" className="text-warning" />
   }
-  if (type === "error") icon = <IconCircleX aria-hidden="true" className="text-destructive" />
+  if (type === "error") icon = <IconFailed aria-hidden="true" className="text-destructive" />
   if (type === "loading") icon = <Spinner aria-hidden="true" role={undefined} />
 
   if (!icon) return null
@@ -185,6 +185,7 @@ function ToastIcon({ type }: { type: string | undefined }) {
   return (
     <span
       data-slot="toast-icon"
+      data-pxi-play
       className="flex shrink-0 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4"
     >
       {icon}

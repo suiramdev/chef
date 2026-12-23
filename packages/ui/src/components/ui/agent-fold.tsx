@@ -57,33 +57,6 @@ function AgentFold({
   )
 }
 
-function AgentFoldChevron({
-  turn,
-  className,
-  children,
-}: {
-  turn: number
-  className?: string
-  children: ReactNode
-}) {
-  const { open } = useContext(FoldContext)
-  const snap = useFoldSnap()
-
-  return (
-    <motion.span
-      aria-hidden="true"
-      className={cn("inline-flex shrink-0 items-center justify-center", className)}
-      initial={false}
-      animate={{ rotate: open ? turn : 0 }}
-      transition={
-        snap ? { duration: 0 } : open ? spring.fast : { ...spring.fast.exit, ease: "easeIn" }
-      }
-    >
-      {children}
-    </motion.span>
-  )
-}
-
 function FoldBody({
   panelProps,
   children,
@@ -146,4 +119,4 @@ function AgentFoldPanel({
 
 const AgentFoldTrigger = CollapsiblePrimitive.Trigger
 
-export { AgentFold, AgentFoldChevron, AgentFoldPanel, AgentFoldTrigger, useFoldSnap }
+export { AgentFold, AgentFoldPanel, AgentFoldTrigger, useFoldSnap }

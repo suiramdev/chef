@@ -1,10 +1,3 @@
-import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
-import { IconCloudDownload } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCloudDownload";
-import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
-import { IconFolderOpen } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolderOpen";
-import { IconPencilLine } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencilLine";
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import type { InstalledSkill, MarketplaceCatalog, SkillCatalog } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Badge } from "@chef/ui/components/badge";
@@ -17,6 +10,13 @@ import {
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconCloudDownload } from "@pixilui/icons/react/cloud-download";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconEdit } from "@pixilui/icons/react/edit";
+import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
+import { IconMore } from "@pixilui/icons/react/more";
+import { IconRegenerate } from "@pixilui/icons/react/regenerate";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -96,7 +96,7 @@ function AddSkillMenu({ skillsCli }: { skillsCli: SkillCatalog["skillsCli"] | un
     <>
       <DropdownMenu>
         <DropdownMenuTrigger render={<Button type="button" variant="outline" />}>
-          <IconPlusMedium data-icon="inline-start" aria-hidden="true" />
+          <IconAdd data-icon="inline-start" aria-hidden="true" />
           Add skill
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-60">
@@ -113,7 +113,7 @@ function AddSkillMenu({ skillsCli }: { skillsCli: SkillCatalog["skillsCli"] | un
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => setAdding("write")}>
-            <IconPencilLine aria-hidden="true" />
+            <IconEdit aria-hidden="true" />
             Write a skill
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -401,7 +401,7 @@ function UpdateAll({
       {updating ? (
         <Spinner data-icon="inline-start" aria-hidden />
       ) : (
-        <IconArrowRotateClockwise data-icon="inline-start" aria-hidden="true" />
+        <IconRegenerate data-icon="inline-start" aria-hidden="true" />
       )}
       {updating ? "Updating…" : "Update all from skills.sh"}
     </Button>
@@ -488,7 +488,7 @@ export function InstalledEntryMenu({
             />
           }
         >
-          <IconDotGrid1x3Horizontal aria-hidden="true" />
+          <IconMore aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-48">
           {folder && (
@@ -505,7 +505,7 @@ export function InstalledEntryMenu({
           )}
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" onClick={() => setRemoving(true)}>
-            <IconTrashCan aria-hidden="true" />
+            <IconDelete aria-hidden="true" />
             Remove…
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -556,7 +556,7 @@ function OwnSkill({ skill, cliMissing }: { skill: InstalledSkill; cliMissing: bo
   return (
     <EntryRow
       layout="list"
-      media={<EntryIcon icon={IconPencilLine} />}
+      media={<EntryIcon icon={IconEdit} />}
       name={skill.name}
       badges={
         skill.source.type === "skills.sh" ? (
@@ -604,11 +604,11 @@ function OwnSkill({ skill, cliMissing }: { skill: InstalledSkill; cliMissing: bo
             />
           }
         >
-          <IconDotGrid1x3Horizontal aria-hidden="true" />
+          <IconMore aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-44">
           <DropdownMenuItem variant="destructive" onClick={() => setRemoving(true)}>
-            <IconTrashCan aria-hidden="true" />
+            <IconDelete aria-hidden="true" />
             {fromSkillsSh ? "Remove…" : "Delete…"}
           </DropdownMenuItem>
         </DropdownMenuContent>

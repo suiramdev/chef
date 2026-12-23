@@ -1,6 +1,6 @@
-import { IconCircleCheck } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleCheck";
-import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
 import { Badge } from "@chef/ui/components/badge";
+import { IconDone } from "@pixilui/icons/react/done";
+import { IconWarning } from "@pixilui/icons/react/warning";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect } from "storybook/test";
 
@@ -57,11 +57,11 @@ export const WithIcons: Story = {
   render: () => (
     <div className="flex flex-wrap items-center gap-2">
       <Badge variant="secondary">
-        <IconCircleCheck data-icon="inline-start" />
+        <IconDone data-icon="inline-start" />
         Verified
       </Badge>
       <Badge variant="destructive">
-        <IconExclamationTriangle data-icon="inline-start" />
+        <IconWarning data-icon="inline-start" />
         Expired
       </Badge>
       <Badge variant="outline">12 unread</Badge>

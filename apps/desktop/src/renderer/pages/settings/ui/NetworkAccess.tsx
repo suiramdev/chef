@@ -1,6 +1,3 @@
-import { IconExclamationCircle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationCircle";
-import { IconLock } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLock";
-import { IconSignalTower } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSignalTower";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -16,6 +13,9 @@ import { Input } from "@chef/ui/components/input";
 import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Switch } from "@chef/ui/components/switch";
+import { IconLock } from "@pixilui/icons/react/lock";
+import { IconRadioTower } from "@pixilui/icons/react/radio-tower";
+import { IconWarning } from "@pixilui/icons/react/warning";
 import { type ReactNode, useId, useState } from "react";
 
 import type { RemoteAccessAdapter } from "../api/remote-access";
@@ -40,7 +40,7 @@ import { SettingsCard } from "./SettingsLayout";
 function FieldError({ id, children }: { id: string; children: string }) {
   return (
     <p id={id} role="alert" className="mt-1.5 flex gap-1.5 text-xs text-destructive">
-      <IconExclamationCircle aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+      <IconWarning aria-hidden="true" className="mt-px size-3.5 shrink-0" />
       <span>{withCommand(children)}</span>
     </p>
   );
@@ -261,7 +261,7 @@ export function NetworkAccess({
             aria-hidden="true"
             className="grid size-8 shrink-0 place-items-center rounded-md border bg-muted/40 text-muted-foreground [&_svg]:size-4"
           >
-            <IconSignalTower />
+            <IconRadioTower />
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
@@ -442,7 +442,7 @@ export function NetworkAccess({
         <AlertDialogContent className="data-[size=default]:sm:max-w-125">
           <AlertDialogHeader>
             <AlertDialogMedia>
-              <IconSignalTower className="text-diff-modified-foreground" />
+              <IconRadioTower className="text-diff-modified-foreground" />
             </AlertDialogMedia>
             <AlertDialogTitle>Stop listening on the network?</AlertDialogTitle>
             <AlertDialogDescription>{warning}</AlertDialogDescription>

@@ -1,10 +1,3 @@
-import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp";
-import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
-import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
-import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
-import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
-import { IconPlusSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusSmall";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import { defaultDraftTitle, type Draft, type Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -35,6 +28,13 @@ import { Kbd } from "@chef/ui/components/kbd";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconArrowUp } from "@pixilui/icons/react/arrow-up";
+import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconForward } from "@pixilui/icons/react/forward";
+import { IconNote } from "@pixilui/icons/react/note";
+import { IconSearch } from "@pixilui/icons/react/search";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   Fragment,
@@ -55,7 +55,7 @@ import { DraftEditor, type DraftEditorHandle } from "./DraftEditor";
 
 type DraftMenuAction = {
   label: string;
-  Icon: typeof IconNoteText;
+  Icon: typeof IconNote;
   destructive?: boolean;
   separated?: boolean;
   onSelect(): void;
@@ -256,10 +256,7 @@ function DraftGroups({
                   aria-controls={`draft-launched-${group.project.id}`}
                   onClick={() => toggleLaunched(group.project.id)}
                 >
-                  <IconChevronDownSmall
-                    aria-hidden="true"
-                    className={open ? "" : "-rotate-90 rtl:rotate-90"}
-                  />
+                  <IconForward aria-hidden="true" className="rtl:-scale-x-100" />
                   {`Launched ${group.launched.length}`}
                 </Button>
                 {open && (
@@ -294,11 +291,11 @@ function NewDraftButton({
         disabled={busy || projects.length === 0}
         {...props}
       >
-        <IconPlusSmall aria-hidden="true" />
+        <IconAdd aria-hidden="true" />
       </Button>
     ) : (
       <Button size="sm" disabled={busy || projects.length === 0} {...props}>
-        <IconPlusSmall aria-hidden="true" />
+        <IconAdd aria-hidden="true" />
         New draft
       </Button>
     );
@@ -420,7 +417,7 @@ export function DraftsPage() {
       missionId !== null && snapshot?.missions.some((mission) => mission.id === missionId);
 
     return [
-      { label: "Open", Icon: IconNoteText, onSelect: () => select(draft) },
+      { label: "Open", Icon: IconNote, onSelect: () => select(draft) },
       { label: "Launch", Icon: IconArrowUp, onSelect: () => launch(draft) },
       ...(hasMission
         ? [
@@ -433,7 +430,7 @@ export function DraftsPage() {
         : []),
       {
         label: "Delete",
-        Icon: IconTrashCan,
+        Icon: IconDelete,
         destructive: true,
         separated: true,
         onSelect: () => {
@@ -484,7 +481,7 @@ export function DraftsPage() {
         <div className="px-3 pb-2">
           <InputGroup>
             <InputGroupAddon>
-              <IconMagnifyingGlass aria-hidden="true" />
+              <IconSearch aria-hidden="true" />
             </InputGroupAddon>
             <InputGroupInput
               ref={filter}
@@ -562,7 +559,7 @@ export function DraftsPage() {
               <Empty>
                 <EmptyHeader>
                   <EmptyMedia variant="icon">
-                    <IconNoteText />
+                    <IconNote />
                   </EmptyMedia>
                   <EmptyTitle>
                     {projects.length === 0

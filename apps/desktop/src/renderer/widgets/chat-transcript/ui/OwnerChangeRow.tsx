@@ -1,6 +1,6 @@
-import { IconArrowShareRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowShareRight";
 import { defaultAgentName } from "@chef/domain";
 import { Marker, MarkerContent, MarkerIcon } from "@chef/ui/components/marker";
+import { IconHandoff } from "@pixilui/icons/react/handoff";
 import { Link } from "@tanstack/react-router";
 import { Match } from "effect";
 import { memo, type ReactNode } from "react";
@@ -49,7 +49,7 @@ export const OwnerChangeRow = memo(function OwnerChangeRow({
   return (
     <Marker role="note">
       <MarkerIcon>
-        <IconArrowShareRight />
+        <IconHandoff />
       </MarkerIcon>
       <MarkerContent className="whitespace-pre-wrap">
         {lead} {target}

@@ -1,8 +1,3 @@
-import { IconArrowUndoUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUndoUp";
-import { IconBrain } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBrain";
-import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
-import { IconGraduateCap } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconGraduateCap";
-import { IconListBullets } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconListBullets";
 import { type AgentChange, agentChangeLabel } from "@chef/domain";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
@@ -14,6 +9,11 @@ import {
 import { Spinner } from "@chef/ui/components/spinner";
 import type { DiffFileInput, FileDiffOptions } from "@pierre/diffs";
 import { MultiFileDiff } from "@pierre/diffs/react";
+import { IconAiBrain } from "@pixilui/icons/react/ai-brain";
+import { IconBulletList } from "@pixilui/icons/react/bullet-list";
+import { IconEducation } from "@pixilui/icons/react/education";
+import { IconForward } from "@pixilui/icons/react/forward";
+import { IconUndo } from "@pixilui/icons/react/undo";
 import { useTheme } from "next-themes";
 import { memo, useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -27,7 +27,7 @@ type Load =
   | { status: "error"; message: string }
   | { status: "ready"; change: AgentChange };
 
-const icons = { rule: IconListBullets, memory: IconBrain, skill: IconGraduateCap };
+const icons = { rule: IconBulletList, memory: IconAiBrain, skill: IconEducation };
 
 function fileName(change: Pick<AgentChange, "kind" | "target">): string {
   if (change.kind === "rule") return "Instructions";
@@ -123,10 +123,7 @@ export const AgentLearnedRow = memo(function AgentLearnedRow({ entry }: { entry:
           <span className={`min-w-0 truncate ${undone ? "line-through" : ""}`}>
             {entry.change.summary}
           </span>
-          <IconChevronRight
-            aria-hidden="true"
-            className={`size-4 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
-          />
+          <IconForward aria-hidden="true" className="size-4 shrink-0" />
         </CollapsibleTrigger>
         {undone && (
           <Badge variant="outline" className="shrink-0">
@@ -159,7 +156,7 @@ export const AgentLearnedRow = memo(function AgentLearnedRow({ entry }: { entry:
                   disabled={undoing}
                   onClick={() => void undo()}
                 >
-                  {undoing ? <Spinner /> : <IconArrowUndoUp aria-hidden="true" />}
+                  {undoing ? <Spinner /> : <IconUndo aria-hidden="true" />}
                   Undo
                 </Button>
               )}

@@ -1,11 +1,3 @@
-import { IconArrowLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowLeft";
-import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
-import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
-import { IconChainLink1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChainLink1";
-import { IconChevronBottom } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronBottom";
-import { IconChevronTop } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronTop";
-import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
-import { IconPencil } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencil";
 import type { ForgeItemTarget } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -15,6 +7,14 @@ import {
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconArrowLeft } from "@pixilui/icons/react/arrow-left";
+import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
+import { IconChevronUp } from "@pixilui/icons/react/chevron-up";
+import { IconDisclosure } from "@pixilui/icons/react/disclosure";
+import { IconEdit } from "@pixilui/icons/react/edit";
+import { IconLink } from "@pixilui/icons/react/link";
+import { IconMore } from "@pixilui/icons/react/more";
+import { IconRegenerate } from "@pixilui/icons/react/regenerate";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
@@ -105,10 +105,10 @@ export function ItemTopBar({
             {`${position.index + 1} of ${position.total}`}
           </span>
           <Neighbour itemId={position.previous} label="Previous item">
-            <IconChevronTop aria-hidden="true" />
+            <IconChevronUp aria-hidden="true" />
           </Neighbour>
           <Neighbour itemId={position.next} label="Next item">
-            <IconChevronBottom aria-hidden="true" />
+            <IconDisclosure aria-hidden="true" />
           </Neighbour>
         </div>
       )}
@@ -126,23 +126,23 @@ export function ItemTopBar({
         <DropdownMenuTrigger
           render={<Button variant="ghost" size="icon-sm" aria-label="More actions" />}
         >
-          <IconDotGrid1x3Horizontal aria-hidden="true" />
+          <IconMore aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">
           {onEdit && (
             <DropdownMenuItem onClick={onEdit}>
-              <IconPencil aria-hidden="true" />
+              <IconEdit aria-hidden="true" />
               Edit title and description
             </DropdownMenuItem>
           )}
           {url && (
             <DropdownMenuItem onClick={() => copyText(url, "Link copied")}>
-              <IconChainLink1 aria-hidden="true" />
+              <IconLink aria-hidden="true" />
               Copy link
             </DropdownMenuItem>
           )}
           <DropdownMenuItem disabled={loading} onClick={onRefresh}>
-            <IconArrowRotateClockwise aria-hidden="true" />
+            <IconRegenerate aria-hidden="true" />
             Refresh
           </DropdownMenuItem>
         </DropdownMenuContent>

@@ -1,11 +1,11 @@
 "use client"
 
 import * as React from "react"
-import { IconArrowRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRight"
-import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall"
+import { IconArrowRight } from "@pixilui/icons/react/arrow-right"
+import { IconDisclosure } from "@pixilui/icons/react/disclosure"
 
 import { cn } from "../fluid/lib/utils"
-import { AgentFold, AgentFoldChevron, AgentFoldPanel, AgentFoldTrigger } from "./agent-fold"
+import { AgentFold, AgentFoldPanel, AgentFoldTrigger } from "./agent-fold"
 
 function AgentExchange({ className, ...props }: React.ComponentProps<typeof AgentFold>) {
   return (
@@ -44,9 +44,7 @@ function AgentExchangeTrigger({
       <span data-slot="agent-exchange-summary" className="min-w-0 truncate">
         {children}
       </span>
-      <AgentFoldChevron turn={180}>
-        <IconChevronDownSmall className="size-4 text-muted-foreground transition-colors duration-80 group-hover/trigger:text-foreground group-aria-expanded/trigger:text-foreground" />
-      </AgentFoldChevron>
+      <IconDisclosure className="size-4 shrink-0 text-muted-foreground transition-colors duration-80 group-hover/trigger:text-foreground group-aria-expanded/trigger:text-foreground" />
     </AgentFoldTrigger>
   )
 }

@@ -77,6 +77,19 @@ function remoteMetadata(
   );
 }
 
+function safeAvatarUrl(url: string | null): string | null {
+  return parseUrl(url ?? "").pipe(
+    Option.filter((avatar) => avatar.protocol === "https:" && !avatar.username && !avatar.password),
+    Option.map((avatar) => {
+      avatar.search = "";
+      avatar.hash = "";
+
+      return avatar.href;
+    }),
+    Option.getOrNull,
+  );
+}
+
 export function inspectRepository(
   input: string,
   knownProvider?: ForgeProvider,
@@ -135,24 +148,11 @@ export function inspectRepository(
       yield* attempt(() => repositoryFromForge(knownProvider, forgeUrl)).pipe(Effect.option),
     );
 
-    const safeAvatarUrl = parseUrl(metadata?.avatarUrl ?? "").pipe(
-      Option.filter(
-        (avatar) => avatar.protocol === "https:" && !avatar.username && !avatar.password,
-      ),
-      Option.map((avatar) => {
-        avatar.search = "";
-        avatar.hash = "";
-
-        return avatar.href;
-      }),
-      Option.getOrNull,
-    );
-
     return {
       ...repository,
       provider: knownProvider,
       owner: metadata?.owner ?? repository.owner,
-      avatarUrl: safeAvatarUrl,
+      avatarUrl: safeAvatarUrl(metadata?.avatarUrl ?? null),
     };
   });
 
@@ -181,4 +181,27 @@ export function inspectRepository(
           new RepositoryError("Enter the absolute path to a local Git repository.", "source"),
         ),
   );
+}
+
+export function followRename(
+  repository: RepositoryLocation,
+): Effect.Effect<RepositoryLocation, unknown> {
+  return Effect.gen(function* () {
+    const { provider, remoteUrl } = repository;
+
+    if (!provider || !remoteUrl) return repository;
+    const url = new URL(remoteUrl);
+    const found = yield* attempt(() => repositoryFromForge(provider, url));
+    const subfolders = glabSubfolders(yield* attempt(() => readGlabHosts()));
+    const origin = Option.getOrUndefined(parseForgeRemote(remoteUrl, subfolders));
+    const renamed =
+      origin && `${origin.owner}/${origin.name}`.toLowerCase() !== found.fullName.toLowerCase();
+
+    return {
+      ...repository,
+      remoteUrl: renamed ? `${found.url}.git` : remoteUrl,
+      owner: found.owner,
+      avatarUrl: safeAvatarUrl(found.avatarUrl),
+    };
+  });
 }

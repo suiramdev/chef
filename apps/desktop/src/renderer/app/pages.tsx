@@ -1,15 +1,15 @@
-import { IconAgent } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgent";
-import { IconChatBubble7 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChatBubble7";
-import { IconCompassRound } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCompassRound";
-import { IconDevices } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDevices";
-import { IconEditSmall1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEditSmall1";
-import { IconNoteText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNoteText";
-import { IconPieChart1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPieChart1";
-import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
-import { IconRecord } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconRecord";
-import { IconSettingsGear2 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSettingsGear2";
-import { IconStore1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconStore1";
 import { botAvatar } from "@chef/domain";
+import { IconAgent } from "@pixilui/icons/react/agent";
+import { IconChat } from "@pixilui/icons/react/chat";
+import { IconCompass } from "@pixilui/icons/react/compass";
+import { IconEdit } from "@pixilui/icons/react/edit";
+import { IconIssue } from "@pixilui/icons/react/issue";
+import { IconNote } from "@pixilui/icons/react/note";
+import { IconPieChart } from "@pixilui/icons/react/pie-chart";
+import { IconPullRequest } from "@pixilui/icons/react/pull-request";
+import { IconResponsive } from "@pixilui/icons/react/responsive";
+import { IconSettings } from "@pixilui/icons/react/settings";
+import { IconStore } from "@pixilui/icons/react/store";
 
 import { AgentPage } from "../pages/agent";
 import { AnalyticsPage } from "../pages/analytics";
@@ -214,25 +214,25 @@ export function PageIcon({ match }: { match: PageMatch }) {
 
   const Icon =
     match.routeId === "/"
-      ? IconEditSmall1
+      ? IconEdit
       : match.routeId === "/missions/$missionId"
-        ? IconChatBubble7
+        ? IconChat
         : match.routeId.startsWith("/contributions")
           ? match.routeId === "/contributions/$itemId" &&
             forgeItemTab(match.params.itemId).kind === "issue"
-            ? IconRecord
+            ? IconIssue
             : IconPullRequest
           : match.routeId === "/drafts"
-            ? IconNoteText
+            ? IconNote
             : match.routeId === "/analytics"
-              ? IconPieChart1
+              ? IconPieChart
               : match.routeId.startsWith("/marketplace")
-                ? IconStore1
+                ? IconStore
                 : match.routeId === "/settings/devices"
-                  ? IconDevices
+                  ? IconResponsive
                   : match.routeId.startsWith("/settings")
-                    ? IconSettingsGear2
-                    : IconCompassRound;
+                    ? IconSettings
+                    : IconCompass;
 
   return <Icon aria-hidden="true" className="size-3.5 shrink-0" />;
 }

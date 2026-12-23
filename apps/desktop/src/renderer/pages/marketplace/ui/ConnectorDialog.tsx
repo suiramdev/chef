@@ -1,5 +1,3 @@
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import { type McpExposure, type McpServer, mcpDescriptionLimit } from "@chef/domain";
 import type { McpTransportInput } from "@chef/protocol";
 import { Button } from "@chef/ui/components/button";
@@ -31,6 +29,8 @@ import {
 } from "@chef/ui/components/select";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Textarea } from "@chef/ui/components/textarea";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconDelete } from "@pixilui/icons/react/delete";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -620,7 +620,7 @@ function SecretRows({
                 aria-label={rowName ? `Remove ${rowName}` : copy.unnamed}
                 onClick={() => remove(row.key)}
               >
-                <IconTrashCan aria-hidden="true" />
+                <IconDelete aria-hidden="true" />
               </Button>
             </div>
             {rowProblem && <FieldError>{rowProblem.message}</FieldError>}
@@ -636,7 +636,7 @@ function SecretRows({
           disabled={disabled}
           onClick={add}
         >
-          <IconPlusMedium data-icon="inline-start" aria-hidden="true" />
+          <IconAdd data-icon="inline-start" aria-hidden="true" />
           {copy.add}
         </Button>
       </div>

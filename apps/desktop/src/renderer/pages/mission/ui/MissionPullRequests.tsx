@@ -1,10 +1,3 @@
-import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
-import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
-import { IconBranch } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBranch";
-import { IconCircleMinus } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleMinus";
-import { IconCircleX } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCircleX";
-import { IconMergeConflict } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMergeConflict";
-import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import type { Project, PullRequest, Repository, Mission, WorkspacePullRequest } from "@chef/domain";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
@@ -18,8 +11,14 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@chef/ui/components/item";
-import { Spinner } from "@chef/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
+import { IconFailed } from "@pixilui/icons/react/failed";
+import { IconGitBranch } from "@pixilui/icons/react/git-branch";
+import { IconMergeConflict } from "@pixilui/icons/react/merge-conflict";
+import { IconMinusCircle } from "@pixilui/icons/react/minus-circle";
+import { IconPullRequest } from "@pixilui/icons/react/pull-request";
+import { IconRegenerate } from "@pixilui/icons/react/regenerate";
 import { useId, useState } from "react";
 
 import { changeRequestReference, forgeCopy } from "../../../shared/lib/forge-copy";
@@ -85,7 +84,7 @@ function FoundRow({
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
             {showRepository && <span>{repository.name}</span>}
             <span className="inline-flex min-w-0 items-center gap-1 font-mono">
-              <IconBranch aria-hidden="true" className="size-3 shrink-0" />
+              <IconGitBranch aria-hidden="true" className="size-3 shrink-0" />
               <span className="truncate">{pullRequest.headBranch}</span>
               <span aria-hidden="true">→</span>
               <span className="sr-only">into</span>
@@ -150,11 +149,11 @@ function WorkspaceRow({
     <Item role="listitem" variant="outline" size="sm">
       <ItemMedia variant="icon" className="self-start">
         {result.status === "unavailable" ? (
-          <IconCircleX aria-hidden="true" className="text-destructive" />
+          <IconFailed aria-hidden="true" className="text-destructive" />
         ) : result.status === "none" ? (
           <IconPullRequest aria-hidden="true" className="text-muted-foreground" />
         ) : (
-          <IconCircleMinus aria-hidden="true" className="text-muted-foreground" />
+          <IconMinusCircle aria-hidden="true" className="text-muted-foreground" />
         )}
       </ItemMedia>
       <ItemContent className="min-w-0">
@@ -162,7 +161,7 @@ function WorkspaceRow({
           <span className="truncate">{name}</span>
           {entry.branch && (
             <span className="inline-flex min-w-0 items-center gap-1 font-mono text-xs font-normal text-muted-foreground">
-              <IconBranch aria-hidden="true" className="size-3 shrink-0" />
+              <IconGitBranch aria-hidden="true" className="size-3 shrink-0" />
               <span className="truncate">{entry.branch}</span>
             </span>
           )}
@@ -235,16 +234,13 @@ export function MissionPullRequests({
                 variant="ghost"
                 size="icon-xs"
                 aria-label={`Refresh ${copy.request}`}
+                aria-busy={state.loading}
                 disabled={state.loading}
                 onClick={state.refresh}
               />
             }
           >
-            {state.loading ? (
-              <Spinner aria-hidden="true" />
-            ) : (
-              <IconArrowRotateClockwise aria-hidden="true" />
-            )}
+            <IconRegenerate aria-hidden="true" />
           </TooltipTrigger>
           <TooltipContent>{`Refresh from ${copy.name}`}</TooltipContent>
         </Tooltip>

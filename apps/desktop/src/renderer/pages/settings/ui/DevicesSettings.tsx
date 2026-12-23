@@ -1,7 +1,7 @@
-import { IconDevices } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDevices";
-import { IconQrCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconQrCode";
 import { Button } from "@chef/ui/components/button";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconQrCode } from "@pixilui/icons/react/qr-code";
+import { IconResponsive } from "@pixilui/icons/react/responsive";
 import { useState } from "react";
 
 import { useDesktopState } from "../../../shared/api";
@@ -62,7 +62,7 @@ export function DevicesSettings() {
       >
         {access.devices.length === 0 ? (
           <div className="flex items-center gap-3 rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">
-            <IconDevices aria-hidden="true" className="size-4 shrink-0" />
+            <IconResponsive aria-hidden="true" className="size-4 shrink-0" />
             {access.listener.state === "off" ? (
               <span>
                 No device yet. Turn on{" "}

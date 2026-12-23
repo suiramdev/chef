@@ -1,11 +1,3 @@
-import { IconAgent } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgent";
-import { IconAiTokens } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAiTokens";
-import { IconBrain } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBrain";
-import { IconClock } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconClock";
-import { IconDollar } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDollar";
-import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
-import { IconForkCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconForkCode";
-import { IconLayoutRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconLayoutRight";
 import type { Mission, Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -17,6 +9,15 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@chef/ui/
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Separator } from "@chef/ui/components/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { IconAgent } from "@pixilui/icons/react/agent";
+import { IconAiBrain } from "@pixilui/icons/react/ai-brain";
+import { IconDollar } from "@pixilui/icons/react/dollar";
+import { IconElapsed } from "@pixilui/icons/react/elapsed";
+import { IconGitFork } from "@pixilui/icons/react/git-fork";
+import { IconMore } from "@pixilui/icons/react/more";
+import { IconServer } from "@pixilui/icons/react/server";
+import { IconSidebarRight } from "@pixilui/icons/react/sidebar-right";
+import { IconTokens } from "@pixilui/icons/react/tokens";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
@@ -52,6 +53,7 @@ export function MissionHeader({
   sidebarOpen: boolean;
   onSidebarOpenChange(open: boolean): void;
 }) {
+  const { server } = useDesktopState();
   const [open, setOpen] = useState(false);
   const menu = useMissionMenu(mission, () => setOpen(false));
 
@@ -83,6 +85,15 @@ export function MissionHeader({
       {mission.number !== undefined && (
         <span className="shrink-0 font-mono text-xs text-muted-foreground">M-{mission.number}</span>
       )}
+      {server && (
+        <span
+          title={`This mission runs on ${server.name}`}
+          className="flex min-w-0 items-center gap-1 px-1 text-xs text-muted-foreground"
+        >
+          <IconServer aria-hidden="true" className="size-3.5 shrink-0" />
+          <span className="truncate">{server.name}</span>
+        </span>
+      )}
       <Tooltip>
         <TooltipTrigger
           render={
@@ -98,7 +109,7 @@ export function MissionHeader({
             />
           }
         >
-          <IconLayoutRight aria-hidden="true" />
+          <IconSidebarRight aria-hidden="true" />
         </TooltipTrigger>
         <TooltipContent>{sidebarOpen ? "Hide sidebar" : "Show sidebar"}</TooltipContent>
       </Tooltip>
@@ -158,7 +169,7 @@ function MissionDetails({
                   <Button type="button" variant="ghost" size="icon-sm" aria-label="More actions" />
                 }
               >
-                <IconDotGrid1x3Horizontal aria-hidden="true" />
+                <IconMore aria-hidden="true" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44">
                 <MissionDropdownMenuItems mission={mission} menu={menu} />
@@ -177,7 +188,7 @@ function MissionDetails({
             </DetailRow>
           )}
           {tokens !== null && (
-            <DetailRow Icon={IconAiTokens} label="Tokens">
+            <DetailRow Icon={IconTokens} label="Tokens">
               {tokens}
             </DetailRow>
           )}
@@ -236,7 +247,7 @@ function ModelRow({ mission }: { mission: Mission }) {
     noEffort || effort === null ? null : effort === "auto" ? autoEffortLabel : effortLabels[effort];
 
   return (
-    <DetailRow Icon={IconBrain} label="Model">
+    <DetailRow Icon={IconAiBrain} label="Model">
       <span className="truncate" title={name}>
         {name}
       </span>
@@ -255,7 +266,7 @@ function ParentRow({ mission }: { mission: Mission }) {
   if (!parent) return null;
 
   return (
-    <DetailRow Icon={IconForkCode} label="Started by">
+    <DetailRow Icon={IconGitFork} label="Started by">
       <Link
         to="/missions/$missionId"
         params={{ missionId: parent.id }}
@@ -280,7 +291,7 @@ function CreatedRow({ mission }: { mission: Mission }) {
   const elapsed = formatCompactRelativeTime(createdAt, now);
 
   return (
-    <DetailRow Icon={IconClock} label="Created">
+    <DetailRow Icon={IconElapsed} label="Created">
       <time dateTime={createdAt} title={formatFullDate(createdAt)}>
         {elapsed === "now" ? "Just now" : `${elapsed} ago`}
       </time>

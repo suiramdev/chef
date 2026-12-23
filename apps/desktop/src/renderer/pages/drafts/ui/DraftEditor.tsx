@@ -1,10 +1,3 @@
-import { IconArrowLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowLeft";
-import { IconArrowUp } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUp";
-import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
-import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
-import { IconFolder1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFolder1";
-import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import {
   defaultDraftTitle,
   draftTitleLimit,
@@ -22,6 +15,13 @@ import {
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { IconAi } from "@pixilui/icons/react/ai";
+import { IconArrowLeft } from "@pixilui/icons/react/arrow-left";
+import { IconArrowUp } from "@pixilui/icons/react/arrow-up";
+import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconForward } from "@pixilui/icons/react/forward";
+import { IconKnowledge } from "@pixilui/icons/react/knowledge";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
 
@@ -421,9 +421,9 @@ export function DraftEditor({
           aria-label="Breadcrumb"
           className="flex min-w-0 flex-1 items-center gap-1 px-1 text-sm text-muted-foreground"
         >
-          <IconFolder1 aria-hidden="true" className="size-4 shrink-0" />
+          <IconKnowledge aria-hidden="true" className="size-4 shrink-0" />
           <span className="max-w-40 truncate">{project.name}</span>
-          <IconChevronRight aria-hidden="true" className="size-3.5 shrink-0" />
+          <IconForward aria-hidden="true" className="size-3.5 shrink-0" />
           <span aria-current="page" className="truncate text-foreground">
             {shownTitle}
           </span>
@@ -442,7 +442,7 @@ export function DraftEditor({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={openAsk}
               >
-                <IconSparklesTwo aria-hidden="true" />
+                <IconAi aria-hidden="true" />
                 Ask AI
               </Button>
             }
@@ -468,7 +468,7 @@ export function DraftEditor({
                 aria-label={`Delete draft ${shownTitle}`}
                 onClick={() => setConfirmDelete(true)}
               >
-                <IconTrashCan aria-hidden="true" />
+                <IconDelete aria-hidden="true" />
               </Button>
             }
           />

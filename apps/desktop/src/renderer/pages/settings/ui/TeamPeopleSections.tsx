@@ -1,7 +1,3 @@
-import { IconEmail1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconEmail1";
-import { IconUser } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconUser";
-import { IconUserAdd } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconUserAdd";
-import { IconUserRemove } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconUserRemove";
 import type { Invite, Member, MemberRole } from "@chef/protocol/team";
 import {
   AlertDialog,
@@ -23,6 +19,10 @@ import {
   SelectValue,
 } from "@chef/ui/components/select";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconMail } from "@pixilui/icons/react/mail";
+import { IconUser } from "@pixilui/icons/react/user";
+import { IconUserAdd } from "@pixilui/icons/react/user-add";
+import { IconUserRemove } from "@pixilui/icons/react/user-remove";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -242,7 +242,7 @@ function InviteRow({ invite, manage, act }: { invite: Invite; manage: boolean; a
   return (
     <li aria-label={invite.email}>
       <SettingsRow
-        icon={<IconEmail1 />}
+        icon={<IconMail />}
         title={<span className="break-all">{invite.email}</span>}
         description={`${roleLabels[invite.role]} · Expires ${day.format(new Date(invite.expiresAt))}`}
       >

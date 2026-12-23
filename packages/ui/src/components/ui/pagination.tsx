@@ -1,9 +1,9 @@
 "use client"
 
 import * as React from "react"
-import { IconChevronLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronLeft"
-import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight"
-import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal"
+import { IconBack } from "@pixilui/icons/react/back"
+import { IconForward } from "@pixilui/icons/react/forward"
+import { IconMore } from "@pixilui/icons/react/more"
 
 import { FluidHoverHighlight } from "../fluid/fluid-hover-highlight"
 import { useFluidHover } from "../fluid/hooks/use-fluid-hover"
@@ -156,7 +156,7 @@ function PaginationPrevious({
       className={className}
       {...props}
     >
-      <IconChevronLeft data-icon="inline-start" />
+      <IconBack data-icon="inline-start" />
       <span className="hidden sm:block">{text}</span>
     </PaginationLink>
   )
@@ -170,7 +170,7 @@ function PaginationNext({
   return (
     <PaginationLink aria-label="Go to next page" size="default" className={className} {...props}>
       <span className="hidden sm:block">{text}</span>
-      <IconChevronRight data-icon="inline-end" />
+      <IconForward data-icon="inline-end" />
     </PaginationLink>
   )
 }
@@ -190,7 +190,7 @@ function PaginationEllipsis({ className, ...props }: React.ComponentProps<"span"
       )}
       {...props}
     >
-      <IconDotGrid1x3Horizontal />
+      <IconMore />
       <span className="sr-only">More pages</span>
     </span>
   )

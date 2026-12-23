@@ -1,7 +1,3 @@
-import { IconArchive } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArchive";
-import { IconArrowRotateCounterClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateCounterClockwise";
-import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import type { Project } from "@chef/domain";
 import {
   AlertDialog,
@@ -24,6 +20,10 @@ import {
 import { Field, FieldLabel } from "@chef/ui/components/field";
 import { Input } from "@chef/ui/components/input";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconArchive } from "@pixilui/icons/react/archive";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconMore } from "@pixilui/icons/react/more";
+import { IconUndo } from "@pixilui/icons/react/undo";
 import { useNavigate } from "@tanstack/react-router";
 import { useId, useState, type FormEvent } from "react";
 import { toast } from "sonner";
@@ -75,12 +75,12 @@ export function ProjectMenu({ project }: { project: Project }) {
             />
           }
         >
-          <IconDotGrid1x3Horizontal aria-hidden="true" />
+          <IconMore aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-48">
           {archived ? (
             <DropdownMenuItem onClick={() => void setProjectArchived(project, false)}>
-              <IconArrowRotateCounterClockwise aria-hidden="true" />
+              <IconUndo aria-hidden="true" />
               Restore project
             </DropdownMenuItem>
           ) : (
@@ -91,7 +91,7 @@ export function ProjectMenu({ project }: { project: Project }) {
           )}
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" onClick={() => setDialog("delete")}>
-            <IconTrashCan aria-hidden="true" />
+            <IconDelete aria-hidden="true" />
             Delete project…
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -216,7 +216,7 @@ function DeleteProjectDialog({
         <form className="contents" onSubmit={(event) => void remove(event)}>
           <AlertDialogHeader>
             <AlertDialogMedia>
-              <IconTrashCan />
+              <IconDelete />
             </AlertDialogMedia>
             <AlertDialogTitle>Delete “{project.name}”?</AlertDialogTitle>
             <AlertDialogDescription>

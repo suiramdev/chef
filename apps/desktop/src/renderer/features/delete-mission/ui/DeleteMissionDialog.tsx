@@ -1,4 +1,3 @@
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import type { Mission } from "@chef/domain";
 import {
   AlertDialog,
@@ -11,6 +10,7 @@ import {
   AlertDialogTitle,
 } from "@chef/ui/components/alert-dialog";
 import { Button } from "@chef/ui/components/button";
+import { IconDelete } from "@pixilui/icons/react/delete";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { toast } from "sonner";
 
@@ -48,7 +48,7 @@ export function DeleteMissionDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogMedia>
-            <IconTrashCan />
+            <IconDelete />
           </AlertDialogMedia>
           <AlertDialogTitle>Delete “{mission.name}” permanently?</AlertDialogTitle>
           <AlertDialogDescription>

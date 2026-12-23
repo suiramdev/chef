@@ -1,6 +1,3 @@
-import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
-import { IconChevronRightSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRightSmall";
-import { IconPullRequest } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPullRequest";
 import { type PullRequestWakeUp, pullRequestWakeUpSummary } from "@chef/domain";
 import {
   Collapsible,
@@ -8,6 +5,8 @@ import {
   CollapsibleTrigger,
 } from "@chef/ui/components/collapsible";
 import { Marker, MarkerContent, MarkerIcon } from "@chef/ui/components/marker";
+import { IconForward } from "@pixilui/icons/react/forward";
+import { IconPullRequest } from "@pixilui/icons/react/pull-request";
 import { useState } from "react";
 
 export function PullRequestWakeUpRow({
@@ -30,7 +29,9 @@ export function PullRequestWakeUpRow({
             <IconPullRequest />
           </MarkerIcon>
           <MarkerContent>{`${summary}. ${answerer} is on it.`}</MarkerContent>
-          <MarkerIcon>{open ? <IconChevronDownSmall /> : <IconChevronRightSmall />}</MarkerIcon>
+          <MarkerIcon>
+            <IconForward />
+          </MarkerIcon>
         </Marker>
         <CollapsibleContent>
           <Marker>

@@ -395,6 +395,7 @@ function MenuItemRow({
   return (
     <MenuPrimitive.Item
       data-slot={slot}
+      data-pxi
       data-inset={inset}
       data-variant={variant}
       className={mergeClass(rowClass, className)}
@@ -414,6 +415,7 @@ function MenuCheckboxRow({
   return (
     <MenuPrimitive.CheckboxItem
       data-slot={slot}
+      data-pxi
       data-inset={inset}
       className={mergeClass(rowClass, className)}
       {...props}
@@ -446,6 +448,7 @@ function MenuRadioRow({
   return (
     <MenuPrimitive.RadioItem
       data-slot={slot}
+      data-pxi
       data-inset={inset}
       className={mergeClass(rowClass, className)}
       {...props}
@@ -481,6 +484,7 @@ function MenuSubTriggerRow({
   return (
     <MenuPrimitive.SubmenuTrigger
       data-slot={slot}
+      data-pxi
       data-inset={inset}
       className={mergeClass(rowClass, className)}
       {...props}

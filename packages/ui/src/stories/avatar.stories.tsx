@@ -1,4 +1,3 @@
-import { IconCheckmark1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1";
 import {
   Avatar,
   AvatarBadge,
@@ -7,6 +6,7 @@ import {
   AvatarGroupCount,
   AvatarImage,
 } from "@chef/ui/components/avatar";
+import { IconCheck } from "@pixilui/icons/react/check";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 const portrait = `data:image/svg+xml,${encodeURIComponent(
@@ -63,7 +63,7 @@ export const WithBadge: Story = {
     <Avatar {...args}>
       <AvatarFallback>JL</AvatarFallback>
       <AvatarBadge>
-        <IconCheckmark1 />
+        <IconCheck />
       </AvatarBadge>
     </Avatar>
   ),

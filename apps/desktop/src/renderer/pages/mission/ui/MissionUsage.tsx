@@ -1,5 +1,3 @@
-import { IconChevronLeft } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronLeft";
-import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -10,6 +8,8 @@ import {
 import { PopoverDescription, PopoverTitle } from "@chef/ui/components/popover";
 import { Skeleton } from "@chef/ui/components/skeleton";
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
+import { IconBack } from "@pixilui/icons/react/back";
+import { IconForward } from "@pixilui/icons/react/forward";
 import { useEffect, useRef, type CSSProperties, type Ref } from "react";
 
 import type { MissionUsageSummary } from "../../../widgets/chat-transcript";
@@ -156,7 +156,7 @@ export function MissionCostButton({
         </span>
       )}
       {!restoring && state && <span>· {state}</span>}
-      <IconChevronRight aria-hidden="true" />
+      <IconForward aria-hidden="true" />
     </Button>
   );
 }
@@ -205,7 +205,7 @@ export function MissionUsageDetails({
             aria-label="Back to mission details"
             onClick={onBack}
           >
-            <IconChevronLeft aria-hidden="true" />
+            <IconBack aria-hidden="true" />
           </Button>
           <PopoverTitle>Mission usage</PopoverTitle>
         </div>
@@ -295,10 +295,7 @@ export function MissionUsageDetails({
           >
             <span className="flex flex-1 items-center justify-between gap-2">
               More info
-              <IconChevronRight
-                aria-hidden="true"
-                className="size-4 shrink-0 transition-transform duration-200 ease-out in-data-panel-open:rotate-90 motion-reduce:transition-none"
-              />
+              <IconForward aria-hidden="true" className="size-4 shrink-0" />
             </span>
           </CollapsibleTrigger>
           <CollapsibleContent>

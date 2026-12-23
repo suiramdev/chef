@@ -3,7 +3,7 @@
 import * as React from "react"
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
-import { IconSidebarSimpleLeftWide } from "@central-icons-react/round-filled-radius-3-stroke-2/IconSidebarSimpleLeftWide"
+import { IconSidebar } from "@pixilui/icons/react/sidebar"
 import { cva, type VariantProps } from "class-variance-authority"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 
@@ -334,7 +334,7 @@ function SidebarTrigger({
       >
         {children ?? (
           <>
-            <IconSidebarSimpleLeftWide />
+            <IconSidebar />
             <span className="sr-only">Toggle sidebar</span>
           </>
         )}

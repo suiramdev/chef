@@ -1,7 +1,7 @@
-import { IconArrowRotateCounterClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateCounterClockwise";
-import { IconGif } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconGif";
-import { IconImages1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconImages1";
 import { Button } from "@chef/ui/components/button";
+import { IconAddImage } from "@pixilui/icons/react/add-image";
+import { IconGif } from "@pixilui/icons/react/gif";
+import { IconUndo } from "@pixilui/icons/react/undo";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -48,7 +48,7 @@ export function WallpaperSettings() {
 
   return (
     <SettingsRow
-      icon={<IconImages1 />}
+      icon={<IconAddImage />}
       title="Home wallpaper"
       description={
         loading
@@ -58,7 +58,7 @@ export function WallpaperSettings() {
     >
       <div className="flex shrink-0 flex-wrap justify-end gap-2">
         <Button variant="outline" size="sm" disabled={loading} onClick={() => pick("photo")}>
-          <IconImages1 aria-hidden="true" />
+          <IconAddImage aria-hidden="true" />
           Choose photo…
         </Button>
         <Button variant="outline" size="sm" disabled={loading} onClick={() => pick("gif")}>
@@ -73,7 +73,7 @@ export function WallpaperSettings() {
             void reset().catch(() => toast.error("Couldn’t restore the default wallpaper."))
           }
         >
-          <IconArrowRotateCounterClockwise aria-hidden="true" />
+          <IconUndo aria-hidden="true" />
           Restore default
         </Button>
       </div>

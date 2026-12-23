@@ -12,7 +12,8 @@ import type { ReactNode } from "react";
 import { toast } from "sonner";
 
 import { desktop, userMessage } from "../shared/api";
-import { ServerScope, useServerOf } from "./ServerScope";
+import { ServerScope } from "../shared/ui/server-scope";
+import { useServerOf } from "./ServerScope";
 
 function Unavailable({
   title,

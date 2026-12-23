@@ -1,5 +1,3 @@
-import { IconArrowUpRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpRight";
-import { IconBookSimple } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBookSimple";
 import {
   botAvatar,
   type Bot,
@@ -8,6 +6,8 @@ import {
   type WorkspacePullRequest,
 } from "@chef/domain";
 import { DotMatrixStatus, type DotMatrixStatusState } from "@chef/ui/components/dot-matrix-status";
+import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
+import { IconRepository } from "@pixilui/icons/react/repository";
 
 import { useDesktopState } from "../shared/api";
 import { forgeCopy } from "../shared/lib/forge-copy";
@@ -43,7 +43,7 @@ function WorkspaceRow({ repository, workspace, pullRequest }: WorkspaceEntry) {
   const request = pullRequest?.result.status === "found" ? pullRequest.result.pullRequest : null;
   const details = (
     <>
-      <IconBookSimple
+      <IconRepository
         aria-hidden="true"
         className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
       />

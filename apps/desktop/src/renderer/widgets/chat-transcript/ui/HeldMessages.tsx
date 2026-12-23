@@ -1,5 +1,5 @@
-import { IconHourglass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconHourglass";
 import type { HeldMessage, Repository } from "@chef/domain";
+import { IconHourglass } from "@pixilui/icons/react/hourglass";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { mentionedText, unmentionedAttachments } from "./UserMessageText";

@@ -1,6 +1,3 @@
-import { IconArrowRotateClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateClockwise";
-import { IconChevronGrabberVertical } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronGrabberVertical";
-import { IconChevronGrabberVerticalToward } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronGrabberVerticalToward";
 import type {
   DiffSession,
   Project,
@@ -12,6 +9,9 @@ import type {
 import { Button } from "@chef/ui/components/button";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
+import { IconFold } from "@pixilui/icons/react/fold";
+import { IconRegenerate } from "@pixilui/icons/react/regenerate";
+import { IconUnfold } from "@pixilui/icons/react/unfold";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
@@ -467,7 +467,7 @@ function WorkspaceChangesView({
                     disabled={reading || allExpanded}
                     onClick={() => setExpanded(new Set(files.map(fileKey)))}
                   >
-                    <IconChevronGrabberVertical aria-hidden="true" />
+                    <IconUnfold aria-hidden="true" />
                   </Button>
                   <Button
                     type="button"
@@ -478,7 +478,7 @@ function WorkspaceChangesView({
                     disabled={reading || !anyExpanded}
                     onClick={() => setExpanded(new Set())}
                   >
-                    <IconChevronGrabberVerticalToward aria-hidden="true" />
+                    <IconFold aria-hidden="true" />
                   </Button>
                 </div>
               </div>
@@ -577,7 +577,7 @@ function WorkspaceChangesView({
                   disabled={locked}
                   onClick={() => setRefresh((value) => value + 1)}
                 >
-                  <IconArrowRotateClockwise aria-hidden="true" />
+                  <IconRegenerate aria-hidden="true" />
                 </Button>
               }
               onAction={(kind) => void act({ kind })}

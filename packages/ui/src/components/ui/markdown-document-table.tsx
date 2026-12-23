@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall"
+import { IconDisclosure } from "@pixilui/icons/react/disclosure"
 import {
   $convertFromMarkdownString,
   $convertToMarkdownString,
@@ -268,7 +268,7 @@ function TableCellMenu({ anchor }: { anchor: HTMLElement }) {
         style={{ top: cell.top, left: cell.left }}
         className="absolute z-10 flex size-5 items-center justify-center rounded-md bg-background text-muted-foreground shadow-xs ring-1 ring-border outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:text-foreground [&_svg]:size-4"
       >
-        <IconChevronDownSmall aria-hidden="true" />
+        <IconDisclosure aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"

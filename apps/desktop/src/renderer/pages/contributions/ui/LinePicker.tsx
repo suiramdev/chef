@@ -1,9 +1,9 @@
-import { IconBubblePlus } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubblePlus";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
 import { Label } from "@chef/ui/components/label";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@chef/ui/components/popover";
 import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
+import { IconCommentAdd } from "@pixilui/icons/react/comment-add";
 import { useId, useState } from "react";
 
 import { findPatchLine, type PatchLine } from "../lib/patch";
@@ -53,7 +53,7 @@ export function LinePicker({
           />
         }
       >
-        <IconBubblePlus aria-hidden="true" />
+        <IconCommentAdd aria-hidden="true" />
       </PopoverTrigger>
       <PopoverContent align="end" className="w-64">
         <PopoverTitle>Comment on a line</PopoverTitle>

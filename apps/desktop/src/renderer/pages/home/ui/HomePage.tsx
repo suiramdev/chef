@@ -1,12 +1,14 @@
-import { IconCompassRound } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCompassRound";
 import { Button } from "@chef/ui/components/button";
+import { IconCompass } from "@pixilui/icons/react/compass";
 import { Link } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState } from "../../../shared/api";
 import { useWallpaper } from "../../../shared/model";
+import { ServerScope } from "../../../shared/ui/server-scope";
 import { ActivityOverview } from "../../../widgets/activity-overview";
+import { useComposerServer } from "../model/composer-server";
 import { DitherHero } from "./DitherHero";
 import { NewMissionComposer } from "./NewMissionComposer";
 
@@ -39,6 +41,7 @@ function EmptyState({
 export function HomePage({ initialProjectId }: { initialProjectId?: string | null }) {
   const { view } = useDesktopState();
   const { wallpaper } = useWallpaper();
+  const destination = useComposerServer(initialProjectId);
   const selectedProjectId =
     view.status === "ready" &&
     view.snapshot.projects.some(
@@ -60,7 +63,9 @@ export function HomePage({ initialProjectId }: { initialProjectId?: string | nul
   return (
     <div className="relative flex flex-1 flex-col">
       <DitherHero wallpaper={wallpaper} />
-      <NewMissionComposer initialProjectId={initialProjectId} />
+      <ServerScope server={destination.server}>
+        <NewMissionComposer initialProjectId={initialProjectId} destination={destination} />
+      </ServerScope>
       {projects.length > 0 && <ActivityOverview projects={projects} />}
     </div>
   );
@@ -69,7 +74,7 @@ export function HomePage({ initialProjectId }: { initialProjectId?: string | nul
 export function NotFoundPage() {
   return (
     <EmptyState
-      icon={<IconCompassRound />}
+      icon={<IconCompass />}
       title="Page not found"
       description="This destination isn’t available."
       action={

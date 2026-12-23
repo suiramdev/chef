@@ -1,16 +1,16 @@
-import { IconBold } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBold";
-import { IconChainLink1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChainLink1";
-import { IconChecklist } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChecklist";
-import { IconCode } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCode";
-import { IconH1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconH1";
-import { IconItalic } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconItalic";
-import { IconListBullets } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconListBullets";
-import { IconNumberedList } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconNumberedList";
-import { IconOpenQuote1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconOpenQuote1";
 import { Button } from "@chef/ui/components/button";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
 import { Textarea } from "@chef/ui/components/textarea";
+import { IconBold } from "@pixilui/icons/react/bold";
+import { IconBulletList } from "@pixilui/icons/react/bullet-list";
+import { IconChecklist } from "@pixilui/icons/react/checklist";
+import { IconCodeBlock } from "@pixilui/icons/react/code-block";
+import { IconHeading1 } from "@pixilui/icons/react/heading-1";
+import { IconItalic } from "@pixilui/icons/react/italic";
+import { IconLink } from "@pixilui/icons/react/link";
+import { IconNumberList } from "@pixilui/icons/react/number-list";
+import { IconQuoteMark } from "@pixilui/icons/react/quote-mark";
 import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
 import { ResponseMarkdown } from "./markdown";
@@ -52,14 +52,14 @@ function prefixLines(prefix: (index: number) => string) {
 }
 
 const formats: ReadonlyArray<Format> = [
-  { label: "Heading", Icon: IconH1, apply: prefixLines(() => "### ") },
+  { label: "Heading", Icon: IconHeading1, apply: prefixLines(() => "### ") },
   { label: "Bold", key: "b", Icon: IconBold, apply: wrap("**") },
   { label: "Italic", key: "i", Icon: IconItalic, apply: wrap("_") },
-  { label: "Quote", Icon: IconOpenQuote1, apply: prefixLines(() => "> ") },
+  { label: "Quote", Icon: IconQuoteMark, apply: prefixLines(() => "> ") },
   {
     label: "Code",
     key: "e",
-    Icon: IconCode,
+    Icon: IconCodeBlock,
     apply: (value, start, end) =>
       value.slice(start, end).includes("\n")
         ? wrap("```\n", "\n```")(value, start, end)
@@ -68,7 +68,7 @@ const formats: ReadonlyArray<Format> = [
   {
     label: "Link",
     key: "k",
-    Icon: IconChainLink1,
+    Icon: IconLink,
     apply: (value, start, end) => {
       const label = value.slice(start, end) || "text";
       const text = `[${label}](url)`;
@@ -76,10 +76,10 @@ const formats: ReadonlyArray<Format> = [
       return { text, start, end, select: [label.length + 3, label.length + 6] };
     },
   },
-  { label: "Bulleted list", Icon: IconListBullets, apply: prefixLines(() => "- ") },
+  { label: "Bulleted list", Icon: IconBulletList, apply: prefixLines(() => "- ") },
   {
     label: "Numbered list",
-    Icon: IconNumberedList,
+    Icon: IconNumberList,
     apply: prefixLines((index) => `${index + 1}. `),
   },
   { label: "Mission list", Icon: IconChecklist, apply: prefixLines(() => "- [ ] ") },

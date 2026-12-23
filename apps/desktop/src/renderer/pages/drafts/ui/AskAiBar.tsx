@@ -1,13 +1,13 @@
-import { IconArrowRotateCounterClockwise } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowRotateCounterClockwise";
-import { IconCheckmark1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1";
-import { IconCrossMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossMedium";
-import { IconSparklesTwo } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconSparklesTwo";
 import type { Project } from "@chef/domain";
 import type { ImproveDraftCommand } from "@chef/protocol";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
 import { Composer, ComposerControl } from "@chef/ui/components/composer";
 import { Kbd } from "@chef/ui/components/kbd";
+import { IconAi } from "@pixilui/icons/react/ai";
+import { IconCheck } from "@pixilui/icons/react/check";
+import { IconClose } from "@pixilui/icons/react/close";
+import { IconUndo } from "@pixilui/icons/react/undo";
 import { useEffect, useRef, useState } from "react";
 
 import { ModelSelector } from "../../../features/select-model";
@@ -110,13 +110,13 @@ export function AskAiBar({
         <Composer>
           <div className="flex min-h-14 flex-wrap items-center gap-2 px-4 py-2.5">
             <span className="flex min-w-0 flex-1 items-center gap-2 text-sm">
-              <IconCheckmark1 aria-hidden="true" className="size-4 shrink-0 text-chart-2" />
+              <IconCheck aria-hidden="true" className="size-4 shrink-0 text-chart-2" />
               <span className="truncate" role="status">
                 {`Applied “${phase.instruction}” to ${target}${phase.retitled ? " and title" : ""}`}
               </span>
             </span>
             <Button variant="ghost" size="sm" onClick={onUndo}>
-              <IconArrowRotateCounterClockwise aria-hidden="true" />
+              <IconUndo aria-hidden="true" />
               Undo
             </Button>
             <Button ref={done} variant="outline" size="sm" onClick={onClose}>
@@ -156,7 +156,7 @@ export function AskAiBar({
           autoFocus
           header={
             <p className="flex items-center gap-1.5 px-4 pt-3 text-xs text-muted-foreground">
-              <IconSparklesTwo aria-hidden="true" className="size-3.5 text-chart-2" />
+              <IconAi aria-hidden="true" className="size-3.5 text-chart-2" />
               {working ? (
                 <ThinkingShimmer>{`Working on ${target}…`}</ThinkingShimmer>
               ) : (
@@ -181,7 +181,7 @@ export function AskAiBar({
           }
           submit={
             <>
-              <ComposerControl icon={<IconCrossMedium />} aria-label="Close" onClick={onClose} />
+              <ComposerControl icon={<IconClose />} aria-label="Close" onClick={onClose} />
               <PromptSubmit
                 mode={working ? "stop" : "send"}
                 label={working ? "Stop" : "Ask AI"}

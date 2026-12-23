@@ -1,7 +1,3 @@
-import { IconChevronDownMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownMedium";
-import { IconChevronTopMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronTopMedium";
-import { IconCrossMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCrossMedium";
-import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
 import {
   InputGroup,
   InputGroupAddon,
@@ -9,6 +5,10 @@ import {
   InputGroupInput,
   InputGroupText,
 } from "@chef/ui/components/input-group";
+import { IconChevronUp } from "@pixilui/icons/react/chevron-up";
+import { IconClose } from "@pixilui/icons/react/close";
+import { IconDisclosure } from "@pixilui/icons/react/disclosure";
+import { IconSearch } from "@pixilui/icons/react/search";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { findText, highlightMatches, matchFrom, matchInView, revealMatch } from "./find-text";
@@ -125,7 +125,7 @@ export function FindBar({
     >
       <InputGroup size="compact">
         <InputGroupAddon>
-          <IconMagnifyingGlass aria-hidden="true" />
+          <IconSearch aria-hidden="true" />
         </InputGroupAddon>
         <InputGroupInput
           ref={input}
@@ -155,7 +155,7 @@ export function FindBar({
             disabled={ranges.length === 0}
             onClick={() => move(-1)}
           >
-            <IconChevronTopMedium aria-hidden="true" />
+            <IconChevronUp aria-hidden="true" />
           </InputGroupButton>
           <InputGroupButton
             size="icon-xs"
@@ -163,14 +163,14 @@ export function FindBar({
             disabled={ranges.length === 0}
             onClick={() => move(1)}
           >
-            <IconChevronDownMedium aria-hidden="true" />
+            <IconDisclosure aria-hidden="true" />
           </InputGroupButton>
           <InputGroupButton
             size="icon-xs"
             aria-label="Close search"
             onClick={() => onClose(ranges[index])}
           >
-            <IconCrossMedium aria-hidden="true" />
+            <IconClose aria-hidden="true" />
           </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>

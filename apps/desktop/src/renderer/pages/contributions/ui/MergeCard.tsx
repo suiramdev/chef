@@ -1,5 +1,3 @@
-import { IconChevronDownSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronDownSmall";
-import { IconMerged } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMerged";
 import type { PullRequestCheck, PullRequestMergeMethod } from "@chef/domain";
 import {
   AlertDialog,
@@ -20,6 +18,8 @@ import {
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
 import { Spinner } from "@chef/ui/components/spinner";
+import { IconDisclosure } from "@pixilui/icons/react/disclosure";
+import { IconGitMerge } from "@pixilui/icons/react/git-merge";
 import { useId, useState, type ReactNode } from "react";
 
 import { userMessage } from "../../../shared/api";
@@ -176,7 +176,7 @@ function MergeButton({
           aria-describedby={reason ? `${id}-reason` : undefined}
           onClick={() => setConfirming(true)}
         >
-          <IconMerged aria-hidden="true" data-icon="inline-start" />
+          <IconGitMerge aria-hidden="true" data-icon="inline-start" />
           {method ? mergeLabels[method] : "Merge"}
         </Button>
         {allowed.length > 1 && (
@@ -191,7 +191,7 @@ function MergeButton({
                 />
               }
             >
-              <IconChevronDownSmall aria-hidden="true" />
+              <IconDisclosure aria-hidden="true" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-64">
               <DropdownMenuRadioGroup

@@ -2,8 +2,8 @@
 
 import * as React from "react"
 import { Command as CommandPrimitive } from "cmdk"
-import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass"
-import { IconCheckmark1 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconCheckmark1"
+import { IconCheck } from "@pixilui/icons/react/check"
+import { IconSearch } from "@pixilui/icons/react/search"
 
 import { cn } from "../fluid/lib/utils"
 import { KeyCaps } from "../fluid/lib/key-cap"
@@ -73,7 +73,7 @@ function CommandInput({
         compact ? "h-10 gap-2 px-3" : "h-12 gap-2.5 px-4",
       )}
     >
-      <IconMagnifyingGlass
+      <IconSearch
         aria-hidden="true"
         className={cn(
           "shrink-0 text-muted-foreground transition-colors duration-80 group-focus-within/command-input:text-foreground",
@@ -189,6 +189,7 @@ function CommandItem({
   return (
     <CommandPrimitive.Item
       data-slot="command-item"
+      data-pxi
       className={cn(
         "group/command-item relative flex shrink-0 cursor-pointer items-center text-muted-foreground outline-hidden select-none",
         size.control,
@@ -206,7 +207,7 @@ function CommandItem({
     >
       {children}
       {hasShortcut(children) ? null : (
-        <IconCheckmark1
+        <IconCheck
           aria-hidden="true"
           className="ml-auto opacity-0 group-data-[checked=true]/command-item:opacity-100"
         />

@@ -1,5 +1,5 @@
-import { IconArrowShareRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowShareRight";
 import { botAvailableIn, type Bot, type Mission } from "@chef/domain";
+import { IconHandoff } from "@pixilui/icons/react/handoff";
 import type { ComponentType, ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -82,7 +82,7 @@ export function MissionsHandOffSubmenu({
   return (
     <Sub>
       <SubTrigger>
-        <IconArrowShareRight aria-hidden="true" />
+        <IconHandoff aria-hidden="true" />
         {label}
       </SubTrigger>
       <SubContent className="w-60">

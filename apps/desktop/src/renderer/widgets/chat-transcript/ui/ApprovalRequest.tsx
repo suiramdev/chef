@@ -1,12 +1,3 @@
-import { IconAgent } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconAgent";
-import { IconBubbleQuestion } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconBubbleQuestion";
-import { IconChevronRightSmall } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRightSmall";
-import { IconConsole } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconConsole";
-import { IconExclamationTriangle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconExclamationTriangle";
-import { IconFileText } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconFileText";
-import { IconMagnifyingGlass } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconMagnifyingGlass";
-import { IconPencilLine } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPencilLine";
-import { IconShield } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconShield";
 import type { ThreadEvent } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Checkbox } from "@chef/ui/components/checkbox";
@@ -20,6 +11,15 @@ import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Spinner } from "@chef/ui/components/spinner";
 import { Elevated } from "@chef/ui/fluid/elevated";
+import { IconAgent } from "@pixilui/icons/react/agent";
+import { IconEdit } from "@pixilui/icons/react/edit";
+import { IconFile } from "@pixilui/icons/react/file";
+import { IconForward } from "@pixilui/icons/react/forward";
+import { IconGuardrail } from "@pixilui/icons/react/guardrail";
+import { IconQuestion } from "@pixilui/icons/react/question";
+import { IconSearch } from "@pixilui/icons/react/search";
+import { IconTerminal } from "@pixilui/icons/react/terminal";
+import { IconWarning } from "@pixilui/icons/react/warning";
 import { Effect, Option, Schema } from "effect";
 import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent } from "react";
 
@@ -49,10 +49,10 @@ const ToolInput = Schema.fromJsonString(
 type Icon = ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" }>;
 
 const tools: Array<{ names: string[]; title: string; icon: Icon }> = [
-  { names: ["Bash"], title: "Run command", icon: IconConsole },
-  { names: ["Edit", "Write"], title: "Edit file", icon: IconPencilLine },
-  { names: ["Read"], title: "Read file", icon: IconFileText },
-  { names: ["Grep", "Glob"], title: "Search files", icon: IconMagnifyingGlass },
+  { names: ["Bash"], title: "Run command", icon: IconTerminal },
+  { names: ["Edit", "Write"], title: "Edit file", icon: IconEdit },
+  { names: ["Read"], title: "Read file", icon: IconFile },
+  { names: ["Grep", "Glob"], title: "Search files", icon: IconSearch },
 ];
 
 function LabelText({ text }: { text: string }) {
@@ -231,10 +231,10 @@ export function ApprovalRequest({
   const toolInput = Option.getOrUndefined(Schema.decodeUnknownOption(ToolInput)(approval.input));
   const known = tools.find((tool) => tool.names.includes(approval.toolName));
   const { title, icon: ToolIcon } = questions.length
-    ? { title: "The agent has a question", icon: IconBubbleQuestion }
+    ? { title: "The agent has a question", icon: IconQuestion }
     : delegation
       ? { title: "Approve a delegated mission", icon: IconAgent }
-      : (known ?? { title: `Use ${approval.toolName}`, icon: IconShield });
+      : (known ?? { title: `Use ${approval.toolName}`, icon: IconGuardrail });
 
   const target =
     toolInput?.command ??
@@ -283,7 +283,7 @@ export function ApprovalRequest({
       </header>
       {approval.reason && !questions.length && (
         <p className="flex items-start gap-1.5 text-xs leading-5 text-destructive">
-          <IconExclamationTriangle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+          <IconWarning aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
           <span>
             <span className="sr-only">Why Chef asks: </span>
             {approval.reason}
@@ -349,11 +349,7 @@ export function ApprovalRequest({
         <CollapsibleTrigger
           render={<Button type="button" variant="ghost" size="xs" className="-ml-1.5" />}
         >
-          <IconChevronRightSmall
-            aria-hidden="true"
-            data-icon="inline-start"
-            className="transition-transform duration-150 ease-out in-data-panel-open:rotate-90 motion-reduce:transition-none"
-          />
+          <IconForward aria-hidden="true" data-icon="inline-start" />
           Request details
         </CollapsibleTrigger>
         <CollapsibleContent>

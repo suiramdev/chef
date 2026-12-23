@@ -1,5 +1,5 @@
-import { IconChevronRight } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChevronRight";
 import { ToggleGroup, ToggleGroupItem } from "@chef/ui/components/toggle-group";
+import { IconForward } from "@pixilui/icons/react/forward";
 import { useId, type ComponentType, type ReactNode } from "react";
 
 export { SettingsCard, SettingsRow } from "../../../shared/ui/settings-card";
@@ -111,5 +111,5 @@ export const settingsLinkRow =
   "block transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
 export function SettingsRowChevron() {
-  return <IconChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />;
+  return <IconForward aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />;
 }

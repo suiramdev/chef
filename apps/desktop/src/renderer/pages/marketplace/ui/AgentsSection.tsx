@@ -1,8 +1,3 @@
-import { IconArrowUpCircle } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconArrowUpCircle";
-import { IconChatBubble7 } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconChatBubble7";
-import { IconDotGrid1x3Horizontal } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconDotGrid1x3Horizontal";
-import { IconPlusMedium } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconPlusMedium";
-import { IconTrashCan } from "@central-icons-react/round-outlined-radius-3-stroke-2/IconTrashCan";
 import { type Bot, botAvatar, type MarketplaceAgent, type MarketplaceCatalog } from "@chef/domain";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
@@ -13,6 +8,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconArrowUpCircle } from "@pixilui/icons/react/arrow-up-circle";
+import { IconChat } from "@pixilui/icons/react/chat";
+import { IconDelete } from "@pixilui/icons/react/delete";
+import { IconMore } from "@pixilui/icons/react/more";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -44,7 +44,7 @@ export function MarketplaceAgents({ search }: { search: SectionSearch }) {
       installedCount={agents.length}
       add={
         <Button type="button" variant="outline" onClick={addAgent}>
-          <IconPlusMedium data-icon="inline-start" aria-hidden="true" />
+          <IconAdd data-icon="inline-start" aria-hidden="true" />
           New agent
         </Button>
       }
@@ -277,7 +277,7 @@ export function AgentMenu({
             />
           }
         >
-          <IconDotGrid1x3Horizontal aria-hidden="true" />
+          <IconMore aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-48">
           {update && (
@@ -287,12 +287,12 @@ export function AgentMenu({
             </DropdownMenuItem>
           )}
           <DropdownMenuItem render={<Link to="/agents/$agentId" params={{ agentId: bot.id }} />}>
-            <IconChatBubble7 aria-hidden="true" />
+            <IconChat aria-hidden="true" />
             Message
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" onClick={() => setRemoving(true)}>
-            <IconTrashCan aria-hidden="true" />
+            <IconDelete aria-hidden="true" />
             Remove…
           </DropdownMenuItem>
         </DropdownMenuContent>
