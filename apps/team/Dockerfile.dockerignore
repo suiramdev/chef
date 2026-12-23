@@ -1,0 +1,17 @@
+**/node_modules
+**/dist
+**/out
+**/.turbo
+**/storybook-static
+**/test-results
+**/playwright-report
+.chef-dev
+.git
+apps/desktop/**
+!apps/desktop/package.json
+apps/mobile/**
+!apps/mobile/package.json
+apps/e2e/**
+!apps/e2e/package.json
+packages/ui/**
+!packages/ui/package.json

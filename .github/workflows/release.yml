@@ -18,6 +18,10 @@ on:
       - apps/daemon/install.sh
       - apps/daemon/tooling/**
       - apps/desktop/tooling/**
+      - tooling/bundle-node.mjs
+      - tooling/native-modules.mjs
+      - tooling/package-program.mjs
+      - tooling/runtime-packages.mjs
 
 permissions:
   contents: read

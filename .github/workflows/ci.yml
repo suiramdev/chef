@@ -62,6 +62,10 @@ jobs:
         working-directory: apps/daemon
         run: bun test
 
+      - name: Team host tests
+        working-directory: apps/team
+        run: bun run test
+
       - name: Client runtime tests
         run: bun run --cwd packages/client-runtime test
 
