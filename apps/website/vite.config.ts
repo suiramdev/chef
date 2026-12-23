@@ -26,7 +26,7 @@ const linkPreview: Plugin = {
       property("og:image:height", "630"),
       property(
         "og:image:alt",
-        "Chef 0.1 is here. A desktop app for working with coding agents on your own projects.",
+        "Cook up your next feature. A desktop app for working with coding agents on your own projects.",
       ),
     ];
   },

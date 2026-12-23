@@ -28,8 +28,7 @@ It needs two settings, once: in Settings > Pages, set the source to **GitHub Act
 
 ## Update for a release
 
-- The download links always point to the latest release, so they need no change.
-- Change the version in `vite.config.ts` and `public/og.png`, which shows it too.
+Nothing to change: the download links always point to the latest release, and nothing on the page names a version.
 
 ## Pictures
 
