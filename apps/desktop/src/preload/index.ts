@@ -2,7 +2,13 @@ import type { AgentAccountLogin, TerminalEvent } from "@chef/domain";
 import type { Command, DaemonEnvironment, Push, Reply, Snapshot } from "@chef/protocol";
 import { contextBridge, ipcRenderer } from "electron";
 
-import type { TeamEntry, TeamMembership, TeamOffer } from "../main/team";
+import type {
+  TeamAction,
+  TeamActionResult,
+  TeamEntry,
+  TeamMembership,
+  TeamOffer,
+} from "../main/team";
 
 type ConnectionState = {
   connected: boolean;
@@ -87,6 +93,8 @@ contextBridge.exposeInMainWorld("chef", {
     ipcRenderer.invoke("chef:inspect-team", addressOrLink),
   enterTeam: (entry: TeamEntry): Promise<TeamMembership> =>
     ipcRenderer.invoke("chef:enter-team", entry),
+  actOnTeam: (action: TeamAction): Promise<TeamActionResult> =>
+    ipcRenderer.invoke("chef:team-action", action),
   cancelTeamEntry: (): Promise<void> => ipcRenderer.invoke("chef:cancel-team-entry"),
   linkServerToTeam: (serverId: string): Promise<Reply> =>
     ipcRenderer.invoke("chef:link-server-to-team", serverId),

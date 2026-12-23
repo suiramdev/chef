@@ -2,11 +2,21 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
 
+import { UUID } from "@chef/domain";
 import {
   Admission,
   type GitHubIntent,
   Invite,
+  InviteCreated,
   InviteDetails,
+  inviteLink,
+  InviteList,
+  type InviteRequest,
+  type Member,
+  MemberEmail,
+  MemberList,
+  MemberRole,
+  type MemberRoleRequest,
   parseInviteLink,
   SignedIn,
   SignInMethod,
@@ -54,6 +64,31 @@ export type TeamOffer = {
   readonly signInMethods: ReadonlyArray<SignInMethod>;
   readonly invite: Invite | null;
 };
+
+export type TeamPeople = {
+  readonly members: ReadonlyArray<Member>;
+  readonly invites: ReadonlyArray<Invite>;
+  readonly offersGitHub: boolean;
+};
+
+export type TeamActionResult = {
+  readonly people: TeamPeople;
+  readonly inviteLink: string | null;
+};
+
+export const TeamAction = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("list") }),
+  Schema.Struct({ type: Schema.Literal("invite"), email: MemberEmail, role: MemberRole }),
+  Schema.Struct({ type: Schema.Literal("revoke-invite"), inviteId: UUID }),
+  Schema.Struct({ type: Schema.Literal("set-role"), memberId: UUID, role: MemberRole }),
+  Schema.Struct({ type: Schema.Literal("remove-member"), memberId: UUID }),
+  Schema.Struct({ type: Schema.Literal("connect-github") }),
+  Schema.Struct({ type: Schema.Literal("disconnect-github") }),
+]);
+
+export type TeamAction = typeof TeamAction.Type;
+
+export const decodeTeamAction = Schema.decodeUnknownSync(TeamAction);
 
 const Text = Schema.String.check(Schema.isMaxLength(2048));
 
@@ -146,6 +181,14 @@ export class TeamConnection {
     return this.membership();
   }
 
+  act(action: TeamAction): Promise<TeamActionResult> {
+    return this.authorized(async (address, token) => {
+      const created = await this.apply(address, token, action);
+
+      return { inviteLink: created, people: await this.people(address, token) };
+    });
+  }
+
   async inspect(addressOrLink: string): Promise<TeamOffer> {
     const link = parseInviteLink(addressOrLink);
 
@@ -177,20 +220,13 @@ export class TeamConnection {
     this.assertCanEnter();
 
     const address = teamHostUrl(entry.address);
-    const entering = new AbortController();
-    const join = async () => {
+
+    await this.cancellable(async (signal) => {
       const info = await teamHostInfo(address);
-      const signedIn = await this.signIn(address, entry, entering.signal);
+      const signedIn = await this.signIn(address, entry, signal);
 
       this.assertCanEnter();
       await this.keep(address, info, signedIn);
-    };
-
-    this.entering?.abort();
-    this.entering = entering;
-
-    await join().finally(() => {
-      if (this.entering === entering) this.entering = null;
     });
 
     const joined = this.membership();
@@ -226,6 +262,106 @@ export class TeamConnection {
 
   close(): void {
     this.cancelEntry();
+  }
+
+  private cancellable<A>(run: (signal: AbortSignal) => Promise<A>): Promise<A> {
+    const entering = new AbortController();
+
+    this.entering?.abort();
+    this.entering = entering;
+
+    return run(entering.signal).finally(() => {
+      if (this.entering === entering) this.entering = null;
+    });
+  }
+
+  private apply(address: string, token: string, action: TeamAction): Promise<string | null> {
+    return Match.value(action).pipe(
+      Match.withReturnType<Promise<string | null>>(),
+      Match.when({ type: "list" }, () => Promise.resolve(null)),
+      Match.when({ type: "invite" }, async ({ email, role }) => {
+        const body: typeof InviteRequest.Type = { email, role };
+        const { secret } = await callTeam(address, InviteCreated, {
+          method: "POST",
+          path: "/v1/invites",
+          token,
+          body,
+        });
+
+        return inviteLink(address, secret);
+      }),
+      Match.when({ type: "revoke-invite" }, async ({ inviteId }) => {
+        await callTeam(address, InviteList, {
+          method: "DELETE",
+          path: `/v1/invites/${inviteId}`,
+          token,
+        });
+
+        return null;
+      }),
+      Match.when({ type: "set-role" }, async ({ memberId, role }) => {
+        const body: typeof MemberRoleRequest.Type = { role };
+
+        await callTeam(address, MemberList, {
+          method: "PATCH",
+          path: `/v1/members/${memberId}`,
+          token,
+          body,
+        });
+
+        return null;
+      }),
+      Match.when({ type: "remove-member" }, async ({ memberId }) => {
+        await callTeam(address, MemberList, {
+          method: "DELETE",
+          path: `/v1/members/${memberId}`,
+          token,
+        });
+
+        return null;
+      }),
+      Match.when({ type: "connect-github" }, () =>
+        this.cancellable(async (signal) => {
+          await signInWithGitHub({
+            url: address,
+            intent: { type: "connect" },
+            deviceName: deviceName(),
+            token,
+            signal,
+            openBrowser: this.options.openBrowser,
+          });
+
+          return null;
+        }),
+      ),
+      Match.when({ type: "disconnect-github" }, async () => {
+        await callTeam(address, TeamSession, {
+          method: "DELETE",
+          path: "/v1/session/github",
+          token,
+        });
+
+        return null;
+      }),
+      Match.exhaustive,
+    );
+  }
+
+  private async people(address: string, token: string): Promise<TeamPeople> {
+    const [session, { members }, { invites }, { signInMethods }] = await Promise.all([
+      callTeam(address, TeamSession, { method: "GET", path: "/v1/session", token }),
+      callTeam(address, MemberList, { method: "GET", path: "/v1/members", token }),
+      callTeam(address, InviteList, { method: "GET", path: "/v1/invites", token }),
+      teamHostInfo(address),
+    ]);
+
+    await this.keepSession(token, session);
+
+    return {
+      members,
+      invites,
+      offersGitHub: signInMethods.some((method) => method.type === "github"),
+    };
   }
 
   private assertCanEnter(): void {

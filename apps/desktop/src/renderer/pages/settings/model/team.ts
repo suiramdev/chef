@@ -1,7 +1,15 @@
 import type { TeamLink } from "@chef/protocol";
 import { useCallback, useEffect, useState } from "react";
 
-import { type ServerInfo, team, type TeamMembership, userMessage } from "../../../shared/api";
+import {
+  type ServerInfo,
+  team,
+  type TeamAction,
+  type TeamActionResult,
+  type TeamMembership,
+  type TeamPeople,
+  userMessage,
+} from "../../../shared/api";
 
 export type TeamLoad =
   | { readonly status: "loading" }
@@ -50,6 +58,52 @@ export function useTeam(): { load: TeamLoad; refresh(): Promise<void> } {
 }
 
 export const roleLabels = { admin: "Admin", member: "Member" } as const;
+
+export const roleChoices = [
+  { value: "member", label: roleLabels.member },
+  { value: "admin", label: roleLabels.admin },
+] as const;
+
+export type PeopleLoad =
+  | { readonly status: "loading" }
+  | { readonly status: "failed"; readonly message: string }
+  | { readonly status: "ready"; readonly people: TeamPeople };
+
+export type ActOnTeam = (action: TeamAction) => Promise<TeamActionResult>;
+
+export function useTeamPeople(readable: boolean): { load: PeopleLoad; act: ActOnTeam } {
+  const [load, setLoad] = useState<PeopleLoad>({ status: "loading" });
+
+  const list = useCallback(
+    () =>
+      team.act({ type: "list" }).then(
+        ({ people }) => setLoad({ status: "ready", people }),
+        (cause: unknown) => setLoad({ status: "failed", message: userMessage(cause) }),
+      ),
+    [],
+  );
+
+  useEffect(() => {
+    if (readable) void list();
+  }, [readable, list]);
+
+  const act = useCallback<ActOnTeam>(
+    async (action) => {
+      const result = await team.act(action).catch(async (cause: unknown) => {
+        await list();
+
+        throw cause;
+      });
+
+      setLoad({ status: "ready", people: result.people });
+
+      return result;
+    },
+    [list],
+  );
+
+  return { load, act };
+}
 
 export function useJoinedTeam(): TeamMembership | null {
   const [membership, setMembership] = useState<TeamMembership | null>(null);
