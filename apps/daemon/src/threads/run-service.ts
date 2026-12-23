@@ -8,6 +8,7 @@ import {
   type ThreadRunContext,
 } from "@chef/database";
 import type {
+  ApprovalMode,
   Author,
   Bot,
   ThreadEvent,
@@ -19,7 +20,13 @@ import type {
   MissionActivity,
   WaitingApproval,
 } from "@chef/domain";
-import { agentMessageStopReason, defaultAgentName, messageContext } from "@chef/domain";
+import {
+  agentMessageStopReason,
+  defaultAgentName,
+  messageContext,
+  strictestApprovalMode,
+  threadApprovalMode,
+} from "@chef/domain";
 import { Effect } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
@@ -93,7 +100,7 @@ export interface RunServiceDependencies {
   readonly agentMessages?: AgentMessageDelivery;
 }
 
-const leaseOwner = (run: LiveRun): LiveRun => (run.delegator ? leaseOwner(run.delegator) : run);
+const agentRun = (run: LiveRun): LiveRun => (run.delegator ? agentRun(run.delegator) : run);
 
 export class RunService {
   private readonly runs = new Map<string, LiveRun>();
@@ -144,6 +151,7 @@ export class RunService {
       run: (threadId) => this.runs.get(threadId),
       emit: (run, events) => this.emit(run, events),
       lease: (run) => this.lease(run),
+      mode: (run) => this.currentApprovalMode(run),
       waitingAfter: dependencies.waiting?.after,
       waiting: (run, approvalId, ask) => {
         if (run.mission) dependencies.waiting?.report(run, approvalId, ask);
@@ -569,6 +577,18 @@ export class RunService {
     void run.finished.catch((cause: unknown) => this.callbacks.reportError(cause));
   }
 
+  private async currentApprovalMode(run: LiveRun): Promise<ApprovalMode> {
+    const { agent } = agentRun(run);
+    const [settings, bot] = await Promise.all([
+      this.database.threadSettings(),
+      agent?.botId ? this.database.bot(agent.botId) : null,
+    ]);
+
+    if (bot?.approvalMode === "ask") return "ask";
+
+    return strictestApprovalMode(run.approvalMode, threadApprovalMode(settings));
+  }
+
   private async owner(mission: Mission): Promise<Bot | null> {
     if (mission.ownerBotId === null) return null;
 
@@ -737,7 +757,7 @@ export class RunService {
     if (!run.mission) return null;
     const missionId = run.mission.id;
     const holder = this.leases.get(missionId);
-    const owner = leaseOwner(run);
+    const owner = agentRun(run);
 
     if (holder === owner) return null;
     if (holder === undefined && !run.ended && !owner.ended) {

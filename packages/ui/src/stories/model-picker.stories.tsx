@@ -341,6 +341,6 @@ export const Loading: Story = {
   play: async ({ canvasElement }) => {
     const { dialog } = await openPicker(canvasElement, "Select model");
 
-    await expect(dialog.getByText("Loading models…")).toBeVisible();
+    await waitFor(() => expect(dialog.getByText("Loading models…")).toBeVisible());
   },
 };

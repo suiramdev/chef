@@ -96,7 +96,7 @@ export const defaultAgentName = "Pi";
 export const nameList = (names: ReadonlyArray<string>): string =>
   names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)!}`;
 
-export const agentAvatarIds = [
+export const avatarPresetIds = [
   "chef",
   "fox",
   "pup",
@@ -123,21 +123,64 @@ export const agentAvatarIds = [
   "octopus",
 ] as const;
 
-export const AgentAvatarId = Schema.Literals(agentAvatarIds);
+export const AvatarPresetId = Schema.Literals(avatarPresetIds);
+
+export type AvatarPresetId = typeof AvatarPresetId.Type;
+
+export const avatarShapes = [
+  "circle",
+  "halfCircle",
+  "triangle",
+  "square",
+  "diamond",
+  "pentagon",
+  "hexagon",
+  "pill",
+] as const;
+
+export type AvatarShape = (typeof avatarShapes)[number];
+
+export const avatarEyes = [
+  "round",
+  "lean",
+  "wide",
+  "wink",
+  "odd",
+  "sleepy",
+  "sly",
+  "angry",
+] as const;
+
+export type AvatarEyes = (typeof avatarEyes)[number];
+
+export const CustomAvatarId = Schema.TemplateLiteral([
+  Schema.Literals(avatarShapes),
+  "-",
+  Schema.String,
+  "-",
+  Schema.Literals(avatarEyes),
+]).check(Schema.isPattern(/^[a-zA-Z]+-[0-9a-f]{6}-[a-z]+$/));
+
+export type CustomAvatarId = typeof CustomAvatarId.Type;
+
+export const AgentAvatarId = Schema.Union([AvatarPresetId, CustomAvatarId]);
 
 export type AgentAvatarId = typeof AgentAvatarId.Type;
 
-export const piAvatar: AgentAvatarId = "chef";
+export const piAvatar = "chef" satisfies AvatarPresetId;
 
-export const botAvatarIds = agentAvatarIds.filter((id) => id !== piAvatar);
+const botPresetIds = avatarPresetIds.filter((id) => id !== piAvatar);
 
-export function botAvatar(bot: { readonly id: string; readonly avatar: AgentAvatarId | null }) {
+export function botAvatar(bot: {
+  readonly id: string;
+  readonly avatar: AgentAvatarId | null;
+}): AgentAvatarId {
   if (bot.avatar) return bot.avatar;
   let hash = 0;
 
   for (const character of bot.id) hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
 
-  return botAvatarIds[hash % botAvatarIds.length]!;
+  return botPresetIds[hash % botPresetIds.length]!;
 }
 
 export const HarnessId = Schema.Literals(["pi"]);
@@ -349,6 +392,10 @@ export const defaultThreadSettings: ThreadSettings = {
 
 export function threadApprovalMode(settings: ThreadSettings): ApprovalMode {
   return settings.approvalMode ?? "auto";
+}
+
+export function strictestApprovalMode(left: ApprovalMode, right: ApprovalMode): ApprovalMode {
+  return ApprovalMode.literals.find((mode) => mode === left || mode === right) ?? "ask";
 }
 
 export function threadGenerativeUi(settings: ThreadSettings): GenerativeUiMode {

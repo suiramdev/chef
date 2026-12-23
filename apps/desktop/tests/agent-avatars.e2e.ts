@@ -7,11 +7,11 @@ const speaksAsDev = (request: PiModelRequest) =>
   request.kind === "conversation" &&
   request.messages.some((message) => messageText(message).includes("You are Dev, "));
 
-test("an agent's beast comes alive in the sidebar and on its page, follows what the agent is doing, and holds still under reduced motion or without WebGL", async () => {
+test("an agent's avatar comes alive in the sidebar and on its page, follows what the agent is doing, and holds still under reduced motion or without WebGL", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     pi.server.script(
-      (request) => speaksAsDev(request) && lastUserText(request).includes("fixture:beast"),
+      (request) => speaksAsDev(request) && lastUserText(request).includes("fixture:avatar"),
       () => ({ chunks: ["Stirring ", { hold: "stirring" }, "done."] }),
     );
 
@@ -54,7 +54,7 @@ test("an agent's beast comes alive in the sidebar and on its page, follows what 
       .getByLabel("Message", { exact: true })
       .click();
 
-    await window.keyboard.type("stir the pot fixture:beast");
+    await window.keyboard.type("stir the pot fixture:avatar");
     await window.keyboard.press("Enter");
     await pi.server.waiting("stirring");
 
@@ -62,13 +62,13 @@ test("an agent's beast comes alive in the sidebar and on its page, follows what 
     await expect(title.locator("[data-mood]")).toHaveAttribute("data-mood", "working");
     await expect(portrait).toHaveAttribute("data-mood", "working");
 
-    await desktop.screenshot(test.info().outputPath("agent-beast-working.png"));
+    await desktop.screenshot(test.info().outputPath("agent-avatar-working.png"));
     pi.server.release("stirring");
 
     await expect(portrait).toHaveAttribute("data-mood", "finished", { timeout: 30_000 });
     await expect(devRow.locator("[data-mood]")).toHaveAttribute("data-mood", "idle");
 
-    await desktop.screenshot(test.info().outputPath("agent-beast-finished.png"));
+    await desktop.screenshot(test.info().outputPath("agent-avatar-finished.png"));
     await window.emulateMedia({ reducedMotion: "reduce" });
 
     await expect(window.locator("canvas[data-live]")).toHaveCount(0);

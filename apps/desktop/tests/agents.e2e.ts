@@ -101,14 +101,14 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     await expect(name).toHaveValue("Baker");
 
-    const avatars = adding.getByRole("radiogroup", { name: "Avatar", exact: true });
-    const chosen = avatars.getByRole("radio", { checked: true });
+    const shapes = adding.getByRole("radiogroup", { name: "Shape", exact: true });
+    const colors = adding.getByRole("radiogroup", { name: "Color", exact: true });
+    const preview = adding.locator('[data-mood="idle"] [data-slot="agent-avatar"]');
 
-    await expect(chosen).toHaveCount(1);
+    await expect(shapes.getByRole("radio", { checked: true })).toHaveCount(1);
+    await expect(colors.getByRole("radio", { checked: true })).toHaveCount(1);
 
-    const suggested = await chosen
-      .locator('[data-slot="agent-avatar"]')
-      .getAttribute("data-avatar");
+    const suggested = await preview.getAttribute("data-avatar");
 
     expect(starterAvatars, "a new agent starts with an avatar nobody wears").not.toContain(
       suggested,
@@ -116,14 +116,21 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     await adding.getByRole("button", { name: "Random", exact: true }).click();
 
-    await expect(chosen.locator('[data-slot="agent-avatar"]')).not.toHaveAttribute(
-      "data-avatar",
-      suggested ?? "",
-    );
+    await expect(preview).not.toHaveAttribute("data-avatar", suggested ?? "");
 
-    await avatars.getByRole("radio", { name: "Cat", exact: true }).click();
+    await shapes.getByRole("radio", { name: "Triangle", exact: true }).click();
+    await window.keyboard.press("ArrowLeft");
+    await colors.getByRole("radio", { name: "Mustard", exact: true }).click();
 
-    await expect(chosen).toHaveAccessibleName("Cat");
+    await expect(shapes.getByRole("radio", { checked: true })).toHaveAccessibleName("Half circle");
+    await expect(colors.getByRole("radio", { checked: true })).toHaveAccessibleName("Mustard");
+    await expect(preview).toHaveAttribute("data-avatar", /^halfCircle-edbe32-/);
+
+    await desktop.screenshot(test.info().outputPath("agent-new-identity-swatch.png"));
+    await adding.getByLabel("Custom color", { exact: true }).fill("#1d2b53");
+
+    await expect(preview).toHaveAttribute("data-avatar", /^halfCircle-1d2b53-/);
+    await expect(colors.getByRole("radio", { checked: true })).toHaveCount(0);
 
     await desktop.screenshot(test.info().outputPath("agent-new-identity.png"));
     await name.press("Enter");
@@ -207,7 +214,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
     await sidebar.getByRole("button", { name: "Agents", exact: true }).click();
 
     await expect(agentRow("Baker")).toHaveAccessibleName("Baker, Head baker");
-    await expect(avatarOf(agentRow("Baker"))).toHaveAttribute("data-avatar", "cat");
+    await expect(avatarOf(agentRow("Baker"))).toHaveAttribute("data-avatar", /^halfCircle-1d2b53-/);
 
     await agentRow("Baker").hover();
     await sidebar.getByRole("button", { name: "More actions for Baker", exact: true }).click();

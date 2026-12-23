@@ -152,13 +152,13 @@ await Effect.runPromise(
                 type: "update-bot",
                 botId: dev.id,
                 title: "Staff engineer",
-                avatar: "cat",
+                avatar: "pill-1d2b53-wink",
               }),
             );
 
             assert.deepEqual(
               patched.bots[0],
-              { ...dev, title: "Staff engineer", avatar: "cat" },
+              { ...dev, title: "Staff engineer", avatar: "pill-1d2b53-wink" },
               "a patch changes only the fields it carries",
             );
 
@@ -290,6 +290,7 @@ await Effect.runPromise(
             );
 
             assert.equal(restored.bots[0]?.title, "Staff engineer", "patches survive a restart");
+            assert.equal(restored.bots[0]?.avatar, "pill-1d2b53-wink", "so does its avatar");
             assert.equal(restored.defaultBotId, ids.ops, "the default survives a restart");
 
             const cleared = snapshotOf(

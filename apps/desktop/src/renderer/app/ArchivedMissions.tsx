@@ -32,6 +32,8 @@ import { DeleteMissionDialog } from "../features/delete-mission";
 import { busyMissionIds, type DesktopView, useDesktopState } from "../shared/api";
 import { PruneAllArchived } from "./PruneAllArchived";
 import { InServer, listedServers } from "./ServerScope";
+import { useSidebarSelection } from "./sidebar-selection";
+import { SelectionMenuItems } from "./SidebarSelection";
 
 type ArchivedMission = { mission: Mission; projectName: string; archivedAt: string };
 
@@ -138,6 +140,7 @@ function ArchivedMissionItem({
 }) {
   const { setOpenMobile } = useSidebar();
   const { server } = useDesktopState();
+  const { selected, bulk } = useSidebarSelection(`archived:${mission.id}`);
   const { unarchive, pending } = useUnarchiveMission(mission);
   const [deleting, setDeleting] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -148,6 +151,7 @@ function ArchivedMissionItem({
         <SidebarMenuButton
           size="sm"
           isActive={current}
+          isSelected={selected}
           title={[mission.name, projectName, server?.name].filter(Boolean).join(" · ")}
           render={
             <ContextMenuTrigger
@@ -156,7 +160,9 @@ function ArchivedMissionItem({
                   to="/missions/$missionId"
                   params={{ missionId: mission.id }}
                   aria-current={current ? "page" : undefined}
+                  data-selection-key={`archived:${mission.id}`}
                   aria-label={mission.name}
+                  aria-description={selected ? "Selected" : undefined}
                   onClick={() => setOpenMobile(false)}
                 />
               }
@@ -170,19 +176,25 @@ function ArchivedMissionItem({
           />
         </SidebarMenuButton>
         <ContextMenuContent>
-          <ContextMenuItem disabled={pending} onClick={() => void unarchive()}>
-            <IconArrowUndoUp aria-hidden="true" />
-            Unarchive
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          <ContextMenuItem
-            variant="destructive"
-            disabled={pending}
-            onClick={() => setDeleting(true)}
-          >
-            <IconTrashCan aria-hidden="true" />
-            Delete permanently
-          </ContextMenuItem>
+          {bulk ? (
+            <SelectionMenuItems />
+          ) : (
+            <>
+              <ContextMenuItem disabled={pending} onClick={() => void unarchive()}>
+                <IconArrowUndoUp aria-hidden="true" />
+                Unarchive
+              </ContextMenuItem>
+              <ContextMenuSeparator />
+              <ContextMenuItem
+                variant="destructive"
+                disabled={pending}
+                onClick={() => setDeleting(true)}
+              >
+                <IconTrashCan aria-hidden="true" />
+                Delete permanently
+              </ContextMenuItem>
+            </>
+          )}
         </ContextMenuContent>
       </ContextMenu>
       <div className="absolute top-0.5 right-1 flex items-center gap-0.5 opacity-0 group-focus-within/archived-row:opacity-100 group-hover/archived-row:opacity-100 group-data-menu-open/archived-row:opacity-100">

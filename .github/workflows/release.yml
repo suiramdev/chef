@@ -43,7 +43,7 @@ jobs:
       previous: ${{ steps.version.outputs.previous }}
       newest: ${{ steps.version.outputs.newest }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -88,7 +88,15 @@ jobs:
     name: Desktop ${{ matrix.target }}
     needs: prepare
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    # Apple can take most of an hour to notarize an app.
+    timeout-minutes: 90
+    # The Apple secrets live in this environment, which only main can use. A pull
+    # request names no environment, so it can't read them.
+    environment:
+      name: ${{ github.event_name == 'workflow_dispatch' && matrix.target == 'darwin-arm64' && 'macos-signing' || '' }}
+      deployment: false
+    outputs:
+      notarized: ${{ steps.notarize.outputs.notarized }}
     strategy:
       fail-fast: false
       matrix:
@@ -105,7 +113,7 @@ jobs:
       CHEF_BUNDLE_NODE: "1"
       CHEF_DAEMON_BUILD_VERSION: ${{ needs.prepare.outputs.version }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -126,11 +134,64 @@ jobs:
       - name: Package the desktop app
         run: bun run package:desktop
 
+      - name: Look for the Apple secrets
+        id: apple
+        if: runner.os == 'macOS' && github.event_name == 'workflow_dispatch'
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE != '' }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD != '' }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY != '' }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID != '' }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID != '' }}
+        run: |
+          names=(MACOS_CERTIFICATE MACOS_CERTIFICATE_PASSWORD APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER_ID)
+          missing=()
+          for name in "${names[@]}"; do [[ "${!name}" == true ]] || missing+=("$name"); done
+          if [[ ${#missing[@]} == 0 ]]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          elif [[ ${#missing[@]} != "${#names[@]}" ]]; then
+            echo "::error::Some Apple secrets are set, but not ${missing[*]}. docs/releasing.md says how to create them."
+            exit 1
+          fi
+
+      - name: Sign the app with the Developer ID and notarize it
+        id: notarize
+        if: steps.apple.outputs.found == 'true'
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          app=apps/desktop/out/Chef-darwin-arm64/Chef.app
+          secrets="$(mktemp -d)"
+          keychain="$secrets/signing.keychain-db"
+          trap 'security delete-keychain "$keychain" || true; rm -rf "$secrets"' EXIT
+          export APPLE_API_KEY_PATH="$secrets/key.p8"
+          printf '%s\n' "$APPLE_API_KEY" > "$APPLE_API_KEY_PATH"
+          base64 --decode <<< "$MACOS_CERTIFICATE" > "$secrets/certificate.p12"
+          password="$(openssl rand -hex 32)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$secrets/certificate.p12" -k "$keychain" -f pkcs12 -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          node apps/desktop/tooling/sign-macos.mjs --keychain "$keychain" "$app"
+          codesign --verify --deep --strict "$app"
+          xcrun stapler validate "$app"
+          # Without the source, an accepted app may only mean Gatekeeper is off.
+          spctl --assess --type execute -vv "$app" 2>&1 | tee "$RUNNER_TEMP/gatekeeper"
+          grep -qx 'source=Notarized Developer ID' "$RUNNER_TEMP/gatekeeper"
+          echo "notarized=true" >> "$GITHUB_OUTPUT"
+
       # Without an Apple Developer ID, an ad-hoc signature still seals the bundle:
       # macOS reports an unsealed download as damaged.
       - name: Sign the app ad hoc
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && steps.apple.outputs.found != 'true'
         run: |
+          echo "::notice title=The macOS app is not notarized::It has an ad-hoc signature, so macOS blocks its first launch. docs/releasing.md lists the Apple secrets that notarize a release."
           app=apps/desktop/out/Chef-darwin-arm64/Chef.app
           codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict "$app"
@@ -156,13 +217,22 @@ jobs:
             tar -czf "$RUNNER_TEMP/assets/Chef-$TARGET.tar.gz" -C .. "Chef-$TARGET"
           fi
 
+      # Stands in for the Developer ID signature, which pull requests can't make:
+      # the same hardened runtime and entitlements, without a team or a ticket.
+      - name: Start the app with the hardened runtime
+        if: runner.os == 'macOS' && github.event_name == 'pull_request'
+        working-directory: apps/desktop
+        run: |
+          node tooling/sign-macos.mjs --ad-hoc out/Chef-darwin-arm64/Chef.app
+          bunx playwright test --config playwright.config.ts bootstrap.e2e.ts
+
       - name: Package the macOS daemon
         if: runner.os == 'macOS'
         run: |
           bun run package:daemon
           cp "apps/daemon/out/chef-daemon-$VERSION-$TARGET.tar.gz" "$RUNNER_TEMP/assets/chef-daemon-$TARGET.tar.gz"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: assets-desktop-${{ matrix.target }}
           path: ${{ runner.temp }}/assets/*
@@ -190,14 +260,14 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
       TARGET: ${{ matrix.target }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Stamp the version
         run: (cd apps/daemon && npm pkg set "version=$VERSION")
 
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build the tarball
         run: |
@@ -221,7 +291,7 @@ jobs:
           cat "$RUNNER_TEMP/status" "$RUNNER_TEMP/daemon.log"
           exit 1
 
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: github.event_name == 'workflow_dispatch'
         with:
           registry: ghcr.io
@@ -231,7 +301,7 @@ jobs:
       # push-by-digest: the tags land on the merged manifest in `publish`.
       - name: Build the image
         id: image
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: apps/daemon/Dockerfile
@@ -251,7 +321,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/digests"
           touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'workflow_dispatch'
         with:
           name: digests-${{ matrix.target }}
@@ -259,7 +329,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: assets-daemon-${{ matrix.target }}
           path: ${{ runner.temp }}/assets/*
@@ -283,18 +353,19 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
       PREVIOUS: ${{ needs.prepare.outputs.previous }}
       NEWEST: ${{ needs.prepare.outputs.newest }}
+      NOTARIZED: ${{ needs.desktop.outputs.notarized }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: ${{ runner.temp }}/assets
           pattern: assets-*
           merge-multiple: true
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: ${{ runner.temp }}/digests
           pattern: digests-*
@@ -308,9 +379,9 @@ jobs:
           mv "$RUNNER_TEMP/SHA256SUMS" .
           cat SHA256SUMS
 
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -351,8 +422,10 @@ jobs:
             echo "| Chef daemon | \`install.sh\` and \`chef-daemon-*.tar.gz\` |"
             echo "| Chef daemon image | \`$IMAGE:$VERSION\` |"
             echo
-            echo "The macOS app is not notarized: open it once, then allow it in System Settings > Privacy & Security. [Install Chef](https://github.com/$GITHUB_REPOSITORY/blob/v$VERSION/README.md#install) has the steps."
-            echo
+            if [[ "$NOTARIZED" != true ]]; then
+              echo "The macOS app is not notarized: open it once, then allow it in System Settings > Privacy & Security. [Install Chef](https://github.com/$GITHUB_REPOSITORY/blob/v$VERSION/README.md#install) has the steps."
+              echo
+            fi
           } > "$RUNNER_TEMP/notes.md"
           if [[ -z "$PREVIOUS" ]]; then
             {

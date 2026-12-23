@@ -2,13 +2,12 @@
 
 import { expect, test } from "bun:test";
 
-import { reaction } from "../src/renderer/shared/lib/beasts/moods";
-import { type MoveName, moves, type Pose, rest } from "../src/renderer/shared/lib/beasts/moves";
+import { reaction } from "../src/renderer/shared/lib/avatars/moods";
+import { type MoveName, moves, type Pose, rest } from "../src/renderer/shared/lib/avatars/moves";
 
 const names = Object.keys(moves).filter((name): name is MoveName => name in moves);
 const joints = Object.keys(rest).filter((name): name is keyof Pose => name in rest);
-const wholeTurns: ReadonlySet<keyof Pose> = new Set(["spin", "hatSpin", "step"]);
-const unseenAtRest: ReadonlySet<keyof Pose> = new Set(["burst", "step"]);
+const wholeTurns: ReadonlySet<keyof Pose> = new Set(["hatSpin"]);
 
 const poseAt = (name: MoveName, time: number): Pose => ({ ...rest, ...moves[name].at(time) });
 
@@ -26,10 +25,10 @@ for (const name of names.filter((item) => moves[item].loops))
   });
 
 for (const name of names.filter((item) => !moves[item].loops && item !== "fail"))
-  test(`${name} brings the beast back to rest`, () => {
+  test(`${name} brings the avatar back to rest`, () => {
     const end = poseAt(name, moves[name].length);
 
-    for (const joint of joints.filter((item) => !unseenAtRest.has(item))) {
+    for (const joint of joints) {
       const gap = Math.abs(end[joint] - rest[joint]);
 
       expect(wholeTurns.has(joint) ? gap % 1 : gap, joint).toBeLessThan(0.02);

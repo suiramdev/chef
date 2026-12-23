@@ -32,6 +32,8 @@ import {
 } from "../widgets/mission-actions";
 import { MissionHoverCard } from "./MissionHoverCard";
 import { pullRequestLook, pullRequestStates } from "./pull-request-state";
+import { useSidebarSelection } from "./sidebar-selection";
+import { SelectionMenuItems } from "./SidebarSelection";
 
 type ActivityStatus = MissionActivity["status"];
 
@@ -79,6 +81,7 @@ export function MissionNavigationItem({
   projectLabel?: string;
 }) {
   const { setOpenMobile } = useSidebar();
+  const { selected, bulk } = useSidebarSelection(`mission:${mission.id}`);
   const descriptionId = useId();
   const workspacePullRequests = useMissionPullRequests(mission);
   const pullRequests = foundPullRequests(workspacePullRequests);
@@ -120,6 +123,7 @@ export function MissionNavigationItem({
     status,
     pullRequestLabel,
     attention,
+    selected && "Selected",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -134,6 +138,7 @@ export function MissionNavigationItem({
           <SidebarMenuButton
             size="sm"
             isActive={current}
+            isSelected={selected}
             aria-describedby={descriptionId}
             render={
               <HoverCardTrigger
@@ -144,6 +149,7 @@ export function MissionNavigationItem({
                       <Link
                         to="/missions/$missionId"
                         params={{ missionId: mission.id }}
+                        data-selection-key={`mission:${mission.id}`}
                         aria-current={current ? "page" : undefined}
                         aria-label={owner ? `${mission.name}, owned by ${owner.name}` : undefined}
                         onClick={() => setOpenMobile(false)}
@@ -167,7 +173,7 @@ export function MissionNavigationItem({
                   ? "min-w-0 flex-1 truncate text-sidebar-foreground/40"
                   : attention
                     ? "min-w-0 flex-1 truncate font-medium"
-                    : current
+                    : current || selected
                       ? "min-w-0 flex-1 truncate"
                       : "min-w-0 flex-1 truncate text-sidebar-foreground/60"
               }
@@ -203,7 +209,11 @@ export function MissionNavigationItem({
           </HoverCardContent>
         </HoverCard>
         <ContextMenuContent>
-          <MissionContextMenuItems mission={mission} menu={menu} />
+          {bulk ? (
+            <SelectionMenuItems />
+          ) : (
+            <MissionContextMenuItems mission={mission} menu={menu} />
+          )}
         </ContextMenuContent>
       </ContextMenu>
       <span id={descriptionId} hidden>

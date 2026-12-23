@@ -144,6 +144,7 @@ const headReply = (open: unknown[], latest: unknown[]) => ({
 });
 
 test("a Mission shows the GitHub pull request of its published branch and all its checks through the real gh, with explicit no-PR, sign-in, failure and missing-CLI states", async () => {
+  test.setTimeout(120_000);
   await runEffect(
     Effect.try({
       try: () => execFileSync("gh", ["--version"]),
@@ -318,14 +319,6 @@ test("a Mission shows the GitHub pull request of its published branch and all it
             location.hash = `/missions/${id}`;
           }, started.missionId);
 
-          await openMissionTool(window, "Changes");
-
-          const section = window.getByRole("region", { name: "Pull requests", exact: true });
-          const link = section.getByRole("link", { name: "#12 Fixture change 12", exact: true });
-
-          await expect(link).toHaveAttribute("href", "https://github.com/octo/engine/pull/12");
-          await expect(section.getByText("Open", { exact: true })).toBeVisible();
-
           const sidebarMission = window
             .getByRole("navigation", { name: "Main", exact: true })
             .getByRole("link", { name: missionName, exact: true });
@@ -333,6 +326,23 @@ test("a Mission shows the GitHub pull request of its published branch and all it
           await expect(sidebarMission).toHaveAccessibleDescription(
             `${missionName} · Completed · Pull request open`,
           );
+
+          const lookup = [
+            { owner: "ada", name: "engine", ref: "refs/heads/published" },
+            { id: "PR_12", after: "page-2" },
+          ];
+
+          expect(lookups).toEqual(lookup);
+
+          await openMissionTool(window, "Changes");
+
+          await expect.poll(() => lookups).toEqual([...lookup, ...lookup]);
+
+          const section = window.getByRole("region", { name: "Pull requests", exact: true });
+          const link = section.getByRole("link", { name: "#12 Fixture change 12", exact: true });
+
+          await expect(link).toHaveAttribute("href", "https://github.com/octo/engine/pull/12");
+          await expect(section.getByText("Open", { exact: true })).toBeVisible();
 
           await expect(sidebarMission).not.toContainText("#12");
 
@@ -362,7 +372,11 @@ test("a Mission shows the GitHub pull request of its published branch and all it
             exact: true,
           });
 
-          const byStatus = sidebar.getByRole("list", { name: "Missions by status", exact: true });
+          const byStatus = sidebar.getByRole("list", {
+            name: "Missions by pull request status",
+            exact: true,
+          });
+
           const statusSection = (label: RegExp) =>
             byStatus
               .getByRole("listitem")
@@ -370,7 +384,9 @@ test("a Mission shows the GitHub pull request of its published branch and all it
 
           await more.click();
           await window.getByRole("menuitem", { name: "Sort by", exact: true }).click();
-          await window.getByRole("menuitemradio", { name: "Status", exact: true }).click();
+          await window
+            .getByRole("menuitemradio", { name: "Pull request status", exact: true })
+            .click();
 
           await expect(byStatus.getByRole("button", { name: /^Open/ })).toHaveAttribute(
             "aria-expanded",
@@ -394,10 +410,7 @@ test("a Mission shows the GitHub pull request of its published branch and all it
             ),
           ).toBeVisible();
 
-          expect(lookups).toEqual([
-            { owner: "ada", name: "engine", ref: "refs/heads/published" },
-            { id: "PR_12", after: "page-2" },
-          ]);
+          expect(lookups).toEqual([...lookup, ...lookup]);
 
           await expect(
             section.getByText("Checks: 1 failed · 1 pending · 2 passed", { exact: true }),

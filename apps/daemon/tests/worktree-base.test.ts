@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 import type { Repository } from "@chef/domain";
 
-import { withWorktree } from "../src/missions/worktrees";
+import { withFreeBranch, withWorktree } from "../src/missions/worktrees";
 
 const directories: string[] = [];
 
@@ -181,4 +181,70 @@ test("existing branch already checked out elsewhere is refused without side effe
   await expect(open(repository, root, "main")).rejects.toThrow(/already checked out at/);
   expect(git(checkout, "branch", "--show-current")).toBe("main");
   expect(git(checkout, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
+});
+
+test("missions started together on one branch name each get their own branch and worktree", async () => {
+  const { root, checkout, repository } = checkoutWithLocalMainBehindOrigin();
+  const signal = new AbortController().signal;
+  const chosen = Promise.withResolvers<void>();
+  const created: string[] = [];
+  let waiting = 3;
+
+  await Promise.all(
+    ["first", "second", "third"].map((mission) =>
+      withFreeBranch(
+        [checkout],
+        "fix/shared",
+        async (branch) => {
+          if (--waiting === 0) chosen.resolve();
+          await chosen.promise;
+
+          const workspace = await withWorktree(
+            repository,
+            { kind: "new", branch, base: "main" },
+            join(root, "worktrees", mission),
+            async () => {},
+            signal,
+          );
+
+          created.push(git(workspace.workspacePath, "branch", "--show-current"));
+        },
+        signal,
+      ),
+    ),
+  );
+
+  expect(created.toSorted()).toEqual(["fix/shared", "fix/shared-2", "fix/shared-3"]);
+});
+
+test("a taken branch in a later repository rolls back the earlier ones before trying the next name", async () => {
+  const first = checkoutWithLocalMainBehindOrigin();
+  const second = checkoutWithLocalMainBehindOrigin();
+  const signal = new AbortController().signal;
+  const directory = join(first.root, "worktrees", "mission");
+  const tried: string[] = [];
+
+  const add = (repository: Repository, branch: string, save: () => Promise<void>) =>
+    withWorktree(repository, { kind: "new", branch, base: "main" }, directory, save, signal);
+
+  await withFreeBranch(
+    [first.checkout, second.checkout],
+    "fix/shared",
+    async (branch) => {
+      tried.push(branch);
+
+      await add(first.repository, branch, async () => {
+        if (tried.length === 1) git(second.checkout, "branch", branch, second.stale);
+        await add(second.repository, branch, async () => {});
+      });
+    },
+    signal,
+  );
+
+  expect(tried).toEqual(["fix/shared", "fix/shared-2"]);
+  expect(git(first.checkout, "branch", "--list", "fix/shared")).toBe("");
+  expect(git(second.checkout, "rev-parse", "fix/shared")).toBe(second.stale);
+  expect(git(first.checkout, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(
+    2,
+  );
 });

@@ -12,7 +12,7 @@ import type {
 import { Button } from "@chef/ui/components/button";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
 import { usePullRequestStore, workspacesKey } from "../../../shared/model";
@@ -56,6 +56,7 @@ export function MissionChanges({
   revision,
   onSelect,
   onShowPullRequest,
+  children,
 }: {
   mission: Mission;
   project: Project | null;
@@ -64,6 +65,7 @@ export function MissionChanges({
   revision?: string;
   onSelect(repositoryId: string): void;
   onShowPullRequest(): void;
+  children?: ReactNode;
 }) {
   const [counts, setCounts] = useState<Readonly<Record<string, number>>>({});
   const pullRequests = useMissionPullRequests(mission);
@@ -103,54 +105,57 @@ export function MissionChanges({
 
   return (
     <ScrollArea
-      className="min-h-0 min-w-0 flex-1"
+      className="@container-size min-h-0 min-w-0 flex-1"
       viewportProps={{ role: "region", "aria-label": "Git changes" }}
     >
-      {mission.workspaces.length === 0 ? (
-        <div className="space-y-3 p-3">
-          <h2 className="text-base font-semibold">Git changes</h2>
-          <p className="text-sm text-muted-foreground">
-            This mission has no prepared workspace. Git changes need a Repository workspace.
-          </p>
-        </div>
-      ) : mission.workspaces.length === 1 ? (
-        <div className="flex min-h-full flex-col p-3">
-          {workspaceChanges(mission.workspaces[0]!)}
-        </div>
-      ) : (
-        <Tabs
-          value={active}
-          onValueChange={(value) => {
-            const workspace = mission.workspaces.find((item) => item.repositoryId === value);
-
-            if (workspace) onSelect(workspace.repositoryId);
-          }}
-        >
-          <div className="border-b px-3">
-            <TabsList variant="line" aria-label="Workspaces">
-              {mission.workspaces.map((workspace) => {
-                const count = counts[workspace.repositoryId];
-
-                return (
-                  <TabsTrigger key={workspace.repositoryId} value={workspace.repositoryId}>
-                    {repositoryName(workspace.repositoryId)}
-                    {count !== undefined && count > 0 && (
-                      <span className="text-xs tabular-nums text-muted-foreground">{count}</span>
-                    )}
-                  </TabsTrigger>
-                );
-              })}
-            </TabsList>
+      <div className="relative flex min-h-full min-w-0 flex-col">
+        {children}
+        {mission.workspaces.length === 0 ? (
+          <div className="space-y-3 p-3">
+            <h2 className="text-base font-semibold">Git changes</h2>
+            <p className="text-sm text-muted-foreground">
+              This mission has no prepared workspace. Git changes need a Repository workspace.
+            </p>
           </div>
-          {mission.workspaces.map((workspace) => (
-            <TabsContent key={workspace.repositoryId} value={workspace.repositoryId} keepMounted>
-              <div className="px-3 pt-1 pb-3">
-                {workspaceChanges(workspace, { name: repositoryName(workspace.repositoryId) })}
-              </div>
-            </TabsContent>
-          ))}
-        </Tabs>
-      )}
+        ) : mission.workspaces.length === 1 ? (
+          <div className="flex min-w-0 flex-1 flex-col p-3">
+            {workspaceChanges(mission.workspaces[0]!)}
+          </div>
+        ) : (
+          <Tabs
+            value={active}
+            onValueChange={(value) => {
+              const workspace = mission.workspaces.find((item) => item.repositoryId === value);
+
+              if (workspace) onSelect(workspace.repositoryId);
+            }}
+          >
+            <div className="border-b px-3">
+              <TabsList variant="line" aria-label="Workspaces">
+                {mission.workspaces.map((workspace) => {
+                  const count = counts[workspace.repositoryId];
+
+                  return (
+                    <TabsTrigger key={workspace.repositoryId} value={workspace.repositoryId}>
+                      {repositoryName(workspace.repositoryId)}
+                      {count !== undefined && count > 0 && (
+                        <span className="text-xs tabular-nums text-muted-foreground">{count}</span>
+                      )}
+                    </TabsTrigger>
+                  );
+                })}
+              </TabsList>
+            </div>
+            {mission.workspaces.map((workspace) => (
+              <TabsContent key={workspace.repositoryId} value={workspace.repositoryId} keepMounted>
+                <div className="px-3 pt-1 pb-3">
+                  {workspaceChanges(workspace, { name: repositoryName(workspace.repositoryId) })}
+                </div>
+              </TabsContent>
+            ))}
+          </Tabs>
+        )}
+      </div>
     </ScrollArea>
   );
 }
@@ -555,7 +560,7 @@ function WorkspaceChangesView({
           </div>
         ))}
       {!readOnly && (
-        <footer className="sticky bottom-0 mt-auto space-y-3 border-t bg-background pt-3">
+        <footer className="mt-auto space-y-3 border-t bg-background pt-3 tall-pane:sticky tall-pane:bottom-0">
           {changes && (
             <BranchCard
               branch={changes.branch}

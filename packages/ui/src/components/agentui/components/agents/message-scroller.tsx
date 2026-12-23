@@ -7,6 +7,7 @@ import {
   type ComponentPropsWithRef,
   type MouseEvent,
   type Ref,
+  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -96,6 +97,8 @@ export interface MessageScrollerProps extends ComponentPropsWithRef<"div"> {
   contentClassName?: string;
   railClassName?: string;
   viewportRef?: Ref<HTMLElement>;
+  /** Receives a function that stops following the output before a caller scrolls the viewport. */
+  leaveLiveEdgeRef?: RefObject<(() => void) | null>;
   viewportProps?: Omit<ComponentPropsWithRef<"section">, "children" | "className" | "ref">;
   contentProps?: Omit<ComponentPropsWithRef<"div">, "children" | "className" | "ref">;
 }
@@ -113,6 +116,7 @@ export function MessageScroller({
   contentClassName,
   railClassName,
   viewportRef: externalViewportRef,
+  leaveLiveEdgeRef,
   viewportProps,
   contentProps,
   className,
@@ -321,6 +325,15 @@ export function MessageScroller({
     setFollowing(false);
     viewport.scrollTo({ top: viewport.scrollTop, behavior: "instant" });
   }, [setFollowing]);
+
+  useLayoutEffect(() => {
+    if (!leaveLiveEdgeRef) return;
+    leaveLiveEdgeRef.current = leaveLiveEdge;
+
+    return () => {
+      leaveLiveEdgeRef.current = null;
+    };
+  }, [leaveLiveEdge, leaveLiveEdgeRef]);
 
   // Restores the position before the first paint: on mount, and each time a hidden
   // <Activity> reveals the scroller again, since hiding it drops the native scroll offset.

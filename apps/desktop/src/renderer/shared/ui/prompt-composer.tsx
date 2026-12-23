@@ -78,6 +78,7 @@ import { forgeCopy, forgeKindOf } from "../lib/forge-copy";
 import { formatByteSize } from "../lib/format-bytes";
 import { playSound } from "../lib/sound";
 import { AgentAvatar, AgentAvatarBadge, botAvatarById } from "./agent-avatar";
+import { FindBar, isFindShortcut } from "./find";
 
 export type ComposerAttachment = {
   key: string;
@@ -655,6 +656,7 @@ export function PromptComposer({
   const [cursor, setCursor] = useState(0);
   const [notice, setNotice] = useState<string>();
   const [dragging, setDragging] = useState(false);
+  const [findRequest, setFindRequest] = useState(0);
   const [fileResults, setFileResults] = useState<{
     scope: string;
     files: ReadonlyArray<WorkspaceEntry>;
@@ -720,6 +722,10 @@ export function PromptComposer({
     shown.current = value;
     editor.current?.setValue(value);
   }, [value]);
+
+  useEffect(() => {
+    if (!value.text) setFindRequest(0);
+  }, [value.text]);
 
   useEffect(() => {
     if (projectId === null || fileQuery === "") return;
@@ -1204,6 +1210,23 @@ export function PromptComposer({
     for (const { entry, file } of accepted) stage(entry, file);
   }
 
+  const promptInput = () => document.getElementById(`${id}-prompt`);
+
+  function closeFind(current: Range | undefined) {
+    setFindRequest(0);
+    promptInput()?.focus();
+
+    if (current)
+      window
+        .getSelection()
+        ?.setBaseAndExtent(
+          current.startContainer,
+          current.startOffset,
+          current.endContainer,
+          current.endOffset,
+        );
+  }
+
   const issue = error ?? notice;
 
   return (
@@ -1230,6 +1253,13 @@ export function PromptComposer({
       }}
     >
       <Composer
+        onKeyDown={(event) => {
+          const inside = event.target instanceof Node && event.currentTarget.contains(event.target);
+
+          if (!inside || !value.text || !isFindShortcut(event)) return;
+          event.preventDefault();
+          setFindRequest((current) => current + 1);
+        }}
         onDragEnter={(event) => {
           if (disabled || rephrasing || !carriesFiles(event.dataTransfer)) return;
           event.preventDefault();
@@ -1253,6 +1283,16 @@ export function PromptComposer({
           editor.current?.focus();
         }}
       >
+        {findRequest > 0 && (
+          <div className="px-2 pt-2">
+            <FindBar
+              label="Find in message"
+              request={findRequest}
+              getTarget={promptInput}
+              onClose={closeFind}
+            />
+          </div>
+        )}
         {header}
         <ComposerMenuPopover
           open={listed || notes.length > 0}

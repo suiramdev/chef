@@ -7,7 +7,13 @@ import { Effect, Result, Option } from "effect";
 
 import { RepositoryError } from "../projects/repositories";
 import { attempt, noneOnErrorCode, runPromise } from "../shared/errors";
-import { checkedOutAt, checkedOutMessage, existingHead, latestBase } from "./branches";
+import {
+  checkedOutAt,
+  checkedOutMessage,
+  existingHead,
+  freeMissionBranch,
+  latestBase,
+} from "./branches";
 import { git } from "./git";
 
 export function inspectMissionCheckout(
@@ -63,6 +69,27 @@ const reserveWorktree = (missionDirectory: string, folder: string) =>
         ),
     ),
   );
+
+class BranchTakenError extends RepositoryError {}
+
+const branchRetries = 100;
+
+export function withFreeBranch(
+  repositoryPaths: readonly string[],
+  branch: string,
+  acquire: (branch: string) => Promise<void>,
+  signal: AbortSignal,
+): Promise<void> {
+  return runPromise(
+    attempt(() => freeMissionBranch(repositoryPaths, branch, signal)).pipe(
+      Effect.flatMap((free) => attempt(() => acquire(free))),
+      Effect.retry({ while: (cause) => cause instanceof BranchTakenError, times: branchRetries }),
+      Effect.mapError((cause) =>
+        cause instanceof BranchTakenError ? new RepositoryError(cause.message, cause.field) : cause,
+      ),
+    ),
+  );
+}
 
 export type WorktreeSource =
   | { kind: "new"; branch: string; base: string | null }
@@ -297,8 +324,13 @@ export function withWorktree(
 
           branchOwned = reason.success === acquisitionReason;
 
+          const Failure =
+            signal.aborted || branchOwned || source.kind === "existing"
+              ? RepositoryError
+              : BranchTakenError;
+
           return yield* Effect.fail(
-            new RepositoryError(
+            new Failure(
               signal.aborted
                 ? "Mission creation was interrupted by service shutdown."
                 : "This branch already exists or cannot be created. Choose another branch name and check repository permissions.",

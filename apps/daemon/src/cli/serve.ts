@@ -7,6 +7,7 @@ import { acquireLock } from "../server/daemon-lock";
 import { serve } from "../server/serve";
 import { attempt } from "../shared/errors";
 import type { DaemonConfig } from "./options";
+import { toolPath } from "./tool-path";
 
 export const describeListen = (listen: DaemonConfig["listen"]): string =>
   listen ? `${listen.host}:${listen.port}` : "off (local socket only)";
@@ -14,6 +15,7 @@ export const describeListen = (listen: DaemonConfig["listen"]): string =>
 export const startDaemon = (config: DaemonConfig) =>
   Effect.gen(function* () {
     process.umask(0o077);
+    process.env.PATH = toolPath(process.env);
 
     delete process.env.CHEF_DATA_DIR;
     delete process.env.CHEF_PROJECTS_DIR;

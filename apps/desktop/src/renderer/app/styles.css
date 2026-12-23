@@ -35,7 +35,22 @@
   }
 }
 
+::highlight(find-match) {
+  background-color: --alpha(var(--color-amber-400) / 35%);
+}
+
+::highlight(find-current) {
+  background-color: var(--color-amber-400);
+  color: var(--color-black);
+}
+
 @custom-variant mac (&:where([data-platform="darwin"] *));
+
+@custom-variant tall-pane {
+  @container (height >= 28rem) {
+    @slot;
+  }
+}
 
 @theme inline {
   --color-favorite: var(--color-amber-500);
