@@ -41,6 +41,7 @@ const allowed = {
   "apps/desktop": [
     "@chef/domain",
     "@chef/protocol",
+    "@chef/protocol/team",
     "@chef/client-runtime/connection",
     "@chef/client-runtime/links",
     "@chef/client-runtime/pairing",

@@ -91,6 +91,7 @@ import {
   ServerInfo,
   unqualify,
 } from "./servers";
+import type { TeamBridge } from "./team";
 
 export {
   busyMissionIds,
@@ -102,6 +103,7 @@ export {
   type ServerView,
 } from "./state";
 export { localServerId, ScopedId, serverOf, type ServerInfo, type ServerStatus } from "./servers";
+export { team, type TeamMembership, type TeamOffer } from "./team";
 
 export type ConnectionState = {
   connected: boolean;
@@ -137,7 +139,7 @@ function isRemoteAccessPush(push: Push): push is RemoteAccessPush {
 
 declare global {
   interface Window {
-    chef: {
+    chef: TeamBridge & {
       platform: NodeJS.Platform;
       request(command: Command): Promise<Reply>;
       requestServer(serverId: string, command: Command): Promise<Reply>;

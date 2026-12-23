@@ -203,6 +203,7 @@ const keybindsRoute = settingsPage("keybinds");
 const notificationsRoute = settingsPage("notifications");
 const devicesRoute = settingsPage("devices");
 const serversRoute = settingsPage("servers");
+const teamRoute = settingsPage("team");
 const agentsRoute = settingsPage("agents");
 
 const legacyNewAgentRoute = createRoute({
@@ -326,6 +327,7 @@ const routeTree = rootRoute.addChildren([
     notificationsRoute,
     devicesRoute,
     serversRoute,
+    teamRoute,
     agentsRoute,
     legacyNewAgentRoute,
     agentSettingsRoute,
