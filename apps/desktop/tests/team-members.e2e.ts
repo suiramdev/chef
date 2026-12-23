@@ -6,7 +6,14 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
 import { withDesktop } from "./desktop-fixture";
-import { capture, openSettings, setUpOverHttp, teamHost, teamPassword } from "./team-fixture";
+import {
+  capture,
+  launchWithKeychain,
+  openSettings,
+  setUpOverHttp,
+  teamHost,
+  teamPassword,
+} from "./team-fixture";
 
 async function chooseRole(window: Page, name: string, role: "Admin" | "Member") {
   await window.getByRole("combobox", { name: `Role of ${name}`, exact: true }).click();
@@ -38,7 +45,7 @@ test("an admin invites, changes roles and removes; a member only reads", async (
     const use = async () => {
       await host.start();
       const adminSession = await setUpOverHttp(host);
-      const window = await desktop.launch();
+      const window = await launchWithKeychain(desktop);
 
       const signIn = (email: string) =>
         window.evaluate(
