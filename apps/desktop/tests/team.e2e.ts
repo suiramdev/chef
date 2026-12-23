@@ -1,62 +1,24 @@
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
-import { InviteCreated, inviteLink, SignedIn } from "@chef/protocol/team";
 import { startFakeGitHub } from "@chef/team/tests/fake-github";
 import { expect, test } from "@playwright/test";
-import { Schema } from "effect";
-import type { Locator, Page } from "playwright";
+import type { Locator } from "playwright";
 
-import { type DesktopFixture, openMoreLink, withDesktop } from "./desktop-fixture";
-import { launchWithKeychain, type TeamHost, teamHost } from "./team-fixture";
-
-const screenshots = process.env.CHEF_E2E_SCREENSHOT_DIR;
-const password = "a long enough password";
-
-async function openTeam(window: Page) {
-  await openMoreLink(window, "Settings");
-
-  await expect(window.getByRole("heading", { name: "General", level: 1 })).toBeVisible();
-
-  await window.getByRole("link", { name: "Team", exact: true }).click();
-
-  await expect(window.getByRole("heading", { name: "Team", level: 1 })).toBeVisible();
-}
-
-async function capture(desktop: DesktopFixture, name: string) {
-  if (screenshots) await desktop.screenshot(path.join(screenshots, `${name}.png`));
-}
+import { withDesktop } from "./desktop-fixture";
+import {
+  capture,
+  inviteOverHttp,
+  launchWithKeychain,
+  openSettings,
+  setUpOverHttp,
+  teamHost,
+  teamPassword as password,
+} from "./team-fixture";
 
 async function find(dialog: Locator, addressOrLink: string) {
   await dialog.getByLabel("Invite link or address", { exact: true }).fill(addressOrLink);
   await dialog.getByRole("button", { name: "Continue", exact: true }).click();
-}
-
-async function setUpOverHttp(host: TeamHost): Promise<string> {
-  const response = await fetch(`${host.address}/v1/sign-up`, {
-    method: "POST",
-    body: JSON.stringify({
-      admission: { type: "setup", setupCode: host.setupCode(), teamName: "Kitchen" },
-      name: "Ada",
-      email: "ada@example.com",
-      password,
-      deviceName: "Test",
-    }),
-  });
-
-  return Schema.decodeUnknownSync(SignedIn)(await response.json()).token;
-}
-
-async function inviteOverHttp(host: TeamHost, token: string, email: string): Promise<string> {
-  const response = await fetch(`${host.address}/v1/invites`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ email, role: "member" }),
-  });
-
-  const { secret } = Schema.decodeUnknownSync(InviteCreated)(await response.json());
-
-  return inviteLink(host.address, secret);
 }
 
 test("a person sets up a team, stays signed in, and signs out and in again", async () => {
@@ -74,7 +36,7 @@ test("a person sets up a team, stays signed in, and signs out and in again", asy
 
       await window.emulateMedia({ reducedMotion: "reduce" });
       await desktop.resize(1280, 800);
-      await openTeam(window);
+      await openSettings(window, "Team");
 
       await expect(window.getByText("You haven’t joined a team")).toBeVisible();
 
@@ -155,7 +117,7 @@ test("a person sets up a team, stays signed in, and signs out and in again", asy
       window = await launchWithKeychain(desktop);
       dialog = window.getByRole("dialog");
       team = window.getByRole("region", { name: "Your team", exact: true });
-      await openTeam(window);
+      await openSettings(window, "Team");
 
       await expect(team).toContainText("Team host unreachable");
       await expect(team).toContainText("Kitchen");
@@ -218,7 +180,7 @@ test("a person joins with an invite link through GitHub, and signs in again afte
 
       await window.emulateMedia({ reducedMotion: "reduce" });
       await desktop.resize(1280, 800);
-      await openTeam(window);
+      await openSettings(window, "Team");
       await window.getByRole("button", { name: "Join a team", exact: true }).click();
       await find(dialog, link);
 

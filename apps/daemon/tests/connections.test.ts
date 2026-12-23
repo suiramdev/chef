@@ -109,6 +109,7 @@ test("a remote client is dropped once its unread pushes pass the limit, not for 
     deviceId: "device",
     ip: "192.0.2.1",
     pairingId: null,
+    member: null,
     client: { kind: "mobile", version: "1.0.0" },
   });
 

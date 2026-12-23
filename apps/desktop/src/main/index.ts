@@ -141,6 +141,7 @@ function localServer(): ServerInfo {
     daemonVersion: environment?.daemonVersion ?? null,
     protocolVersion: environment?.protocolVersion ?? null,
     outdated: state.daemonOutdated,
+    linksTeams: environment?.capabilities["team-link"] === true,
   };
 }
 
@@ -601,15 +602,13 @@ ipcMain.handle("chef:command", (_event, command: typeof Command.Encoded) =>
   requestDaemon(decodeCommand(command)),
 );
 
-ipcMain.handle(
-  "chef:server-command",
-  (_event, serverId: string, command: typeof Command.Encoded) => {
-    const id = decodeServerId(serverId);
-    const decoded = decodeCommand(command);
-
-    return id === localServerId ? requestDaemon(decoded) : remoteServers().request(id, decoded);
-  },
+ipcMain.handle("chef:server-command", (_event, serverId: string, command: typeof Command.Encoded) =>
+  requestServer(decodeServerId(serverId), decodeCommand(command)),
 );
+
+function requestServer(id: string, command: Command): Promise<Reply> {
+  return id === localServerId ? requestDaemon(command) : remoteServers().request(id, command);
+}
 
 ipcMain.handle("chef:servers", () => serverList());
 
@@ -654,6 +653,13 @@ ipcMain.handle("chef:enter-team", (_event, entry: typeof TeamEntry.Encoded) =>
 );
 
 ipcMain.handle("chef:cancel-team-entry", () => teamConnection().cancelEntry());
+
+ipcMain.handle("chef:link-server-to-team", (_event, serverId: string) =>
+  requestServer(decodeServerId(serverId), {
+    type: "link-team",
+    team: teamConnection().identity(),
+  }),
+);
 
 ipcMain.handle("chef:sign-out-team", () => teamConnection().signOut());
 

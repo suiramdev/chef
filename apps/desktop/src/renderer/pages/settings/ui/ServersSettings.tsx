@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { CommandError } from "../../../shared/ui/command-error";
 import { useServers } from "../model/servers";
+import { useJoinedTeam } from "../model/team";
 import { AddServerDialog } from "./AddServerDialog";
 import { Mono } from "./device-parts";
 import { ServerRow } from "./ServerRow";
@@ -16,6 +17,7 @@ const description =
 
 export function ServersSettings() {
   const load = useServers();
+  const joined = useJoinedTeam();
   const [adding, setAdding] = useState(false);
 
   return (
@@ -40,7 +42,7 @@ export function ServersSettings() {
         ) : (
           <SettingsCard render={<ul aria-label="Servers" />}>
             {load.servers.map((server) => (
-              <ServerRow key={server.id} server={server} />
+              <ServerRow key={server.id} server={server} joined={joined} />
             ))}
           </SettingsCard>
         )}
@@ -49,6 +51,12 @@ export function ServersSettings() {
           computer. A mission always stays on the server it started on. To add a server without a
           desktop app, run <Mono>chef-daemon pair</Mono> on it.
         </p>
+        {joined && (
+          <p className="mt-2 text-xs text-muted-foreground">
+            A server linked to {joined.session.team.name} lets its members connect. They can’t open
+            anything on it yet: sharing Missions isn’t available.
+          </p>
+        )}
       </SettingsSection>
       <AddServerDialog
         open={adding}

@@ -23,6 +23,7 @@ export const ServerInfo = Schema.Struct({
   daemonVersion: Schema.NullOr(Schema.String),
   protocolVersion: Schema.NullOr(Schema.Number),
   outdated: Schema.Boolean,
+  linksTeams: Schema.Boolean,
 });
 
 export type ServerInfo = typeof ServerInfo.Type;

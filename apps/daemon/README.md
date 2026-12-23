@@ -12,6 +12,7 @@ This page covers running the daemon by itself as a server, and adding that serve
 - [Docker](#docker)
 - [Reach it from other machines](#reach-it-from-other-machines)
 - [Add it to Chef](#add-it-to-chef)
+- [Link it to a team](#link-it-to-a-team)
 - [Configuration](#configuration)
 - [Build the artifacts](#build-the-artifacts)
 
@@ -234,6 +235,14 @@ chef-daemon pair
 It prints a pairing code, like `7KQM-4XPD`, a `chef://pair` link and the address it advertises. `--url https://chef.example.com` puts the address the app reaches, such as the proxy's, in the link. The command talks to the daemon over its local socket, so only someone logged in to the server as its user can run it. The code works once and expires after a few minutes.
 
 In the desktop app, open **Settings > Servers > Add server**, enter the server's address and the code, or paste the link. The app pairs as a device of the server and keeps the device token encrypted with the operating system's keychain. The server's missions then appear in the sidebar next to This computer's. Removing the server in the app forgets the token on that computer; revoke the device from the server to cut its access.
+
+## Link it to a team
+
+A [team host](../team/README.md) holds the people who share missions. The daemon itself still knows only devices. When its owner links the server to a team, from **Settings > Servers** in the desktop app, the daemon stores the team's name, address and public key, and accepts the short-lived tokens the team host signs for its members.
+
+The daemon checks each token by itself: it must be signed by the linked team, name this server, and not have expired. It never contacts the team host, so members keep getting in while the team host is down. A member removed from the team can come in until their last token expires, at most 15 minutes. The connection closes when its token expires, and unlinking closes members' connections at once.
+
+Members reach nothing on the server yet: sharing missions is [#303](https://github.com/suiramdev/chef/issues/303). A server links to one team at a time.
 
 ## Configuration
 

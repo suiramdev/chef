@@ -1,6 +1,7 @@
+import type { TeamLink } from "@chef/protocol";
 import { useCallback, useEffect, useState } from "react";
 
-import { team, type TeamMembership, userMessage } from "../../../shared/api";
+import { type ServerInfo, team, type TeamMembership, userMessage } from "../../../shared/api";
 
 export type TeamLoad =
   | { readonly status: "loading" }
@@ -49,3 +50,53 @@ export function useTeam(): { load: TeamLoad; refresh(): Promise<void> } {
 }
 
 export const roleLabels = { admin: "Admin", member: "Member" } as const;
+
+export function useJoinedTeam(): TeamMembership | null {
+  const [membership, setMembership] = useState<TeamMembership | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const show = (next: TeamMembership | null) => {
+      if (active) setMembership(next);
+    };
+
+    const unsubscribe = team.onChange(show);
+
+    void team.membership().then(show, () => show(null));
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  return membership;
+}
+
+export function useTeamLink({ id, status, linksTeams }: ServerInfo): {
+  link: TeamLink | null | undefined;
+  setLink(link: TeamLink | null): void;
+} {
+  const [link, setLink] = useState<TeamLink | null>();
+  const readable = status === "connected" && linksTeams;
+
+  useEffect(() => {
+    if (!readable) return;
+    let active = true;
+
+    void team.linkOf(id).then(
+      (current) => {
+        if (active) setLink(current);
+      },
+      () => {
+        if (active) setLink(undefined);
+      },
+    );
+
+    return () => {
+      active = false;
+    };
+  }, [id, readable]);
+
+  return { link: readable ? link : undefined, setLink };
+}

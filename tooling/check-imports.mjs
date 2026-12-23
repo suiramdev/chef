@@ -47,7 +47,7 @@ const allowed = {
     "@chef/client-runtime/pairing",
     ...uiExports,
   ],
-  "apps/daemon": ["@chef/domain", "@chef/protocol", "@chef/database"],
+  "apps/daemon": ["@chef/domain", "@chef/protocol", "@chef/protocol/team", "@chef/database"],
   "apps/team": [
     "@chef/domain",
     "@chef/protocol",

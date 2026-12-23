@@ -2,6 +2,7 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 
 import type { Database } from "@chef/database";
+import { memberTokenPrefix } from "@chef/protocol/team";
 import { log } from "evlog";
 
 import { connectionAccess } from "../remote/access";
@@ -9,6 +10,7 @@ import type { RemoteAuthConfig } from "../remote/auth-config";
 import { DeviceRegistry } from "../remote/devices";
 import { RemoteGate } from "../remote/gate";
 import { TcpListener, type ListenerOptions } from "../remote/listener";
+import { TeamLinks } from "../remote/team-links";
 import type { Connections } from "./connections";
 import { reportError } from "./report-error";
 
@@ -56,9 +58,20 @@ export function openRemoteEndpoint(
       client.close(4401, "Pairing closed");
   };
 
+  const teamLinks = new TeamLinks(store, () => {
+    gate.forget((identity) => identity.kind === "member");
+
+    for (const client of tcpClients((connection) => connection.member !== null))
+      client.close(4401, "Team unlinked");
+  });
+
   const gate = new RemoteGate(remoteAuth, {
-    authenticate: (bearer) => registry.authenticate(bearer),
-    stillValid: (identity) => registry.stillValid(identity),
+    authenticate: (bearer) =>
+      bearer.startsWith(memberTokenPrefix)
+        ? teamLinks.authenticate(bearer)
+        : registry.authenticate(bearer),
+    stillValid: (identity) =>
+      identity.kind === "member" ? teamLinks.stillValid(identity) : registry.stillValid(identity),
   });
 
   const upgradeTcp = async (request: IncomingMessage, socket: Duplex, head: Buffer) => {
@@ -94,7 +107,16 @@ export function openRemoteEndpoint(
 
       access.set(client, connection);
       sockets.emit("connection", client, request);
-      const { deviceId } = connection;
+      const { deviceId, member } = connection;
+
+      if (member) {
+        const expiry = setTimeout(
+          () => client.close(4401, "token-expired"),
+          Math.max(0, member.expiresAt - Date.now()),
+        );
+
+        client.once("close", () => clearTimeout(expiry));
+      }
 
       if (deviceId) {
         client.once("close", () => void publishDevices());
@@ -144,7 +166,7 @@ export function openRemoteEndpoint(
   const listenerChanged = () =>
     broadcast({ type: "remote-listener-changed", listener: listener.status() });
 
-  return { registry, listener, overlayDomains, closePairing, listenerChanged };
+  return { registry, teamLinks, listener, overlayDomains, closePairing, listenerChanged };
 }
 
 export type RemoteEndpoint = ReturnType<typeof openRemoteEndpoint>;

@@ -19,7 +19,7 @@ import {
 } from "@chef/protocol";
 import { Option, Schema } from "effect";
 
-import { type ConnectionAccess, granted, type RemoteIdentity } from "./access";
+import { type ConnectionAccess, granted, type MemberIdentity, type RemoteIdentity } from "./access";
 import { digest } from "./auth-config";
 import type { Authentication, Refusal } from "./gate";
 
@@ -261,7 +261,7 @@ export class DeviceRegistry {
     return { kind: "device", deviceId: device.id, scopes: storedScopes(device.scopes) };
   }
 
-  async stillValid(identity: RemoteIdentity): Promise<boolean> {
+  async stillValid(identity: Exclude<RemoteIdentity, MemberIdentity>): Promise<boolean> {
     if (identity.kind === "token") return true;
 
     if (identity.kind === "pairing") {

@@ -19,6 +19,7 @@ export type Refusal = Extract<
   | "pairing-locked"
   | "revoked"
   | "token-refused"
+  | "token-expired"
 >;
 
 export type Authentication = RemoteIdentity | { readonly kind: "refused"; readonly code: Refusal };

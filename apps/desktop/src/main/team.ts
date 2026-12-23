@@ -120,6 +120,13 @@ export class TeamConnection {
     };
   }
 
+  identity() {
+    if (!this.stored) throw new TeamRequestFailed("Join a team before linking a server to it.");
+    const { address, publicKey, session } = this.stored;
+
+    return { ...session.team, address, publicKey };
+  }
+
   async refresh(): Promise<TeamMembership | null> {
     if (!this.stored || this.stored.sealedToken === null) return this.membership();
 
