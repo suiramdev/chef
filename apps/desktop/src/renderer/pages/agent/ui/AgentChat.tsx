@@ -4,11 +4,12 @@ import { Button } from "@chef/ui/components/button";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
 import { Spinner } from "@chef/ui/components/spinner";
-import { useLocation } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { Effect } from "effect";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { usePlanLimit } from "../../../features/select-model";
 import { usePromptSuggestion } from "../../../features/suggest-prompt";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
@@ -165,6 +166,7 @@ export function AgentChat({
         )
       : undefined;
 
+  const limit = usePlanLimit(account?.id ?? null, agent.model, chat.status);
   const rootAgent = useMemo(() => ({ botId: agent.id, name: agent.name }), [agent.id, agent.name]);
   const [prompt, setPrompt] = useState(emptyComposerValue);
   const lastEntry = chat.entries.findLast((entry) => entry.kind === "message");
@@ -490,7 +492,21 @@ export function AgentChat({
             </Alert>
           )}
           <WaitingOnYou agent={agent} />
-          {threadId && !archived && <ConversationToasts threadId={threadId} />}
+          {threadId && !archived && (
+            <ConversationToasts
+              threadId={threadId}
+              limit={limit}
+              limitAction={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  render={<Link to="/settings/agents/$agentId" params={{ agentId: agent.id }} />}
+                >
+                  Choose another model
+                </Button>
+              }
+            />
+          )}
           {threadId && (
             <HeldMessages threadId={threadId} messages={held} repositories={noRepositories} />
           )}

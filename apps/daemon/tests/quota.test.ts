@@ -58,3 +58,24 @@ test("usage windows come from Claude and Codex response headers", () => {
     { label: "Weekly", usedPercent: 85, resetsAt: null },
   ]);
 });
+
+test("a window without a utilization keeps its status, and an unknown window or status is ignored", () => {
+  expect(
+    usageFromHeaders({
+      "anthropic-ratelimit-unified-7d_opus-status": "allowed_warning",
+      "anthropic-ratelimit-unified-7d_opus-reset": "1800003600",
+      "anthropic-ratelimit-unified-5h-status": "paused",
+      "anthropic-ratelimit-unified-9y-status": "rejected",
+      "anthropic-ratelimit-unified-9y-utilization": "1",
+      "anthropic-ratelimit-unified-overage-status": "rejected",
+    }),
+  ).toEqual([
+    {
+      label: "Weekly (Opus)",
+      modelFamily: "opus",
+      usedPercent: null,
+      resetsAt: 1_800_003_600_000,
+      status: "warning",
+    },
+  ]);
+});

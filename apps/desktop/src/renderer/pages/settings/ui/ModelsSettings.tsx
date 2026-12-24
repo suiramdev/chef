@@ -14,10 +14,11 @@ import { IconKey } from "@pixilui/icons/react/key";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 
+import { fallbacksOf, routeOf } from "../../../entities/agent-model";
 import { useDesktopState } from "../../../shared/api";
 import { useMinuteClock } from "../../../shared/lib/relative-time";
 import { useEnvironmentStore } from "../../../shared/model";
-import { fallbacksOf, modelOrder, routeOf } from "../model/model-accounts";
+import { modelOrder } from "../model/model-accounts";
 import { AccountModelsSettings } from "./AccountModelsSettings";
 import { AddAccountDialog, type AccountDialogTarget } from "./AddAccountDialog";
 import { ModelExtras } from "./ModelExtras";

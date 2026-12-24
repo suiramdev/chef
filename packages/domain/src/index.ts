@@ -562,13 +562,59 @@ export const ProviderAccountName = Schema.String.check(
   Schema.isMaxLength(64),
 );
 
+export const ProviderLimitStatus = Schema.Literals(["allowed", "warning", "reached"]);
+
+export type ProviderLimitStatus = typeof ProviderLimitStatus.Type;
+
 export const ProviderUsageWindow = Schema.Struct({
   label: Schema.String,
-  usedPercent: Schema.Number,
+  usedPercent: Schema.NullOr(Schema.Number),
   resetsAt: Schema.NullOr(Schema.Number),
+  status: Schema.optional(ProviderLimitStatus),
+  modelFamily: Schema.optional(Schema.String),
 });
 
 export type ProviderUsageWindow = typeof ProviderUsageWindow.Type;
+
+const limitWarningPercent = 80;
+
+export function limitStatus({ status, usedPercent }: ProviderUsageWindow): ProviderLimitStatus {
+  if (status) return status;
+  if (usedPercent === null || usedPercent < limitWarningPercent) return "allowed";
+
+  return usedPercent >= 100 ? "reached" : "warning";
+}
+
+export function currentWindows(
+  windows: ReadonlyArray<ProviderUsageWindow>,
+  now: number,
+): ReadonlyArray<ProviderUsageWindow> {
+  return windows.flatMap((window) => {
+    if (window.resetsAt === null || window.resetsAt > now) return [window];
+    if (window.usedPercent === null) return [];
+
+    return [{ ...window, usedPercent: 0, resetsAt: null, status: undefined }];
+  });
+}
+
+export function pressingWindow(
+  windows: ReadonlyArray<ProviderUsageWindow>,
+  modelId: string,
+): ProviderUsageWindow | undefined {
+  const own = windows.filter(
+    ({ modelFamily }) => modelFamily === undefined || modelId.toLowerCase().includes(modelFamily),
+  );
+
+  const latest = (status: ProviderLimitStatus) =>
+    own
+      .filter((window) => limitStatus(window) === status)
+      .reduce<ProviderUsageWindow | undefined>(
+        (last, window) => (last && (last.resetsAt ?? 0) >= (window.resetsAt ?? 0) ? last : window),
+        undefined,
+      );
+
+  return latest("reached") ?? latest("warning");
+}
 
 export const ProviderUsage = Schema.Struct({
   windows: Schema.Array(ProviderUsageWindow),
@@ -602,6 +648,7 @@ export const AgentAccountProvider = Schema.Struct({
   source: Schema.NullOr(Schema.String),
   signedIn: Schema.Boolean,
   accounts: Schema.optional(Schema.Array(ProviderAccount)),
+  usage: Schema.optional(Schema.NullOr(ProviderUsage)),
 });
 
 export type AgentAccountProvider = typeof AgentAccountProvider.Type;

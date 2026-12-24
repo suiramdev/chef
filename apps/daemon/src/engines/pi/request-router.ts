@@ -1,4 +1,11 @@
-import { defaultModelFallbacks, type ModelFallbacks } from "@chef/domain";
+import {
+  currentWindows,
+  defaultModelFallbacks,
+  limitStatus,
+  type ModelFallbacks,
+  pressingWindow,
+  type ProviderUsageWindow,
+} from "@chef/domain";
 import type {
   Api,
   AssistantMessage,
@@ -56,6 +63,7 @@ interface Request {
 }
 
 interface Refusal {
+  readonly target: Candidate;
   readonly failure: ProviderFailure;
   readonly events: ReadonlyArray<AssistantMessageEvent>;
 }
@@ -158,7 +166,7 @@ export class RequestRouter {
           .toSorted((a, b) => a.until - b.until)[0];
 
         if (!run || !earliest || earliest.until - Date.now() > longestWaitMs) {
-          this.refuse(request, candidates, earliest?.until, last);
+          await this.refuse(request, run, candidates, earliest?.until, last);
 
           return;
         }
@@ -347,7 +355,11 @@ export class RequestRouter {
           status = response.status;
           received = response.headers;
 
-          if (account) await this.accounts.measured(account, usageFromHeaders(received));
+          const windows = usageFromHeaders(received);
+
+          if (account) await this.accounts.measured(account, windows);
+          else await this.accounts.measuredWithoutAccount(target.model.provider, windows);
+
           await options.onResponse?.(response, responseModel);
         },
       });
@@ -368,7 +380,7 @@ export class RequestRouter {
         if (event.type === "error" && event.reason === "error") {
           const failure = { status, headers: received, message: event.error.errorMessage ?? "" };
 
-          if (accountFailure(failure)) return { failure, events: held };
+          if (accountFailure(failure)) return { target, failure, events: held };
         } else if (account && event.type !== "error") await this.accounts.working(account);
 
         answering = true;
@@ -387,12 +399,69 @@ export class RequestRouter {
     return null;
   }
 
-  private refuse(
+  private async limitReached(
+    item: Candidate,
+    last: Refusal | undefined,
+    now = Date.now(),
+  ): Promise<string | null> {
+    const refusal = last?.target.key === item.key ? last.failure : undefined;
+    const failure = refusal && accountFailure(refusal, now);
+
+    if (refusal ? failure?.kind !== "limited" : !this.limited(item)) return null;
+
+    const { provider, id } = item.model;
+    const stored = item.account
+      ? (await this.accounts.of(provider)).find((account) => account.id === item.account?.id)?.usage
+      : (await this.accounts.usageWithoutAccount()).get(provider);
+
+    const reached = (windows: ReadonlyArray<ProviderUsageWindow>) => {
+      const window = pressingWindow(currentWindows(windows, now), id);
+
+      return window && limitStatus(window) === "reached" ? window : undefined;
+    };
+
+    const window =
+      reached(refusal ? usageFromHeaders(refusal.headers) : []) ?? reached(stored?.windows ?? []);
+
+    const until =
+      (failure?.kind === "limited" ? failure.until : item.account?.limitedUntil) ??
+      window?.resetsAt;
+
+    if (!window && !until) return null;
+
+    const limit = window ? `its ${window.label.toLowerCase()} limit` : "its plan's limit";
+    const reset = until ? ` Resets ${resetTime(until, now)}.` : "";
+
+    return `${this.name(item)} reached ${limit}.${reset} Choose another model to continue now.`;
+  }
+
+  private async refuse(
     { model, options, out }: Request,
+    run: AttachedRun | undefined,
     candidates: ReadonlyArray<Candidate>,
     until: number | undefined,
     last: Refusal | undefined,
-  ): void {
+  ): Promise<void> {
+    const [first] = candidates
+      .filter((item) => candidates.length === 1 || this.limited(item))
+      .toSorted(
+        (a, b) => (a.account?.limitedUntil ?? Infinity) - (b.account?.limitedUntil ?? Infinity),
+      );
+
+    const limit = first && (await this.limitReached(first, last));
+
+    if (limit) {
+      const text =
+        candidates.length === 1
+          ? limit
+          : `Every account and model Chef can use is used up. ${limit}`;
+
+      run?.notify(text);
+      this.fail(out, model, text, options.signal);
+
+      return;
+    }
+
     if (last && candidates.length === 1) {
       for (const event of last.events) out.push(event);
       out.end();

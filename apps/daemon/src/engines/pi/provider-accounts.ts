@@ -6,7 +6,7 @@ import type {
   StoredProviderAccount,
   StoredProviderSecret,
 } from "@chef/database";
-import type { ProviderUsageWindow } from "@chef/domain";
+import { currentWindows, type ProviderUsage, type ProviderUsageWindow } from "@chef/domain";
 import { log } from "evlog";
 
 export type ProviderAccountDatabase = Pick<
@@ -16,6 +16,8 @@ export type ProviderAccountDatabase = Pick<
   | "providerSecret"
   | "saveProviderSecret"
   | "saveProviderAccountState"
+  | "providerUsage"
+  | "saveProviderUsage"
   | "deleteProviderAccount"
 >;
 
@@ -102,6 +104,28 @@ export class ProviderAccounts {
     windows: ReadonlyArray<ProviderUsageWindow>,
   ): Promise<void> {
     if (windows.length > 0) await this.save(account, { usage: { windows, readAt: Date.now() } });
+  }
+
+  usageWithoutAccount(): Promise<ReadonlyMap<string, ProviderUsage>> {
+    return this.database.providerUsage(this.agentAccountId);
+  }
+
+  async measuredWithoutAccount(
+    providerId: string,
+    windows: ReadonlyArray<ProviderUsageWindow>,
+  ): Promise<void> {
+    if (windows.length === 0) return;
+
+    const readAt = Date.now();
+    const known = (await this.usageWithoutAccount()).get(providerId)?.windows ?? [];
+    const kept = currentWindows(known, readAt).filter(
+      ({ label }) => !windows.some((window) => window.label === label),
+    );
+
+    await this.database.saveProviderUsage(this.agentAccountId, providerId, {
+      windows: [...windows, ...kept].toSorted((a, b) => a.label.localeCompare(b.label)),
+      readAt,
+    });
   }
 
   async save(account: Pick<StoredProviderAccount, "id">, state: ProviderAccountState) {

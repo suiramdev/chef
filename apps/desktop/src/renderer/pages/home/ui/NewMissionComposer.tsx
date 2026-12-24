@@ -1,6 +1,7 @@
 import { mentionedRepositoryId, threadApprovalMode } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
+import { ComposerToasts } from "@chef/ui/components/composer";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
 import { InlineSelectTrigger } from "@chef/ui/components/inline-select";
 import {
@@ -22,6 +23,7 @@ import {
   defaultTraits,
   ModelSelector,
   useAccountModels,
+  usePlanLimit,
   type ModelTraits,
 } from "../../../features/select-model";
 import {
@@ -44,6 +46,7 @@ import {
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { ServerOffline } from "../../../shared/ui/server-offline";
+import { PlanLimitToast } from "../../../widgets/conversation-toasts";
 import { pickHeadline } from "../lib/headline";
 import type { ComposerServer } from "../model/composer-server";
 import { ServerSelect } from "./ServerSelect";
@@ -173,6 +176,8 @@ export function NewMissionComposer({
                 : undefined));
 
   const catalog = useAccountModels(selectedAccount?.id ?? null);
+  const limit = usePlanLimit(selectedAccount?.id ?? null, model);
+  const [choosingModel, setChoosingModel] = useState(false);
   const selectedModel =
     model === null ? catalog.default.model : catalog.all.find((item) => item.id === model);
 
@@ -459,6 +464,24 @@ export function NewMissionComposer({
       </h1>
       {choices.length > 0 && <ProjectDrawer handle={addProject} onCreated={changeProject} />}
       <ServerOffline description="Pick another server, or wait for this one to reconnect to start the mission." />
+      <ComposerToasts className="mx-6">
+        {limit && (
+          <PlanLimitToast
+            key="plan-limit"
+            limit={limit}
+            action={
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setChoosingModel(true)}
+              >
+                Choose another model
+              </Button>
+            }
+          />
+        )}
+      </ComposerToasts>
       <PromptComposer
         ref={composer}
         value={prompt}
@@ -490,6 +513,8 @@ export function NewMissionComposer({
             }}
             placeholder={accountsLoading ? "Checking providers…" : "No available provider"}
             disabled={busy || available.length === 0}
+            open={choosingModel}
+            onOpenChange={setChoosingModel}
             triggerProps={{
               id: `${id}-account`,
               "aria-invalid": error?.field === "account",

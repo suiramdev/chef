@@ -1,43 +1,13 @@
-import type {
-  AgentAccountProvider,
-  AgentAccountSettings,
-  EffortLevel,
-  ModelFallbacks,
-  ProviderAccount,
-} from "@chef/domain";
-import { defaultModelFallbacks } from "@chef/domain";
+import type { AgentAccountSettings, EffortLevel, ProviderAccount } from "@chef/domain";
 
+import { fallbacksOf, type ModelRoute } from "../../../entities/agent-model";
 import { plural } from "../../../shared/lib/plural";
+import { clockTime } from "../../../shared/lib/relative-time";
 
 export interface OrderedModel {
   id: string;
   effort: EffortLevel | null;
   auto: boolean;
-}
-
-export interface ModelRoute {
-  provider: AgentAccountProvider | undefined;
-  account: ProviderAccount | undefined;
-  usable: boolean;
-  backAt: { time: number; account: string } | undefined;
-}
-
-const hour = 60 * 60_000;
-
-export function clockTime(time: number, now: number): string {
-  return new Intl.DateTimeFormat(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-    ...(time - now > 20 * hour ? { weekday: "short" as const } : undefined),
-  }).format(time);
-}
-
-export function providerOf(modelId: string): string {
-  return modelId.slice(0, modelId.indexOf("/"));
-}
-
-export function fallbacksOf(settings: AgentAccountSettings): ModelFallbacks {
-  return settings.fallbacks ?? defaultModelFallbacks;
 }
 
 export function modelOrder(settings: AgentAccountSettings): OrderedModel[] {
@@ -58,34 +28,6 @@ export function modelOrder(settings: AgentAccountSettings): OrderedModel[] {
       .models.filter(({ model }) => model !== settings.defaultModel)
       .map(({ model, effort }) => ({ id: model, effort, auto: false })),
   ];
-}
-
-export function routeOf(
-  modelId: string,
-  providers: ReadonlyArray<AgentAccountProvider>,
-  fallbacks: ModelFallbacks,
-): ModelRoute {
-  const provider = providers.find(({ id }) => id === providerOf(modelId));
-  const accounts = provider?.accounts ?? [];
-  const active = accounts.filter(({ state }) => state === "ready" || state === "used-up");
-  const candidates = fallbacks.switchAccounts ? active : active.slice(0, 1);
-  const planFirst = fallbacks.billedLast
-    ? candidates.toSorted((left, right) => Number(left.billed) - Number(right.billed))
-    : candidates;
-
-  const account = planFirst.find(({ state }) => state === "ready");
-  const back = candidates
-    .flatMap(({ usedUpUntil, name }) =>
-      usedUpUntil === null ? [] : [{ time: usedUpUntil, account: name }],
-    )
-    .toSorted((left, right) => left.time - right.time)[0];
-
-  return {
-    provider,
-    account,
-    usable: account !== undefined || (accounts.length === 0 && provider?.configured === true),
-    backAt: account ? undefined : back,
-  };
 }
 
 export function describeRoute(route: ModelRoute, inUse: boolean, now: number): string {

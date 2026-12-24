@@ -57,7 +57,11 @@ export interface PiReply {
 }
 
 export interface PiHttpFailure {
-  readonly httpFailure: { readonly status: number; readonly body: string };
+  readonly httpFailure: {
+    readonly status: number;
+    readonly body: string;
+    readonly headers?: Readonly<Record<string, string>>;
+  };
 }
 
 export type PiTurn = PiReply | PiHttpFailure;
@@ -402,7 +406,11 @@ const ReasoningChunk = Schema.Struct({ reasoning: Schema.String });
 const DelayChunk = Schema.Struct({ delayMs: Schema.Number });
 
 const HttpFailure = Schema.Struct({
-  httpFailure: Schema.Struct({ status: Schema.Number, body: Schema.String }),
+  httpFailure: Schema.Struct({
+    status: Schema.Number,
+    body: Schema.String,
+    headers: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  }),
 });
 
 const isText = Schema.is(Schema.String);
@@ -611,7 +619,11 @@ export async function startPiModelServer(
 
       if (Schema.is(HttpFailure)(turn)) {
         recorded.status = turn.httpFailure.status;
-        response.writeHead(turn.httpFailure.status, { "content-type": "text/plain" });
+        response.writeHead(turn.httpFailure.status, {
+          "content-type": "text/plain",
+          ...turn.httpFailure.headers,
+        });
+
         response.end(turn.httpFailure.body);
 
         return;

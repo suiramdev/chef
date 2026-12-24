@@ -14,7 +14,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { toast } from "sonner";
 
 import { TeaserFruit } from "../../../features/fruit-easter-egg";
-import { ModelSelector, useAccountModels, type ModelTraits } from "../../../features/select-model";
+import {
+  ModelSelector,
+  useAccountModels,
+  usePlanLimit,
+  type ModelTraits,
+} from "../../../features/select-model";
 import { usePromptSuggestion } from "../../../features/suggest-prompt";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
@@ -134,6 +139,9 @@ export function MissionThread({
 
   const catalog = useAccountModels(mission.agentAccountId);
 
+  const limit = usePlanLimit(mission.agentAccountId, selection.model, thread.status);
+  const [choosingModel, setChoosingModel] = useState(false);
+  const chooseModel = useCallback(() => setChoosingModel(true), []);
   const active = isActive(thread.status);
   const archived = mission.archivedAt !== null;
   const held = useMemo(
@@ -416,6 +424,9 @@ export function MissionThread({
           onPrompt={sendFromInterface}
           onFollowChange={setFollowing}
           viewportRef={viewport}
+          onChooseModel={
+            limit?.reached && !archived && thread.status === "failed" ? chooseModel : undefined
+          }
         />
         {!following && (
           <div className="absolute bottom-2 left-1/2 -translate-x-1/2">
@@ -444,7 +455,17 @@ export function MissionThread({
               </AlertDescription>
             </Alert>
           )}
-          {!archived && <ConversationToasts threadId={threadId} />}
+          {!archived && (
+            <ConversationToasts
+              threadId={threadId}
+              limit={limit}
+              limitAction={
+                <Button type="button" variant="ghost" size="sm" onClick={chooseModel}>
+                  Choose another model
+                </Button>
+              }
+            />
+          )}
           <div className="relative">
             <HeldMessages
               threadId={threadId}
@@ -505,6 +526,8 @@ export function MissionThread({
                     lockedAccountId={mission.agentAccountId}
                     placeholder="Account unavailable"
                     disabled={sending || !mission.agentAccountId}
+                    open={choosingModel}
+                    onOpenChange={setChoosingModel}
                   />
                 }
                 submit={

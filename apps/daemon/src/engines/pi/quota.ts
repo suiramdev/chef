@@ -1,4 +1,5 @@
-import type { ProviderUsageWindow } from "@chef/domain";
+import { limitStatus, type ProviderLimitStatus, type ProviderUsageWindow } from "@chef/domain";
+import { Option, Schema } from "effect";
 
 export type ResponseHeaders = Readonly<Record<string, string>>;
 
@@ -41,20 +42,38 @@ function windowLabel(minutes: number | undefined, fallback: string): string {
   return `${Math.max(1, Math.round(minutes / 60))}-hour`;
 }
 
+const decodeStatus = Schema.decodeUnknownOption(
+  Schema.Literals(["allowed", "allowed_warning", "rejected"]),
+);
+
+const limitStatuses = {
+  allowed: "allowed",
+  allowed_warning: "warning",
+  rejected: "reached",
+} as const satisfies Record<string, ProviderLimitStatus>;
+
+const claudeWindows = [
+  { name: "5h", label: "5-hour" },
+  { name: "7d", label: "Weekly" },
+  { name: "7d_opus", label: "Weekly (Opus)", modelFamily: "opus" },
+  { name: "7d_sonnet", label: "Weekly (Sonnet)", modelFamily: "sonnet" },
+];
+
 export function usageFromHeaders(headers: ResponseHeaders): ProviderUsageWindow[] {
   const windows: ProviderUsageWindow[] = [];
 
-  for (const [name, label] of [
-    ["5h", "5-hour"],
-    ["7d", "Weekly"],
-  ] as const) {
+  for (const { name, ...window } of claudeWindows) {
     const used = number(headers[`anthropic-ratelimit-unified-${name}-utilization`]);
+    const status = Option.getOrUndefined(
+      decodeStatus(headers[`anthropic-ratelimit-unified-${name}-status`]),
+    );
 
-    if (used !== undefined)
+    if (used !== undefined || status)
       windows.push({
-        label,
-        usedPercent: Math.round(used * 100),
+        ...window,
+        usedPercent: used === undefined ? null : Math.round(used * 100),
         resetsAt: epoch(headers[`anthropic-ratelimit-unified-${name}-reset`]),
+        ...(status ? { status: limitStatuses[status] } : undefined),
       });
   }
 
@@ -90,7 +109,7 @@ function resetFrom({ headers, message }: ProviderFailure, now: number): number |
 
   if (unified !== null) return unified;
 
-  const spent = usageFromHeaders(headers).filter(({ usedPercent }) => usedPercent >= 100);
+  const spent = usageFromHeaders(headers).filter((window) => limitStatus(window) === "reached");
   const resets = spent.flatMap(({ resetsAt }) => resetsAt ?? []);
 
   if (resets.length > 0) return Math.max(...resets);

@@ -509,6 +509,12 @@ export interface Database {
     change: Partial<Pick<StoredProviderAccount, "name" | "paused">>,
   ): Promise<boolean>;
   saveProviderAccountState(id: string, state: ProviderAccountState): Promise<void>;
+  providerUsage(agentAccountId: string): Promise<ReadonlyMap<string, ProviderUsage>>;
+  saveProviderUsage(
+    agentAccountId: string,
+    providerId: string,
+    usage: ProviderUsage,
+  ): Promise<void>;
   orderProviderAccounts(
     agentAccountId: string,
     providerId: string,
@@ -2563,6 +2569,13 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS missions_number ON missions (number)`;
 
+            yield* sql`CREATE TABLE IF NOT EXISTS provider_limits (
+              agent_account_id TEXT NOT NULL REFERENCES agent_accounts(id) ON DELETE CASCADE,
+              provider_id TEXT NOT NULL,
+              usage TEXT NOT NULL,
+              PRIMARY KEY (agent_account_id, provider_id)
+            )`;
+
             yield* sql`CREATE TABLE IF NOT EXISTS mission_numbers (
               singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
               last INTEGER NOT NULL
@@ -3637,6 +3650,27 @@ export async function openDatabase(filename: string): Promise<Database> {
           if (state.limited !== undefined)
             yield* sql`UPDATE pi_credentials SET limited = ${state.limited ? 1 : 0},
               limited_until = ${state.limitedUntil ?? null} WHERE id = ${id}`;
+        }),
+      ),
+    providerUsage: (agentAccountId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ providerId: string; usage: string }>`
+            SELECT provider_id AS providerId, usage FROM provider_limits
+            WHERE agent_account_id = ${agentAccountId}`;
+
+          return new Map(rows.map((row) => [row.providerId, decodeUsage(row.usage)]));
+        }),
+      ),
+    saveProviderUsage: (agentAccountId, providerId, usage) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql`INSERT INTO provider_limits (agent_account_id, provider_id, usage)
+            VALUES (${agentAccountId}, ${providerId}, ${encodeUsage(usage)})
+            ON CONFLICT(agent_account_id, provider_id) DO UPDATE SET usage = excluded.usage`;
         }),
       ),
     orderProviderAccounts: (agentAccountId, providerId, ids) =>

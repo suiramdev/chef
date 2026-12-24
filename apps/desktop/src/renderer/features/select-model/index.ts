@@ -6,4 +6,5 @@ export {
   usePiAccountModels,
   type ModelTraits,
 } from "./model/selection";
+export { usePlanLimit } from "./model/use-plan-limit";
 export { ModelSelector } from "./ui/ModelSelector";

@@ -15,6 +15,7 @@ import {
 import SQLite from "better-sqlite3";
 
 import type { ProviderLoginRequest } from "../../src/agents/account-logins";
+import { piProviders } from "../../src/engines/pi/providers";
 import { PiRuntime } from "../../src/engines/pi/runtime";
 import { SecretStore } from "../../src/shared/secrets";
 
@@ -36,6 +37,24 @@ const calls: string[] = [];
 const spent = new Map<string, string>();
 const plan = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 const billed = { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 };
+
+let cellarHeaders: Record<string, string> = {};
+
+const cellar = (): Provider => {
+  const { auth: _, ...provider } = fake("cellar", plan);
+
+  return {
+    ...provider,
+    name: "Cellar",
+    auth: { apiKey: { name: "key", resolve: async () => ({ auth: { apiKey: "cellar" } }) } },
+    streamSimple: (model, context, options) =>
+      provider.streamSimple(model, context, {
+        ...options,
+        onResponse: async (response, target) =>
+          options?.onResponse?.({ ...response, headers: cellarHeaders }, target),
+      }),
+  };
+};
 
 const fake = (id: string, cost: typeof plan): Provider => {
   const faux = fauxProvider({ provider: id, models: [{ id: "m", name: `${id} model`, cost }] });
@@ -79,7 +98,7 @@ const runtimeFor = (database: Database) =>
       backend: "file",
       hasSealedSecrets: () => database.hasSealedSecrets(),
     }),
-    nativeProviders: [fake("pantry", plan), fake("larder", billed)],
+    nativeProviders: [fake("pantry", plan), fake("larder", billed), cellar()],
   });
 
 try {
@@ -303,6 +322,57 @@ try {
   await manager.signOutProvider(agentAccountId, "pantry", first!.id);
   await manager.updateProviderAccount(agentAccountId, second!.id, { paused: false });
   assert.equal(await ask(), "answered by pantry-key-number-two");
+
+  spent.set("pantry-key-number-two", "usage limit reached. Try again in 8 h");
+  detach = attach("s4");
+  notices.length = 0;
+  assert.match(await ask("s4"), /^Office \(Pantry\) reached its plan's limit\. Resets .*\d/);
+  assert.match(notices[0]!, /^Office \(Pantry\) reached its plan's limit/);
+  detach();
+
+  const usageOf = async (providerId: string) =>
+    (await piProviders(pi.account(agentAccountId))).find(({ id }) => id === providerId)?.usage;
+
+  const askCellar = async () => {
+    const message = await runtime
+      .streamSimple(runtime.getModel("cellar", "m")!, {
+        messages: [{ role: "user", content: "hi", timestamp: 0 }],
+      })
+      .result();
+
+    return message.errorMessage ?? message.stopReason;
+  };
+
+  assert.equal(await usageOf("cellar"), null, "A provider that reports no limits has none.");
+  const reset = Math.floor(Date.now() / 1000) + 3600;
+
+  cellarHeaders = {
+    "anthropic-ratelimit-unified-5h-status": "allowed_warning",
+    "anthropic-ratelimit-unified-5h-reset": String(reset),
+  };
+
+  assert.equal(await askCellar(), "stop");
+  cellarHeaders = {
+    "anthropic-ratelimit-unified-7d-utilization": "1",
+    "anthropic-ratelimit-unified-7d-status": "rejected",
+    "anthropic-ratelimit-unified-7d-reset": String(reset + 90_000),
+  };
+
+  spent.set("cellar", "Claude AI usage limit reached");
+  assert.match(await askCellar(), /^Cellar reached its weekly limit\. Resets /);
+
+  await database.close();
+  database = await openDatabase(filename);
+  pi = runtimeFor(database);
+  assert.deepEqual(
+    (await usageOf("cellar"))?.windows,
+    [
+      { label: "5-hour", usedPercent: null, resetsAt: reset * 1000, status: "warning" },
+      { label: "Weekly", usedPercent: 100, resetsAt: (reset + 90_000) * 1000, status: "reached" },
+    ],
+    "The last known limits survive a restart, one window at a time.",
+  );
+
   await database.close();
 
   console.log(JSON.stringify({ accounts: "switch" }));

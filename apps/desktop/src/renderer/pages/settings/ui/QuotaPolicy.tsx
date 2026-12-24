@@ -2,8 +2,8 @@ import type { AgentAccountSettings, ModelFallbacks } from "@chef/domain";
 import { Switch } from "@chef/ui/components/switch";
 import { toast } from "sonner";
 
+import { fallbacksOf } from "../../../entities/agent-model";
 import { desktop, userMessage } from "../../../shared/api";
-import { fallbacksOf } from "../model/model-accounts";
 import { SettingsCard, SettingsRow, SettingsSection } from "./SettingsLayout";
 
 const policies = [

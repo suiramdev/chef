@@ -372,6 +372,7 @@ export const ChatTranscript = memo(function ChatTranscript({
   rootAgent,
   start,
   empty,
+  onChooseModel,
 }: {
   bots: ReadonlyArray<Pick<Bot, "id" | "name" | "avatar">>;
   rootAgent: AgentReference | null;
@@ -390,6 +391,7 @@ export const ChatTranscript = memo(function ChatTranscript({
   viewportRef: RefObject<HTMLElement | null>;
   start?: ReactNode;
   empty?: ReactNode;
+  onChooseModel?: () => void;
 }) {
   const leaveLiveEdge = useRef<(() => void) | null>(null);
   const agentLabel = plainAgentLabel;
@@ -662,6 +664,11 @@ export const ChatTranscript = memo(function ChatTranscript({
                       )}
                     </ScrollArea>
                   </details>
+                )}
+                {onChooseModel && !thread.error && (
+                  <Button type="button" variant="outline" size="sm" onClick={onChooseModel}>
+                    Choose another model
+                  </Button>
                 )}
                 {thread.error && (
                   <Button type="button" variant="outline" size="sm" onClick={thread.retry}>

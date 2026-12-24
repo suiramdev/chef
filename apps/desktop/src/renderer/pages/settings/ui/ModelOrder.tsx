@@ -29,23 +29,18 @@ import { toast } from "sonner";
 import {
   autoEffortLabel,
   effortLabels,
+  fallbacksOf,
+  providerOf,
+  routeOf,
   visibleModels,
   type VisibleModel,
 } from "../../../entities/agent-model";
 import { ModelSelector } from "../../../features/select-model";
 import { desktop, userMessage } from "../../../shared/api";
-import { useMinuteClock } from "../../../shared/lib/relative-time";
+import { clockTime, useMinuteClock } from "../../../shared/lib/relative-time";
 import { useEnvironmentStore } from "../../../shared/model";
 import { ProviderLogo } from "../../../shared/ui/provider-logo";
-import {
-  clockTime,
-  describeRoute,
-  fallbacksOf,
-  modelOrder,
-  providerOf,
-  routeOf,
-  type OrderedModel,
-} from "../model/model-accounts";
+import { describeRoute, modelOrder, type OrderedModel } from "../model/model-accounts";
 import { SettingsCard, SettingsSection } from "./SettingsLayout";
 
 const DEFAULT = "default";

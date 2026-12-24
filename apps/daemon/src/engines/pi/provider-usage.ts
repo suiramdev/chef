@@ -1,4 +1,4 @@
-import type { ProviderUsageWindow } from "@chef/domain";
+import { limitStatus, type ProviderUsageWindow } from "@chef/domain";
 import type { Credential } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { Effect, Option, Schema } from "effect";
@@ -23,6 +23,8 @@ const AnthropicWindow = Schema.Struct({
 const AnthropicUsage = Schema.Struct({
   five_hour: Schema.optional(Schema.NullOr(AnthropicWindow)),
   seven_day: Schema.optional(Schema.NullOr(AnthropicWindow)),
+  seven_day_opus: Schema.optional(Schema.NullOr(AnthropicWindow)),
+  seven_day_sonnet: Schema.optional(Schema.NullOr(AnthropicWindow)),
 });
 
 const AnthropicProfile = Schema.Struct({
@@ -84,11 +86,16 @@ async function anthropic(token: string): Promise<Report> {
     ),
   ]);
 
-  const window = (label: string, value: typeof AnthropicWindow.Type | null | undefined) =>
+  const window = (
+    label: string,
+    value: typeof AnthropicWindow.Type | null | undefined,
+    modelFamily?: string,
+  ) =>
     value
       ? [
           {
             label,
+            ...(modelFamily ? { modelFamily } : undefined),
             usedPercent: Math.round(value.utilization),
             resetsAt: value.resets_at === null ? null : Date.parse(value.resets_at) || null,
           },
@@ -96,7 +103,12 @@ async function anthropic(token: string): Promise<Report> {
       : [];
 
   return {
-    windows: [...window("5-hour", usage?.five_hour), ...window("Weekly", usage?.seven_day)],
+    windows: [
+      ...window("5-hour", usage?.five_hour),
+      ...window("Weekly", usage?.seven_day),
+      ...window("Weekly (Opus)", usage?.seven_day_opus, "opus"),
+      ...window("Weekly (Sonnet)", usage?.seven_day_sonnet, "sonnet"),
+    ],
     plan: planName(profile?.organization?.organization_type),
     hint: profile?.account?.email ?? undefined,
   };
@@ -173,7 +185,7 @@ async function refreshAccount(
     ...(found.hint ? { hint: found.hint } : undefined),
     ...(account.limited &&
     found.windows.length > 0 &&
-    found.windows.every(({ usedPercent }) => usedPercent < 100)
+    found.windows.every((window) => limitStatus(window) !== "reached")
       ? { limited: false, limitedUntil: null }
       : undefined),
   });

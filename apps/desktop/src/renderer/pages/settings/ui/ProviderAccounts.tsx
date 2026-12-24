@@ -32,11 +32,15 @@ import { toast } from "sonner";
 
 import { userMessage } from "../../../shared/api";
 import { plural } from "../../../shared/lib/plural";
-import { formatCompactRelativeTime, useMinuteClock } from "../../../shared/lib/relative-time";
+import {
+  clockTime,
+  formatCompactRelativeTime,
+  useMinuteClock,
+} from "../../../shared/lib/relative-time";
 import { useEnvironmentStore } from "../../../shared/model";
 import { ProviderMark } from "../../../shared/ui/provider-logo";
 import { RenameDialog } from "../../../shared/ui/rename-dialog";
-import { clockTime, describeAccount } from "../model/model-accounts";
+import { describeAccount } from "../model/model-accounts";
 import { SettingsCard, SettingsSection } from "./SettingsLayout";
 import { UsageMeter } from "./UsageMeter";
 
@@ -63,7 +67,9 @@ export function ProviderAccounts({
 
   const readAt = Math.max(
     0,
-    ...providers.flatMap(({ accounts }) => (accounts ?? []).map(({ usage }) => usage?.readAt ?? 0)),
+    ...providers.flatMap(({ accounts, usage }) =>
+      [usage, ...(accounts ?? []).map((account) => account.usage)].map((read) => read?.readAt ?? 0),
+    ),
   );
 
   const attempt = (change: Promise<void>) =>
@@ -152,9 +158,20 @@ export function ProviderAccounts({
                 )}
               </header>
               {accounts.length === 0 ? (
-                <p className="px-4 py-3 text-xs text-muted-foreground">
-                  {provider.source ?? "Configured"}. An account you add here is used instead.
-                </p>
+                <div className="flex flex-col gap-3 px-4 py-3">
+                  <p className="text-xs text-muted-foreground">
+                    {provider.source ?? "Configured"}.
+                    {(provider.oauth || provider.apiKey) &&
+                      " An account you add here is used instead."}
+                  </p>
+                  {provider.usage && provider.usage.windows.length > 0 && (
+                    <div className="flex flex-wrap gap-x-5 gap-y-2">
+                      {provider.usage.windows.map((window) => (
+                        <UsageMeter key={window.label} window={window} now={now} />
+                      ))}
+                    </div>
+                  )}
+                </div>
               ) : (
                 <SortableList
                   aria-label={`${provider.name} accounts`}
@@ -299,7 +316,7 @@ function AccountRow({
             {describeAccount(account)}
           </p>
         </div>
-        <div className="order-last flex w-full items-center gap-5 ps-11 text-xs text-muted-foreground @xl:order-none @xl:w-67 @xl:ps-0">
+        <div className="order-last flex w-full flex-wrap items-center gap-x-5 gap-y-2 ps-11 text-xs text-muted-foreground @xl:order-none @xl:w-67 @xl:ps-0">
           {signedOut ? (
             <Button type="button" variant="outline" size="sm" onClick={onSignIn}>
               {account.method === "api_key" ? "Enter a new key" : "Sign in again"}
@@ -307,9 +324,9 @@ function AccountRow({
           ) : paused ? (
             "Not used until you resume it."
           ) : account.usage && account.usage.windows.length > 0 ? (
-            account.usage.windows
-              .slice(0, 2)
-              .map((window) => <UsageMeter key={window.label} window={window} now={now} />)
+            account.usage.windows.map((window) => (
+              <UsageMeter key={window.label} window={window} now={now} />
+            ))
           ) : account.billed ? (
             "Billed per use, no quota"
           ) : (

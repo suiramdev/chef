@@ -26,6 +26,14 @@ export function formatCompactRelativeTime(timestamp: string, now: number): strin
   return `${Math.floor(days / 365)}y`;
 }
 
+export function clockTime(time: number, now: number): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    ...(time - now > 20 * hour ? { weekday: "short" as const } : undefined),
+  }).format(time);
+}
+
 export function formatFullDate(timestamp: string): string {
   const ms = Date.parse(timestamp);
 
