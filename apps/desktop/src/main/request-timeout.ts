@@ -43,6 +43,7 @@ const timeouts: Partial<Record<Command["type"], number>> = {
   "remove-marketplace-entry": 60_000,
   "pi-extension-catalog": 30_000,
   "install-pi-package": 180_000,
+  "set-plugin-enabled": 30_000,
   "update-pi-packages": 180_000,
   "check-pi-package-updates": 60_000,
   "agent-account-status": 30_000,

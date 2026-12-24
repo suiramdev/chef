@@ -98,7 +98,8 @@ function InstallForm({
       <DialogHeader>
         <DialogTitle>Add a plug-in</DialogTitle>
         <DialogDescription>
-          Installs a Pi package. It runs with your permissions, so only add ones you trust.
+          Installs a Chef plug-in or a Pi package. It runs with your permissions and can change
+          anything in Chef, including approvals, so only add ones you trust.
         </DialogDescription>
       </DialogHeader>
       <FieldGroup>

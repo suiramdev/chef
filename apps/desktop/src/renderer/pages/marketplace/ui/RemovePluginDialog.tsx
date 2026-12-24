@@ -22,9 +22,11 @@ import { useMarketplaceStore } from "../model/store";
 export function RemovePluginDialog({
   pkg,
   extensions,
+  changesInterface,
   onClose,
 }: {
   pkg: PiPackage;
+  changesInterface: boolean;
   extensions: ReadonlyArray<PiExtensionEntry>;
   onClose(): void;
 }) {
@@ -59,6 +61,7 @@ export function RemovePluginDialog({
           <AlertDialogTitle>Remove {name}?</AlertDialogTitle>
           <AlertDialogDescription>
             {[
+              changesInterface && "Its changes to Chef’s interface go away.",
               names.length > 0 &&
                 `Its ${names.length === 1 ? "extension" : `${names.length} extensions`}, ${listNames(names)}, stop loading. Open conversations that use them reload.`,
               pkg.local

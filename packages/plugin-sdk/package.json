@@ -1,0 +1,33 @@
+{
+  "name": "@chef/plugin-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    "./app": "./src/app.ts",
+    "./seams": "./src/seams.ts",
+    "./version": "./src/version.ts",
+    "./vite": {
+      "types": "./build/vite.d.mts",
+      "default": "./build/vite.mjs"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@babel/parser": "^7.28.0",
+    "magic-string": "^0.30.0",
+    "react": "^19.1.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.10",
+    "@types/react-dom": "^19.1.7",
+    "esbuild": "^0.28.0",
+    "react-dom": "^19.1.1",
+    "typescript": "^5.9.0",
+    "vite": "^7.1.3"
+  }
+}

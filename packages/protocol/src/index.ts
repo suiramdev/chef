@@ -19,6 +19,8 @@ import {
   ConnectorUpdate,
   ConnectorUpdates,
   PiExtensionCatalog,
+  InstalledPlugin,
+  PluginId,
   PiPackageSource,
   ThreadEvent,
   ThreadId,
@@ -777,6 +779,23 @@ export const PiExtensionCommand = Schema.Union([
 
 export type PiExtensionCommand = typeof PiExtensionCommand.Type;
 
+export const PluginCommand = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("plugins") }),
+  Schema.Struct({
+    type: Schema.Literal("set-plugin-enabled"),
+    id: PluginId,
+    enabled: Schema.Boolean,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("plugin-file"),
+    id: PluginId,
+    digest: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
+    path: Schema.NonEmptyString.check(Schema.isMaxLength(1024)),
+  }),
+]);
+
+export type PluginCommand = typeof PluginCommand.Type;
+
 const MarketplaceTarget = { kind: MarketplaceKind, slug: MarketplaceSlug };
 
 export const MarketplaceCommand = Schema.Union([
@@ -1055,6 +1074,7 @@ export const Command = Schema.Union([
   RemoteAccessCommand,
   SkillCommand,
   PiExtensionCommand,
+  PluginCommand,
   MarketplaceCommand,
   CreateProjectCommand,
   BotCommand,
@@ -1238,6 +1258,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "read-skill": "read",
   "pi-extension-catalog": "read",
   "check-pi-package-updates": "read",
+  plugins: "read",
   marketplace: "read",
   "read-marketplace-file": "read",
   tools: "read",
@@ -1361,6 +1382,8 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "set-skill-enabled": "admin",
   "set-pi-extension-enabled": "admin",
   "install-pi-package": "admin",
+  "set-plugin-enabled": "admin",
+  "plugin-file": "admin",
   "remove-pi-package": "admin",
   "update-pi-packages": "admin",
   "add-skill-folder": "admin",
@@ -1652,6 +1675,17 @@ export const Response = Schema.Union([
     id: Schema.String,
     type: Schema.Literal("pi-extension-catalog"),
     catalog: PiExtensionCatalog,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("plugins"),
+    plugins: Schema.Array(InstalledPlugin),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("plugin-file"),
+    mediaType: Schema.String,
+    content: Schema.String,
   }),
   Schema.Struct({
     id: Schema.String,

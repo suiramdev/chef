@@ -1,0 +1,138 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { openDatabase } from "@chef/database";
+import type { PluginManifest } from "@chef/domain";
+import { Effect } from "effect";
+
+import { PiExtensions } from "../../src/engines/pi/extensions";
+import { Plugins } from "../../src/plugins/plugins";
+import { attempt, runPromise } from "../../src/shared/errors";
+
+const content = (file: { content: string }) => Buffer.from(file.content, "base64").toString();
+
+await runPromise(
+  Effect.acquireUseRelease(
+    attempt(async () => realpath(await mkdtemp(path.join(tmpdir(), "chef-plugins-")))),
+    (directory) =>
+      attempt(async () => {
+        const dataDirectory = path.join(directory, "data");
+        const databasePath = path.join(directory, "chef.sqlite");
+
+        await mkdir(dataDirectory, { mode: 0o700 });
+
+        const folder = async (
+          name: string,
+          manifest: Record<string, Partial<PluginManifest> | { extensions: string[] }>,
+        ) => {
+          const root = path.join(directory, name);
+
+          await mkdir(path.join(root, "dist"), { recursive: true });
+          await writeFile(
+            path.join(root, "package.json"),
+            JSON.stringify({ name, version: "1.0.0", ...manifest }),
+          );
+
+          await writeFile(path.join(root, "dist", "app.js"), `export default "${name}";`);
+
+          return root;
+        };
+
+        const chef = { id: "kitchen", name: "Kitchen", sdk: "^0.1.0", app: "dist/app.js" };
+        const kitchen = await folder("kitchen", { chef });
+        const twin = await folder("twin", { chef });
+        const unreadable = await folder("unreadable", { chef: { id: "Not An Id", sdk: "^0.1.0" } });
+        const future = await folder("future", { chef: { ...chef, id: "future", sdk: "^9.0.0" } });
+        const extension = await folder("extension", { pi: { extensions: ["./index.js"] } });
+
+        await writeFile(path.join(extension, "index.js"), "module.exports = function () {};");
+        await writeFile(path.join(kitchen, "secret.txt"), "outside dist");
+        await writeFile(path.join(kitchen, "dist", "extra.js"), "extra");
+        await symlink(path.join(kitchen, "secret.txt"), path.join(kitchen, "dist", "link.js"));
+
+        const first = await openDatabase(databasePath);
+
+        await runPromise(
+          attempt(async () => {
+            const extensions = new PiExtensions({ dataDirectory, database: first });
+            const installed = await extensions.install(kitchen);
+            const [plugin] = installed.plugins ?? [];
+
+            assert.equal(plugin?.enabled, true);
+            assert.equal(plugin?.name, "Kitchen");
+            assert.equal(plugin?.problem, null);
+            assert.deepEqual(installed.extensions, []);
+            assert.deepEqual((await extensions.sessionSettings()).packages, []);
+
+            for (const [refused, reason] of [
+              [twin, "already uses the id"],
+              [unreadable, "can't read"],
+            ] as const)
+              await assert.rejects(extensions.install(refused), (cause: Error) =>
+                cause.message.includes(reason),
+              );
+
+            const all = await extensions.install(future);
+
+            assert.deepEqual(
+              all.packages.map((pkg) => pkg.source),
+              [kitchen, future],
+            );
+
+            assert.match(all.plugins?.[1]?.problem ?? "", /It needs version \^9\.0\.0/);
+            assert.equal(all.plugins?.[1]?.digest, null);
+
+            await extensions.install(extension);
+            await folder("extension", {
+              pi: { extensions: ["./index.js"] },
+              chef: { ...chef, id: "grown" },
+            });
+
+            const grown = (await extensions.catalog()).plugins?.find((item) => item.id === "grown");
+
+            assert.equal(grown?.enabled, false);
+            assert.deepEqual((await extensions.sessionSettings()).packages, [extension]);
+          }).pipe(Effect.ensuring(attempt(() => first.close()).pipe(Effect.orDie))),
+        );
+
+        const database = await openDatabase(databasePath);
+
+        await runPromise(
+          attempt(async () => {
+            const plugins = new Plugins(database);
+            const [plugin] = await plugins.list();
+
+            assert.ok(plugin?.digest);
+            const { digest } = plugin;
+
+            assert.equal(
+              content(await plugins.file("kitchen", digest, "app.js")),
+              'export default "kitchen";',
+            );
+
+            assert.equal(content(await plugins.file("kitchen", digest, "extra.js")), "extra");
+
+            for (const hidden of ["../secret.txt", "link.js", "../package.json", "none.js"])
+              await assert.rejects(plugins.file("kitchen", digest, hidden), /has no file/);
+
+            await assert.rejects(plugins.file("kitchen", "stale", "app.js"), /changed on disk/);
+            await assert.rejects(plugins.file("grown", digest, "app.js"), /isn't on/);
+            await plugins.setEnabled("kitchen", false);
+            await assert.rejects(plugins.file("kitchen", digest, "app.js"), /isn't on/);
+
+            const extensions = new PiExtensions({ dataDirectory, database });
+
+            assert.equal((await extensions.catalog()).plugins?.[0]?.enabled, false);
+
+            const removed = await extensions.remove(kitchen);
+
+            assert.ok(removed.plugins?.every((item) => item.id !== "kitchen"));
+          }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
+        );
+      }),
+    (directory) =>
+      attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),
+  ),
+);

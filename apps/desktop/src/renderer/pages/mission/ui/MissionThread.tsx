@@ -18,8 +18,10 @@ import { ModelSelector, useAccountModels, type ModelTraits } from "../../../feat
 import { usePromptSuggestion } from "../../../features/suggest-prompt";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
+import { useUnsent } from "../../../shared/model";
 import {
   emptyComposerValue,
+  noAttachments,
   projectIndependentValue,
   PromptComposer,
   promptContext,
@@ -27,7 +29,6 @@ import {
   messageMention,
   sentMention,
   withoutMention,
-  type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { ServerOffline } from "../../../shared/ui/server-offline";
@@ -103,7 +104,7 @@ export function MissionThread({
       ? view.snapshot.agentAccounts.find((item) => item.id === mission.agentAccountId)
       : undefined;
 
-  const [prompt, setPrompt] = useState(emptyComposerValue);
+  const [prompt, setPrompt] = useUnsent(`mission:${mission.id}`, emptyComposerValue);
   const bots = view.status === "ready" ? view.snapshot.bots : noBots;
   const answerer = bots.find((bot) => bot.id === mission.ownerBotId);
   const rootAgent = useMemo(
@@ -111,7 +112,11 @@ export function MissionThread({
     [answerer],
   );
 
-  const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
+  const [attachments, setAttachments] = useUnsent(
+    `mission:${mission.id}:attachments`,
+    noAttachments,
+  );
+
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
   const mounted = useRef(true);
@@ -287,10 +292,14 @@ export function MissionThread({
     });
   }, [mission.model, mission.effort, mission.effortAuto]);
 
+  const composedFor = useRef(mission.id);
+
   useEffect(() => {
+    if (composedFor.current === mission.id) return;
+    composedFor.current = mission.id;
     setPrompt(projectIndependentValue);
     setAttachments([]);
-  }, [mission.id]);
+  }, [mission.id, setPrompt, setAttachments]);
 
   // SAFETY: a button or form in a generated interface sends its message with the composer's current model choice, leaving the composer's draft untouched.
   const sendInterfacePrompt = useRef<(text: string) => void>(() => {});

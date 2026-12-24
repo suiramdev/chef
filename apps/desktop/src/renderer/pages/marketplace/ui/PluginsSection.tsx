@@ -1,4 +1,5 @@
 import type {
+  InstalledPlugin as InterfacePlugin,
   MarketplacePlugin,
   PiExtensionCatalog,
   PiExtensionEntry,
@@ -21,21 +22,25 @@ import { IconArrowUpCircle } from "@pixilui/icons/react/arrow-up-circle";
 import { IconClipboard } from "@pixilui/icons/react/clipboard";
 import { IconDelete } from "@pixilui/icons/react/delete";
 import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
+import { IconInspect } from "@pixilui/icons/react/inspect";
 import { IconMore } from "@pixilui/icons/react/more";
+import { IconSearchCode } from "@pixilui/icons/react/search-code";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { syncPlugins, useInspector } from "../../../shared/plugins";
 import { pluginIcon } from "../config/icons";
 import { listNames, matches, pluginState } from "../lib/entries";
 import { packageName } from "../lib/pi-package-name";
 import type { SectionSearch } from "../lib/search";
-import { togglePlugin, updatePlugins } from "../model/actions";
+import { toggleInterfacePlugin, togglePlugin, updatePlugins } from "../model/actions";
 import { ready, useMarketplaceStore } from "../model/store";
 import { AddPluginDialog } from "./AddPluginDialog";
 import { EntryIcon, EntryRow, EntrySection, Loaded, UpdateNotice } from "./MarketplaceLayout";
 import { MarketplacePage, NothingFound } from "./MarketplacePage";
+import { PluginChangesDialog, PluginStatus, SafeModeNotice } from "./PluginChanges";
 import { PluginEntry } from "./PluginEntry";
 import { RemovePluginDialog } from "./RemovePluginDialog";
 
@@ -43,19 +48,41 @@ type Row = {
   readonly key: string;
   readonly name: string;
   readonly extension: PiExtensionEntry | null;
+  readonly plugin: InterfacePlugin | null;
   readonly pkg: PiPackage | null;
 };
 
+const packageOf = (catalog: PiExtensionCatalog, source: string | null) =>
+  catalog.packages.find((pkg) => pkg.source === source) ?? null;
+
 const rowsOf = (catalog: PiExtensionCatalog): ReadonlyArray<Row> => [
+  ...(catalog.plugins ?? []).map((plugin) => ({
+    key: `plugin:${plugin.id}`,
+    name: plugin.name,
+    extension: null,
+    plugin,
+    pkg: packageOf(catalog, plugin.source),
+  })),
   ...catalog.extensions.map((extension) => ({
     key: extension.path,
     name: extension.name,
     extension,
-    pkg: catalog.packages.find((pkg) => pkg.source === extension.source) ?? null,
+    plugin: null,
+    pkg: packageOf(catalog, extension.source),
   })),
   ...catalog.packages
-    .filter((pkg) => !catalog.extensions.some((extension) => extension.source === pkg.source))
-    .map((pkg) => ({ key: pkg.source, name: packageName(pkg.source), extension: null, pkg })),
+    .filter(
+      (pkg) =>
+        !catalog.extensions.some((extension) => extension.source === pkg.source) &&
+        !catalog.plugins?.some((plugin) => plugin.source === pkg.source),
+    )
+    .map((pkg) => ({
+      key: pkg.source,
+      name: packageName(pkg.source),
+      extension: null,
+      plugin: null,
+      pkg,
+    })),
 ];
 
 const origin = (pkg: PiPackage) =>
@@ -123,8 +150,8 @@ export function MarketplacePlugins({ search }: { search: SectionSearch }) {
               ))}
             </EntrySection>
             <p className="text-sm text-muted-foreground">
-              Looking for something else? Add any Pi package from npm, Git or a folder with Add
-              plug-in.
+              Looking for something else? Add any Chef plug-in or Pi package from npm, Git or a
+              folder with Add plug-in.
             </p>
           </>
         )}
@@ -185,6 +212,7 @@ function InstalledList({ catalog, query }: { catalog: PiExtensionCatalog; query:
 
   return (
     <>
+      <SafeModeNotice />
       {updates.length > 0 && !query && (
         <UpdateNotice
           title={`Updates for ${names}`}
@@ -258,7 +286,15 @@ function ListActions({ catalog }: { catalog: PiExtensionCatalog }) {
               : "Check for updates"}
         </Button>
       )}
-      <Button type="button" variant="ghost" size="sm" onClick={refreshPlugins}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        onClick={() => {
+          refreshPlugins();
+          void syncPlugins();
+        }}
+      >
         Refresh
       </Button>
       <FoldersMenu catalog={catalog} />
@@ -267,7 +303,7 @@ function ListActions({ catalog }: { catalog: PiExtensionCatalog }) {
 }
 
 function InstalledPlugin({
-  row: { name, extension, pkg },
+  row: { name, extension, plugin, pkg },
   entry,
   updating,
 }: {
@@ -288,11 +324,18 @@ function InstalledPlugin({
         </>
       }
       description={
-        pkg
-          ? [origin(pkg), !pkg.pinned && pkg.version, !extension && "No extensions"]
-              .filter(Boolean)
-              .join(" · ")
-          : "Extensions folder"
+        plugin && pkg ? (
+          <PluginStatus
+            plugin={plugin}
+            summary={["Interface", origin(pkg), plugin.version].filter(Boolean).join(" · ")}
+          />
+        ) : pkg ? (
+          [origin(pkg), !pkg.pinned && pkg.version, !extension && "No extensions"]
+            .filter(Boolean)
+            .join(" · ")
+        ) : (
+          "Extensions folder"
+        )
       }
       link={
         entry &&
@@ -306,11 +349,26 @@ function InstalledPlugin({
       <PluginMenu
         name={name}
         pkg={pkg}
-        location={extension?.path ?? (pkg?.local ? pkg.source : null)}
+        plugin={plugin}
+        location={extension?.path ?? plugin?.root ?? (pkg?.local ? pkg.source : null)}
         busy={updating}
       />
+      {plugin && <InterfacePluginSwitch plugin={plugin} />}
       {extension && <PluginSwitch extension={extension} />}
     </EntryRow>
+  );
+}
+
+function InterfacePluginSwitch({ plugin }: { plugin: InterfacePlugin }) {
+  const busy = useMarketplaceStore((state) => state.running.has("plugins:toggle"));
+
+  return (
+    <Switch
+      aria-label={`Enable ${plugin.name}`}
+      checked={plugin.enabled}
+      disabled={busy}
+      onCheckedChange={(enabled) => void toggleInterfacePlugin(plugin.id, plugin.name, enabled)}
+    />
   );
 }
 
@@ -348,12 +406,17 @@ function FoldersMenu({ catalog }: { catalog: PiExtensionCatalog }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button type="button" variant="ghost" size="icon-sm" aria-label="Extension folders" />
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="More plug-in actions" />
         }
       >
         <IconMore aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuItem onClick={() => useInspector.getState().start()}>
+          <IconInspect aria-hidden="true" />
+          Inspect interface
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => void reveal(catalog.directory)}>
           <IconFolderOpen aria-hidden="true" />
           Show extensions folder
@@ -370,15 +433,18 @@ function FoldersMenu({ catalog }: { catalog: PiExtensionCatalog }) {
 export function PluginMenu({
   name,
   pkg,
+  plugin = null,
   location,
   busy,
 }: {
   name: string;
   pkg: PiPackage | null;
+  plugin?: InterfacePlugin | null;
   location: string | null;
   busy: boolean;
 }) {
   const [removing, setRemoving] = useState(false);
+  const [showing, setShowing] = useState(false);
   const catalog = ready(useMarketplaceStore((state) => state.plugins));
 
   return (
@@ -409,6 +475,12 @@ export function PluginMenu({
               <DropdownMenuSeparator />
             </>
           )}
+          {plugin && (
+            <DropdownMenuItem onClick={() => setShowing(true)}>
+              <IconSearchCode aria-hidden="true" />
+              Show what it changes
+            </DropdownMenuItem>
+          )}
           {location && (
             <DropdownMenuItem onClick={() => void reveal(location)}>
               <IconFolderOpen aria-hidden="true" />
@@ -432,9 +504,15 @@ export function PluginMenu({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
+      {showing && plugin && (
+        <PluginChangesDialog plugin={plugin} onClose={() => setShowing(false)} />
+      )}
       {removing && pkg && (
         <RemovePluginDialog
           pkg={pkg}
+          changesInterface={
+            catalog?.plugins?.some((item) => item.source === pkg.source && item.enabled) ?? false
+          }
           extensions={
             catalog?.extensions.filter((extension) => extension.source === pkg.source) ?? []
           }

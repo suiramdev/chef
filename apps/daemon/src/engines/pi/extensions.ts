@@ -8,6 +8,7 @@ import type * as PiSdk from "@earendil-works/pi-coding-agent";
 import { Option, Schema } from "effect";
 import { log } from "evlog";
 
+import { PluginError, Plugins, type PluginPackage } from "../../plugins/plugins";
 import { loadPiSdk, openPiDirectory } from "./sdk";
 
 export class PiExtensionError extends Error {
@@ -23,8 +24,15 @@ export interface PiExtensionsOptions {
   readonly dataDirectory: string;
   readonly database: Pick<
     Database,
-    "piExtensions" | "setPiExtensionEnabled" | "piPackages" | "addPiPackage" | "removePiPackage"
+    | "piExtensions"
+    | "setPiExtensionEnabled"
+    | "piPackages"
+    | "addPiPackage"
+    | "removePiPackage"
+    | "plugins"
+    | "savePlugins"
   >;
+  readonly plugins?: Plugins;
 }
 
 export type PiPackageSetting = string | { readonly source: string; readonly extensions: string[] };
@@ -107,8 +115,10 @@ export class PiExtensions {
   private updates = new Set<string>();
   private checkedAt: string | null = null;
   private changes = 0;
+  private readonly plugins: Plugins;
 
   constructor(private readonly options: PiExtensionsOptions) {
+    this.plugins = options.plugins ?? new Plugins(options.database);
     const { agentDir } = openPiDirectory(options.dataDirectory);
 
     this.agentDir = agentDir;
@@ -119,11 +129,19 @@ export class PiExtensions {
     return this.changes;
   }
 
-  async catalog(): Promise<PiExtensionCatalog> {
+  async catalog(installed?: string): Promise<PiExtensionCatalog> {
     const sdk = await this.sdk();
     const sources = await this.options.database.piPackages();
     const { manager } = this.packages(sdk, sources);
-    const resolved = await manager.resolve(async () => "skip");
+    const plugins = await this.plugins.sync(
+      sources.flatMap((source) => this.pluginPackage(manager, source) ?? []),
+      installed,
+    );
+
+    const resolved = await this.packages(sdk, await this.piSources(sources)).manager.resolve(
+      async () => "skip",
+    );
+
     const extensions = await this.entries(resolved);
 
     const packages = sources.map((source): PiPackage => {
@@ -144,6 +162,7 @@ export class PiExtensions {
       agentDirectory: this.agentDir,
       extensions,
       packages,
+      plugins,
       updatesCheckedAt: this.checkedAt,
     };
   }
@@ -188,6 +207,8 @@ export class PiExtensions {
         throw new PiExtensionError(`Couldn't install ${source}. ${explain(cause)}`, "source");
       });
 
+      await this.assertInstallable(manager, source, !sources.includes(source));
+
       await this.options.database.addPiPackage(source, replaced);
       this.changes += 1;
 
@@ -195,7 +216,7 @@ export class PiExtensions {
 
       log.info({ action: "pi_package_installed", source, replaced });
 
-      return this.catalog();
+      return this.catalog(source);
     });
   }
 
@@ -268,7 +289,7 @@ export class PiExtensions {
       [...(await this.extensionState())].flatMap(([path, enabled]) => (enabled ? [] : [path])),
     );
 
-    const sources = await this.options.database.piPackages();
+    const sources = await this.piSources(await this.options.database.piPackages());
     const extensions = [...disabled].map((path) => `-${posix(relative(this.agentDir, path))}`);
 
     if (disabled.size === 0 || sources.length === 0) return { extensions, packages: sources };
@@ -280,6 +301,39 @@ export class PiExtensions {
       extensions,
       packages: sources.flatMap((source) => this.packageSetting(source, resolved, disabled)),
     };
+  }
+
+  private pluginPackage(
+    manager: PiSdk.DefaultPackageManager,
+    source: string,
+  ): PluginPackage | undefined {
+    const root = this.packageRoot(manager, source);
+
+    return root === undefined ? undefined : { source, root };
+  }
+
+  private async piSources(sources: ReadonlyArray<string>): Promise<ReadonlyArray<string>> {
+    const chefOnly = await this.plugins.withoutPi(sources);
+
+    return sources.filter((source) => !chefOnly.has(source));
+  }
+
+  private async assertInstallable(
+    manager: PiSdk.DefaultPackageManager,
+    source: string,
+    added: boolean,
+  ): Promise<void> {
+    const found = this.pluginPackage(manager, source);
+
+    if (!found) return;
+
+    await this.plugins.assertInstallable(found).catch(async (cause: unknown) => {
+      if (added) await manager.remove(source);
+
+      throw cause instanceof PluginError
+        ? new PiExtensionError(`Couldn't install ${source}. ${cause.message}`, "source")
+        : cause;
+    });
   }
 
   private async extensionState(): Promise<ReadonlyMap<string, boolean>> {

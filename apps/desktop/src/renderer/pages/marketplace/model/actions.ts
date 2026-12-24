@@ -130,6 +130,18 @@ export const updatePlugins = (sources: ReadonlyArray<string>, label: string) =>
       report(`Couldn’t update ${label}`),
     );
 
+export const toggleInterfacePlugin = (id: string, name: string, enabled: boolean) =>
+  useMarketplaceStore
+    .getState()
+    .track("plugins:toggle", () =>
+      useMarketplaceStore.getState().changePlugins(async () => {
+        await desktop.setPluginEnabled(id, enabled);
+
+        return desktop.piExtensionCatalog();
+      }),
+    )
+    .catch(report(`Couldn’t turn ${enabled ? "on" : "off"} ${name}`));
+
 export const togglePlugin = (path: string, name: string, enabled: boolean) =>
   useMarketplaceStore
     .getState()

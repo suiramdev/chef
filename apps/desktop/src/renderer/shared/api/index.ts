@@ -25,6 +25,7 @@ import {
   type LocalTool,
   type MessageAttachment,
   type MarketplaceCatalog,
+  type InstalledPlugin,
   type PiExtensionCatalog,
   type PullRequest,
   type Skill,
@@ -123,6 +124,8 @@ export type ConnectionState = {
   incompatible: string | null;
 };
 
+export type SafeMode = "requested" | "failed-start";
+
 export class RequestError extends Error {
   constructor(
     message: string,
@@ -168,6 +171,13 @@ declare global {
         listener: (servers: ReadonlyArray<typeof ServerInfo.Encoded>) => void,
       ): () => void;
       onServerPush(listener: (push: { serverId: string; push: Push }) => void): () => void;
+      plugins(): Promise<{
+        safeMode: SafeMode | null;
+        plugins: ReadonlyArray<InstalledPlugin>;
+      }>;
+      pluginsReady(): void;
+      setSafeMode(on: boolean): void;
+      onInspect(listener: () => void): () => void;
       chooseDirectory(): Promise<string | null>;
       showInFolder(target: string): Promise<boolean>;
       notify(notification: { missionId: string; title: string; body: string }): void;
@@ -828,6 +838,16 @@ export const desktop = {
   },
   setPiExtensionEnabled: (path: string, enabled: boolean): Promise<PiExtensionCatalog> =>
     piPackageCommand({ type: "set-pi-extension-enabled", path, enabled }),
+  interfacePlugins: () => window.chef.plugins(),
+  pluginsReady: () => window.chef.pluginsReady(),
+  setSafeMode: (on: boolean) => window.chef.setSafeMode(on),
+  onInspect: (listener: () => void) => window.chef.onInspect(listener),
+  setPluginEnabled: async (id: string, enabled: boolean): Promise<void> => {
+    const response = await send({ type: "set-plugin-enabled", id, enabled });
+
+    if (response.type !== "plugins")
+      throw new Error("The local service returned an unexpected response");
+  },
   changePiPackages: (
     command: Exclude<
       PiExtensionCommand,

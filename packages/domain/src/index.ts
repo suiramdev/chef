@@ -1626,11 +1626,39 @@ export const PiPackage = Schema.Struct({
 
 export type PiPackage = typeof PiPackage.Type;
 
+export const PluginId = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/),
+  Schema.isMaxLength(63),
+);
+
+export const PluginManifest = Schema.Struct({
+  id: PluginId,
+  name: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(64))),
+  sdk: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
+  app: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(1024))),
+});
+
+export type PluginManifest = typeof PluginManifest.Type;
+
+export const InstalledPlugin = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  source: Schema.String,
+  root: Schema.String,
+  version: Schema.NullOr(Schema.String),
+  enabled: Schema.Boolean,
+  digest: Schema.NullOr(Schema.String),
+  problem: Schema.NullOr(Schema.String),
+});
+
+export type InstalledPlugin = typeof InstalledPlugin.Type;
+
 export const PiExtensionCatalog = Schema.Struct({
   directory: Schema.String,
   agentDirectory: Schema.String,
   extensions: Schema.Array(PiExtensionEntry),
   packages: Schema.Array(PiPackage),
+  plugins: Schema.optional(Schema.Array(InstalledPlugin)),
   updatesCheckedAt: Schema.NullOr(Schema.String),
 });
 

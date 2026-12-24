@@ -122,7 +122,8 @@ function Details({ plugin }: { plugin: MarketplacePlugin }) {
         <IconGuardrail aria-hidden="true" />
         <AlertTitle>Runs with your permissions</AlertTitle>
         <AlertDescription>
-          A plug-in can read your files and run commands on this computer.
+          A plug-in can read your files, run commands on this computer and change anything in Chef,
+          including approvals.
         </AlertDescription>
       </Alert>
     </DetailPage>

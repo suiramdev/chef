@@ -30,6 +30,7 @@ import { McpServers } from "../mcp/servers";
 import { missionDeletion } from "../missions/deletion";
 import { PullRequestWatcher } from "../missions/pull-request-watcher";
 import { missionRefresher } from "../missions/refresh";
+import { Plugins } from "../plugins/plugins";
 import { refreshRepositoryRemotes } from "../projects/refresh-remotes";
 import { RepositoryError } from "../projects/repositories";
 import { remoteAuthConfig } from "../remote/auth-config";
@@ -111,9 +112,11 @@ export const serve = (
       hasSealedSecrets: () => store.hasSealedSecrets(),
     });
 
+    const plugins = new Plugins(store);
     const piExtensions = new PiExtensions({
       dataDirectory: dataDir,
       database: store,
+      plugins,
     });
 
     void piExtensions
@@ -274,6 +277,7 @@ export const serve = (
       terminals,
       mcpServers,
       piExtensions,
+      plugins,
       marketplace,
       connectors,
       refreshSessions,
