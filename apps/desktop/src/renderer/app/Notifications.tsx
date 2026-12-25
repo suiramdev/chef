@@ -1,15 +1,15 @@
-import { missionActivityStatuses } from "@chef/domain";
-import { useLocation, useRouter } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
-
-import { useDesktopState } from "../shared/api";
 import {
   attentionBodies,
   attentionLog,
   attentionSignals,
   latestWakeUps,
   type AttentionLog,
-} from "../shared/lib/notifications";
+} from "@chef/client-runtime/attention";
+import { missionActivityStatuses } from "@chef/domain";
+import { useLocation, useRouter } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
+
+import { useDesktopState } from "../shared/api";
 import { useNotificationSettings } from "../shared/model";
 
 const missionPath = /^\/missions\/([^/]+)/;

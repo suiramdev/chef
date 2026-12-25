@@ -1,3 +1,4 @@
+import { formatFullDate } from "@chef/client-runtime/relative-time";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,8 +25,6 @@ import { IconMore } from "@pixilui/icons/react/more";
 import { IconReply } from "@pixilui/icons/react/reply";
 import { IconUndo } from "@pixilui/icons/react/undo";
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
-
-import { formatFullDate } from "../../../shared/lib/relative-time";
 
 const clockTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 

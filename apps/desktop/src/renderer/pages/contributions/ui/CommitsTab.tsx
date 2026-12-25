@@ -1,7 +1,7 @@
+import { forgeCopy } from "@chef/client-runtime/forge-copy";
 import { Button } from "@chef/ui/components/button";
 import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
 
-import { forgeCopy } from "../../../shared/lib/forge-copy";
 import { useItem, type PullRequestDetail } from "./item-context";
 import { Ago, copyText, Person } from "./item-parts";
 

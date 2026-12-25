@@ -1,3 +1,5 @@
+import { listNames, matches, pluginState } from "@chef/client-runtime/marketplace-entries";
+import { packageName } from "@chef/client-runtime/pi-package-name";
 import type {
   InstalledPlugin as InterfacePlugin,
   MarketplacePlugin,
@@ -32,8 +34,6 @@ import { toast } from "sonner";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { syncPlugins, useInspector } from "../../../shared/plugins";
 import { pluginIcon } from "../config/icons";
-import { listNames, matches, pluginState } from "../lib/entries";
-import { packageName } from "../lib/pi-package-name";
 import type { SectionSearch } from "../lib/search";
 import { toggleInterfacePlugin, togglePlugin, updatePlugins } from "../model/actions";
 import { ready, useMarketplaceStore } from "../model/store";

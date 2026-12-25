@@ -1,9 +1,9 @@
+import { plural } from "@chef/client-runtime/plural";
 import { Button } from "@chef/ui/components/button";
 import { Spinner } from "@chef/ui/components/spinner";
 import { IconUpgrade } from "@pixilui/icons/react/upgrade";
 
 import { type AppUpdate, desktop, useBusyMissionIds } from "../../../shared/api";
-import { plural } from "../../../shared/lib/plural";
 import { useAppUpdate } from "../../../shared/model";
 import { SettingsCard, SettingsRow, SettingsSection } from "./SettingsLayout";
 

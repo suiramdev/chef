@@ -1,3 +1,4 @@
+import type { OwnerChange } from "@chef/client-runtime/thread-projection";
 import { defaultAgentName } from "@chef/domain";
 import { Marker, MarkerContent, MarkerIcon } from "@chef/ui/components/marker";
 import { IconHandoff } from "@pixilui/icons/react/handoff";
@@ -6,7 +7,6 @@ import { Match } from "effect";
 import { memo, type ReactNode } from "react";
 
 import { useDesktopState } from "../../../shared/api";
-import type { OwnerChange } from "../model/thread-projection";
 
 export function ownerChangeParts(change: OwnerChange): { lead: string; trail: string } {
   const who = Match.value(change.author).pipe(

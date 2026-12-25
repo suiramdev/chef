@@ -1,3 +1,4 @@
+import { plural } from "@chef/client-runtime/plural";
 import type { Mission } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Checkbox } from "@chef/ui/components/checkbox";
@@ -24,7 +25,6 @@ import { toast } from "sonner";
 
 import { DeleteMissionDialog } from "../../../features/delete-mission";
 import { desktop, useBusyMissionIds, useDesktopState, userMessage } from "../../../shared/api";
-import { plural } from "../../../shared/lib/plural";
 import { DeleteArchivedMissions } from "./DeleteArchivedMissions";
 import { PruneArchivedMissions } from "./PruneArchivedMissions";
 import { SettingsCard, SettingsRow, SettingsSection } from "./SettingsLayout";

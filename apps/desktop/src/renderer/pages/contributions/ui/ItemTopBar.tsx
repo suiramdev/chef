@@ -1,3 +1,5 @@
+import { forgeCopy } from "@chef/client-runtime/forge-copy";
+import { forgeItemReference } from "@chef/client-runtime/forge-item-id";
 import type { ForgeItemTarget } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -18,8 +20,6 @@ import { IconRegenerate } from "@pixilui/icons/react/regenerate";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
-import { forgeItemReference } from "../../../shared/lib/forge";
-import { forgeCopy } from "../../../shared/lib/forge-copy";
 import { usePageTab } from "../../../shared/model";
 import type { ListPosition } from "../model/list-position";
 import { copyText, ForgeLogo } from "./item-parts";

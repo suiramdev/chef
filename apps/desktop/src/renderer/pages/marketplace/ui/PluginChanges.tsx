@@ -1,3 +1,4 @@
+import { listNames } from "@chef/client-runtime/names";
 import type { InstalledPlugin } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Badge } from "@chef/ui/components/badge";
@@ -21,7 +22,6 @@ import { IconGuardrail } from "@pixilui/icons/react/guardrail";
 import { desktop } from "../../../shared/api";
 import { type OverrideStatus, usePluginHost } from "../../../shared/plugins";
 import { CommandError } from "../../../shared/ui/command-error";
-import { listNames } from "../lib/entries";
 
 const statusLabels: Record<OverrideStatus, string> = {
   on: "On",

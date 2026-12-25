@@ -1,3 +1,5 @@
+import { changeRequestReference, forgeCopy, forgeKind } from "@chef/client-runtime/forge-copy";
+import { mergeBlocker, mergeMethods, mergeWarnings } from "@chef/client-runtime/merge-copy";
 import type { PullRequest, PullRequestMergeMethod, WorkspacePullRequest } from "@chef/domain";
 import {
   AlertDialog,
@@ -34,8 +36,6 @@ import { IconGitMerge } from "@pixilui/icons/react/git-merge";
 import { useEffect, useId, useRef, useState, type ReactElement } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
-import { mergeBlocker, mergeMethods, mergeWarnings } from "../../../shared/lib/forge";
-import { changeRequestReference, forgeCopy, forgeKind } from "../../../shared/lib/forge-copy";
 import { usePullRequestStore } from "../../../shared/model";
 import { TitleDescriptionForm } from "../../../shared/ui/title-description-form";
 

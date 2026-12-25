@@ -1,3 +1,4 @@
+import { type ThreadMessage } from "@chef/client-runtime/thread-projection";
 import { type Bot, isThreadUnread, replyExcerptLimit } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
@@ -24,7 +25,7 @@ import {
   sentValue,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
-import { ChatTranscript, HeldMessages, type ThreadMessage } from "../../../widgets/chat-transcript";
+import { ChatTranscript, HeldMessages } from "../../../widgets/chat-transcript";
 import { ConversationToasts } from "../../../widgets/conversation-toasts";
 import { agentMood } from "../model/agent-mood";
 import { useAgentChat } from "../model/use-agent-chat";

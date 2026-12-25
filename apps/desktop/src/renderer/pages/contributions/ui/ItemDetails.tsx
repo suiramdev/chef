@@ -1,3 +1,6 @@
+import { forgeCopy } from "@chef/client-runtime/forge-copy";
+import { forgeItemId, forgeItemReference } from "@chef/client-runtime/forge-item-id";
+import { plural } from "@chef/client-runtime/plural";
 import type { ForgeItemDetail, ForgeReviewer } from "@chef/domain";
 import {
   Collapsible,
@@ -14,9 +17,6 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { OwnerIcon } from "../../../features/select-owner";
-import { forgeItemId, forgeItemReference } from "../../../shared/lib/forge";
-import { forgeCopy } from "../../../shared/lib/forge-copy";
-import { plural } from "../../../shared/lib/plural";
 import { useItemMissions, workingLabel } from "../model/use-item-missions";
 import { useRepositoryChoices } from "../model/use-repository-choices";
 import { ChoiceSection, DetailSection, labelsNamed } from "./ChoiceSection";

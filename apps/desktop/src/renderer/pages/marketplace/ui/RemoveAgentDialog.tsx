@@ -1,7 +1,11 @@
+import {
+  type AgentInstall,
+  skillsInstall,
+  skillUsers,
+} from "@chef/client-runtime/marketplace-entries";
 import type { Bot, MarketplaceCatalog } from "@chef/domain";
 
 import { useDesktopState } from "../../../shared/api";
-import { type AgentInstall, skillsInstall, skillUsers } from "../lib/entries";
 import { RemoveEntryDialog } from "./RemoveEntryDialog";
 
 export function RemoveAgentDialog({

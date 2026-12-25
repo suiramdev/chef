@@ -1,8 +1,8 @@
+import type { TerminalConnection } from "@chef/client-runtime/terminal-stream";
 import type { TerminalSession } from "@chef/domain";
 import { LoadingText } from "@chef/ui/components/spinner";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import type { TerminalConnection } from "../model/terminal-stream";
 import { terminalInstance, type TerminalInstance } from "./terminal-instance";
 
 import "@xterm/xterm/css/xterm.css";

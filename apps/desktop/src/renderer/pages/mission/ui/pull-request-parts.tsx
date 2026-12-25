@@ -1,3 +1,5 @@
+import { changeRequestReference, forgeCopy } from "@chef/client-runtime/forge-copy";
+import { overallCheck } from "@chef/client-runtime/merge-lines";
 import type {
   GitHubBranch,
   PullRequest,
@@ -13,8 +15,7 @@ import { IconPullRequestClosed } from "@pixilui/icons/react/pull-request-closed"
 import { useEffect, useId, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
-import { changeRequestReference, forgeCopy } from "../../../shared/lib/forge-copy";
-import { CheckStateIcon, checkStateLabels, overallCheck } from "../../../shared/ui/check-state";
+import { CheckStateIcon, checkStateLabels } from "../../../shared/ui/check-state";
 import { TitleDescriptionForm } from "../../../shared/ui/title-description-form";
 import { conflictFixPrompt, type MissionPrompt } from "../model/use-mission-prompt";
 

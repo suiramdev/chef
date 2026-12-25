@@ -1,8 +1,8 @@
+import { rememberForgeItems } from "@chef/client-runtime/forge-item-summaries";
 import type { ForgeItems, ForgeItemScope } from "@chef/domain";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
-import { rememberForgeItems } from "../../../shared/lib/forge";
 import { useMissionsKey } from "./use-item-missions";
 
 const freshFor = 60_000;

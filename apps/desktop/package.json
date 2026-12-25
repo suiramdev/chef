@@ -15,6 +15,7 @@
     "bench:memory": "bun run package && playwright test --config playwright.bench.config.ts"
   },
   "dependencies": {
+    "@chef/avatars": "workspace:*",
     "@chef/client-runtime": "workspace:*",
     "@chef/domain": "workspace:*",
     "@chef/plugin-sdk": "workspace:*",

@@ -1,3 +1,9 @@
+import {
+  autoEffortLabel,
+  effortLabels,
+  type VisibleModel,
+  type ModelTraits,
+} from "@chef/client-runtime/agent-models";
 import type { EffortLevel } from "@chef/domain";
 import {
   DropdownMenu,
@@ -8,9 +14,6 @@ import {
 } from "@chef/ui/components/dropdown-menu";
 import { ModelPickerAction } from "@chef/ui/components/model-picker";
 import { IconForward } from "@pixilui/icons/react/forward";
-
-import { autoEffortLabel, effortLabels, type VisibleModel } from "../../../entities/agent-model";
-import type { ModelTraits } from "../model/selection";
 
 export interface ReasoningDefaults {
   effort: EffortLevel | null;

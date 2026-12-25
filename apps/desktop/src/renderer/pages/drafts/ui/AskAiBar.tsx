@@ -1,3 +1,4 @@
+import { assistsDrafts, type AssistantChoice } from "@chef/client-runtime/drafts";
 import type { Project } from "@chef/domain";
 import type { ImproveDraftCommand } from "@chef/protocol";
 import { Button } from "@chef/ui/components/button";
@@ -19,7 +20,6 @@ import {
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
-import { assistsDrafts, type AssistantChoice } from "../model/drafts";
 
 export type AskAiPhase =
   | { kind: "compose"; error: string | null }

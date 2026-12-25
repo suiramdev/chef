@@ -1,3 +1,5 @@
+import type { ItemFilters as Filters } from "@chef/client-runtime/forge-item-groups";
+import { forgeRepositoryKey } from "@chef/client-runtime/forge-repository";
 import type { ForgeItem, ForgeItemScope, ForgeLabel } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -13,8 +15,6 @@ import {
 import { IconDisclosure } from "@pixilui/icons/react/disclosure";
 import type { ReactNode } from "react";
 
-import { forgeRepositoryKey } from "../../../shared/lib/forge";
-import type { ItemFilters as Filters } from "../model/items";
 import { ForgeLogo, LabelDot } from "./item-parts";
 
 const allRepositories = "all";

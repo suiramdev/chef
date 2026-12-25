@@ -1,3 +1,5 @@
+import { forgeCopy } from "@chef/client-runtime/forge-copy";
+import { formatCompactRelativeTime } from "@chef/client-runtime/relative-time";
 import {
   botAvatar,
   type Bot,
@@ -10,8 +12,7 @@ import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
 import { IconRepository } from "@pixilui/icons/react/repository";
 
 import { useDesktopState } from "../shared/api";
-import { forgeCopy } from "../shared/lib/forge-copy";
-import { formatCompactRelativeTime, useMinuteClock } from "../shared/lib/relative-time";
+import { useMinuteClock } from "../shared/lib/relative-time";
 import { AgentAvatarBadge } from "../shared/ui/agent-avatar";
 import { pullRequestLook } from "./pull-request-state";
 

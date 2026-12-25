@@ -1,3 +1,5 @@
+import { forgeCopy } from "@chef/client-runtime/forge-copy";
+import { missionOwner } from "@chef/client-runtime/mission-owner";
 import type { Mission, MissionActivity, PullRequest, WorkspacePullRequest } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -21,9 +23,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 
 import { missionStatus } from "../entities/mission";
-import { missionOwner } from "../features/select-owner";
 import { useDesktopState } from "../shared/api";
-import { forgeCopy } from "../shared/lib/forge-copy";
 import { usePullRequestStore, workspacesKey } from "../shared/model";
 import {
   MissionContextMenuItems,

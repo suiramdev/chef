@@ -1,3 +1,10 @@
+import {
+  address,
+  awaitsConsent,
+  connectorServer,
+  serverConnector,
+} from "@chef/client-runtime/marketplace-connectors";
+import { matches } from "@chef/client-runtime/marketplace-entries";
 import type { MarketplaceConnector, McpServer } from "@chef/domain";
 import type { McpServerCommand } from "@chef/protocol";
 import {
@@ -42,8 +49,6 @@ import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { CommandError } from "../../../shared/ui/command-error";
-import { address, awaitsConsent, connectorServer, serverConnector } from "../lib/connectors";
-import { matches } from "../lib/entries";
 import type { SectionSearch } from "../lib/search";
 import { setConnectorUpdates } from "../model/actions";
 import { ready, useMarketplaceStore } from "../model/store";

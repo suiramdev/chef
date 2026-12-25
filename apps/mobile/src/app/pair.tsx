@@ -1,16 +1,8 @@
 import * as Linking from "expo-linking";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  BackHandler,
-  KeyboardAvoidingView,
-  Platform,
-  StyleSheet,
-  View,
-} from "react-native";
+import { BackHandler, Platform } from "react-native";
 
-import { colors } from "../lib/theme";
 import {
   defaultDeviceName,
   type PairedEnvironment,
@@ -25,15 +17,13 @@ import {
   readPairingLink,
 } from "../model/pairing-input";
 import { PairingSessions } from "../model/pairing-session";
-import { ConfirmStep } from "../ui/pairing/confirm-step";
-import { ManualStep, PasteStep } from "../ui/pairing/entry-steps";
-import { FadeIn, Heading, StepScreen } from "../ui/pairing/parts";
-import { FailureStep, SuccessStep } from "../ui/pairing/result-steps";
+import { Loading } from "../ui/feedback";
+import { EntryStep } from "../ui/pairing/entry-step";
 import { ScanStep } from "../ui/pairing/scan-step";
+import { ConfirmStep, FailureStep, Heading, StepScreen, SuccessStep } from "../ui/pairing/steps";
 
 type Step =
   | { readonly name: "scan" }
-  | { readonly name: "paste" }
   | { readonly name: "manual"; readonly address: string; readonly code: string }
   | { readonly name: "checking"; readonly target: PairingTarget }
   | { readonly name: "confirm"; readonly session: PairingSession }
@@ -53,7 +43,11 @@ function close() {
 
 export default function PairScreen() {
   const incoming = Linking.useLinkingURL();
-  const [step, setStep] = useState<Step>(scan);
+  const { by } = useLocalSearchParams<{ by?: string }>();
+  const [step, setStep] = useState<Step>(() =>
+    by === "address" ? { name: "manual", address: "", code: "" } : scan,
+  );
+
   const [busy, setBusy] = useState(false);
   const [deviceName, setDeviceName] = useState(defaultDeviceName);
   const [sessions] = useState(() => new PairingSessions());
@@ -145,76 +139,68 @@ export default function PairScreen() {
   }, [go, step.name]);
 
   const toScan = () => go(scan);
+  const toManual = () => go({ name: "manual", address: "", code: "" });
+
+  if (step.name === "scan")
+    return (
+      <ScanStep
+        onTarget={(target) => void preview(target, true)}
+        onManual={toManual}
+        onClose={close}
+      />
+    );
+
+  if (step.name === "manual")
+    return (
+      <EntryStep
+        initialAddress={step.address}
+        initialCode={step.code}
+        busy={busy}
+        onBack={by === "address" ? close : toScan}
+        onSubmit={(target) => void preview(target, false)}
+      />
+    );
+
+  if (step.name === "checking")
+    return (
+      <StepScreen onBack={toScan}>
+        <Heading
+          title={`Asking ${hostAndPort(step.target.url).host}`}
+          lead="Checking the code before anything is stored."
+        />
+        <Loading label="Waiting for an answer" />
+      </StepScreen>
+    );
+
+  if (step.name === "confirm")
+    return (
+      <ConfirmStep
+        preview={step.session.preview}
+        deviceName={deviceName}
+        onDeviceName={setDeviceName}
+        busy={busy}
+        onBack={toScan}
+        onPair={() => void pair(step.session)}
+      />
+    );
+
+  if (step.name === "success")
+    return (
+      <SuccessStep
+        paired={step.paired}
+        onOpenMissions={() => router.dismissTo("/")}
+        onAddAnother={toScan}
+      />
+    );
 
   return (
-    <KeyboardAvoidingView
-      style={styles.screen}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
-      <FadeIn key={step.name}>
-        {step.name === "scan" ? (
-          <ScanStep
-            onTarget={(target) => void preview(target, true)}
-            onPaste={() => go({ name: "paste" })}
-            onManual={() => go({ name: "manual", address: "", code: "" })}
-            onClose={close}
-          />
-        ) : step.name === "paste" ? (
-          <PasteStep
-            busy={busy}
-            onBack={toScan}
-            onSubmit={(target) => void preview(target, false)}
-          />
-        ) : step.name === "manual" ? (
-          <ManualStep
-            initialAddress={step.address}
-            initialCode={step.code}
-            busy={busy}
-            onBack={toScan}
-            onSubmit={(target) => void preview(target, false)}
-          />
-        ) : step.name === "checking" ? (
-          <StepScreen back={{ label: "Scan", onPress: toScan }}>
-            <Heading
-              title={`Asking ${hostAndPort(step.target.url).host}`}
-              lead="Checking the code with the computer before anything is stored."
-            />
-            <View style={styles.spinner}>
-              <ActivityIndicator color={colors.mutedForeground} />
-            </View>
-          </StepScreen>
-        ) : step.name === "confirm" ? (
-          <ConfirmStep
-            preview={step.session.preview}
-            deviceName={deviceName}
-            onDeviceName={setDeviceName}
-            busy={busy}
-            onBack={toScan}
-            onPair={() => void pair(step.session)}
-            onCancel={close}
-          />
-        ) : step.name === "success" ? (
-          <SuccessStep
-            paired={step.paired}
-            onOpenMissions={() => router.dismissTo("/")}
-            onDone={close}
-          />
-        ) : (
-          <FailureStep
-            failure={step.failure}
-            busy={busy}
-            onBack={toScan}
-            onRetry={() => void preview(step.target, false)}
-            onEdit={() => edit(step.target)}
-            onScanAgain={toScan}
-          />
-        )}
-      </FadeIn>
-    </KeyboardAvoidingView>
+    <FailureStep
+      failure={step.failure}
+      busy={busy}
+      onBack={toScan}
+      onRetry={() => void preview(step.target, false)}
+      onEdit={() => edit(step.target)}
+      onScanAgain={toScan}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  spinner: { paddingTop: 32, alignItems: "center" },
-});

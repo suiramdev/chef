@@ -1,3 +1,4 @@
+import type { SentAgentMessage } from "@chef/client-runtime/thread-projection";
 import { agentMessageStopReason, type AgentReference, type Bot } from "@chef/domain";
 import { Marker, MarkerContent, MarkerIcon } from "@chef/ui/components/marker";
 import { IconWarning } from "@pixilui/icons/react/warning";
@@ -5,7 +6,6 @@ import { Link } from "@tanstack/react-router";
 
 import { useDesktopState } from "../../../shared/api";
 import { AgentAvatar, botAvatarById } from "../../../shared/ui/agent-avatar";
-import type { SentAgentMessage } from "../model/thread-projection";
 
 type Bots = ReadonlyArray<Pick<Bot, "id" | "avatar">>;
 

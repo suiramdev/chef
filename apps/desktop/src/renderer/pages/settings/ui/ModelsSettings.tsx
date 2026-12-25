@@ -1,3 +1,4 @@
+import { fallbacksOf, modelOrder, routeOf } from "@chef/client-runtime/model-accounts";
 import { Button } from "@chef/ui/components/button";
 import {
   Empty,
@@ -17,7 +18,6 @@ import { useCallback, useEffect, useState } from "react";
 import { useDesktopState } from "../../../shared/api";
 import { useMinuteClock } from "../../../shared/lib/relative-time";
 import { useEnvironmentStore } from "../../../shared/model";
-import { fallbacksOf, modelOrder, routeOf } from "../model/model-accounts";
 import { AccountModelsSettings } from "./AccountModelsSettings";
 import { AddAccountDialog, type AccountDialogTarget } from "./AddAccountDialog";
 import { ModelExtras } from "./ModelExtras";

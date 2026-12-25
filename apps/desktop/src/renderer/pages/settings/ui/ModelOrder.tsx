@@ -1,4 +1,19 @@
 import {
+  autoEffortLabel,
+  effortLabels,
+  visibleModels,
+  type VisibleModel,
+} from "@chef/client-runtime/agent-models";
+import {
+  clockTime,
+  describeRoute,
+  fallbacksOf,
+  modelOrder,
+  providerOf,
+  routeOf,
+  type OrderedModel,
+} from "@chef/client-runtime/model-accounts";
+import {
   modelFallbackLimit,
   type AgentAccountProvider,
   type AgentAccountSettings,
@@ -26,26 +41,11 @@ import { IconMore } from "@pixilui/icons/react/more";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 
-import {
-  autoEffortLabel,
-  effortLabels,
-  visibleModels,
-  type VisibleModel,
-} from "../../../entities/agent-model";
 import { ModelSelector } from "../../../features/select-model";
 import { desktop, userMessage } from "../../../shared/api";
 import { useMinuteClock } from "../../../shared/lib/relative-time";
 import { useEnvironmentStore } from "../../../shared/model";
 import { ProviderLogo } from "../../../shared/ui/provider-logo";
-import {
-  clockTime,
-  describeRoute,
-  fallbacksOf,
-  modelOrder,
-  providerOf,
-  routeOf,
-  type OrderedModel,
-} from "../model/model-accounts";
 import { SettingsCard, SettingsSection } from "./SettingsLayout";
 
 const DEFAULT = "default";

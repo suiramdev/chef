@@ -1,3 +1,5 @@
+import { forgeCopy } from "@chef/client-runtime/forge-copy";
+import { type Delegation, type ThreadProjection } from "@chef/client-runtime/thread-projection";
 import type { Bot, Mission, Project, Session, TerminalSession } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
@@ -29,15 +31,9 @@ import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 
 
 import { missionStatus, MissionStatusIcon } from "../../../entities/mission";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { forgeCopy } from "../../../shared/lib/forge-copy";
 import { usePullRequestStore, workspacesKey } from "../../../shared/model";
 import { AgentAvatar, botAvatarById } from "../../../shared/ui/agent-avatar";
-import {
-  DelegatedRunSteps,
-  type Delegation,
-  type ThreadProjection,
-  WorkStatus,
-} from "../../../widgets/chat-transcript";
+import { DelegatedRunSteps, WorkStatus } from "../../../widgets/chat-transcript";
 import type { FileExplorer } from "../model/file-explorer";
 import { useMissionPrompt } from "../model/use-mission-prompt";
 import { missionForge, useMissionPullRequests } from "../model/use-mission-pull-requests";

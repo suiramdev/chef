@@ -1,3 +1,4 @@
+import { plural } from "@chef/client-runtime/plural";
 import type { Project } from "@chef/domain";
 import {
   AlertDialog,
@@ -29,7 +30,6 @@ import { useId, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { plural } from "../../../shared/lib/plural";
 
 export async function setProjectArchived(project: Project, archived: boolean): Promise<void> {
   try {

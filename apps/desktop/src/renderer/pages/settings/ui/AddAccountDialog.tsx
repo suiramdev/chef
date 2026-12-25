@@ -1,3 +1,4 @@
+import { plural } from "@chef/client-runtime/plural";
 import type { AgentAccountProvider, ModelProviderLoginMethod, ProviderAccount } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -23,7 +24,6 @@ import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
 import { Spinner } from "@chef/ui/components/spinner";
 import { useEffect, useId, useState } from "react";
 
-import { plural } from "../../../shared/lib/plural";
 import { useEnvironmentStore } from "../../../shared/model";
 import { ProviderMark } from "../../../shared/ui/provider-logo";
 import { ProviderLoginPanel } from "./ProviderLogin";

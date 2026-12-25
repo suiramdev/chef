@@ -1,47 +1,49 @@
-import { Platform, StyleSheet } from "react-native";
+import { useColorScheme } from "react-native";
 
-export const colors = {
-  background: "#0a0a0a",
-  card: "#171717",
-  muted: "#262626",
-  mutedForeground: "#a1a1a1",
-  faint: "#808080",
-  foreground: "#fafafa",
-  border: "rgba(255,255,255,0.10)",
-  borderSoft: "rgba(255,255,255,0.07)",
-  input: "rgba(255,255,255,0.15)",
-  primary: "#615fff",
-  primaryForeground: "#eef2ff",
-  destructive: "#ff6467",
-  destructiveInk: "#ff9a9c",
-  destructiveTint: "rgba(255,100,103,0.13)",
-  success: "#00d492",
-  successInk: "#5ee5b4",
-  successTint: "rgba(0,212,146,0.12)",
-  warning: "#ffb900",
-  warningInk: "#ffd166",
-  warningTint: "rgba(255,185,0,0.11)",
-  info: "#00bcff",
-} as const;
+import { usePreferences } from "../model/preferences";
+import { themeColors } from "./theme-colors";
 
-export const radius = { sm: 6, md: 8, lg: 10, xl: 14 } as const;
+export type Colors = { readonly [Name in keyof typeof themeColors.light]: string };
+
+export type Theme = { readonly dark: boolean; readonly colors: Colors };
+
+export const radius = { chip: 10, field: 14, card: 16, sheet: 28 } as const;
 
 export const fonts = {
-  mono: Platform.select({ ios: "Menlo", android: "monospace", default: "ui-monospace, monospace" }),
+  regular: "Allo-Regular",
+  medium: "Allo-Medium",
+  semibold: "Allo-SemiBold",
+  bold: "Allo-Bold",
+  mono: process.env.EXPO_OS === "ios" ? "Menlo" : "monospace",
 } as const;
 
-export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 } as const;
+const themes: Record<"light" | "dark", Theme> = {
+  light: { dark: false, colors: themeColors.light },
+  dark: { dark: true, colors: themeColors.dark },
+};
 
-export const text = StyleSheet.create({
-  title: { color: colors.foreground, fontSize: 17, fontWeight: "600" },
-  body: { color: colors.foreground, fontSize: 15, lineHeight: 21 },
-  muted: { color: colors.mutedForeground, fontSize: 13 },
-  label: {
-    color: colors.mutedForeground,
-    fontSize: 12,
-    fontWeight: "600",
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
-  },
-  mono: { color: colors.mutedForeground, fontSize: 12, fontFamily: fonts.mono },
-});
+export function useTheme(): Theme {
+  const system = useColorScheme();
+  const { appearance } = usePreferences();
+
+  return themes[(appearance === "system" ? system : appearance) === "dark" ? "dark" : "light"];
+}
+
+export function useColors(): Colors {
+  return useTheme().colors;
+}
+
+export function themed<Styles>(make: (colors: Colors) => Styles): () => Styles {
+  const made = new Map<Theme, Styles>();
+
+  return function useStyles() {
+    const theme = useTheme();
+    const known = made.get(theme);
+
+    if (known) return known;
+    const styles = make(theme.colors);
+    made.set(theme, styles);
+
+    return styles;
+  };
+}

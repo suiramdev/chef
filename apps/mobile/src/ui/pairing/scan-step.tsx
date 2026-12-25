@@ -1,45 +1,24 @@
 import { type BarcodeScanningResult, CameraView, useCameraPermissions } from "expo-camera";
 import * as Linking from "expo-linking";
 import { useEffect, useRef, useState } from "react";
-import { AppState, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { AppState, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { colors, fonts, radius } from "../../lib/theme";
+import { radius } from "../../lib/theme";
+import { themeColors } from "../../lib/theme-colors";
 import { type PairingTarget, readScannedCode } from "../../model/pairing-input";
-import { Icon, type IconName } from "../icons";
-import { ActionButton, Heading, Mark } from "./parts";
+import { Button, IconButton } from "../controls";
+import { Icon } from "../icon";
+import { Txt } from "../text";
 
 type Camera = "checking" | "ready" | "denied" | "unavailable";
 
-function IconButton({
-  icon,
-  label,
-  onPress,
-  active = false,
-}: {
-  readonly icon: IconName;
-  readonly label: string;
-  readonly onPress: () => void;
-  readonly active?: boolean;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ selected: active }}
-      onPress={onPress}
-      style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
-    >
-      <View style={[styles.iconFill, active && styles.iconFillActive]}>
-        <Icon name={icon} size={icon === "x" ? 20 : 19} color={colors.foreground} />
-      </View>
-    </Pressable>
-  );
-}
+const night = themeColors.dark;
+const web = process.env.EXPO_OS === "web";
 
 function Viewfinder() {
   return (
-    <View style={styles.viewfinder} accessibilityElementsHidden>
+    <View style={styles.finder}>
       <View style={[styles.corner, styles.topLeft]} />
       <View style={[styles.corner, styles.topRight]} />
       <View style={[styles.corner, styles.bottomLeft]} />
@@ -48,69 +27,25 @@ function Viewfinder() {
   );
 }
 
-function ForeignCode({ data }: { readonly data: string }) {
-  const shown = data.length > 64 ? `${data.slice(0, 63)}…` : data;
-
-  return (
-    <View style={styles.banner} accessibilityRole="alert" accessibilityLiveRegion="polite">
-      <View style={styles.bannerIcon}>
-        <Icon name="circle-alert" size={20} color={colors.destructive} />
-      </View>
-      <View style={styles.flex}>
-        <Text style={styles.bannerTitle}>This isn't a Chef pairing code</Text>
-        <Text style={styles.bannerBody}>
-          It opens <Text style={styles.monoStrong}>{shown}</Text>
-          {/^exps?:\/\//.test(data) ? ", the Expo dev server" : ""}. The Chef code is under
-          Settings, Devices on the Mac.
-        </Text>
-      </View>
-    </View>
-  );
-}
-
-function CameraBlocked({ camera }: { readonly camera: "denied" | "unavailable" }) {
-  return (
-    <View style={styles.blocked}>
-      <Heading
-        mark={<Mark icon="camera-off" />}
-        title={camera === "denied" ? "Camera access is off" : "No camera here"}
-        lead={
-          camera === "denied"
-            ? "Chef uses the camera only to read pairing codes. Turn it on in Settings, or pair without it below."
-            : "Chef can't use a camera on this device. Pair without it below."
-        }
-      />
-      {camera === "denied" ? (
-        <View style={styles.blockedAction}>
-          <ActionButton label="Open Settings" onPress={() => void Linking.openSettings()} />
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
 export function ScanStep({
   onTarget,
-  onPaste,
   onManual,
   onClose,
 }: {
   readonly onTarget: (target: PairingTarget) => void;
-  readonly onPaste: () => void;
   readonly onManual: () => void;
   readonly onClose: () => void;
 }) {
   const insets = useSafeAreaInsets();
   const [permission, requestPermission, readPermission] = useCameraPermissions();
-  const [available, setAvailable] = useState<boolean | null>(Platform.OS === "web" ? null : true);
-  const [mountFailed, setMountFailed] = useState(false);
+  const [available, setAvailable] = useState<boolean | null>(web ? null : true);
   const [torch, setTorch] = useState(false);
   const [foreign, setForeign] = useState<string | null>(null);
-  const [request, setRequest] = useState<"idle" | "asking" | "done">("idle");
+  const [asked, setAsked] = useState(false);
   const handled = useRef(false);
 
   useEffect(() => {
-    if (Platform.OS !== "web") return;
+    if (!web) return;
     void CameraView.isAvailableAsync()
       .catch(() => false)
       .then(setAvailable);
@@ -125,24 +60,21 @@ export function ScanStep({
   }, [readPermission]);
 
   useEffect(() => {
-    if (request !== "idle" || !available || !permission) return;
-    if (permission.granted || !permission.canAskAgain) return;
-    setRequest("asking");
-    void requestPermission()
-      .catch(() => null)
-      .then(() => setRequest("done"));
-  }, [request, available, permission, requestPermission]);
+    if (asked || !available || !permission || permission.granted || !permission.canAskAgain) return;
+    setAsked(true);
+    void requestPermission().catch(() => null);
+  }, [asked, available, permission, requestPermission]);
 
   const camera: Camera =
-    available === false || mountFailed
+    available === false
       ? "unavailable"
       : available === null || !permission
         ? "checking"
         : permission.granted
           ? "ready"
-          : request !== "done" && permission.canAskAgain
+          : permission.canAskAgain
             ? "checking"
-            : Platform.OS === "web"
+            : web
               ? "unavailable"
               : "denied";
 
@@ -151,7 +83,7 @@ export function ScanStep({
     const code = readScannedCode(data);
 
     if (code.kind === "foreign") {
-      setForeign((current) => (current === code.data ? current : code.data));
+      setForeign(code.data);
 
       return;
     }
@@ -159,6 +91,8 @@ export function ScanStep({
     handled.current = true;
     onTarget(code.target);
   };
+
+  const blocked = camera === "denied" || camera === "unavailable";
 
   return (
     <View style={styles.screen}>
@@ -169,168 +103,148 @@ export function ScanStep({
           barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
           onBarcodeScanned={scanned}
           enableTorch={torch}
-          onMountError={() => setMountFailed(true)}
+          onMountError={() => setAvailable(false)}
         />
       ) : null}
       <View style={[styles.nav, { marginTop: insets.top }]}>
-        <IconButton icon="x" label="Close" onPress={onClose} />
-        <Text accessibilityRole="header" style={styles.navTitle}>
-          Add environment
-        </Text>
-        {camera === "ready" ? (
-          <IconButton
-            icon="flashlight"
-            label={torch ? "Turn off the flashlight" : "Turn on the flashlight"}
-            active={torch}
-            onPress={() => setTorch((on) => !on)}
-          />
-        ) : (
-          <View style={styles.iconButton} />
-        )}
+        <View style={styles.button}>
+          <IconButton icon="close" label="Close" onPress={onClose} tone="solid" ink="background" />
+        </View>
+        <Txt variant="title" accessibilityRole="header" style={styles.light}>
+          Add a server
+        </Txt>
+        <View style={styles.button}>
+          {camera === "ready" ? (
+            <IconButton
+              icon={torch ? "flash-off" : "flashlight"}
+              label={torch ? "Turn off the flashlight" : "Turn on the flashlight"}
+              tone="solid"
+              ink="background"
+              onPress={() => setTorch((on) => !on)}
+            />
+          ) : (
+            <View style={styles.button} />
+          )}
+        </View>
       </View>
       <View style={styles.middle}>
-        {camera === "denied" || camera === "unavailable" ? (
-          <CameraBlocked camera={camera} />
-        ) : (
-          <View style={styles.finderArea}>
-            <Viewfinder />
-            {camera === "ready" && !foreign ? (
-              <View style={styles.hint}>
-                <Text style={styles.hintLabel}>Point at the QR code</Text>
+        {blocked ? (
+          <View style={styles.blocked}>
+            <Icon icon="camera-off" size={34} color={night.foreground} />
+            <Txt variant="display" style={[styles.light, styles.blockedTitle]}>
+              {camera === "denied" ? "Camera access is off" : "No camera here"}
+            </Txt>
+            <Txt style={styles.dim}>
+              {camera === "denied"
+                ? "Chef uses the camera only to read pairing codes. Turn it on in Settings, or type the address instead."
+                : "Type the address and the code instead."}
+            </Txt>
+            {camera === "denied" ? (
+              <View style={styles.settings}>
+                <Button
+                  label="Open Settings"
+                  tone="outline"
+                  onPress={() => void Linking.openSettings()}
+                />
               </View>
             ) : null}
           </View>
+        ) : (
+          <Viewfinder />
         )}
-        {foreign && camera === "ready" ? <ForeignCode data={foreign} /> : null}
+        {foreign && camera === "ready" ? (
+          <View style={styles.foreign} accessibilityRole="alert">
+            <Txt variant="label" style={styles.light}>
+              This isn’t a Chef pairing code
+            </Txt>
+            <Txt variant="caption" style={styles.dim} numberOfLines={2}>
+              It opens {foreign}
+            </Txt>
+          </View>
+        ) : null}
       </View>
-      <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 12) + 12 }]}>
-        <Text style={styles.sheetTitle}>Scan the code on your computer</Text>
-        <Text style={styles.sheetBody}>
-          In Chef on the Mac: Settings, Devices, Pair a device. On a server, the daemon's{" "}
-          <Text style={styles.monoStrong}>pair-link</Text> prints one.
-        </Text>
-        <View style={styles.sheetActions}>
-          <View style={styles.flex}>
-            <ActionButton
-              variant="raised"
-              icon="clipboard-paste"
-              label="Paste link"
-              onPress={onPaste}
-            />
-          </View>
-          <View style={styles.flex}>
-            <ActionButton
-              variant="raised"
-              icon="keyboard"
-              label="Enter by hand"
-              onPress={onManual}
-            />
-          </View>
+      <View style={[styles.panel, { paddingBottom: Math.max(insets.bottom, 12) + 12 }]}>
+        <Txt variant="heading" style={styles.light}>
+          Point at the code on your computer
+        </Txt>
+        <Txt variant="small" style={styles.dim}>
+          In Chef: Settings, Devices, Pair a device. On a server without a screen, run chef-daemon
+          pair.
+        </Txt>
+        <View style={styles.enter}>
+          <Button label="Enter address" icon="keyboard" onPress={onManual} />
         </View>
       </View>
     </View>
   );
 }
 
-const cornerSize = 46;
-const cornerStroke = 5;
+const corner = 44;
+const stroke = 4;
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#000" },
-  flex: { flex: 1 },
-  pressed: { opacity: 0.7 },
+  screen: { flex: 1, backgroundColor: "#0c0c0c" },
+  light: { color: night.foreground },
+  dim: { color: night.mutedForeground },
   nav: {
-    height: 44,
+    height: 52,
+    paddingHorizontal: 8,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 10,
   },
-  navTitle: { color: colors.foreground, fontSize: 17, fontWeight: "600" },
-  iconButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-  iconFill: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.muted,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  iconFillActive: { backgroundColor: colors.foreground },
-  middle: { flex: 1 },
-  finderArea: { flex: 1, alignItems: "center", justifyContent: "center", gap: 24 },
-  viewfinder: { width: 232, height: 232 },
-  corner: { position: "absolute", width: cornerSize, height: cornerSize, borderColor: "#fff" },
+  button: { width: 44, height: 44 },
+  middle: { flex: 1, alignItems: "center", justifyContent: "center" },
+  finder: { width: 248, height: 248 },
+  corner: { position: "absolute", width: corner, height: corner, borderColor: "#ffffff" },
   topLeft: {
     top: 0,
     left: 0,
-    borderTopWidth: cornerStroke,
-    borderLeftWidth: cornerStroke,
-    borderTopLeftRadius: 20,
+    borderTopWidth: stroke,
+    borderLeftWidth: stroke,
+    borderTopLeftRadius: 22,
   },
   topRight: {
     top: 0,
     right: 0,
-    borderTopWidth: cornerStroke,
-    borderRightWidth: cornerStroke,
-    borderTopRightRadius: 20,
+    borderTopWidth: stroke,
+    borderRightWidth: stroke,
+    borderTopRightRadius: 22,
   },
   bottomLeft: {
     bottom: 0,
     left: 0,
-    borderBottomWidth: cornerStroke,
-    borderLeftWidth: cornerStroke,
-    borderBottomLeftRadius: 20,
+    borderBottomWidth: stroke,
+    borderLeftWidth: stroke,
+    borderBottomLeftRadius: 22,
   },
   bottomRight: {
     bottom: 0,
     right: 0,
-    borderBottomWidth: cornerStroke,
-    borderRightWidth: cornerStroke,
-    borderBottomRightRadius: 20,
+    borderBottomWidth: stroke,
+    borderRightWidth: stroke,
+    borderBottomRightRadius: 22,
   },
-  hint: {
-    height: 32,
-    paddingHorizontal: 12,
-    borderRadius: 16,
-    backgroundColor: "rgba(0,0,0,0.72)",
-    justifyContent: "center",
-  },
-  hintLabel: { color: "#fff", fontSize: 14, fontWeight: "500" },
-  banner: {
+  blocked: { paddingHorizontal: 24, gap: 8, alignSelf: "stretch" },
+  blockedTitle: { marginTop: 12 },
+  settings: { marginTop: 16, backgroundColor: night.foreground, borderRadius: radius.field },
+  foreign: {
     position: "absolute",
     top: 8,
     left: 16,
     right: 16,
-    flexDirection: "row",
-    gap: 12,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
+    padding: 14,
+    gap: 2,
+    borderRadius: radius.card,
+    backgroundColor: night.card,
   },
-  bannerIcon: { marginTop: 1 },
-  bannerTitle: { color: colors.foreground, fontSize: 15, lineHeight: 20, fontWeight: "600" },
-  bannerBody: { color: colors.mutedForeground, fontSize: 14, lineHeight: 19, marginTop: 3 },
-  monoStrong: { color: colors.foreground, fontFamily: fonts.mono, fontSize: 13 },
-  blocked: { paddingTop: 70, paddingHorizontal: 4 },
-  blockedAction: { paddingHorizontal: 20, marginTop: 22 },
-  sheet: {
-    backgroundColor: colors.card,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+  panel: {
     paddingTop: 22,
     paddingHorizontal: 20,
+    gap: 6,
+    borderTopLeftRadius: radius.sheet,
+    borderTopRightRadius: radius.sheet,
+    backgroundColor: night.card,
   },
-  sheetTitle: {
-    color: colors.foreground,
-    fontSize: 20,
-    lineHeight: 26,
-    fontWeight: "600",
-    letterSpacing: -0.2,
-  },
-  sheetBody: { color: colors.mutedForeground, fontSize: 15, lineHeight: 21, marginTop: 6 },
-  sheetActions: { flexDirection: "row", gap: 10, marginTop: 18 },
+  enter: { marginTop: 14 },
 });

@@ -1,3 +1,4 @@
+import { forgeCopy } from "@chef/client-runtime/forge-copy";
 import type { ForgeTimelineEntry } from "@chef/domain";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
@@ -7,7 +8,6 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { userMessage } from "../../../shared/api";
-import { forgeCopy } from "../../../shared/lib/forge-copy";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import { useItemMissions, type ItemMission } from "../model/use-item-missions";
 import { useItem } from "./item-context";

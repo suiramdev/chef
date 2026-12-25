@@ -1,3 +1,6 @@
+import { forgeCopy, forgeKindOf } from "@chef/client-runtime/forge-copy";
+import { groupItems, matches, noFilters, passes } from "@chef/client-runtime/forge-item-groups";
+import { forgeRepositoryKey } from "@chef/client-runtime/forge-repository";
 import type { ForgeItemKind, ForgeItems, ForgeItemScope } from "@chef/domain";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
@@ -23,11 +26,8 @@ import { IconSearch } from "@pixilui/icons/react/search";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
-import { forgeRepositoryKey } from "../../../shared/lib/forge";
-import { forgeCopy, forgeKindOf } from "../../../shared/lib/forge-copy";
 import { useMinuteClock } from "../../../shared/lib/relative-time";
 import { useForgeRepositories } from "../model/forge-repositories";
-import { groupItems, matches, noFilters, passes } from "../model/items";
 import { useForgeItems } from "../model/use-forge-items";
 import { ago } from "./item-parts";
 import { ItemFilters } from "./ItemFilters";

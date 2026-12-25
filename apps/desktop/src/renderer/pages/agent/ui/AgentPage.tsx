@@ -1,3 +1,4 @@
+import { effortLabels } from "@chef/client-runtime/agent-models";
 import { botAvatar, type Bot, type Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -34,7 +35,6 @@ import { IconSidebarRight } from "@pixilui/icons/react/sidebar-right";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useId, useState } from "react";
 
-import { effortLabels } from "../../../entities/agent-model";
 import { DeleteAgentDialog } from "../../../features/manage-agent";
 import { useDesktopState } from "../../../shared/api";
 import { usePageTab } from "../../../shared/model";

@@ -1,3 +1,5 @@
+import { effortLabels, providerDefault, visibleModels } from "@chef/client-runtime/agent-models";
+import { plural } from "@chef/client-runtime/plural";
 import {
   defaultAutoEffortCeiling,
   effortLevelOrder,
@@ -16,10 +18,8 @@ import { Link } from "@tanstack/react-router";
 import { useId } from "react";
 import { toast } from "sonner";
 
-import { effortLabels, providerDefault, visibleModels } from "../../../entities/agent-model";
 import { ModelSelector } from "../../../features/select-model";
 import { desktop, userMessage } from "../../../shared/api";
-import { plural } from "../../../shared/lib/plural";
 import {
   SettingsCard,
   SettingsRow,

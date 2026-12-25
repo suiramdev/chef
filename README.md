@@ -43,6 +43,16 @@ Then sign in to a model provider in **Settings > Models**, add a project and sta
 
 Chef tells you when a new version is out, and updates itself from the notification or from **Settings > General**. To run only the daemon on a server, see the [daemon guide](apps/daemon/README.md#install).
 
+### On your phone
+
+Chef for Android connects to the computers and servers where Chef runs, so you can follow and direct your agents from anywhere. You need Android 7 or later.
+
+1. Download [`Chef-android.apk`](https://github.com/suiramdev/chef/releases/latest/download/Chef-android.apk) on the phone, open it, and allow your browser to install apps when Android asks.
+2. Put the phone and the computer on the same [Tailscale](https://tailscale.com) or [NetBird](https://netbird.io) network, or give the daemon an https address. The app refuses plain Wi-Fi addresses such as `192.168.1.20`.
+3. In Chef on the computer, open **Settings > Devices**, turn on **Listen on the network**, then choose **Pair a device** and scan the code with the app. On a server, run `chef-daemon pair`.
+
+To update, install the newer APK over the old one. Your paired servers stay.
+
 ## Use a Claude or Google AI plan
 
 Chef can use these plans in two ways:

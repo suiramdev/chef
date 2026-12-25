@@ -1,3 +1,4 @@
+import { reuseEqual } from "@chef/client-runtime/reuse-equal";
 import type { Snapshot } from "@chef/protocol";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
@@ -21,7 +22,6 @@ import {
   type ServerInfo,
   type ServerView,
 } from "../shared/api";
-import { reuseEqual } from "../shared/lib/reuse-equal";
 import {
   environmentStore,
   usePendingMissionDeletionsStore,

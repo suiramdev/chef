@@ -1,3 +1,10 @@
+import { connectorMatches, connectorServer } from "@chef/client-runtime/marketplace-connectors";
+import {
+  agentMatches,
+  pluginMatches,
+  skillEntries,
+  skillMatches,
+} from "@chef/client-runtime/marketplace-entries";
 import type { MarketplaceCatalog } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -15,8 +22,6 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
 
 import { useDesktopState } from "../../../shared/api";
-import { connectorMatches, connectorServer } from "../lib/connectors";
-import { agentMatches, pluginMatches, skillEntries, skillMatches } from "../lib/entries";
 import type { SectionSearch } from "../lib/search";
 import { hosted, ready, useMarketplaceStore } from "../model/store";
 import { AgentEntry } from "./AgentEntry";

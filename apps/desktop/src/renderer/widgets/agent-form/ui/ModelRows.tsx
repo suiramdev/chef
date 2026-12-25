@@ -1,3 +1,4 @@
+import { effortLabels } from "@chef/client-runtime/agent-models";
 import {
   Select,
   SelectContent,
@@ -7,7 +8,6 @@ import {
 } from "@chef/ui/components/select";
 import { useId } from "react";
 
-import { effortLabels } from "../../../entities/agent-model";
 import { ModelSelector, usePiAccountModels } from "../../../features/select-model";
 import { SettingsRow } from "../../../shared/ui/settings-card";
 import type { AgentEditor } from "../model/editor";

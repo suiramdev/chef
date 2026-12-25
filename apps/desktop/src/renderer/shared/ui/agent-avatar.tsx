@@ -1,6 +1,3 @@
-import { botAvatar, piAvatar, type AgentAvatarId, type Bot, type Recipient } from "@chef/domain";
-import { useEffect, useRef } from "react";
-
 import {
   type AgentMood,
   cotton,
@@ -14,7 +11,9 @@ import {
   type Role,
   type Seat,
   stillOf,
-} from "../lib/avatars";
+} from "@chef/avatars";
+import { botAvatar, piAvatar, type AgentAvatarId, type Bot, type Recipient } from "@chef/domain";
+import { useEffect, useRef } from "react";
 
 export type { AgentMood };
 

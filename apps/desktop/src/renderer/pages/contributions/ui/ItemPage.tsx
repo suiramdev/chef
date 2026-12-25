@@ -1,3 +1,6 @@
+import { forgeItemReference, parseForgeItemId } from "@chef/client-runtime/forge-item-id";
+import { forgeItemSummary } from "@chef/client-runtime/forge-item-summaries";
+import { plural } from "@chef/client-runtime/plural";
 import type { ForgeItemTarget } from "@chef/domain";
 import { Alert, AlertAction, AlertDescription } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
@@ -17,8 +20,6 @@ import { Link } from "@tanstack/react-router";
 import { Option } from "effect";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { forgeItemReference, forgeItemSummary, parseForgeItemId } from "../../../shared/lib/forge";
-import { plural } from "../../../shared/lib/plural";
 import { useMinuteClock } from "../../../shared/lib/relative-time";
 import { useWide } from "../lib/use-wide";
 import { listPosition } from "../model/list-position";

@@ -1,3 +1,15 @@
+import {
+  isRetired,
+  listNames,
+  matches,
+  outdated,
+  type SkillEntry,
+  skillEntries,
+  type SkillsInstall,
+  skillsInstall,
+  skillUsers,
+} from "@chef/client-runtime/marketplace-entries";
+import { plural } from "@chef/client-runtime/plural";
 import type { InstalledSkill, MarketplaceCatalog, SkillCatalog } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Badge } from "@chef/ui/components/badge";
@@ -22,19 +34,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { plural } from "../../../shared/lib/plural";
 import { packIcon, skillIcon } from "../config/icons";
-import {
-  isRetired,
-  listNames,
-  matches,
-  outdated,
-  type SkillEntry,
-  skillEntries,
-  type SkillsInstall,
-  skillsInstall,
-  skillUsers,
-} from "../lib/entries";
 import type { SectionSearch } from "../lib/search";
 import { entryKey } from "../model/actions";
 import { ready, useMarketplaceStore } from "../model/store";

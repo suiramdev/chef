@@ -1,3 +1,4 @@
+import { plural } from "@chef/client-runtime/plural";
 import type { Mission } from "@chef/domain";
 import {
   AlertDialog,
@@ -15,7 +16,6 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { toast } from "sonner";
 
 import { desktop, useBusyMissionIds, userMessage } from "../../../shared/api";
-import { plural } from "../../../shared/lib/plural";
 import { usePendingMissionDeletionsStore } from "../../../shared/model";
 
 export function DeleteMissionDialog({

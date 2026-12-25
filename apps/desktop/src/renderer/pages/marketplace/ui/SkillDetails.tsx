@@ -1,3 +1,10 @@
+import {
+  matches,
+  outdated,
+  type SkillEntry,
+  skillEntries,
+  skillsInstall,
+} from "@chef/client-runtime/marketplace-entries";
 import type { MarketplaceCatalog, MarketplacePack, MarketplaceUpstream } from "@chef/domain";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
@@ -19,7 +26,6 @@ import { useEffect, useState } from "react";
 import { desktop, userMessage } from "../../../shared/api";
 import { CommandError } from "../../../shared/ui/command-error";
 import { packIcon, skillIcon } from "../config/icons";
-import { matches, outdated, type SkillEntry, skillEntries, skillsInstall } from "../lib/entries";
 import { entryKey, installSkills } from "../model/actions";
 import { ready, useMarketplaceStore } from "../model/store";
 import {

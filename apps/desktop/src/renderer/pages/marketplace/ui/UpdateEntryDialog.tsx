@@ -1,3 +1,4 @@
+import { listNames } from "@chef/client-runtime/marketplace-entries";
 import type { MarketplaceKind } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -18,7 +19,6 @@ import {
 import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
 import { useId, useState } from "react";
 
-import { listNames } from "../lib/entries";
 import { updateEntry } from "../model/actions";
 
 export type PendingUpdate = {

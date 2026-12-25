@@ -1,3 +1,5 @@
+import { forgeCopy } from "@chef/client-runtime/forge-copy";
+import { findPatchLine, patchLines, type PatchLine } from "@chef/client-runtime/patch-lines";
 import type { ForgeItemFile } from "@chef/domain";
 import { Checkbox } from "@chef/ui/components/checkbox";
 import { Label } from "@chef/ui/components/label";
@@ -5,8 +7,7 @@ import { Skeleton } from "@chef/ui/components/skeleton";
 import { IconForward } from "@pixilui/icons/react/forward";
 import { useCallback, useId, useMemo, useState } from "react";
 
-import { forgeCopy } from "../../../shared/lib/forge-copy";
-import { findPatchLine, parseFilePatch, patchLines, type PatchLine } from "../lib/patch";
+import { parseFilePatch } from "../lib/patch";
 import { useNearViewport } from "../lib/use-near-viewport";
 import { useReviewDraftStore, type DraftComment } from "../model/review-drafts";
 import { DiffView, type DiffNote } from "./DiffView";
