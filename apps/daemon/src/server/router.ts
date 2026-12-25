@@ -4,6 +4,7 @@ import { Effect, Match } from "effect";
 import { changed, type Exchange, type Outcome } from "./exchange";
 import { agentAccountCommand, isAgentAccountCommand } from "./handlers/agent-accounts";
 import { agentLearningCommand, isAgentLearningCommand } from "./handlers/agent-learning";
+import { aiReviewCommand, isAiReviewCommand } from "./handlers/ai-reviews";
 import { botCommand, isBotCommand } from "./handlers/bots";
 import { draftCommand, isDraftCommand } from "./handlers/drafts";
 import {
@@ -36,6 +37,7 @@ export function route(
   if (isRemoteAccessCommand(command)) return remoteAccessCommand(services, exchange, command);
   if (isForgeCommand(command)) return forgeCommand(services, exchange, command);
   if (isForgeItemCommand(command)) return forgeItemCommand(services, exchange, command);
+  if (isAiReviewCommand(command)) return aiReviewCommand(services, exchange, command);
   if (isAgentAccountCommand(command)) return agentAccountCommand(services, exchange, command);
   if (isPullRequestCommand(command)) return pullRequestCommand(services, exchange, command);
   if (isInsightCommand(command)) return insightCommand(services, exchange, command);

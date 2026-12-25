@@ -33,6 +33,7 @@ import { missionRefresher } from "../missions/refresh";
 import { refreshRepositoryRemotes } from "../projects/refresh-remotes";
 import { RepositoryError } from "../projects/repositories";
 import { remoteAuthConfig } from "../remote/auth-config";
+import { AiReviews } from "../reviews/ai-reviews";
 import { attempt } from "../shared/errors";
 import { SecretStore, secretStoreBackend } from "../shared/secrets";
 import { skillLocation } from "../skills/catalog";
@@ -251,6 +252,11 @@ export const serve = (
     const pullRequestTexts = new PullRequestWriter(store, dataDir, accounts);
     const cookAssistant = new CookAssistant(store, dataDir, accounts);
 
+    const aiReviews = new AiReviews(store, dataDir, accounts, {
+      changed: (review) => broadcast({ type: "ai-review-changed", review }),
+      reportError: (cause) => reportError("ai_review_failed", cause),
+    });
+
     const readSnapshot = snapshotReader({
       store,
       terminals,
@@ -283,6 +289,7 @@ export const serve = (
       commitMessages,
       pullRequestTexts,
       cookAssistant,
+      aiReviews,
       remote,
       deletion: missionDeletion(
         store,
@@ -350,7 +357,7 @@ export const serve = (
         pullRequestTexts.close();
         cookAssistant.close();
 
-        return draftJobs;
+        return Promise.all([draftJobs, aiReviews.close()]);
       }).pipe(
         Effect.flatMap((draftJobs) =>
           closeConnections.pipe(
@@ -386,6 +393,10 @@ export const serve = (
     // SAFETY: delivers the hand-offs, held messages, answers, reports and wake-ups the stopped daemon left waiting, once the snapshot and the listeners exist.
     yield* attempt(() => threads.recover()).pipe(
       Effect.catch((cause) => Effect.sync(() => reportError("thread_recovery_failed", cause))),
+    );
+
+    yield* attempt(() => aiReviews.recover()).pipe(
+      Effect.catch((cause) => Effect.sync(() => reportError("ai_review_recovery_failed", cause))),
     );
 
     pullRequestWatcher.start();

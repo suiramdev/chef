@@ -1,4 +1,4 @@
-import type { AgentAccountLogin, TerminalEvent } from "@chef/domain";
+import type { AgentAccountLogin, AiReview, TerminalEvent } from "@chef/domain";
 import type { Command, DaemonEnvironment, Push, Reply, Snapshot } from "@chef/protocol";
 import { contextBridge, ipcRenderer } from "electron";
 
@@ -118,6 +118,13 @@ contextBridge.exposeInMainWorld("chef", {
     ipcRenderer.on("chef:agent-account-login", handler);
 
     return () => ipcRenderer.removeListener("chef:agent-account-login", handler);
+  },
+  onAiReviewChange: (listener: (review: AiReview) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, review: AiReview) => listener(review);
+
+    ipcRenderer.on("chef:ai-review-changed", handler);
+
+    return () => ipcRenderer.removeListener("chef:ai-review-changed", handler);
   },
   onRemoteAccessChange: (listener: (push: RemoteAccessPush) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, push: RemoteAccessPush) => listener(push);

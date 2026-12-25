@@ -156,10 +156,12 @@ export interface AgentRequest {
   images?: ReadonlyArray<AgentImage>;
   cwd: string;
   protectedDirectories?: readonly string[];
+  untrustedWorkspace?: boolean;
   resume: string | null;
   resumeAt?: string | null;
   signal: AbortSignal;
   schema?: { readonly [key: string]: Json };
+  checkResult?(result: Json): string | undefined;
   systemPrompt?: string;
   instructions?: string;
   onSession?(sessionId: string): Promise<void>;

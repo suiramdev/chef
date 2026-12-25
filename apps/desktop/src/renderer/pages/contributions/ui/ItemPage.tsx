@@ -15,14 +15,17 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/ta
 import { IconPullRequest } from "@pixilui/icons/react/pull-request";
 import { Link } from "@tanstack/react-router";
 import { Option } from "effect";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { forgeItemReference, forgeItemSummary, parseForgeItemId } from "../../../shared/lib/forge";
 import { plural } from "../../../shared/lib/plural";
 import { useMinuteClock } from "../../../shared/lib/relative-time";
+import { isOpenFinding } from "../lib/ai-review";
 import { useWide } from "../lib/use-wide";
 import { listPosition } from "../model/list-position";
+import { useAiReviews } from "../model/use-ai-reviews";
 import { useForgeItem } from "../model/use-forge-item";
+import { AiReviewTab } from "./AiReviewTab";
 import { ChecksTab } from "./ChecksTab";
 import { CommitsTab } from "./CommitsTab";
 import { Conversation } from "./Conversation";
@@ -37,7 +40,7 @@ import { MergeCard } from "./MergeCard";
 import { StartMission } from "./StartMission";
 
 const wideFrom = 896;
-const tabs: ReadonlyArray<ItemTab> = ["conversation", "commits", "checks", "files"];
+const tabs: ReadonlyArray<ItemTab> = ["conversation", "commits", "checks", "files", "ai-review"];
 
 function MissingItem() {
   return (
@@ -89,12 +92,14 @@ function ItemMeta() {
 }
 
 function ItemTabs() {
-  const { detail } = useItem();
+  const { detail, aiReviews } = useItem();
   const { pullRequest } = detail;
 
   if (!pullRequest) return null;
 
-  const labels: Record<ItemTab, { label: string; count: number }> = {
+  const reviewed = aiReviews.reviews.find(({ status }) => status === "completed");
+
+  const labels: Record<ItemTab, { label: string; count?: number }> = {
     conversation: { label: "Conversation", count: detail.comments },
     commits: { label: "Commits", count: pullRequest.commitCount },
     checks: {
@@ -102,6 +107,10 @@ function ItemTabs() {
       count: pullRequest.checks.length,
     },
     files: { label: "Files", count: pullRequest.changedFiles },
+    "ai-review": {
+      label: "AI review",
+      count: reviewed?.findings.filter(isOpenFinding).length,
+    },
   };
 
   return (
@@ -110,7 +119,9 @@ function ItemTabs() {
         {tabs.map((tab) => (
           <TabsTrigger key={tab} value={tab}>
             {labels[tab].label}
-            <span className="text-muted-foreground tabular-nums">{labels[tab].count}</span>
+            {labels[tab].count !== undefined && (
+              <span className="text-muted-foreground tabular-nums">{labels[tab].count}</span>
+            )}
           </TabsTrigger>
         ))}
       </TabsList>
@@ -177,6 +188,9 @@ function ItemContent({ target, wide }: { target: ForgeItemTarget; wide: boolean 
           <TabsContent value="checks">
             <ChecksTab pullRequest={pullRequest} />
           </TabsContent>
+          <TabsContent value="ai-review" keepMounted>
+            <AiReviewTab target={target} pullRequest={pullRequest} />
+          </TabsContent>
         </Columns>
       </div>
       <TabsContent value="files" keepMounted={filesOpened}>
@@ -199,12 +213,14 @@ function LoadingItem() {
 
 function ItemView({ itemId, target }: { itemId: string; target: ForgeItemTarget }) {
   const { load, refresh, act } = useForgeItem(target);
+  const aiReviews = useAiReviews(target);
   const now = useMinuteClock();
   const heading = useRef<HTMLHeadingElement>(null);
   const focused = useRef(false);
   const [body, wide] = useWide<HTMLDivElement>(wideFrom);
   const [position] = useState(() => listPosition(itemId));
   const [tab, setTab] = useState<ItemTab>("conversation");
+  const [shownFile, setShownFile] = useState<{ path: string }>();
   const [editing, setEditing] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const { detail } = load;
@@ -217,10 +233,28 @@ function ItemView({ itemId, target }: { itemId: string; target: ForgeItemTarget 
     heading.current?.focus({ preventScroll: true });
   }, []);
 
+  const openTab = useCallback((next: ItemTab, path?: string) => {
+    if (path !== undefined) setShownFile({ path });
+    setTab(next);
+  }, []);
+
   const context = useMemo(
     () =>
-      detail ? { itemId, detail, now, tab, act, announce: setAnnouncement, openTab: setTab } : null,
-    [itemId, detail, now, tab, act],
+      detail
+        ? {
+            itemId,
+            detail,
+            now,
+            tab,
+            act,
+            aiReviews,
+            shownFile,
+            announce: setAnnouncement,
+            openTab,
+            refresh,
+          }
+        : null,
+    [itemId, detail, now, tab, act, aiReviews, shownFile, openTab, refresh],
   );
 
   const page = (

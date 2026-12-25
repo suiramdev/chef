@@ -1,9 +1,10 @@
 import type { ForgeItemDetail } from "@chef/domain";
 import { createContext, useContext } from "react";
 
+import type { AiReviews } from "../model/use-ai-reviews";
 import type { ItemAct } from "../model/use-forge-item";
 
-export type ItemTab = "conversation" | "commits" | "checks" | "files";
+export type ItemTab = "conversation" | "commits" | "checks" | "files" | "ai-review";
 
 export type ItemContextValue = {
   itemId: string;
@@ -11,8 +12,11 @@ export type ItemContextValue = {
   now: number;
   tab: ItemTab;
   act: ItemAct;
+  aiReviews: AiReviews;
+  shownFile?: { path: string };
   announce(message: string): void;
-  openTab(tab: ItemTab): void;
+  openTab(tab: ItemTab, path?: string): void;
+  refresh(): Promise<void>;
 };
 
 export type PullRequestDetail = NonNullable<ForgeItemDetail["pullRequest"]>;

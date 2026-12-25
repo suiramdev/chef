@@ -1,3 +1,4 @@
+import type { AiFinding } from "@chef/domain";
 import type { DiffLineAnnotation, FileDiffMetadata, SelectedLineRange } from "@pierre/diffs";
 import { FileDiff, type FileDiffOptions } from "@pierre/diffs/react";
 import { useTheme } from "next-themes";
@@ -9,6 +10,7 @@ import type { ThreadEntry } from "./ReviewThread";
 export type LineNote = {
   threads: ReadonlyArray<ThreadEntry>;
   drafts: ReadonlyArray<DraftComment>;
+  findings: ReadonlyArray<AiFinding>;
   writing: boolean;
 };
 

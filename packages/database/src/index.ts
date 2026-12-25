@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 
 import {
+  AiReview,
   AgentAccount,
   AgentAccountSettings,
   AgentChange,
@@ -73,6 +74,7 @@ export const GenerationUsageKind = Schema.Literals([
   "commit-message",
   "cook-assistant",
   "prompt-suggestion",
+  "ai-review",
 ]);
 
 export type GenerationUsageKind = typeof GenerationUsageKind.Type;
@@ -746,6 +748,10 @@ export interface Database {
     changeId: string,
     instructions: InstructionsChange | null,
   ): Promise<RecordedEvent | null>;
+  aiReviews(itemKey: string): Promise<ReadonlyArray<AiReview>>;
+  aiReview(reviewId: string): Promise<AiReview | null>;
+  runningAiReviews(): Promise<ReadonlyArray<AiReview>>;
+  saveAiReview(itemKey: string, review: AiReview): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -1086,6 +1092,8 @@ const readThreadSettings = Effect.gen(function* () {
       )
     : defaultThreadSettings;
 });
+
+const decodeAiReview = Schema.decodeUnknownSync(Schema.fromJsonString(AiReview));
 
 export async function openDatabase(filename: string): Promise<Database> {
   const runtime = ManagedRuntime.make(SqliteClient.layer(filename));
@@ -2632,6 +2640,16 @@ export async function openDatabase(filename: string): Promise<Database> {
 
             yield* sql`CREATE INDEX IF NOT EXISTS mission_reports_undelivered
               ON mission_reports (bot_id) WHERE delivered_at IS NULL`;
+
+            yield* sql`CREATE TABLE IF NOT EXISTS ai_reviews (
+              id TEXT PRIMARY KEY,
+              item_key TEXT NOT NULL,
+              status TEXT NOT NULL,
+              review_json TEXT NOT NULL,
+              created_at TEXT NOT NULL
+            )`;
+
+            yield* sql`CREATE INDEX IF NOT EXISTS ai_reviews_item ON ai_reviews (item_key)`;
 
             yield* sql`DROP TABLE IF EXISTS user_invites`;
 
@@ -6022,6 +6040,48 @@ export async function openDatabase(filename: string): Promise<Database> {
               };
             }),
           );
+        }),
+      ),
+    aiReviews: (itemKey) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ review: string }>`SELECT review_json AS review FROM ai_reviews
+            WHERE item_key = ${itemKey} ORDER BY created_at DESC, rowid DESC`;
+
+          return rows.map(({ review }) => decodeAiReview(review));
+        }),
+      ),
+    aiReview: (reviewId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<{ review: string }>`SELECT review_json AS review FROM ai_reviews
+            WHERE id = ${reviewId}`;
+
+          return row ? decodeAiReview(row.review) : null;
+        }),
+      ),
+    runningAiReviews: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ review: string }>`SELECT review_json AS review FROM ai_reviews
+            WHERE status = 'running'`;
+
+          return rows.map(({ review }) => decodeAiReview(review));
+        }),
+      ),
+    saveAiReview: (itemKey, review) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const encoded = JSON.stringify(Schema.encodeSync(AiReview)(review));
+
+          yield* sql`INSERT INTO ai_reviews (id, item_key, status, review_json, created_at)
+            VALUES (${review.id}, ${itemKey}, ${review.status}, ${encoded}, ${review.createdAt})
+            ON CONFLICT (id) DO UPDATE SET status = excluded.status,
+              review_json = excluded.review_json`;
         }),
       ),
     addApprovalRule: (repositoryId, rule) =>

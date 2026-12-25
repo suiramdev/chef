@@ -16,13 +16,13 @@ import { Link, useNavigate } from "@tanstack/react-router";
 
 import { OwnerIcon } from "../../../features/select-owner";
 import { useDesktopState } from "../../../shared/api";
-import { startPrompt } from "../lib/prompts";
+import { startPrompt, type ItemPrompt } from "../lib/prompts";
 import { useItemMissions } from "../model/use-item-missions";
 import { useStartMission } from "../model/use-start-mission";
 import { useItem } from "./item-context";
 import { itemNoun } from "./item-parts";
 
-function HandOff() {
+export function HandOff({ prompt }: { prompt: ItemPrompt }) {
   const { detail } = useItem();
   const { view } = useDesktopState();
   const navigate = useNavigate();
@@ -35,7 +35,7 @@ function HandOff() {
     return <DropdownMenuItem disabled>No agent to hand off to</DropdownMenuItem>;
 
   function handOff(agentId: string) {
-    const { text, mentions } = startPrompt(detail);
+    const { text, mentions } = prompt;
 
     void navigate({
       to: "/agents/$agentId",
@@ -111,7 +111,7 @@ export function StartMission() {
               Start another mission
             </DropdownMenuItem>
           )}
-          <HandOff />
+          <HandOff prompt={startPrompt(detail)} />
         </DropdownMenuContent>
       </DropdownMenu>
     </ButtonGroup>

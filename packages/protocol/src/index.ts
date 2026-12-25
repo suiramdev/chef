@@ -44,6 +44,10 @@ import {
   cookTranscriptMessageLimit,
   EffortLevel,
   EngineCapabilities,
+  AiReview,
+  aiFindingLimit,
+  aiFindingReasonLimit,
+  aiReviewNoteLimit,
   ApprovalMode,
   ForgeHost,
   ForgeHostname,
@@ -57,6 +61,8 @@ import {
   ForgeItemTarget,
   ForgeRepositoryChoices,
   ForgeRepositoryTarget,
+  ForgeReviewComment,
+  forgeReviewCommentLimit,
   ForgeProvider,
   ForgeRepository,
   ForgeStatus,
@@ -1196,6 +1202,34 @@ export const Command = Schema.Union([
     item: ForgeItemTarget,
     action: ForgeItemAction,
   }),
+  Schema.Struct({ type: Schema.Literal("ai-reviews"), item: ForgeItemTarget }),
+  Schema.Struct({
+    type: Schema.Literal("start-ai-review"),
+    item: ForgeItemTarget,
+    botId: Schema.NullOr(BotId),
+    note: Schema.String.check(Schema.isMaxLength(aiReviewNoteLimit)),
+    again: Schema.Boolean,
+  }),
+  Schema.Struct({ type: Schema.Literal("stop-ai-review"), reviewId: UUID }),
+  Schema.Struct({
+    type: Schema.Literal("answer-ai-review"),
+    reviewId: UUID,
+    approvalId: Schema.NonEmptyString,
+    decision: Schema.Literals(["allow", "deny"]),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("dismiss-ai-finding"),
+    reviewId: UUID,
+    findingId: UUID,
+    reason: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(aiFindingReasonLimit)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("publish-ai-review"),
+    reviewId: UUID,
+    findingIds: Schema.Array(UUID).check(Schema.isMinLength(1), Schema.isMaxLength(aiFindingLimit)),
+    body: Schema.String.check(Schema.isMaxLength(65536)),
+    comments: Schema.Array(ForgeReviewComment).check(Schema.isMaxLength(forgeReviewCommentLimit)),
+  }),
   Schema.Struct({
     type: Schema.Literal("forge-repository-choices"),
     repository: ForgeRepositoryTarget,
@@ -1248,6 +1282,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "forge-item": "read",
   "forge-item-files": "read",
   "forge-check-log": "read",
+  "ai-reviews": "read",
   "forge-repository-choices": "read",
   "compare-forge-branches": "read",
   activity: "read",
@@ -1295,6 +1330,11 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "workspace-git": "git",
   "write-pull-request": "operate",
   "cancel-pull-request-text": "operate",
+  "start-ai-review": "operate",
+  "stop-ai-review": "operate",
+  "answer-ai-review": "operate",
+  "dismiss-ai-finding": "operate",
+  "publish-ai-review": "git",
   "act-on-forge-item": "git",
   "open-pull-request": "git",
   "create-pull-request": "git",
@@ -1477,6 +1517,13 @@ export const Response = Schema.Union([
     login: AgentAccountLogin,
   }),
   Schema.Struct({ type: Schema.Literal("agent-account-login-changed"), login: AgentAccountLogin }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("ai-reviews"),
+    reviews: Schema.Array(AiReview),
+  }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("ai-review"), review: AiReview }),
+  Schema.Struct({ type: Schema.Literal("ai-review-changed"), review: AiReview }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("agent-account-providers"),
@@ -1770,6 +1817,7 @@ export type Reply = Exclude<
       | "terminal-event"
       | "thread-event"
       | "agent-account-login-changed"
+      | "ai-review-changed"
       | "pairing-changed"
       | "devices-changed"
       | "remote-listener-changed";
@@ -1783,6 +1831,7 @@ export const pushScopes: { readonly [Type in Push["type"]]: CommandScope } = {
   "thread-event": "read",
   "terminal-event": "terminal",
   "agent-account-login-changed": "admin",
+  "ai-review-changed": "read",
   "pairing-changed": "admin",
   "devices-changed": "admin",
   "remote-listener-changed": "admin",

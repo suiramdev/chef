@@ -17,6 +17,8 @@ const timeouts: Partial<Record<Command["type"], number>> = {
   "forge-item-files": 90_000,
   "forge-check-log": 60_000,
   "act-on-forge-item": 90_000,
+  "start-ai-review": 90_000,
+  "publish-ai-review": 90_000,
   "forge-repository-choices": 90_000,
   "compare-forge-branches": 60_000,
   "open-pull-request": 240_000,

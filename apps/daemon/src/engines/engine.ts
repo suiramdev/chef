@@ -139,7 +139,11 @@ export type EngineError =
 export interface OpenSessionInput {
   readonly pi: PiAccountRuntime;
   readonly environment: Readonly<Record<string, string | undefined>>;
-  readonly workspace: { readonly cwd: string; readonly protectedDirectories?: readonly string[] };
+  readonly workspace: {
+    readonly cwd: string;
+    readonly protectedDirectories?: readonly string[];
+    readonly untrusted?: boolean;
+  };
   readonly options: {
     readonly model: AgentRequest["model"];
     readonly effort: AgentRequest["effort"];
@@ -161,6 +165,7 @@ export interface OpenSessionInput {
   readonly instructions?: string;
   readonly tools?: readonly string[];
   readonly schema?: AgentRequest["schema"];
+  readonly checkResult?: AgentRequest["checkResult"];
   readonly onCompacting?: (compacting: boolean) => void;
 }
 

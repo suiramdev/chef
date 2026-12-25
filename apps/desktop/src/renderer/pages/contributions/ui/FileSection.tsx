@@ -1,4 +1,4 @@
-import type { ForgeItemFile } from "@chef/domain";
+import type { AiFinding, ForgeItemFile } from "@chef/domain";
 import { Checkbox } from "@chef/ui/components/checkbox";
 import { Label } from "@chef/ui/components/label";
 import { Skeleton } from "@chef/ui/components/skeleton";
@@ -6,6 +6,7 @@ import { IconForward } from "@pixilui/icons/react/forward";
 import { useCallback, useId, useMemo, useState } from "react";
 
 import { forgeCopy } from "../../../shared/lib/forge-copy";
+import { findingLine } from "../lib/ai-review";
 import { findPatchLine, parseFilePatch, patchLines, type PatchLine } from "../lib/patch";
 import { useNearViewport } from "../lib/use-near-viewport";
 import { useReviewDraftStore, type DraftComment } from "../model/review-drafts";
@@ -25,6 +26,7 @@ function lineNotes(
   lines: ReadonlyArray<PatchLine>,
   threads: ReadonlyArray<ThreadEntry>,
   drafts: ReadonlyArray<DraftComment>,
+  findings: ReadonlyArray<AiFinding>,
   writing: Place | undefined,
 ): DiffNote[] {
   const placed = threads.flatMap((thread) =>
@@ -33,8 +35,19 @@ function lineNotes(
       : [{ thread, place: { line: thread.line, side: thread.side } }],
   );
 
+  const found = findings.flatMap((finding) => {
+    const line = findingLine(lines, finding);
+
+    return line ? [{ finding, place: { line: line.newNumber, side: "new" as const } }] : [];
+  });
+
   const places = new Map(
-    [...placed.map(({ place }) => place), ...drafts, ...(writing ? [writing] : [])]
+    [
+      ...placed.map(({ place }) => place),
+      ...found.map(({ place }) => place),
+      ...drafts,
+      ...(writing ? [writing] : []),
+    ]
       .filter(({ line, side }) => findPatchLine(lines, side, line))
       .map((place) => [placeKey(place), place]),
   );
@@ -45,6 +58,7 @@ function lineNotes(
     metadata: {
       threads: placed.filter(({ place }) => placeKey(place) === key).map(({ thread }) => thread),
       drafts: drafts.filter((draft) => placeKey(draft) === key),
+      findings: found.filter(({ place }) => placeKey(place) === key).map(({ finding }) => finding),
       writing: writing !== undefined && placeKey(writing) === key,
     },
   }));
@@ -55,6 +69,8 @@ function FileChanges({
   split,
   threads,
   drafts,
+  findings,
+  reviewId,
   lines,
   writing,
   onWrite,
@@ -64,6 +80,8 @@ function FileChanges({
   split: boolean;
   threads: ReadonlyArray<ThreadEntry>;
   drafts: ReadonlyArray<DraftComment>;
+  findings: ReadonlyArray<AiFinding>;
+  reviewId: string | undefined;
   lines: ReadonlyArray<PatchLine>;
   writing: Place | undefined;
   onWrite(place: Place | undefined): void;
@@ -79,8 +97,8 @@ function FileChanges({
   );
 
   const notes = useMemo(
-    () => lineNotes(lines, threads, drafts, writing),
-    [lines, threads, drafts, writing],
+    () => lineNotes(lines, threads, drafts, findings, writing),
+    [lines, threads, drafts, findings, writing],
   );
 
   const writeOn = useCallback(
@@ -144,6 +162,7 @@ function FileChanges({
         <LineComments
           note={metadata}
           line={lineNumber}
+          reviewId={reviewId}
           onDraft={(body) =>
             addDraft({ line: lineNumber, side: side === "deletions" ? "old" : "new" }, body)
           }
@@ -162,6 +181,8 @@ export function FileSection({
   split,
   threads,
   drafts,
+  findings,
+  reviewId,
   pullRequest,
   onOpenChange,
   onViewedChange,
@@ -173,6 +194,8 @@ export function FileSection({
   split: boolean;
   threads: ReadonlyArray<ThreadEntry>;
   drafts: ReadonlyArray<DraftComment>;
+  findings: ReadonlyArray<AiFinding>;
+  reviewId: string | undefined;
   pullRequest: PullRequestDetail;
   onOpenChange(open: boolean): void;
   onViewedChange(viewed: boolean): void;
@@ -241,6 +264,8 @@ export function FileSection({
               split={split}
               threads={threads}
               drafts={drafts}
+              findings={findings}
+              reviewId={reviewId}
               lines={lines}
               writing={writing}
               onWrite={setWriting}

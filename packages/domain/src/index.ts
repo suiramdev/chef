@@ -1170,6 +1170,117 @@ export const ForgeItemAction = Schema.Union([
 
 export type ForgeItemAction = typeof ForgeItemAction.Type;
 
+export const aiFindingLimit = 30;
+export const aiReviewNoteLimit = 2000;
+export const aiFindingReasonLimit = 1000;
+
+const aiReviewText = (limit: number) =>
+  Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(limit));
+
+export const AiFindingSeverity = Schema.Literals(["blocker", "major", "minor"]);
+
+export type AiFindingSeverity = typeof AiFindingSeverity.Type;
+
+export const AiReviewVerdict = Schema.Literals(["no-findings", "findings"]);
+
+export type AiReviewVerdict = typeof AiReviewVerdict.Type;
+
+export const AiFindingEvidence = Schema.Struct({
+  command: aiReviewText(2000),
+  output: aiReviewText(8000),
+});
+
+export type AiFindingEvidence = typeof AiFindingEvidence.Type;
+
+const aiFindingFields = {
+  severity: AiFindingSeverity,
+  path: aiReviewText(1024),
+  startLine: Schema.Int.check(Schema.isGreaterThan(0)),
+  endLine: Schema.Int.check(Schema.isGreaterThan(0)),
+  title: aiReviewText(200),
+  problem: aiReviewText(4000),
+  suggestion: aiReviewText(4000),
+  rule: Schema.NullOr(aiReviewText(1000)),
+  evidence: Schema.NullOr(AiFindingEvidence),
+  unverifiedReason: Schema.NullOr(aiReviewText(aiFindingReasonLimit)),
+};
+
+export const AiFindingReport = Schema.Struct({
+  ...aiFindingFields,
+  state: Schema.Literals(["confirmed", "unverified"]),
+  previousId: Schema.NullOr(Schema.String),
+}).check(
+  Schema.makeFilter((finding) =>
+    finding.endLine < finding.startLine
+      ? "endLine must not come before startLine"
+      : finding.state === "confirmed" && finding.evidence === null
+        ? "a confirmed finding needs evidence: the command you ran and its output"
+        : finding.state === "unverified" && finding.unverifiedReason === null
+          ? "an unverified finding needs unverifiedReason: why you couldn't check it"
+          : undefined,
+  ),
+);
+
+export type AiFindingReport = typeof AiFindingReport.Type;
+
+export const AiReviewReport = Schema.Struct({
+  verdict: AiReviewVerdict,
+  summary: aiReviewText(4000),
+  findings: Schema.Array(AiFindingReport).check(Schema.isMaxLength(aiFindingLimit)),
+}).check(
+  Schema.makeFilter((report) =>
+    (report.verdict === "findings") === report.findings.length > 0
+      ? undefined
+      : 'verdict must be "findings" when findings has items and "no-findings" when it is empty',
+  ),
+);
+
+export type AiReviewReport = typeof AiReviewReport.Type;
+
+export const AiFindingState = Schema.Literals(["confirmed", "unverified", "dismissed", "resolved"]);
+
+export type AiFindingState = typeof AiFindingState.Type;
+
+export const AiFinding = Schema.Struct({
+  id: UUID,
+  ...aiFindingFields,
+  state: AiFindingState,
+  dismissedReason: Schema.NullOr(Schema.String),
+  publishedAt: Schema.NullOr(Schema.String),
+});
+
+export type AiFinding = typeof AiFinding.Type;
+
+export const AiReviewStatus = Schema.Literals(["running", "completed", "failed", "stopped"]);
+
+export type AiReviewStatus = typeof AiReviewStatus.Type;
+
+export const AiReview = Schema.Struct({
+  id: UUID,
+  item: ForgeItemTarget,
+  agent: Schema.Struct({ id: Schema.NullOr(BotId), name: Schema.String }),
+  note: Schema.String,
+  headCommit: Schema.String,
+  runsCommands: Schema.Boolean,
+  status: AiReviewStatus,
+  message: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+  endedAt: Schema.NullOr(Schema.String),
+  activity: Schema.NullOr(Schema.String),
+  approval: Schema.NullOr(
+    Schema.Struct({
+      id: Schema.String,
+      toolName: Schema.String,
+      detail: Schema.String,
+      reason: Schema.NullOr(Schema.String),
+    }),
+  ),
+  result: Schema.NullOr(Schema.Struct({ verdict: AiReviewVerdict, summary: Schema.String })),
+  findings: Schema.Array(AiFinding),
+});
+
+export type AiReview = typeof AiReview.Type;
+
 export const ChangedFile = Schema.Struct({
   path: Schema.NonEmptyString,
   originalPath: Schema.NullOr(Schema.NonEmptyString),
@@ -1453,6 +1564,7 @@ export const GenerationKind = Schema.Literals([
   "commit-message",
   "cook-assistant",
   "prompt-suggestion",
+  "ai-review",
 ]);
 
 export type GenerationKind = typeof GenerationKind.Type;

@@ -1,7 +1,8 @@
-import type { ForgeItemDetail, PromptMention, Repository } from "@chef/domain";
+import type { AiFinding, ForgeItemDetail, PromptMention, Repository } from "@chef/domain";
 
 import { forgeItemReference, forgeItemTarget } from "../../../shared/lib/forge";
 import { forgeCopy } from "../../../shared/lib/forge-copy";
+import { findingPlace } from "./ai-review";
 import { listNames } from "./names";
 
 export type ItemPrompt = { text: string; mentions: ReadonlyArray<PromptMention> };
@@ -52,6 +53,23 @@ export function fixChecksPrompt(item: ForgeItemDetail, jobs: ReadonlyArray<strin
     item,
     "Fix the checks of ",
     `\n${failed} Read ${jobs.length === 1 ? "its log" : "their logs"}, fix the cause and push to its branch.`,
+  );
+}
+
+export function fixFindingsPrompt(
+  item: ForgeItemDetail,
+  headCommit: string,
+  findings: ReadonlyArray<AiFinding>,
+): ItemPrompt {
+  const listed = findings.map(
+    (finding) =>
+      `- ${findingPlace(finding)} (${finding.severity}, ${finding.state}): ${finding.title}\n  ${finding.problem}\n  Suggestion: ${finding.suggestion}`,
+  );
+
+  return tagged(
+    item,
+    "Fix these AI review findings of ",
+    `\nThey were found on commit ${headCommit.slice(0, 7)}. Check that each one is real, fix it and push to its branch.\n\n${listed.join("\n")}`,
   );
 }
 

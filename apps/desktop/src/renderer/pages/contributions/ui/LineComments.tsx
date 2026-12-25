@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import { useReviewDraftStore, type DraftComment } from "../model/review-drafts";
+import { AiFindingCard } from "./AiFindingCard";
 import type { LineNote } from "./DiffView";
 import { useItem } from "./item-context";
 import { Person } from "./item-parts";
@@ -60,10 +61,12 @@ function Draft({ draft }: { draft: DraftComment }) {
 export function LineComments({
   note,
   line,
+  reviewId,
   onDraft,
   onCancel,
 }: {
   note: LineNote;
+  reviewId?: string;
   line: number;
   onDraft(body: string): void;
   onCancel(): void;
@@ -73,6 +76,10 @@ export function LineComments({
       {note.threads.map((thread) => (
         <ThreadConversation key={thread.id} thread={thread} />
       ))}
+      {reviewId &&
+        note.findings.map((finding) => (
+          <AiFindingCard key={finding.id} reviewId={reviewId} finding={finding} />
+        ))}
       {note.drafts.map((draft) => (
         <Draft key={draft.id} draft={draft} />
       ))}

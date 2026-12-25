@@ -2,6 +2,7 @@ import {
   type ActivityDay,
   AgentAccountLogin,
   type AgentChange,
+  AiReview,
   type AgentMemoryFile,
   type Bot,
   TerminalEvent,
@@ -177,6 +178,7 @@ declare global {
       onTerminalEvent(listener: (event: TerminalEvent) => void): () => void;
       onThreadEvent(listener: (push: { threadId: string; event: ThreadEvent }) => void): () => void;
       onAgentAccountLogin(listener: (login: AgentAccountLogin) => void): () => void;
+      onAiReviewChange(listener: (review: typeof AiReview.Encoded) => void): () => void;
       onRemoteAccessChange(listener: (push: RemoteAccessPush) => void): () => void;
       onConnectionChange(listener: (state: ConnectionState) => void): () => void;
       appUpdate(): Promise<typeof AppUpdate.Encoded>;
@@ -188,6 +190,18 @@ declare global {
     };
   }
 }
+
+export type AiReviewCommand = Extract<
+  Command,
+  {
+    type:
+      | "start-ai-review"
+      | "stop-ai-review"
+      | "answer-ai-review"
+      | "dismiss-ai-finding"
+      | "publish-ai-review";
+  }
+>;
 
 async function send(command: Command, serverId: string = localServerId): Promise<Reply> {
   const unwrapped = unqualify(command);
@@ -543,6 +557,24 @@ export const desktop = {
 
     if (response.type !== "ack") throw new Error("Unexpected response from the local service");
   },
+  aiReviews: async (item: ForgeItemTarget): Promise<ReadonlyArray<AiReview>> => {
+    const response = await send({ type: "ai-reviews", item });
+
+    if (response.type !== "ai-reviews")
+      throw new Error("Unexpected response from the local service");
+
+    return response.reviews;
+  },
+  aiReview: async (command: AiReviewCommand): Promise<AiReview> => {
+    const response = await send(command);
+
+    if (response.type !== "ai-review")
+      throw new Error("Unexpected response from the local service");
+
+    return response.review;
+  },
+  onAiReviewChange: (listener: (review: AiReview) => void): (() => void) =>
+    window.chef.onAiReviewChange((review) => listener(Schema.decodeUnknownSync(AiReview)(review))),
   forgeRepositoryChoices: async (
     repository: ForgeRepositoryTarget,
   ): Promise<ForgeRepositoryChoices> => {
