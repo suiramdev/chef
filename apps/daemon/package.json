@@ -12,7 +12,7 @@
     "./tooling/stage-runtime": "./tooling/stage-runtime.mjs"
   },
   "scripts": {
-    "build": "node tooling/native-modules.mjs && bun build src/index.ts --target=node --outfile=dist/index.js --external better-sqlite3 --external node-pty --external @napi-rs/keyring --external @earendil-works/pi-coding-agent --external @earendil-works/pi-mcp --external @earendil-works/pi-ai/providers/google-ai-ultra --external @earendil-works/pi-ai/api/google-generative-ai.lazy '--env=CHEF_GOOGLE_*'",
+    "build": "node tooling/native-modules.mjs && bun tooling/build.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "pair-link": "node tooling/pair-link.mjs",
     "openui-reference": "node tooling/openui-reference.mjs",

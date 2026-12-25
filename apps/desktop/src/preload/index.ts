@@ -1,4 +1,9 @@
-import type { AgentAccountLogin, InstalledPlugin, TerminalEvent } from "@chef/domain";
+import type {
+  AgentAccountLogin,
+  DaemonSafeMode,
+  InstalledPlugin,
+  TerminalEvent,
+} from "@chef/domain";
 import type { Command, DaemonEnvironment, Push, Reply, Snapshot } from "@chef/protocol";
 import { contextBridge, ipcRenderer } from "electron";
 
@@ -34,8 +39,11 @@ type ServerPush = { readonly serverId: string; readonly push: Push };
 
 type InterfacePlugins = {
   readonly safeMode: "requested" | "failed-start" | null;
+  readonly daemonSafeMode: DaemonSafeMode | null;
   readonly plugins: ReadonlyArray<InstalledPlugin>;
 };
+
+type PluginEvent = Pick<Extract<Push, { type: "plugin-event" }>, "plugin" | "event" | "data">;
 
 type AttentionNotification = {
   missionId: string;
@@ -87,6 +95,13 @@ contextBridge.exposeInMainWorld("chef", {
   },
   plugins: (): Promise<InterfacePlugins> => ipcRenderer.invoke("chef:plugins"),
   pluginsReady: (): void => ipcRenderer.send("chef:plugins-ready"),
+  onPluginEvent: (listener: (event: PluginEvent) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, event: PluginEvent) => listener(event);
+
+    ipcRenderer.on("chef:plugin-event", handler);
+
+    return () => ipcRenderer.removeListener("chef:plugin-event", handler);
+  },
   setSafeMode: (on: boolean): void => ipcRenderer.send("chef:set-safe-mode", on),
   onInspect: (listener: () => void): (() => void) => {
     const handler = () => listener();

@@ -8,6 +8,7 @@ import { startPlugins, usePluginHost } from "./host";
 export function PluginRoot({ children }: { children: ReactNode }) {
   const ready = usePluginHost((state) => state.ready);
   const drawing = usePluginHost((state) => state.drawing);
+  const daemonSafeMode = usePluginHost((state) => state.daemonSafeMode?.reason);
   const safeMode = usePluginHost((state) => state.safeMode);
 
   useEffect(startPlugins, []);
@@ -15,6 +16,16 @@ export function PluginRoot({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (ready) desktop.pluginsReady();
   }, [ready, drawing]);
+
+  useEffect(() => {
+    if (daemonSafeMode === "failed-start")
+      toast.warning("Plug-ins are off in Chef’s local service", {
+        description:
+          "It didn’t finish starting with them twice in a row. Check them in Marketplace › Plug-ins.",
+        duration: Number.POSITIVE_INFINITY,
+        closeButton: true,
+      });
+  }, [daemonSafeMode]);
 
   useEffect(() => {
     if (safeMode === "failed-start")

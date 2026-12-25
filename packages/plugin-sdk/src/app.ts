@@ -1,11 +1,22 @@
 import type { ComponentType, MouseEvent } from "react";
 
+import type {
+  AnyPluginApi,
+  EventName,
+  MethodInput,
+  MethodName,
+  MethodOutput,
+  PluginApi,
+} from "./calls";
+
+export type { Json, PluginApi } from "./calls";
+
 export interface ComponentOverrideProps<Props extends object> {
   readonly Original: ComponentType<Props>;
   readonly props: Props;
 }
 
-export interface ChefApp {
+export interface ChefApp<Api extends PluginApi = AnyPluginApi> {
   readonly pluginId: string;
   readonly signal: AbortSignal;
   component<Props extends object>(
@@ -21,9 +32,18 @@ export interface ChefApp {
     address: string,
     override: (next: (...args: Args) => Result, ...args: Args) => Result,
   ): void;
+  call<Name extends MethodName<Api>>(
+    name: Name,
+    ...input: MethodInput<Api, Name>
+  ): Promise<MethodOutput<Api, Name>>;
+  on<Name extends EventName<Api>>(name: Name, listener: (data: Api["events"][Name]) => void): void;
   onDispose(dispose: () => void): void;
 }
 
-export type PluginSetup = (chef: ChefApp) => void | Promise<void>;
+export type PluginSetup<Api extends PluginApi = AnyPluginApi> = (
+  chef: ChefApp<Api>,
+) => void | Promise<void>;
 
-export const definePlugin = (setup: PluginSetup): PluginSetup => setup;
+export const definePlugin = <Api extends PluginApi = AnyPluginApi>(
+  setup: PluginSetup<Api>,
+): PluginSetup<Api> => setup;

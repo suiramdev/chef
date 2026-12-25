@@ -908,7 +908,11 @@ function PluginPage({
       <RemoveSheet
         open={removing}
         title={`Remove ${title}?`}
-        detail="New conversations won’t load it."
+        detail={
+          market.plugins?.plugins?.some((item) => item.source === pkg?.source && item.hasData)
+            ? "New conversations won’t load it. The server keeps the data it saved; to delete it too, remove it from the desktop app."
+            : "New conversations won’t load it."
+        }
         busy={market.pending === "remove"}
         onClose={() => setRemoving(false)}
         onRemove={() =>

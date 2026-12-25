@@ -58,6 +58,7 @@ import { readForgeItem } from "../forge/items";
 import { makeGenerate } from "../generation/generation";
 import { assertBranchAvailable, type BranchChoice } from "../missions/branches";
 import { forkWorkspaces } from "../missions/fork";
+import { type CheckedInput, runOperation } from "../plugins/operations";
 import { type AgentChat, agentChatDirectory } from "./agent-chat-run";
 import { AgentMessenger } from "./agent-messages";
 import { authorOf, botReference } from "./agent-service";
@@ -159,6 +160,12 @@ function availableTo(bot: Bot, mission: Mission): Bot {
   return bot;
 }
 
+type StartOrigin = {
+  readonly parentMissionId?: string | null;
+  readonly author?: Author;
+  readonly startedFrom?: MissionOrigin | null;
+};
+
 const emptyChat = { threadId: null, events: [], cursor: 0, watermark: 0, more: false } as const;
 
 function assertWritable(mission: Pick<Mission, "archivedAt">): void {
@@ -225,17 +232,32 @@ export class ThreadManager {
     });
   }
 
-  async start(
-    command: StartMissionCommand,
-    {
-      parentMissionId = null,
-      author,
-      startedFrom = null,
-    }: {
-      parentMissionId?: string | null;
-      author?: Author;
-      startedFrom?: MissionOrigin | null;
-    } = {},
+  async start(command: StartMissionCommand, origin: StartOrigin = {}): Promise<Mission> {
+    const { type: _type, draftId: _draftId, ...requested } = command;
+    let started = false;
+
+    try {
+      return await runOperation(
+        "mission.start",
+        { ...requested, startedBy: origin.startedFrom ?? { type: "user" } },
+        async (input) => {
+          const mission = await this.startNow(input, origin);
+
+          started = true;
+
+          return mission;
+        },
+      );
+    } catch (cause) {
+      if (started) await this.callbacks.snapshotChanged();
+
+      throw cause;
+    }
+  }
+
+  private async startNow(
+    command: CheckedInput<"mission.start">,
+    { parentMissionId = null, author, startedFrom = null }: StartOrigin,
   ): Promise<Mission> {
     const snapshot = await this.database.snapshot();
     const project =

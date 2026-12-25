@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/shared/errors";
-import { externalFlags, onlyExternal } from "./node-externals";
+import { buildDaemon, onlyExternal } from "./node-externals";
 
 const execute = promisify(execFile);
 
@@ -19,13 +19,7 @@ export function runNodeDaemonFixture(fixture: string): Promise<void> {
       (directory) =>
         attempt(async () => {
           const daemon = path.join(directory, "daemon.js");
-          await execute(process.execPath, [
-            "build",
-            fileURLToPath(new URL("../src/index.ts", import.meta.url)),
-            "--target=node",
-            `--outfile=${daemon}`,
-            ...externalFlags(),
-          ]);
+          await buildDaemon(daemon);
 
           const outfile = path.join(directory, `${fixture}.mjs`);
           await execute(process.execPath, [
