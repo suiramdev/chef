@@ -388,6 +388,8 @@ export const ThreadSettings = Schema.Struct({
   suggestPrompts: Schema.optional(Schema.Boolean),
   compactionWindow: Schema.optional(CompactionWindow),
   backgroundCompaction: Schema.optional(Schema.Boolean),
+  keepAwake: Schema.optional(Schema.Boolean),
+  keepAwakeOnBattery: Schema.optional(Schema.Boolean),
 });
 
 export type ThreadSettings = typeof ThreadSettings.Type;
@@ -423,6 +425,14 @@ export function threadCompactionWindow(settings: ThreadSettings): CompactionWind
 
 export function threadBackgroundCompaction(settings: ThreadSettings): boolean {
   return settings.backgroundCompaction ?? false;
+}
+
+export function threadKeepAwake(settings: ThreadSettings): boolean {
+  return settings.keepAwake ?? false;
+}
+
+export function threadKeepAwakeOnBattery(settings: ThreadSettings): boolean {
+  return settings.keepAwakeOnBattery ?? false;
 }
 
 // SAFETY: an interface is an OpenUI Lang program the agent showed through Chef's show_ui tool; the daemon validates it and enforces these limits before it reaches a thread.

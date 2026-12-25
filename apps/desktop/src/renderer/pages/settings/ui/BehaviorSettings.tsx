@@ -13,7 +13,10 @@ export function BehaviorSettings() {
       title="Behavior"
       description="What agents may do on their own, and how they answer."
     >
-      <ThreadSettings settings={view.snapshot.threadSettings} />
+      <ThreadSettings
+        settings={view.snapshot.threadSettings}
+        keepAwakeUnavailable={view.snapshot.keepAwakeUnavailable}
+      />
     </SettingsPage>
   );
 }

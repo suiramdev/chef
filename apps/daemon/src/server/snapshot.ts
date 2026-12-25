@@ -9,6 +9,7 @@ import type { DraftAssistant } from "../generation/draft-assistant";
 import type { ConnectorCatalog } from "../marketplace/connectors";
 import type { HostedMarketplace } from "../marketplace/hosted";
 import type { McpServers } from "../mcp/servers";
+import type { KeepAwake } from "../power/keep-awake";
 import type { TerminalManager } from "../terminals/terminal-manager";
 import type { ThreadManager } from "../threads/thread-manager";
 
@@ -31,6 +32,7 @@ export interface SnapshotSources {
   readonly mcpServers: Pick<McpServers, "list">;
   readonly connectors: Pick<ConnectorCatalog, "state">;
   readonly hosted: Pick<HostedMarketplace, "revision">;
+  readonly keepAwake: Pick<KeepAwake, "unavailable">;
   readonly projectsDirectory: string;
 }
 
@@ -42,6 +44,7 @@ export function snapshotReader({
   mcpServers,
   connectors,
   hosted,
+  keepAwake,
   projectsDirectory,
 }: SnapshotSources) {
   let snapshotRevision = 0;
@@ -70,6 +73,7 @@ export function snapshotReader({
       mcpServers: await mcpServers.list(),
       connectorUpdates: connectors.state(),
       marketplaceRevision: hosted.revision(),
+      keepAwakeUnavailable: keepAwake.unavailable,
     };
   };
 }
