@@ -3,13 +3,15 @@ import { readFile, realpath } from "node:fs/promises";
 import { dirname, extname, join, resolve, sep } from "node:path";
 
 import type { Database, StoredPlugin } from "@chef/database";
-import { type InstalledPlugin, PluginManifest } from "@chef/domain";
+import { type InstalledPlugin, type PluginDaemonPart, PluginManifest } from "@chef/domain";
 import { sdkVersion } from "@chef/plugin-sdk/version";
 import { Option, Result, Schema } from "effect";
 import { log } from "evlog";
 import { satisfies, validRange } from "semver";
 
-export class PluginError extends Error {}
+import type { DaemonPartFile } from "./daemon-part";
+import type { DaemonParts } from "./daemon-parts";
+import { errorMessage, PluginError } from "./errors";
 
 export interface PluginPackage {
   readonly source: string;
@@ -58,13 +60,54 @@ async function manifestOf(root: string) {
   return chef === undefined ? undefined : decodeManifest(chef);
 }
 
+const stopped: PluginDaemonPart = { running: false, problem: null, overrides: [] };
+
+function sdkProblem(sdk: string): string | null {
+  if (validRange(sdk) === null) return `Its SDK version, ${sdk}, isn't a valid range.`;
+
+  return satisfies(sdkVersion, sdk)
+    ? null
+    : `It needs version ${sdk} of the plug-in SDK, and this Chef has ${sdkVersion}.`;
+}
+
 const inside = (directory: string, file: string) => file.startsWith(`${directory}${sep}`);
 
 export class Plugins {
-  constructor(private readonly database: Pick<Database, "plugins" | "savePlugins">) {}
+  constructor(
+    private readonly database: Pick<
+      Database,
+      "plugins" | "savePlugins" | "pluginsWithData" | "deletePluginData"
+    >,
+    private readonly daemonParts?: DaemonParts,
+  ) {}
 
   async list(): Promise<ReadonlyArray<InstalledPlugin>> {
-    return Promise.all((await this.database.plugins()).map((plugin) => this.describe(plugin)));
+    const withData = await this.database.pluginsWithData();
+
+    return Promise.all(
+      (await this.database.plugins()).map(async (plugin) => ({
+        ...(await this.describe(plugin)),
+        hasData: withData.has(plugin.id),
+      })),
+    );
+  }
+
+  async startDaemonParts(): Promise<void> {
+    if (!this.daemonParts) return;
+
+    const wanted = await Promise.all(
+      (await this.database.plugins()).map((plugin) => this.daemonPart(plugin)),
+    );
+
+    await this.daemonParts.sync(wanted.filter((part) => part !== undefined));
+  }
+
+  async deleteData(source: string): Promise<void> {
+    for (const { id } of (await this.database.plugins()).filter((item) => item.source === source)) {
+      this.daemonParts?.forget(id);
+      await this.database.deletePluginData(id);
+      log.info({ action: "plugin_data_deleted", id });
+    }
   }
 
   async setEnabled(id: string, enabled: boolean): Promise<ReadonlyArray<InstalledPlugin>> {
@@ -78,6 +121,7 @@ export class Plugins {
     );
 
     log.info({ action: "plugin_toggled", id, enabled });
+    await this.startDaemonParts();
 
     return this.list();
   }
@@ -91,6 +135,7 @@ export class Plugins {
     );
 
     log.info({ action: "plugins_reordered", ids });
+    await this.startDaemonParts();
 
     return this.list();
   }
@@ -153,6 +198,8 @@ export class Plugins {
     if (JSON.stringify(plugins) !== JSON.stringify(stored))
       await this.database.savePlugins(plugins);
 
+    await this.startDaemonParts();
+
     return this.list();
   }
 
@@ -182,7 +229,7 @@ export class Plugins {
     if (!plugin?.enabled || app === undefined)
       throw new PluginError(`${id} isn't on, or has no interface part.`);
 
-    const entry = await this.entry(plugin.root, app);
+    const entry = await this.entry(plugin.root, app, "interface");
 
     if (digestOf(entry.content) !== digest)
       throw new PluginError(`${id} changed on disk. Refresh the list of plug-ins.`);
@@ -206,16 +253,35 @@ export class Plugins {
     };
   }
 
-  private async entry(root: string, app: string) {
+  private async entry(root: string, path: string, part: "interface" | "daemon") {
     const directory = await realpath(root);
-    const file = await realpath(resolve(directory, app)).catch(() => undefined);
+    const file = await realpath(resolve(directory, path)).catch(() => undefined);
 
-    if (file === undefined) throw new PluginError(`Its interface file, ${app}, doesn't exist.`);
+    if (file === undefined) throw new PluginError(`Its ${part} file, ${path}, doesn't exist.`);
 
     if (!inside(directory, file))
-      throw new PluginError(`Its interface file, ${app}, is outside the package.`);
+      throw new PluginError(`Its ${part} file, ${path}, is outside the package.`);
 
     return { file, content: await readFile(file) };
+  }
+
+  private async daemonPart({
+    id,
+    root,
+    enabled,
+  }: StoredPlugin): Promise<DaemonPartFile | undefined> {
+    const manifest = enabled ? await manifestOf(root) : undefined;
+
+    if (!manifest || Result.isFailure(manifest)) return undefined;
+
+    const { name = id, sdk, daemon } = manifest.success;
+
+    if (daemon === undefined || sdkProblem(sdk) !== null) return undefined;
+
+    return this.entry(root, daemon, "daemon").then(
+      ({ file, content }) => ({ id, name, file, digest: digestOf(content) }),
+      () => undefined,
+    );
   }
 
   private async describe({ id, source, root, enabled }: StoredPlugin): Promise<InstalledPlugin> {
@@ -233,26 +299,31 @@ export class Plugins {
         problem: `Chef can't read the "chef" section of its package.json. ${manifest.failure.message}`,
       };
 
-    const { name = id, sdk, app } = manifest.success;
-    const described = { ...plugin, name, version };
+    const { name = id, sdk, app, daemon } = manifest.success;
+    const problem = sdkProblem(sdk);
+    const described = {
+      ...plugin,
+      name,
+      version,
+      daemon: daemon === undefined ? undefined : (this.daemonParts?.state(id) ?? stopped),
+    };
 
-    if (validRange(sdk) === null)
-      return { ...described, problem: `Its SDK version, ${sdk}, isn't a valid range.` };
+    if (problem !== null) return { ...described, problem };
 
-    if (!satisfies(sdkVersion, sdk))
-      return {
-        ...described,
-        problem: `It needs version ${sdk} of the plug-in SDK, and this Chef has ${sdkVersion}.`,
-      };
+    const [interfacePart, daemonPart] = await Promise.allSettled([
+      app === undefined ? undefined : this.entry(root, app, "interface"),
+      daemon === undefined ? undefined : this.entry(root, daemon, "daemon"),
+    ]);
 
-    if (app === undefined) return { ...described, problem: null };
+    const broken = [interfacePart, daemonPart].find((part) => part.status === "rejected");
 
-    return this.entry(root, app).then(
-      ({ content }) => ({ ...described, digest: digestOf(content), problem: null }),
-      (cause: unknown) => ({
-        ...described,
-        problem: cause instanceof Error ? cause.message : String(cause),
-      }),
-    );
+    return {
+      ...described,
+      digest:
+        interfacePart.status === "fulfilled" && interfacePart.value
+          ? digestOf(interfacePart.value.content)
+          : null,
+      problem: broken ? errorMessage(broken.reason) : null,
+    };
   }
 }

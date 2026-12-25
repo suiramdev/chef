@@ -24,6 +24,7 @@ export function capabilities(tcpListening: boolean): Capabilities {
     "tcp-listener": tcpListening,
     "ws-ticket": tcpListening,
     pairing: true,
+    "plugin-calls": true,
     "listener-control": true,
   };
 }

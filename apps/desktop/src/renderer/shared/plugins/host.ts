@@ -1,4 +1,5 @@
-import type { InstalledPlugin } from "@chef/domain";
+import type { DaemonSafeMode, InstalledPlugin } from "@chef/domain";
+import type { Json } from "@chef/plugin-sdk/app";
 import { toast } from "sonner";
 import { create } from "zustand";
 
@@ -23,6 +24,7 @@ type PluginHostState = {
   readonly ready: boolean;
   readonly drawing: number;
   readonly safeMode: SafeMode | null;
+  readonly daemonSafeMode: DaemonSafeMode | null;
   readonly running: ReadonlyArray<RunningPlugin>;
   readonly additions: Additions;
 };
@@ -35,6 +37,7 @@ type Instance = {
   readonly contributions: Contributions;
   readonly styles: ReadonlyArray<CSSStyleSheet>;
   readonly global: boolean;
+  readonly listeners: PluginListeners;
   dispose(): void;
 };
 
@@ -42,9 +45,12 @@ export const usePluginHost = create<PluginHostState>()(() => ({
   ready: false,
   drawing: 0,
   safeMode: null,
+  daemonSafeMode: null,
   running: [],
   additions: noAdditions,
 }));
+
+type PluginListeners = ReadonlyMap<string, ReadonlyArray<(data: Json) => void>>;
 
 const startLimit = 3000;
 
@@ -97,6 +103,8 @@ async function loadInstance(plugin: InstalledPlugin, digest: string): Promise<In
   const own: CSSStyleSheet[] = [];
   const global: CSSStyleSheet[] = [];
 
+  const listeners = new Map<string, Array<(data: Json) => void>>();
+
   const dispose = () => {
     controller.abort();
 
@@ -118,6 +126,10 @@ async function loadInstance(plugin: InstalledPlugin, digest: string): Promise<In
       globalStyles: (css) => void global.push(styleSheet(css, url)),
       pluginId: plugin.id,
       signal: controller.signal,
+      call: async (name: string, input?: unknown) =>
+        JSON.parse(await desktop.callPlugin(plugin.id, name, JSON.stringify(input ?? null))),
+      on: (name: string, listener: (data: Json) => void) =>
+        void listeners.set(name, [...(listeners.get(name) ?? []), listener]),
       onDispose: (disposer) => void disposers.push(disposer),
     });
   } catch (cause) {
@@ -134,6 +146,7 @@ async function loadInstance(plugin: InstalledPlugin, digest: string): Promise<In
     contributions,
     styles: [...global, ...own],
     global: global.length > 0,
+    listeners,
     dispose,
   };
 }
@@ -227,7 +240,11 @@ async function load(plugins: ReadonlyArray<InstalledPlugin>, safeMode: SafeMode 
 export function syncPlugins(): Promise<void> {
   queue = queue
     .then(() => desktop.interfacePlugins())
-    .then(({ plugins, safeMode }) => load(plugins, safeMode))
+    .then(({ plugins, safeMode, daemonSafeMode }) => {
+      usePluginHost.setState({ daemonSafeMode });
+
+      return load(plugins, safeMode);
+    })
     .catch((cause: unknown) => {
       console.error("Couldn’t load the plug-ins:", cause);
       usePluginHost.setState({ ready: true });
@@ -236,10 +253,23 @@ export function syncPlugins(): Promise<void> {
   return queue;
 }
 
-export function startPlugins(): void {
+function receive({ plugin, event, data }: { plugin: string; event: string; data: string }): void {
+  for (const { id, listeners } of instances)
+    if (id === plugin)
+      for (const listener of listeners.get(event) ?? [])
+        try {
+          listener(JSON.parse(data));
+        } catch (cause) {
+          reportFailure(id, id, event, cause);
+        }
+}
+
+export function startPlugins(): () => void {
   const late = setTimeout(() => usePluginHost.setState({ ready: true }), startLimit);
 
   void syncPlugins().finally(() => clearTimeout(late));
+
+  return desktop.onPluginEvent(receive);
 }
 
 const canRedraw = (): boolean =>

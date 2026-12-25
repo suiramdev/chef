@@ -5,6 +5,7 @@ import { createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { analyze, rewrite } from "../build/analyze.mjs";
+import { addresses } from "../build/sources.mjs";
 import * as seams from "../src/seams";
 
 declare const kitchenExports: {
@@ -116,4 +117,16 @@ test("a fingerprint changes with a function's parameters, not with its body", ()
   expect(fingerprint("export function cook(dish: string) {}")).not.toBe(
     fingerprint("export function cook(dish: string, table: number) {}"),
   );
+});
+
+test("each part has its own addresses, and the daemon's recovery core has none", async () => {
+  const [app, daemon] = await Promise.all([addresses("app"), addresses("daemon")]);
+  const daemonAddresses = Object.keys(daemon);
+
+  expect(daemon).toHaveProperty(["daemon:threads/thread-manager#ThreadManager.start"]);
+  expect(Object.keys(app).filter((address) => address.startsWith("daemon:"))).toEqual([]);
+  expect(daemonAddresses.every((address) => address.startsWith("daemon:"))).toBe(true);
+
+  for (const core of ["server/request", "server/router", "remote/", "plugins/", "shared/secrets"])
+    expect(daemonAddresses.filter((address) => address.startsWith(`daemon:${core}`))).toEqual([]);
 });

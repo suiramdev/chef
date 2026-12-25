@@ -6,7 +6,7 @@ import { EngineOptionUnsupported } from "../engines/options";
 import { PiExtensionError } from "../engines/pi/extensions";
 import { ToolError } from "../forge/cli-tools";
 import { McpServerError } from "../mcp/errors";
-import { PluginError } from "../plugins/plugins";
+import { PluginError } from "../plugins/errors";
 import { RepositoryError } from "../projects/repositories";
 import { RemoteAccessError } from "../remote/devices";
 import { SkillError } from "../skills/catalog";

@@ -22,6 +22,7 @@ export const startDaemon = (config: DaemonConfig) =>
     delete process.env.CHEF_PROJECTS_DIR;
     delete process.env.CHEF_DAEMON_SOCKET;
     delete process.env.CHEF_DAEMON_EXECUTABLE;
+    delete process.env.CHEF_SAFE_MODE;
 
     yield* attempt(() => mkdir(config.dataDir, { recursive: true, mode: 0o700 }));
     yield* attempt(() => chmod(config.dataDir, 0o700));

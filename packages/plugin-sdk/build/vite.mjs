@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { rewrite } from "./analyze.mjs";
-import { analyzeFile, repository, sources } from "./sources.mjs";
+import { addresses, analyzeFile, repository } from "./sources.mjs";
 
 const runtime = path.join(import.meta.dirname, "../src/seams.ts");
 
@@ -35,13 +35,7 @@ export function overridable() {
 
       if (id !== `\0${catalog}`) return undefined;
 
-      const seams = Object.fromEntries(
-        (await sources()).flatMap((file) =>
-          file.seams.map(({ address, fingerprint }) => [address, fingerprint]),
-        ),
-      );
-
-      return `export default JSON.parse(${JSON.stringify(JSON.stringify(seams))})`;
+      return `export default JSON.parse(${JSON.stringify(JSON.stringify(await addresses("app")))})`;
     },
 
     transform(code, id) {

@@ -134,7 +134,9 @@ export const skillCommand: Handler<CommandOf<(typeof types)[number]>> = (
             piExtensions.setEnabled(path, enabled),
           ),
           Match.when({ type: "install-pi-package" }, ({ source }) => piExtensions.install(source)),
-          Match.when({ type: "remove-pi-package" }, ({ source }) => piExtensions.remove(source)),
+          Match.when({ type: "remove-pi-package" }, ({ source, deleteData }) =>
+            piExtensions.remove(source, deleteData),
+          ),
           Match.when({ type: "update-pi-packages" }, ({ sources }) => piExtensions.update(sources)),
           Match.exhaustive,
         ),

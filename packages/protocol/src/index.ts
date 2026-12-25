@@ -19,6 +19,7 @@ import {
   ConnectorUpdate,
   ConnectorUpdates,
   PiExtensionCatalog,
+  DaemonSafeMode,
   InstalledPlugin,
   PluginId,
   PiPackageSource,
@@ -769,7 +770,11 @@ export const PiExtensionCommand = Schema.Union([
     enabled: Schema.Boolean,
   }),
   Schema.Struct({ type: Schema.Literal("install-pi-package"), source: PiPackageSource }),
-  Schema.Struct({ type: Schema.Literal("remove-pi-package"), source: PiPackageSource }),
+  Schema.Struct({
+    type: Schema.Literal("remove-pi-package"),
+    source: PiPackageSource,
+    deleteData: Schema.optional(Schema.Boolean),
+  }),
   Schema.Struct({
     type: Schema.Literal("update-pi-packages"),
     sources: Schema.Array(PiPackageSource).check(Schema.isMaxLength(200)),
@@ -796,6 +801,13 @@ export const PluginCommand = Schema.Union([
     digest: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
     path: Schema.NonEmptyString.check(Schema.isMaxLength(1024)),
   }),
+  Schema.Struct({
+    type: Schema.Literal("call-plugin"),
+    id: PluginId,
+    method: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+    input: Schema.String,
+  }),
+  Schema.Struct({ type: Schema.Literal("set-plugin-safe-mode"), on: Schema.Boolean }),
 ]);
 
 export type PluginCommand = typeof PluginCommand.Type;
@@ -876,6 +888,7 @@ export const HelloCommand = Schema.Struct({
     kind: ClientKind,
     version: Schema.String.check(Schema.isMaxLength(64)),
   }),
+  accepts: Schema.optional(Schema.Array(Schema.String)),
 });
 
 export type HelloCommand = typeof HelloCommand.Type;
@@ -1263,6 +1276,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "pi-extension-catalog": "read",
   "check-pi-package-updates": "read",
   plugins: "read",
+  "call-plugin": "read",
   marketplace: "read",
   "read-marketplace-file": "read",
   tools: "read",
@@ -1389,6 +1403,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "set-plugin-enabled": "admin",
   "set-plugin-order": "admin",
   "plugin-file": "admin",
+  "set-plugin-safe-mode": "admin",
   "remove-pi-package": "admin",
   "update-pi-packages": "admin",
   "add-skill-folder": "admin",
@@ -1685,6 +1700,18 @@ export const Response = Schema.Union([
     id: Schema.String,
     type: Schema.Literal("plugins"),
     plugins: Schema.Array(InstalledPlugin),
+    daemonSafeMode: Schema.optional(Schema.NullOr(DaemonSafeMode)),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("plugin-result"),
+    output: Schema.String,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("plugin-event"),
+    plugin: Schema.String,
+    event: Schema.String,
+    data: Schema.String,
   }),
   Schema.Struct({
     id: Schema.String,
@@ -1811,7 +1838,8 @@ export type Reply = Exclude<
       | "agent-account-login-changed"
       | "pairing-changed"
       | "devices-changed"
-      | "remote-listener-changed";
+      | "remote-listener-changed"
+      | "plugin-event";
   }
 >;
 
@@ -1825,6 +1853,7 @@ export const pushScopes: { readonly [Type in Push["type"]]: CommandScope } = {
   "pairing-changed": "admin",
   "devices-changed": "admin",
   "remote-listener-changed": "admin",
+  "plugin-event": "admin",
 };
 
 export function isPush(response: Response): response is Push {

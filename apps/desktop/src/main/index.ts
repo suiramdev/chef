@@ -294,6 +294,7 @@ function connectOnce(): Promise<WebSocket> {
         type: "hello",
         protocolVersion,
         client: { kind: "desktop", version: app.getVersion() },
+        accepts: ["plugin-event"],
       },
     };
 
@@ -366,6 +367,17 @@ function connectOnce(): Promise<WebSocket> {
         return;
       }
 
+      if (response.type === "plugin-event") {
+        const { plugin, event, data } = response;
+
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!window.webContents.isDestroyed())
+            window.webContents.send("chef:plugin-event", { plugin, event, data });
+        }
+
+        return;
+      }
+
       if (isPush(response)) return;
 
       if (
@@ -430,7 +442,12 @@ function nodeExecutable(): string {
 
 async function startDaemon(): Promise<void> {
   const child = spawnInBackground(nodeExecutable(), [daemonEntry()], {
-    env: { ...process.env, CHEF_DATA_DIR: dataDirectory(), CHEF_DAEMON_SOCKET: daemonSocketPath() },
+    env: {
+      ...process.env,
+      CHEF_DATA_DIR: dataDirectory(),
+      CHEF_DAEMON_SOCKET: daemonSocketPath(),
+      CHEF_SAFE_MODE: plugins?.safeModeRequested ? "1" : "0",
+    },
   });
 
   await once(child, "spawn");

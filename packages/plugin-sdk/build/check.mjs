@@ -6,7 +6,7 @@ import { parse } from "@babel/parser";
 import { rewrite } from "./analyze.mjs";
 import { analyzeFile, recoveryCore, repository, sources } from "./sources.mjs";
 
-const files = await sources();
+const files = [...(await sources("app")), ...(await sources("daemon"))];
 const problems = [];
 const seen = new Map();
 
@@ -42,4 +42,4 @@ for (const [entry, reason] of Object.entries(recoveryCore))
 if (problems.length > 0) {
   console.error(problems.join("\n"));
   process.exitCode = 1;
-} else console.log(`Plug-ins can override ${seen.size} parts of the interface`);
+} else console.log(`Plug-ins can override ${seen.size} parts of Chef`);

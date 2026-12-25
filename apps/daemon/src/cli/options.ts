@@ -138,6 +138,7 @@ export type DaemonConfig = {
   readonly projectsDir: string;
   readonly socketPath: string;
   readonly listen: { readonly host: string; readonly port: number } | null;
+  readonly safeMode: boolean;
 };
 
 export function resolveConfig(
@@ -157,5 +158,6 @@ export function resolveConfig(
     projectsDir,
     socketPath: resolve(environment.CHEF_DAEMON_SOCKET ?? join(dataDir, "daemon.sock")),
     listen: address ? parseListenAddress(address) : null,
+    safeMode: environment.CHEF_SAFE_MODE === "1",
   };
 }

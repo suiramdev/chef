@@ -6,6 +6,11 @@
   "type": "module",
   "exports": {
     "./app": "./src/app.ts",
+    "./bun": {
+      "types": "./build/bun.d.mts",
+      "default": "./build/bun.mjs"
+    },
+    "./daemon": "./src/daemon.ts",
     "./seams": "./src/seams.ts",
     "./version": "./src/version.ts",
     "./vite": {

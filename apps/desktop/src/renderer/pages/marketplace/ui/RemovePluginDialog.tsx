@@ -1,6 +1,6 @@
 import { listNames } from "@chef/client-runtime/marketplace-entries";
 import { packageName } from "@chef/client-runtime/pi-package-name";
-import type { PiExtensionEntry, PiPackage } from "@chef/domain";
+import type { InstalledPlugin, PiExtensionEntry, PiPackage } from "@chef/domain";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -11,6 +11,8 @@ import {
   AlertDialogTitle,
 } from "@chef/ui/components/alert-dialog";
 import { Button } from "@chef/ui/components/button";
+import { Checkbox } from "@chef/ui/components/checkbox";
+import { Label } from "@chef/ui/components/label";
 import { Spinner } from "@chef/ui/components/spinner";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -22,16 +24,17 @@ import { useMarketplaceStore } from "../model/store";
 export function RemovePluginDialog({
   pkg,
   extensions,
-  changesInterface,
+  plugin,
   onClose,
 }: {
   pkg: PiPackage;
-  changesInterface: boolean;
+  plugin: InstalledPlugin | null;
   extensions: ReadonlyArray<PiExtensionEntry>;
   onClose(): void;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [deleteData, setDeleteData] = useState(false);
   const name = packageName(pkg.source);
   const names = extensions.map((extension) => extension.name);
 
@@ -43,7 +46,7 @@ export function RemovePluginDialog({
       await useMarketplaceStore
         .getState()
         .changePlugins(() =>
-          desktop.changePiPackages({ type: "remove-pi-package", source: pkg.source }),
+          desktop.changePiPackages({ type: "remove-pi-package", source: pkg.source, deleteData }),
         );
 
       toast.success(`Removed ${name}`);
@@ -61,7 +64,7 @@ export function RemovePluginDialog({
           <AlertDialogTitle>Remove {name}?</AlertDialogTitle>
           <AlertDialogDescription>
             {[
-              changesInterface && "Its changes to Chef’s interface go away.",
+              plugin?.enabled && "Its changes to Chef go away.",
               names.length > 0 &&
                 `Its ${names.length === 1 ? "extension" : `${names.length} extensions`}, ${listNames(names)}, stop loading. Open conversations that use them reload.`,
               pkg.local
@@ -72,6 +75,16 @@ export function RemovePluginDialog({
               .join(" ")}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {(plugin?.hasData || plugin?.daemon) && (
+          <Label>
+            <Checkbox
+              checked={deleteData}
+              disabled={pending}
+              onCheckedChange={(checked) => setDeleteData(checked)}
+            />
+            Also delete any data and secrets it saved
+          </Label>
+        )}
         {error && <CommandError message={error} />}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
